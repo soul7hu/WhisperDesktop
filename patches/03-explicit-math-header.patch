@@ -1,0 +1,9 @@
+--- a/Whisper/Whisper/voiceActivityDetection.cpp
++++ b/Whisper/Whisper/voiceActivityDetection.cpp
+@@ -1,5 +1,6 @@
+ #include "stdafx.h"
+ #include "voiceActivityDetection.h"
++#include <cmath>
+ using namespace Whisper;
+ 
+ // Initially ported (poorly) from there https://github.com/panmasuo/voice-activity-detection MIT license
