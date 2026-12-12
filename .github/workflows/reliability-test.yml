@@ -42,14 +42,15 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           function Apply-Patch([string] $path) {
-            git apply --reverse --check $path 2>$null
-            if ($LASTEXITCODE -eq 0) {
+            cmd /c "git apply --reverse --check $path >NUL 2>&1"
+            $reverseExit = $LASTEXITCODE
+            if ($reverseExit -eq 0) {
               Write-Host "Already applied: $path"
               return
             }
-            git apply --check $path
+            cmd /c "git apply --check $path"
             if ($LASTEXITCODE -ne 0) { throw "Patch check failed: $path" }
-            git apply $path
+            cmd /c "git apply $path"
             if ($LASTEXITCODE -ne 0) { throw "Patch application failed: $path" }
             Write-Host "Applied: $path"
           }
