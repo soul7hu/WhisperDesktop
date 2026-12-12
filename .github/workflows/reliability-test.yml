@@ -5,6 +5,10 @@ on:
     branches: [ test/reliability-patches ]
   workflow_dispatch:
 
+concurrency:
+  group: reliability-test-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
