@@ -113,7 +113,7 @@ namespace
 		// 16-bit numbers for the attention shaders.
 		res += 4 * 19 * sc + 2 * 3 * sc;
 		// Scores of the attention for one chunk of the query rows, 32-bit numbers
-		res += 4 * c * (uint64_t)DirectCompute::attentionQueryChunkLength( c ) * (uint64_t)p.n_audio_head;
+		res += 4 * c * (uint64_t)DirectCompute::attentionQueryChunkLength( (uint32_t)c ) * (uint64_t)p.n_audio_head;
 		// The mel spectrogram on the input of the encoder
 		res += 8 * c * (uint64_t)p.n_mels;
 		// Temporaries of the decoder for 16 tokens: the smaller tensors of the decoder layers, the scores of
