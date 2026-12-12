@@ -1,0 +1,137 @@
+--- a/Whisper/Whisper/Vocabulary.cpp
++++ b/Whisper/Whisper/Vocabulary.cpp
+@@ -232,6 +232,7 @@
+ 		while( i < n )
+ 		{
+ 			int j = n;
++			bool matched = false;
+ 			while( j > i )
+ 			{
+ 				const int it = findId( word.substr( i, j - i ) );
+@@ -239,6 +240,7 @@
+ 				{
+ 					tokens.push_back( it );
+ 					i = j;
++					matched = true;
+ 					break;
+ 				}
+ 				j--;
+@@ -246,14 +248,14 @@
+ 			if( i == n )
+ 				break;
+ 
+-			if( j == i )
++			// If no vocabulary entry matched, fall back to one byte. Do not infer this
++			// from j == i: after a successful match i has already been advanced to j.
++			if( !matched )
+ 			{
+ 				const auto sub = word.substr( i, 1 );
+ 				const int it = findId( sub );
+ 				if( it >= 0 )
+-				{
+ 					tokens.push_back( it );
+-				}
+ 				else
+ 				{
+ 					logError( u8"Unknown token \"%s\"", sub.c_str() );
+--- a/Whisper/Whisper/voiceActivityDetection.cpp
++++ b/Whisper/Whisper/voiceActivityDetection.cpp
+@@ -103,13 +103,20 @@
+ 	for( size_t i = 0; i < FFT_POINTS; i++ )
+ 	{
+ 		// sig = cabsf( spectrum[ i ] );
+-		float sig = std::abs( spectrum[ i ] );
++		const float sig = std::abs( spectrum[ i ] );
+ 		sum_ari += sig;
+-		sum_geo += std::log( sig );
++		// A zero-magnitude FFT bin is valid silence, not a reason to take log(0).
++		sum_geo += std::log( std::max( sig, 1.0e-12f ) );
+ 	}
+-	sum_ari = sum_ari / FFT_POINTS;
++	sum_ari /= FFT_POINTS;
++	if( !std::isfinite( sum_ari ) || sum_ari <= 1.0e-12 )
++		return 0.0f;
+ 	sum_geo = std::exp( sum_geo / FFT_POINTS );
+-	return -10.0f * std::log10f( (float)( sum_geo / sum_ari ) );
++	const double ratio = sum_geo / sum_ari;
++	if( !std::isfinite( ratio ) || ratio <= 0.0 )
++		return 0.0f;
++	const float result = -10.0f * std::log10f( (float)ratio );
++	return std::isfinite( result ) ? result : 0.0f;
+ }
+ 
+ void VAD::clear()
+--- a/Whisper/Whisper/MelStreamer.cpp
++++ b/Whisper/Whisper/MelStreamer.cpp
+@@ -480,17 +480,21 @@
+ 	if( !threadHandle )
+ 		return;
+ 
++	// The worker can be waiting on wakeBackground while its status is Idle.
++	// Returning merely because it is not Working leaves a live thread using
++	// this object after its destructor has completed.
+ 	{
+ 		Lock lock( m_cs );
+-		if( threadStatus != eThreadStatus::Working )
+-			return;
+ 		shuttingDown = true;
++		WakeAllConditionVariable( &wakeBackground );
+ 	}
+ 
+-	DWORD res = WaitForSingleObject( threadHandle, 100 );
+-	if( res == WAIT_OBJECT_0 )
+-		return;
+-	// TODO: log a warning
++	// The worker owns references to this object and its buffers. Always join it
++	// before those members are destroyed; it checks shuttingDown after waking
++	// and after finishing any in-flight FFT work.
++	const DWORD res = WaitForSingleObject( threadHandle, INFINITE );
++	if( res != WAIT_OBJECT_0 )
++		logError( u8"Unable to join MEL streamer thread: %u", GetLastError() );
+ }
+ 
+ HRESULT MelStreamer::copyStereoPcm( size_t offset, size_t length, std::vector<StereoSample>& buffer ) const
+--- a/Examples/WhisperDesktop/LoadModelDlg.cpp
++++ b/Examples/WhisperDesktop/LoadModelDlg.cpp
+@@ -70,7 +70,7 @@
+ 
+ 	CString path;
+ 	modelPath.GetWindowText( path );
+-	if( !getOpenFileName( m_hWnd, L"Select a GGML Model File", L"Binary files (*.bin)\0*.bin\0\0", path ) )
++	if( !getOpenFileName( m_hWnd, L"Select a Whisper Model File", L"Whisper model files (*.bin;*.gguf)\0*.bin;*.gguf\0GGML binary files (*.bin)\0*.bin\0GGUF files (*.gguf)\0*.gguf\0All files (*.*)\0*.*\0\0", path ) )
+ 		return 0;
+ 
+ 	modelPath.SetWindowText( path );
+@@ -110,7 +110,7 @@
+ {
+ 	modelPath.GetWindowText( path );
+ 	if( path.GetLength() <= 0 )
+-		return validationError( L"Please select a model GGML file" );
++		return validationError( L"Please select a model file (.bin or .gguf)" );
+ 
+ 	{
+ 		CAtlFile file;
+--- a/Whisper/Whisper/WhisperModel.cpp
++++ b/Whisper/Whisper/WhisperModel.cpp
+@@ -499,7 +499,11 @@
+ 			break;
+ 		if( FAILED( hr ) )
+ 			return hr;
+-		if( header.n_dims < 1 || header.n_dims>3 )
++		if( header.n_dims < 1 || header.n_dims > 3 )
++			return E_INVALIDARG;
++		// Tensor names are short identifiers (for example "encoder.blocks.0.attn.query.weight").
++		// Reject negative or implausibly large lengths before CStringA allocates from file data.
++		if( header.length <= 0 || header.length > 1024 )
+ 			return E_INVALIDARG;
+ 
+ 		std::array<int, 4> ne = { 1, 1, 1, 1 };
+@@ -561,6 +565,8 @@
+ 			return hr;
+ 		if( header.n_dims < 1 || header.n_dims > 3 )
+ 			return E_INVALIDARG;
++		if( header.length <= 0 || header.length > 1024 )
++			return E_INVALIDARG;
+ 
+ 		std::array<int, 4> ne = { 1, 1, 1, 1 };
+ 		CHECK( readBytes( stm, ne.data(), header.n_dims * 4 ) );
