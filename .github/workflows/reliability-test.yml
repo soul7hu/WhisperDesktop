@@ -1,0 +1,142 @@
+name: Reliability test build
+
+on:
+  push:
+    branches: [ test/reliability-patches ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CONFIGURATION: Release
+  PLATFORM: x64
+  DOTNET_VERSION: 10.0.x
+
+jobs:
+  build:
+    name: Apply reviewed patches, package source, build Windows x64
+    runs-on: windows-latest
+    steps:
+      - name: Checkout test branch
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: true
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v3
+        with:
+          vs-version: latest
+
+      - name: Apply patch set (safe to rerun)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Apply-Patch([string] $path) {
+            git apply --reverse --check $path 2>$null
+            if ($LASTEXITCODE -eq 0) {
+              Write-Host "Already applied: $path"
+              return
+            }
+            git apply --check $path
+            if ($LASTEXITCODE -ne 0) { throw "Patch check failed: $path" }
+            git apply $path
+            if ($LASTEXITCODE -ne 0) { throw "Patch application failed: $path" }
+            Write-Host "Applied: $path"
+          }
+          Apply-Patch 'patches/01-reviewed-performance-and-loader.patch'
+          Apply-Patch 'patches/02-additional-reliability-fixes.patch'
+
+      - name: Compile DirectCompute shaders
+        shell: pwsh
+        run: msbuild ComputeShaders\ComputeShaders.vcxproj /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m
+
+      - name: Regenerate embedded shader tables
+        shell: pwsh
+        run: dotnet run --project Tools\CompressShaders\CompressShaders.csproj -c Release
+
+      - name: Commit applied source and generated shader tables to test branch
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "Apply reliability and performance test patches"
+            if ($LASTEXITCODE -ne 0) { throw 'Commit failed' }
+            git push origin HEAD:refs/heads/test/reliability-patches
+            if ($LASTEXITCODE -ne 0) { throw 'Push to test branch failed' }
+          } else {
+            Write-Host 'No source changes to commit.'
+          }
+
+      - name: Package complete patched source ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = $env:GITHUB_WORKSPACE
+          $stage = Join-Path $env:RUNNER_TEMP 'WhisperDesktop-test-source'
+          $zip = Join-Path $root 'WhisperDesktop-test-source.zip'
+          Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Get-ChildItem -Force $root |
+            Where-Object { $_.Name -notin @('.git', 'WhisperDesktop-test-source.zip') } |
+            ForEach-Object { Copy-Item $_.FullName -Destination $stage -Recurse -Force }
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Force
+          Get-Item $zip | Select-Object Name, Length
+
+      - name: Build WhisperDesktop and main examples
+        shell: pwsh
+        run: >
+          msbuild WhisperCpp.sln
+          /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m
+          '/t:Examples\WhisperDesktop;Examples\main'
+          /p:BuildProjectReferences=true
+
+      - name: Upload complete source ZIP
+        if: always() && hashFiles('WhisperDesktop-test-source.zip') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: WhisperDesktop-test-source
+          path: WhisperDesktop-test-source.zip
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Collect and upload Windows binaries
+        if: success()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:GITHUB_WORKSPACE 'test-binaries'
+          New-Item -ItemType Directory -Force -Path "$out\WhisperDesktop", "$out\main" | Out-Null
+          function Find-Binary([string] $name) {
+            $found = Get-ChildItem -Path $env:GITHUB_WORKSPACE -Recurse -Filter $name |
+              Where-Object { $_.FullName -notlike '*\test-binaries\*' -and $_.FullName -notlike '*\WhisperDesktop-test-source\*' } |
+              Select-Object -First 1
+            if ($null -eq $found) { throw "$name not found" }
+            return $found.FullName
+          }
+          Copy-Item (Find-Binary 'WhisperDesktop.exe') "$out\WhisperDesktop\"
+          Copy-Item 'Examples\WhisperDesktop\Readme.txt' "$out\WhisperDesktop\"
+          Copy-Item (Find-Binary 'main.exe') "$out\main\"
+          Copy-Item 'Examples\main\Readme.txt' "$out\main\"
+          $dll = Find-Binary 'Whisper.dll'
+          Copy-Item $dll "$out\WhisperDesktop\"
+          Copy-Item $dll "$out\main\"
+          Get-ChildItem $out -Recurse -File | Select-Object FullName, Length
+
+      - name: Upload Windows x64 binaries
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: WhisperDesktop-test-x64
+          path: test-binaries/WhisperDesktop/
+          retention-days: 30
+          if-no-files-found: error
