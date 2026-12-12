@@ -1,6 +1,6 @@
 --- a/Whisper/Whisper/ModelImpl.cpp
 +++ b/Whisper/Whisper/ModelImpl.cpp
-@@ -113,7 +113,7 @@
+@@ -114,5 +114,5 @@
  		// 16-bit numbers for the attention shaders.
  		res += 4 * 19 * sc + 2 * 3 * sc;
  		// Scores of the attention for one chunk of the query rows, 32-bit numbers
