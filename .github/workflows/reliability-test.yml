@@ -57,6 +57,7 @@ jobs:
           Apply-Patch 'patches/01-reviewed-performance-and-loader.patch'
           Apply-Patch 'patches/02-additional-reliability-fixes.patch'
           Apply-Patch 'patches/03-explicit-math-header.patch'
+          Apply-Patch 'patches/04-explicit-attention-dimension-cast.patch'
 
       - name: Compile DirectCompute shaders
         shell: pwsh
