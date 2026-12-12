@@ -51,7 +51,7 @@ namespace Whisper
 	void dequantizeToFp32( eGgmlType t, const void* src, float* dst, size_t nElements );
 
 	// Same, but writes fp16 (uint16) output. Used to dequantize tensors we don't
-	// compute natively (e.g. token_embedding, or q4_* types) into ordinary f16 GPU tensors.
+	// compute natively (e.g. the q*_K types) into ordinary f16 GPU tensors.
 	void dequantizeToFp16( eGgmlType t, const void* src, uint16_t* dst, size_t nElements );
 
 	// ---- GPU native-quant storage (Structure-of-Arrays inside one R32_UINT buffer) ----

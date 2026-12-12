@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "HybridLoader.h"
+#include "../Whisper/ggmlQuants.h"
 using namespace CpuCompute;
 using namespace ComLight;
 
@@ -92,13 +93,25 @@ HRESULT HybridLoader::setupTensor( const CStringA& name, int n_dims, int ftype, 
 	if( totalElts * cbElement > UINT_MAX )
 		return DISP_E_OVERFLOW;
 
+	// The decoder tensors in RAM are always fp16 (or fp32 for the reference format). A block-quantized tensor
+	// takes less space in the file than in memory: skip its packed bytes here, expand them in completeLoad().
 	size_t payloadBytes = cbElement * totalElts;
+	const Whisper::eGgmlType gt = (Whisper::eGgmlType)ftype;
+	if( ftype > 1 )
+	{
+		// q8_K only exists as an intermediate type, the dequantizer does not implement it
+		if( 0 == Whisper::ggmlTypeSize( gt ) || gt == Whisper::eGgmlType::q8_K || 0 != ( ne[ 0 ] % (int)Whisper::ggmlBlockSize( gt ) ) )
+			return E_INVALIDARG;
+		payloadBytes = Whisper::ggmlTensorBytes( gt, totalElts );
+	}
 	pt.payloadBytes = payloadBytes;
+	pt.destBytes = ( cbElement * totalElts + 31 ) & ( ~( (size_t)31 ) );
+	pt.ggmlType = ftype;
+	pt.totalElts = totalElts;
 	CHECK( stream->seek( payloadBytes, eSeekOrigin::Current ) );
 	postponedBytes += (int64_t)payloadBytes;
 
-	payloadBytes = ( payloadBytes + 31 ) & ( ~( (size_t)31 ) );
-	bufferBytes += payloadBytes;
+	bufferBytes += pt.destBytes;
 	return S_OK;
 }
 
@@ -114,6 +127,7 @@ HRESULT HybridLoader::completeLoad( ComLight::iReadStream* stream, iLoaderProgre
 	CHECK( buffer.allocate( bufferBytes ) );
 
 	uint8_t* rdi = buffer.pointer();
+	std::vector<uint8_t> packed;
 
 	for( const auto& pt : pending )
 	{
@@ -122,13 +136,23 @@ HRESULT HybridLoader::completeLoad( ComLight::iReadStream* stream, iLoaderProgre
 		CHECK( stream->seek( pt.streamOffset, eSeekOrigin::Begin ) );
 
 		int written = 0;
-		CHECK( stream->read( rdi, (int)pt.payloadBytes, written ) );
-		CHECK( progressSink.gotBytes( (int64_t)pt.payloadBytes ) );
+		if( pt.ggmlType > 1 )
+		{
+			// Block-quantized payload: read the packed bytes, then expand them into the fp16 tensor
+			packed.resize( pt.payloadBytes );
+			CHECK( stream->read( packed.data(), (int)pt.payloadBytes, written ) );
+			CHECK( progressSink.gotBytes( (int64_t)pt.payloadBytes ) );
+			Whisper::dequantizeToFp16( (Whisper::eGgmlType)pt.ggmlType, packed.data(), (uint16_t*)rdi, pt.totalElts );
+		}
+		else
+		{
+			CHECK( stream->read( rdi, (int)pt.payloadBytes, written ) );
+			CHECK( progressSink.gotBytes( (int64_t)pt.payloadBytes ) );
+		}
 
 		pt.destPointer->setDataPointer( rdi );
 
-		const size_t cb = ( pt.payloadBytes + 31 ) & ( ~( (size_t)31 ) );
-		rdi += cb;
+		rdi += pt.destBytes;
 	}
 
 	CHECK( buffer.setReadOnly( bufferBytes ) );

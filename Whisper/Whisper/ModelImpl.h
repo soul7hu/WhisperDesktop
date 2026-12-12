@@ -61,5 +61,9 @@ namespace Whisper
 		void FinalRelease();
 
 		HRESULT load( iReadStream* stm, bool hybrid, const sLoadModelCallbacks* callbacks );
+
+		// Compares what transcription needs on the video card with what the video card provides,
+		// and prints a warning when it is not enough
+		void checkVideoMemory();
 	};
 }

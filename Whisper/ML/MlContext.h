@@ -10,6 +10,21 @@ namespace DirectCompute
 {
 	enum struct eComputeShader : uint16_t;
 
+	// Count of query rows for one pass of the unmasked attention.
+	// The complete length is split into equal parts, so that every part is a continuous tensor, and the lengths
+	// are good for the 32x32 output tiles of the matrix multiplication shaders.
+	// When the length cannot be split this way, all rows are processed at once.
+	inline uint32_t attentionQueryChunkLength( uint32_t rowsTotal )
+	{
+		static constexpr uint32_t lengths[] = { 160, 128, 125, 96, 80, 64, 60, 48, 40, 32, 30, 25, 20, 16, 12, 10, 8, 6, 5, 4, 3, 2 };
+		for( const uint32_t length : lengths )
+		{
+			if( length < rowsTotal && 0 == rowsTotal % length && rowsTotal / length >= 8 )
+				return length;
+		}
+		return rowsTotal;
+	}
+
 	class MlContext
 	{
 		// When false, the implementation is 100% compatible with the CPU-running code written by Georgi Gerganov
@@ -30,6 +45,14 @@ namespace DirectCompute
 		void mulMatMad( const Tensor& a, const Tensor& b, Tensor& res );
 		void mulMatTiled( const Tensor& a, const Tensor& b, Tensor& res );
 
+		// The attention of the encoder. Nothing is masked there, and the query rows are processed in chunks
+		// to need less memory for the scores
+		Tensor flashAttentionUnmasked( const Tensor& q, const Tensor& k, const Tensor& v );
+
+		// A view of the same memory which starts `firstElement` elements later, with the shape and the strides
+		// of the source. The caller cuts the shape down to the part which starts there.
+		Tensor viewOffset( const Tensor& a, uint32_t firstElement );
+
 		void bindShader( eComputeShader cs );
 
 	protected:
@@ -49,6 +72,17 @@ namespace DirectCompute
 
 		// res = a * b
 		void mulMat( const Tensor& a, const Tensor& b, Tensor& res );
+
+		// res = a * b, into a tensor supplied by the caller.
+		// Runs the same compute shader as the mulMat() overload above that allocates its result,
+		// but does not take another tensor from the arena.
+		inline void mulMatInPlace( const Tensor& a, const Tensor& b, Tensor& res )
+		{
+			if constexpr( enableInexactOptimizations )
+				mulMatTiled( a, b, res );
+			else
+				mulMat( a, b, res );
+		}
 
 		void flashAttention( const Tensor& q, const Tensor& k, const Tensor& v, Tensor& res, bool masked );
 
@@ -99,6 +133,7 @@ namespace DirectCompute
 		// Extract rows from tokenEmbedding matrix, row indices are taken from the `embd` R32_UINT row vector
 		// Extract same count of rows from positionalEmbedding matrix, starting at the `pastTokensCount` row
 		// Return a new FP32 matrix with the sum of these rows
+		// The token embedding matrix may be block-quantized (Q4_0 until Q8_0), its values are dequantized in the shader
 		Tensor addRows( const Tensor& tokenEmbedding, const Tensor& positionalEmbedding, const Tensor& embd, uint32_t pastTokensCount );
 
 		Tensor reshapePanels( const Tensor& a );

@@ -35,7 +35,8 @@ namespace Whisper
 		id token_eot = 50256;
 		id token_sot = 50257;
 		id token_prev = 50360;
-		id token_solm = 50361; // ??
+		id token_solm = 50361; // start of language model
+		id token_nosp = 50361; // no captions or no speech. The English-only vocabularies have no such token
 		id token_not = 50362; // no timestamps
 		id token_beg = 50363;
 

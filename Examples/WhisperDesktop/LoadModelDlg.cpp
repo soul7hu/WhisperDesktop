@@ -70,7 +70,7 @@ LRESULT LoadModelDlg::OnBrowse( UINT, INT, HWND, BOOL& bHandled )
 
 	CString path;
 	modelPath.GetWindowText( path );
-	if( !getOpenFileName( m_hWnd, L"Select a GGML Model File", L"Binary files (*.bin)\0*.bin\0\0", path ) )
+	if( !getOpenFileName( m_hWnd, L"Select a Whisper Model File", L"Whisper model files (*.bin;*.gguf)\0*.bin;*.gguf\0GGML binary files (*.bin)\0*.bin\0GGUF files (*.gguf)\0*.gguf\0All files (*.*)\0*.*\0\0", path ) )
 		return 0;
 
 	modelPath.SetWindowText( path );
@@ -110,7 +110,7 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 {
 	modelPath.GetWindowText( path );
 	if( path.GetLength() <= 0 )
-		return validationError( L"Please select a model GGML file" );
+		return validationError( L"Please select a model file (.bin or .gguf)" );
 
 	{
 		CAtlFile file;

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "voiceActivityDetection.h"
+#include <cmath>
 using namespace Whisper;
 
 // Initially ported (poorly) from there https://github.com/panmasuo/voice-activity-detection MIT license
@@ -103,13 +104,20 @@ float VAD::computreSpectralFlatnessMeasure( const cplx* spectrum )
 	for( size_t i = 0; i < FFT_POINTS; i++ )
 	{
 		// sig = cabsf( spectrum[ i ] );
-		float sig = std::abs( spectrum[ i ] );
+		const float sig = std::abs( spectrum[ i ] );
 		sum_ari += sig;
-		sum_geo += std::log( sig );
+		// A zero-magnitude FFT bin is valid silence, not a reason to take log(0).
+		sum_geo += std::log( std::max( sig, 1.0e-12f ) );
 	}
-	sum_ari = sum_ari / FFT_POINTS;
+	sum_ari /= FFT_POINTS;
+	if( !std::isfinite( sum_ari ) || sum_ari <= 1.0e-12 )
+		return 0.0f;
 	sum_geo = std::exp( sum_geo / FFT_POINTS );
-	return -10.0f * std::log10f( (float)( sum_geo / sum_ari ) );
+	const double ratio = sum_geo / sum_ari;
+	if( !std::isfinite( ratio ) || ratio <= 0.0 )
+		return 0.0f;
+	const float result = -10.0f * std::log10f( (float)ratio );
+	return std::isfinite( result ) ? result : 0.0f;
 }
 
 void VAD::clear()

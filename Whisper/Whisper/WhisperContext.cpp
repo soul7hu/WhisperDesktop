@@ -366,16 +366,23 @@ Tensor WhisperContext::encode( Whisper::iSpectrogram& spectrogram, const sEncode
 		const size_t layersCount = encParams.n_text_layer;
 		const uint32_t stride = encParams.n_state * encParams.n_ctx;
 		const float finalScaling = computeScaling( (int)encParams.n_state, (int)encParams.n_head );
+
+		// The arena behind these tensors is only released when encode() returns, so a tensor created inside
+		// the loop below stays allocated until the end of the call. All layers use the same two shapes:
+		// take them from the arena once and overwrite them for every layer.
+		Tensor Kcross, Vcross;
 		for( size_t i = 0; i < layersCount; i++ )
 		{
 			const LayerDecoder& layer = gpuModel.dec.layers[ i ];
-			Tensor Kcross, Vcross;
 			if( reshapedMatMul )
 				Kcross = mulMatEx( layer.crossAttnKey, reshaped, "enc.cross.1" );
 			else
 			{
 				profiler.setNextTag( "enc.cross.1" );
-				Kcross = mulMat( layer.crossAttnKey, cur );
+				if( 0 == i )
+					Kcross = mulMat( layer.crossAttnKey, cur );
+				else
+					mulMatInPlace( layer.crossAttnKey, cur, Kcross );
 			}
 			scale( Kcross, finalScaling );
 
@@ -384,7 +391,10 @@ Tensor WhisperContext::encode( Whisper::iSpectrogram& spectrogram, const sEncode
 			else
 			{
 				profiler.setNextTag( "enc.cross.2" );
-				Vcross = mulMat( layer.crossAttnValue.w, cur );
+				if( 0 == i )
+					Vcross = mulMat( layer.crossAttnValue.w, cur );
+				else
+					mulMatInPlace( layer.crossAttnValue.w, cur, Vcross );
 			}
 			addRepeat( Vcross, layer.crossAttnValue.b );
 

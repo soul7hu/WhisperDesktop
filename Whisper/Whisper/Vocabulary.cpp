@@ -124,7 +124,11 @@ void Vocabulary::finalizeSpecialTokens( int countWords, int lengthInHeader )
 		token_translate += extra;
 		token_transcribe += extra;
 		token_prev += 1 + extra;
-		token_solm += 1 + extra;
+		// The multilingual vocabularies order these tokens differently from the English-only ones:
+		// start of LM, previous, no captions or no speech, no timestamps. An English-only vocabulary
+		// has no token for no captions or no speech, and does not come here.
+		token_solm -= 1 - extra;
+		token_nosp += 1 + extra;
 		token_not += 1 + extra;
 		token_beg += 1 + extra;
 	};
@@ -228,6 +232,7 @@ HRESULT Vocabulary::tokenize( const std::string& text, std::vector<id>& tokens )
 		while( i < n )
 		{
 			int j = n;
+			bool matched = false;
 			while( j > i )
 			{
 				const int it = findId( word.substr( i, j - i ) );
@@ -235,6 +240,7 @@ HRESULT Vocabulary::tokenize( const std::string& text, std::vector<id>& tokens )
 				{
 					tokens.push_back( it );
 					i = j;
+					matched = true;
 					break;
 				}
 				j--;
@@ -242,14 +248,14 @@ HRESULT Vocabulary::tokenize( const std::string& text, std::vector<id>& tokens )
 			if( i == n )
 				break;
 
-			if( j == i )
+			// If no vocabulary entry matched, fall back to one byte. Do not infer this
+			// from j == i: after a successful match i has already been advanced to j.
+			if( !matched )
 			{
 				const auto sub = word.substr( i, 1 );
 				const int it = findId( sub );
 				if( it >= 0 )
-				{
 					tokens.push_back( it );
-				}
 				else
 				{
 					logError( u8"Unknown token \"%s\"", sub.c_str() );

@@ -44,6 +44,11 @@
     <FxCompile Include="mulMatByRowTiled.hlsl" />
     <FxCompile Include="convolutionMain2Fixed.hlsl" />
     <FxCompile Include="addRows.hlsl" />
+    <FxCompile Include="addRowsQ40.hlsl" />
+    <FxCompile Include="addRowsQ41.hlsl" />
+    <FxCompile Include="addRowsQ5.hlsl" />
+    <FxCompile Include="addRowsQ51.hlsl" />
+    <FxCompile Include="addRowsQ8.hlsl" />
     <FxCompile Include="zeroMemory.hlsl" />
     <FxCompile Include="mulMatTiledEx.hlsl" />
     <FxCompile Include="matReshapePanels.hlsl" />
@@ -65,6 +70,7 @@
     <None Include="repeatUtils.hlsli" />
     <None Include="groupReduce64.hlsli" />
     <None Include="dequant.hlsli" />
+    <None Include="addRowsQuant.hlsli" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="Readme.txt" />

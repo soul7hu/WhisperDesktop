@@ -144,6 +144,7 @@ sTokenData ContextImpl::sampleBest( const float* probs, bool force_timestamp, bo
 	int res = 0;
 	while( ( probs_id[ res ].second == vocab.token_sot ||
 		probs_id[ res ].second == vocab.token_solm ||
+		probs_id[ res ].second == vocab.token_nosp ||
 		probs_id[ res ].second == vocab.token_not ) &&
 		res < (int)probs_id.size() - 1 )
 	{

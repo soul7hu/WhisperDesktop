@@ -480,17 +480,21 @@ MelStreamerThread::~MelStreamerThread()
 	if( !threadHandle )
 		return;
 
+	// The worker can be waiting on wakeBackground while its status is Idle.
+	// Returning merely because it is not Working leaves a live thread using
+	// this object after its destructor has completed.
 	{
 		Lock lock( m_cs );
-		if( threadStatus != eThreadStatus::Working )
-			return;
 		shuttingDown = true;
+		WakeAllConditionVariable( &wakeBackground );
 	}
 
-	DWORD res = WaitForSingleObject( threadHandle, 100 );
-	if( res == WAIT_OBJECT_0 )
-		return;
-	// TODO: log a warning
+	// The worker owns references to this object and its buffers. Always join it
+	// before those members are destroyed; it checks shuttingDown after waking
+	// and after finishing any in-flight FFT work.
+	const DWORD res = WaitForSingleObject( threadHandle, INFINITE );
+	if( res != WAIT_OBJECT_0 )
+		logError( u8"Unable to join MEL streamer thread: %u", GetLastError() );
 }
 
 HRESULT MelStreamer::copyStereoPcm( size_t offset, size_t length, std::vector<StereoSample>& buffer ) const

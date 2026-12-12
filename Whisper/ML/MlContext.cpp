@@ -1,4 +1,4 @@
-#include "stdafx.h"
+﻿#include "stdafx.h"
 #include "MlContext.h"
 #include "../D3D/shaderNames.h"
 #include "LookupTables.h"
@@ -116,6 +116,20 @@ namespace
 		case eDataType::Q4_1: return eComputeShader::mulMatByRowTiledQ41;
 		case eDataType::Q5_1: return eComputeShader::mulMatByRowTiledQ51;
 		default: return eComputeShader::mulMatByRowTiled;
+		}
+	}
+
+	// Map a block-quantized type to the addRows shader which reads it
+	eComputeShader quantAddRowsShader( eDataType t )
+	{
+		switch( t )
+		{
+		case eDataType::Q5_0: return eComputeShader::addRowsQ5;
+		case eDataType::Q8_0: return eComputeShader::addRowsQ8;
+		case eDataType::Q4_0: return eComputeShader::addRowsQ40;
+		case eDataType::Q4_1: return eComputeShader::addRowsQ41;
+		case eDataType::Q5_1: return eComputeShader::addRowsQ51;
+		default: throw E_INVALIDARG;
 		}
 	}
 }
@@ -632,13 +646,18 @@ Tensor MlContext::addRows( const Tensor& tokenEmbedding, const Tensor& positiona
 	const uint32_t rows = embd.ne[ 0 ];
 	Tensor result = createTensor( eDataType::FP32, { rowLength, rows } );
 
+	// The token embedding may be block-quantized, there is a shader for every such type
+	const eDataType embType = tokenEmbedding.getType();
+	const bool quantized = isQuantized( embType );
+
 	TensorShape constants;
 	// rowLength
 	constants.ne[ 0 ] = rowLength;
 	// pastTokensCount
 	constants.ne[ 1 ] = pastTokensCount;
-	// outputRowStride
-	constants.ne[ 2 ] = result.nb[ 1 ];
+	// outputRowStride. The quantized shaders get the count of rows in the embedding table instead:
+	// they need it to locate the blocks, and the rows of the output are dense.
+	constants.ne[ 2 ] = quantized ? tokenEmbedding.ne[ 1 ] : result.nb[ 1 ];
 	// embStrides
 	constants.nb[ 0 ] = tokenEmbedding.nb[ 0 ];
 	constants.nb[ 1 ] = tokenEmbedding.nb[ 1 ];
@@ -647,7 +666,7 @@ Tensor MlContext::addRows( const Tensor& tokenEmbedding, const Tensor& positiona
 	constants.nb[ 3 ] = positionalEmbedding.nb[ 1 ];
 	check( cb.update( constants ) );
 
-	bindShader( eComputeShader::addRows );
+	bindShader( quantized ? quantAddRowsShader( embType ) : eComputeShader::addRows );
 	cb.bind();
 	Binder bind;
 	bind.bind( { tokenEmbedding, positionalEmbedding, embd }, { result } );

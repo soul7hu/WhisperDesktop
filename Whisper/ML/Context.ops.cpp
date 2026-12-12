@@ -69,6 +69,83 @@ Tensor MlContext::cwiseBinary( const Tensor& a, const Tensor& b, eComputeShader 
 	return res;
 }
 
+// softmax( k * q ) * v: the attention of the encoder, nothing is masked here.
+// All the keys take part, so the complete row of scores is needed for every query. With all the query rows at
+// once, the scores are a [ keys, queries, heads ] tensor of 32-bit numbers: 172 MiB for the large models.
+// The query rows do not depend on each other, so they are processed in chunks. The scores are then only
+// kept for one chunk, and every chunk writes its own rows of the complete result.
+// Every number is computed by the same shaders, from the same values, in the same order as without the chunks.
+Tensor MlContext::flashAttentionUnmasked( const Tensor& q, const Tensor& k, const Tensor& v )
+{
+	const uint32_t rowsTotal = q.ne[ 1 ];
+	const uint32_t rowsChunk = attentionQueryChunkLength( rowsTotal );
+
+	Tensor res = createTensor( eDataType::FP32, { v.ne[ 1 ], rowsTotal, v.ne[ 2 ], v.ne[ 3 ] } );
+	Tensor scores = createTensor( eDataType::FP32, { k.ne[ 1 ], rowsChunk, k.ne[ 2 ], k.ne[ 3 ] } );
+
+	const float tempScale = (float)( 1.0 / sqrt( (double)(int)q.ne[ 0 ] ) );
+	for( uint32_t rowFirst = 0; rowFirst < rowsTotal; rowFirst += rowsChunk )
+	{
+		// The first chunk uses the tensors themselves. Every other chunk needs views into the same memory
+		// which start at its first row: the engine has no other way to address a part of a tensor.
+		Tensor qChunk = q, resChunk = res;
+		if( 0 != rowFirst )
+		{
+			qChunk = viewOffset( q, rowFirst * q.nb[ 1 ] );
+			resChunk = viewOffset( res, rowFirst * res.nb[ 1 ] );
+		}
+		qChunk.ne[ 1 ] = rowsChunk;
+		resChunk.ne[ 1 ] = rowsChunk;
+
+		profiler.setNextTag( "flashAttn.1" );
+		mulMatInPlace( k, qChunk, scores );
+
+		profiler.setNextTag( "flashAttention" );
+		softMax( scores, tempScale );
+
+		profiler.setNextTag( "flashAttn.2" );
+		mulMatInPlace( v, scores, resChunk );
+	}
+	return res;
+}
+
+Tensor MlContext::viewOffset( const Tensor& a, uint32_t firstElement )
+{
+	ID3D11ShaderResourceView* const sourceSrv = a;
+	if( nullptr == sourceSrv )
+		throw OLE_E_BLANK;
+
+	D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc;
+	sourceSrv->GetDesc( &srvDesc );
+	if( firstElement >= srvDesc.Buffer.NumElements )
+		throw E_INVALIDARG;
+
+	CComPtr<ID3D11Resource> resource;
+	sourceSrv->GetResource( &resource );
+
+	// The new view reaches up to the end of the memory. The shape of the tensor decides which elements are used.
+	srvDesc.Buffer.FirstElement += firstElement;
+	srvDesc.Buffer.NumElements -= firstElement;
+	CComPtr<ID3D11ShaderResourceView> srv;
+	if( FAILED( device()->CreateShaderResourceView( resource, &srvDesc, &srv ) ) )
+		throw E_FAIL;
+
+	CComPtr<ID3D11UnorderedAccessView> uav;
+	ID3D11UnorderedAccessView* const sourceUav = a;
+	if( nullptr != sourceUav )
+	{
+		D3D11_UNORDERED_ACCESS_VIEW_DESC uavDesc;
+		sourceUav->GetDesc( &uavDesc );
+		uavDesc.Buffer.FirstElement += firstElement;
+		uavDesc.Buffer.NumElements -= firstElement;
+		if( FAILED( device()->CreateUnorderedAccessView( resource, &uavDesc, &uav ) ) )
+			throw E_FAIL;
+	}
+
+	Tensor res{ a, srv, uav };
+	return res;
+}
+
 Tensor __declspec( noinline ) MlContext::view2d( const Tensor& a, uint32_t ne0, uint32_t ne1, uint32_t nb1, uint32_t offset )
 {
 	if( 0 != offset )
@@ -206,17 +283,7 @@ Tensor MlContext::flashAttention( const Tensor& q, const Tensor& k, const Tensor
 	if constexpr( enableInexactOptimizations )
 	{
 		if( !masked )
-		{
-			profiler.setNextTag( "flashAttn.1" );
-			Tensor tmp = mulMat( k, q );
-
-			profiler.setNextTag( "flashAttention" );
-			const float tempScale = (float)( 1.0 / sqrt( (double)(int)q.ne[ 0 ] ) );
-			softMax( tmp, tempScale );
-
-			profiler.setNextTag( "flashAttn.2" );
-			return mulMat( v, tmp );
-		}
+			return flashAttentionUnmasked( q, k, v );
 	}
 
 	Tensor res = createTensor( eDataType::FP32, q.ne );

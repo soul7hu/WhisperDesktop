@@ -1,4 +1,4 @@
-#include "stdafx.h"
+﻿#include "stdafx.h"
 #include "WhisperModel.h"
 #include "loaderUtils.h"
 #include "audioConstants.h"
@@ -194,23 +194,21 @@ namespace
 	inline const char* cstr( const CStringA& s ) { return s; }
 
 	// token_embedding is used both as the decoder input-embedding gather (addRows) and as
-	// the output logits projection. To avoid needing a quantized addRows shader, we keep it
-	// as fp16 in VRAM even for quantized models (dequantized at load).
-	constexpr char c_tokenEmbeddingName[] = "decoder.token_embedding.weight";
+	// the output logits projection. Both of them have shaders for the block-quantized types,
+	// so like every other quantized tensor it stays quantized in VRAM.
 
 	// Reusable scratch buffers for streaming tensor payloads.
 	struct TensorLoadBuffers
 	{
 		std::vector<uint8_t> raw;		// raw on-disk bytes (f16/f32/quant blocks)
 		std::vector<uint8_t> repacked;	// SoA bytes for native-quant GPU upload
-		std::vector<uint16_t> fp16;		// dequantized fp16 (fallback / token_embedding)
+		std::vector<uint16_t> fp16;		// dequantized fp16, for the types without a GPU shader
 	};
 
 	// Reads one tensor's payload from the stream and creates the GPU tensor `dest`.
 	// dtOut receives the effective GPU data type (for the caller's postProcess step).
-	// preferNativeQuant=false forces a quantized tensor to be dequantized to fp16.
 	HRESULT loadTensorPayload( ComLight::iReadStream* stm, int ftype, const std::array<int, 4>& ne,
-		bool preferNativeQuant, DirectCompute::Tensor& dest, DirectCompute::eDataType& dtOut,
+		DirectCompute::Tensor& dest, DirectCompute::eDataType& dtOut,
 		TensorLoadBuffers& buf, int64_t& cbVram )
 	{
 		using namespace DirectCompute;
@@ -236,6 +234,16 @@ namespace
 		}
 
 		const size_t nElements = (size_t)(uint32_t)ne[ 0 ] * (uint32_t)ne[ 1 ] * (uint32_t)ne[ 2 ] * (uint32_t)ne[ 3 ];
+
+		// Quantized tensors are stored in whole blocks along the first axis. ggmlTensorBytes() only asserts that,
+		// and release builds have no asserts: a malformed tensor would be sized by a truncated division, and
+		// every tensor after it would be read from a wrong position of the file.
+		if( ggmlIsQuantized( gt ) && 0 != ( (uint32_t)ne[ 0 ] % ggmlBlockSize( gt ) ) )
+		{
+			logError( u8"Invalid model file: a tensor has %i elements per row, which is not a multiple of the %i-element blocks of ggml type %i",
+				ne[ 0 ], (int)ggmlBlockSize( gt ), ftype );
+			return E_INVALIDARG;
+		}
 		const size_t rawBytes = ggmlTensorBytes( gt, nElements );
 		if( rawBytes > UINT_MAX )
 			return DISP_E_OVERFLOW;
@@ -255,7 +263,7 @@ namespace
 			CHECK( dest.createImmutable( dtOut, ne, buf.raw.data() ) );
 			cbVram += (int64_t)rawBytes;
 		}
-		else if( preferNativeQuant && ggmlHasNativeGpuQuant( gt ) )
+		else if( ggmlHasNativeGpuQuant( gt ) )
 		{
 			switch( gt )
 			{
@@ -275,7 +283,7 @@ namespace
 		}
 		else
 		{
-			// Dequantize to fp16: token_embedding, or a quant type without a native GPU
+			// Dequantize to fp16: a quant type without a native GPU
 			// shader (the K-quants).
 			dtOut = eDataType::FP16;
 			try { buf.fp16.resize( nElements ); }
@@ -491,7 +499,11 @@ HRESULT WhisperModel::loadGpu( ComLight::iReadStream* stm, CallbacksImpl& callba
 			break;
 		if( FAILED( hr ) )
 			return hr;
-		if( header.n_dims < 1 || header.n_dims>3 )
+		if( header.n_dims < 1 || header.n_dims > 3 )
+			return E_INVALIDARG;
+		// Tensor names are short identifiers (for example "encoder.blocks.0.attn.query.weight").
+		// Reject negative or implausibly large lengths before CStringA allocates from file data.
+		if( header.length <= 0 || header.length > 1024 )
 			return E_INVALIDARG;
 
 		std::array<int, 4> ne = { 1, 1, 1, 1 };
@@ -513,8 +525,7 @@ HRESULT WhisperModel::loadGpu( ComLight::iReadStream* stm, CallbacksImpl& callba
 		}
 
 		DirectCompute::eDataType dt;
-		const bool preferNativeQuant = ( 0 != name.Compare( c_tokenEmbeddingName ) );
-		CHECK( loadTensorPayload( stm, header.ftype, ne, preferNativeQuant, *p->m_value.dest, dt, loadBuffers, cb ) );
+		CHECK( loadTensorPayload( stm, header.ftype, ne, *p->m_value.dest, dt, loadBuffers, cb ) );
 		CHECK( p->m_value.postProcess( reshape, dt ) );
 		countLoaded++;
 	}
@@ -554,6 +565,8 @@ HRESULT WhisperModel::loadHybrid( ComLight::iReadStream* stm, CallbacksImpl& cal
 			return hr;
 		if( header.n_dims < 1 || header.n_dims > 3 )
 			return E_INVALIDARG;
+		if( header.length <= 0 || header.length > 1024 )
+			return E_INVALIDARG;
 
 		std::array<int, 4> ne = { 1, 1, 1, 1 };
 		CHECK( readBytes( stm, ne.data(), header.n_dims * 4 ) );
@@ -577,8 +590,7 @@ HRESULT WhisperModel::loadHybrid( ComLight::iReadStream* stm, CallbacksImpl& cal
 		}
 
 		DirectCompute::eDataType dt;
-		const bool preferNativeQuant = ( 0 != name.Compare( c_tokenEmbeddingName ) );
-		CHECK( loadTensorPayload( stm, header.ftype, ne, preferNativeQuant, *p->m_value.dest, dt, loadBuffers, cb ) );
+		CHECK( loadTensorPayload( stm, header.ftype, ne, *p->m_value.dest, dt, loadBuffers, cb ) );
 		CHECK( p->m_value.postProcess( reshape, dt ) );
 		countLoaded++;
 	}
@@ -597,7 +609,7 @@ HRESULT WhisperModel::loadHybrid( ComLight::iReadStream* stm, CallbacksImpl& cal
 }
 #endif
 
-HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callbacks )
+HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callbacks, bool hybrid )
 {
 	GgufFile gguf;
 	CHECK( gguf.parse( stm, true ) );	// the 4-byte magic was already consumed by load()
@@ -622,7 +634,11 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
 	// GPU tensors — reuse the legacy name map + per-tensor loader; read each from the
 	// GGUF data section by its offset.
 	CAtlMap<CStringA, PendingTensor> map;
-	populateTensorsMap( map, parameters.n_audio_layer, parameters.n_text_layer, tensors, false );
+	populateTensorsMap( map, parameters.n_audio_layer, parameters.n_text_layer, tensors, hybrid );
+#if BUILD_HYBRID_VERSION
+	// In the hybrid implementation the decoder tensors that are not in the map above live in system RAM
+	CpuCompute::HybridLoader hybridLoader( shared->hybridTensors, parameters.n_text_layer );
+#endif
 
 	DirectCompute::Reshaper reshape;
 	TensorLoadBuffers loadBuffers;
@@ -632,19 +648,31 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
 	for( const GgufTensor& gt : gguf.tensors )
 	{
 		CStringA name( gt.name.c_str() );
+		std::array<int, 4> ne = { (int)gt.ne[ 0 ], (int)gt.ne[ 1 ], (int)gt.ne[ 2 ], (int)gt.ne[ 3 ] };
 		auto p = map.Lookup( name );
 		if( nullptr == p )
+		{
+#if BUILD_HYBRID_VERSION
+			if( hybrid )
+			{
+				if( !allPositive( ne ) || 1 != ne[ 3 ] )
+					return E_INVALIDARG;
+				CHECK( stm->seek( gguf.dataOffset + (int64_t)gt.offset, ComLight::eSeekOrigin::Begin ) );
+				const HRESULT hr = hybridLoader.setupTensor( name, (int)gt.nDims, gt.ggmlType, ne, stm, callbacks.postponedBytes );
+				CHECK( hr );
+				continue;	// S_FALSE: not part of the whisper model (e.g. an embedded mel bank)
+			}
+#endif
 			continue;	// not part of the whisper model (e.g. an embedded mel bank)
+		}
 
-		std::array<int, 4> ne = { (int)gt.ne[ 0 ], (int)gt.ne[ 1 ], (int)gt.ne[ 2 ], (int)gt.ne[ 3 ] };
 		if( !allPositive( ne ) )
 			return E_INVALIDARG;
 
 		CHECK( stm->seek( gguf.dataOffset + (int64_t)gt.offset, ComLight::eSeekOrigin::Begin ) );
 
 		DirectCompute::eDataType dt;
-		const bool preferNativeQuant = ( 0 != name.Compare( c_tokenEmbeddingName ) );
-		CHECK( loadTensorPayload( stm, gt.ggmlType, ne, preferNativeQuant, *p->m_value.dest, dt, loadBuffers, cb ) );
+		CHECK( loadTensorPayload( stm, gt.ggmlType, ne, *p->m_value.dest, dt, loadBuffers, cb ) );
 		CHECK( p->m_value.postProcess( reshape, dt ) );
 		countLoaded++;
 		CHECK( callbacks.call( stm ) );
@@ -655,6 +683,10 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
 		logError( u8"GGUF model is missing tensors - expected %zu, got %zu", map.GetCount(), countLoaded );
 		return E_INVALIDARG;
 	}
+#if BUILD_HYBRID_VERSION
+	if( hybrid )
+		CHECK( hybridLoader.completeLoad( stm, callbacks ) );
+#endif
 
 	constexpr double mulMb = 1.0 / ( 1 << 20 );
 	logDebug( u8"Loaded GGUF model: %zu GPU tensors, %g MB VRAM", countLoaded, mulMb * cb );
@@ -675,7 +707,7 @@ HRESULT WhisperModel::load( ComLight::iReadStream* stm, bool hybrid, const sLoad
 			shared = std::make_shared<ModelShared>();
 			DirectCompute::GpuProfilerSimple gpuProf;
 			CHECK( gpuProf.create() );
-			CHECK( loadGguf( stm, cb ) );
+			CHECK( loadGguf( stm, cb, hybrid ) );
 			CHECK( gpuProf.time( loadTimeGpu ) );
 			loadTimeCpu = cpuPerf.elapsed();
 			return S_OK;

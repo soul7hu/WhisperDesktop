@@ -51,11 +51,11 @@ namespace
 		eModelImplementation val;
 		LPCTSTR str;
 	};
-	static const std::array<sImplString, 3> s_implStrings =
+	// Only the implementations which the library provides. The library refuses the other ones,
+	// so they are not offered. A build with BUILD_HYBRID_VERSION needs the Hybrid entry here.
+	static const std::array<sImplString, 1> s_implStrings =
 	{
 		sImplString{ eModelImplementation::GPU, L"GPU" },
-		sImplString{ eModelImplementation::Hybrid, L"Hybrid" },
-		sImplString{ eModelImplementation::Reference, L"Reference" },
 	};
 }
 

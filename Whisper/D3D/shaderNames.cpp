@@ -2,7 +2,7 @@
 #include "stdafx.h"
 #include "shaderNames.h"
 
-static const std::array<const char*, 45> s_shaderNames = 
+static const std::array<const char*, 56> s_shaderNames = 
 {
 	"add",
 	"addInPlace",
@@ -11,6 +11,11 @@ static const std::array<const char*, 45> s_shaderNames =
 	"addRepeatGelu",
 	"addRepeatScale",
 	"addRows",
+	"addRowsQ40",
+	"addRowsQ41",
+	"addRowsQ5",
+	"addRowsQ51",
+	"addRowsQ8",
 	"convolutionMain",
 	"convolutionMain2",
 	"convolutionMain2Fixed",
@@ -30,7 +35,10 @@ static const std::array<const char*, 45> s_shaderNames =
 	"mulMatByRow",
 	"mulMatByRowTiled",
 	"mulMatByRowTiledEx",
+	"mulMatByRowTiledQ40",
+	"mulMatByRowTiledQ41",
 	"mulMatByRowTiledQ5",
+	"mulMatByRowTiledQ51",
 	"mulMatByRowTiledQ8",
 	"mulMatByScalar",
 	"mulMatDotMain",
@@ -38,7 +46,10 @@ static const std::array<const char*, 45> s_shaderNames =
 	"mulMatMadMain",
 	"mulMatTiled",
 	"mulMatTiledEx",
+	"mulMatTiledQ40",
+	"mulMatTiledQ41",
 	"mulMatTiledQ5",
+	"mulMatTiledQ51",
 	"mulMatTiledQ8",
 	"norm",
 	"normCompat",

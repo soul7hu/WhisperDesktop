@@ -1,4 +1,4 @@
-#include "ggml.h"
+﻿#include "ggml.h"
 
 #if defined(_MSC_VER) || defined(__MINGW32__)
 #include <malloc.h> // using malloc.h with MSC/MINGW
