@@ -137,12 +137,12 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $buildDir = $env:BUILD_DIR
-          $changed = @(git -C $buildDir diff --name-only origin/master)
+          $changed = @(git -C $buildDir diff --ignore-space-at-eol --name-only origin/master)
           $untracked = @(git -C $buildDir ls-files --others --exclude-standard)
           $files = @($changed + $untracked | Sort-Object -Unique)
           foreach ($rel in $files) {
             if ([string]::IsNullOrWhiteSpace($rel)) { continue }
-            if ($rel -like 'patches/*' -or $rel -like '.github/*' -or $rel -like 'scripts/*' -or $rel -like 'WhisperDesktop-test-source.zip') { continue }
+            if ($rel.StartsWith('patches/') -or $rel.StartsWith('.github/') -or $rel.StartsWith('scripts/') -or $rel -eq 'WhisperDesktop-test-source.zip') { continue }
             $src = Join-Path $buildDir $rel
             $dst = Join-Path $env:GITHUB_WORKSPACE $rel
             if (Test-Path -LiteralPath $src) {
