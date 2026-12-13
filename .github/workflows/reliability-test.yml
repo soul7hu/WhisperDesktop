@@ -168,7 +168,280 @@ jobs:
           # Treat allocation failures during the optional alignment pass as a skipped
           # experimental feature rather than an application crash.
           $rep = '#include <limits>' + $nl + '#include <new>'
-          Replace-RegexOnce 'Whisper/Whisper/TokenTimestamps.dtw.cpp' '(?m)^#include <limits>
+          Replace-RegexOnce 'Whisper/Whisper/TokenTimestamps.dtw.cpp' '(?m)^#include <limits>          $pattern = '(?m)^([ \t]*)catch\( HRESULT hr \)\r?\n\1\{\r?\n\1[ \t]*logWarning\( u8"%s: the alignment decode failed with HRESULT 0x%08X, skipping DTW timestamps", __func__, \(unsigned\)hr \);\r?\n\1\}'
+          $rep = '$1catch( HRESULT hr )' + $nl + '$1{' + $nl + '$1    logWarning( u8"%s: the alignment decode failed with HRESULT 0x%08X, skipping DTW timestamps", __func__, (unsigned)hr );' + $nl + '$1}' + $nl + '$1catch( const std::bad_alloc& )' + $nl + '$1{' + $nl + '$1    logWarning( u8"%s: insufficient memory for DTW timestamps, skipping the optional alignment", __func__ );' + $nl + '$1}'
+          Replace-RegexOnce 'Whisper/Whisper/TokenTimestamps.dtw.cpp' $pattern $rep
+
+          $ui = 'Examples/WhisperDesktop/TranscribeDlg.cpp'
+          # Append the new option so saved WebVTT selections keep their old index.
+          $pattern = '(?m)^([ \t]*)transcribeOutFormat\.AddString\( L"SubRip subtitles, word level" \);\r?\n\1transcribeOutFormat\.AddString\( L"WebVTT subtitles" \);'
+          $rep = '$1transcribeOutFormat.AddString( L"WebVTT subtitles" );' + $nl + '$1transcribeOutFormat.AddString( L"SubRip subtitles, word level" );'
+          Replace-RegexOnce $ui $pattern $rep
+          $pattern = '(?m)^([ \t]*)SubRip = 3,\r?\n\1SubRipWords = 4,\r?\n\1WebVTT = 5,'
+          $rep = '$1SubRip = 3,' + $nl + '$1WebVTT = 4,' + $nl + '$1SubRipWords = 5,'
+          Replace-RegexOnce $ui $pattern $rep
+          Replace-RegexOnce $ui 'static const LPCTSTR outputFilters = L"Text files \(\*\.txt\)\\0\*\.txt\\0Text with timestamps \(\*\.txt\)\\0\*\.txt\\0SubRip subtitles \(\*\.srt\)\\0\*\.srt\\0SubRip subtitles, word level \(\*\.srt\)\\0\*\.srt\\0WebVTT subtitles \(\*\.vtt\)\\0\*\.vtt\\0\\0";' 'static const LPCTSTR outputFilters = L"Text files (*.txt)\0*.txt\0Text with timestamps (*.txt)\0*.txt\0SubRip subtitles (*.srt)\0*.srt\0WebVTT subtitles (*.vtt)\0*.vtt\0SubRip subtitles, word level (*.srt)\0*.srt\0\0";'
+          Replace-RegexOnce $ui 'L"\.txt", L"\.txt", L"\.srt", L"\.srt", L"\.vtt"' 'L".txt", L".txt", L".srt", L".vtt", L".srt"'
+          $pattern = '(?m)^([ \t]*)CComPtr<iAudioReader> reader;\r?\n\r?\n\1CHECK_EX\( appState\.mediaFoundation->openAudioFile\( transcribeArgs\.pathMedia, false, &reader \) \);\r?\n\r?\n\1const eOutputFormat format = transcribeArgs\.format;'
+          $rep = '$1const eOutputFormat format = transcribeArgs.format;' + $nl + '$1CComPtr<iAudioReader> reader;' + $nl + '$1CComPtr<iAudioBuffer> fullBuffer;' + $nl + $nl + '$1CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );' + $nl + '$1if( format == eOutputFormat::SubRipWords )' + $nl + '$1    CHECK_EX( appState.mediaFoundation->loadAudioFile( transcribeArgs.pathMedia, false, &fullBuffer ) );'
+          Replace-RegexOnce $ui $pattern $rep
+          $pattern = '(?m)^([ \t]*)CHECK_EX\( context->runStreamed\( fullParams, progressSink, reader \) \);'
+          $rep = '$1if( format == eOutputFormat::SubRipWords )' + $nl + '$1    CHECK_EX( context->runFull( fullParams, fullBuffer ) );' + $nl + '$1else' + $nl + '$1    CHECK_EX( context->runStreamed( fullParams, progressSink, reader ) );'
+          Replace-RegexOnce $ui $pattern $rep
+
+      - name: Compile DirectCompute shaders
+        shell: pwsh
+        run: |
+          Set-Location $env:BUILD_DIR
+          msbuild ComputeShaders\ComputeShaders.vcxproj /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m
+
+      - name: Regenerate embedded shader tables
+        shell: pwsh
+        run: |
+          Set-Location $env:BUILD_DIR
+          dotnet run --project Tools\CompressShaders\CompressShaders.csproj -c Release
+
+      - name: Package complete patched source ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = $env:BUILD_DIR
+          $stage = Join-Path $env:RUNNER_TEMP 'WhisperDesktop-test-source'
+          $zip = Join-Path $root 'WhisperDesktop-test-source.zip'
+          Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Get-ChildItem -Force $root |
+            Where-Object { $_.Name -notin @('.git', 'WhisperDesktop-test-source.zip') } |
+            ForEach-Object { Copy-Item $_.FullName -Destination $stage -Recurse -Force }
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Force
+          Get-Item $zip | Select-Object Name, Length
+
+      - name: Build WhisperDesktop and main examples
+        shell: pwsh
+        run: |
+          Set-Location $env:BUILD_DIR
+          msbuild WhisperCpp.sln /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m '/t:Examples\WhisperDesktop;Examples\main' /p:BuildProjectReferences=true
+
+      - name: Copy validated source changes to test branch
+        if: success()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $buildDir = $env:BUILD_DIR
+          $changed = @(git -C $buildDir diff --name-only origin/master)
+          $untracked = @(git -C $buildDir ls-files --others --exclude-standard)
+          $files = @($changed + $untracked | Sort-Object -Unique)
+          foreach ($rel in $files) {
+            if ([string]::IsNullOrWhiteSpace($rel)) { continue }
+            if ($rel -like 'patches/*' -or $rel -like '.github/*' -or $rel -like 'WhisperDesktop-test-source.zip') { continue }
+            $src = Join-Path $buildDir $rel
+            $dst = Join-Path $env:GITHUB_WORKSPACE $rel
+            if (Test-Path -LiteralPath $src) {
+              New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
+              Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
+            } elseif (Test-Path -LiteralPath $dst) {
+              Remove-Item -LiteralPath $dst -Recurse -Force
+            }
+          }
+          Set-Location $env:GITHUB_WORKSPACE
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "Apply validated DTW and GPU reliability changes [skip ci]"
+            if ($LASTEXITCODE -ne 0) { throw 'Commit failed' }
+            git push origin HEAD:refs/heads/test/reliability-patches
+            if ($LASTEXITCODE -ne 0) { throw 'Push to test branch failed' }
+          } else {
+            Write-Host 'No source changes to commit.'
+          }
+
+      - name: Stage source ZIP for upload
+        if: success()
+        shell: pwsh
+        run: |
+          Copy-Item (Join-Path $env:BUILD_DIR 'WhisperDesktop-test-source.zip') (Join-Path $env:GITHUB_WORKSPACE 'WhisperDesktop-test-source.zip') -Force
+
+      - name: Collect and upload Windows binaries
+        if: success()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $searchRoot = $env:BUILD_DIR
+          $out = Join-Path $env:GITHUB_WORKSPACE 'test-binaries'
+          New-Item -ItemType Directory -Force -Path "$out\WhisperDesktop", "$out\main" | Out-Null
+          function Find-Binary([string] $name) {
+            $found = Get-ChildItem -Path $searchRoot -Recurse -Filter $name |
+              Where-Object { $_.FullName -notlike '*\test-binaries\*' -and $_.FullName -notlike '*\WhisperDesktop-test-source\*' } |
+              Select-Object -First 1
+            if ($null -eq $found) { throw "$name not found" }
+            return $found.FullName
+          }
+          Copy-Item (Find-Binary 'WhisperDesktop.exe') "$out\WhisperDesktop\"
+          Copy-Item 'Examples\WhisperDesktop\Readme.txt' "$out\WhisperDesktop\"
+          Copy-Item (Find-Binary 'main.exe') "$out\main\"
+          Copy-Item 'Examples\main\Readme.txt' "$out\main\"
+          $dll = Find-Binary 'Whisper.dll'
+          Copy-Item $dll "$out\WhisperDesktop\"
+          Copy-Item $dll "$out\main\"
+          Get-ChildItem $out -Recurse -File | Select-Object FullName, Length
+
+      - name: Upload complete source ZIP
+        if: success() && hashFiles('WhisperDesktop-test-source.zip') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: WhisperDesktop-test-source
+          path: WhisperDesktop-test-source.zip
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload Windows x64 binaries
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: WhisperDesktop-test-x64
+          path: test-binaries/WhisperDesktop/
+          retention-days: 30
+          if-no-files-found: error
+ $rep
+          $pattern = '(?m)^([ \t]*)catch\( HRESULT hr \)\r?\n\1\{\r?\n\1[ \t]*logWarning\( u8"%s: the alignment decode failed with HRESULT 0x%08X, skipping DTW timestamps", __func__, \(unsigned\)hr \);\r?\n\1\}'
+          $rep = '$1catch( HRESULT hr )' + $nl + '$1{' + $nl + '$1    logWarning( u8"%s: the alignment decode failed with HRESULT 0x%08X, skipping DTW timestamps", __func__, (unsigned)hr );' + $nl + '$1}' + $nl + '$1catch( const std::bad_alloc& )' + $nl + '$1{' + $nl + '$1    logWarning( u8"%s: insufficient memory for DTW timestamps, skipping the optional alignment", __func__ );' + $nl + '$1}'
+          Replace-RegexOnce 'Whisper/Whisper/TokenTimestamps.dtw.cpp' $pattern $rep
+
+          $ui = 'Examples/WhisperDesktop/TranscribeDlg.cpp'
+          # Append the new option so saved WebVTT selections keep their old index.
+          $pattern = '(?m)^([ \t]*)transcribeOutFormat\.AddString\( L"SubRip subtitles, word level" \);\r?\n\1transcribeOutFormat\.AddString\( L"WebVTT subtitles" \);'
+          $rep = '$1transcribeOutFormat.AddString( L"WebVTT subtitles" );' + $nl + '$1transcribeOutFormat.AddString( L"SubRip subtitles, word level" );'
+          Replace-RegexOnce $ui $pattern $rep
+          $pattern = '(?m)^([ \t]*)SubRip = 3,\r?\n\1SubRipWords = 4,\r?\n\1WebVTT = 5,'
+          $rep = '$1SubRip = 3,' + $nl + '$1WebVTT = 4,' + $nl + '$1SubRipWords = 5,'
+          Replace-RegexOnce $ui $pattern $rep
+          Replace-RegexOnce $ui 'static const LPCTSTR outputFilters = L"Text files \(\*\.txt\)\\0\*\.txt\\0Text with timestamps \(\*\.txt\)\\0\*\.txt\\0SubRip subtitles \(\*\.srt\)\\0\*\.srt\\0SubRip subtitles, word level \(\*\.srt\)\\0\*\.srt\\0WebVTT subtitles \(\*\.vtt\)\\0\*\.vtt\\0\\0";' 'static const LPCTSTR outputFilters = L"Text files (*.txt)\0*.txt\0Text with timestamps (*.txt)\0*.txt\0SubRip subtitles (*.srt)\0*.srt\0WebVTT subtitles (*.vtt)\0*.vtt\0SubRip subtitles, word level (*.srt)\0*.srt\0\0";'
+          Replace-RegexOnce $ui 'L"\.txt", L"\.txt", L"\.srt", L"\.srt", L"\.vtt"' 'L".txt", L".txt", L".srt", L".vtt", L".srt"'
+          $pattern = '(?m)^([ \t]*)CComPtr<iAudioReader> reader;\r?\n\r?\n\1CHECK_EX\( appState\.mediaFoundation->openAudioFile\( transcribeArgs\.pathMedia, false, &reader \) \);\r?\n\r?\n\1const eOutputFormat format = transcribeArgs\.format;'
+          $rep = '$1const eOutputFormat format = transcribeArgs.format;' + $nl + '$1CComPtr<iAudioReader> reader;' + $nl + '$1CComPtr<iAudioBuffer> fullBuffer;' + $nl + $nl + '$1CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );' + $nl + '$1if( format == eOutputFormat::SubRipWords )' + $nl + '$1    CHECK_EX( appState.mediaFoundation->loadAudioFile( transcribeArgs.pathMedia, false, &fullBuffer ) );'
+          Replace-RegexOnce $ui $pattern $rep
+          $pattern = '(?m)^([ \t]*)CHECK_EX\( context->runStreamed\( fullParams, progressSink, reader \) \);'
+          $rep = '$1if( format == eOutputFormat::SubRipWords )' + $nl + '$1    CHECK_EX( context->runFull( fullParams, fullBuffer ) );' + $nl + '$1else' + $nl + '$1    CHECK_EX( context->runStreamed( fullParams, progressSink, reader ) );'
+          Replace-RegexOnce $ui $pattern $rep
+
+      - name: Compile DirectCompute shaders
+        shell: pwsh
+        run: |
+          Set-Location $env:BUILD_DIR
+          msbuild ComputeShaders\ComputeShaders.vcxproj /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m
+
+      - name: Regenerate embedded shader tables
+        shell: pwsh
+        run: |
+          Set-Location $env:BUILD_DIR
+          dotnet run --project Tools\CompressShaders\CompressShaders.csproj -c Release
+
+      - name: Package complete patched source ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = $env:BUILD_DIR
+          $stage = Join-Path $env:RUNNER_TEMP 'WhisperDesktop-test-source'
+          $zip = Join-Path $root 'WhisperDesktop-test-source.zip'
+          Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Get-ChildItem -Force $root |
+            Where-Object { $_.Name -notin @('.git', 'WhisperDesktop-test-source.zip') } |
+            ForEach-Object { Copy-Item $_.FullName -Destination $stage -Recurse -Force }
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Force
+          Get-Item $zip | Select-Object Name, Length
+
+      - name: Build WhisperDesktop and main examples
+        shell: pwsh
+        run: |
+          Set-Location $env:BUILD_DIR
+          msbuild WhisperCpp.sln /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m '/t:Examples\WhisperDesktop;Examples\main' /p:BuildProjectReferences=true
+
+      - name: Copy validated source changes to test branch
+        if: success()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $buildDir = $env:BUILD_DIR
+          $changed = @(git -C $buildDir diff --name-only origin/master)
+          $untracked = @(git -C $buildDir ls-files --others --exclude-standard)
+          $files = @($changed + $untracked | Sort-Object -Unique)
+          foreach ($rel in $files) {
+            if ([string]::IsNullOrWhiteSpace($rel)) { continue }
+            if ($rel -like 'patches/*' -or $rel -like '.github/*' -or $rel -like 'WhisperDesktop-test-source.zip') { continue }
+            $src = Join-Path $buildDir $rel
+            $dst = Join-Path $env:GITHUB_WORKSPACE $rel
+            if (Test-Path -LiteralPath $src) {
+              New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
+              Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
+            } elseif (Test-Path -LiteralPath $dst) {
+              Remove-Item -LiteralPath $dst -Recurse -Force
+            }
+          }
+          Set-Location $env:GITHUB_WORKSPACE
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "Apply validated DTW and GPU reliability changes [skip ci]"
+            if ($LASTEXITCODE -ne 0) { throw 'Commit failed' }
+            git push origin HEAD:refs/heads/test/reliability-patches
+            if ($LASTEXITCODE -ne 0) { throw 'Push to test branch failed' }
+          } else {
+            Write-Host 'No source changes to commit.'
+          }
+
+      - name: Stage source ZIP for upload
+        if: success()
+        shell: pwsh
+        run: |
+          Copy-Item (Join-Path $env:BUILD_DIR 'WhisperDesktop-test-source.zip') (Join-Path $env:GITHUB_WORKSPACE 'WhisperDesktop-test-source.zip') -Force
+
+      - name: Collect and upload Windows binaries
+        if: success()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $searchRoot = $env:BUILD_DIR
+          $out = Join-Path $env:GITHUB_WORKSPACE 'test-binaries'
+          New-Item -ItemType Directory -Force -Path "$out\WhisperDesktop", "$out\main" | Out-Null
+          function Find-Binary([string] $name) {
+            $found = Get-ChildItem -Path $searchRoot -Recurse -Filter $name |
+              Where-Object { $_.FullName -notlike '*\test-binaries\*' -and $_.FullName -notlike '*\WhisperDesktop-test-source\*' } |
+              Select-Object -First 1
+            if ($null -eq $found) { throw "$name not found" }
+            return $found.FullName
+          }
+          Copy-Item (Find-Binary 'WhisperDesktop.exe') "$out\WhisperDesktop\"
+          Copy-Item 'Examples\WhisperDesktop\Readme.txt' "$out\WhisperDesktop\"
+          Copy-Item (Find-Binary 'main.exe') "$out\main\"
+          Copy-Item 'Examples\main\Readme.txt' "$out\main\"
+          $dll = Find-Binary 'Whisper.dll'
+          Copy-Item $dll "$out\WhisperDesktop\"
+          Copy-Item $dll "$out\main\"
+          Get-ChildItem $out -Recurse -File | Select-Object FullName, Length
+
+      - name: Upload complete source ZIP
+        if: success() && hashFiles('WhisperDesktop-test-source.zip') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: WhisperDesktop-test-source
+          path: WhisperDesktop-test-source.zip
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload Windows x64 binaries
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: WhisperDesktop-test-x64
+          path: test-binaries/WhisperDesktop/
+          retention-days: 30
+          if-no-files-found: error
+ $rep
           $pattern = '(?m)^([ \t]*)catch\( HRESULT hr \)\r?\n\1\{\r?\n\1[ \t]*logWarning\( u8"%s: the alignment decode failed with HRESULT 0x%08X, skipping DTW timestamps", __func__, \(unsigned\)hr \);\r?\n\1\}'
           $rep = '$1catch( HRESULT hr )' + $nl + '$1{' + $nl + '$1    logWarning( u8"%s: the alignment decode failed with HRESULT 0x%08X, skipping DTW timestamps", __func__, (unsigned)hr );' + $nl + '$1}' + $nl + '$1catch( const std::bad_alloc& )' + $nl + '$1{' + $nl + '$1    logWarning( u8"%s: insufficient memory for DTW timestamps, skipping the optional alignment", __func__ );' + $nl + '$1}'
           Replace-RegexOnce 'Whisper/Whisper/TokenTimestamps.dtw.cpp' $pattern $rep
