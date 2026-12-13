@@ -115,6 +115,46 @@ jobs:
           $rep = '$1std::vector<float> scores;' + $nl + '$1context.beginDtwWindow( (uint32_t)tokens.size(), (uint32_t)nFrames );' + $nl + '$1try' + $nl + '$1{' + $nl + '$1    context.decode( tokens.data(), (int)tokens.size(), dp, probs, threads );' + $nl + '$1}' + $nl + '$1catch( ... )' + $nl + '$1{' + $nl + '$1    context.endDtwWindow( scores );' + $nl + '$1    throw;' + $nl + '$1}' + $nl + '$1context.endDtwWindow( scores );'
           Replace-RegexOnce 'Whisper/Whisper/TokenTimestamps.dtw.cpp' $pattern $rep
 
+          # Match the actual Whisper decoder dimensions. Alignment-head indices use
+          # the full decoder layer/head counts (not half-sized counts).
+          $pattern = '(?s)([ \t]*)const HeadList\* preset = nullptr;\r?\n.*?\1else\r?\n\1[ \t]+return false;'
+          $rep = '$1const HeadList* preset = nullptr;' + $nl +
+            '$1if( layers == 4 && mp.n_text_state == 1280 && headsPerLayer == 20 && mp.n_mels == 128 )' + $nl +
+            '$1    preset = &aheadsLargeV3Turbo();' + $nl +
+            '$1else if( layers == 32 )' + $nl +
+            '$1{' + $nl +
+            '$1    if( mp.n_text_state != 1280 || headsPerLayer != 20 )' + $nl +
+            '$1        return false;' + $nl +
+            '$1    preset = ( mp.n_mels == 128 ) ? &aheadsLargeV3() : &aheadsLargeV2();' + $nl +
+            '$1}' + $nl +
+            '$1else if( layers == 24 )' + $nl +
+            '$1{' + $nl +
+            '$1    if( mp.n_text_state != 1024 || headsPerLayer != 16 )' + $nl +
+            '$1        return false;' + $nl +
+            '$1    preset = multilingual ? &aheadsMedium() : &aheadsMediumEn();' + $nl +
+            '$1}' + $nl +
+            '$1else if( layers == 12 )' + $nl +
+            '$1{' + $nl +
+            '$1    if( mp.n_text_state != 768 || headsPerLayer != 12 )' + $nl +
+            '$1        return false;' + $nl +
+            '$1    preset = multilingual ? &aheadsSmall() : &aheadsSmallEn();' + $nl +
+            '$1}' + $nl +
+            '$1else if( layers == 6 )' + $nl +
+            '$1{' + $nl +
+            '$1    if( mp.n_text_state != 512 || headsPerLayer != 8 )' + $nl +
+            '$1        return false;' + $nl +
+            '$1    preset = multilingual ? &aheadsBase() : &aheadsBaseEn();' + $nl +
+            '$1}' + $nl +
+            '$1else if( layers == 4 )' + $nl +
+            '$1{' + $nl +
+            '$1    if( mp.n_text_state != 384 || headsPerLayer != 6 )' + $nl +
+            '$1        return false;' + $nl +
+            '$1    preset = multilingual ? &aheadsTiny() : &aheadsTinyEn();' + $nl +
+            '$1}' + $nl +
+            '$1else' + $nl +
+            '$1    return false;'
+          Replace-RegexOnce 'Whisper/Whisper/TokenTimestamps.cpp' $pattern $rep
+
           # CopySubresourceRegion uses an exclusive right coordinate, not a width.
           Replace-RegexOnce 'Whisper/Whisper/DtwStaging.cpp' '\(int\)\( count \* 4 \)' '(int)( ( offsetElements + count ) * 4 )'
 
