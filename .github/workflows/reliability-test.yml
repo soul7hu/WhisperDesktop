@@ -137,25 +137,48 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $buildDir = $env:BUILD_DIR
-          $changed = @(git -C $buildDir diff --ignore-space-at-eol --name-only origin/master)
-          $untracked = @(git -C $buildDir ls-files --others --exclude-standard)
-          $files = @($changed + $untracked | Sort-Object -Unique)
-          foreach ($rel in $files) {
-            if ([string]::IsNullOrWhiteSpace($rel)) { continue }
-            if ($rel.StartsWith('patches/') -or $rel.StartsWith('.github/') -or $rel.StartsWith('scripts/') -or $rel -eq 'WhisperDesktop-test-source.zip') { continue }
+          $paths = @()
+          foreach ($patchName in @(
+            '01-reviewed-performance-and-loader.patch',
+            '02-additional-reliability-fixes.patch',
+            '03-explicit-math-header.patch',
+            '04-explicit-attention-dimension-cast.patch'
+          )) {
+            $patchPath = Join-Path $buildDir "patches\$patchName"
+            $patchText = [IO.File]::ReadAllText($patchPath)
+            foreach ($match in [regex]::Matches($patchText, '(?m)^diff --git a/(.+?) b/')) {
+              $paths += $match.Groups[1].Value
+            }
+            foreach ($match in [regex]::Matches($patchText, '(?m)^--- a/(.+)$')) {
+              $paths += $match.Groups[1].Value
+            }
+          }
+
+          # The correction script also updates the managed interop declarations.
+          $paths += @(
+            'WhisperNet/Internal/iTranscribeResult.cs',
+            'WhisperPS/Internal/iTranscribeResult.cs'
+          )
+          $paths = @($paths | Sort-Object -Unique)
+          Write-Host "Copying $($paths.Count) patched source files to the test branch."
+
+          foreach ($rel in $paths) {
+            $rel = $rel.Replace('\', '/')
+            if ($rel.StartsWith('.github/') -or $rel.StartsWith('patches/') -or $rel.StartsWith('scripts/')) { continue }
             $src = Join-Path $buildDir $rel
             $dst = Join-Path $env:GITHUB_WORKSPACE $rel
             if (Test-Path -LiteralPath $src) {
               New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
-              Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
+              Copy-Item -LiteralPath $src -Destination $dst -Force
             } elseif (Test-Path -LiteralPath $dst) {
-              Remove-Item -LiteralPath $dst -Recurse -Force
+              Remove-Item -LiteralPath $dst -Force
             }
           }
+
           Set-Location $env:GITHUB_WORKSPACE
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -A
+          git add -- $paths
           git diff --cached --quiet
           if ($LASTEXITCODE -ne 0) {
             git commit -m "Apply validated DTW and GPU reliability changes [skip ci]"
