@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "ContextImpl.h"
 #include "Languages.h"
+#include <limits>
 #include "../Utils/Trace/tracing.h"
 using namespace Whisper;
 
@@ -225,7 +226,12 @@ void ContextImpl::expComputeTokenLevelTimestamps( int i_segment, float thold_pt,
 	auto& segment = result_all[ i_segment ];
 	auto& tokens = segment.tokens;
 
-	const int n_samples = energy.size();
+	if( energy.size() > static_cast<size_t>( std::numeric_limits<int>::max() ) )
+	{
+		logWarning( u8"%s: audio energy buffer exceeds the supported timestamp range", __func__ );
+		return;
+	}
+	const int n_samples = static_cast<int>( energy.size() );
 
 	if( n_samples == 0 )
 	{
@@ -235,7 +241,12 @@ void ContextImpl::expComputeTokenLevelTimestamps( int i_segment, float thold_pt,
 
 	const int64_t t0 = segment.t0;
 	const int64_t t1 = segment.t1;
-	const int n = tokens.size();
+	if( tokens.size() > static_cast<size_t>( std::numeric_limits<int>::max() ) )
+	{
+		logWarning( u8"%s: token count exceeds the supported timestamp range", __func__ );
+		return;
+	}
+	const int n = static_cast<int>( tokens.size() );
 
 	if( n == 0 )
 		return;
@@ -322,9 +333,10 @@ void ContextImpl::expComputeTokenLevelTimestamps( int i_segment, float thold_pt,
 				// split the time proportionally to the voice length
 				for( int j = p0 + 1; j <= p1; j++ )
 				{
-					const double ct = tokens[ j - 1 ].t0 + dt * tokens[ j - 1 ].vlen / psum;
-					tokens[ j - 1 ].t1 = ct;
-					tokens[ j ].t0 = ct;
+					const double ct = static_cast<double>( tokens[ j - 1 ].t0 ) +
+						dt * static_cast<double>( tokens[ j - 1 ].vlen ) / psum;
+					tokens[ j - 1 ].t1 = static_cast<int64_t>( ct );
+					tokens[ j ].t0 = static_cast<int64_t>( ct );
 				}
 			}
 
@@ -372,7 +384,7 @@ void ContextImpl::expComputeTokenLevelTimestamps( int i_segment, float thold_pt,
 			for( int k = ss0; k < ss1; k++ )
 				sum += this->energy[ k ];
 
-			const float thold = 0.5 * sum / ns;
+			const float thold = static_cast<float>( 0.5 * sum / ns );
 
 			{
 				int k = s0;

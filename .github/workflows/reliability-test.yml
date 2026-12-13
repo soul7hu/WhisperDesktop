@@ -111,6 +111,7 @@ jobs:
             'Examples/WhisperDesktop/SileroVad.h',
             'Whisper/Whisper/voiceActivityDetection.cpp',
             'Whisper/Whisper/voiceActivityDetection.h',
+            'Whisper/Whisper/ContextImpl.cpp',
             'THIRD_PARTY_NOTICES.md'
           )
           foreach ($rel in $files) {
