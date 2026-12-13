@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "SileroVad.h"
 #include <onnxruntime_cxx_api.h>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <vector>
@@ -18,7 +19,9 @@ namespace WhisperDesktop
 		constexpr float negativeThreshold = 0.35f;
 		constexpr size_t minimumSpeechSamples = sampleRate * 250 / 1000;
 		constexpr size_t minimumSilenceSamples = sampleRate * 100 / 1000;
+		constexpr size_t minimumSilenceAtMaxSamples = sampleRate * 98 / 1000;
 		constexpr size_t speechPaddingSamples = sampleRate * 30 / 1000;
+		constexpr size_t maximumSpeechSamples = sampleRate * 25;
 
 		void setErrorText( std::wstring& error, const char* message )
 		{
@@ -33,9 +36,19 @@ namespace WhisperDesktop
 				error = L"Silero VAD could not load or run its ONNX model.";
 				return;
 			}
-			std::vector<wchar_t> wide( count );
+			std::vector<wchar_t> wide( (size_t)count );
 			MultiByteToWideChar( CP_UTF8, 0, message, -1, wide.data(), count );
 			error.assign( wide.data() );
+		}
+
+		void appendSpeechRegion( std::vector<SpeechRegion>& regions, size_t start, size_t end, size_t sampleCount )
+		{
+			if( end <= start )
+				return;
+			start = start > speechPaddingSamples ? start - speechPaddingSamples : 0;
+			end = std::min( sampleCount, end + speechPaddingSamples );
+			if( end > start && end - start >= minimumSpeechSamples )
+				regions.push_back( { start, end } );
 		}
 	}
 
@@ -44,12 +57,21 @@ namespace WhisperDesktop
 		const float* samples,
 		size_t sampleCount,
 		std::vector<SpeechRegion>& regions,
-		std::wstring& error ) noexcept
+		std::wstring& error,
+		const std::atomic<bool>* cancelRequested ) noexcept
 	{
 		regions.clear();
 		error.clear();
-		if( modelPath == nullptr || *modelPath == L'\0' || samples == nullptr || sampleCount == 0 )
+		if( modelPath == nullptr || *modelPath == L'\0' )
+		{
+			error = L"No Silero VAD model path was provided.";
 			return E_INVALIDARG;
+		}
+		if( samples == nullptr || sampleCount == 0 )
+		{
+			error = L"The decoded audio buffer is empty.";
+			return E_INVALIDARG;
+		}
 
 		try
 		{
@@ -73,12 +95,17 @@ namespace WhisperDesktop
 
 			bool triggered = false;
 			size_t speechStart = 0;
-			size_t lastSpeechEnd = 0;
-			size_t silenceStart = 0;
-			bool silencePending = false;
+			size_t tempEnd = 0;
+			size_t prevEnd = 0;
+			size_t nextStart = 0;
 
 			for( size_t offset = 0; offset < sampleCount; offset += frameSamples )
 			{
+				if( cancelRequested != nullptr && cancelRequested->load( std::memory_order_relaxed ) )
+				{
+					error = L"Silero VAD was cancelled.";
+					return HRESULT_FROM_WIN32( ERROR_CANCELLED );
+				}
 				std::copy( context.begin(), context.end(), input.begin() );
 				const size_t count = std::min( frameSamples, sampleCount - offset );
 				std::fill( input.begin() + contextSamples, input.end(), 0.0f );
@@ -89,75 +116,82 @@ namespace WhisperDesktop
 					Ort::Value::CreateTensor<float>( memory, state.data(), state.size(), stateShape.data(), stateShape.size() ),
 					Ort::Value::CreateTensor<int64_t>( memory, const_cast<int64_t*>( sampleRateTensor.data() ), sampleRateTensor.size(), sampleRateShape.data(), sampleRateShape.size() )
 				};
-
-				auto outputs = session.Run(
-					Ort::RunOptions{ nullptr }, inputNames, inputs.data(), inputs.size(), outputNames, 2 );
+				auto outputs = session.Run( Ort::RunOptions{ nullptr }, inputNames, inputs.data(), inputs.size(), outputNames, 2 );
 				if( outputs.size() != 2 || !outputs[ 0 ].IsTensor() || !outputs[ 1 ].IsTensor() )
+				{
+					error = L"Silero VAD returned an unexpected number or type of tensors.";
 					return HRESULT_FROM_WIN32( ERROR_BAD_FORMAT );
+				}
 				const size_t probabilityCount = outputs[ 0 ].GetTensorTypeAndShapeInfo().GetElementCount();
 				const size_t returnedStateCount = outputs[ 1 ].GetTensorTypeAndShapeInfo().GetElementCount();
 				if( probabilityCount < 1 || returnedStateCount != state.size() )
+				{
+					error = L"Silero VAD returned tensors with unexpected dimensions.";
 					return HRESULT_FROM_WIN32( ERROR_BAD_FORMAT );
+				}
 
 				const float probability = outputs[ 0 ].GetTensorData<float>()[ 0 ];
 				if( !std::isfinite( probability ) )
+				{
+					error = L"Silero VAD returned a non-finite speech probability.";
 					return HRESULT_FROM_WIN32( ERROR_BAD_FORMAT );
-				const float* nextState = outputs[ 1 ].GetTensorData<float>();
-				std::copy_n( nextState, state.size(), state.begin() );
+				}
+				const float* nextStateData = outputs[ 1 ].GetTensorData<float>();
+				std::copy_n( nextStateData, state.size(), state.begin() );
 				std::copy( input.end() - contextSamples, input.end(), context.begin() );
 
 				const size_t frameEnd = offset + count;
-				if( !triggered )
+				if( probability >= speechThreshold )
 				{
-					if( probability >= speechThreshold )
+					if( tempEnd != 0 )
+					{
+						tempEnd = 0;
+						if( nextStart < prevEnd )
+							nextStart = offset;
+					}
+					if( !triggered )
 					{
 						triggered = true;
-						speechStart = offset > speechPaddingSamples ? offset - speechPaddingSamples : 0;
-						lastSpeechEnd = frameEnd;
-						silencePending = false;
+						speechStart = offset;
 					}
-					continue;
+				}
+				else if( probability < negativeThreshold && triggered )
+				{
+					if( tempEnd == 0 )
+						tempEnd = offset;
+					const size_t silenceSamples = frameEnd - tempEnd;
+					if( silenceSamples > minimumSilenceAtMaxSamples )
+						prevEnd = tempEnd;
+					if( silenceSamples >= minimumSilenceSamples )
+					{
+						appendSpeechRegion( regions, speechStart, tempEnd, sampleCount );
+						triggered = false;
+						tempEnd = prevEnd = nextStart = 0;
+					}
 				}
 
-				if( probability >= negativeThreshold )
+				if( triggered && frameEnd - speechStart > maximumSpeechSamples )
 				{
-					lastSpeechEnd = frameEnd;
-					silencePending = false;
-					continue;
-				}
-
-				if( !silencePending )
-				{
-					silencePending = true;
-					silenceStart = offset;
-				}
-				if( frameEnd - silenceStart >= minimumSilenceSamples )
-				{
-					const size_t end = std::min( sampleCount, lastSpeechEnd + speechPaddingSamples );
-					if( end > speechStart && end - speechStart >= minimumSpeechSamples )
-						regions.push_back( { speechStart, end } );
-					triggered = false;
-					silencePending = false;
+					if( prevEnd > 0 )
+					{
+						appendSpeechRegion( regions, speechStart, prevEnd, sampleCount );
+						if( nextStart < prevEnd )
+							triggered = false;
+						else
+							speechStart = nextStart;
+					}
+					else
+					{
+						const size_t splitAt = speechStart + maximumSpeechSamples;
+						appendSpeechRegion( regions, speechStart, splitAt, sampleCount );
+						speechStart = splitAt;
+					}
+					tempEnd = prevEnd = nextStart = 0;
 				}
 			}
 
 			if( triggered )
-			{
-				const size_t end = std::min( sampleCount, lastSpeechEnd + speechPaddingSamples );
-				if( end > speechStart && end - speechStart >= minimumSpeechSamples )
-					regions.push_back( { speechStart, end } );
-			}
-
-			// Join detections separated by brief gaps so Whisper does not split words unnecessarily.
-			std::vector<SpeechRegion> merged;
-			for( const auto& region : regions )
-			{
-				if( !merged.empty() && region.startSample <= merged.back().endSample + sampleRate * 150 / 1000 )
-					merged.back().endSample = std::max( merged.back().endSample, region.endSample );
-				else
-					merged.push_back( region );
-			}
-			regions.swap( merged );
+				appendSpeechRegion( regions, speechStart, tempEnd != 0 ? tempEnd : sampleCount, sampleCount );
 			return S_OK;
 		}
 		catch( const Ort::Exception& ex )

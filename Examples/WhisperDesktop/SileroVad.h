@@ -1,5 +1,6 @@
 #pragma once
 #include <Windows.h>
+#include <atomic>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -19,5 +20,6 @@ namespace WhisperDesktop
 		const float* samples,
 		size_t sampleCount,
 		std::vector<SpeechRegion>& regions,
-		std::wstring& error ) noexcept;
+		std::wstring& error,
+		const std::atomic<bool>* cancelRequested = nullptr ) noexcept;
 }

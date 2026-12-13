@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include "AppState.h"
 #include "Utils/WTL/atlddx.h"
 #include "Utils/WTL/atlcrack.h"
@@ -119,7 +120,9 @@ private:
 		bool translate;
 		eOutputFormat format;
 		Whisper::eResultFlags resultFlags;
-		volatile eVisualState visualState = (eVisualState)0;
+		std::atomic<eVisualState> visualState{ (eVisualState)0 };
+		std::atomic<bool> cancelRequested{ false };
+		std::atomic<bool> noSpeechDetected{ false };
 		uint64_t startTime;
 		int64_t mediaDuration;
 		CString errorMessage;

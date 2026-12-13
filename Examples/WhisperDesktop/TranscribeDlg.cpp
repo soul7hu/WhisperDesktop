@@ -39,13 +39,17 @@ namespace
 			COM_INTERFACE_ENTRY( Whisper::iAudioBuffer )
 		END_COM_MAP()
 
-		HRESULT initialize( const float* samples, size_t count, int64_t startTicks )
+		HRESULT initialize( const float* samples, size_t count, size_t minimumSamples, int64_t startTicks )
 		{
 			if( samples == nullptr || count == 0 || count > UINT32_MAX )
 				return E_INVALIDARG;
 			try
 			{
 				pcm.assign( samples, samples + count );
+				const size_t paddedLength = std::max( minimumSamples, count + (size_t)vadAudioSampleRate );
+				if( paddedLength > UINT32_MAX )
+					return HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
+				pcm.resize( paddedLength, 0.0f );
 			}
 			catch( const std::bad_alloc& )
 			{
@@ -85,7 +89,7 @@ namespace
 
 		object->AddRef();
 		const int64_t startTicks = (int64_t)( (uint64_t)startSample * 10'000'000ULL / vadAudioSampleRate );
-		hr = object->initialize( samples, count, startTicks );
+		hr = object->initialize( samples, count, vadAudioSampleRate * 13 / 10, startTicks );
 		if( SUCCEEDED( hr ) )
 			hr = object->QueryInterface(
 				__uuidof( Whisper::iAudioBuffer ), reinterpret_cast<void**>( &result ) );
@@ -115,6 +119,20 @@ static bool getApplicationDirectory( CString& directory )
 		return false;
 	directory = fullPath.Left( separator + 1 );
 	return true;
+}
+
+static HMODULE loadOnnxRuntimeFromApplicationFolder() noexcept
+{
+	// Keep the app-local DLL loaded. This also satisfies the delay-load thunk.
+	static HMODULE runtime = []() noexcept -> HMODULE
+	{
+		CString directory;
+		if( !getApplicationDirectory( directory ) )
+			return nullptr;
+		const CString path = directory + L"onnxruntime.dll";
+		return LoadLibraryExW( path, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH );
+	}();
+	return runtime;
 }
 
 LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
@@ -365,7 +383,17 @@ void TranscribeDlg::onBrowseVadModel()
 
 void TranscribeDlg::updateVadControls()
 {
-	const BOOL enabled = isChecked( vadEnabled ) ? TRUE : FALSE;
+	const bool runtimeAvailable = loadOnnxRuntimeFromApplicationFolder() != nullptr;
+	if( !runtimeAvailable )
+	{
+		vadEnabled.SetCheck( BST_UNCHECKED );
+		vadEnabled.SetWindowText( L"Silero VAD unavailable (onnxruntime.dll missing)" );
+	}
+	else
+		vadEnabled.SetWindowText( L"Use Silero VAD to skip silent sections (CPU)" );
+
+	const BOOL enabled = runtimeAvailable && isChecked( vadEnabled ) ? TRUE : FALSE;
+	vadEnabled.EnableWindow( runtimeAvailable ? TRUE : FALSE );
 	vadModelPath.EnableWindow( enabled );
 	vadModelBrowse.EnableWindow( enabled );
 }
@@ -390,7 +418,8 @@ void TranscribeDlg::onTranscribe()
 	switch( transcribeArgs.visualState )
 	{
 	case eVisualState::Running:
-		transcribeArgs.visualState = eVisualState::Stopping;
+		transcribeArgs.visualState.store( eVisualState::Stopping, std::memory_order_relaxed );
+		transcribeArgs.cancelRequested.store( true, std::memory_order_relaxed );
 		transcribeButton.EnableWindow( FALSE );
 		return;
 	case eVisualState::Stopping:
@@ -442,7 +471,9 @@ void TranscribeDlg::onTranscribe()
 	cbTranslate.saveSelection( appState );
 	appState.stringStore( regValInput, transcribeArgs.pathMedia );
 
-	vadEnabled.GetCheck() == BST_CHECKED ? transcribeArgs.useVad = true : transcribeArgs.useVad = false;
+	transcribeArgs.useVad = ( vadEnabled.GetCheck() == BST_CHECKED );
+	transcribeArgs.cancelRequested.store( false, std::memory_order_relaxed );
+	transcribeArgs.noSpeechDetected.store( false, std::memory_order_relaxed );
 	vadModelPath.GetWindowText( transcribeArgs.pathVadModel );
 	if( transcribeArgs.useVad && ( transcribeArgs.pathVadModel.IsEmpty() || !PathFileExists( transcribeArgs.pathVadModel ) ) )
 	{
@@ -453,7 +484,7 @@ void TranscribeDlg::onTranscribe()
 	appState.dwordStore( regValVadEnabled, transcribeArgs.useVad ? 1u : 0u );
 
 	setPending( true );
-	transcribeArgs.visualState = eVisualState::Running;
+	transcribeArgs.visualState.store( eVisualState::Running, std::memory_order_relaxed );
 	transcribeButton.SetWindowText( L"Stop" );
 	work.post();
 }
@@ -487,8 +518,9 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHan
 	setPending( false );
 	transcribeButton.SetWindowText( L"Transcribe" );
 	transcribeButton.EnableWindow( TRUE );
-	const bool prematurely = ( transcribeArgs.visualState == eVisualState::Stopping );
-	transcribeArgs.visualState = eVisualState::Idle;
+	const bool prematurely = ( transcribeArgs.visualState.load( std::memory_order_relaxed ) == eVisualState::Stopping );
+	const bool noSpeech = transcribeArgs.noSpeechDetected.load( std::memory_order_relaxed );
+	transcribeArgs.visualState.store( eVisualState::Idle, std::memory_order_relaxed );
 
 	const HRESULT hr = (HRESULT)wParam;
 	if( FAILED( hr ) )
@@ -505,6 +537,12 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHan
 		else
 			transcribeError( failMessage, hr );
 
+		return 0;
+	}
+
+	if( noSpeech && !prematurely )
+	{
+		MessageBox( L"No speech detected. An empty output file was created.", L"Silero VAD", MB_OK | MB_ICONINFORMATION );
 		return 0;
 	}
 
@@ -546,8 +584,15 @@ HRESULT TranscribeDlg::transcribe()
 	CComPtr<iAudioBuffer> fullBuffer;
 
 	CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
+	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+		return S_OK;
+
 	if( transcribeArgs.useVad || format == eOutputFormat::SubRipWords )
+	{
 		CHECK_EX( appState.mediaFoundation->loadAudioFile( transcribeArgs.pathMedia, false, &fullBuffer ) );
+		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+			return S_OK;
+	}
 
 	CAtlFile outputFile;
 	if( format != eOutputFormat::None )
@@ -560,6 +605,8 @@ HRESULT TranscribeDlg::transcribe()
 
 	sFullParams fullParams;
 	CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
+	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+		return S_OK;
 	fullParams.language = transcribeArgs.language;
 	fullParams.setFlag( eFullParamsFlags::Translate, transcribeArgs.translate );
 	fullParams.resetFlag( eFullParamsFlags::PrintRealtime );
@@ -584,21 +631,27 @@ HRESULT TranscribeDlg::transcribe()
 		std::vector<WhisperDesktop::SpeechRegion> detectedSpeech;
 		std::wstring vadError;
 		const HRESULT vadHr = WhisperDesktop::detectSileroSpeech(
-			transcribeArgs.pathVadModel, pcm, sampleCount, detectedSpeech, vadError );
+			transcribeArgs.pathVadModel, pcm, sampleCount, detectedSpeech, vadError,
+			&transcribeArgs.cancelRequested );
+		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) ||
+			vadHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) )
+			return S_OK;
 		if( FAILED( vadHr ) )
 		{
-			transcribeArgs.errorMessage = vadError.empty() ? L"Silero VAD failed." : vadError.c_str();
+			transcribeArgs.errorMessage = vadError.empty() ? L"Silero VAD failed. Check the ONNX model and runtime files." : vadError.c_str();
 			return vadHr;
 		}
 
-		// If VAD detects nothing, keep the full recording rather than risk losing quiet speech.
 		if( detectedSpeech.empty() )
-			detectedSpeech.push_back( { 0, sampleCount } );
+		{
+			CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
+			transcribeArgs.noSpeechDetected.store( true, std::memory_order_relaxed );
+			return S_OK;
+		}
 
-		// Keep context around speech, and make each crop long enough for Whisper's
-		// minimum 1-second spectrogram window.
-		const size_t contextPad = vadAudioSampleRate / 2;
+		const size_t contextPad = vadAudioSampleRate / 4;
 		const size_t minimumRun = vadAudioSampleRate * 13 / 10;
+		const size_t maximumRun = vadAudioSampleRate * 28;
 		std::vector<WhisperDesktop::SpeechRegion> runs;
 		for( const auto& region : detectedSpeech )
 		{
@@ -614,13 +667,26 @@ HRESULT TranscribeDlg::transcribe()
 					start = end > minimumRun ? end - minimumRun : 0;
 			}
 
-			if( !runs.empty() && start <= runs.back().endSample + vadAudioSampleRate / 5 )
-				runs.back().endSample = std::max( runs.back().endSample, end );
-			else
+			if( !runs.empty() )
+			{
+				const size_t combinedEnd = std::max( runs.back().endSample, end );
+				if( start <= runs.back().endSample &&
+					combinedEnd - runs.back().startSample <= maximumRun )
+				{
+					runs.back().endSample = combinedEnd;
+					continue;
+				}
+				if( start < runs.back().endSample )
+					start = runs.back().endSample;
+			}
+			if( end > start )
 				runs.push_back( { start, end } );
 		}
 		if( runs.empty() )
-			runs.push_back( { 0, sampleCount } );
+		{
+			transcribeArgs.errorMessage = L"Speech was detected, but no usable audio interval could be constructed.";
+			return E_FAIL;
+		}
 
 		size_t totalSpeechSamples = 0;
 		for( const auto& run : runs )
@@ -631,44 +697,73 @@ HRESULT TranscribeDlg::transcribe()
 		std::vector<sToken> allTokens;
 		// Each result object is retained because segment text pointers refer to its storage.
 		std::vector<CComPtr<iTranscribeResult>> retainedResults;
+		// NoContext clears previous-run state once at the beginning of each call.
+		// Prompt tokens still carry across the internal windows of this run.
 		fullParams.setFlag( eFullParamsFlags::NoContext );
+		const uint64_t sourceDurationTicks =
+			(uint64_t)sampleCount * 10'000'000ULL / vadAudioSampleRate;
 
 		for( const auto& run : runs )
 		{
+			if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+				break;
+
 			CComPtr<iAudioBuffer> speechBuffer;
 			CHECK_EX( createVadSpeechBuffer(
 				pcm + run.startSample, run.endSample - run.startSample,
 				run.startSample, speechBuffer ) );
 
 			const HRESULT runHr = context->runFull( fullParams, speechBuffer );
+			if( runHr == S_FALSE )
+			{
+				transcribeArgs.errorMessage = L"Whisper skipped an audio interval shorter than one second.";
+				return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
+			}
 			if( FAILED( runHr ) )
 				return runHr;
+
+			const bool stoppedAfterRun = transcribeArgs.cancelRequested.load( std::memory_order_relaxed );
+			if( format != eOutputFormat::None )
+			{
+				CComPtr<iTranscribeResult> part;
+				CHECK_EX( context->getResults( transcribeArgs.resultFlags | eResultFlags::NewObject, &part ) );
+				sTranscribeLength partLength{};
+				CHECK_EX( part->getSize( partLength ) );
+				const uint32_t tokenBase = (uint32_t)allTokens.size();
+				const sSegment* const partSegments = part->getSegments();
+				const sToken* const partTokens = part->getTokens();
+
+				for( uint32_t i = 0; i < partLength.countSegments; i++ )
+				{
+					sSegment segment = partSegments[ i ];
+					segment.firstToken += tokenBase;
+					segment.time.begin.ticks = std::min( segment.time.begin.ticks, sourceDurationTicks );
+					segment.time.end.ticks = std::min( segment.time.end.ticks, sourceDurationTicks );
+					if( segment.time.end.ticks < segment.time.begin.ticks )
+						segment.time.end.ticks = segment.time.begin.ticks;
+					allSegments.push_back( segment );
+				}
+				if( partLength.countTokens != 0 && partTokens != nullptr )
+				{
+					const size_t firstNewToken = allTokens.size();
+					allTokens.insert( allTokens.end(), partTokens, partTokens + partLength.countTokens );
+					for( size_t i = firstNewToken; i < allTokens.size(); i++ )
+					{
+						allTokens[ i ].time.begin.ticks = std::min( allTokens[ i ].time.begin.ticks, sourceDurationTicks );
+						allTokens[ i ].time.end.ticks = std::min( allTokens[ i ].time.end.ticks, sourceDurationTicks );
+						allTokens[ i ].timeDtw.ticks = std::min( allTokens[ i ].timeDtw.ticks, sourceDurationTicks );
+					}
+				}
+				retainedResults.push_back( part );
+			}
+
+			if( stoppedAfterRun )
+				break;
 
 			completedSpeechSamples += run.endSample - run.startSample;
 			const int progress = totalSpeechSamples == 0 ? progressMaxInteger :
 				(int)( completedSpeechSamples * (uint64_t)progressMaxInteger / totalSpeechSamples );
 			progressBar.PostMessage( PBM_SETPOS, progress, 0 );
-
-			if( format == eOutputFormat::None )
-				continue;
-
-			CComPtr<iTranscribeResult> part;
-			CHECK_EX( context->getResults( transcribeArgs.resultFlags | eResultFlags::NewObject, &part ) );
-			sTranscribeLength partLength{};
-			CHECK_EX( part->getSize( partLength ) );
-			const uint32_t tokenBase = (uint32_t)allTokens.size();
-			const sSegment* const partSegments = part->getSegments();
-			const sToken* const partTokens = part->getTokens();
-
-			for( uint32_t i = 0; i < partLength.countSegments; i++ )
-			{
-				sSegment segment = partSegments[ i ];
-				segment.firstToken += tokenBase;
-				allSegments.push_back( segment );
-			}
-			if( partLength.countTokens != 0 && partTokens != nullptr )
-				allTokens.insert( allTokens.end(), partTokens, partTokens + partLength.countTokens );
-			retainedResults.push_back( part );
 		}
 
 		CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
@@ -688,11 +783,22 @@ HRESULT TranscribeDlg::transcribe()
 	}
 
 	// With VAD disabled, keep the existing streaming GPU transcription path unchanged.
-	sProgressSink progressSink{ &progressCallbackStatic, this };
+		sProgressSink progressSink{ &progressCallbackStatic, this };
+	HRESULT transcriptionHr = S_OK;
 	if( format == eOutputFormat::SubRipWords )
-		CHECK_EX( context->runFull( fullParams, fullBuffer ) );
+		transcriptionHr = context->runFull( fullParams, fullBuffer );
 	else
-		CHECK_EX( context->runStreamed( fullParams, progressSink, reader ) );
+		transcriptionHr = context->runStreamed( fullParams, progressSink, reader );
+	if( transcriptionHr == S_FALSE )
+	{
+		transcribeArgs.errorMessage = L"Whisper could not process this audio interval because it is shorter than one second.";
+		return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
+	}
+	if( FAILED( transcriptionHr ) )
+	{
+		getThreadError();
+		return transcriptionHr;
+	}
 
 	CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
 	CHECK_EX( context->timingsPrint() );
@@ -934,7 +1040,7 @@ HRESULT __cdecl TranscribeDlg::newSegmentCallbackStatic( Whisper::iContext* ctx,
 HRESULT __cdecl TranscribeDlg::encoderBeginCallback( Whisper::iContext* ctx, void* user_data ) noexcept
 {
 	TranscribeDlg* dlg = (TranscribeDlg*)user_data;
-	const eVisualState visualState = dlg->transcribeArgs.visualState;
+	const eVisualState visualState = dlg->transcribeArgs.visualState.load( std::memory_order_relaxed );
 	switch( visualState )
 	{
 	case eVisualState::Idle:
