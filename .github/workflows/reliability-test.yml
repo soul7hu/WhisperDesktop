@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: reliability-test-${{ github.ref }}
+  group: reliability-test-\${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -19,7 +19,7 @@ env:
 
 jobs:
   build:
-    name: Apply reviewed patches, package source, build Windows x64
+    name: Prepare, validate, and build Windows x64 test version
     runs-on: windows-latest
     steps:
       - name: Checkout test branch
@@ -31,53 +31,41 @@ jobs:
       - name: Set up .NET SDK
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
+          dotnet-version: \${{ env.DOTNET_VERSION }}
 
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v3
         with:
           vs-version: latest
 
-      - name: Apply cumulative patch set (safe to rerun)
+      - name: Prepare clean source tree from master and apply patches
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          function Reverse-Patch([string] $path) {
-            cmd /c "git apply --reverse --check $path >NUL 2>&1"
-            if ($LASTEXITCODE -eq 0) {
-              cmd /c "git apply --reverse $path"
-              if ($LASTEXITCODE -ne 0) { throw "Could not reverse $path" }
-              Write-Host "Reversed: $path"
-              return
-            }
-            cmd /c "git apply --check $path >NUL 2>&1"
-            if ($LASTEXITCODE -eq 0) {
-              Write-Host "Already reversed: $path"
-              return
-            }
-            throw "Patch state is unclear: $path"
+          $buildDir = Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build'
+          Remove-Item $buildDir -Recurse -Force -ErrorAction SilentlyContinue
+          git fetch origin master
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch master' }
+          git worktree add --detach $buildDir origin/master
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create clean source worktree' }
+
+          # Carry the test workflow, patch set, and review notes into the clean source tree.
+          $patchDir = Join-Path $buildDir 'patches'
+          New-Item -ItemType Directory -Force -Path $patchDir | Out-Null
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'patches\*.patch') $patchDir -Force
+          $githubDir = Join-Path $buildDir '.github'
+          New-Item -ItemType Directory -Force -Path $githubDir | Out-Null
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE '.github\*') $githubDir -Recurse -Force
+          foreach ($name in @('RELIABILITY_NOTES.md', 'TEST_BUILD.md', 'THIRD_PARTY_NOTICES.md')) {
+            $src = Join-Path $env:GITHUB_WORKSPACE $name
+            if (Test-Path $src) { Copy-Item $src $buildDir -Force }
           }
-          # If the cumulative patch is already present, reset only it. Otherwise
-          # reset the previous patch set in reverse application order.
-          cmd /c "git apply --reverse --check patches/01-reviewed-performance-and-loader.patch >NUL 2>&1"
-          if ($LASTEXITCODE -eq 0) {
-            cmd /c "git apply --reverse patches/01-reviewed-performance-and-loader.patch"
-            if ($LASTEXITCODE -ne 0) { throw "Could not reverse the cumulative patch" }
-          } else {
-            Reverse-Patch 'patches/04-explicit-attention-dimension-cast.patch'
-            Reverse-Patch 'patches/03-explicit-math-header.patch'
-            Reverse-Patch 'patches/02-additional-reliability-fixes.patch'
-            Reverse-Patch 'patches/00-reviewed-performance-and-loader-base.patch'
-          }
+
+          Set-Location $buildDir
           function Apply-Patch([string] $path) {
-            cmd /c "git apply --reverse --check $path >NUL 2>&1"
-            if ($LASTEXITCODE -eq 0) {
-              Write-Host "Already applied: $path"
-              return
-            }
-            cmd /c "git apply --3way --check $path"
+            cmd /c "git apply --check $path"
             if ($LASTEXITCODE -ne 0) { throw "Patch check failed: $path" }
-            cmd /c "git apply --3way $path"
+            cmd /c "git apply $path"
             if ($LASTEXITCODE -ne 0) { throw "Patch application failed: $path" }
             Write-Host "Applied: $path"
           }
@@ -85,11 +73,15 @@ jobs:
           Apply-Patch 'patches/02-additional-reliability-fixes.patch'
           Apply-Patch 'patches/03-explicit-math-header.patch'
           Apply-Patch 'patches/04-explicit-attention-dimension-cast.patch'
+          git diff --check
+          if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
+          Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8
 
       - name: Correct DTW edge cases and enable word-level full-buffer mode
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          Set-Location $env:BUILD_DIR
           $nl = [Environment]::NewLine
           function Replace-RegexOnce([string] $path, [string] $pattern, [string] $replacement) {
             $content = [IO.File]::ReadAllText($path)
@@ -186,34 +178,21 @@ jobs:
 
       - name: Compile DirectCompute shaders
         shell: pwsh
-        run: msbuild ComputeShaders\ComputeShaders.vcxproj /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m
+        run: |
+          Set-Location $env:BUILD_DIR
+          msbuild ComputeShaders\ComputeShaders.vcxproj /p:Configuration=\${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m
 
       - name: Regenerate embedded shader tables
         shell: pwsh
-        run: dotnet run --project Tools\CompressShaders\CompressShaders.csproj -c Release
-
-      - name: Commit applied source and generated shader tables to test branch
-        shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -A
-          git diff --cached --quiet
-          if ($LASTEXITCODE -ne 0) {
-            git commit -m "Apply reliability and performance test patches [skip ci]"
-            if ($LASTEXITCODE -ne 0) { throw 'Commit failed' }
-            git push origin HEAD:refs/heads/test/reliability-patches
-            if ($LASTEXITCODE -ne 0) { throw 'Push to test branch failed' }
-          } else {
-            Write-Host 'No source changes to commit.'
-          }
+          Set-Location $env:BUILD_DIR
+          dotnet run --project Tools\CompressShaders\CompressShaders.csproj -c Release
 
       - name: Package complete patched source ZIP
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $root = $env:GITHUB_WORKSPACE
+          $root = $env:BUILD_DIR
           $stage = Join-Path $env:RUNNER_TEMP 'WhisperDesktop-test-source'
           $zip = Join-Path $root 'WhisperDesktop-test-source.zip'
           Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
@@ -226,30 +205,61 @@ jobs:
 
       - name: Build WhisperDesktop and main examples
         shell: pwsh
-        run: >
-          msbuild WhisperCpp.sln
-          /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m
-          '/t:Examples\WhisperDesktop;Examples\main'
-          /p:BuildProjectReferences=true
+        run: |
+          Set-Location $env:BUILD_DIR
+          msbuild WhisperCpp.sln /p:Configuration=\${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m '/t:Examples\WhisperDesktop;Examples\main' /p:BuildProjectReferences=true
 
-      - name: Upload complete source ZIP
-        if: always() && hashFiles('WhisperDesktop-test-source.zip') != ''
-        uses: actions/upload-artifact@v7
-        with:
-          name: WhisperDesktop-test-source
-          path: WhisperDesktop-test-source.zip
-          retention-days: 30
-          if-no-files-found: error
+      - name: Copy validated source changes to test branch
+        if: success()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $buildDir = $env:BUILD_DIR
+          $changed = @(git -C $buildDir diff --name-only origin/master)
+          $untracked = @(git -C $buildDir ls-files --others --exclude-standard)
+          $files = @($changed + $untracked | Sort-Object -Unique)
+          foreach ($rel in $files) {
+            if ([string]::IsNullOrWhiteSpace($rel)) { continue }
+            if ($rel -like 'patches/*' -or $rel -like '.github/*' -or $rel -like 'WhisperDesktop-test-source.zip') { continue }
+            $src = Join-Path $buildDir $rel
+            $dst = Join-Path $env:GITHUB_WORKSPACE $rel
+            if (Test-Path -LiteralPath $src) {
+              New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
+              Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
+            } elseif (Test-Path -LiteralPath $dst) {
+              Remove-Item -LiteralPath $dst -Recurse -Force
+            }
+          }
+          Set-Location $env:GITHUB_WORKSPACE
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "Apply validated DTW and GPU reliability changes [skip ci]"
+            if ($LASTEXITCODE -ne 0) { throw 'Commit failed' }
+            git push origin HEAD:refs/heads/test/reliability-patches
+            if ($LASTEXITCODE -ne 0) { throw 'Push to test branch failed' }
+          } else {
+            Write-Host 'No source changes to commit.'
+          }
+
+      - name: Stage source ZIP for upload
+        if: success()
+        shell: pwsh
+        run: |
+          Copy-Item (Join-Path $env:BUILD_DIR 'WhisperDesktop-test-source.zip') (Join-Path $env:GITHUB_WORKSPACE 'WhisperDesktop-test-source.zip') -Force
 
       - name: Collect and upload Windows binaries
         if: success()
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $searchRoot = $env:BUILD_DIR
           $out = Join-Path $env:GITHUB_WORKSPACE 'test-binaries'
           New-Item -ItemType Directory -Force -Path "$out\WhisperDesktop", "$out\main" | Out-Null
           function Find-Binary([string] $name) {
-            $found = Get-ChildItem -Path $env:GITHUB_WORKSPACE -Recurse -Filter $name |
+            $found = Get-ChildItem -Path $searchRoot -Recurse -Filter $name |
               Where-Object { $_.FullName -notlike '*\test-binaries\*' -and $_.FullName -notlike '*\WhisperDesktop-test-source\*' } |
               Select-Object -First 1
             if ($null -eq $found) { throw "$name not found" }
@@ -263,6 +273,15 @@ jobs:
           Copy-Item $dll "$out\WhisperDesktop\"
           Copy-Item $dll "$out\main\"
           Get-ChildItem $out -Recurse -File | Select-Object FullName, Length
+
+      - name: Upload complete source ZIP
+        if: success() && hashFiles('WhisperDesktop-test-source.zip') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: WhisperDesktop-test-source
+          path: WhisperDesktop-test-source.zip
+          retention-days: 30
+          if-no-files-found: error
 
       - name: Upload Windows x64 binaries
         if: success()
