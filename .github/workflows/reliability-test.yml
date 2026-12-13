@@ -147,10 +147,10 @@ jobs:
             $patchPath = Join-Path $buildDir "patches\$patchName"
             $patchText = [IO.File]::ReadAllText($patchPath)
             foreach ($match in [regex]::Matches($patchText, '(?m)^diff --git a/(.+?) b/')) {
-              $paths += $match.Groups[1].Value
+              $paths += $match.Groups[1].Value.Trim()
             }
-            foreach ($match in [regex]::Matches($patchText, '(?m)^--- a/(.+)$')) {
-              $paths += $match.Groups[1].Value
+            foreach ($match in [regex]::Matches($patchText, '(?m)^--- a/(.+?)\r?$')) {
+              $paths += $match.Groups[1].Value.Trim()
             }
           }
 
