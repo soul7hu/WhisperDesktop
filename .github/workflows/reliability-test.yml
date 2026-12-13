@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: reliability-test-\${{ github.ref }}
+  group: reliability-test-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -31,7 +31,7 @@ jobs:
       - name: Set up .NET SDK
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: \${{ env.DOTNET_VERSION }}
+          dotnet-version: ${{ env.DOTNET_VERSION }}
 
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v3
@@ -180,7 +180,7 @@ jobs:
         shell: pwsh
         run: |
           Set-Location $env:BUILD_DIR
-          msbuild ComputeShaders\ComputeShaders.vcxproj /p:Configuration=\${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m
+          msbuild ComputeShaders\ComputeShaders.vcxproj /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m
 
       - name: Regenerate embedded shader tables
         shell: pwsh
@@ -207,7 +207,7 @@ jobs:
         shell: pwsh
         run: |
           Set-Location $env:BUILD_DIR
-          msbuild WhisperCpp.sln /p:Configuration=\${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m '/t:Examples\WhisperDesktop;Examples\main' /p:BuildProjectReferences=true
+          msbuild WhisperCpp.sln /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m '/t:Examples\WhisperDesktop;Examples\main' /p:BuildProjectReferences=true
 
       - name: Copy validated source changes to test branch
         if: success()
