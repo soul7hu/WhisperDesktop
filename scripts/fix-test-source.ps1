@@ -153,6 +153,8 @@ $rep = '$1if( count > UINT_MAX / 4u )' + $nl +
     '$1    CD3D11_BUFFER_DESC desc{ count * 4u, 0, D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ };'
 Replace-RegexOnce 'Whisper/Whisper/DtwStaging.cpp' $pattern $rep
 
+Replace-Once 'Whisper/Whisper/WhisperContext.cpp' 'const uint32_t strideToken = ldp.M * heads;' 'const size_t strideToken = (size_t)ldp.M * heads;'
+
 # The staging buffer is system memory, not local video memory.
 Replace-Once 'Whisper/Whisper/WhisperContext.cpp' 'res = _mm_insert_epi64( res, (int64_t)dtwStaging.getMemoryUse(), 1 );' 'res = _mm_add_epi64( res, _mm_cvtsi64_si128( (int64_t)dtwStaging.getMemoryUse() ) );'
 
