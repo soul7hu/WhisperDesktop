@@ -260,6 +260,15 @@ void TranscribeDlg::onRunCli()
 	CString arguments;
 	cliArguments.GetWindowText( arguments );
 	arguments.Trim();
+	// Accept either raw arguments or the complete command copied from a terminal.
+	constexpr int quotedExeLength = 17;
+	constexpr int exeLength = 15;
+	if( arguments.Left( quotedExeLength ).CompareNoCase( L"\\"whisper-cli.exe\\"" ) == 0 )
+		arguments = arguments.Mid( quotedExeLength );
+	else if( arguments.Left( exeLength ).CompareNoCase( L"whisper-cli.exe" ) == 0 &&
+		( arguments.GetLength() == exeLength || arguments[ exeLength ] == L' ' || arguments[ exeLength ] == L'\t' ) )
+		arguments = arguments.Mid( exeLength );
+	arguments.TrimLeft();
 	if( arguments.IsEmpty() )
 	{
 		MessageBox( L"Enter Whisper CLI arguments first.", L"Whisper CLI", MB_OK | MB_ICONINFORMATION );
