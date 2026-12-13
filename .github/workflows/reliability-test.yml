@@ -37,14 +37,40 @@ jobs:
         with:
           vs-version: latest
 
-      - name: Apply patch set (safe to rerun)
+      - name: Apply cumulative patch set (safe to rerun)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          function Reverse-Patch([string] $path) {
+            cmd /c "git apply --reverse --check $path >NUL 2>&1"
+            if ($LASTEXITCODE -eq 0) {
+              cmd /c "git apply --reverse $path"
+              if ($LASTEXITCODE -ne 0) { throw "Could not reverse $path" }
+              Write-Host "Reversed: $path"
+              return
+            }
+            cmd /c "git apply --check $path >NUL 2>&1"
+            if ($LASTEXITCODE -eq 0) {
+              Write-Host "Already reversed: $path"
+              return
+            }
+            throw "Patch state is unclear: $path"
+          }
+          # If the cumulative patch is already present, reset only it. Otherwise
+          # reset the previous patch set in reverse application order.
+          cmd /c "git apply --reverse --check patches/01-reviewed-performance-and-loader.patch >NUL 2>&1"
+          if ($LASTEXITCODE -eq 0) {
+            cmd /c "git apply --reverse patches/01-reviewed-performance-and-loader.patch"
+            if ($LASTEXITCODE -ne 0) { throw "Could not reverse the cumulative patch" }
+          } else {
+            Reverse-Patch 'patches/04-explicit-attention-dimension-cast.patch'
+            Reverse-Patch 'patches/03-explicit-math-header.patch'
+            Reverse-Patch 'patches/02-additional-reliability-fixes.patch'
+            Reverse-Patch 'patches/00-reviewed-performance-and-loader-base.patch'
+          }
           function Apply-Patch([string] $path) {
             cmd /c "git apply --reverse --check $path >NUL 2>&1"
-            $reverseExit = $LASTEXITCODE
-            if ($reverseExit -eq 0) {
+            if ($LASTEXITCODE -eq 0) {
               Write-Host "Already applied: $path"
               return
             }
@@ -58,6 +84,124 @@ jobs:
           Apply-Patch 'patches/02-additional-reliability-fixes.patch'
           Apply-Patch 'patches/03-explicit-math-header.patch'
           Apply-Patch 'patches/04-explicit-attention-dimension-cast.patch'
+
+      - name: Correct DTW edge cases and enable word-level full-buffer mode
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Replace-Once([string] $path, [string] $old, [string] $new) {
+            $content = [IO.File]::ReadAllText($path)
+            $count = [regex]::Matches($content, [regex]::Escape($old)).Count
+            if ($count -eq 0 -and $content.Contains($new)) { return }
+            if ($count -ne 1) { throw "Expected exactly one target in $path; found $count" }
+            $content = $content.Replace($old, $new)
+            [IO.File]::WriteAllText($path, $content, [Text.UTF8Encoding]::new($false))
+          }
+
+          Replace-Once 'Whisper/Whisper/TokenTimestamps.dtw.cpp' 'while( it > 0 || im > 0 )' 'while( it > 0 )'
+          Replace-Once 'Whisper/Whisper/TokenTimestamps.dtw.cpp' @'
+          const Vocabulary& vocab = model.shared->vocab;
+          '@ @'
+          if( nFrames <= 0 )
+            return;
+          const Vocabulary& vocab = model.shared->vocab;
+          '@
+          Replace-Once 'Whisper/Whisper/TokenTimestamps.dtw.cpp' @'
+          int32_t idx = (int32_t)im + off;
+          // "reflect" padding, as in numpy.pad( mode = "reflect" )
+          if( idx < 0 )
+            idx = -idx;
+          else if( idx >= (int32_t)nFrames )
+            idx = 2 * ( (int32_t)nFrames - 1 ) - idx;
+          window[ (size_t)( off + half ) ] = row[ (size_t)idx * nHeads + ih ];
+          '@ @'
+          int32_t idx = (int32_t)im + off;
+          // "reflect" padding, as in numpy.pad( mode = "reflect" ), including very short clips.
+          if( nFrames <= 1 )
+            idx = 0;
+          else
+          {
+            const int32_t period = 2 * ( (int32_t)nFrames - 1 );
+            idx %= period;
+            if( idx < 0 )
+              idx += period;
+            if( idx >= (int32_t)nFrames )
+              idx = period - idx;
+          }
+          window[ (size_t)( off + half ) ] = row[ (size_t)idx * nHeads + ih ];
+          '@
+          Replace-Once 'Whisper/Whisper/WhisperContext.cpp' @'
+          dtwCapture.M = M;
+          dtwCapture.capturing = true;
+          dtwTokens = N;
+          dtwScores.assign( (size_t)N * M * dtwCapture.heads.size(), 0.0f );
+          '@ @'
+          dtwCapture.capturing = false;
+          dtwCapture.M = M;
+          dtwTokens = N;
+          dtwScores.assign( (size_t)N * M * dtwCapture.heads.size(), 0.0f );
+          dtwCapture.capturing = true;
+          '@
+          Replace-Once 'Whisper/Whisper/TokenTimestamps.dtw.cpp' @'
+          context.beginDtwWindow( (uint32_t)tokens.size(), (uint32_t)nFrames );
+          context.decode( tokens.data(), (int)tokens.size(), dp, probs, threads );
+          std::vector<float> scores;
+          context.endDtwWindow( scores );
+          '@ @'
+          std::vector<float> scores;
+          context.beginDtwWindow( (uint32_t)tokens.size(), (uint32_t)nFrames );
+          try
+          {
+            context.decode( tokens.data(), (int)tokens.size(), dp, probs, threads );
+          }
+          catch( ... )
+          {
+            context.endDtwWindow( scores );
+            throw;
+          }
+          context.endDtwWindow( scores );
+          '@
+
+          $ui = 'Examples/WhisperDesktop/TranscribeDlg.cpp'
+          Replace-Once $ui @'
+          transcribeOutFormat.AddString( L"SubRip subtitles, word level" );
+          transcribeOutFormat.AddString( L"WebVTT subtitles" );
+          '@ @'
+          transcribeOutFormat.AddString( L"WebVTT subtitles" );
+          transcribeOutFormat.AddString( L"SubRip subtitles, word level" );
+          '@
+          Replace-Once $ui @'
+          SubRip = 3,
+          SubRipWords = 4,
+          WebVTT = 5,
+          '@ @'
+          SubRip = 3,
+          WebVTT = 4,
+          SubRipWords = 5,
+          '@
+          Replace-Once $ui 'static const LPCTSTR outputFilters = L"Text files (*.txt)\0*.txt\0Text with timestamps (*.txt)\0*.txt\0SubRip subtitles (*.srt)\0*.srt\0SubRip subtitles, word level (*.srt)\0*.srt\0WebVTT subtitles (*.vtt)\0*.vtt\0\0";' 'static const LPCTSTR outputFilters = L"Text files (*.txt)\0*.txt\0Text with timestamps (*.txt)\0*.txt\0SubRip subtitles (*.srt)\0*.srt\0WebVTT subtitles (*.vtt)\0*.vtt\0SubRip subtitles, word level (*.srt)\0*.srt\0\0";'
+          Replace-Once $ui 'L".txt", L".txt", L".srt", L".srt", L".vtt"' 'L".txt", L".txt", L".srt", L".vtt", L".srt"'
+          Replace-Once $ui @'
+          CComPtr<iAudioReader> reader;
+
+          CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
+
+          const eOutputFormat format = transcribeArgs.format;
+          '@ @'
+          const eOutputFormat format = transcribeArgs.format;
+          CComPtr<iAudioReader> reader;
+          CComPtr<iAudioBuffer> fullBuffer;
+
+          CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
+          if( format == eOutputFormat::SubRipWords )
+            CHECK_EX( appState.mediaFoundation->loadAudioFile( transcribeArgs.pathMedia, false, &fullBuffer ) );
+          '@
+          Replace-Once $ui 'CHECK_EX( context->runStreamed( fullParams, progressSink, reader ) );' @'
+          if( format == eOutputFormat::SubRipWords )
+            CHECK_EX( context->runFull( fullParams, fullBuffer ) );
+          else
+            CHECK_EX( context->runStreamed( fullParams, progressSink, reader ) );
+          '@
 
       - name: Compile DirectCompute shaders
         shell: pwsh
@@ -76,7 +220,7 @@ jobs:
           git add -A
           git diff --cached --quiet
           if ($LASTEXITCODE -ne 0) {
-            git commit -m "Apply reliability and performance test patches"
+            git commit -m "Apply reliability and performance test patches [skip ci]"
             if ($LASTEXITCODE -ne 0) { throw 'Commit failed' }
             git push origin HEAD:refs/heads/test/reliability-patches
             if ($LASTEXITCODE -ne 0) { throw 'Push to test branch failed' }
