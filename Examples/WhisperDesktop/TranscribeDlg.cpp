@@ -105,13 +105,17 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 	{
 		if( cliModel.IsEmpty() )
 		{
-			const CString candidate = applicationDirectory + L"ggml-large-v3-turbo.bin";
+			CString candidate = applicationDirectory + L"ggml-large-v3-turbo.bin";
+			if( !PathFileExists( candidate ) )
+				candidate = applicationDirectory + L"WhisperCLI\\ggml-large-v3-turbo.bin";
 			if( PathFileExists( candidate ) )
 				cliModel = candidate;
 		}
 		if( cliVadModel.IsEmpty() )
 		{
-			const CString candidate = applicationDirectory + L"ggml-silero-v6.2.0.bin";
+			CString candidate = applicationDirectory + L"ggml-silero-v6.2.0.bin";
+			if( !PathFileExists( candidate ) )
+				candidate = applicationDirectory + L"WhisperCLI\\ggml-silero-v6.2.0.bin";
 			if( PathFileExists( candidate ) )
 				cliVadModel = candidate;
 		}
@@ -520,7 +524,7 @@ CString TranscribeDlg::makeCliArguments()
 
 void TranscribeDlg::updateCliPreview()
 {
-	CString preview = L"whisper-cli.exe ";
+	CString preview = L"WhisperCLI\\whisper-cli.exe ";
 	preview += makeCliArguments();
 	cliPreview.SetWindowText( preview );
 }
@@ -598,10 +602,15 @@ void TranscribeDlg::onRunCli()
 		reportError( m_hWnd, L"Unable to determine the application folder", L"Whisper CLI", getLastHr() );
 		return;
 	}
-	const CString cliPath = applicationDirectory + L"whisper-cli.exe";
+	const CString cliDirectory = applicationDirectory + L"WhisperCLI\\";
+	const CString cliPath = cliDirectory + L"whisper-cli.exe";
 	if( !PathFileExists( cliPath ) )
 	{
-		reportError( m_hWnd, L"whisper-cli.exe was not found beside WhisperDesktop.exe", L"Whisper CLI", HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND ) );
+		reportError(
+			m_hWnd,
+			L"whisper-cli.exe was not found in the WhisperCLI subfolder. Create a folder named WhisperCLI beside WhisperDesktop.exe, then extract the contents of the ZIP's Release folder into it.",
+			L"Whisper CLI",
+			HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND ) );
 		return;
 	}
 
@@ -616,7 +625,7 @@ void TranscribeDlg::onRunCli()
 	PROCESS_INFORMATION process{};
 	const BOOL created = CreateProcessW(
 		cliPath, commandLine.GetBuffer(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE,
-		nullptr, applicationDirectory, &startup, &process );
+		nullptr, cliDirectory, &startup, &process );
 	commandLine.ReleaseBuffer();
 	if( !created )
 	{
