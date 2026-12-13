@@ -155,6 +155,9 @@ jobs:
             '$1    return false;'
           Replace-RegexOnce 'Whisper/Whisper/TokenTimestamps.cpp' $pattern $rep
 
+          # The D3D11 staging buffer is system memory, so account for it in the CPU lane.
+          Replace-RegexOnce 'Whisper/Whisper/WhisperContext.cpp' 'res = _mm_insert_epi64\( res, \(int64_t\)dtwStaging\.getMemoryUse\(\), 1 \);' 'res = _mm_add_epi64( res, _mm_cvtsi64_si128( (int64_t)dtwStaging.getMemoryUse() ) );'
+
           # CopySubresourceRegion uses an exclusive right coordinate, not a width.
           Replace-RegexOnce 'Whisper/Whisper/DtwStaging.cpp' '\(int\)\( count \* 4 \)' '(int)( ( offsetElements + count ) * 4 )'
 
