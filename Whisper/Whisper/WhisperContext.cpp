@@ -715,7 +715,7 @@ void WhisperContext::captureDtwScores( const Tensor& KQ, const sLayerDecParams& 
 		return;
 
 	const size_t heads = dtwCapture.heads.size();
-	const uint32_t strideToken = ldp.M * heads;
+	const size_t strideToken = (size_t)ldp.M * heads;
 	for( uint32_t it = 0; it < ldp.N; it++ )
 	{
 		const size_t base = (size_t)it * strideToken + column;
