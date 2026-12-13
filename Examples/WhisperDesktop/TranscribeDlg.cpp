@@ -480,14 +480,11 @@ CString TranscribeDlg::makeCliArguments()
 		arguments += quoteCliPath( audio );
 		arguments += L" ";
 	}
-	if( language.IsEmpty() || language.CompareNoCase( L"auto" ) == 0 )
-		arguments += L"-dl ";
-	else
-	{
-		arguments += L"-l ";
-		arguments += language;
-		arguments += L" ";
-	}
+	if( language.IsEmpty() )
+		language = L"auto";
+	arguments += L"-l ";
+	arguments += language;
+	arguments += L" ";
 	if( isChecked( cliVadEnabled ) && !vadModel.IsEmpty() )
 	{
 		arguments += L"--vad -vm ";
