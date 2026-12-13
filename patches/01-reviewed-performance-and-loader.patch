@@ -997,7 +997,8 @@ index 0000000..3f188a2
 +		uint32_t capacityElements = 0;
 +
 +	public:
-+		~DtwStagingBuffer();+
++		~DtwStagingBuffer();
++
 +		// Copy `count` floats starting at `offsetElements` of the FP32 GPU buffer
 +		// behind `srv` into `rdi`, through a staging buffer which is grown on demand.
 +		void download( struct ID3D11ShaderResourceView* srv, uint32_t offsetElements, uint32_t count, float* rdi );
@@ -1996,7 +1997,8 @@ index 25fa85e..34812c1 100644
  		}
  
  		DirectCompute::eDataType dt;
--		const bool preferNativeQuant = ( 0 != name.Compare( c_tokenEmbeddingName ) );-		CHECK( loadTensorPayload( stm, header.ftype, ne, preferNativeQuant, *p->m_value.dest, dt, loadBuffers, cb ) );
+-		const bool preferNativeQuant = ( 0 != name.Compare( c_tokenEmbeddingName ) );
+-		CHECK( loadTensorPayload( stm, header.ftype, ne, preferNativeQuant, *p->m_value.dest, dt, loadBuffers, cb ) );
 +		CHECK( loadTensorPayload( stm, header.ftype, ne, *p->m_value.dest, dt, loadBuffers, cb ) );
  		CHECK( p->m_value.postProcess( reshape, dt ) );
  		countLoaded++;
