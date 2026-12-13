@@ -255,6 +255,74 @@ void TranscribeDlg::transcribeError( LPCTSTR text, HRESULT hr )
 	reportError( m_hWnd, text, L"Unable to transcribe audio", hr );
 }
 
+void TranscribeDlg::onRunCli()
+{
+	CString arguments;
+	cliArguments.GetWindowText( arguments );
+	arguments.Trim();
+	if( arguments.IsEmpty() )
+	{
+		MessageBox( L"Enter Whisper CLI arguments first.", L"Whisper CLI", MB_OK | MB_ICONINFORMATION );
+		return;
+	}
+
+	if( cliProcess != nullptr )
+	{
+		DWORD exitCode = 0;
+		if( GetExitCodeProcess( cliProcess, &exitCode ) && exitCode == STILL_ACTIVE )
+		{
+			MessageBox( L"Whisper CLI is already running.", L"Whisper CLI", MB_OK | MB_ICONINFORMATION );
+			return;
+		}
+		CloseHandle( cliProcess );
+		cliProcess = nullptr;
+	}
+
+	std::vector<wchar_t> modulePath( 32768 );
+	const DWORD pathLength = GetModuleFileNameW( nullptr, modulePath.data(), (DWORD)modulePath.size() );
+	if( pathLength == 0 || pathLength >= modulePath.size() )
+	{
+		const DWORD error = GetLastError();
+		reportError( m_hWnd, L"Unable to locate WhisperDesktop.exe", L"Whisper CLI", HRESULT_FROM_WIN32( error ) );
+		return;
+	}
+
+	CString appPath( modulePath.data(), (int)pathLength );
+	const int separator = appPath.ReverseFind( L'\\' );
+	if( separator < 0 )
+	{
+		reportError( m_hWnd, L"Unable to determine the application folder", L"Whisper CLI", E_FAIL );
+		return;
+	}
+	const CString appDirectory = appPath.Left( separator + 1 );
+	const CString cliPath = appDirectory + L"whisper-cli.exe";
+	if( !PathFileExists( cliPath ) )
+	{
+		reportError( m_hWnd, L"whisper-cli.exe was not found beside WhisperDesktop.exe", L"Whisper CLI", HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND ) );
+		return;
+	}
+
+	CString commandLine;
+	commandLine.Format( L"\\"%s\\" %s", (LPCTSTR)cliPath, (LPCTSTR)arguments );
+	STARTUPINFOW startup{};
+	startup.cb = sizeof( startup );
+	PROCESS_INFORMATION process{};
+	const BOOL created = CreateProcessW(
+		cliPath, commandLine.GetBuffer(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE,
+		nullptr, appDirectory, &startup, &process );
+	commandLine.ReleaseBuffer();
+	if( !created )
+	{
+		const DWORD error = GetLastError();
+		reportError( m_hWnd, L"Unable to start whisper-cli.exe", L"Whisper CLI", HRESULT_FROM_WIN32( error ) );
+		return;
+	}
+
+	CloseHandle( process.hThread );
+	cliProcess = process.hProcess;
+	appState.stringStore( regValCliArgs, arguments );
+}
+
 void TranscribeDlg::onTranscribe()
 {
 	switch( transcribeArgs.visualState )

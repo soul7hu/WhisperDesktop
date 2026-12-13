@@ -81,8 +81,7 @@ BEGIN
     LTEXT           "Transcribing the audio, please wait…",IDC_PENDING_TEXT,15,107,121,8,NOT WS_VISIBLE | WS_TABSTOP
     PUSHBUTTON      "Transcribe",IDC_TRANSCRIBE,246,100,50,14
     CONTROL         "",IDC_TRANSCRIBE_PROGRESS,"msctls_progress32",PBS_SMOOTH | NOT WS_VISIBLE | WS_BORDER,14,121,281,6
-    PUSHBUTTON      "Back",IDC_BACK,7,139,50,14
-    PUSHBUTTON      "Audio Capture",IDC_CAPTURE,121,139,72,14
+
     GROUPBOX        "Whisper CLI (whisper-cli.exe beside this app)",IDC_STATIC,7,136,296,44
     LTEXT           "Arguments:",IDC_STATIC,14,153,36,8
     EDITTEXT        IDC_CLI_ARGS,52,150,185,12,ES_AUTOHSCROLL
