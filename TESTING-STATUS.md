@@ -6,6 +6,13 @@ This branch is a test candidate. It is not a verified stable release.
 
 ## Included changes
 
+- Optional Silero VAD v6.2.1 ONNX preprocessing on file transcription; Whisper still uses the existing DirectCompute GPU model.
+- Empty VAD results produce an empty output and an explicit "No speech detected" message; there is no implicit full-file fallback.
+- File-transcription Stop requests are atomic and checked during VAD inference and between Whisper speech intervals.
+- Silero speech intervals are capped and the final VAD audio crop is padded so Whisper does not silently skip a final sub-second tail.
+- ONNX Runtime is delay-loaded, so the Whisper-only path can start when its optional runtime DLL is absent.
+- Live capture still uses the legacy energy/F/SFM detector, with digital-silence calibration samples ignored and the learned noise floor retained across PCM buffer resets.
+
 - The eleven reviewed patches in `patches/01-reviewed-performance-and-loader.patch`.
 - Tokenizer longest-match fallback correction.
 - VAD zero-energy / zero-magnitude protection against `log(0)`, NaN and infinity.
@@ -25,9 +32,10 @@ This branch is a test candidate. It is not a verified stable release.
 - The MEL thread fix joins the worker, but still requires stress testing under repeated start/stop, EOF, and error conditions.
 - The model loader checks added here improve bounds handling, but are not a complete hostile-file audit. GGUF metadata, tensor offsets, aggregate dimensions, and all string lengths still need systematic fuzzing and validation.
 - UTF-8 byte sequences split across tokenizer tokens have not been comprehensively fixed or tested.
-- Cross-thread dialog state outside the MEL streamer still needs a complete atomic/synchronization audit. `volatile` is not a synchronization primitive.
+- File-transcription Stop state now uses atomics. Other cross-thread state outside the dialog still needs a complete atomic/synchronization audit; volatile alone is not synchronization.
 - Forced `ExitProcess(1)` on closing during transcription remains. Correct graceful cancellation needs a cancellation contract in the engine API and lifetime-safe UI handling; removing the forced exit without that design could create a use-after-free.
 - Hallucination/repetition controls and temperature fallback thresholds have not been redesigned or validated.
+- The NoContext flag in the file-VAD path resets previous-run model/prompt state once at the beginning of each runFullImpl call; the engine still carries prompt tokens between internal windows within that same call.
 
 ## Required validation before relying on it
 
@@ -35,7 +43,7 @@ This branch is a test candidate. It is not a verified stable release.
 2. Confirm both `WhisperDesktop.exe` and `main.exe` build, and inspect compiler warnings.
 3. Test `.bin` and `.gguf` model selection and loading with valid and deliberately truncated files.
 4. Test FLAC, WAV, MP3 and supported Media Foundation inputs; compare transcript output with the baseline.
-5. Test live capture with silence, low-volume speech, background noise, device loss, and repeated start/stop.
+5. Test live capture with silence (including initial digital-zero buffers), low-volume speech, background noise, device loss, and repeated start/stop. The live-capture VAD remains the legacy energy/F/SFM detector; Silero is currently used for file transcription only.
 6. Test all quantized embedding shader variants on actual supported GPUs and compare logits/transcripts against the non-quantized path.
 7. Measure GPU memory and latency on representative models; do not treat the estimates as measured results.
 

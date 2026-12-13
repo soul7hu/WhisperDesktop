@@ -31,7 +31,6 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
-          check-latest: false
 
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v3
@@ -110,6 +109,8 @@ jobs:
             'Examples/WhisperDesktop/WhisperDesktop.vcxproj',
             'Examples/WhisperDesktop/SileroVad.cpp',
             'Examples/WhisperDesktop/SileroVad.h',
+            'Whisper/Whisper/voiceActivityDetection.cpp',
+            'Whisper/Whisper/voiceActivityDetection.h',
             'THIRD_PARTY_NOTICES.md'
           )
           foreach ($rel in $files) {

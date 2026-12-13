@@ -24,10 +24,11 @@ namespace Whisper
 			Feature currThresh;
 			Feature minFeature;
 			Feature curr;
-
 			uint32_t lastSpeech;
 			float silenceRun;
 			uint32_t i;
+			uint32_t calibrationFrames;
+			bool calibrationComplete;
 		};
 		State state;
 
@@ -46,7 +47,7 @@ namespace Whisper
 		// When speech is detected, returns sample position for the end of the speech
 		size_t detect( const float* rsi, size_t length );
 
-		void clear();
+		void clear( bool resetCalibration = false );
 
 		static constexpr uint32_t FFT_POINTS = 256;
 		static constexpr float FFT_STEP = (float)SAMPLE_RATE / (float)FFT_POINTS;

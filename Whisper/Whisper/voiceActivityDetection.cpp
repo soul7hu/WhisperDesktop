@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "voiceActivityDetection.h"
 #include <cmath>
+#include <algorithm>
 using namespace Whisper;
 
 // Initially ported (poorly) from there https://github.com/panmasuo/voice-activity-detection MIT license
@@ -20,6 +21,7 @@ VAD::VAD() :
 	primThresh( defaultPrimaryThresholds() )
 {
 	fft_signal = std::make_unique<cplx[]>( FFT_POINTS );
+	clear( true );
 }
 
 inline void VAD::fft( cplx* buf, cplx* out, size_t n, size_t step )
@@ -120,10 +122,22 @@ float VAD::computreSpectralFlatnessMeasure( const cplx* spectrum )
 	return std::isfinite( result ) ? result : 0.0f;
 }
 
-void VAD::clear()
+void VAD::clear( bool resetCalibration )
 {
+	Feature calibrationFloor{};
+	uint32_t calibrationFrames = 0;
+	bool calibrationComplete = false;
+	if( !resetCalibration )
+	{
+		calibrationFloor = state.minFeature;
+		calibrationFrames = state.calibrationFrames;
+		calibrationComplete = state.calibrationComplete;
+	}
 	memset( &state, 0, sizeof( State ) );
 	state.currThresh = primThresh;
+	state.minFeature = calibrationFloor;
+	state.calibrationFrames = calibrationFrames;
+	state.calibrationComplete = calibrationComplete;
 }
 
 size_t VAD::detect( const float* rsi, size_t length )
@@ -140,6 +154,8 @@ size_t VAD::detect( const float* rsi, size_t length )
 	Feature currThresh = state.currThresh;
 	Feature minFeature = state.minFeature;
 	Feature curr = state.curr;
+	uint32_t calibrationFrames = state.calibrationFrames;
+	bool calibrationComplete = state.calibrationComplete;
 
 	size_t lastSpeech = state.lastSpeech;
 	float silenceRun = state.silenceRun;
@@ -157,23 +173,32 @@ size_t VAD::detect( const float* rsi, size_t length )
 		}
 		fft();
 
-		// 3-1 + 3-2 calculate features
+		// 3-1 + 3-2 calculate features.
 		curr.energy = computeEnergy( rsi );
+
+		// Digital silence is not a useful room-noise calibration sample.
+		if( !calibrationComplete && curr.energy <= 1.0f )
+			continue;
+
 		curr.F = computeDominant( fft_signal.get() );
 		curr.SFM = computreSpectralFlatnessMeasure( fft_signal.get() );
 
-		// 3-3 calculate minimum value for first 30 frames
-		if( i == 0 )
-			minFeature = curr;
-		else if( i < 30 )
+		// Calibrate from the first 30 non-silent frames, retaining the floor when
+		// capture clears one PCM segment and begins collecting the next one.
+		if( !calibrationComplete )
 		{
-			minFeature.energy = std::min( minFeature.energy, curr.energy );
-			minFeature.F = std::min( minFeature.F, curr.F );
-			minFeature.SFM = std::min( minFeature.SFM, curr.SFM );
+			if( calibrationFrames == 0 )
+				minFeature = curr;
+			else
+			{
+				minFeature.energy = std::min( minFeature.energy, curr.energy );
+				minFeature.F = std::min( minFeature.F, curr.F );
+				minFeature.SFM = std::min( minFeature.SFM, curr.SFM );
+			}
+			if( ++calibrationFrames >= 30 )
+				calibrationComplete = true;
 		}
-
-		// 3-4 set thresholds
-		currThresh.energy = primThresh.energy * std::log10f( minFeature.energy );
+		currThresh.energy = primThresh.energy * std::log10f( std::max( minFeature.energy, 1.0f ) );
 
 		// 3-5 calculate decision
 		uint8_t counter = 0;
@@ -194,11 +219,11 @@ size_t VAD::detect( const float* rsi, size_t length )
 		{
 			silenceRun += 1.0f;
 			// 3-7 If current frame is marked as silence, update the energy minimum value
-			minFeature.energy = ( ( silenceRun * minFeature.energy ) + curr.energy ) / ( silenceRun + 1 );
+			minFeature.energy = std::max( 1.0f, ( ( silenceRun * minFeature.energy ) + curr.energy ) / ( silenceRun + 1 ) );
 		}
 
 		// 3-8
-		currThresh.energy = primThresh.energy * std::log10f( minFeature.energy );
+		currThresh.energy = primThresh.energy * std::log10f( std::max( minFeature.energy, 1.0f ) );
 	}
 
 	// Store the updated detection state back into that field
@@ -208,6 +233,8 @@ size_t VAD::detect( const float* rsi, size_t length )
 	state.lastSpeech = (uint32_t)lastSpeech;
 	state.silenceRun = silenceRun;
 	state.i = (uint32_t)i;
+	state.calibrationFrames = calibrationFrames;
+	state.calibrationComplete = calibrationComplete;
 
 	return lastSpeech;
 }
