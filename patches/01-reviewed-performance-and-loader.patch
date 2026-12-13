@@ -1136,7 +1136,6 @@ index cec0426..bf489c1 100644
 +		void checkVideoMemory();
  	};
  }
-\ No newline at end of file
 diff --git a/Whisper/Whisper/TokenTimestamps.cpp b/Whisper/Whisper/TokenTimestamps.cpp
 new file mode 100644
 index 0000000..029b7de
@@ -1819,7 +1818,6 @@ index 6632d81..960ee81 100644
 +	dtwTokens = 0;
  	return S_OK;
  }
-\ No newline at end of file
 diff --git a/Whisper/Whisper/WhisperContext.h b/Whisper/Whisper/WhisperContext.h
 index 07e4ca6..ab5d8cb 100644
 --- a/Whisper/Whisper/WhisperContext.h
@@ -2092,7 +2090,6 @@ index 49ba99f..659193f 100644
 +		HRESULT loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callbacks, bool hybrid );
  	};
  }
-\ No newline at end of file
 diff --git a/Whisper/Whisper/audioConstants.h b/Whisper/Whisper/audioConstants.h
 index 25d9613..4d69794 100644
 --- a/Whisper/Whisper/audioConstants.h
