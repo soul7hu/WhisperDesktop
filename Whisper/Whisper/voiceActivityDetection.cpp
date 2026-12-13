@@ -219,7 +219,9 @@ size_t VAD::detect( const float* rsi, size_t length )
 		{
 			silenceRun += 1.0f;
 			// 3-7 If current frame is marked as silence, update the energy minimum value
-			minFeature.energy = std::max( 1.0f, ( ( silenceRun * minFeature.energy ) + curr.energy ) / ( silenceRun + 1 ) );
+			// Digital zero after calibration must not drag the learned noise floor down.
+			if( curr.energy > 1.0f )
+				minFeature.energy = std::max( 1.0f, ( ( silenceRun * minFeature.energy ) + curr.energy ) / ( silenceRun + 1 ) );
 		}
 
 		// 3-8

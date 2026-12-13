@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <vector>
+#include <utility>
 
 namespace WhisperDesktop
 {
@@ -21,7 +22,7 @@ namespace WhisperDesktop
 		constexpr size_t minimumSilenceSamples = sampleRate * 100 / 1000;
 		constexpr size_t minimumSilenceAtMaxSamples = sampleRate * 98 / 1000;
 		constexpr size_t speechPaddingSamples = sampleRate * 30 / 1000;
-		constexpr size_t maximumSpeechSamples = sampleRate * 25;
+		constexpr size_t maximumSpeechSamples = sampleRate * 25 - frameSamples - 2 * speechPaddingSamples;
 
 		void setErrorText( std::wstring& error, const char* message )
 		{
@@ -98,6 +99,7 @@ namespace WhisperDesktop
 			size_t tempEnd = 0;
 			size_t prevEnd = 0;
 			size_t nextStart = 0;
+			std::vector<std::pair<size_t, size_t>> possibleEnds;
 
 			for( size_t offset = 0; offset < sampleCount; offset += frameSamples )
 			{
@@ -106,6 +108,7 @@ namespace WhisperDesktop
 					error = L"Silero VAD was cancelled.";
 					return HRESULT_FROM_WIN32( ERROR_CANCELLED );
 				}
+
 				std::copy( context.begin(), context.end(), input.begin() );
 				const size_t count = std::min( frameSamples, sampleCount - offset );
 				std::fill( input.begin() + contextSamples, input.end(), 0.0f );
@@ -140,58 +143,89 @@ namespace WhisperDesktop
 				std::copy_n( nextStateData, state.size(), state.begin() );
 				std::copy( input.end() - contextSamples, input.end(), context.begin() );
 
-				const size_t frameEnd = offset + count;
-				if( probability >= speechThreshold )
+				const size_t currentSample = offset;
+				if( probability >= speechThreshold && tempEnd != 0 )
 				{
-					if( tempEnd != 0 )
-					{
-						tempEnd = 0;
-						if( nextStart < prevEnd )
-							nextStart = offset;
-					}
-					if( !triggered )
-					{
-						triggered = true;
-						speechStart = offset;
-					}
-				}
-				else if( probability < negativeThreshold && triggered )
-				{
-					if( tempEnd == 0 )
-						tempEnd = offset;
-					const size_t silenceSamples = frameEnd - tempEnd;
-					if( silenceSamples > minimumSilenceAtMaxSamples )
-						prevEnd = tempEnd;
-					if( silenceSamples >= minimumSilenceSamples )
-					{
-						appendSpeechRegion( regions, speechStart, tempEnd, sampleCount );
-						triggered = false;
-						tempEnd = prevEnd = nextStart = 0;
-					}
+					const size_t silenceDuration = currentSample - tempEnd;
+					if( silenceDuration > minimumSilenceAtMaxSamples )
+						possibleEnds.emplace_back( tempEnd, silenceDuration );
+					tempEnd = 0;
+					if( nextStart < prevEnd )
+						nextStart = currentSample;
 				}
 
-				if( triggered && frameEnd - speechStart > maximumSpeechSamples )
+				if( probability >= speechThreshold && !triggered )
 				{
-					if( prevEnd > 0 )
+					triggered = true;
+					speechStart = currentSample;
+					continue;
+				}
+
+				if( triggered && currentSample - speechStart > maximumSpeechSamples )
+				{
+					if( !possibleEnds.empty() )
 					{
+						const auto bestSilence = *std::max_element(
+							possibleEnds.begin(), possibleEnds.end(),
+							[]( const auto& left, const auto& right ) { return left.second < right.second; } );
+						prevEnd = bestSilence.first;
 						appendSpeechRegion( regions, speechStart, prevEnd, sampleCount );
-						if( nextStart < prevEnd )
-							triggered = false;
-						else
+						nextStart = prevEnd + bestSilence.second;
+
+						if( nextStart < prevEnd + currentSample )
 							speechStart = nextStart;
+						else
+							triggered = false;
+
+						prevEnd = nextStart = tempEnd = 0;
+						possibleEnds.clear();
 					}
 					else
 					{
-						const size_t splitAt = speechStart + maximumSpeechSamples;
-						appendSpeechRegion( regions, speechStart, splitAt, sampleCount );
-						speechStart = splitAt;
+						// No internal pause was available; split at the maximum window.
+						appendSpeechRegion( regions, speechStart, currentSample, sampleCount );
+						triggered = false;
+						prevEnd = nextStart = tempEnd = 0;
+						possibleEnds.clear();
+						continue;
 					}
-					tempEnd = prevEnd = nextStart = 0;
+				}
+
+				if( probability < negativeThreshold && triggered )
+				{
+					if( tempEnd == 0 )
+						tempEnd = currentSample;
+
+					const size_t silenceDuration = currentSample - tempEnd;
+					if( silenceDuration < minimumSilenceSamples )
+						continue;
+
+					appendSpeechRegion( regions, speechStart, tempEnd, sampleCount );
+					triggered = false;
+					prevEnd = nextStart = tempEnd = 0;
+					possibleEnds.clear();
+					continue;
 				}
 			}
 
-			if( triggered )
-				appendSpeechRegion( regions, speechStart, tempEnd != 0 ? tempEnd : sampleCount, sampleCount );
+			if( triggered && sampleCount - speechStart > minimumSpeechSamples )
+				appendSpeechRegion( regions, speechStart, sampleCount, sampleCount );
+
+			// Match Silero's small-gap pad smoothing: split the padding across
+			// neighboring detections instead of letting pads overlap.
+			for( size_t i = 0; i + 1 < regions.size(); i++ )
+			{
+				const size_t gap = regions[ i + 1 ].startSample > regions[ i ].endSample ?
+					regions[ i + 1 ].startSample - regions[ i ].endSample : 0;
+				if( gap > 0 && gap < 2 * speechPaddingSamples )
+				{
+					const size_t half = gap / 2;
+					regions[ i ].endSample += half;
+					regions[ i + 1 ].startSample =
+						regions[ i + 1 ].startSample > half ? regions[ i + 1 ].startSample - half : 0;
+				}
+			}
+
 			return S_OK;
 		}
 		catch( const Ort::Exception& ex )

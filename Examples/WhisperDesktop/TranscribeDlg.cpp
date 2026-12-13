@@ -415,7 +415,7 @@ void TranscribeDlg::transcribeError( LPCTSTR text, HRESULT hr )
 
 void TranscribeDlg::onTranscribe()
 {
-	switch( transcribeArgs.visualState )
+	switch( transcribeArgs.visualState.load( std::memory_order_relaxed ) )
 	{
 	case eVisualState::Running:
 		transcribeArgs.visualState.store( eVisualState::Stopping, std::memory_order_relaxed );
@@ -542,7 +542,10 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHan
 
 	if( noSpeech && !prematurely )
 	{
-		MessageBox( L"No speech detected. An empty output file was created.", L"Silero VAD", MB_OK | MB_ICONINFORMATION );
+		CString message = L"No speech detected.";
+		if( transcribeArgs.format != eOutputFormat::None )
+			message += L" An empty output file was created.";
+		MessageBox( message, L"Silero VAD", MB_OK | MB_ICONINFORMATION );
 		return 0;
 	}
 
@@ -783,7 +786,7 @@ HRESULT TranscribeDlg::transcribe()
 	}
 
 	// With VAD disabled, keep the existing streaming GPU transcription path unchanged.
-		sProgressSink progressSink{ &progressCallbackStatic, this };
+	sProgressSink progressSink{ &progressCallbackStatic, this };
 	HRESULT transcriptionHr = S_OK;
 	if( format == eOutputFormat::SubRipWords )
 		transcriptionHr = context->runFull( fullParams, fullBuffer );

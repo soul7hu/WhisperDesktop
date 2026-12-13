@@ -9,9 +9,9 @@ This branch is a test candidate. It is not a verified stable release.
 - Optional Silero VAD v6.2.1 ONNX preprocessing on file transcription; Whisper still uses the existing DirectCompute GPU model.
 - Empty VAD results produce an empty output and an explicit "No speech detected" message; there is no implicit full-file fallback.
 - File-transcription Stop requests are atomic and checked during VAD inference and between Whisper speech intervals.
-- Silero speech intervals are capped and the final VAD audio crop is padded so Whisper does not silently skip a final sub-second tail.
+- Silero speech intervals are capped and split at the longest available internal silence; the final VAD audio crop is padded so Whisper does not silently skip a final sub-second tail.
 - ONNX Runtime is delay-loaded, so the Whisper-only path can start when its optional runtime DLL is absent.
-- Live capture still uses the legacy energy/F/SFM detector, with digital-silence calibration samples ignored and the learned noise floor retained across PCM buffer resets.
+- Live capture still uses the legacy energy/F/SFM detector, with digital-silence calibration samples ignored and the learned noise floor retained across PCM buffer resets (zero-level frames no longer reduce the calibrated energy floor).
 
 - The eleven reviewed patches in `patches/01-reviewed-performance-and-loader.patch`.
 - Tokenizer longest-match fallback correction.
@@ -39,7 +39,7 @@ This branch is a test candidate. It is not a verified stable release.
 
 ## Required validation before relying on it
 
-1. Run the `Reliability test build` GitHub Actions workflow on Windows x64.
+1. Confirmed: the `Reliability test build` GitHub Actions workflow completes successfully on Windows x64 for the current audit revision.
 2. Confirm both `WhisperDesktop.exe` and `main.exe` build, and inspect compiler warnings.
 3. Test `.bin` and `.gguf` model selection and loading with valid and deliberately truncated files.
 4. Test FLAC, WAV, MP3 and supported Media Foundation inputs; compare transcript output with the baseline.
