@@ -47,6 +47,7 @@ jobs:
           git fetch origin master
           if ($LASTEXITCODE -ne 0) { throw 'Could not fetch master' }
           git config core.autocrlf false
+          git config core.whitespace cr-at-eol
           git worktree add --detach $buildDir origin/master
           if ($LASTEXITCODE -ne 0) { throw 'Could not create clean source worktree' }
 
@@ -54,9 +55,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path $patchDir | Out-Null
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'patches\*.patch') $patchDir -Force
 
-          $githubDir = Join-Path $buildDir '.github'
+          $githubDir = Join-Path $buildDir '.github\workflows'
           New-Item -ItemType Directory -Force -Path $githubDir | Out-Null
-          Copy-Item (Join-Path $env:GITHUB_WORKSPACE '.github\*') $githubDir -Recurse -Force
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE '.github\workflows\reliability-test.yml') $githubDir -Force
 
           $scriptDir = Join-Path $buildDir 'scripts'
           New-Item -ItemType Directory -Force -Path $scriptDir | Out-Null
