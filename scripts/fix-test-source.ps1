@@ -229,9 +229,14 @@ Replace-RegexOnce $ui $pattern $rep
 
 $pattern = '(?m)^([ \t]*)CHECK_EX\( context->runStreamed\( fullParams, progressSink, reader \) \);'
 $rep = '$1if( format == eOutputFormat::SubRipWords )' + $nl +
+    '$1{' + $nl +
     '$1    CHECK_EX( context->runFull( fullParams, fullBuffer ) );' + $nl +
+    '$1}' + $nl +
     '$1else' + $nl +
-    '$1    CHECK_EX( context->runStreamed( fullParams, progressSink, reader ) );'
+    '$1{' + $nl +
+    '$1    CHECK_EX( context->runStreamed( fullParams, progressSink, reader ) );' + $nl +
+    '$1}'
 Replace-RegexOnce $ui $pattern $rep
+Replace-Once $ui 'const size_t length, const sToken* const tokens, CAtlFile& file' 'const size_t length, const Whisper::sToken* const tokens, CAtlFile& file'
 
 Write-Host 'Applied validated source corrections for DTW, word-level SRT, interop, and loader safety.'
