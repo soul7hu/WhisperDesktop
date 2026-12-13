@@ -159,6 +159,19 @@ jobs:
           $rep = '$1if( ne[ 0 ] <= 0 )' + $nl + '$1    return E_INVALIDARG;' + $nl + '$1size_t totalElts = (uint32_t)ne[ 0 ];' + $nl + '$1for( size_t i = 1; i < 3; i++ )' + $nl + '$1{' + $nl + '$1    const size_t dim = (uint32_t)ne[ i ];' + $nl + '$1    if( 0 == dim || totalElts > UINT_MAX / dim )' + $nl + '$1        return DISP_E_OVERFLOW;' + $nl + '$1    totalElts *= dim;' + $nl + '$1}' + $nl + '$1if( 0 == cbElement || totalElts > UINT_MAX / cbElement )' + $nl + '$1    return DISP_E_OVERFLOW;'
           Replace-RegexOnce 'Whisper/CPU/HybridLoader.cpp' $pattern $rep
 
+          # Keep the managed interop layouts in sync with the extended native sToken.
+          $pattern = '(?m)^([ \t]*)readonly eTokenFlags flags;\r?\n\1/// <summary>True if the token flags has the specified bit set</summary>'
+          $rep = '$1readonly eTokenFlags flags;' + $nl + '$1/// <summary>DTW-aligned approximate midpoint of this token.</summary>' + $nl + '$1public readonly TimeSpan timeDtw;' + $nl + '$1/// <summary>True if the token flags has the specified bit set</summary>'
+          Replace-RegexOnce 'WhisperNet/Internal/iTranscribeResult.cs' $pattern $rep
+          Replace-RegexOnce 'WhisperPS/Internal/iTranscribeResult.cs' $pattern $rep
+
+          # Treat allocation failures during the optional alignment pass as a skipped
+          # experimental feature rather than an application crash.
+          Replace-RegexOnce 'Whisper/Whisper/TokenTimestamps.dtw.cpp' '(?m)^#include <limits>$' '#include <limits>' + $nl + '#include <new>'
+          $pattern = '(?m)^([ \t]*)catch\( HRESULT hr \)\r?\n\1\{\r?\n\1[ \t]*logWarning\( u8"%s: the alignment decode failed with HRESULT 0x%08X, skipping DTW timestamps", __func__, \(unsigned\)hr \);\r?\n\1\}'
+          $rep = '$1catch( HRESULT hr )' + $nl + '$1{' + $nl + '$1    logWarning( u8"%s: the alignment decode failed with HRESULT 0x%08X, skipping DTW timestamps", __func__, (unsigned)hr );' + $nl + '$1}' + $nl + '$1catch( const std::bad_alloc& )' + $nl + '$1{' + $nl + '$1    logWarning( u8"%s: insufficient memory for DTW timestamps, skipping the optional alignment", __func__ );' + $nl + '$1}'
+          Replace-RegexOnce 'Whisper/Whisper/TokenTimestamps.dtw.cpp' $pattern $rep
+
           $ui = 'Examples/WhisperDesktop/TranscribeDlg.cpp'
           # Append the new option so saved WebVTT selections keep their old index.
           $pattern = '(?m)^([ \t]*)transcribeOutFormat\.AddString\( L"SubRip subtitles, word level" \);\r?\n\1transcribeOutFormat\.AddString\( L"WebVTT subtitles" \);'
