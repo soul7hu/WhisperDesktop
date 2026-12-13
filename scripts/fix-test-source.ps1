@@ -5,7 +5,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-Location $SourceRoot
-$nl = [Environment]::NewLine
+$nl = [string][char]10
 
 function Replace-RegexOnce([string] $relativePath, [string] $pattern, [string] $replacement) {
     $path = Join-Path $SourceRoot $relativePath
