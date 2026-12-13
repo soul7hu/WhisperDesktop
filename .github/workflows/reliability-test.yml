@@ -45,6 +45,7 @@ jobs:
           Remove-Item $buildDir -Recurse -Force -ErrorAction SilentlyContinue
           git fetch origin master
           if ($LASTEXITCODE -ne 0) { throw 'Could not fetch master' }
+          git config core.autocrlf false
           git worktree add --detach $buildDir origin/master
           if ($LASTEXITCODE -ne 0) { throw 'Could not create clean source worktree' }
 
@@ -67,9 +68,9 @@ jobs:
 
           Set-Location $buildDir
           function Apply-Patch([string] $path) {
-            cmd /c "git apply --check $path"
+            cmd /c "git apply --ignore-whitespace --check $path"
             if ($LASTEXITCODE -ne 0) { throw "Patch check failed: $path" }
-            cmd /c "git apply $path"
+            cmd /c "git apply --ignore-whitespace $path"
             if ($LASTEXITCODE -ne 0) { throw "Patch application failed: $path" }
             Write-Host "Applied: $path"
           }
