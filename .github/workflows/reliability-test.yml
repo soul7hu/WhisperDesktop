@@ -89,119 +89,36 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          function Replace-Once([string] $path, [string] $old, [string] $new) {
+          function Replace-RegexOnce([string] $path, [string] $pattern, [string] $replacement) {
             $content = [IO.File]::ReadAllText($path)
-            $count = [regex]::Matches($content, [regex]::Escape($old)).Count
-            if ($count -eq 0 -and $content.Contains($new)) { return }
+            $count = [regex]::Matches($content, $pattern).Count
             if ($count -ne 1) { throw "Expected exactly one target in $path; found $count" }
-            $content = $content.Replace($old, $new)
+            $content = [regex]::Replace($content, $pattern, $replacement, 1)
             [IO.File]::WriteAllText($path, $content, [Text.UTF8Encoding]::new($false))
           }
 
-          Replace-Once 'Whisper/Whisper/TokenTimestamps.dtw.cpp' 'while( it > 0 || im > 0 )' 'while( it > 0 )'
-          Replace-Once 'Whisper/Whisper/TokenTimestamps.dtw.cpp' @'
-          const Vocabulary& vocab = model.shared->vocab;
-          '@ @'
-          if( nFrames <= 0 )
-            return;
-          const Vocabulary& vocab = model.shared->vocab;
-          '@
-          Replace-Once 'Whisper/Whisper/TokenTimestamps.dtw.cpp' @'
-          int32_t idx = (int32_t)im + off;
-          // "reflect" padding, as in numpy.pad( mode = "reflect" )
-          if( idx < 0 )
-            idx = -idx;
-          else if( idx >= (int32_t)nFrames )
-            idx = 2 * ( (int32_t)nFrames - 1 ) - idx;
-          window[ (size_t)( off + half ) ] = row[ (size_t)idx * nHeads + ih ];
-          '@ @'
-          int32_t idx = (int32_t)im + off;
-          // "reflect" padding, as in numpy.pad( mode = "reflect" ), including very short clips.
-          if( nFrames <= 1 )
-            idx = 0;
-          else
-          {
-            const int32_t period = 2 * ( (int32_t)nFrames - 1 );
-            idx %= period;
-            if( idx < 0 )
-              idx += period;
-            if( idx >= (int32_t)nFrames )
-              idx = period - idx;
-          }
-          window[ (size_t)( off + half ) ] = row[ (size_t)idx * nHeads + ih ];
-          '@
-          Replace-Once 'Whisper/Whisper/WhisperContext.cpp' @'
-          dtwCapture.M = M;
-          dtwCapture.capturing = true;
-          dtwTokens = N;
-          dtwScores.assign( (size_t)N * M * dtwCapture.heads.size(), 0.0f );
-          '@ @'
-          dtwCapture.capturing = false;
-          dtwCapture.M = M;
-          dtwTokens = N;
-          dtwScores.assign( (size_t)N * M * dtwCapture.heads.size(), 0.0f );
-          dtwCapture.capturing = true;
-          '@
-          Replace-Once 'Whisper/Whisper/TokenTimestamps.dtw.cpp' @'
-          context.beginDtwWindow( (uint32_t)tokens.size(), (uint32_t)nFrames );
-          context.decode( tokens.data(), (int)tokens.size(), dp, probs, threads );
-          std::vector<float> scores;
-          context.endDtwWindow( scores );
-          '@ @'
-          std::vector<float> scores;
-          context.beginDtwWindow( (uint32_t)tokens.size(), (uint32_t)nFrames );
-          try
-          {
-            context.decode( tokens.data(), (int)tokens.size(), dp, probs, threads );
-          }
-          catch( ... )
-          {
-            context.endDtwWindow( scores );
-            throw;
-          }
-          context.endDtwWindow( scores );
-          '@
+          # Correct DTW path termination: stop after reaching row zero, not after
+          # forcing the frame index to zero (which underflowed the token index).
+          Replace-RegexOnce 'Whisper/Whisper/TokenTimestamps.dtw.cpp' 'while\( it > 0 \|\| im > 0 \)' 'while( it > 0 )'
+          Replace-RegexOnce 'Whisper/Whisper/TokenTimestamps.dtw.cpp' '(?m)^([ \t]*)const Vocabulary& vocab = model\.shared->vocab;' '$1if( nFrames <= 0 )' + [Environment]::NewLine + '$1    return;' + [Environment]::NewLine + '$1const Vocabulary& vocab = model.shared->vocab;'
+          Replace-RegexOnce 'Whisper/Whisper/TokenTimestamps.dtw.cpp' '(?m)^([ \t]*)int32_t idx = \(int32_t\)im \+ off;\r?\n\1// "reflect" padding, as in numpy\.pad\( mode = "reflect" \)\r?\n\1if\( idx < 0 \)\r?\n\1[ \t]+idx = -idx;\r?\n\1else if\( idx >= \(int32_t\)nFrames \)\r?\n\1[ \t]+idx = 2 \* \( \(int32_t\)nFrames - 1 \) - idx;\r?\n\1window\[ \(size_t\)\( off \+ half \) \] = row\[ \(size_t\)idx \* nHeads \+ ih \];' '$1int32_t idx = (int32_t)im + off;' + [Environment]::NewLine + '$1// Reflect padding, including very short clips.' + [Environment]::NewLine + '$1if( nFrames <= 1 )' + [Environment]::NewLine + '$1    idx = 0;' + [Environment]::NewLine + '$1else' + [Environment]::NewLine + '$1{' + [Environment]::NewLine + '$1    const int32_t period = 2 * ( (int32_t)nFrames - 1 );' + [Environment]::NewLine + '$1    idx %= period;' + [Environment]::NewLine + '$1    if( idx < 0 )' + [Environment]::NewLine + '$1        idx += period;' + [Environment]::NewLine + '$1    if( idx >= (int32_t)nFrames )' + [Environment]::NewLine + '$1        idx = period - idx;' + [Environment]::NewLine + '$1}' + [Environment]::NewLine + '$1window[ (size_t)( off + half ) ] = row[ (size_t)idx * nHeads + ih ];'
+          Replace-RegexOnce 'Whisper/Whisper/WhisperContext.cpp' '(?m)^([ \t]*)dtwCapture\.M = M;\r?\n\1dtwCapture\.capturing = true;\r?\n\1dtwTokens = N;\r?\n\1dtwScores\.assign\( \(size_t\)N \* M \* dtwCapture\.heads\.size\(\), 0\.0f \);' '$1dtwCapture.capturing = false;' + [Environment]::NewLine + '$1dtwCapture.M = M;' + [Environment]::NewLine + '$1dtwTokens = N;' + [Environment]::NewLine + '$1dtwScores.assign( (size_t)N * M * dtwCapture.heads.size(), 0.0f );' + [Environment]::NewLine + '$1dtwCapture.capturing = true;'
+          Replace-RegexOnce 'Whisper/Whisper/TokenTimestamps.dtw.cpp' '(?m)^([ \t]*)context\.beginDtwWindow\( \(uint32_t\)tokens\.size\(\), \(uint32_t\)nFrames \);\r?\n\1context\.decode\( tokens\.data\(\), \(int\)tokens\.size\(\), dp, probs, threads \);\r?\n\1std::vector<float> scores;\r?\n\1context\.endDtwWindow\( scores \);' '$1std::vector<float> scores;' + [Environment]::NewLine + '$1context.beginDtwWindow( (uint32_t)tokens.size(), (uint32_t)nFrames );' + [Environment]::NewLine + '$1try' + [Environment]::NewLine + '$1{' + [Environment]::NewLine + '$1    context.decode( tokens.data(), (int)tokens.size(), dp, probs, threads );' + [Environment]::NewLine + '$1}' + [Environment]::NewLine + '$1catch( ... )' + [Environment]::NewLine + '$1{' + [Environment]::NewLine + '$1    context.endDtwWindow( scores );' + [Environment]::NewLine + '$1    throw;' + [Environment]::NewLine + '$1}' + [Environment]::NewLine + '$1context.endDtwWindow( scores );'
+
+          # CopySubresourceRegion uses an exclusive right coordinate, not a width.
+          Replace-RegexOnce 'Whisper/Whisper/DtwStaging.cpp' '\(int\)\( count \* 4 \)' '(int)( ( offsetElements + count ) * 4 )'
+
+          # Avoid overflowing the element-count calculation on corrupt model dimensions.
+          Replace-RegexOnce 'Whisper/CPU/HybridLoader.cpp' '(?m)^([ \t]*)const size_t totalElts = \(size_t\)\(uint32_t\)ne\[ 0 \] \* \(uint32_t\)ne\[ 1 \] \* \(uint32_t\)ne\[ 2 \];\r?\n\1if\( totalElts \* cbElement > UINT_MAX \)\r?\n\1[ \t]+return DISP_E_OVERFLOW;' '$1if( ne[ 0 ] <= 0 )' + [Environment]::NewLine + '$1    return E_INVALIDARG;' + [Environment]::NewLine + '$1size_t totalElts = (uint32_t)ne[ 0 ];' + [Environment]::NewLine + '$1for( size_t i = 1; i < 3; i++ )' + [Environment]::NewLine + '$1{' + [Environment]::NewLine + '$1    const size_t dim = (uint32_t)ne[ i ];' + [Environment]::NewLine + '$1    if( 0 == dim || totalElts > UINT_MAX / dim )' + [Environment]::NewLine + '$1        return DISP_E_OVERFLOW;' + [Environment]::NewLine + '$1    totalElts *= dim;' + [Environment]::NewLine + '$1}' + [Environment]::NewLine + '$1if( 0 == cbElement || totalElts > UINT_MAX / cbElement )' + [Environment]::NewLine + '$1    return DISP_E_OVERFLOW;'
 
           $ui = 'Examples/WhisperDesktop/TranscribeDlg.cpp'
-          Replace-Once $ui @'
-          transcribeOutFormat.AddString( L"SubRip subtitles, word level" );
-          transcribeOutFormat.AddString( L"WebVTT subtitles" );
-          '@ @'
-          transcribeOutFormat.AddString( L"WebVTT subtitles" );
-          transcribeOutFormat.AddString( L"SubRip subtitles, word level" );
-          '@
-          Replace-Once $ui @'
-          SubRip = 3,
-          SubRipWords = 4,
-          WebVTT = 5,
-          '@ @'
-          SubRip = 3,
-          WebVTT = 4,
-          SubRipWords = 5,
-          '@
-          Replace-Once $ui 'static const LPCTSTR outputFilters = L"Text files (*.txt)\0*.txt\0Text with timestamps (*.txt)\0*.txt\0SubRip subtitles (*.srt)\0*.srt\0SubRip subtitles, word level (*.srt)\0*.srt\0WebVTT subtitles (*.vtt)\0*.vtt\0\0";' 'static const LPCTSTR outputFilters = L"Text files (*.txt)\0*.txt\0Text with timestamps (*.txt)\0*.txt\0SubRip subtitles (*.srt)\0*.srt\0WebVTT subtitles (*.vtt)\0*.vtt\0SubRip subtitles, word level (*.srt)\0*.srt\0\0";'
-          Replace-Once $ui 'L".txt", L".txt", L".srt", L".srt", L".vtt"' 'L".txt", L".txt", L".srt", L".vtt", L".srt"'
-          Replace-Once $ui @'
-          CComPtr<iAudioReader> reader;
-
-          CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
-
-          const eOutputFormat format = transcribeArgs.format;
-          '@ @'
-          const eOutputFormat format = transcribeArgs.format;
-          CComPtr<iAudioReader> reader;
-          CComPtr<iAudioBuffer> fullBuffer;
-
-          CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
-          if( format == eOutputFormat::SubRipWords )
-            CHECK_EX( appState.mediaFoundation->loadAudioFile( transcribeArgs.pathMedia, false, &fullBuffer ) );
-          '@
-          Replace-Once $ui 'CHECK_EX( context->runStreamed( fullParams, progressSink, reader ) );' @'
-          if( format == eOutputFormat::SubRipWords )
-            CHECK_EX( context->runFull( fullParams, fullBuffer ) );
-          else
-            CHECK_EX( context->runStreamed( fullParams, progressSink, reader ) );
-          '@
+          # Append the new option so saved WebVTT selections keep their old index.
+          Replace-RegexOnce $ui '(?m)^([ \t]*)transcribeOutFormat\.AddString\( L"SubRip subtitles, word level" \);\r?\n\1transcribeOutFormat\.AddString\( L"WebVTT subtitles" \);' '$1transcribeOutFormat.AddString( L"WebVTT subtitles" );' + [Environment]::NewLine + '$1transcribeOutFormat.AddString( L"SubRip subtitles, word level" );'
+          Replace-RegexOnce $ui '(?m)^([ \t]*)SubRip = 3,\r?\n\1SubRipWords = 4,\r?\n\1WebVTT = 5,' '$1SubRip = 3,' + [Environment]::NewLine + '$1WebVTT = 4,' + [Environment]::NewLine + '$1SubRipWords = 5,'
+          Replace-RegexOnce $ui 'static const LPCTSTR outputFilters = L"Text files \(\*\.txt\)\\0\*\.txt\\0Text with timestamps \(\*\.txt\)\\0\*\.txt\\0SubRip subtitles \(\*\.srt\)\\0\*\.srt\\0SubRip subtitles, word level \(\*\.srt\)\\0\*\.srt\\0WebVTT subtitles \(\*\.vtt\)\\0\*\.vtt\\0\\0";' 'static const LPCTSTR outputFilters = L"Text files (*.txt)\\0*.txt\\0Text with timestamps (*.txt)\\0*.txt\\0SubRip subtitles (*.srt)\\0*.srt\\0WebVTT subtitles (*.vtt)\\0*.vtt\\0SubRip subtitles, word level (*.srt)\\0*.srt\\0\\0";'
+          Replace-RegexOnce $ui 'L"\.txt", L"\.txt", L"\.srt", L"\.srt", L"\.vtt"' 'L".txt", L".txt", L".srt", L".vtt", L".srt"'
+          Replace-RegexOnce $ui '(?m)^([ \t]*)CComPtr<iAudioReader> reader;\r?\n\r?\n\1CHECK_EX\( appState\.mediaFoundation->openAudioFile\( transcribeArgs\.pathMedia, false, &reader \) \);\r?\n\r?\n\1const eOutputFormat format = transcribeArgs\.format;' '$1const eOutputFormat format = transcribeArgs.format;' + [Environment]::NewLine + '$1CComPtr<iAudioReader> reader;' + [Environment]::NewLine + '$1CComPtr<iAudioBuffer> fullBuffer;' + [Environment]::NewLine + [Environment]::NewLine + '$1CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );' + [Environment]::NewLine + '$1if( format == eOutputFormat::SubRipWords )' + [Environment]::NewLine + '$1    CHECK_EX( appState.mediaFoundation->loadAudioFile( transcribeArgs.pathMedia, false, &fullBuffer ) );'
+          Replace-RegexOnce $ui '(?m)^([ \t]*)CHECK_EX\( context->runStreamed\( fullParams, progressSink, reader \) \);' '$1if( format == eOutputFormat::SubRipWords )' + [Environment]::NewLine + '$1    CHECK_EX( context->runFull( fullParams, fullBuffer ) );' + [Environment]::NewLine + '$1else' + [Environment]::NewLine + '$1    CHECK_EX( context->runStreamed( fullParams, progressSink, reader ) );'
 
       - name: Compile DirectCompute shaders
         shell: pwsh
