@@ -328,7 +328,7 @@ void ContextImpl::expComputeTokenLevelTimestamps( int i_segment, float thold_pt,
 					psum += tokens[ j ].vlen;
 
 				//printf("analyzing %d - %d, psum = %f\n", p0, p1, psum);
-				const double dt = tokens[ p1 ].t1 - tokens[ p0 ].t0;
+				const double dt = static_cast<double>( tokens[ p1 ].t1 ) - static_cast<double>( tokens[ p0 ].t0 );
 
 				// split the time proportionally to the voice length
 				for( int j = p0 + 1; j <= p1; j++ )
