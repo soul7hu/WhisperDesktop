@@ -67,6 +67,15 @@ jobs:
           }
 
           Set-Location $buildDir
+          # The source patch records three files without an EOF newline. Normalize those
+          # three base files so the corresponding Windows worktree patch hunks apply.
+          foreach ($relative in @('Whisper/Whisper/ModelImpl.h', 'Whisper/Whisper/WhisperContext.cpp', 'Whisper/Whisper/WhisperModel.h')) {
+            $path = Join-Path $buildDir $relative
+            $content = [IO.File]::ReadAllText($path)
+            if (-not $content.EndsWith([string][char]10)) {
+              [IO.File]::WriteAllText($path, $content + [char]10, [Text.UTF8Encoding]::new($false))
+            }
+          }
           function Apply-Patch([string] $path) {
             cmd /c "git apply --ignore-whitespace --check $path"
             if ($LASTEXITCODE -ne 0) { throw "Patch check failed: $path" }
