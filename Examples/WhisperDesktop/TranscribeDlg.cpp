@@ -20,6 +20,7 @@ HRESULT TranscribeDlg::show()
 }
 
 constexpr int progressMaxInteger = 1024 * 8;
+constexpr uint32_t vadAudioSampleRate = 16000;
 
 namespace
 {
@@ -83,7 +84,7 @@ namespace
 			return hr;
 
 		object->AddRef();
-		const int64_t startTicks = (int64_t)( (uint64_t)startSample * 10'000'000ULL / Whisper::SAMPLE_RATE );
+		const int64_t startTicks = (int64_t)( (uint64_t)startSample * 10'000'000ULL / vadAudioSampleRate );
 		hr = object->initialize( samples, count, startTicks );
 		if( SUCCEEDED( hr ) )
 			hr = object->QueryInterface(
@@ -280,8 +281,6 @@ void TranscribeDlg::onBrowseMedia()
 	sourceMediaPath.SetWindowText( path );
 	if( useInputFolder.IsWindowEnabled() && useInputFolder.GetCheck() == BST_CHECKED )
 		setOutputPath( path );
-	if( cliOutputPath.GetWindowTextLength() == 0 )
-		setCliOutputPathExtension();
 }
 
 static const LPCTSTR outputFilters = L"Text files (*.txt)\0*.txt\0Text with timestamps (*.txt)\0*.txt\0SubRip subtitles (*.srt)\0*.srt\0WebVTT subtitles (*.vtt)\0*.vtt\0SubRip subtitles, word level (*.srt)\0*.srt\0\0";
@@ -533,7 +532,7 @@ void TranscribeDlg::getThreadError()
 	getLastError( transcribeArgs.errorMessage );
 }
 
-#define CHECK_EX( hr ) { const HRESULT __hr = ( hr ); if( FAILED( __hr ) ) { getThreadError(); return __hr; } }
+#define CHECK_EX( hr ) do { const HRESULT __hr = ( hr ); if( FAILED( __hr ) ) { getThreadError(); return __hr; } } while( 0 )
 
 HRESULT TranscribeDlg::transcribe()
 {
@@ -598,8 +597,8 @@ HRESULT TranscribeDlg::transcribe()
 
 		// Keep context around speech, and make each crop long enough for Whisper's
 		// minimum 1-second spectrogram window.
-		const size_t contextPad = SAMPLE_RATE / 2;
-		const size_t minimumRun = SAMPLE_RATE * 13 / 10;
+		const size_t contextPad = vadAudioSampleRate / 2;
+		const size_t minimumRun = vadAudioSampleRate * 13 / 10;
 		std::vector<WhisperDesktop::SpeechRegion> runs;
 		for( const auto& region : detectedSpeech )
 		{
@@ -615,7 +614,7 @@ HRESULT TranscribeDlg::transcribe()
 					start = end > minimumRun ? end - minimumRun : 0;
 			}
 
-			if( !runs.empty() && start <= runs.back().endSample + SAMPLE_RATE / 5 )
+			if( !runs.empty() && start <= runs.back().endSample + vadAudioSampleRate / 5 )
 				runs.back().endSample = std::max( runs.back().endSample, end );
 			else
 				runs.push_back( { start, end } );
