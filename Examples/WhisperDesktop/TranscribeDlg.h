@@ -19,6 +19,7 @@ public:
 	static constexpr UINT WM_CALLBACK_STATUS = WM_APP + 1;
 
 	TranscribeDlg( AppState& app ) : appState( app ) { }
+	~TranscribeDlg() { if( cliProcess ) CloseHandle( cliProcess ); }
 
 	// Show this dialog modally, without parent.
 	HRESULT show();
@@ -32,6 +33,7 @@ public:
 		ON_BUTTON_CLICK( IDC_BROWSE_MEDIA, onBrowseMedia )
 		ON_BUTTON_CLICK( IDC_BROWSE_RESULT, onBrowseOutput )
 		ON_BUTTON_CLICK( IDC_TRANSCRIBE, onTranscribe )
+		ON_BUTTON_CLICK( IDC_RUN_CLI, onRunCli )
 		ON_BUTTON_CLICK( IDC_CAPTURE, onCapture )
 		COMMAND_HANDLER( IDC_OUTPUT_FORMAT, CBN_SELCHANGE, onOutFormatChange )
 		COMMAND_HANDLER( IDC_PATH_MEDIA, EN_CHANGE, onInputChange )
@@ -47,6 +49,7 @@ public:
 		DDX_CONTROL_HANDLE( IDC_PATH_RESULT, transcribeOutputPath )
 		DDX_CONTROL_HANDLE( IDC_BROWSE_RESULT, transcribeOutputBrowse );
 		DDX_CONTROL_HANDLE( IDC_TRANSCRIBE, transcribeButton );
+		DDX_CONTROL_HANDLE( IDC_CLI_ARGS, cliArguments );
 		DDX_CONTROL_HANDLE( IDC_TRANSCRIBE_PROGRESS, progressBar );
 	END_DDX_MAP()
 
@@ -74,6 +77,9 @@ private:
 	TranslateCheckbox cbTranslate;
 
 	CEdit sourceMediaPath;
+	CEdit cliArguments;
+	HANDLE cliProcess = nullptr;
+	void onRunCli();
 	CButton useInputFolder;
 	CEdit transcribeOutputPath;
 	CButton transcribeOutputBrowse;

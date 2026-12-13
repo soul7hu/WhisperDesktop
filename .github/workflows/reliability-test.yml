@@ -98,6 +98,23 @@ jobs:
         run: |
           & "$env:GITHUB_WORKSPACE\scripts\fix-test-source.ps1" -SourceRoot "$env:BUILD_DIR"
 
+      - name: Copy Whisper CLI launcher UI into patched build tree
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @(
+            'Examples/WhisperDesktop/TranscribeDlg.cpp',
+            'Examples/WhisperDesktop/TranscribeDlg.h',
+            'Examples/WhisperDesktop/WhisperDesktop.rc',
+            'Examples/WhisperDesktop/Resource.h'
+          )
+          foreach ($rel in $files) {
+            $src = Join-Path $env:GITHUB_WORKSPACE $rel
+            $dst = Join-Path $env:BUILD_DIR $rel
+            New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
+            Copy-Item -LiteralPath $src -Destination $dst -Force
+          }
+
       - name: Compile DirectCompute shaders
         shell: pwsh
         run: |

@@ -23,6 +23,7 @@ static const LPCTSTR regValInput = L"sourceMedia";
 static const LPCTSTR regValOutFormat = L"resultFormat";
 static const LPCTSTR regValOutPath = L"resultPath";
 static const LPCTSTR regValUseInputFolder = L"useInputFolder";
+static const LPCTSTR regValCliArgs = L"whisperCliArguments";
 
 LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
@@ -61,6 +62,7 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 	sourceMediaPath.SetWindowText( appState.stringLoad( regValInput ) );
 	transcribeOutFormat.SetCurSel( (int)appState.dwordLoad( regValOutFormat, 0 ) );
 	transcribeOutputPath.SetWindowText( appState.stringLoad( regValOutPath ) );
+cliArguments.SetWindowText( appState.stringLoad( regValCliArgs ) );
 	if( appState.boolLoad( regValUseInputFolder ) )
 		useInputFolder.SetCheck( BST_CHECKED );
 	BOOL unused;

@@ -53,6 +53,8 @@
 #define IDC_USE_INPUT_FOLDER            1029
 #define IDC_RESHAPED_MAT_MUL2           1030
 #define IDC_GPU                         1030
+#define IDC_CLI_ARGS                    1031
+#define IDC_RUN_CLI                     1032
 #define IDC_STATIC                      -1
 
 // Next default values for new objects
