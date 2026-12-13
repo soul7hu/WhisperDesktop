@@ -168,7 +168,11 @@ jobs:
           # Treat allocation failures during the optional alignment pass as a skipped
           # experimental feature rather than an application crash.
           $rep = '#include <limits>' + $nl + '#include <new>'
-          Replace-RegexOnce 'Whisper/Whisper/TokenTimestamps.dtw.cpp' '(?m)^#include <limits> '(?m)^([ \t]*)catch\( HRESULT hr \)\r?\n\1\{\r?\n\1[ \t]*logWarning\( u8"%s: the alignment decode failed with HRESULT 0x%08X, skipping DTW timestamps", __func__, \(unsigned\)hr \);\r?\n\1\}'
+          $path = 'Whisper/Whisper/TokenTimestamps.dtw.cpp'
+          $content = [IO.File]::ReadAllText($path)
+          $content = $content.Replace('#include <limits>', '#include <limits>' + $nl + '#include <new>')
+          [IO.File]::WriteAllText($path, $content, [Text.UTF8Encoding]::new($false))
+          $pattern = '(?m)^([ \t]*)catch\( HRESULT hr \)\r?\n\1\{\r?\n\1[ \t]*logWarning\( u8"%s: the alignment decode failed with HRESULT 0x%08X, skipping DTW timestamps", __func__, \(unsigned\)hr \);\r?\n\1\}'
           $rep = '$1catch( HRESULT hr )' + $nl + '$1{' + $nl + '$1    logWarning( u8"%s: the alignment decode failed with HRESULT 0x%08X, skipping DTW timestamps", __func__, (unsigned)hr );' + $nl + '$1}' + $nl + '$1catch( const std::bad_alloc& )' + $nl + '$1{' + $nl + '$1    logWarning( u8"%s: insufficient memory for DTW timestamps, skipping the optional alignment", __func__ );' + $nl + '$1}'
           Replace-RegexOnce 'Whisper/Whisper/TokenTimestamps.dtw.cpp' $pattern $rep
 
