@@ -127,7 +127,7 @@ jobs:
           $extractDir = Join-Path $env:RUNNER_TEMP 'onnxruntime-sdk'
           $archive = Join-Path $env:RUNNER_TEMP 'onnxruntime-win-x64-1.32.0.zip'
           Invoke-WebRequest 'https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-x64-1.32.0.zip' -OutFile $archive
-          $expectedSdkHash = '5FCB4251A7AB1FD5B9550F3F70985C05EEC02927343A3A937D5A78FD7FEA5C9D'
+          $expectedSdkHash = 'AAA1D04FCF86BD31E84B90BC0CBDE80E632BD0720DCC5D8BA05C4FE45C09D127'
           $actualSdkHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
           if ($actualSdkHash -ne $expectedSdkHash) { throw "ONNX Runtime SDK SHA-256 mismatch: $actualSdkHash" }
           Remove-Item $extractDir -Recurse -Force -ErrorAction SilentlyContinue
