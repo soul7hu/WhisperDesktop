@@ -112,6 +112,7 @@ void TranscribeDlg::populateOutputFormats()
 	transcribeOutFormat.AddString( L"Text with timestamps" );
 	transcribeOutFormat.AddString( L"SubRip subtitles" );
 	transcribeOutFormat.AddString( L"WebVTT subtitles" );
+	transcribeOutFormat.AddString( L"SubRip subtitles, word level" );
 }
 
 // The enum values should match 0-based indices of the combobox items
@@ -122,6 +123,7 @@ enum struct TranscribeDlg::eOutputFormat : uint8_t
 	TextTimestamps = 2,
 	SubRip = 3,
 	WebVTT = 4,
+	SubRipWords = 5,
 };
 
 enum struct TranscribeDlg::eVisualState : uint8_t
@@ -173,10 +175,10 @@ void TranscribeDlg::onBrowseMedia()
 		setOutputPath( path );
 }
 
-static const LPCTSTR outputFilters = L"Text files (*.txt)\0*.txt\0Text with timestamps (*.txt)\0*.txt\0SubRip subtitles (*.srt)\0*.srt\0WebVTT subtitles (*.vtt)\0*.vtt\0\0";
-static const std::array<LPCTSTR, 4> outputExtensions =
+static const LPCTSTR outputFilters = L"Text files (*.txt)\0*.txt\0Text with timestamps (*.txt)\0*.txt\0SubRip subtitles (*.srt)\0*.srt\0WebVTT subtitles (*.vtt)\0*.vtt\0SubRip subtitles, word level (*.srt)\0*.srt\0\0";
+static const std::array<LPCTSTR, 5> outputExtensions =
 {
-	L".txt", L".txt", L".srt", L".vtt"
+	L".txt", L".txt", L".srt", L".vtt", L".srt"
 };
 
 void TranscribeDlg::setOutputPath( const CString& input )
@@ -397,11 +399,13 @@ HRESULT TranscribeDlg::transcribe()
 	transcribeArgs.errorMessage = L"";
 
 	using namespace Whisper;
+	const eOutputFormat format = transcribeArgs.format;
 	CComPtr<iAudioReader> reader;
+	CComPtr<iAudioBuffer> fullBuffer;
 
 	CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
-
-	const eOutputFormat format = transcribeArgs.format;
+	if( format == eOutputFormat::SubRipWords )
+	    CHECK_EX( appState.mediaFoundation->loadAudioFile( transcribeArgs.pathMedia, false, &fullBuffer ) );
 	CAtlFile outputFile;
 	if( format != eOutputFormat::None )
 		CHECK( outputFile.Create( transcribeArgs.pathOutput, GENERIC_WRITE, 0, CREATE_ALWAYS ) );
@@ -416,6 +420,10 @@ HRESULT TranscribeDlg::transcribe()
 	fullParams.language = transcribeArgs.language;
 	fullParams.setFlag( eFullParamsFlags::Translate, transcribeArgs.translate );
 	fullParams.resetFlag( eFullParamsFlags::PrintRealtime );
+	// The word-level subtitles need the token-level DTW timestamps; they cost one
+	// extra decode pass per 30 seconds window, so only pay it for that output format.
+	if( transcribeArgs.format == eOutputFormat::SubRipWords )
+		fullParams.setFlag( eFullParamsFlags::TokenTimestamps );
 
 	// Setup the callbacks
 	fullParams.new_segment_callback = &newSegmentCallbackStatic;
@@ -426,7 +434,14 @@ HRESULT TranscribeDlg::transcribe()
 	// Setup the progress indication sink
 	sProgressSink progressSink{ &progressCallbackStatic, this };
 	// Run the transcribe
-	CHECK_EX( context->runStreamed( fullParams, progressSink, reader ) );
+	if( format == eOutputFormat::SubRipWords )
+	{
+	    CHECK_EX( context->runFull( fullParams, fullBuffer ) );
+	}
+	else
+	{
+	    CHECK_EX( context->runStreamed( fullParams, progressSink, reader ) );
+	}
 
 	// Once finished, query duration of the audio.
 	// The duration before the processing is sometimes different, by 20 seconds for the file in that issue:
@@ -453,6 +468,11 @@ HRESULT TranscribeDlg::transcribe()
 		return writeTextFile( segments, len.countSegments, outputFile, true );
 	case eOutputFormat::SubRip:
 		return writeSubRip( segments, len.countSegments, outputFile );
+	case eOutputFormat::SubRipWords:
+	{
+		const sToken* const tokens = result->getTokens();
+		return writeSubRipWords( segments, len.countSegments, tokens, outputFile );
+	}
 	case eOutputFormat::WebVTT:
 		return writeWebVTT( segments, len.countSegments, outputFile );
 	default:
@@ -546,6 +566,95 @@ HRESULT TranscribeDlg::writeSubRip( const sSegment* const segments, const size_t
 		line += skipBlank( seg.text );
 		line += "\r\n\r\n";
 		CHECK( write( file, line ) );
+	}
+	return S_OK;
+}
+
+HRESULT TranscribeDlg::writeSubRipWords( const sSegment* const segments, const size_t length, const Whisper::sToken* const tokens, CAtlFile& file )
+{
+	using namespace Whisper;
+	CHECK( writeUtf8Bom( file ) );
+	CStringA line;
+	uint32_t cue = 0;
+	for( size_t i = 0; i < length; i++ )
+	{
+		const sSegment& seg = segments[ i ];
+
+		// Group the text tokens of the segment into words: a new word starts at a token
+		// which begins with a space. The DTW times of the tokens are the cue bounds;
+		// when the segment has none (the flag was off, or the model has no preset),
+		// fall back to one cue per segment, like the plain SubRip writer.
+		bool hasDtw = false;
+		for( uint32_t j = 0; j < seg.countTokens; j++ )
+		{
+			if( tokens[ seg.firstToken + j ].timeDtw.ticks > 0 )
+			{
+				hasDtw = true;
+				break;
+			}
+		}
+		if( !hasDtw )
+		{
+			cue++;
+			line.Format( "%u\r\n", cue );
+			printTime( line, seg.time.begin, true );
+			line += " --> ";
+			printTime( line, seg.time.end, true );
+			line += "\r\n";
+			line += skipBlank( seg.text );
+			line += "\r\n\r\n";
+			CHECK( write( file, line ) );
+			continue;
+		}
+
+		uint64_t wordBegin = 0;
+		CStringA wordText;
+		for( uint32_t j = 0; j < seg.countTokens; j++ )
+		{
+			const sToken& tok = tokens[ seg.firstToken + j ];
+			if( ( tok.flags & eTokenFlags::Special ) || nullptr == tok.text )
+				continue;
+
+			const bool startsWord = ( 0 == j ) || ( tok.text[ 0 ] == ' ' );
+			if( startsWord && !wordText.IsEmpty() )
+			{
+				// Emit the previous word
+				cue++;
+				uint64_t wordEnd = tok.timeDtw.ticks;
+				if( wordEnd < wordBegin )
+					wordEnd = wordBegin;
+				if( wordEnd > wordBegin )
+				{
+					line.Format( "%u\r\n", cue );
+					printTime( line, sTimeSpan{ wordBegin }, true );
+					line += " --> ";
+					printTime( line, sTimeSpan{ wordEnd }, true );
+					line += "\r\n";
+					line += skipBlank( wordText );
+					line += "\r\n\r\n";
+					CHECK( write( file, line ) );
+				}
+				wordText.Empty();
+			}
+			if( 0 == wordText.GetLength() )
+				wordBegin = tok.timeDtw.ticks;
+			wordText += tok.text;
+		}
+		if( !wordText.IsEmpty() )
+		{
+			cue++;
+			uint64_t wordEnd = seg.time.end.ticks;
+			if( wordEnd < wordBegin )
+				wordEnd = wordBegin;
+			line.Format( "%u\r\n", cue );
+			printTime( line, sTimeSpan{ wordBegin }, true );
+			line += " --> ";
+			printTime( line, sTimeSpan{ wordEnd }, true );
+			line += "\r\n";
+			line += skipBlank( wordText );
+			line += "\r\n\r\n";
+			CHECK( write( file, line ) );
+		}
 	}
 	return S_OK;
 }

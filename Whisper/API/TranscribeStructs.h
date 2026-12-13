@@ -93,6 +93,11 @@ namespace Whisper
 		// Token id
 		int id;
 		eTokenFlags flags;
+		// [EXPERIMENTAL] token-level timestamps with DTW: the moment in the audio at
+		// which this token was spoken, roughly the middle of it. Zero when the DTW
+		// timestamps were not computed for this run. This field is only filled when the
+		// result was created with the eResultFlags::Timestamps flag.
+		sTimeSpan timeDtw;
 	};
 
 	struct sTranscribeLength

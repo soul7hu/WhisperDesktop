@@ -17,6 +17,11 @@ namespace Whisper
 		// do not use if you haven't computed token-level timestamps
 		int64_t t0;        // start time of the token
 		int64_t t1;        //   end time of the token
+		// [EXPERIMENTAL] token-level timestamps with DTW
+		// do not use if you haven't computed token-level timestamps with DTW;
+		// roughly the moment in the audio at which the token was spoken.
+		// Expressed in 10 ms units, relative to the start of the media, like t0 and t1.
+		int64_t t_dtw = -1;
 	};
 
 

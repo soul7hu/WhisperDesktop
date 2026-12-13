@@ -525,6 +525,10 @@ Tensor WhisperContext::decodeLayer( const Tensor& inpL, size_t il, const sLayerD
 		Tensor KQ = mulMat( K, Q );
 		profiler.setNextTag( "decLayer.2" );
 		softMax( KQ );
+		// [EXPERIMENTAL] token-level timestamps with DTW: while capturing, copy the
+		// post-softmax scores of this layer's alignment heads into system memory.
+		if( dtwCapture.capturing )
+			captureDtwScores( KQ, ldp, il );
 		Tensor V_trans = permute( Vcross, 1, 2, 0, 3 );
 		profiler.setNextTag( "dec.layer.9" );
 		Tensor KQV = mulMat( V_trans, KQ );
@@ -656,6 +660,75 @@ void WhisperContext::decode( const int* tokens, const int n_tokens, const sDecod
 	Tracing::vector( "probs", probs );
 }
 
+void WhisperContext::setupDtwCapture( std::vector<std::pair<uint32_t, uint32_t>>&& heads )
+{
+	dtwCapture.heads = std::move( heads );
+}
+
+void WhisperContext::beginDtwWindow( uint32_t N, uint32_t M )
+{
+	if( dtwCapture.heads.empty() )
+		return;
+	dtwCapture.capturing = false;
+	dtwCapture.M = M;
+	dtwTokens = N;
+	dtwScores.assign( (size_t)N * M * dtwCapture.heads.size(), 0.0f );
+	dtwCapture.capturing = true;
+}
+
+void WhisperContext::endDtwWindow( std::vector<float>& scores )
+{
+	dtwCapture.capturing = false;
+	dtwCapture.M = 0;
+	dtwTokens = 0;
+	scores = std::move( dtwScores );
+	dtwScores.clear();
+	dtwScores.shrink_to_fit();
+}
+
+void WhisperContext::captureDtwScores( const Tensor& KQ, const sLayerDecParams& ldp, size_t il )
+{
+	// The scores tensor has the shape [ M frames ][ N tokens ][ n_head heads ]: K is
+	// permuted to [ state/head, M, head ] and Q to [ state/head, N, head ], so the
+	// matmul produces { M, N, head }.
+	assert( KQ.ne[ 0 ] == ldp.M && KQ.ne[ 1 ] == ldp.N && KQ.ne[ 2 ] == ldp.n_head );
+
+	// The list is sorted by ( layer, head ), so the alignment heads of this layer are
+	// a contiguous run in it. `column` is the index of the first of them across all
+	// heads, and the destination order is [ token ][ frame ][ head ].
+	const size_t headsCount = dtwCapture.heads.size();
+	size_t ih = 0;
+	while( ih < headsCount && dtwCapture.heads[ ih ].first < il )
+		ih++;
+	const size_t column = ih;
+	const uint32_t slab = ldp.N * ldp.M;
+	std::vector<float> temp( (size_t)slab * dtwCapture.headsOfLayer( (uint32_t)il ) );
+	size_t head = 0;
+	while( ih < headsCount && dtwCapture.heads[ ih ].first == il )
+	{
+		// One head's slab is laid out [ frame ][ token ], i.e. im * N + it
+		dtwStaging.download( KQ, dtwCapture.heads[ ih ].second * slab, slab, temp.data() + head * slab );
+		head++;
+		ih++;
+	}
+	if( 0 == head )
+		return;
+
+	const size_t heads = dtwCapture.heads.size();
+	const uint32_t strideToken = ldp.M * heads;
+	for( uint32_t it = 0; it < ldp.N; it++ )
+	{
+		const size_t base = (size_t)it * strideToken + column;
+		for( uint32_t im = 0; im < ldp.M; im++ )
+		{
+			float* rdi = dtwScores.data() + base + (size_t)im * heads;
+			const float* rsi = temp.data() + (size_t)im * ldp.N + it;
+			for( size_t h = 0; h < head; h++ )
+				rdi[ h ] = rsi[ (size_t)h * slab ];
+		}
+	}
+}
+
 __m128i WhisperContext::Arenas::getMemoryUse() const
 {
 	__m128i res = outer.getMemoryUse();
@@ -680,6 +753,7 @@ __m128i WhisperContext::getMemoryUse() const
 	res = _mm_add_epi64( res, kvCross.getMemoryUse() );
 	res = _mm_add_epi64( res, decoderInput.getMemoryUse() );
 	res = _mm_add_epi64( res, decoderOutput.getMemoryUse() );
+	res = _mm_add_epi64( res, _mm_cvtsi64_si128( (int64_t)dtwStaging.getMemoryUse() ) );
 	return res;
 }
 
@@ -697,5 +771,10 @@ HRESULT WhisperContext::clearState()
 	CHECK( decPool.zeroMemory() );
 	CHECK( decoderInput.zeroMemory() );
 	decoderOutput.clear();
+	dtwStaging.clear();
+	dtwScores.clear();
+	dtwCapture.M = 0;
+	dtwCapture.capturing = false;
+	dtwTokens = 0;
 	return S_OK;
 }

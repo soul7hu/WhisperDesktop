@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <memory>
 #include "Vocabulary.h"
 #include "ModelBuffers.h"

@@ -1,4 +1,4 @@
-﻿#pragma warning disable CS0649 // Field is never assigned to
+#pragma warning disable CS0649 // Field is never assigned to
 using ComLight;
 using System;
 using System.ComponentModel;
@@ -86,6 +86,8 @@ namespace Whisper
 		public readonly int id;
 		/// <summary>Token flags</summary>
 		readonly eTokenFlags flags;
+		/// <summary>DTW-aligned approximate midpoint of this token.</summary>
+		public readonly TimeSpan timeDtw;
 		/// <summary>True if the token flags has the specified bit set</summary>
 		public bool hasFlag( eTokenFlags bit ) => flags.HasFlag( bit );
 	}

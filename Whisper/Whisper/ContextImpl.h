@@ -5,6 +5,7 @@
 #include "Spectrogram.h"
 #include "TranscribeResult.h"
 #include "sTokenData.h"
+#include "TokenTimestamps.h"
 #include "../ML/Device.h"
 
 namespace Whisper
@@ -42,6 +43,13 @@ namespace Whisper
 
 		std::vector<whisper_token> prompt_past;
 
+		// [EXPERIMENTAL] token-level timestamps with DTW
+		// Alignment heads of the model's preset; empty when the model matches no preset
+		// or the caller did not request the DTW timestamps.
+		std::vector<std::pair<uint32_t, uint32_t>> dtwHeads;
+		// The language key of the current run, needed to rebuild the decoder prompt
+		uint32_t lastLanguage = 0;
+
 		// [EXPERIMENTAL] token-level timestamps data
 		int64_t t_beg = 0;
 		int64_t t_last = 0;
@@ -58,6 +66,10 @@ namespace Whisper
 		sTokenData sampleTimestamp( bool initial );
 		int wrapSegment( int max_len );
 		void expComputeTokenLevelTimestamps( int i_segment, float thold_pt, float thold_ptsum );
+		// [EXPERIMENTAL] token-level timestamps with DTW: re-decode the segments
+		// [ iSegment, iSegment + countSegments ) of one window, and align their text
+		// tokens with the audio through the cross-attention scores.
+		void computeDtwTimestamps( int iSegment, int countSegments, int seek, int nFrames, int threads );
 
 		std::vector<float> probs;
 		std::vector<std::pair<double, Vocabulary::id>> probs_id;

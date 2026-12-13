@@ -89,9 +89,18 @@ HRESULT HybridLoader::setupTensor( const CStringA& name, int n_dims, int ftype, 
 		cbElement = 2;
 	}
 
-	const size_t totalElts = (size_t)(uint32_t)ne[ 0 ] * (uint32_t)ne[ 1 ] * (uint32_t)ne[ 2 ];
-	if( totalElts * cbElement > UINT_MAX )
-		return DISP_E_OVERFLOW;
+	if( ne[ 0 ] <= 0 )
+	    return E_INVALIDARG;
+	size_t totalElts = (uint32_t)ne[ 0 ];
+	for( size_t i = 1; i < 3; i++ )
+	{
+	    const size_t dim = (uint32_t)ne[ i ];
+	    if( 0 == dim || totalElts > UINT_MAX / dim )
+	        return DISP_E_OVERFLOW;
+	    totalElts *= dim;
+	}
+	if( 0 == cbElement || totalElts > UINT_MAX / cbElement )
+	    return DISP_E_OVERFLOW;
 
 	// The decoder tensors in RAM are always fp16 (or fp32 for the reference format). A block-quantized tensor
 	// takes less space in the file than in memory: skip its packed bytes here, expand them in completeLoad().

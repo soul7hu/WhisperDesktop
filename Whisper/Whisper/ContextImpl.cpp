@@ -520,9 +520,25 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 
 	// main loop
 	int seek = seek_start;
-	// Start measuring "Run" profiler value, both CPU and GPU times
+	// Start measuring "Run" profiler value, both CPU and GPU time
 	auto prof = context.completeProfiler();
 	bool stoppedPrematurely = false;
+
+	// [EXPERIMENTAL] token-level timestamps with DTW: resolve the alignment heads of
+	// the model once, before the first window. An empty list disables the feature.
+	bool dtwEnabled = false;
+	if( params.flag( eFullParamsFlags::TokenTimestamps ) )
+	{
+		dtwHeads.clear();
+		lastLanguage = params.language;
+		if( alignmentHeads( model.parameters, dtwHeads ) )
+		{
+			dtwEnabled = true;
+			context.setupDtwCapture( std::vector<std::pair<uint32_t, uint32_t>>( dtwHeads ) );
+		}
+		else
+			logWarning( u8"%s: no alignment-heads preset matches this model, DTW timestamps are disabled", __func__ );
+	}
 
 	if( params.flag( eFullParamsFlags::NoContext ) )
 	{
@@ -558,6 +574,10 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 
 		// encode audio features starting at offset seek
 		CHECK( encode( mel, seek ) );
+
+		// [EXPERIMENTAL] token-level timestamps with DTW: index of the first segment
+		// which the current window will produce
+		const size_t dtwFirstSegment = result_all.size();
 
 		int n_past = 0;
 		prompt.clear();
@@ -724,6 +744,9 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 
 						int n_new = 1;
 
+						// The energy-based heuristic fills t0/t1 of the tokens; wrapSegment()
+						// and the consumers use them even when the DTW timestamps are on,
+						// which fill t_dtw on top (whisper.cpp does the same).
 						if( params.flag( eFullParamsFlags::TokenTimestamps ) )
 						{
 							expComputeTokenLevelTimestamps( (int)result_all.size() - 1, params.thold_pt, params.thold_ptsum );
@@ -768,6 +791,9 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 					result_all.back().tokens.push_back( tokens_cur[ j ] );
 
 				int n_new = 1;
+				// The energy-based heuristic fills t0/t1 of the tokens; wrapSegment() and
+				// the consumers use them even when the DTW timestamps are on, which fill
+				// t_dtw on top (whisper.cpp does the same).
 				if( params.flag( eFullParamsFlags::TokenTimestamps ) )
 				{
 					expComputeTokenLevelTimestamps( (int)result_all.size() - 1, params.thold_pt, params.thold_ptsum );
@@ -781,6 +807,20 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 					if( FAILED( hr ) )
 						return hr;
 				}
+			}
+		}
+		// [EXPERIMENTAL] token-level timestamps with DTW: align the text tokens of the
+		// segments which this window produced with the audio of the window. The segments
+		// are complete here, so the token sequence of the alignment decode is final.
+		if( dtwEnabled )
+		{
+			const size_t countSegments = result_all.size() - dtwFirstSegment;
+			if( countSegments > 0 )
+			{
+				// The audio frames of the window: half of the 10 ms samples, because one
+				// frame of the spectrogram covers 20 ms of audio.
+				const int nFrames = std::min( std::min( 100 * WHISPER_CHUNK_SIZE, seek_delta ), seek_end - seek ) / 2;
+				computeDtwTimestamps( (int)dtwFirstSegment, (int)countSegments, seek, nFrames, params.cpuThreads );
 			}
 		}
 		seek += seek_delta;
