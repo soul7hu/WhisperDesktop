@@ -124,6 +124,35 @@ $1    return false;
 '@
 Replace-RegexOnce 'Whisper/Whisper/TokenTimestamps.cpp' $pattern $rep
 
+# The DTW window controls are called by ContextImpl and the timestamp worker.
+# Expose only those three internal operations; keep score capture private.
+$header = 'Whisper/Whisper/WhisperContext.h'
+Replace-Once $header 'void setupDtwCapture( std::vector<std::pair<uint32_t, uint32_t>>&& heads );' ''
+Replace-Once $header 'void beginDtwWindow( uint32_t N, uint32_t M );' ''
+Replace-Once $header 'void endDtwWindow( std::vector<float>& scores );' ''
+Replace-Once $header 'struct sLayerDecParams;' ''
+$pattern = '(?m)^([ \t]*)void captureDtwScores\( const Tensor& KQ, const sLayerDecParams& ldp, size_t il \);'
+$rep = '$1struct sLayerDecParams;' + $nl + '$1void captureDtwScores( const Tensor& KQ, const sLayerDecParams& ldp, size_t il );'
+Replace-RegexOnce $header $pattern $rep
+$pattern = '(?m)^([ \t]*)public:\r?\n#if BUILD_BOTH_VERSIONS'
+$rep = '$1public:' + $nl +
+    '$1    // DTW window controls used by the transcription context.' + $nl +
+    '$1    void setupDtwCapture( std::vector<std::pair<uint32_t, uint32_t>>&& heads );' + $nl +
+    '$1    void beginDtwWindow( uint32_t N, uint32_t M );' + $nl +
+    '$1    void endDtwWindow( std::vector<float>& scores );' + $nl +
+    '#if BUILD_BOTH_VERSIONS'
+Replace-RegexOnce $header $pattern $rep
+
+# D3D11 buffer ByteWidth is UINT; guard the multiplication and keep its type exact.
+$pattern = '(?m)^([ \t]*)if\( count > capacityElements \)\r?\n\1\{\r?\n\1[ \t]*buffer = nullptr;\r?\n\1[ \t]*CD3D11_BUFFER_DESC desc\{ \(size_t\)count \* 4, 0, D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ \};'
+$rep = '$1if( count > UINT_MAX / 4u )' + $nl +
+    '$1    throw DISP_E_OVERFLOW;' + $nl +
+    '$1if( count > capacityElements )' + $nl +
+    '$1{' + $nl +
+    '$1    buffer = nullptr;' + $nl +
+    '$1    CD3D11_BUFFER_DESC desc{ count * 4u, 0, D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ };'
+Replace-RegexOnce 'Whisper/Whisper/DtwStaging.cpp' $pattern $rep
+
 # The staging buffer is system memory, not local video memory.
 Replace-Once 'Whisper/Whisper/WhisperContext.cpp' 'res = _mm_insert_epi64( res, (int64_t)dtwStaging.getMemoryUse(), 1 );' 'res = _mm_add_epi64( res, _mm_cvtsi64_si128( (int64_t)dtwStaging.getMemoryUse() ) );'
 
