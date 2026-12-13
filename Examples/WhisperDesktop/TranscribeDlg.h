@@ -34,6 +34,16 @@ public:
 		ON_BUTTON_CLICK( IDC_BROWSE_RESULT, onBrowseOutput )
 		ON_BUTTON_CLICK( IDC_TRANSCRIBE, onTranscribe )
 		ON_BUTTON_CLICK( IDC_RUN_CLI, onRunCli )
+		ON_BUTTON_CLICK( IDC_CLI_MODEL_BROWSE, onBrowseCliModel )
+		ON_BUTTON_CLICK( IDC_CLI_VAD_BROWSE, onBrowseCliVadModel )
+		ON_BUTTON_CLICK( IDC_CLI_OUTPUT_BROWSE, onBrowseCliOutput )
+		ON_BUTTON_CLICK( IDC_CLI_VAD_ENABLE, onCliVadChange )
+		COMMAND_HANDLER( IDC_CLI_MODEL, EN_CHANGE, onCliSettingChange )
+		COMMAND_HANDLER( IDC_CLI_VAD_MODEL, EN_CHANGE, onCliSettingChange )
+		COMMAND_HANDLER( IDC_CLI_LANGUAGE, EN_CHANGE, onCliSettingChange )
+		COMMAND_HANDLER( IDC_CLI_OUTPUT_PATH, EN_CHANGE, onCliSettingChange )
+		COMMAND_HANDLER( IDC_CLI_ARGUMENTS, EN_CHANGE, onCliSettingChange )
+		COMMAND_HANDLER( IDC_CLI_OUTPUT_FORMAT, CBN_SELCHANGE, onCliOutputChange )
 		ON_BUTTON_CLICK( IDC_CAPTURE, onCapture )
 		COMMAND_HANDLER( IDC_OUTPUT_FORMAT, CBN_SELCHANGE, onOutFormatChange )
 		COMMAND_HANDLER( IDC_PATH_MEDIA, EN_CHANGE, onInputChange )
@@ -49,7 +59,17 @@ public:
 		DDX_CONTROL_HANDLE( IDC_PATH_RESULT, transcribeOutputPath )
 		DDX_CONTROL_HANDLE( IDC_BROWSE_RESULT, transcribeOutputBrowse );
 		DDX_CONTROL_HANDLE( IDC_TRANSCRIBE, transcribeButton );
-		DDX_CONTROL_HANDLE( IDC_CLI_ARGS, cliArguments );
+		DDX_CONTROL_HANDLE( IDC_CLI_MODEL, cliModelPath );
+		DDX_CONTROL_HANDLE( IDC_CLI_MODEL_BROWSE, cliModelBrowse );
+		DDX_CONTROL_HANDLE( IDC_CLI_VAD_ENABLE, cliVadEnabled );
+		DDX_CONTROL_HANDLE( IDC_CLI_VAD_MODEL, cliVadModelPath );
+		DDX_CONTROL_HANDLE( IDC_CLI_VAD_BROWSE, cliVadModelBrowse );
+		DDX_CONTROL_HANDLE( IDC_CLI_LANGUAGE, cliLanguagePath );
+		DDX_CONTROL_HANDLE( IDC_CLI_OUTPUT_FORMAT, cliOutputFormat );
+		DDX_CONTROL_HANDLE( IDC_CLI_OUTPUT_PATH, cliOutputPath );
+		DDX_CONTROL_HANDLE( IDC_CLI_OUTPUT_BROWSE, cliOutputBrowse );
+		DDX_CONTROL_HANDLE( IDC_CLI_ARGUMENTS, cliArguments );
+		DDX_CONTROL_HANDLE( IDC_CLI_PREVIEW, cliPreview );
 		DDX_CONTROL_HANDLE( IDC_TRANSCRIBE_PROGRESS, progressBar );
 	END_DDX_MAP()
 
@@ -77,8 +97,30 @@ private:
 	TranslateCheckbox cbTranslate;
 
 	CEdit sourceMediaPath;
+		CEdit cliModelPath;
+	CButton cliModelBrowse;
+	CButton cliVadEnabled;
+	CEdit cliVadModelPath;
+	CButton cliVadModelBrowse;
+	CEdit cliLanguagePath;
+	CComboBox cliOutputFormat;
+	CEdit cliOutputPath;
+	CButton cliOutputBrowse;
 	CEdit cliArguments;
+	CEdit cliPreview;
 	HANDLE cliProcess = nullptr;
+
+	void onBrowseCliModel();
+	void onBrowseCliVadModel();
+	void onBrowseCliOutput();
+	void onCliVadChange();
+	LRESULT onCliSettingChange( UINT, INT, HWND, BOOL& );
+	LRESULT onCliOutputChange( UINT, INT, HWND, BOOL& );
+	void setCliOutputPathExtension();
+	void updateCliVadControls();
+	void updateCliOutputControls();
+	CString makeCliArguments();
+	void updateCliPreview();
 	void onRunCli();
 	CButton useInputFolder;
 	CEdit transcribeOutputPath;

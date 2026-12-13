@@ -55,6 +55,17 @@
 #define IDC_GPU                         1030
 #define IDC_CLI_ARGS                    1031
 #define IDC_RUN_CLI                     1032
+#define IDC_CLI_MODEL                   1033
+#define IDC_CLI_MODEL_BROWSE            1034
+#define IDC_CLI_VAD_ENABLE              1035
+#define IDC_CLI_VAD_MODEL               1036
+#define IDC_CLI_VAD_BROWSE              1037
+#define IDC_CLI_LANGUAGE                1038
+#define IDC_CLI_OUTPUT_FORMAT           1039
+#define IDC_CLI_OUTPUT_PATH             1040
+#define IDC_CLI_OUTPUT_BROWSE           1041
+#define IDC_CLI_ARGUMENTS               1042
+#define IDC_CLI_PREVIEW                 1043
 #define IDC_STATIC                      -1
 
 // Next default values for new objects
@@ -64,7 +75,7 @@
 #define _APS_NO_MFC                     1
 #define _APS_NEXT_RESOURCE_VALUE        131
 #define _APS_NEXT_COMMAND_VALUE         32771
-#define _APS_NEXT_CONTROL_VALUE         1033
+#define _APS_NEXT_CONTROL_VALUE        1044
 #define _APS_NEXT_SYMED_VALUE           110
 #endif
 #endif
