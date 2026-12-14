@@ -216,9 +216,9 @@ jobs:
           $testOutput = Join-Path $env:RUNNER_TEMP 'DtwAlignmentTests'
           $testIntermediate = Join-Path $testOutput 'obj'
           New-Item -ItemType Directory -Force -Path $testOutput, $testIntermediate | Out-Null
-          $outDir = $testOutput + '\\'
-          $intDir = $testIntermediate + '\\'
-          msbuild Tools\\DtwAlignmentTests\\DtwAlignmentTests.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:m "/p:OutDir=$outDir" "/p:IntDir=$intDir"
+          $outDir = $testOutput + '\'
+          $intDir = $testIntermediate + '\'
+          msbuild Tools\DtwAlignmentTests\DtwAlignmentTests.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:m "/p:OutDir=$outDir" "/p:IntDir=$intDir"
           if ($LASTEXITCODE -ne 0) { throw 'DTW reference-path regression test did not compile.' }
           $testExe = Join-Path $testOutput 'DtwAlignmentTests.exe'
           if (-not (Test-Path -LiteralPath $testExe -PathType Leaf)) { throw 'DTW alignment test executable was not produced.' }
@@ -308,11 +308,11 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           Set-Location $env:BUILD_DIR
-          nuget restore WhisperPS\\WhisperPS.csproj -PackagesDirectory packages -NonInteractive
+          nuget restore WhisperPS\WhisperPS.csproj -PackagesDirectory packages -NonInteractive
           if ($LASTEXITCODE -ne 0) { throw 'NuGet restore for WhisperPS failed.' }
-          dotnet build WhisperNet\\WhisperNet.csproj -c Release
+          dotnet build WhisperNet\WhisperNet.csproj -c Release
           if ($LASTEXITCODE -ne 0) { throw 'WhisperNet managed wrapper build failed.' }
-          msbuild WhisperPS\\WhisperPS.csproj /p:Configuration=Release /p:Platform=AnyCPU /m /v:m
+          msbuild WhisperPS\WhisperPS.csproj /p:Configuration=Release /p:Platform=AnyCPU /m /v:m
           if ($LASTEXITCODE -ne 0) { throw 'WhisperPS managed wrapper build failed.' }
 
       - name: Stage source ZIP for upload
