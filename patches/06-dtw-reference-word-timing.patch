@@ -219,7 +219,7 @@ diff --git a/Tools/DtwAlignmentTests/DtwAlignmentTests.cpp b/Tools/DtwAlignmentT
 new file mode 100644
 --- /dev/null
 +++ b/Tools/DtwAlignmentTests/DtwAlignmentTests.cpp
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,53 @@
 +#include "../../Whisper/Whisper/DtwAlignment.h"
 +#include "../../Whisper/Whisper/DtwWordTiming.h"
 +#include "../../Whisper/API/TranscribeStructs.h"
@@ -262,6 +262,7 @@ new file mode 100644
 + if(!WhisperDesktop::Dtw::resolveWordInterval(0,0,250,500,100,900,v)||v.startTicks!=250||v.endTicks!=500)return false;
 + if(!WhisperDesktop::Dtw::resolveWordInterval(300,300,280,430,100,900,v)||v.startTicks!=280||v.endTicks!=430)return false;
 + if(WhisperDesktop::Dtw::resolveWordInterval(0,0,300,300,100,900,v))return false;
++ if(!WhisperDesktop::Dtw::resolveWordInterval(0,200,0,200,0,900,v)||v.startTicks!=0||v.endTicks!=200)return false;
 + if(!WhisperDesktop::Dtw::resolveWordInterval(UINT64_MAX,700,320,500,100,900,v)||v.startTicks!=320||v.endTicks!=500)return false;
 + return true;
 +}
@@ -488,7 +489,7 @@ new file mode 100644
 +{
 + if(segmentEnd<=segmentStart)return false;
 + const auto clamp=[segmentStart,segmentEnd](uint64_t value)noexcept{return value<segmentStart?segmentStart:(value>segmentEnd?segmentEnd:value);};
-+ const bool hasDtw=dtwEnd>0&&dtwStart<=dtwEnd;
++ const bool hasDtw=dtwEnd>0&&dtwStart!=UINT64_MAX&&dtwStart<=dtwEnd;
 + uint64_t start=clamp(hasDtw?dtwStart:fallbackStart),end=clamp(hasDtw?dtwEnd:fallbackEnd);
 + if(end<=start&&hasDtw){start=clamp(fallbackStart);end=clamp(fallbackEnd);}
 + if(end<=start)return false;
@@ -1104,7 +1105,7 @@ diff --git a/WhisperPS/Internal/iTranscribeResult.cs b/WhisperPS/Internal/iTrans
 -		/// <summary>DTW-aligned approximate midpoint of this token.</summary>
 +		/// <summary>DTW-aligned end boundary of this token.</summary>
  		public readonly TimeSpan timeDtw;
-+		/// <summary>DTW-aligned start boundary of this token.</summary>
++		/// <summary>DTW-aligned start boundary; TimeSpan ticks is -1 when unavailable.</summary>
 +		public readonly TimeSpan timeDtwStart;
  		/// <summary>True if the token flags has the specified bit set</summary>
  		public bool hasFlag( eTokenFlags bit ) => flags.HasFlag( bit );
