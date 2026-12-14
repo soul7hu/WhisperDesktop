@@ -1,7 +1,15 @@
 #!/usr/bin/env python3
 """
-Faithful port of scripts/fix-test-source.ps1 so the CI-built tree can be
-reconstructed without PowerShell.
+HISTORICAL — the target of this script no longer exists.
+
+Faithful port of scripts/fix-test-source.ps1, the 27-regex repair step that the
+old workflow ran after applying patches/01..04. It is kept because it is the
+evidence behind AUDIT-FINDINGS.md: running it against master+patches reproduced
+the CI tree and proved that the two "P0" defects were false positives.
+
+That script and the copy step it fed were removed in this branch: the patches
+now carry the branch's complete source directly, so nothing needs repairing
+after they apply. See .scratch/regen_patches.py for what replaced this.
 
 Parses the .ps1 itself: Replace-Once (literal, exactly one match) and
 Replace-RegexOnce (regex, exactly one match). Handles:
