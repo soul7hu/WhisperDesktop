@@ -12,12 +12,15 @@ This branch is a test candidate. It is not a verified stable release.
 - Silero speech intervals are capped and split at the longest available internal silence; the final VAD audio crop is padded so Whisper does not silently skip a final sub-second tail.
 - ONNX Runtime is delay-loaded, so the Whisper-only path can start when its optional runtime DLL is absent.
 - Live capture still uses the legacy energy/F/SFM detector, with digital-silence calibration samples ignored and the learned noise floor retained across PCM buffer resets (zero-level frames no longer reduce the calibrated energy floor).
+- DTW dynamic programming now uses the complete origin-to-end cost-matrix path and the same strict-comparison tie handling as upstream whisper.cpp.
+- DTW results now carry token start and end boundaries through the native API and both managed wrappers. The COM interface identifier is versioned for the updated structure.
+- Word-level SubRip cues use the first token's DTW start and last token's DTW end, clamp to their segment, fall back to ordinary token times when DTW is unavailable, and skip zero-duration cues. The last token receives an explicit final-window boundary.
+- Added CPU regression tests for upstream-reference path cases, token frame ranges, ABI size, DTW/fallback interval handling, segment clamping, and zero-duration rejection.
 
-- The reviewed patch set `patches/01..04`. These are now the *only* mechanism that
-  produces the build: the CI applies them to a clean `master` and builds the result. Each
-  file belongs to exactly one patch and that patch carries its complete `master`->branch
-  delta, so `master` + patches is byte-for-byte the branch. `patches/expected-files.txt`
-  is generated alongside them and the workflow fails if the two ever disagree.
+- The reviewed baseline patches `patches/01..04`, followed by the A-01 overlay in
+  `patches/05` and the DTW/timing overlay in `patches/06`. CI applies the complete
+  ordered patch set to a clean `master` and verifies the normalized source contents
+  against this branch. `patches/expected-files.txt` is generated alongside them.
 - Tokenizer longest-match fallback correction.
 - VAD zero-energy / zero-magnitude protection against `log(0)`, NaN and infinity.
 - MEL streamer shutdown now signals the worker and joins it before object destruction, including the idle/waiting case.
@@ -43,7 +46,7 @@ This branch is a test candidate. It is not a verified stable release.
 
 ## Required validation before relying on it
 
-1. Confirmed: the `Reliability test build` GitHub Actions workflow completes successfully on Windows x64 for the current audit revision.
+1. Confirm the current `Reliability test build` GitHub Actions run completes successfully on Windows x64, including both DTW regression executables and the WhisperNet/WhisperPS managed-wrapper builds.
 2. Confirm both `WhisperDesktop.exe` and `main.exe` build, and inspect compiler warnings.
 3. Test `.bin` and `.gguf` model selection and loading with valid and deliberately truncated files.
 4. Test FLAC, WAV, MP3 and supported Media Foundation inputs; compare transcript output with the baseline.

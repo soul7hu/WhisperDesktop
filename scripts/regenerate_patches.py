@@ -4,9 +4,9 @@
 Run from any working directory after fetching origin/master:
     python scripts/regenerate_patches.py
 
-Patches 01-04 reconstruct the reviewed baseline commit. Patch 05 carries subsequent
-source changes as an overlay, so it may intentionally update files already touched by
-patches 01-04. CI applies 05 last, then verifies the final tree against this branch.
+Patches 01-04 reconstruct the reviewed baseline. Patch 05 adds the A-01 DTW capture
+layout fix and its regression test. Patch 06 adds the upstream-compatible DTW path and
+word-boundary corrections. CI applies them in order and verifies the final source tree.
 """
 from pathlib import Path
 import os
@@ -17,6 +17,7 @@ os.chdir(ROOT)
 
 BASE = "origin/master"
 PATCH_BASE = "a4910a078ad037769ca355b6b0c22cf6206aa7e7"
+PATCH05_BASE = "e106d46463daa4764e6c2cea6d580f18f1167047"
 HEAD = None  # None means compare with the checked-out tree, including local edits.
 
 BUILD_EXT = (
@@ -48,7 +49,8 @@ def source_paths(paths):
 target = [] if HEAD is None else [HEAD]
 all_changed = source_paths(git("diff", "--name-only", BASE, *target).splitlines())
 baseline_changed = source_paths(git("diff", "--name-only", BASE, PATCH_BASE).splitlines())
-incremental_changed = source_paths(git("diff", "--name-only", PATCH_BASE, *target).splitlines())
+patch05_changed = source_paths(git("diff", "--name-only", PATCH_BASE, PATCH05_BASE).splitlines())
+incremental_changed = source_paths(git("diff", "--name-only", PATCH05_BASE, *target).splitlines())
 
 # Explicit ownership keeps conceptual groups stable in the original reviewed baseline.
 P02 = [
@@ -122,15 +124,23 @@ def write_patch(name, revisions, files):
 for number in (1, 2, 3, 4):
     write_patch(baseline_names[number], [BASE, PATCH_BASE], by_patch[number])
 
-if not incremental_changed:
-    raise SystemExit("patch 05 would be empty; expected source changes after PATCH_BASE")
+if not patch05_changed:
+    raise SystemExit("patch 05 would be empty; expected A-01 source changes after PATCH_BASE")
 write_patch(
     "patches/05-dtw-capture-layout-tests.patch",
-    [PATCH_BASE] if HEAD is None else [PATCH_BASE, HEAD],
+    [PATCH_BASE, PATCH05_BASE],
+    patch05_changed,
+)
+
+if not incremental_changed:
+    raise SystemExit("patch 06 would be empty; expected incremental DTW/timing source changes")
+write_patch(
+    "patches/06-dtw-reference-word-timing.patch",
+    [PATCH05_BASE] if HEAD is None else [PATCH05_BASE, HEAD],
     incremental_changed,
 )
 
-covered = set(baseline_changed) | set(incremental_changed)
+covered = set(baseline_changed) | set(patch05_changed) | set(incremental_changed)
 missing = sorted(set(all_changed) - covered)
 unexpected = sorted(covered - set(all_changed))
 if missing or unexpected:
@@ -142,7 +152,8 @@ Path("patches/expected-files.txt").write_text(
     "\n".join(all_changed) + "\n", encoding="utf-8", newline="\n"
 )
 print(f"patches/expected-files.txt                              {len(all_changed):5} files")
-print(f"Coverage: {len(all_changed)} unique source files across baseline patches and patch 05.")
+print(f"Coverage: {len(all_changed)} unique source files across baseline patches, patch 05 and patch 06.")
 for number in (1, 2, 3, 4):
     print(f"  patch 0{number}: {len(by_patch[number])} baseline files")
-print(f"  patch 05: {len(incremental_changed)} incremental files")
+print(f"  patch 05: {len(patch05_changed)} A-01 files")
+print(f"  patch 06: {len(incremental_changed)} A-09/A-07 files")

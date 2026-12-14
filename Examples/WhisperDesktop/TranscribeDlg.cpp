@@ -2,7 +2,7 @@
 #include "TranscribeDlg.h"
 #include "Utils/logger.h"
 #include "SileroVad.h"
-#include "../../Whisper/Whisper/DtwWordTiming.h"
+#include "DtwWordTiming.h"
 #include <atlcom.h>
 
 HRESULT TranscribeDlg::show()

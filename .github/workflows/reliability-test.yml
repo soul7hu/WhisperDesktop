@@ -98,6 +98,7 @@ jobs:
           Apply-Patch 'patches/03-explicit-math-header.patch'
           Apply-Patch 'patches/04-explicit-attention-dimension-cast.patch'
           Apply-Patch 'patches/05-dtw-capture-layout-tests.patch'
+          Apply-Patch 'patches/06-dtw-reference-word-timing.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8
@@ -208,6 +209,22 @@ jobs:
           & $testExe
           if ($LASTEXITCODE -ne 0) { throw 'DTW capture layout regression test failed.' }
 
+      - name: Run DTW reference-path and word-boundary regression tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $testOutput = Join-Path $env:RUNNER_TEMP 'DtwAlignmentTests'
+          $testIntermediate = Join-Path $testOutput 'obj'
+          New-Item -ItemType Directory -Force -Path $testOutput, $testIntermediate | Out-Null
+          $outDir = $testOutput + '\\'
+          $intDir = $testIntermediate + '\\'
+          msbuild Tools\\DtwAlignmentTests\\DtwAlignmentTests.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:m "/p:OutDir=$outDir" "/p:IntDir=$intDir"
+          if ($LASTEXITCODE -ne 0) { throw 'DTW reference-path regression test did not compile.' }
+          $testExe = Join-Path $testOutput 'DtwAlignmentTests.exe'
+          if (-not (Test-Path -LiteralPath $testExe -PathType Leaf)) { throw 'DTW alignment test executable was not produced.' }
+          & $testExe
+          if ($LASTEXITCODE -ne 0) { throw 'DTW reference-path or word-boundary regression test failed.' }
+
       - name: Download ONNX Runtime CPU SDK and Silero VAD model
         shell: pwsh
         run: |
@@ -285,6 +302,18 @@ jobs:
         run: |
           Set-Location $env:BUILD_DIR
           msbuild WhisperCpp.sln /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m '/t:Examples\WhisperDesktop;Examples\main' /p:BuildProjectReferences=true
+
+      - name: Build managed interop wrappers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location $env:BUILD_DIR
+          nuget restore WhisperPS\\WhisperPS.csproj -PackagesDirectory packages -NonInteractive
+          if ($LASTEXITCODE -ne 0) { throw 'NuGet restore for WhisperPS failed.' }
+          dotnet build WhisperNet\\WhisperNet.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'WhisperNet managed wrapper build failed.' }
+          msbuild WhisperPS\\WhisperPS.csproj /p:Configuration=Release /p:Platform=AnyCPU /m /v:m
+          if ($LASTEXITCODE -ne 0) { throw 'WhisperPS managed wrapper build failed.' }
 
       - name: Stage source ZIP for upload
         if: success()

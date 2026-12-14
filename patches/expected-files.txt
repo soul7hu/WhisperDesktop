@@ -16,9 +16,13 @@ Examples/WhisperDesktop/TranscribeDlg.h
 Examples/WhisperDesktop/Utils/miscUtils.cpp
 Examples/WhisperDesktop/WhisperDesktop.rc
 Examples/WhisperDesktop/WhisperDesktop.vcxproj
+Tools/DtwAlignmentTests/DtwAlignmentTests.cpp
+Tools/DtwAlignmentTests/DtwAlignmentTests.vcxproj
 Tools/DtwScoreLayoutTests/DtwScoreLayoutTests.cpp
 Tools/DtwScoreLayoutTests/DtwScoreLayoutTests.vcxproj
 Whisper/API/TranscribeStructs.h
+Whisper/API/iTranscribeResult.cl.h
+Whisper/API/iTranscribeResult.h
 Whisper/CPU/HybridLoader.cpp
 Whisper/CPU/HybridLoader.h
 Whisper/ML/Context.ops.cpp
@@ -29,8 +33,10 @@ Whisper/Whisper.vcxproj.filters
 Whisper/Whisper/ContextImpl.cpp
 Whisper/Whisper/ContextImpl.h
 Whisper/Whisper/ContextImpl.misc.cpp
+Whisper/Whisper/DtwAlignment.h
 Whisper/Whisper/DtwStaging.cpp
 Whisper/Whisper/DtwStaging.h
+Whisper/Whisper/DtwWordTiming.h
 Whisper/Whisper/MelStreamer.cpp
 Whisper/Whisper/ModelImpl.cpp
 Whisper/Whisper/ModelImpl.h
