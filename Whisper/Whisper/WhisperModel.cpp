@@ -193,6 +193,10 @@ namespace
 
 	inline const char* cstr( const CStringA& s ) { return s; }
 
+	// Keep the large decoder embedding/logits matrix in FP16. Native quantized
+	// projection performance is not yet demonstrated on the target GPU class.
+	constexpr char c_tokenEmbeddingName[] = "decoder.token_embedding.weight";
+
 	// token_embedding is used both as the decoder input-embedding gather (addRows) and as
 	// the output logits projection. Both of them have shaders for the block-quantized types,
 	// so like every other quantized tensor it stays quantized in VRAM.
@@ -208,7 +212,7 @@ namespace
 	// Reads one tensor's payload from the stream and creates the GPU tensor `dest`.
 	// dtOut receives the effective GPU data type (for the caller's postProcess step).
 	HRESULT loadTensorPayload( ComLight::iReadStream* stm, int ftype, const std::array<int, 4>& ne,
-		DirectCompute::Tensor& dest, DirectCompute::eDataType& dtOut,
+		bool preferNativeQuant, DirectCompute::Tensor& dest, DirectCompute::eDataType& dtOut,
 		TensorLoadBuffers& buf, int64_t& cbVram )
 	{
 		using namespace DirectCompute;
@@ -263,7 +267,7 @@ namespace
 			CHECK( dest.createImmutable( dtOut, ne, buf.raw.data() ) );
 			cbVram += (int64_t)rawBytes;
 		}
-		else if( ggmlHasNativeGpuQuant( gt ) )
+		else if( preferNativeQuant && ggmlHasNativeGpuQuant( gt ) )
 		{
 			switch( gt )
 			{
@@ -525,7 +529,8 @@ HRESULT WhisperModel::loadGpu( ComLight::iReadStream* stm, CallbacksImpl& callba
 		}
 
 		DirectCompute::eDataType dt;
-		CHECK( loadTensorPayload( stm, header.ftype, ne, *p->m_value.dest, dt, loadBuffers, cb ) );
+		const bool preferNativeQuant = ( 0 != name.Compare( c_tokenEmbeddingName ) );
+		CHECK( loadTensorPayload( stm, header.ftype, ne, preferNativeQuant, *p->m_value.dest, dt, loadBuffers, cb ) );
 		CHECK( p->m_value.postProcess( reshape, dt ) );
 		countLoaded++;
 	}
@@ -590,7 +595,8 @@ HRESULT WhisperModel::loadHybrid( ComLight::iReadStream* stm, CallbacksImpl& cal
 		}
 
 		DirectCompute::eDataType dt;
-		CHECK( loadTensorPayload( stm, header.ftype, ne, *p->m_value.dest, dt, loadBuffers, cb ) );
+		const bool preferNativeQuant = ( 0 != name.Compare( c_tokenEmbeddingName ) );
+		CHECK( loadTensorPayload( stm, header.ftype, ne, preferNativeQuant, *p->m_value.dest, dt, loadBuffers, cb ) );
 		CHECK( p->m_value.postProcess( reshape, dt ) );
 		countLoaded++;
 	}
@@ -672,7 +678,8 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
 		CHECK( stm->seek( gguf.dataOffset + (int64_t)gt.offset, ComLight::eSeekOrigin::Begin ) );
 
 		DirectCompute::eDataType dt;
-		CHECK( loadTensorPayload( stm, gt.ggmlType, ne, *p->m_value.dest, dt, loadBuffers, cb ) );
+		const bool preferNativeQuant = ( 0 != name.Compare( c_tokenEmbeddingName ) );
+		CHECK( loadTensorPayload( stm, gt.ggmlType, ne, preferNativeQuant, *p->m_value.dest, dt, loadBuffers, cb ) );
 		CHECK( p->m_value.postProcess( reshape, dt ) );
 		countLoaded++;
 		CHECK( callbacks.call( stm ) );

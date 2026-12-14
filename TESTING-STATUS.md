@@ -76,3 +76,10 @@ A successful compile is necessary but not sufficient for a reliable transcriptio
 - The UI labels Silero VAD as experimental and warns that it may miss singing/music. Regular full-file transcription remains the default and recommended path for songs.
 - Word-level SRT generation no longer discards recognized word text when both DTW and token timestamps are invalid; it uses the enclosing segment interval as a last-resort cue. Regression coverage was added for this fallback.
 - These safeguards do not prove that VAD cannot omit part of a recording when it detects only some regions. The VAD path remains experimental until representative song and speech tests establish transcript parity with the regular path.
+
+
+## Quantized decoder embedding performance rollback
+
+- Restored the original FP16 handling for `decoder.token_embedding.weight`, which is used by both decoder embedding lookup and output-logit projection. The rest of the supported native-quant tensor paths remain enabled.
+- Rationale: this very large matrix was moved from FP16 to native quantized shaders in the experimental branch without an RTX 3050 Ti performance comparison. The conservative path restores the known upstream behavior until real-device measurements justify the tradeoff.
+- CI verifies compilation and patch reconstruction only. Transcription speed and accuracy still require an apples-to-apples run on the target GPU.
