@@ -215,7 +215,6 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  HRESULT TranscribeDlg::writeWebVTT( const sSegment* const segments, const size_t length, CAtlFile& file )
  {
  	CHECK( writeUtf8Bom( file ) );
-
 diff --git a/Tools/DtwAlignmentTests/DtwAlignmentTests.cpp b/Tools/DtwAlignmentTests/DtwAlignmentTests.cpp
 new file mode 100644
 --- /dev/null
@@ -272,7 +271,6 @@ new file mode 100644
 + if(!testReferencePaths()||!testTokenRanges()||!testWordIntervals())return 1;
 + std::puts("DTW reference-path and word-timing regression tests passed.");return 0;
 +}
-
 diff --git a/Tools/DtwAlignmentTests/DtwAlignmentTests.vcxproj b/Tools/DtwAlignmentTests/DtwAlignmentTests.vcxproj
 new file mode 100644
 --- /dev/null
@@ -297,7 +295,6 @@ new file mode 100644
 +<ItemGroup><ClCompile Include="DtwAlignmentTests.cpp" /></ItemGroup>
 +<Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 +</Project>
-
 diff --git a/Whisper/API/TranscribeStructs.h b/Whisper/API/TranscribeStructs.h
 --- a/Whisper/API/TranscribeStructs.h
 +++ b/Whisper/API/TranscribeStructs.h
@@ -337,7 +334,6 @@ diff --git a/Whisper/API/TranscribeStructs.h b/Whisper/API/TranscribeStructs.h
 +
  }
 \ No newline at end of file
-
 diff --git a/Whisper/API/iTranscribeResult.cl.h b/Whisper/API/iTranscribeResult.cl.h
 --- a/Whisper/API/iTranscribeResult.cl.h
 +++ b/Whisper/API/iTranscribeResult.cl.h
@@ -350,7 +346,6 @@ diff --git a/Whisper/API/iTranscribeResult.cl.h b/Whisper/API/iTranscribeResult.
  
  		virtual HRESULT COMLIGHTCALL getSize( sTranscribeLength& rdi ) const = 0;
  		virtual const sSegment* COMLIGHTCALL getSegments() const = 0;
-
 diff --git a/Whisper/API/iTranscribeResult.h b/Whisper/API/iTranscribeResult.h
 --- a/Whisper/API/iTranscribeResult.h
 +++ b/Whisper/API/iTranscribeResult.h
@@ -363,7 +358,6 @@ diff --git a/Whisper/API/iTranscribeResult.h b/Whisper/API/iTranscribeResult.h
  	{
  		HRESULT __stdcall getSize( sTranscribeLength& rdi ) const;
  		const sSegment* __stdcall getSegments() const;
-
 diff --git a/Whisper/Whisper/ContextImpl.misc.cpp b/Whisper/Whisper/ContextImpl.misc.cpp
 --- a/Whisper/Whisper/ContextImpl.misc.cpp
 +++ b/Whisper/Whisper/ContextImpl.misc.cpp
@@ -395,7 +389,6 @@ diff --git a/Whisper/Whisper/ContextImpl.misc.cpp b/Whisper/Whisper/ContextImpl.
  
  				// Copy 4 floats with unaligned load and store instructions
  				_mm_storeu_ps( &rdi.probability, _mm_loadu_ps( &src.p ) );
-
 diff --git a/Whisper/Whisper/DtwAlignment.h b/Whisper/Whisper/DtwAlignment.h
 new file mode 100644
 --- /dev/null
@@ -475,7 +468,6 @@ new file mode 100644
 + return true;
 +}
 +}}
-
 diff --git a/Whisper/Whisper/DtwWordTiming.h b/Whisper/Whisper/DtwWordTiming.h
 new file mode 100644
 --- /dev/null
@@ -499,7 +491,6 @@ new file mode 100644
 + return true;
 +}
 +}}
-
 diff --git a/Whisper/Whisper/TokenTimestamps.dtw.cpp b/Whisper/Whisper/TokenTimestamps.dtw.cpp
 --- a/Whisper/Whisper/TokenTimestamps.dtw.cpp
 +++ b/Whisper/Whisper/TokenTimestamps.dtw.cpp
@@ -1044,11 +1035,10 @@ diff --git a/Whisper/Whisper/TokenTimestamps.dtw.cpp b/Whisper/Whisper/TokenTime
 +		}
 +	}
 +}
-
 diff --git a/Whisper/Whisper/sTokenData.h b/Whisper/Whisper/sTokenData.h
 --- a/Whisper/Whisper/sTokenData.h
 +++ b/Whisper/Whisper/sTokenData.h
-@@ -17,9 +17,10 @@ namespace Whisper
+@@ -17,11 +17,12 @@ namespace Whisper
  		// do not use if you haven't computed token-level timestamps
  		int64_t t0;        // start time of the token
  		int64_t t1;        //   end time of the token
@@ -1064,7 +1054,8 @@ diff --git a/Whisper/Whisper/sTokenData.h b/Whisper/Whisper/sTokenData.h
 +		int64_t t_dtw_start = -1; // DTW start boundary in 10 ms media-relative units.
 +		int64_t t_dtw = -1;       // DTW end boundary in 10 ms media-relative units.
  	};
-
+ 
+ 
 diff --git a/WhisperNet/Internal/iTranscribeResult.cs b/WhisperNet/Internal/iTranscribeResult.cs
 --- a/WhisperNet/Internal/iTranscribeResult.cs
 +++ b/WhisperNet/Internal/iTranscribeResult.cs
@@ -1089,7 +1080,6 @@ diff --git a/WhisperNet/Internal/iTranscribeResult.cs b/WhisperNet/Internal/iTra
  		/// <summary>True if the token flags has the specified bit set</summary>
  		public bool hasFlag( eTokenFlags bit ) => flags.HasFlag( bit );
  	}
-
 diff --git a/WhisperPS/Internal/iTranscribeResult.cs b/WhisperPS/Internal/iTranscribeResult.cs
 --- a/WhisperPS/Internal/iTranscribeResult.cs
 +++ b/WhisperPS/Internal/iTranscribeResult.cs
@@ -1114,4 +1104,3 @@ diff --git a/WhisperPS/Internal/iTranscribeResult.cs b/WhisperPS/Internal/iTrans
  		/// <summary>True if the token flags has the specified bit set</summary>
  		public bool hasFlag( eTokenFlags bit ) => flags.HasFlag( bit );
  	}
-
