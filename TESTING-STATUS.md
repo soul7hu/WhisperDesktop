@@ -59,3 +59,11 @@ This branch is a test candidate. It is not a verified stable release.
 7. Measure GPU memory and latency on representative models; do not treat the estimates as measured results.
 
 A successful compile is necessary but not sufficient for a reliable transcription application.
+
+
+## Runtime crash diagnosis and follow-up
+
+- The user reported `0xC0000005` at `WhisperDesktop.exe` offset `0xCA5B` while file VAD was enabled. Disassembly of the exact Windows x64 artifact maps this instruction to construction of `CComObject<VadSpeechAudioBuffer>`. The instruction dereferences the ATL module pointer before calling its module-lock method.
+- The application startup previously called `CoInitializeEx` but never initialized a WTL `CAppModule`/ATL module. `CComObject` increments the ATL module lock count in its constructor, so the missing module initialization explains the null-pointer access.
+- The follow-up initializes a `CAppModule` before application startup and keeps it alive until `AppState` and all dialogs have been destroyed. A focused Windows CI smoke test now exercises `CAppModule::Init` plus `CComObject::CreateInstance`/`AddRef`/`Release`.
+- This fixes the code-level crash path identified from the reported fault offset; it still requires confirmation with VAD enabled on the user's Windows machine.

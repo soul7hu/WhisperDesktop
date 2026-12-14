@@ -225,6 +225,22 @@ jobs:
           & $testExe
           if ($LASTEXITCODE -ne 0) { throw 'DTW reference-path or word-boundary regression test failed.' }
 
+      - name: Run ATL module and CComObject lifetime smoke test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $testOutput = Join-Path $env:RUNNER_TEMP 'AtlModuleTests'
+          $testIntermediate = Join-Path $testOutput 'obj'
+          New-Item -ItemType Directory -Force -Path $testOutput, $testIntermediate | Out-Null
+          $outDir = $testOutput + '\'
+          $intDir = $testIntermediate + '\'
+          msbuild Tools\AtlModuleTests\AtlModuleTests.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:m "/p:OutDir=$outDir" "/p:IntDir=$intDir"
+          if ($LASTEXITCODE -ne 0) { throw 'ATL module lifetime smoke test did not compile.' }
+          $testExe = Join-Path $testOutput 'AtlModuleTests.exe'
+          if (-not (Test-Path -LiteralPath $testExe -PathType Leaf)) { throw 'ATL module smoke test executable was not produced.' }
+          & $testExe
+          if ($LASTEXITCODE -ne 0) { throw 'ATL module / CComObject lifetime smoke test failed.' }
+
       - name: Download ONNX Runtime CPU SDK and Silero VAD model
         shell: pwsh
         run: |

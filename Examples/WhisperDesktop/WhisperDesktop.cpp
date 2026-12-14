@@ -5,6 +5,12 @@
 #include "TranscribeDlg.h"
 #include "CaptureDlg.h"
 
+namespace
+{
+	// CComObject<T> locks the ATL module during construction and unlocks it on release.
+	CAppModule atlModule;
+}
+
 static HRESULT dialogLoadModel( AppState& appState )
 {
 	LoadModelDlg loadDialog{ appState };
@@ -41,8 +47,21 @@ static const std::array<pfnDialog, 4> s_dialogs =
 
 int __stdcall wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nCmdShow )
 {
+	HRESULT hr = atlModule.Init( nullptr, hInstance );
+	if( FAILED( hr ) )
+	{
+		reportFatalError( "ATL module initialization failed", hr );
+		return hr;
+	}
+
+	// Keep the ATL module alive until AppState and all dialogs have been destroyed.
+	struct AtlModuleLifetime
+	{
+		~AtlModuleLifetime() { atlModule.Term(); }
+	} atlModuleLifetime;
+
 	AppState appState;
-	HRESULT hr = appState.startup();
+	hr = appState.startup();
 	if( FAILED( hr ) )
 		return hr;
 

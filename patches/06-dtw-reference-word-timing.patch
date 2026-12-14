@@ -1110,3 +1110,225 @@ diff --git a/WhisperPS/Internal/iTranscribeResult.cs b/WhisperPS/Internal/iTrans
  		/// <summary>True if the token flags has the specified bit set</summary>
  		public bool hasFlag( eTokenFlags bit ) => flags.HasFlag( bit );
  	}
+
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.cpp b/Examples/WhisperDesktop/WhisperDesktop.cpp
+--- a/Examples/WhisperDesktop/WhisperDesktop.cpp
++++ b/Examples/WhisperDesktop/WhisperDesktop.cpp
+@@ -1,63 +1,82 @@
+-#include "stdafx.h"
+-#include "AppState.h"
+-#include "Utils/miscUtils.h"
+-#include "LoadModelDlg.h"
+-#include "TranscribeDlg.h"
+-#include "CaptureDlg.h"
+-
+-static HRESULT dialogLoadModel( AppState& appState )
+-{
+-	LoadModelDlg loadDialog{ appState };
+-	HRESULT hr = loadDialog.show();
+-	if( FAILED( hr ) )
+-	{
+-		reportFatalError( "Error loading the model", hr );
+-		return hr;
+-	}
+-	appState.automaticallyLoadModel = false;
+-	return hr;
+-}
+-
+-static HRESULT dialogTranscribe( AppState& appState )
+-{
+-	TranscribeDlg dialog{ appState };
+-	return dialog.show();
+-}
+-
+-static HRESULT dialogCapture( AppState& appState )
+-{
+-	CaptureDlg dialog{ appState };
+-	return dialog.show();
+-}
+-
+-using pfnDialog = HRESULT( * )( AppState& appState );
+-static const std::array<pfnDialog, 4> s_dialogs =
+-{
+-	nullptr, // S_OK
+-	&dialogLoadModel,   // SCREEN_MODEL
+-	&dialogTranscribe,  // SCREEN_TRANSCRIBE
+-	&dialogCapture,	    // SCREEN_CAPTURE
+-};
+-
+-int __stdcall wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nCmdShow )
+-{
+-	AppState appState;
+-	HRESULT hr = appState.startup();
+-	if( FAILED( hr ) )
+-		return hr;
+-
+-	appState.findModelSource();
+-
+-	hr = SCREEN_MODEL;
+-	while( true )
+-	{
+-		pfnDialog pfn = s_dialogs[ hr ];
+-		if( nullptr == pfn )
+-			return S_OK;
+-		hr = pfn( appState );
+-		if( FAILED( hr ) )
+-			return hr;
+-		if( hr == SCREEN_MODEL )
+-			appState.model = nullptr;
+-	}
+-}
++#include "stdafx.h"
++#include "AppState.h"
++#include "Utils/miscUtils.h"
++#include "LoadModelDlg.h"
++#include "TranscribeDlg.h"
++#include "CaptureDlg.h"
++
++namespace
++{
++	// CComObject<T> locks the ATL module during construction and unlocks it on release.
++	CAppModule atlModule;
++}
++
++static HRESULT dialogLoadModel( AppState& appState )
++{
++	LoadModelDlg loadDialog{ appState };
++	HRESULT hr = loadDialog.show();
++	if( FAILED( hr ) )
++	{
++		reportFatalError( "Error loading the model", hr );
++		return hr;
++	}
++	appState.automaticallyLoadModel = false;
++	return hr;
++}
++
++static HRESULT dialogTranscribe( AppState& appState )
++{
++	TranscribeDlg dialog{ appState };
++	return dialog.show();
++}
++
++static HRESULT dialogCapture( AppState& appState )
++{
++	CaptureDlg dialog{ appState };
++	return dialog.show();
++}
++
++using pfnDialog = HRESULT( * )( AppState& appState );
++static const std::array<pfnDialog, 4> s_dialogs =
++{
++	nullptr, // S_OK
++	&dialogLoadModel,   // SCREEN_MODEL
++	&dialogTranscribe,  // SCREEN_TRANSCRIBE
++	&dialogCapture,	    // SCREEN_CAPTURE
++};
++
++int __stdcall wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nCmdShow )
++{
++	HRESULT hr = atlModule.Init( nullptr, hInstance );
++	if( FAILED( hr ) )
++	{
++		reportFatalError( "ATL module initialization failed", hr );
++		return hr;
++	}
++
++	// Keep the ATL module alive until AppState and all dialogs have been destroyed.
++	struct AtlModuleLifetime
++	{
++		~AtlModuleLifetime() { atlModule.Term(); }
++	} atlModuleLifetime;
++
++	AppState appState;
++	hr = appState.startup();
++	if( FAILED( hr ) )
++		return hr;
++
++	appState.findModelSource();
++
++	hr = SCREEN_MODEL;
++	while( true )
++	{
++		pfnDialog pfn = s_dialogs[ hr ];
++		if( nullptr == pfn )
++			return S_OK;
++		hr = pfn( appState );
++		if( FAILED( hr ) )
++			return hr;
++		if( hr == SCREEN_MODEL )
++			appState.model = nullptr;
++	}
++}
+diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlModuleTests.cpp
+new file mode 100644
+--- /dev/null
++++ b/Tools/AtlModuleTests/AtlModuleTests.cpp
+@@ -0,0 +1,43 @@
++#include "../../Examples/WhisperDesktop/framework.h"
++#include "../../Examples/WhisperDesktop/Utils/WTL/atlapp.h"
++#include <atlcom.h>
++#include <cstdio>
++
++namespace
++{
++	// CComObject's constructor/destructor take the ATL module lock. This probe
++	// exercises the same CComObject creation path used by VadSpeechAudioBuffer.
++	struct ModuleProbe : public CComObjectRootEx<CComMultiThreadModel>
++	{
++	};
++}
++
++int main()
++{
++	CAppModule module;
++	HRESULT hr = module.Init( nullptr, GetModuleHandleW( nullptr ) );
++	if( FAILED( hr ) )
++	{
++		std::printf( "CAppModule::Init failed: 0x%08lX\n", (unsigned long)hr );
++		return 1;
++	}
++
++	struct ModuleLifetime
++	{
++		CAppModule& module;
++		~ModuleLifetime() { module.Term(); }
++	} lifetime{ module };
++
++	CComObject<ModuleProbe>* probe = nullptr;
++	hr = CComObject<ModuleProbe>::CreateInstance( &probe );
++	if( FAILED( hr ) || nullptr == probe )
++	{
++		std::printf( "CComObject::CreateInstance failed: 0x%08lX\n", (unsigned long)hr );
++		return 2;
++	}
++
++	probe->AddRef();
++	probe->Release();
++	std::puts( "ATL module / CComObject lifetime smoke test passed." );
++	return 0;
++}
+diff --git a/Tools/AtlModuleTests/AtlModuleTests.vcxproj b/Tools/AtlModuleTests/AtlModuleTests.vcxproj
+new file mode 100644
+--- /dev/null
++++ b/Tools/AtlModuleTests/AtlModuleTests.vcxproj
+@@ -0,0 +1,19 @@
++<?xml version="1.0" encoding="utf-8"?>
++<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
++  <ItemGroup Label="ProjectConfigurations">
++    <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
++    <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration>
++  </ItemGroup>
++  <PropertyGroup Label="Globals">
++    <VCProjectVersion>16.0</VCProjectVersion><Keyword>Win32Proj</Keyword><ProjectGuid>{BEAD7019-813D-447B-B18E-71B7EF223D12}</ProjectGuid><RootNamespace>AtlModuleTests</RootNamespace><WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
++  </PropertyGroup>
++  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
++  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration"><ConfigurationType>Application</ConfigurationType><UseDebugLibraries>true</UseDebugLibraries><PlatformToolset>v145</PlatformToolset><CharacterSet>Unicode</CharacterSet></PropertyGroup>
++  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration"><ConfigurationType>Application</ConfigurationType><UseDebugLibraries>false</UseDebugLibraries><PlatformToolset>v145</PlatformToolset><CharacterSet>Unicode</CharacterSet></PropertyGroup>
++  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
++  <ImportGroup Label="ExtensionSettings" /><ImportGroup Label="Shared" /><PropertyGroup Label="UserMacros" />
++  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'"><ClCompile><WarningLevel>Level4</WarningLevel><SDLCheck>true</SDLCheck><ConformanceMode>true</ConformanceMode><LanguageStandard>stdcpp20</LanguageStandard><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile><Link><SubSystem>Console</SubSystem><GenerateDebugInformation>true</GenerateDebugInformation></Link></ItemDefinitionGroup>
++  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'"><ClCompile><WarningLevel>Level4</WarningLevel><SDLCheck>true</SDLCheck><ConformanceMode>true</ConformanceMode><LanguageStandard>stdcpp20</LanguageStandard><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile><Link><SubSystem>Console</SubSystem><GenerateDebugInformation>true</GenerateDebugInformation></Link></ItemDefinitionGroup>
++  <ItemGroup><ClCompile Include="AtlModuleTests.cpp" /></ItemGroup>
++  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
++</Project>
