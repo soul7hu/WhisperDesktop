@@ -3,6 +3,9 @@ name: Reliability test build
 on:
   push:
     branches: [ test/reliability-patches ]
+  pull_request:
+    branches: [ test/reliability-patches ]
+    types: [ opened, synchronize, reopened, ready_for_review ]
   workflow_dispatch:
 
 concurrency:
@@ -10,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CONFIGURATION: Release
@@ -53,12 +56,18 @@ jobs:
           $patchDir = Join-Path $buildDir 'patches'
           New-Item -ItemType Directory -Force -Path $patchDir | Out-Null
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'patches\*.patch') $patchDir -Force
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'patches\expected-files.txt') $patchDir -Force
+
+          # Keep the maintenance helper in the complete source archive.
+          $scriptDir = Join-Path $buildDir 'scripts'
+          New-Item -ItemType Directory -Force -Path $scriptDir | Out-Null
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'scripts\regenerate_patches.py') $scriptDir -Force
 
           $githubDir = Join-Path $buildDir '.github\workflows'
           New-Item -ItemType Directory -Force -Path $githubDir | Out-Null
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE '.github\workflows\reliability-test.yml') $githubDir -Force
 
-          foreach ($name in @('RELIABILITY_NOTES.md', 'TEST_BUILD.md', 'THIRD_PARTY_NOTICES.md')) {
+          foreach ($name in @('RELIABILITY_NOTES.md', 'TEST_BUILD.md', 'AUDIT-FINDINGS.md', 'TESTING-STATUS.md', 'THIRD-PARTY-NOTICES.md', 'THIRD_PARTY_NOTICES.md')) {
             $src = Join-Path $env:GITHUB_WORKSPACE $name
             if (Test-Path $src) { Copy-Item $src $buildDir -Force }
           }
@@ -92,33 +101,90 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          # patches/01..04 are the single source of truth for this build: they carry the
-          # complete master->branch delta for every build input. There is no repair step
-          # and no copy step after them, so if the patch set ever goes stale this is where
-          # it must fail, loudly, instead of silently building something else.
-          Set-Location $env:BUILD_DIR
-          # Include newly added files: git apply creates new files untracked, so they
-          # show up only via --others, not via git diff.
-          $tracked = @(git diff --name-only) + @(git ls-files --others --exclude-standard)
-          $touched = @($tracked | Where-Object { $_ }) | Sort-Object -Unique
-          $expected = @(Get-Content 'patches/expected-files.txt' |
-                         Where-Object { $_ -and -not $_.StartsWith('#') }) | Sort-Object -Unique
-          if ($LASTEXITCODE -ne 0) { throw 'Unable to read patches/expected-files.txt' }
+          # Compare three independent views: PR source changes, patch-touched files,
+          # and normalized source contents. Filename-only checks are not sufficient.
+          $sourceExtensions = @('.c', '.cpp', '.h', '.hlsl', '.hlsli', '.vcxproj', '.filters', '.rc', '.sln', '.props', '.cs')
+          $generatedPaths = @('Whisper/D3D/shaderNames.cpp', 'Whisper/D3D/shaderNames.h')
+          function Test-BuildSourcePath([string] $path) {
+            $extension = [IO.Path]::GetExtension($path).ToLowerInvariant()
+            return ($sourceExtensions -contains $extension) -and ($generatedPaths -notcontains $path)
+          }
 
-          $missing = @($expected | Where-Object { $touched -notcontains $_ })
-          $extra   = @($touched  | Where-Object { $expected -notcontains $_ })
-          if ($missing.Count -gt 0) {
-            Write-Host 'The branch changes these files but patches/ do not carry them:'
-            $missing | ForEach-Object { Write-Host "  missing: $_" }
+          $manifestPath = Join-Path $env:GITHUB_WORKSPACE 'patches\expected-files.txt'
+          if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+            throw "Missing patch manifest in PR checkout: $manifestPath"
           }
-          if ($extra.Count -gt 0) {
-            Write-Host 'patches/ touch files that are not in the expected set:'
-            $extra | ForEach-Object { Write-Host "  unexpected: $_" }
+          $manifest = @(Get-Content -LiteralPath $manifestPath -ErrorAction Stop |
+            Where-Object { $_ -and -not $_.StartsWith('#') } |
+            Sort-Object -Unique)
+
+          # Confirm that the manifest covers every changed source file in this PR.
+          $branchChanged = @(git -C $env:GITHUB_WORKSPACE diff --name-only origin/master...HEAD)
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to list source changes in the PR checkout.' }
+          $branchSource = @($branchChanged | Where-Object { Test-BuildSourcePath $_ } | Sort-Object -Unique)
+          $missingFromManifest = @($branchSource | Where-Object { $manifest -notcontains $_ })
+          $unexpectedInManifest = @($manifest | Where-Object { $branchSource -notcontains $_ })
+
+          # The build worktree contains temporary patch files and copied docs.
+          # Filter by source extension so those helper files do not count as source edits.
+          Set-Location $env:BUILD_DIR
+          $tracked = @(git diff --name-only)
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to list tracked changes after patch application.' }
+          $untracked = @(git ls-files --others --exclude-standard)
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to list added files after patch application.' }
+          $touched = @(($tracked + $untracked) |
+            Where-Object { $_ -and (Test-BuildSourcePath $_) } |
+            Sort-Object -Unique)
+          $missingFromPatches = @($manifest | Where-Object { $touched -notcontains $_ })
+          $unexpectedPatchFiles = @($touched | Where-Object { $manifest -notcontains $_ })
+
+          # Ignore only UTF-8 BOM and line-ending style. All source text, including
+          # final-newline presence, must otherwise match exactly.
+          function Read-NormalizedSource([string] $path) {
+            $text = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($path))
+            return $text.TrimStart([char]0xFEFF).Replace(([string][char]13 + [char]10), [string][char]10).Replace([string][char]13, [string][char]10)
           }
-          if ($missing.Count -gt 0 -or $extra.Count -gt 0) {
-            throw 'patches/ are stale: they do not reproduce the committed branch'
+          $contentMismatches = @()
+          foreach ($relative in $manifest) {
+            $prPath = Join-Path $env:GITHUB_WORKSPACE $relative
+            $buildPath = Join-Path $env:BUILD_DIR $relative
+            $prExists = Test-Path -LiteralPath $prPath -PathType Leaf
+            $buildExists = Test-Path -LiteralPath $buildPath -PathType Leaf
+            if ($prExists -ne $buildExists) {
+              $contentMismatches += "$relative (file existence differs)"
+              continue
+            }
+            if ($prExists -and ((Read-NormalizedSource $prPath) -cne (Read-NormalizedSource $buildPath))) {
+              $contentMismatches += $relative
+            }
           }
-          Write-Host "Patch set reproduces the branch exactly ($($expected.Count) files)."
+
+          if ($missingFromManifest.Count -gt 0) {
+            Write-Host 'Source files changed in the PR but absent from patches/expected-files.txt:'
+            $missingFromManifest | ForEach-Object { Write-Host "  missing: $_" }
+          }
+          if ($unexpectedInManifest.Count -gt 0) {
+            Write-Host 'Manifest entries that are not changed source files in the PR:'
+            $unexpectedInManifest | ForEach-Object { Write-Host "  unexpected: $_" }
+          }
+          if ($missingFromPatches.Count -gt 0) {
+            Write-Host 'Manifest entries not changed by the applied patch set:'
+            $missingFromPatches | ForEach-Object { Write-Host "  missing: $_" }
+          }
+          if ($unexpectedPatchFiles.Count -gt 0) {
+            Write-Host 'Applied source changes missing from the manifest:'
+            $unexpectedPatchFiles | ForEach-Object { Write-Host "  unexpected: $_" }
+          }
+          if ($contentMismatches.Count -gt 0) {
+            Write-Host 'Patched source contents do not match the PR checkout:'
+            $contentMismatches | ForEach-Object { Write-Host "  mismatch: $_" }
+          }
+          if ($missingFromManifest.Count -gt 0 -or $unexpectedInManifest.Count -gt 0 -or
+              $missingFromPatches.Count -gt 0 -or $unexpectedPatchFiles.Count -gt 0 -or
+              $contentMismatches.Count -gt 0) {
+            throw 'The patch set does not reproduce the PR source tree.'
+          }
+          Write-Host "Verified normalized source contents for all $($manifest.Count) patched files."
 
       - name: Download ONNX Runtime CPU SDK and Silero VAD model
         shell: pwsh

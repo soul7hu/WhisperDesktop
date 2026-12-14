@@ -1,3 +1,9 @@
+/*
+ * INVALID HISTORICAL EXPERIMENT — DO NOT USE AS VAD TEST EVIDENCE.
+ * fft() below is a no-op (zero bytes are copied), so this harness does not
+ * perform the source FFT and its comparison results are invalid. It is kept
+ * only to document the abandoned experiment; use f3_capture.cpp for reference.
+ */
 // Does the calibration gate strand the VAD? Compares branch vs master on the
 // one input where they differ: a digital-silence lead-in followed by speech.
 #include <cstdio>

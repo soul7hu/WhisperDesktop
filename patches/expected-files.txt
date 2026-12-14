@@ -48,3 +48,6 @@ Whisper/Whisper/sTokenData.h
 Whisper/Whisper/voiceActivityDetection.cpp
 Whisper/Whisper/voiceActivityDetection.h
 Whisper/source/ggml.c
+WhisperNet/API/eLanguage.cs
+WhisperNet/Internal/iTranscribeResult.cs
+WhisperPS/Internal/iTranscribeResult.cs
