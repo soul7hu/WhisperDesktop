@@ -285,10 +285,14 @@ HRESULT COMLIGHTCALL ContextImpl::makeResults( eResultFlags flags, TranscribeRes
 					rdi.time.begin = scaleTime( src.t0 ) + mediaTimeOffset;
 					rdi.time.end = scaleTime( src.t1 ) + mediaTimeOffset;
 					// Negative internal values indicate a boundary was not produced.
-					rdi.timeDtwStart = src.t_dtw_start >= 0 ?
-						sTimeSpan{ scaleTime( src.t_dtw_start ) + mediaTimeOffset } : sTimeSpan{ 0 };
-					rdi.timeDtw = src.t_dtw >= 0 ?
-						sTimeSpan{ scaleTime( src.t_dtw ) + mediaTimeOffset } : sTimeSpan{ 0 };
+					const int64_t dtwStartTicks = src.t_dtw_start >= 0 ?
+						scaleTime( src.t_dtw_start ) + mediaTimeOffset : -1;
+					const int64_t dtwEndTicks = src.t_dtw >= 0 ?
+						scaleTime( src.t_dtw ) + mediaTimeOffset : -1;
+					rdi.timeDtwStart = dtwStartTicks >= 0 ?
+						sTimeSpan{ static_cast<uint64_t>( dtwStartTicks ) } : sTimeSpan{ 0 };
+					rdi.timeDtw = dtwEndTicks >= 0 ?
+						sTimeSpan{ static_cast<uint64_t>( dtwEndTicks ) } : sTimeSpan{ 0 };
 				}
 				else
 				{
