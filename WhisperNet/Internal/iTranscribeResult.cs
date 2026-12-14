@@ -15,7 +15,7 @@ namespace Whisper.Internal
 	}
 
 	/// <summary>Output data from the model</summary>
-	[ComInterface( "2871a73f-5ce3-48f8-8779-6582ee11935e", eMarshalDirection.ToManaged ), CustomConventions( typeof( NativeLogger ) )]
+	[ComInterface( "6cbf82e9-36bc-45a1-9e03-8ac7210a52e4", eMarshalDirection.ToManaged ), CustomConventions( typeof( NativeLogger ) )]
 	public interface iTranscribeResult
 	{
 		/// <summary>Get size of the buffers</summary>
@@ -84,8 +84,10 @@ namespace Whisper
 		public readonly int id;
 		/// <summary>Token flags</summary>
 		readonly eTokenFlags flags;
-		/// <summary>DTW-aligned approximate midpoint of this token.</summary>
+		/// <summary>DTW-aligned end boundary of this token.</summary>
 		public readonly TimeSpan timeDtw;
+		/// <summary>DTW-aligned start boundary of this token.</summary>
+		public readonly TimeSpan timeDtwStart;
 		/// <summary>True if the token flags has the specified bit set</summary>
 		public bool hasFlag( eTokenFlags bit ) => flags.HasFlag( bit );
 	}

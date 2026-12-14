@@ -21,7 +21,8 @@ namespace Whisper
 		// do not use if you haven't computed token-level timestamps with DTW;
 		// roughly the moment in the audio at which the token was spoken.
 		// Expressed in 10 ms units, relative to the start of the media, like t0 and t1.
-		int64_t t_dtw = -1;
+		int64_t t_dtw_start = -1; // DTW start boundary in 10 ms media-relative units.
+		int64_t t_dtw = -1;       // DTW end boundary in 10 ms media-relative units.
 	};
 
 

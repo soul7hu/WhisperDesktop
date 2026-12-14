@@ -284,17 +284,17 @@ HRESULT COMLIGHTCALL ContextImpl::makeResults( eResultFlags flags, TranscribeRes
 					// Offset the time relative to the start of the media
 					rdi.time.begin = scaleTime( src.t0 ) + mediaTimeOffset;
 					rdi.time.end = scaleTime( src.t1 ) + mediaTimeOffset;
-					// [EXPERIMENTAL] token-level timestamps with DTW; t_dtw is -1 when
-					// the DTW timestamps were not computed for this token
-					if( src.t_dtw >= 0 )
-						rdi.timeDtw = scaleTime( src.t_dtw ) + mediaTimeOffset;
-					else
-						rdi.timeDtw = sTimeSpan{ 0 };
+					// Negative internal values indicate a boundary was not produced.
+					rdi.timeDtwStart = src.t_dtw_start >= 0 ?
+						sTimeSpan{ scaleTime( src.t_dtw_start ) + mediaTimeOffset } : sTimeSpan{ 0 };
+					rdi.timeDtw = src.t_dtw >= 0 ?
+						sTimeSpan{ scaleTime( src.t_dtw ) + mediaTimeOffset } : sTimeSpan{ 0 };
 				}
 				else
 				{
 					store16( &rdi.time, _mm_setzero_si128() );
 					rdi.timeDtw = sTimeSpan{ 0 };
+					rdi.timeDtwStart = sTimeSpan{ 0 };
 				}
 
 				// Copy 4 floats with unaligned load and store instructions

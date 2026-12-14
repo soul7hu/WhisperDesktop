@@ -6,7 +6,7 @@ namespace Whisper
 {
 	struct iTranscribeResult : public ComLight::IUnknown
 	{
-		DEFINE_INTERFACE_ID( "{2871a73f-5ce3-48f8-8779-6582ee11935e}" );
+		DEFINE_INTERFACE_ID( "{6cbf82e9-36bc-45a1-9e03-8ac7210a52e4}" );
 
 		virtual HRESULT COMLIGHTCALL getSize( sTranscribeLength& rdi ) const = 0;
 		virtual const sSegment* COMLIGHTCALL getSegments() const = 0;

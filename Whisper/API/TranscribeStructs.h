@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include <stddef.h>
 #include <assert.h>
 
 namespace Whisper
@@ -93,11 +94,11 @@ namespace Whisper
 		// Token id
 		int id;
 		eTokenFlags flags;
-		// [EXPERIMENTAL] token-level timestamps with DTW: the moment in the audio at
-		// which this token was spoken, roughly the middle of it. Zero when the DTW
-		// timestamps were not computed for this run. This field is only filled when the
-		// result was created with the eResultFlags::Timestamps flag.
+		// [EXPERIMENTAL] DTW-aligned end boundary of this token. Zero when unavailable.
+		// Filled only when the result was created with eResultFlags::Timestamps.
 		sTimeSpan timeDtw;
+		// [EXPERIMENTAL] DTW-aligned start boundary of this token. Zero when unavailable.
+		sTimeSpan timeDtwStart;
 	};
 
 	struct sTranscribeLength
@@ -137,4 +138,10 @@ namespace Whisper
 		Right = 2,
 		NoStereoData = 0xFF,
 	};
+#if defined(_WIN64) || INTPTR_MAX == INT64_MAX
+	static_assert( offsetof( sToken, timeDtw ) == 48, "Unexpected sToken.timeDtw ABI offset" );
+	static_assert( offsetof( sToken, timeDtwStart ) == 56, "Unexpected sToken.timeDtwStart ABI offset" );
+	static_assert( sizeof( sToken ) == 64, "Unexpected x64 sToken ABI size" );
+#endif
+
 }

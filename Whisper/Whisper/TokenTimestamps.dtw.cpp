@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "TokenTimestamps.h"
+#include "DtwAlignment.h"
 #include "ContextImpl.h"
 #include "Vocabulary.h"
 #include "Languages.h"
@@ -112,100 +113,7 @@ namespace
 		return true;
 	}
 
-	// Dynamic-programming walk over the cost matrix, with the predecessor direction
-	// of every cell kept for the backtrace.
-	struct DtwTrace
-	{
-		std::vector<float> cost;
-		std::vector<uint8_t> dir;
-	};
 
-	void dtwCompute( const std::vector<float>& cost, uint32_t nText, uint32_t nFrames, DtwTrace& dtw )
-	{
-		constexpr float inf = std::numeric_limits<float>::infinity();
-		dtw.cost.assign( (size_t)nText * nFrames, inf );
-		dtw.dir.assign( (size_t)nText * nFrames, 0xFF );
-		const auto at = [nFrames]( uint32_t it, uint32_t im ) { return (size_t)it * nFrames + im; };
-
-		for( uint32_t im = 0; im < nFrames; im++ )
-		{
-			dtw.cost[ at( 0, im ) ] = cost[ at( 0, im ) ];
-			dtw.dir[ at( 0, im ) ] = 1;
-		}
-		for( uint32_t it = 1; it < nText; it++ )
-		{
-			for( uint32_t im = 0; im < nFrames; im++ )
-			{
-				const float diagonal = ( im > 0 ) ? dtw.cost[ at( it - 1, im - 1 ) ] : inf;
-				const float prevToken = dtw.cost[ at( it - 1, im ) ];
-				const float prevFrame = ( im > 0 ) ? dtw.cost[ at( it, im - 1 ) ] : inf;
-				float c;
-				uint8_t t;
-				if( diagonal <= prevToken && diagonal <= prevFrame )
-				{
-					c = diagonal;
-					t = 0;
-				}
-				else if( prevToken <= prevFrame )
-				{
-					c = prevToken;
-					t = 1;
-				}
-				else
-				{
-					c = prevFrame;
-					t = 2;
-				}
-				dtw.cost[ at( it, im ) ] = cost[ at( it, im ) ] + c;
-				dtw.dir[ at( it, im ) ] = t;
-			}
-		}
-	}
-
-	// Walk the matrix back from the frame where the last token reaches its minimum
-	// cumulative cost, and call `visit` for every step, from the first token on.
-	template<class T>
-	void dtwBacktrace( const DtwTrace& dtw, uint32_t nText, uint32_t nFrames, T&& visit )
-	{
-		const auto at = [nFrames]( uint32_t it, uint32_t im ) { return (size_t)it * nFrames + im; };
-
-		uint32_t best = 0;
-		float bestCost = dtw.cost[ at( nText - 1, 0 ) ];
-		for( uint32_t im = 1; im < nFrames; im++ )
-		{
-			const float c = dtw.cost[ at( nText - 1, im ) ];
-			if( c < bestCost )
-			{
-				bestCost = c;
-				best = im;
-			}
-		}
-
-		// Collect the path backwards, then emit it forwards. The walk visits every token
-		// at least once; when it advances two indices at once ( diagonal ), the token and
-		// the frame both move, exactly like the backtrace of upstream.
-		std::vector<std::pair<uint32_t, uint32_t>> path;
-		path.reserve( nText + nFrames );
-		uint32_t it = nText - 1;
-		uint32_t im = best;
-		path.push_back( { it, im } );
-		while( it > 0 )
-		{
-			const uint8_t d = dtw.dir[ at( it, im ) ];
-			if( 0 == d )
-			{
-				it--;
-				im--;
-			}
-			else if( 1 == d )
-				it--;
-			else
-				im--;
-			path.push_back( { it, im } );
-		}
-		for( auto i = path.rbegin(); i != path.rend(); ++i )
-			visit( i->first, i->second );
-	}
 }
 
 namespace Whisper
@@ -287,39 +195,49 @@ void ContextImpl::computeDtwTimestamps( int iSegment, int countSegments, int see
 				return;
 
 			const uint32_t nText = (uint32_t)tokens.size() - prefixTokens - 1;
-			DtwTrace dtwData;
-			dtwCompute( cost, nText, (uint32_t)nFrames, dtwData );
-
-			// Place the times on the tokens. The path frames are in 20 ms units of audio
-			// relative to the start of the window; upstream multiplies by 2 and adds `seek`
-			// to get 10 ms units relative to the media.
+			std::vector<Dtw::PathPoint> path;
+			if( !Dtw::computePath( cost, nText, (uint32_t)nFrames, path ) )
+			{
+				logWarning( u8"%s: DTW path computation failed, skipping token timestamps", __func__ );
+				return;
+			}
 			auto segmentTokens = [this, iSegment, countSegments]()
 			{
 				std::vector<sTokenData*> res;
 				for( int i = iSegment; i < iSegment + countSegments; i++ )
 				{
 					for( auto& t : result_all[ i ].tokens )
-					{
-						// Only text tokens receive times
 						if( t.id < model.shared->vocab.token_eot )
 							res.push_back( &t );
-					}
 				}
 				return res;
 			}();
-
-			uint32_t lastToken = 0xFFFFFFFF;
-			size_t nextTextToken = 0;
-			dtwBacktrace( dtwData, nText, (uint32_t)nFrames, [&]( uint32_t it, uint32_t im )
+			if( segmentTokens.size() != nText )
 			{
-				if( it == lastToken )
-					return;
-				lastToken = it;
-				if( nextTextToken >= segmentTokens.size() )
-					return;
-				sTokenData* tok = segmentTokens[ nextTextToken++ ];
-				tok->t_dtw = (int64_t)( im * 2 ) + seek;
-			} );
+				logWarning( u8"%s: DTW text-token count does not match the result tokens", __func__ );
+				return;
+			}
+			std::vector<Dtw::TokenFrameRange> ranges;
+			if( !Dtw::collectTokenFrameRanges( path, nText, (uint32_t)nFrames, ranges ) )
+			{
+				logWarning( u8"%s: DTW path did not cover every text token", __func__ );
+				return;
+			}
+			// Token intervals span the frames visited on their path row. A short
+			// window that cannot give a positive span retains normal token timestamps.
+			int32_t previousEndFrame = 0;
+			for( uint32_t i = 0; i < nText; i++ )
+			{
+				const Dtw::TokenFrameRange& range = ranges[ i ];
+				const int32_t startFrame = std::max( range.firstFrame, previousEndFrame );
+				int32_t endFrame = ( i + 1 < nText ) ? ranges[ i + 1 ].firstFrame : range.lastFrame + 1;
+				if( endFrame <= startFrame ) endFrame = range.lastFrame + 1;
+				if( endFrame <= startFrame || endFrame > nFrames ) continue;
+				sTokenData* const token = segmentTokens[ i ];
+				token->t_dtw_start = (int64_t)seek + (int64_t)startFrame * 2;
+				token->t_dtw = (int64_t)seek + (int64_t)endFrame * 2;
+				previousEndFrame = endFrame;
+			}
 		}
 		catch( HRESULT hr )
 		{

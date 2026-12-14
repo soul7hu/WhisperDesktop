@@ -2,6 +2,7 @@
 #include "TranscribeDlg.h"
 #include "Utils/logger.h"
 #include "SileroVad.h"
+#include "DtwWordTiming.h"
 #include <atlcom.h>
 
 HRESULT TranscribeDlg::show()
@@ -755,6 +756,7 @@ HRESULT TranscribeDlg::transcribe()
 						allTokens[ i ].time.begin.ticks = std::min( allTokens[ i ].time.begin.ticks, sourceDurationTicks );
 						allTokens[ i ].time.end.ticks = std::min( allTokens[ i ].time.end.ticks, sourceDurationTicks );
 						allTokens[ i ].timeDtw.ticks = std::min( allTokens[ i ].timeDtw.ticks, sourceDurationTicks );
+						allTokens[ i ].timeDtwStart.ticks = std::min( allTokens[ i ].timeDtwStart.ticks, sourceDurationTicks );
 					}
 				}
 				retainedResults.push_back( part );
@@ -918,87 +920,68 @@ HRESULT TranscribeDlg::writeSubRipWords( const sSegment* const segments, const s
 {
 	using namespace Whisper;
 	CHECK( writeUtf8Bom( file ) );
-	CStringA line;
 	uint32_t cue = 0;
 	for( size_t i = 0; i < length; i++ )
 	{
 		const sSegment& seg = segments[ i ];
-
-		// Group the text tokens of the segment into words: a new word starts at a token
-		// which begins with a space. The DTW times of the tokens are the cue bounds;
-		// when the segment has none (the flag was off, or the model has no preset),
-		// fall back to one cue per segment, like the plain SubRip writer.
 		bool hasDtw = false;
 		for( uint32_t j = 0; j < seg.countTokens; j++ )
 		{
-			if( tokens[ seg.firstToken + j ].timeDtw.ticks > 0 )
-			{
-				hasDtw = true;
-				break;
-			}
+			const sToken& token = tokens[ seg.firstToken + j ];
+			if( !( token.flags & eTokenFlags::Special ) && token.timeDtw.ticks > 0 )
+				{ hasDtw = true; break; }
 		}
 		if( !hasDtw )
 		{
+			CStringA line;
 			cue++;
-			line.Format( "%u\r\n", cue );
+			line.Format( "%u\\r\\n", cue );
 			printTime( line, seg.time.begin, true );
 			line += " --> ";
 			printTime( line, seg.time.end, true );
-			line += "\r\n";
+			line += "\\r\\n";
 			line += skipBlank( seg.text );
-			line += "\r\n\r\n";
+			line += "\\r\\n\\r\\n";
 			CHECK( write( file, line ) );
 			continue;
 		}
-
-		uint64_t wordBegin = 0;
 		CStringA wordText;
+		const sToken* wordFirst = nullptr;
+		const sToken* wordLast = nullptr;
+		auto emitWord = [&]() -> HRESULT
+		{
+			if( nullptr == wordFirst || nullptr == wordLast || wordText.IsEmpty() ) return S_OK;
+			WhisperDesktop::Dtw::WordInterval interval;
+			if( WhisperDesktop::Dtw::resolveWordInterval(
+				wordFirst->timeDtwStart.ticks, wordLast->timeDtw.ticks,
+				wordFirst->time.begin.ticks, wordLast->time.end.ticks,
+				seg.time.begin.ticks, seg.time.end.ticks, interval ) )
+			{
+				CStringA line;
+				line.Format( "%u\\r\\n", cue + 1 );
+				printTime( line, sTimeSpan{ interval.startTicks }, true );
+				line += " --> ";
+				printTime( line, sTimeSpan{ interval.endTicks }, true );
+				line += "\\r\\n";
+				line += skipBlank( wordText );
+				line += "\\r\\n\\r\\n";
+				CHECK( write( file, line ) );
+				cue++;
+			}
+			wordText.Empty(); wordFirst = nullptr; wordLast = nullptr;
+			return S_OK;
+		};
 		for( uint32_t j = 0; j < seg.countTokens; j++ )
 		{
-			const sToken& tok = tokens[ seg.firstToken + j ];
-			if( ( tok.flags & eTokenFlags::Special ) || nullptr == tok.text )
-				continue;
-
-			const bool startsWord = ( 0 == j ) || ( tok.text[ 0 ] == ' ' );
-			if( startsWord && !wordText.IsEmpty() )
-			{
-				// Emit the previous word
-				cue++;
-				uint64_t wordEnd = tok.timeDtw.ticks;
-				if( wordEnd < wordBegin )
-					wordEnd = wordBegin;
-				if( wordEnd > wordBegin )
-				{
-					line.Format( "%u\r\n", cue );
-					printTime( line, sTimeSpan{ wordBegin }, true );
-					line += " --> ";
-					printTime( line, sTimeSpan{ wordEnd }, true );
-					line += "\r\n";
-					line += skipBlank( wordText );
-					line += "\r\n\r\n";
-					CHECK( write( file, line ) );
-				}
-				wordText.Empty();
-			}
-			if( 0 == wordText.GetLength() )
-				wordBegin = tok.timeDtw.ticks;
-			wordText += tok.text;
+			const sToken& token = tokens[ seg.firstToken + j ];
+			if( ( token.flags & eTokenFlags::Special ) || nullptr == token.text ) continue;
+			const bool startsWord = nullptr == wordFirst || token.text[ 0 ] == ' ';
+			if( startsWord && nullptr != wordFirst ) CHECK( emitWord() );
+			if( nullptr == wordFirst ) wordFirst = &token;
+			wordLast = &token;
+			wordText += token.text;
 		}
-		if( !wordText.IsEmpty() )
-		{
-			cue++;
-			uint64_t wordEnd = seg.time.end.ticks;
-			if( wordEnd < wordBegin )
-				wordEnd = wordBegin;
-			line.Format( "%u\r\n", cue );
-			printTime( line, sTimeSpan{ wordBegin }, true );
-			line += " --> ";
-			printTime( line, sTimeSpan{ wordEnd }, true );
-			line += "\r\n";
-			line += skipBlank( wordText );
-			line += "\r\n\r\n";
-			CHECK( write( file, line ) );
-		}
+		CHECK( emitWord() );
 	}
 	return S_OK;
 }
