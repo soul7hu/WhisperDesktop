@@ -4,6 +4,9 @@ Base: `soul7hu/WhisperDesktop` commit `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`
 
 This branch is a test candidate. It is not a verified stable release.
 
+
+**A-09/A-07 implementation:** committed to `test/reliability-patches` at `c39fcba2ae67c00b4cc682eb47cdaae10692c88a`. The two regression executables passed in run `49338417295`. The test branch is still a test candidate; do not promote it until the remaining runtime checks below are completed.
+
 ## Included changes
 
 - Optional Silero VAD v6.2.1 ONNX preprocessing on file transcription; Whisper still uses the existing DirectCompute GPU model.
@@ -30,7 +33,8 @@ This branch is a test candidate. It is not a verified stable release.
 
 ## Important limitations not silently marked as fixed
 
-- No native Windows/MSVC build or DirectX shader compilation has been performed in this development environment. The GitHub Actions workflow on this branch is intended to perform that build.
+- A clean Windows Server 2025 / MSVC x64 CI build completed successfully in GitHub Actions run [49338417295](https://github.com/soul7hu/WhisperDesktop/actions/runs/49338417295), including DirectCompute shader compilation/regeneration, `WhisperDesktop.exe`, `main.exe`, and both managed interop wrappers. The build log contained 159 warnings, all outside the files changed for the DTW/timing fixes; there were no compiler errors or warnings in the touched files.
+- No end-to-end transcription run against real audio on a physical GPU has yet been performed for these DTW changes. The CPU golden-path and word-boundary tests validate the deterministic helper logic, not the model's real cross-attention output.
 - No real GPU correctness, VRAM, speed, or transcription-accuracy measurements have been performed. The memory figures in the review are source-based estimates.
 - The video-memory warning in patch 08 runs after model loading. It cannot prevent an out-of-memory failure during loading.
 - Cross-attention scratch reuse in patch 02 does not cover the `reshapedMatMul` path.
@@ -46,8 +50,8 @@ This branch is a test candidate. It is not a verified stable release.
 
 ## Required validation before relying on it
 
-1. Confirm the current `Reliability test build` GitHub Actions run completes successfully on Windows x64, including both DTW regression executables and the WhisperNet/WhisperPS managed-wrapper builds.
-2. Confirm both `WhisperDesktop.exe` and `main.exe` build, and inspect compiler warnings.
+1. **Completed:** GitHub Actions run [49338417295](https://github.com/soul7hu/WhisperDesktop/actions/runs/49338417295) passed clean patch reconstruction, 61-file source verification, the three-case A-01 DTW capture test, the upstream-reference DTW/word-timing regression suite, DirectCompute shader compilation/regeneration, native x64 builds, and both managed-wrapper builds.
+2. **Completed:** `WhisperDesktop.exe` and `main.exe` built successfully. The build reported 159 warnings, none in the files touched for A-09/A-07; no compiler errors occurred.
 3. Test `.bin` and `.gguf` model selection and loading with valid and deliberately truncated files.
 4. Test FLAC, WAV, MP3 and supported Media Foundation inputs; compare transcript output with the baseline.
 5. Test live capture with silence (including initial digital-zero buffers), low-volume speech, background noise, device loss, and repeated start/stop. The live-capture VAD remains the legacy energy/F/SFM detector; Silero is currently used for file transcription only.
