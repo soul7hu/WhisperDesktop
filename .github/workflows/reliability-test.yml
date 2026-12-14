@@ -58,10 +58,6 @@ jobs:
           New-Item -ItemType Directory -Force -Path $githubDir | Out-Null
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE '.github\workflows\reliability-test.yml') $githubDir -Force
 
-          $scriptDir = Join-Path $buildDir 'scripts'
-          New-Item -ItemType Directory -Force -Path $scriptDir | Out-Null
-          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'scripts\*') $scriptDir -Recurse -Force
-
           foreach ($name in @('RELIABILITY_NOTES.md', 'TEST_BUILD.md', 'THIRD_PARTY_NOTICES.md')) {
             $src = Join-Path $env:GITHUB_WORKSPACE $name
             if (Test-Path $src) { Copy-Item $src $buildDir -Force }
@@ -92,34 +88,37 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8
 
-      - name: Apply reviewed source corrections
-        shell: pwsh
-        run: |
-          & "$env:GITHUB_WORKSPACE\scripts\fix-test-source.ps1" -SourceRoot "$env:BUILD_DIR"
-
-      - name: Copy native Silero VAD integration into patched build tree
+      - name: Verify the patch set reproduces the branch
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $files = @(
-            'Examples/WhisperDesktop/TranscribeDlg.cpp',
-            'Examples/WhisperDesktop/TranscribeDlg.h',
-            'Examples/WhisperDesktop/WhisperDesktop.rc',
-            'Examples/WhisperDesktop/Resource.h',
-            'Examples/WhisperDesktop/WhisperDesktop.vcxproj',
-            'Examples/WhisperDesktop/SileroVad.cpp',
-            'Examples/WhisperDesktop/SileroVad.h',
-            'Whisper/Whisper/voiceActivityDetection.cpp',
-            'Whisper/Whisper/voiceActivityDetection.h',
-            'Whisper/Whisper/ContextImpl.cpp',
-            'THIRD_PARTY_NOTICES.md'
-          )
-          foreach ($rel in $files) {
-            $src = Join-Path $env:GITHUB_WORKSPACE $rel
-            $dst = Join-Path $env:BUILD_DIR $rel
-            New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
-            Copy-Item -LiteralPath $src -Destination $dst -Force
+          # patches/01..04 are the single source of truth for this build: they carry the
+          # complete master->branch delta for every build input. There is no repair step
+          # and no copy step after them, so if the patch set ever goes stale this is where
+          # it must fail, loudly, instead of silently building something else.
+          Set-Location $env:BUILD_DIR
+          # Include newly added files: git apply creates new files untracked, so they
+          # show up only via --others, not via git diff.
+          $tracked = @(git diff --name-only) + @(git ls-files --others --exclude-standard)
+          $touched = @($tracked | Where-Object { $_ }) | Sort-Object -Unique
+          $expected = @(Get-Content 'patches/expected-files.txt' |
+                         Where-Object { $_ -and -not $_.StartsWith('#') }) | Sort-Object -Unique
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to read patches/expected-files.txt' }
+
+          $missing = @($expected | Where-Object { $touched -notcontains $_ })
+          $extra   = @($touched  | Where-Object { $expected -notcontains $_ })
+          if ($missing.Count -gt 0) {
+            Write-Host 'The branch changes these files but patches/ do not carry them:'
+            $missing | ForEach-Object { Write-Host "  missing: $_" }
           }
+          if ($extra.Count -gt 0) {
+            Write-Host 'patches/ touch files that are not in the expected set:'
+            $extra | ForEach-Object { Write-Host "  unexpected: $_" }
+          }
+          if ($missing.Count -gt 0 -or $extra.Count -gt 0) {
+            throw 'patches/ are stale: they do not reproduce the committed branch'
+          }
+          Write-Host "Patch set reproduces the branch exactly ($($expected.Count) files)."
 
       - name: Download ONNX Runtime CPU SDK and Silero VAD model
         shell: pwsh
@@ -198,64 +197,6 @@ jobs:
         run: |
           Set-Location $env:BUILD_DIR
           msbuild WhisperCpp.sln /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m '/t:Examples\WhisperDesktop;Examples\main' /p:BuildProjectReferences=true
-
-      - name: Copy validated source changes to test branch
-        if: success()
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $buildDir = $env:BUILD_DIR
-          $paths = @()
-          foreach ($patchName in @(
-            '01-reviewed-performance-and-loader.patch',
-            '02-additional-reliability-fixes.patch',
-            '03-explicit-math-header.patch',
-            '04-explicit-attention-dimension-cast.patch'
-          )) {
-            $patchPath = Join-Path $buildDir "patches\$patchName"
-            $patchText = [IO.File]::ReadAllText($patchPath)
-            foreach ($match in [regex]::Matches($patchText, '(?m)^diff --git a/(.+?) b/')) {
-              $paths += $match.Groups[1].Value.Trim()
-            }
-            foreach ($match in [regex]::Matches($patchText, '(?m)^--- a/(.+?)\r?$')) {
-              $paths += $match.Groups[1].Value.Trim()
-            }
-          }
-
-          # The correction script also updates the managed interop declarations.
-          $paths += @(
-            'WhisperNet/Internal/iTranscribeResult.cs',
-            'WhisperPS/Internal/iTranscribeResult.cs'
-          )
-          $paths = @($paths | Sort-Object -Unique)
-          Write-Host "Copying $($paths.Count) patched source files to the test branch."
-
-          foreach ($rel in $paths) {
-            $rel = $rel.Replace('\', '/')
-            if ($rel.StartsWith('.github/') -or $rel.StartsWith('patches/') -or $rel.StartsWith('scripts/')) { continue }
-            $src = Join-Path $buildDir $rel
-            $dst = Join-Path $env:GITHUB_WORKSPACE $rel
-            if (Test-Path -LiteralPath $src) {
-              New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
-              Copy-Item -LiteralPath $src -Destination $dst -Force
-            } elseif (Test-Path -LiteralPath $dst) {
-              Remove-Item -LiteralPath $dst -Force
-            }
-          }
-
-          Set-Location $env:GITHUB_WORKSPACE
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -- $paths
-          git diff --cached --quiet
-          if ($LASTEXITCODE -ne 0) {
-            git commit -m "Apply validated DTW and GPU reliability changes [skip ci]"
-            if ($LASTEXITCODE -ne 0) { throw 'Commit failed' }
-            git push origin HEAD:refs/heads/test/reliability-patches
-            if ($LASTEXITCODE -ne 0) { throw 'Push to test branch failed' }
-          } else {
-            Write-Host 'No source changes to commit.'
-          }
 
       - name: Stage source ZIP for upload
         if: success()

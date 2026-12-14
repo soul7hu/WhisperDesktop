@@ -106,14 +106,14 @@ namespace DirectCompute
 		// Set up the DTW score capture: alignment heads of the model's preset, and the
 		// frame count of the window which is being decoded. An empty head list disables
 		// the capture; beginDtwWindow() then becomes a no-op.
-		
+
 		// Start collecting the scores of a new window with `N` tokens and `M` audio
 		// frames: clears and resizes the accumulated vector, and makes decodeLayer()
 		// copy the alignment-head slabs of the scores tensor.
-		
+
 		// Copy the scores collected for the current window, and stop capturing.
 		// The vector holds N * M * countHeads floats, ordered [ token ][ frame ][ head ].
-		
+
 		// Copy the alignment-head rows of one post-softmax scores tensor into dtwScores.
 		struct sLayerDecParams;
 		void captureDtwScores( const Tensor& KQ, const sLayerDecParams& ldp, size_t il );
@@ -121,7 +121,7 @@ namespace DirectCompute
 		Tensor convolutionAndGelu( const Tensor& mel, uint32_t n_ctx );
 		Tensor encodeLayer( const Tensor& source, size_t index, uint32_t n_state, uint32_t n_head, uint32_t n_ctx );
 
-		
+
 
 		// Decoder methods
 		Tensor decodeLayer( const Tensor& source, size_t index, const sLayerDecParams& ldp );
