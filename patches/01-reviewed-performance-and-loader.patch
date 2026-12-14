@@ -48,7 +48,7 @@ index 8aa81f7..83c019e 100644
      <Text Include="Readme.txt" />
 diff --git a/ComputeShaders/addRowsQ40.hlsl b/ComputeShaders/addRowsQ40.hlsl
 new file mode 100644
-index 0000000..c60e66f
+index 0000000..0e4cada
 --- /dev/null
 +++ b/ComputeShaders/addRowsQ40.hlsl
 @@ -0,0 +1,2 @@
@@ -56,7 +56,7 @@ index 0000000..c60e66f
 +#include "addRowsQuant.hlsli"
 diff --git a/ComputeShaders/addRowsQ41.hlsl b/ComputeShaders/addRowsQ41.hlsl
 new file mode 100644
-index 0000000..a0d6683
+index 0000000..8f7777a
 --- /dev/null
 +++ b/ComputeShaders/addRowsQ41.hlsl
 @@ -0,0 +1,2 @@
@@ -64,7 +64,7 @@ index 0000000..a0d6683
 +#include "addRowsQuant.hlsli"
 diff --git a/ComputeShaders/addRowsQ5.hlsl b/ComputeShaders/addRowsQ5.hlsl
 new file mode 100644
-index 0000000..a151438
+index 0000000..6a26607
 --- /dev/null
 +++ b/ComputeShaders/addRowsQ5.hlsl
 @@ -0,0 +1,2 @@
@@ -72,7 +72,7 @@ index 0000000..a151438
 +#include "addRowsQuant.hlsli"
 diff --git a/ComputeShaders/addRowsQ51.hlsl b/ComputeShaders/addRowsQ51.hlsl
 new file mode 100644
-index 0000000..b53adea
+index 0000000..27878c7
 --- /dev/null
 +++ b/ComputeShaders/addRowsQ51.hlsl
 @@ -0,0 +1,2 @@
@@ -80,7 +80,7 @@ index 0000000..b53adea
 +#include "addRowsQuant.hlsli"
 diff --git a/ComputeShaders/addRowsQ8.hlsl b/ComputeShaders/addRowsQ8.hlsl
 new file mode 100644
-index 0000000..1ab7b0b
+index 0000000..fe6e43b
 --- /dev/null
 +++ b/ComputeShaders/addRowsQ8.hlsl
 @@ -0,0 +1,2 @@
@@ -88,7 +88,7 @@ index 0000000..1ab7b0b
 +#include "addRowsQuant.hlsli"
 diff --git a/ComputeShaders/addRowsQuant.hlsli b/ComputeShaders/addRowsQuant.hlsli
 new file mode 100644
-index 0000000..74c2b3b
+index 0000000..5854f75
 --- /dev/null
 +++ b/ComputeShaders/addRowsQuant.hlsli
 @@ -0,0 +1,55 @@
@@ -148,7 +148,7 @@ index 0000000..74c2b3b
 +	}
 +}
 diff --git a/Examples/WhisperDesktop/CaptureDlg.cpp b/Examples/WhisperDesktop/CaptureDlg.cpp
-index be1e851..7f8522f 100644
+index be1e851..a186b10 100644
 --- a/Examples/WhisperDesktop/CaptureDlg.cpp
 +++ b/Examples/WhisperDesktop/CaptureDlg.cpp
 @@ -1,4 +1,4 @@
@@ -167,69 +167,584 @@ index be1e851..7f8522f 100644
  	}
  	else
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
-index 5b438b8..30d8fe5 100644
+index 5b438b8..da239aa 100644
 --- a/Examples/WhisperDesktop/TranscribeDlg.cpp
 +++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
-@@ -111,6 +111,7 @@ void TranscribeDlg::populateOutputFormats()
- 	transcribeOutFormat.AddString( L"Text file" );
- 	transcribeOutFormat.AddString( L"Text with timestamps" );
- 	transcribeOutFormat.AddString( L"SubRip subtitles" );
-+	transcribeOutFormat.AddString( L"SubRip subtitles, word level" );
- 	transcribeOutFormat.AddString( L"WebVTT subtitles" );
+@@ -1,6 +1,8 @@
+ #include "stdafx.h"
+ #include "TranscribeDlg.h"
+ #include "Utils/logger.h"
++#include "SileroVad.h"
++#include <atlcom.h>
+ 
+ HRESULT TranscribeDlg::show()
+ {
+@@ -18,11 +20,120 @@ HRESULT TranscribeDlg::show()
  }
  
-@@ -121,7 +122,8 @@ enum struct TranscribeDlg::eOutputFormat : uint8_t
- 	Text = 1,
+ constexpr int progressMaxInteger = 1024 * 8;
++constexpr uint32_t vadAudioSampleRate = 16000;
++
++namespace
++{
++	// An in-memory mono PCM interval. Its media time is the interval's original
++	// position in the source recording, so Whisper's normal result timestamps
++	// remain aligned with the full file.
++	class VadSpeechAudioBuffer :
++		public CComObjectRootEx<CComMultiThreadModel>,
++		public Whisper::iAudioBuffer
++	{
++		std::vector<float> pcm;
++		int64_t mediaTime = 0;
++
++	public:
++		BEGIN_COM_MAP( VadSpeechAudioBuffer )
++			COM_INTERFACE_ENTRY( Whisper::iAudioBuffer )
++		END_COM_MAP()
++
++		HRESULT initialize( const float* samples, size_t count, size_t minimumSamples, int64_t startTicks )
++		{
++			if( samples == nullptr || count == 0 || count > UINT32_MAX )
++				return E_INVALIDARG;
++			try
++			{
++				pcm.assign( samples, samples + count );
++				const size_t paddedLength = std::max( minimumSamples, count + (size_t)vadAudioSampleRate );
++				if( paddedLength > UINT32_MAX )
++					return HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
++				pcm.resize( paddedLength, 0.0f );
++			}
++			catch( const std::bad_alloc& )
++			{
++				return E_OUTOFMEMORY;
++			}
++			mediaTime = startTicks;
++			return S_OK;
++		}
++
++		uint32_t __stdcall countSamples() const noexcept override final
++		{
++			return (uint32_t)pcm.size();
++		}
++		const float* __stdcall getPcmMono() const noexcept override final
++		{
++			return pcm.empty() ? nullptr : pcm.data();
++		}
++		const float* __stdcall getPcmStereo() const noexcept override final
++		{
++			return nullptr;
++		}
++		HRESULT __stdcall getTime( int64_t& rdi ) const noexcept override final
++		{
++			rdi = mediaTime;
++			return S_OK;
++		}
++	};
++
++	HRESULT createVadSpeechBuffer(
++		const float* samples, size_t count, size_t startSample,
++		CComPtr<Whisper::iAudioBuffer>& result )
++	{
++		CComObject<VadSpeechAudioBuffer>* object = nullptr;
++		HRESULT hr = CComObject<VadSpeechAudioBuffer>::CreateInstance( &object );
++		if( FAILED( hr ) )
++			return hr;
++
++		object->AddRef();
++		const int64_t startTicks = (int64_t)( (uint64_t)startSample * 10'000'000ULL / vadAudioSampleRate );
++		hr = object->initialize( samples, count, vadAudioSampleRate * 13 / 10, startTicks );
++		if( SUCCEEDED( hr ) )
++			hr = object->QueryInterface(
++				__uuidof( Whisper::iAudioBuffer ), reinterpret_cast<void**>( &result ) );
++		object->Release();
++		return hr;
++	}
++}
++
+ 
+ static const LPCTSTR regValInput = L"sourceMedia";
+ static const LPCTSTR regValOutFormat = L"resultFormat";
+ static const LPCTSTR regValOutPath = L"resultPath";
+-static const LPCTSTR regValUseInputFolder = L"useInputFolder";
++static const LPCTSTR regValUseInputFolder = L"useInputFolder";
++static const LPCTSTR regValVadModel = L"sileroVadModel";
++static const LPCTSTR regValVadEnabled = L"sileroVadEnabled";
++
++static bool getApplicationDirectory( CString& directory )
++{
++	std::vector<wchar_t> modulePath( 32768 );
++	const DWORD pathLength = GetModuleFileNameW( nullptr, modulePath.data(), (DWORD)modulePath.size() );
++	if( pathLength == 0 || pathLength >= modulePath.size() )
++		return false;
++
++	CString fullPath( modulePath.data(), (int)pathLength );
++	const int separator = fullPath.ReverseFind( L'\\' );
++	if( separator < 0 )
++		return false;
++	directory = fullPath.Left( separator + 1 );
++	return true;
++}
++
++static HMODULE loadOnnxRuntimeFromApplicationFolder() noexcept
++{
++	// Keep the app-local DLL loaded. This also satisfies the delay-load thunk.
++	static HMODULE runtime = []() noexcept -> HMODULE
++	{
++		CString directory;
++		if( !getApplicationDirectory( directory ) )
++			return nullptr;
++		const CString path = directory + L"onnxruntime.dll";
++		return LoadLibraryExW( path, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH );
++	}();
++	return runtime;
++}
+ 
+ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
+ {
+@@ -61,10 +172,25 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
+ 	sourceMediaPath.SetWindowText( appState.stringLoad( regValInput ) );
+ 	transcribeOutFormat.SetCurSel( (int)appState.dwordLoad( regValOutFormat, 0 ) );
+ 	transcribeOutputPath.SetWindowText( appState.stringLoad( regValOutPath ) );
++
++	// Restore optional Silero VAD settings. Whisper itself remains the loaded GPU model.
++	CString applicationDirectory;
++	CString vadModel = appState.stringLoad( regValVadModel );
++	if( vadModel.IsEmpty() && getApplicationDirectory( applicationDirectory ) )
++	{
++		CString candidate = applicationDirectory + L"silero_vad.onnx";
++		if( PathFileExists( candidate ) )
++			vadModel = candidate;
++	}
++	vadModelPath.SetWindowText( vadModel );
++	const uint32_t useVad = appState.dwordLoad( regValVadEnabled, vadModel.IsEmpty() ? 0u : 1u );
++	vadEnabled.SetCheck( useVad ? BST_CHECKED : BST_UNCHECKED );
++
+ 	if( appState.boolLoad( regValUseInputFolder ) )
+ 		useInputFolder.SetCheck( BST_CHECKED );
+ 	BOOL unused;
+ 	onOutFormatChange( 0, 0, nullptr, unused );
++	updateVadControls();
+ 
+ 	appState.lastScreenSave( SCREEN_TRANSCRIBE );
+ 	appState.setupIcon( this );
+@@ -112,6 +238,7 @@ void TranscribeDlg::populateOutputFormats()
+ 	transcribeOutFormat.AddString( L"Text with timestamps" );
+ 	transcribeOutFormat.AddString( L"SubRip subtitles" );
+ 	transcribeOutFormat.AddString( L"WebVTT subtitles" );
++	transcribeOutFormat.AddString( L"SubRip subtitles, word level" );
+ }
+ 
+ // The enum values should match 0-based indices of the combobox items
+@@ -122,6 +249,7 @@ enum struct TranscribeDlg::eOutputFormat : uint8_t
  	TextTimestamps = 2,
  	SubRip = 3,
--	WebVTT = 4,
-+	SubRipWords = 4,
-+	WebVTT = 5,
+ 	WebVTT = 4,
++	SubRipWords = 5,
  };
  
  enum struct TranscribeDlg::eVisualState : uint8_t
-@@ -173,10 +175,10 @@ void TranscribeDlg::onBrowseMedia()
+@@ -173,10 +301,10 @@ void TranscribeDlg::onBrowseMedia()
  		setOutputPath( path );
  }
  
 -static const LPCTSTR outputFilters = L"Text files (*.txt)\0*.txt\0Text with timestamps (*.txt)\0*.txt\0SubRip subtitles (*.srt)\0*.srt\0WebVTT subtitles (*.vtt)\0*.vtt\0\0";
 -static const std::array<LPCTSTR, 4> outputExtensions =
-+static const LPCTSTR outputFilters = L"Text files (*.txt)\0*.txt\0Text with timestamps (*.txt)\0*.txt\0SubRip subtitles (*.srt)\0*.srt\0SubRip subtitles, word level (*.srt)\0*.srt\0WebVTT subtitles (*.vtt)\0*.vtt\0\0";
++static const LPCTSTR outputFilters = L"Text files (*.txt)\0*.txt\0Text with timestamps (*.txt)\0*.txt\0SubRip subtitles (*.srt)\0*.srt\0WebVTT subtitles (*.vtt)\0*.vtt\0SubRip subtitles, word level (*.srt)\0*.srt\0\0";
 +static const std::array<LPCTSTR, 5> outputExtensions =
  {
 -	L".txt", L".txt", L".srt", L".vtt"
-+	L".txt", L".txt", L".srt", L".srt", L".vtt"
++	L".txt", L".txt", L".srt", L".vtt", L".srt"
  };
  
  void TranscribeDlg::setOutputPath( const CString& input )
-@@ -416,6 +418,10 @@ HRESULT TranscribeDlg::transcribe()
+@@ -241,6 +369,40 @@ void TranscribeDlg::onBrowseOutput()
+ 		transcribeOutFormat.SetCurSel( filterIndex + 1 );
+ }
+ 
++
++static const LPCTSTR vadModelFilter =
++	L"Silero VAD ONNX model (*.onnx)\0*.onnx\0All files (*.*)\0*.*\0\0";
++
++void TranscribeDlg::onBrowseVadModel()
++{
++	CString path;
++	vadModelPath.GetWindowText( path );
++	if( getOpenFileName( m_hWnd, L"Select Silero VAD ONNX model", vadModelFilter, path ) )
++		vadModelPath.SetWindowText( path );
++}
++
++void TranscribeDlg::updateVadControls()
++{
++	const bool runtimeAvailable = loadOnnxRuntimeFromApplicationFolder() != nullptr;
++	if( !runtimeAvailable )
++	{
++		vadEnabled.SetCheck( BST_UNCHECKED );
++		vadEnabled.SetWindowText( L"Silero VAD unavailable (onnxruntime.dll missing)" );
++	}
++	else
++		vadEnabled.SetWindowText( L"Use Silero VAD to skip silent sections (CPU)" );
++
++	const BOOL enabled = runtimeAvailable && isChecked( vadEnabled ) ? TRUE : FALSE;
++	vadEnabled.EnableWindow( runtimeAvailable ? TRUE : FALSE );
++	vadModelPath.EnableWindow( enabled );
++	vadModelBrowse.EnableWindow( enabled );
++}
++
++void TranscribeDlg::onVadChange()
++{
++	updateVadControls();
++}
++
+ void TranscribeDlg::setPending( bool nowPending )
+ {
+ 	pendingState.setPending( nowPending );
+@@ -253,10 +415,11 @@ void TranscribeDlg::transcribeError( LPCTSTR text, HRESULT hr )
+ 
+ void TranscribeDlg::onTranscribe()
+ {
+-	switch( transcribeArgs.visualState )
++	switch( transcribeArgs.visualState.load( std::memory_order_relaxed ) )
+ 	{
+ 	case eVisualState::Running:
+-		transcribeArgs.visualState = eVisualState::Stopping;
++		transcribeArgs.visualState.store( eVisualState::Stopping, std::memory_order_relaxed );
++		transcribeArgs.cancelRequested.store( true, std::memory_order_relaxed );
+ 		transcribeButton.EnableWindow( FALSE );
+ 		return;
+ 	case eVisualState::Stopping:
+@@ -308,8 +471,20 @@ void TranscribeDlg::onTranscribe()
+ 	cbTranslate.saveSelection( appState );
+ 	appState.stringStore( regValInput, transcribeArgs.pathMedia );
+ 
++	transcribeArgs.useVad = ( vadEnabled.GetCheck() == BST_CHECKED );
++	transcribeArgs.cancelRequested.store( false, std::memory_order_relaxed );
++	transcribeArgs.noSpeechDetected.store( false, std::memory_order_relaxed );
++	vadModelPath.GetWindowText( transcribeArgs.pathVadModel );
++	if( transcribeArgs.useVad && ( transcribeArgs.pathVadModel.IsEmpty() || !PathFileExists( transcribeArgs.pathVadModel ) ) )
++	{
++		transcribeError( L"Silero VAD model not found. Select the silero_vad.onnx model file.", HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND ) );
++		return;
++	}
++	appState.stringStore( regValVadModel, transcribeArgs.pathVadModel );
++	appState.dwordStore( regValVadEnabled, transcribeArgs.useVad ? 1u : 0u );
++
+ 	setPending( true );
+-	transcribeArgs.visualState = eVisualState::Running;
++	transcribeArgs.visualState.store( eVisualState::Running, std::memory_order_relaxed );
+ 	transcribeButton.SetWindowText( L"Stop" );
+ 	work.post();
+ }
+@@ -343,8 +518,9 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHan
+ 	setPending( false );
+ 	transcribeButton.SetWindowText( L"Transcribe" );
+ 	transcribeButton.EnableWindow( TRUE );
+-	const bool prematurely = ( transcribeArgs.visualState == eVisualState::Stopping );
+-	transcribeArgs.visualState = eVisualState::Idle;
++	const bool prematurely = ( transcribeArgs.visualState.load( std::memory_order_relaxed ) == eVisualState::Stopping );
++	const bool noSpeech = transcribeArgs.noSpeechDetected.load( std::memory_order_relaxed );
++	transcribeArgs.visualState.store( eVisualState::Idle, std::memory_order_relaxed );
+ 
+ 	const HRESULT hr = (HRESULT)wParam;
+ 	if( FAILED( hr ) )
+@@ -364,6 +540,15 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHan
+ 		return 0;
+ 	}
+ 
++	if( noSpeech && !prematurely )
++	{
++		CString message = L"No speech detected.";
++		if( transcribeArgs.format != eOutputFormat::None )
++			message += L" An empty output file was created.";
++		MessageBox( message, L"Silero VAD", MB_OK | MB_ICONINFORMATION );
++		return 0;
++	}
++
+ 	const int64_t elapsed = ( GetTickCount64() - transcribeArgs.startTime ) * 10'000;
+ 	const int64_t media = transcribeArgs.mediaDuration;
+ 	CString message;
+@@ -388,7 +573,7 @@ void TranscribeDlg::getThreadError()
+ 	getLastError( transcribeArgs.errorMessage );
+ }
+ 
+-#define CHECK_EX( hr ) { const HRESULT __hr = ( hr ); if( FAILED( __hr ) ) { getThreadError(); return __hr; } }
++#define CHECK_EX( hr ) do { const HRESULT __hr = ( hr ); if( FAILED( __hr ) ) { getThreadError(); return __hr; } } while( 0 )
+ 
+ HRESULT TranscribeDlg::transcribe()
+ {
+@@ -397,11 +582,21 @@ HRESULT TranscribeDlg::transcribe()
+ 	transcribeArgs.errorMessage = L"";
+ 
+ 	using namespace Whisper;
++	const eOutputFormat format = transcribeArgs.format;
+ 	CComPtr<iAudioReader> reader;
++	CComPtr<iAudioBuffer> fullBuffer;
+ 
+ 	CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
++	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
++		return S_OK;
++
++	if( transcribeArgs.useVad || format == eOutputFormat::SubRipWords )
++	{
++		CHECK_EX( appState.mediaFoundation->loadAudioFile( transcribeArgs.pathMedia, false, &fullBuffer ) );
++		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
++			return S_OK;
++	}
+ 
+-	const eOutputFormat format = transcribeArgs.format;
+ 	CAtlFile outputFile;
+ 	if( format != eOutputFormat::None )
+ 		CHECK( outputFile.Create( transcribeArgs.pathOutput, GENERIC_WRITE, 0, CREATE_ALWAYS ) );
+@@ -413,53 +608,222 @@ HRESULT TranscribeDlg::transcribe()
+ 
+ 	sFullParams fullParams;
+ 	CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
++	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
++		return S_OK;
  	fullParams.language = transcribeArgs.language;
  	fullParams.setFlag( eFullParamsFlags::Translate, transcribeArgs.translate );
  	fullParams.resetFlag( eFullParamsFlags::PrintRealtime );
-+	// The word-level subtitles need the token-level DTW timestamps; they cost one
-+	// extra decode pass per 30 seconds window, so only pay it for that output format.
-+	if( transcribeArgs.format == eOutputFormat::SubRipWords )
++	if( format == eOutputFormat::SubRipWords )
 +		fullParams.setFlag( eFullParamsFlags::TokenTimestamps );
  
- 	// Setup the callbacks
+-	// Setup the callbacks
  	fullParams.new_segment_callback = &newSegmentCallbackStatic;
-@@ -453,6 +459,11 @@ HRESULT TranscribeDlg::transcribe()
- 		return writeTextFile( segments, len.countSegments, outputFile, true );
- 	case eOutputFormat::SubRip:
- 		return writeSubRip( segments, len.countSegments, outputFile );
-+	case eOutputFormat::SubRipWords:
+ 	fullParams.new_segment_callback_user_data = this;
+ 	fullParams.encoder_begin_callback = &encoderBeginCallback;
+ 	fullParams.encoder_begin_callback_user_data = this;
+ 
+-	// Setup the progress indication sink
+-	sProgressSink progressSink{ &progressCallbackStatic, this };
+-	// Run the transcribe
+-	CHECK_EX( context->runStreamed( fullParams, progressSink, reader ) );
++	if( transcribeArgs.useVad )
 +	{
-+		const sToken* const tokens = result->getTokens();
-+		return writeSubRipWords( segments, len.countSegments, tokens, outputFile );
++		const float* const pcm = fullBuffer->getPcmMono();
++		const size_t sampleCount = fullBuffer->countSamples();
++		if( pcm == nullptr || sampleCount == 0 )
++		{
++			transcribeArgs.errorMessage = L"The audio decoder returned an empty PCM buffer.";
++			return E_FAIL;
++		}
+ 
+-	// Once finished, query duration of the audio.
+-	// The duration before the processing is sometimes different, by 20 seconds for the file in that issue:
+-	// https://github.com/Const-me/Whisper/issues/4
+-	CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
++		std::vector<WhisperDesktop::SpeechRegion> detectedSpeech;
++		std::wstring vadError;
++		const HRESULT vadHr = WhisperDesktop::detectSileroSpeech(
++			transcribeArgs.pathVadModel, pcm, sampleCount, detectedSpeech, vadError,
++			&transcribeArgs.cancelRequested );
++		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) ||
++			vadHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) )
++			return S_OK;
++		if( FAILED( vadHr ) )
++		{
++			transcribeArgs.errorMessage = vadError.empty() ? L"Silero VAD failed. Check the ONNX model and runtime files." : vadError.c_str();
++			return vadHr;
++		}
++
++		if( detectedSpeech.empty() )
++		{
++			CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
++			transcribeArgs.noSpeechDetected.store( true, std::memory_order_relaxed );
++			return S_OK;
++		}
++
++		const size_t contextPad = vadAudioSampleRate / 4;
++		const size_t minimumRun = vadAudioSampleRate * 13 / 10;
++		const size_t maximumRun = vadAudioSampleRate * 28;
++		std::vector<WhisperDesktop::SpeechRegion> runs;
++		for( const auto& region : detectedSpeech )
++		{
++			size_t start = region.startSample > contextPad ? region.startSample - contextPad : 0;
++			size_t end = std::min( sampleCount, region.endSample + contextPad );
++			if( end - start < minimumRun )
++			{
++				const size_t missing = minimumRun - ( end - start );
++				const size_t before = std::min( start, missing / 2 );
++				start -= before;
++				end = std::min( sampleCount, end + ( missing - before ) );
++				if( end - start < minimumRun )
++					start = end > minimumRun ? end - minimumRun : 0;
++			}
+ 
+-	context->timingsPrint();
++			if( !runs.empty() )
++			{
++				const size_t combinedEnd = std::max( runs.back().endSample, end );
++				if( start <= runs.back().endSample &&
++					combinedEnd - runs.back().startSample <= maximumRun )
++				{
++					runs.back().endSample = combinedEnd;
++					continue;
++				}
++				if( start < runs.back().endSample )
++					start = runs.back().endSample;
++			}
++			if( end > start )
++				runs.push_back( { start, end } );
++		}
++		if( runs.empty() )
++		{
++			transcribeArgs.errorMessage = L"Speech was detected, but no usable audio interval could be constructed.";
++			return E_FAIL;
++		}
+ 
++		size_t totalSpeechSamples = 0;
++		for( const auto& run : runs )
++			totalSpeechSamples += run.endSample - run.startSample;
++		size_t completedSpeechSamples = 0;
++
++		std::vector<sSegment> allSegments;
++		std::vector<sToken> allTokens;
++		// Each result object is retained because segment text pointers refer to its storage.
++		std::vector<CComPtr<iTranscribeResult>> retainedResults;
++		// NoContext clears previous-run state once at the beginning of each call.
++		// Prompt tokens still carry across the internal windows of this run.
++		fullParams.setFlag( eFullParamsFlags::NoContext );
++		const uint64_t sourceDurationTicks =
++			(uint64_t)sampleCount * 10'000'000ULL / vadAudioSampleRate;
++
++		for( const auto& run : runs )
++		{
++			if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
++				break;
++
++			CComPtr<iAudioBuffer> speechBuffer;
++			CHECK_EX( createVadSpeechBuffer(
++				pcm + run.startSample, run.endSample - run.startSample,
++				run.startSample, speechBuffer ) );
++
++			const HRESULT runHr = context->runFull( fullParams, speechBuffer );
++			if( runHr == S_FALSE )
++			{
++				transcribeArgs.errorMessage = L"Whisper skipped an audio interval shorter than one second.";
++				return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
++			}
++			if( FAILED( runHr ) )
++				return runHr;
++
++			const bool stoppedAfterRun = transcribeArgs.cancelRequested.load( std::memory_order_relaxed );
++			if( format != eOutputFormat::None )
++			{
++				CComPtr<iTranscribeResult> part;
++				CHECK_EX( context->getResults( transcribeArgs.resultFlags | eResultFlags::NewObject, &part ) );
++				sTranscribeLength partLength{};
++				CHECK_EX( part->getSize( partLength ) );
++				const uint32_t tokenBase = (uint32_t)allTokens.size();
++				const sSegment* const partSegments = part->getSegments();
++				const sToken* const partTokens = part->getTokens();
++
++				for( uint32_t i = 0; i < partLength.countSegments; i++ )
++				{
++					sSegment segment = partSegments[ i ];
++					segment.firstToken += tokenBase;
++					segment.time.begin.ticks = std::min( segment.time.begin.ticks, sourceDurationTicks );
++					segment.time.end.ticks = std::min( segment.time.end.ticks, sourceDurationTicks );
++					if( segment.time.end.ticks < segment.time.begin.ticks )
++						segment.time.end.ticks = segment.time.begin.ticks;
++					allSegments.push_back( segment );
++				}
++				if( partLength.countTokens != 0 && partTokens != nullptr )
++				{
++					const size_t firstNewToken = allTokens.size();
++					allTokens.insert( allTokens.end(), partTokens, partTokens + partLength.countTokens );
++					for( size_t i = firstNewToken; i < allTokens.size(); i++ )
++					{
++						allTokens[ i ].time.begin.ticks = std::min( allTokens[ i ].time.begin.ticks, sourceDurationTicks );
++						allTokens[ i ].time.end.ticks = std::min( allTokens[ i ].time.end.ticks, sourceDurationTicks );
++						allTokens[ i ].timeDtw.ticks = std::min( allTokens[ i ].timeDtw.ticks, sourceDurationTicks );
++					}
++				}
++				retainedResults.push_back( part );
++			}
++
++			if( stoppedAfterRun )
++				break;
++
++			completedSpeechSamples += run.endSample - run.startSample;
++			const int progress = totalSpeechSamples == 0 ? progressMaxInteger :
++				(int)( completedSpeechSamples * (uint64_t)progressMaxInteger / totalSpeechSamples );
++			progressBar.PostMessage( PBM_SETPOS, progress, 0 );
++		}
++
++		CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
++		CHECK_EX( context->timingsPrint() );
++		if( format == eOutputFormat::None )
++			return S_OK;
++
++		switch( format )
++		{
++		case eOutputFormat::Text: return writeTextFile( allSegments.data(), allSegments.size(), outputFile, false );
++		case eOutputFormat::TextTimestamps: return writeTextFile( allSegments.data(), allSegments.size(), outputFile, true );
++		case eOutputFormat::SubRip: return writeSubRip( allSegments.data(), allSegments.size(), outputFile );
++		case eOutputFormat::SubRipWords: return writeSubRipWords( allSegments.data(), allSegments.size(), allTokens.data(), outputFile );
++		case eOutputFormat::WebVTT: return writeWebVTT( allSegments.data(), allSegments.size(), outputFile );
++		default: return E_FAIL;
++		}
 +	}
- 	case eOutputFormat::WebVTT:
- 		return writeWebVTT( segments, len.countSegments, outputFile );
- 	default:
-@@ -550,6 +561,95 @@ HRESULT TranscribeDlg::writeSubRip( const sSegment* const segments, const size_t
++
++	// With VAD disabled, keep the existing streaming GPU transcription path unchanged.
++	sProgressSink progressSink{ &progressCallbackStatic, this };
++	HRESULT transcriptionHr = S_OK;
++	if( format == eOutputFormat::SubRipWords )
++		transcriptionHr = context->runFull( fullParams, fullBuffer );
++	else
++		transcriptionHr = context->runStreamed( fullParams, progressSink, reader );
++	if( transcriptionHr == S_FALSE )
++	{
++		transcribeArgs.errorMessage = L"Whisper could not process this audio interval because it is shorter than one second.";
++		return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
++	}
++	if( FAILED( transcriptionHr ) )
++	{
++		getThreadError();
++		return transcriptionHr;
++	}
++
++	CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
++	CHECK_EX( context->timingsPrint() );
+ 	if( format == eOutputFormat::None )
+ 		return S_OK;
+ 
+ 	CComPtr<iTranscribeResult> result;
+ 	CHECK_EX( context->getResults( transcribeArgs.resultFlags, &result ) );
+-
+-	sTranscribeLength len;
++	sTranscribeLength len{};
+ 	CHECK_EX( result->getSize( len ) );
+ 	const sSegment* const segments = result->getSegments();
+ 
+ 	switch( format )
+ 	{
+-	case eOutputFormat::Text:
+-		return writeTextFile( segments, len.countSegments, outputFile, false );
+-	case eOutputFormat::TextTimestamps:
+-		return writeTextFile( segments, len.countSegments, outputFile, true );
+-	case eOutputFormat::SubRip:
+-		return writeSubRip( segments, len.countSegments, outputFile );
+-	case eOutputFormat::WebVTT:
+-		return writeWebVTT( segments, len.countSegments, outputFile );
+-	default:
+-		return E_FAIL;
++	case eOutputFormat::Text: return writeTextFile( segments, len.countSegments, outputFile, false );
++	case eOutputFormat::TextTimestamps: return writeTextFile( segments, len.countSegments, outputFile, true );
++	case eOutputFormat::SubRip: return writeSubRip( segments, len.countSegments, outputFile );
++	case eOutputFormat::SubRipWords: return writeSubRipWords( segments, len.countSegments, result->getTokens(), outputFile );
++	case eOutputFormat::WebVTT: return writeWebVTT( segments, len.countSegments, outputFile );
++	default: return E_FAIL;
+ 	}
+ }
+-
+ #undef CHECK_EX
+ 
+ inline HRESULT TranscribeDlg::progressCallback( double p ) noexcept
+@@ -550,6 +914,95 @@ HRESULT TranscribeDlg::writeSubRip( const sSegment* const segments, const size_t
  	return S_OK;
  }
  
-+HRESULT TranscribeDlg::writeSubRipWords( const sSegment* const segments, const size_t length, const sToken* const tokens, CAtlFile& file )
++HRESULT TranscribeDlg::writeSubRipWords( const sSegment* const segments, const size_t length, const Whisper::sToken* const tokens, CAtlFile& file )
 +{
 +	using namespace Whisper;
 +	CHECK( writeUtf8Bom( file ) );
@@ -321,11 +836,90 @@ index 5b438b8..30d8fe5 100644
  HRESULT TranscribeDlg::writeWebVTT( const sSegment* const segments, const size_t length, CAtlFile& file )
  {
  	CHECK( writeUtf8Bom( file ) );
+@@ -590,7 +1043,7 @@ HRESULT __cdecl TranscribeDlg::newSegmentCallbackStatic( Whisper::iContext* ctx,
+ HRESULT __cdecl TranscribeDlg::encoderBeginCallback( Whisper::iContext* ctx, void* user_data ) noexcept
+ {
+ 	TranscribeDlg* dlg = (TranscribeDlg*)user_data;
+-	const eVisualState visualState = dlg->transcribeArgs.visualState;
++	const eVisualState visualState = dlg->transcribeArgs.visualState.load( std::memory_order_relaxed );
+ 	switch( visualState )
+ 	{
+ 	case eVisualState::Idle:
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.h b/Examples/WhisperDesktop/TranscribeDlg.h
-index 1f484c9..53f20e0 100644
+index 1f484c9..eeadaee 100644
 --- a/Examples/WhisperDesktop/TranscribeDlg.h
 +++ b/Examples/WhisperDesktop/TranscribeDlg.h
-@@ -123,6 +123,8 @@ private:
+@@ -1,4 +1,5 @@
+ #pragma once
++#include <atomic>
+ #include "AppState.h"
+ #include "Utils/WTL/atlddx.h"
+ #include "Utils/WTL/atlcrack.h"
+@@ -18,7 +19,8 @@ public:
+ 	static constexpr UINT IDD = IDD_TRANSCRIBE_DIALOG;
+ 	static constexpr UINT WM_CALLBACK_STATUS = WM_APP + 1;
+ 
+-	TranscribeDlg( AppState& app ) : appState( app ) { }
++	TranscribeDlg( AppState& app ) : appState( app ) { }
++	~TranscribeDlg() = default;
+ 
+ 	// Show this dialog modally, without parent.
+ 	HRESULT show();
+@@ -31,7 +33,9 @@ public:
+ 		ON_BUTTON_CLICK( IDC_USE_INPUT_FOLDER, onInputFolderCheck )
+ 		ON_BUTTON_CLICK( IDC_BROWSE_MEDIA, onBrowseMedia )
+ 		ON_BUTTON_CLICK( IDC_BROWSE_RESULT, onBrowseOutput )
+-		ON_BUTTON_CLICK( IDC_TRANSCRIBE, onTranscribe )
++		ON_BUTTON_CLICK( IDC_TRANSCRIBE, onTranscribe )
++		ON_BUTTON_CLICK( IDC_VAD_ENABLE, onVadChange )
++		ON_BUTTON_CLICK( IDC_VAD_BROWSE, onBrowseVadModel )
+ 		ON_BUTTON_CLICK( IDC_CAPTURE, onCapture )
+ 		COMMAND_HANDLER( IDC_OUTPUT_FORMAT, CBN_SELCHANGE, onOutFormatChange )
+ 		COMMAND_HANDLER( IDC_PATH_MEDIA, EN_CHANGE, onInputChange )
+@@ -46,7 +50,10 @@ public:
+ 		DDX_CONTROL_HANDLE( IDC_USE_INPUT_FOLDER, useInputFolder )
+ 		DDX_CONTROL_HANDLE( IDC_PATH_RESULT, transcribeOutputPath )
+ 		DDX_CONTROL_HANDLE( IDC_BROWSE_RESULT, transcribeOutputBrowse );
+-		DDX_CONTROL_HANDLE( IDC_TRANSCRIBE, transcribeButton );
++		DDX_CONTROL_HANDLE( IDC_TRANSCRIBE, transcribeButton );
++		DDX_CONTROL_HANDLE( IDC_VAD_ENABLE, vadEnabled )
++		DDX_CONTROL_HANDLE( IDC_VAD_MODEL, vadModelPath )
++		DDX_CONTROL_HANDLE( IDC_VAD_BROWSE, vadModelBrowse )
+ 		DDX_CONTROL_HANDLE( IDC_TRANSCRIBE_PROGRESS, progressBar );
+ 	END_DDX_MAP()
+ 
+@@ -73,7 +80,13 @@ private:
+ 	LanguageDropdown languageSelector;
+ 	TranslateCheckbox cbTranslate;
+ 
+-	CEdit sourceMediaPath;
++	CEdit sourceMediaPath;
++		CButton vadEnabled;
++	CEdit vadModelPath;
++	CButton vadModelBrowse;
++	void onBrowseVadModel();
++	void onVadChange();
++	void updateVadControls();
+ 	CButton useInputFolder;
+ 	CEdit transcribeOutputPath;
+ 	CButton transcribeOutputBrowse;
+@@ -107,10 +120,14 @@ private:
+ 		bool translate;
+ 		eOutputFormat format;
+ 		Whisper::eResultFlags resultFlags;
+-		volatile eVisualState visualState = (eVisualState)0;
++		std::atomic<eVisualState> visualState{ (eVisualState)0 };
++		std::atomic<bool> cancelRequested{ false };
++		std::atomic<bool> noSpeechDetected{ false };
+ 		uint64_t startTime;
+ 		int64_t mediaDuration;
+ 		CString errorMessage;
++		bool useVad = false;
++		CString pathVadModel;
+ 	};
+ 	TranscribeArgs transcribeArgs;
+ 
+@@ -123,6 +140,8 @@ private:
  	
  	static HRESULT writeTextFile( const Whisper::sSegment* const segments, const size_t length, CAtlFile& file, bool timestamps );
  	static HRESULT writeSubRip( const Whisper::sSegment* const segments, const size_t length, CAtlFile& file );
@@ -335,7 +929,7 @@ index 1f484c9..53f20e0 100644
  
  	static HRESULT __cdecl newSegmentCallbackStatic( Whisper::iContext* ctx, uint32_t n_new, void* user_data ) noexcept;
 diff --git a/Examples/WhisperDesktop/Utils/miscUtils.cpp b/Examples/WhisperDesktop/Utils/miscUtils.cpp
-index 485cf00..54d17e3 100644
+index 485cf00..eb1d6df 100644
 --- a/Examples/WhisperDesktop/Utils/miscUtils.cpp
 +++ b/Examples/WhisperDesktop/Utils/miscUtils.cpp
 @@ -51,11 +51,11 @@ namespace
@@ -354,7 +948,7 @@ index 485cf00..54d17e3 100644
  }
  
 diff --git a/Whisper/API/TranscribeStructs.h b/Whisper/API/TranscribeStructs.h
-index 26db2af..ff97f18 100644
+index 26db2af..b1c44a2 100644
 --- a/Whisper/API/TranscribeStructs.h
 +++ b/Whisper/API/TranscribeStructs.h
 @@ -93,6 +93,11 @@ namespace Whisper
@@ -370,7 +964,7 @@ index 26db2af..ff97f18 100644
  
  	struct sTranscribeLength
 diff --git a/Whisper/CPU/HybridLoader.cpp b/Whisper/CPU/HybridLoader.cpp
-index e96e3ac..0a7254f 100644
+index e96e3ac..69c0058 100644
 --- a/Whisper/CPU/HybridLoader.cpp
 +++ b/Whisper/CPU/HybridLoader.cpp
 @@ -1,5 +1,6 @@
@@ -380,9 +974,25 @@ index e96e3ac..0a7254f 100644
  using namespace CpuCompute;
  using namespace ComLight;
  
-@@ -92,13 +93,25 @@ HRESULT HybridLoader::setupTensor( const CStringA& name, int n_dims, int ftype,
- 	if( totalElts * cbElement > UINT_MAX )
- 		return DISP_E_OVERFLOW;
+@@ -88,17 +89,38 @@ HRESULT HybridLoader::setupTensor( const CStringA& name, int n_dims, int ftype,
+ 		cbElement = 2;
+ 	}
+ 
+-	const size_t totalElts = (size_t)(uint32_t)ne[ 0 ] * (uint32_t)ne[ 1 ] * (uint32_t)ne[ 2 ];
+-	if( totalElts * cbElement > UINT_MAX )
+-		return DISP_E_OVERFLOW;
++	if( ne[ 0 ] <= 0 )
++	    return E_INVALIDARG;
++	size_t totalElts = (uint32_t)ne[ 0 ];
++	for( size_t i = 1; i < 3; i++ )
++	{
++	    const size_t dim = (uint32_t)ne[ i ];
++	    if( 0 == dim || totalElts > UINT_MAX / dim )
++	        return DISP_E_OVERFLOW;
++	    totalElts *= dim;
++	}
++	if( 0 == cbElement || totalElts > UINT_MAX / cbElement )
++	    return DISP_E_OVERFLOW;
  
 +	// The decoder tensors in RAM are always fp16 (or fp32 for the reference format). A block-quantized tensor
 +	// takes less space in the file than in memory: skip its packed bytes here, expand them in completeLoad().
@@ -408,7 +1018,7 @@ index e96e3ac..0a7254f 100644
  	return S_OK;
  }
  
-@@ -114,6 +127,7 @@ HRESULT HybridLoader::completeLoad( ComLight::iReadStream* stream, iLoaderProgre
+@@ -114,6 +136,7 @@ HRESULT HybridLoader::completeLoad( ComLight::iReadStream* stream, iLoaderProgre
  	CHECK( buffer.allocate( bufferBytes ) );
  
  	uint8_t* rdi = buffer.pointer();
@@ -416,7 +1026,7 @@ index e96e3ac..0a7254f 100644
  
  	for( const auto& pt : pending )
  	{
-@@ -122,13 +136,23 @@ HRESULT HybridLoader::completeLoad( ComLight::iReadStream* stream, iLoaderProgre
+@@ -122,13 +145,23 @@ HRESULT HybridLoader::completeLoad( ComLight::iReadStream* stream, iLoaderProgre
  		CHECK( stream->seek( pt.streamOffset, eSeekOrigin::Begin ) );
  
  		int written = 0;
@@ -445,7 +1055,7 @@ index e96e3ac..0a7254f 100644
  
  	CHECK( buffer.setReadOnly( bufferBytes ) );
 diff --git a/Whisper/CPU/HybridLoader.h b/Whisper/CPU/HybridLoader.h
-index 8b12804..f34d2ed 100644
+index 8b12804..d47e876 100644
 --- a/Whisper/CPU/HybridLoader.h
 +++ b/Whisper/CPU/HybridLoader.h
 @@ -22,7 +22,10 @@ namespace CpuCompute
@@ -461,7 +1071,7 @@ index 8b12804..f34d2ed 100644
  		std::vector<PendingTensor> pending;
  
 diff --git a/Whisper/ML/Context.ops.cpp b/Whisper/ML/Context.ops.cpp
-index ad25fbb..c4c2174 100644
+index ad25fbb..8727b4a 100644
 --- a/Whisper/ML/Context.ops.cpp
 +++ b/Whisper/ML/Context.ops.cpp
 @@ -69,6 +69,83 @@ Tensor MlContext::cwiseBinary( const Tensor& a, const Tensor& b, eComputeShader
@@ -568,7 +1178,7 @@ index ad25fbb..c4c2174 100644
  
  	Tensor res = createTensor( eDataType::FP32, q.ne );
 diff --git a/Whisper/ML/MlContext.cpp b/Whisper/ML/MlContext.cpp
-index 7524333..a8a45ba 100644
+index 7524333..a2cb6b4 100644
 --- a/Whisper/ML/MlContext.cpp
 +++ b/Whisper/ML/MlContext.cpp
 @@ -1,4 +1,4 @@
@@ -629,7 +1239,7 @@ index 7524333..a8a45ba 100644
  	Binder bind;
  	bind.bind( { tokenEmbedding, positionalEmbedding, embd }, { result } );
 diff --git a/Whisper/ML/MlContext.h b/Whisper/ML/MlContext.h
-index fe0d48d..80a729b 100644
+index fe0d48d..fbae2cb 100644
 --- a/Whisper/ML/MlContext.h
 +++ b/Whisper/ML/MlContext.h
 @@ -10,6 +10,21 @@ namespace DirectCompute
@@ -770,10 +1380,18 @@ index 855d1b9..abe22f3 100644
      <ClInclude Include="ML\TensorsArena.h" />
      <ClInclude Include="Utils\GpuProfiler.h" />
 diff --git a/Whisper/Whisper/ContextImpl.cpp b/Whisper/Whisper/ContextImpl.cpp
-index 7b34734..640658d 100644
+index 7b34734..253e961 100644
 --- a/Whisper/Whisper/ContextImpl.cpp
 +++ b/Whisper/Whisper/ContextImpl.cpp
-@@ -144,6 +144,7 @@ sTokenData ContextImpl::sampleBest( const float* probs, bool force_timestamp, bo
+@@ -1,6 +1,7 @@
+ #include "stdafx.h"
+ #include "ContextImpl.h"
+ #include "Languages.h"
++#include <limits>
+ #include "../Utils/Trace/tracing.h"
+ using namespace Whisper;
+ 
+@@ -144,6 +145,7 @@ sTokenData ContextImpl::sampleBest( const float* probs, bool force_timestamp, bo
  	int res = 0;
  	while( ( probs_id[ res ].second == vocab.token_sot ||
  		probs_id[ res ].second == vocab.token_solm ||
@@ -781,7 +1399,64 @@ index 7b34734..640658d 100644
  		probs_id[ res ].second == vocab.token_not ) &&
  		res < (int)probs_id.size() - 1 )
  	{
-@@ -519,10 +520,26 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const
+@@ -224,7 +226,12 @@ void ContextImpl::expComputeTokenLevelTimestamps( int i_segment, float thold_pt,
+ 	auto& segment = result_all[ i_segment ];
+ 	auto& tokens = segment.tokens;
+ 
+-	const int n_samples = energy.size();
++	if( energy.size() > static_cast<size_t>( std::numeric_limits<int>::max() ) )
++	{
++		logWarning( u8"%s: audio energy buffer exceeds the supported timestamp range", __func__ );
++		return;
++	}
++	const int n_samples = static_cast<int>( energy.size() );
+ 
+ 	if( n_samples == 0 )
+ 	{
+@@ -234,7 +241,12 @@ void ContextImpl::expComputeTokenLevelTimestamps( int i_segment, float thold_pt,
+ 
+ 	const int64_t t0 = segment.t0;
+ 	const int64_t t1 = segment.t1;
+-	const int n = tokens.size();
++	if( tokens.size() > static_cast<size_t>( std::numeric_limits<int>::max() ) )
++	{
++		logWarning( u8"%s: token count exceeds the supported timestamp range", __func__ );
++		return;
++	}
++	const int n = static_cast<int>( tokens.size() );
+ 
+ 	if( n == 0 )
+ 		return;
+@@ -316,14 +328,15 @@ void ContextImpl::expComputeTokenLevelTimestamps( int i_segment, float thold_pt,
+ 					psum += tokens[ j ].vlen;
+ 
+ 				//printf("analyzing %d - %d, psum = %f\n", p0, p1, psum);
+-				const double dt = tokens[ p1 ].t1 - tokens[ p0 ].t0;
++				const double dt = static_cast<double>( tokens[ p1 ].t1 ) - static_cast<double>( tokens[ p0 ].t0 );
+ 
+ 				// split the time proportionally to the voice length
+ 				for( int j = p0 + 1; j <= p1; j++ )
+ 				{
+-					const double ct = tokens[ j - 1 ].t0 + dt * tokens[ j - 1 ].vlen / psum;
+-					tokens[ j - 1 ].t1 = ct;
+-					tokens[ j ].t0 = ct;
++					const double ct = static_cast<double>( tokens[ j - 1 ].t0 ) +
++						dt * static_cast<double>( tokens[ j - 1 ].vlen ) / psum;
++					tokens[ j - 1 ].t1 = static_cast<int64_t>( ct );
++					tokens[ j ].t0 = static_cast<int64_t>( ct );
+ 				}
+ 			}
+ 
+@@ -371,7 +384,7 @@ void ContextImpl::expComputeTokenLevelTimestamps( int i_segment, float thold_pt,
+ 			for( int k = ss0; k < ss1; k++ )
+ 				sum += this->energy[ k ];
+ 
+-			const float thold = 0.5 * sum / ns;
++			const float thold = static_cast<float>( 0.5 * sum / ns );
+ 
+ 			{
+ 				int k = s0;
+@@ -519,10 +532,26 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const
  
  	// main loop
  	int seek = seek_start;
@@ -809,7 +1484,7 @@ index 7b34734..640658d 100644
  	if( params.flag( eFullParamsFlags::NoContext ) )
  	{
  		CHECK( context.clearState() );
-@@ -558,6 +575,10 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const
+@@ -558,6 +587,10 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const
  		// encode audio features starting at offset seek
  		CHECK( encode( mel, seek ) );
  
@@ -820,7 +1495,7 @@ index 7b34734..640658d 100644
  		int n_past = 0;
  		prompt.clear();
  
-@@ -723,6 +744,9 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const
+@@ -723,6 +756,9 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const
  
  						int n_new = 1;
  
@@ -830,7 +1505,7 @@ index 7b34734..640658d 100644
  						if( params.flag( eFullParamsFlags::TokenTimestamps ) )
  						{
  							expComputeTokenLevelTimestamps( (int)result_all.size() - 1, params.thold_pt, params.thold_ptsum );
-@@ -767,6 +791,9 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const
+@@ -767,6 +803,9 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const
  					result_all.back().tokens.push_back( tokens_cur[ j ] );
  
  				int n_new = 1;
@@ -840,7 +1515,7 @@ index 7b34734..640658d 100644
  				if( params.flag( eFullParamsFlags::TokenTimestamps ) )
  				{
  					expComputeTokenLevelTimestamps( (int)result_all.size() - 1, params.thold_pt, params.thold_ptsum );
-@@ -782,6 +809,20 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const
+@@ -782,6 +821,20 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const
  				}
  			}
  		}
@@ -862,7 +1537,7 @@ index 7b34734..640658d 100644
  	}
  
 diff --git a/Whisper/Whisper/ContextImpl.h b/Whisper/Whisper/ContextImpl.h
-index 033f447..eec37d2 100644
+index 033f447..3367363 100644
 --- a/Whisper/Whisper/ContextImpl.h
 +++ b/Whisper/Whisper/ContextImpl.h
 @@ -5,6 +5,7 @@
@@ -899,7 +1574,7 @@ index 033f447..eec37d2 100644
  		std::vector<float> probs;
  		std::vector<std::pair<double, Vocabulary::id>> probs_id;
 diff --git a/Whisper/Whisper/ContextImpl.misc.cpp b/Whisper/Whisper/ContextImpl.misc.cpp
-index 21c4a49..e947587 100644
+index 21c4a49..7d806d2 100644
 --- a/Whisper/Whisper/ContextImpl.misc.cpp
 +++ b/Whisper/Whisper/ContextImpl.misc.cpp
 @@ -284,9 +284,18 @@ HRESULT COMLIGHTCALL ContextImpl::makeResults( eResultFlags flags, TranscribeRes
@@ -923,10 +1598,10 @@ index 21c4a49..e947587 100644
  				_mm_storeu_ps( &rdi.probability, _mm_loadu_ps( &src.p ) );
 diff --git a/Whisper/Whisper/DtwStaging.cpp b/Whisper/Whisper/DtwStaging.cpp
 new file mode 100644
-index 0000000..df6399d
+index 0000000..d831810
 --- /dev/null
 +++ b/Whisper/Whisper/DtwStaging.cpp
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,49 @@
 +#include "stdafx.h"
 +#include "DtwStaging.h"
 +#include "../D3D/MappedResource.h"
@@ -950,17 +1625,19 @@ index 0000000..df6399d
 +	CComPtr<ID3D11Buffer> sourceBuffer;
 +	check( source.QueryInterface( &sourceBuffer ) );
 +
++	if( count > UINT_MAX / 4u )
++	    throw DISP_E_OVERFLOW;
 +	if( count > capacityElements )
 +	{
-+		buffer = nullptr;
-+		CD3D11_BUFFER_DESC desc{ (size_t)count * 4, 0, D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ };
++	    buffer = nullptr;
++	    CD3D11_BUFFER_DESC desc{ count * 4u, 0, D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ };
 +		check( device()->CreateBuffer( &desc, nullptr, &buffer ) );
 +		capacityElements = count;
 +	}
 +
 +	// Coordinates of a box are in bytes for buffers
 +	D3D11_BOX box;
-+	store16( &box, _mm_setr_epi32( (int)( offsetElements * 4 ), 0, 0, (int)( count * 4 ) ) );
++	store16( &box, _mm_setr_epi32( (int)( offsetElements * 4 ), 0, 0, (int)( ( offsetElements + count ) * 4 ) ) );
 +	*(uint64_t*)&box.bottom = 0x100000001ull;
 +	context()->CopySubresourceRegion( buffer, 0, 0, 0, 0, sourceBuffer, 0, &box );
 +
@@ -976,7 +1653,7 @@ index 0000000..df6399d
 +}
 diff --git a/Whisper/Whisper/DtwStaging.h b/Whisper/Whisper/DtwStaging.h
 new file mode 100644
-index 0000000..3f188a2
+index 0000000..81c6e4b
 --- /dev/null
 +++ b/Whisper/Whisper/DtwStaging.h
 @@ -0,0 +1,32 @@
@@ -1012,118 +1689,8 @@ index 0000000..3f188a2
 +		}
 +	};
 +}
-diff --git a/Whisper/Whisper/ModelImpl.cpp b/Whisper/Whisper/ModelImpl.cpp
-index d6a8ef6..9af9750 100644
---- a/Whisper/Whisper/ModelImpl.cpp
-+++ b/Whisper/Whisper/ModelImpl.cpp
-@@ -2,6 +2,9 @@
- #include "ModelImpl.h"
- #include "ContextImpl.h"
- #include <intrin.h>
-+#include <dxgi1_3.h>
-+#include <dxgi1_4.h>
-+#include "../ML/MlContext.h"
- #include "../Utils/ReadStream.h"
- #include "../modelFactory.h"
- using namespace Whisper;
-@@ -63,7 +66,61 @@ HRESULT ModelImpl::load( iReadStream* stm, bool hybrid, const sLoadModelCallback
- {
- 	auto ts = device.setForCurrentThread();
- 	CHECK( device.create( gpuFlags, adapter ) );
--	return model.load( stm, hybrid, callbacks );
-+	CHECK( model.load( stm, hybrid, callbacks ) );
-+	checkVideoMemory();
-+	return S_OK;
-+}
-+
-+namespace
-+{
-+	// The budget which the system gives to this program on the video card, and how much of it is used already.
-+	// False when the system does not provide these numbers.
-+	bool queryLocalVideoMemory( DXGI_QUERY_VIDEO_MEMORY_INFO& rdi )
-+	{
-+		CComPtr<ID3D11Device> d3d = DirectCompute::device();
-+		CComPtr<IDXGIDevice> dxgiDevice;
-+		if( FAILED( d3d.QueryInterface( &dxgiDevice ) ) )
-+			return false;
-+
-+		CComPtr<IDXGIAdapter> adapter;
-+		if( FAILED( dxgiDevice->GetAdapter( &adapter ) ) )
-+			return false;
-+
-+		CComPtr<IDXGIAdapter3> adapter3;
-+		if( FAILED( adapter.QueryInterface( &adapter3 ) ) )
-+			return false;
-+
-+		return SUCCEEDED( adapter3->QueryVideoMemoryInfo( 0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &rdi ) );
-+	}
-+
-+	// What the library needs on the video card while transcribing, besides the weights of the model:
-+	// the caches which the encoder fills, the spectrogram, and the temporaries of the encoder and of the decoder.
-+	// The temporaries are counted tensor by tensor. The pools round the size of their buffers up and reuse
-+	// them, which this sum does not, so the real need is a few percent lower.
-+	uint64_t estimatedRuntimeBytes( const sModelParams& p )
-+	{
-+		const uint64_t s = p.n_audio_state;
-+		const uint64_t c = p.n_audio_ctx;
-+		const uint64_t sc = s * c;
-+
-+		// Keys and values of the cross-attention cache, 16-bit numbers
-+		uint64_t res = 2 * ( 2 * s * (uint64_t)p.n_text_layer * c );
-+		// Keys and values of the decoder, 16-bit numbers
-+		res += 2 * ( 2 * s * (uint64_t)p.n_text_layer * (uint64_t)p.n_text_ctx );
-+		// Temporaries of the encoder as 32-bit numbers: the outputs of the convolutions and of the complete
-+		// encoder, and of one layer the normalization, queries, keys, values, attention, projections and the
-+		// wide middle layer of the feed-forward block. The queries, keys and values are also copied as
-+		// 16-bit numbers for the attention shaders.
-+		res += 4 * 19 * sc + 2 * 3 * sc;
-+		// Scores of the attention for one chunk of the query rows, 32-bit numbers
-+		res += 4 * c * (uint64_t)DirectCompute::attentionQueryChunkLength( c ) * (uint64_t)p.n_audio_head;
-+		// The mel spectrogram on the input of the encoder
-+		res += 8 * c * (uint64_t)p.n_mels;
-+		// Temporaries of the decoder for 16 tokens: the smaller tensors of the decoder layers, the scores of
-+		// the attention, and the output values for every token
-+		res += 4 * 16 * ( 20 * s + c * (uint64_t)p.n_audio_head + (uint64_t)p.n_vocab );
-+		return res;
-+	}
- }
- 
- inline bool hasSse41AndF16C()
-@@ -112,6 +169,32 @@ inline bool hasAvxAndFma()
- 	return true;
- }
- 
-+void ModelImpl::checkVideoMemory()
-+{
-+	// The weights are in the video memory by now, so they are already part of the memory in use
-+	const uint64_t cbWeights = (uint64_t)_mm_extract_epi64( model.tensors.getMemoryUse(), 1 );
-+	const uint64_t cbRuntime = estimatedRuntimeBytes( model.parameters );
-+
-+	uint64_t cbAvailable;
-+	DXGI_QUERY_VIDEO_MEMORY_INFO info;
-+	if( queryLocalVideoMemory( info ) && info.Budget > 0 )
-+		cbAvailable = ( info.CurrentUsage < info.Budget ? info.Budget - info.CurrentUsage : 0 ) + cbWeights;
-+	else
-+	{
-+		// The system does not tell the budget, so compare with the complete memory of the adapter
-+		cbAvailable = DirectCompute::gpuInfo().vramDedicated;
-+	}
-+
-+	constexpr uint64_t mulMiB = 1024 * 1024;
-+	const uint32_t mibWeights = (uint32_t)( cbWeights / mulMiB );
-+	const uint32_t mibRuntime = (uint32_t)( cbRuntime / mulMiB );
-+	const uint32_t mibAvailable = (uint32_t)( cbAvailable / mulMiB );
-+	if( cbWeights + cbRuntime > cbAvailable )
-+		logWarning( u8"Video memory: the model needs %u MiB and transcription needs about %u MiB more, but only %u MiB are available to this program on the video card. Transcription will probably run out of memory. Load a smaller model or one with a stronger quantization, or close the other programs which use the video card.", mibWeights, mibRuntime, mibAvailable );
-+	else
-+		logInfo( u8"Video memory: the model needs %u MiB, transcription needs about %u MiB more, %u MiB are available to this program on the video card", mibWeights, mibRuntime, mibAvailable );
-+}
-+
- HRESULT __stdcall Whisper::loadGpuModel( const wchar_t* path, const sModelSetup& setup, const sLoadModelCallbacks* callbacks, iModel** pp )
- {
- 	if( nullptr == path || nullptr == pp )
 diff --git a/Whisper/Whisper/ModelImpl.h b/Whisper/Whisper/ModelImpl.h
-index cec0426..bf489c1 100644
+index cec0426..d7f3796 100644
 --- a/Whisper/Whisper/ModelImpl.h
 +++ b/Whisper/Whisper/ModelImpl.h
 @@ -61,5 +61,9 @@ namespace Whisper
@@ -1135,13 +1702,15 @@ index cec0426..bf489c1 100644
 +		// and prints a warning when it is not enough
 +		void checkVideoMemory();
  	};
- }
+-}
+\ No newline at end of file
++}
 diff --git a/Whisper/Whisper/TokenTimestamps.cpp b/Whisper/Whisper/TokenTimestamps.cpp
 new file mode 100644
-index 0000000..029b7de
+index 0000000..577f1f9
 --- /dev/null
 +++ b/Whisper/Whisper/TokenTimestamps.cpp
-@@ -0,0 +1,152 @@
+@@ -0,0 +1,143 @@
 +#include "stdafx.h"
 +#include "TokenTimestamps.h"
 +
@@ -1237,49 +1806,40 @@ index 0000000..029b7de
 +		const int headsPerLayer = mp.n_text_head;
 +
 +		const HeadList* preset = nullptr;
-+		if( layers == 32 )
++		if( layers == 4 && mp.n_text_state == 1280 && headsPerLayer == 20 && mp.n_mels == 128 )
++		    preset = &aheadsLargeV3Turbo();
++		else if( layers == 32 )
 +		{
-+			// large-v3-turbo: the only 32-layer model, 128 mel bins, 1280 state, 64 heads
-+			if( mp.n_text_state != 1280 || headsPerLayer != 64 || mp.n_mels != 128 )
-+				return false;
-+			preset = &aheadsLargeV3Turbo();
++		    if( mp.n_text_state != 1280 || headsPerLayer != 20 )
++		        return false;
++		    preset = ( mp.n_mels == 128 ) ? &aheadsLargeV3() : &aheadsLargeV2();
 +		}
 +		else if( layers == 24 )
 +		{
-+			// large family: 1280 state, 32 heads; large-v3 has 128 mel bins, v1 and v2 have 80.
-+			// The model file does not record which version it is; the v2 head list also
-+			// fits v1 files, so v1 is not distinguished (whisper.cpp does the same when
-+			// the user passes the large.v2 preset).
-+			if( mp.n_text_state != 1280 || headsPerLayer != 32 )
-+				return false;
-+			preset = ( mp.n_mels == 128 ) ? &aheadsLargeV3() : &aheadsLargeV2();
++		    if( mp.n_text_state != 1024 || headsPerLayer != 16 )
++		        return false;
++		    preset = multilingual ? &aheadsMedium() : &aheadsMediumEn();
 +		}
 +		else if( layers == 12 )
 +		{
-+			if( mp.n_text_state != 1024 || headsPerLayer != 16 )
-+				return false;
-+			preset = multilingual ? &aheadsMedium() : &aheadsMediumEn();
++		    if( mp.n_text_state != 768 || headsPerLayer != 12 )
++		        return false;
++		    preset = multilingual ? &aheadsSmall() : &aheadsSmallEn();
 +		}
 +		else if( layers == 6 )
 +		{
-+			if( mp.n_text_state != 768 || headsPerLayer != 12 )
-+				return false;
-+			preset = multilingual ? &aheadsSmall() : &aheadsSmallEn();
++		    if( mp.n_text_state != 512 || headsPerLayer != 8 )
++		        return false;
++		    preset = multilingual ? &aheadsBase() : &aheadsBaseEn();
 +		}
 +		else if( layers == 4 )
 +		{
-+			if( mp.n_text_state != 512 || headsPerLayer != 8 )
-+				return false;
-+			preset = multilingual ? &aheadsBase() : &aheadsBaseEn();
-+		}
-+		else if( layers == 2 )
-+		{
-+			if( mp.n_text_state != 384 || headsPerLayer != 6 )
-+				return false;
-+			preset = multilingual ? &aheadsTiny() : &aheadsTinyEn();
++		    if( mp.n_text_state != 384 || headsPerLayer != 6 )
++		        return false;
++		    preset = multilingual ? &aheadsTiny() : &aheadsTinyEn();
 +		}
 +		else
-+			return false;
++		    return false;
 +
 +		heads = *preset;
 +		// All heads must fit the model
@@ -1296,10 +1856,10 @@ index 0000000..029b7de
 +}
 diff --git a/Whisper/Whisper/TokenTimestamps.dtw.cpp b/Whisper/Whisper/TokenTimestamps.dtw.cpp
 new file mode 100644
-index 0000000..8120f94
+index 0000000..ba61bf9
 --- /dev/null
 +++ b/Whisper/Whisper/TokenTimestamps.dtw.cpp
-@@ -0,0 +1,311 @@
+@@ -0,0 +1,333 @@
 +#include "stdafx.h"
 +#include "TokenTimestamps.h"
 +#include "ContextImpl.h"
@@ -1308,6 +1868,7 @@ index 0000000..8120f94
 +#include <algorithm>
 +#include <cmath>
 +#include <limits>
++#include <new>
 +
 +namespace
 +{
@@ -1366,11 +1927,18 @@ index 0000000..8120f94
 +					for( int32_t off = -half; off <= half; off++ )
 +					{
 +						int32_t idx = (int32_t)im + off;
-+						// "reflect" padding, as in numpy.pad( mode = "reflect" )
-+						if( idx < 0 )
-+							idx = -idx;
-+						else if( idx >= (int32_t)nFrames )
-+							idx = 2 * ( (int32_t)nFrames - 1 ) - idx;
++						// Reflect padding, including very short clips.
++						if( nFrames <= 1 )
++						    idx = 0;
++						else
++						{
++						    const int32_t period = 2 * ( (int32_t)nFrames - 1 );
++						    idx %= period;
++						    if( idx < 0 )
++						        idx += period;
++						    if( idx >= (int32_t)nFrames )
++						        idx = period - idx;
++						}
 +						window[ (size_t)( off + half ) ] = row[ (size_t)idx * nHeads + ih ];
 +					}
 +					std::sort( window.begin(), window.end() );
@@ -1483,7 +2051,7 @@ index 0000000..8120f94
 +		uint32_t it = nText - 1;
 +		uint32_t im = best;
 +		path.push_back( { it, im } );
-+		while( it > 0 || im > 0 )
++		while( it > 0 )
 +		{
 +			const uint8_t d = dtw.dir[ at( it, im ) ];
 +			if( 0 == d )
@@ -1510,6 +2078,8 @@ index 0000000..8120f94
 +	// of these segments carries a t_dtw time in 10 ms units, relative to the media.
 +void ContextImpl::computeDtwTimestamps( int iSegment, int countSegments, int seek, int nFrames, int threads )
 +{
++		if( nFrames <= 0 )
++		    return;
 +		const Vocabulary& vocab = model.shared->vocab;
 +
 +		// Build the token sequence for the alignment decode: SOT + [ language ] + NOT +
@@ -1558,9 +2128,17 @@ index 0000000..8120f94
 +			dp.n_vocab = model.parameters.n_vocab;
 +
 +			std::vector<float> probs;
-+			context.beginDtwWindow( (uint32_t)tokens.size(), (uint32_t)nFrames );
-+			context.decode( tokens.data(), (int)tokens.size(), dp, probs, threads );
 +			std::vector<float> scores;
++			context.beginDtwWindow( (uint32_t)tokens.size(), (uint32_t)nFrames );
++			try
++			{
++			    context.decode( tokens.data(), (int)tokens.size(), dp, probs, threads );
++			}
++			catch( ... )
++			{
++			    context.endDtwWindow( scores );
++			    throw;
++			}
 +			context.endDtwWindow( scores );
 +
 +			const uint32_t nHeads = (uint32_t)dtwHeads.size();
@@ -1607,13 +2185,17 @@ index 0000000..8120f94
 +		}
 +		catch( HRESULT hr )
 +		{
-+			logWarning( u8"%s: the alignment decode failed with HRESULT 0x%08X, skipping DTW timestamps", __func__, (unsigned)hr );
++		    logWarning( u8"%s: the alignment decode failed with HRESULT 0x%08X, skipping DTW timestamps", __func__, (unsigned)hr );
++		}
++		catch( const std::bad_alloc& )
++		{
++		    logWarning( u8"%s: insufficient memory for DTW timestamps, skipping the optional alignment", __func__ );
 +		}
 +	}
 +}
 diff --git a/Whisper/Whisper/TokenTimestamps.h b/Whisper/Whisper/TokenTimestamps.h
 new file mode 100644
-index 0000000..ff21390
+index 0000000..d36b6b1
 --- /dev/null
 +++ b/Whisper/Whisper/TokenTimestamps.h
 @@ -0,0 +1,23 @@
@@ -1640,25 +2222,8 @@ index 0000000..ff21390
 +		constexpr uint32_t medianFilterWidth = 7;
 +	}
 +}
-diff --git a/Whisper/Whisper/Vocabulary.cpp b/Whisper/Whisper/Vocabulary.cpp
-index 17e86ea..9479bc1 100644
---- a/Whisper/Whisper/Vocabulary.cpp
-+++ b/Whisper/Whisper/Vocabulary.cpp
-@@ -124,7 +124,11 @@ void Vocabulary::finalizeSpecialTokens( int countWords, int lengthInHeader )
- 		token_translate += extra;
- 		token_transcribe += extra;
- 		token_prev += 1 + extra;
--		token_solm += 1 + extra;
-+		// The multilingual vocabularies order these tokens differently from the English-only ones:
-+		// start of LM, previous, no captions or no speech, no timestamps. An English-only vocabulary
-+		// has no token for no captions or no speech, and does not come here.
-+		token_solm -= 1 - extra;
-+		token_nosp += 1 + extra;
- 		token_not += 1 + extra;
- 		token_beg += 1 + extra;
- 	};
 diff --git a/Whisper/Whisper/Vocabulary.h b/Whisper/Whisper/Vocabulary.h
-index b8006d6..1dd0970 100644
+index b8006d6..09b492d 100644
 --- a/Whisper/Whisper/Vocabulary.h
 +++ b/Whisper/Whisper/Vocabulary.h
 @@ -35,7 +35,8 @@ namespace Whisper
@@ -1672,7 +2237,7 @@ index b8006d6..1dd0970 100644
  		id token_beg = 50363;
  
 diff --git a/Whisper/Whisper/WhisperContext.cpp b/Whisper/Whisper/WhisperContext.cpp
-index 6632d81..960ee81 100644
+index 6632d81..c04ea1f 100644
 --- a/Whisper/Whisper/WhisperContext.cpp
 +++ b/Whisper/Whisper/WhisperContext.cpp
 @@ -366,16 +366,23 @@ Tensor WhisperContext::encode( Whisper::iSpectrogram& spectrogram, const sEncode
@@ -1724,7 +2289,7 @@ index 6632d81..960ee81 100644
  		Tensor V_trans = permute( Vcross, 1, 2, 0, 3 );
  		profiler.setNextTag( "dec.layer.9" );
  		Tensor KQV = mulMat( V_trans, KQ );
-@@ -646,6 +660,74 @@ void WhisperContext::decode( const int* tokens, const int n_tokens, const sDecod
+@@ -646,6 +660,75 @@ void WhisperContext::decode( const int* tokens, const int n_tokens, const sDecod
  	Tracing::vector( "probs", probs );
  }
  
@@ -1737,10 +2302,11 @@ index 6632d81..960ee81 100644
 +{
 +	if( dtwCapture.heads.empty() )
 +		return;
++	dtwCapture.capturing = false;
 +	dtwCapture.M = M;
-+	dtwCapture.capturing = true;
 +	dtwTokens = N;
 +	dtwScores.assign( (size_t)N * M * dtwCapture.heads.size(), 0.0f );
++	dtwCapture.capturing = true;
 +}
 +
 +void WhisperContext::endDtwWindow( std::vector<float>& scores )
@@ -1782,7 +2348,7 @@ index 6632d81..960ee81 100644
 +		return;
 +
 +	const size_t heads = dtwCapture.heads.size();
-+	const uint32_t strideToken = ldp.M * heads;
++	const size_t strideToken = (size_t)ldp.M * heads;
 +	for( uint32_t it = 0; it < ldp.N; it++ )
 +	{
 +		const size_t base = (size_t)it * strideToken + column;
@@ -1799,15 +2365,15 @@ index 6632d81..960ee81 100644
  __m128i WhisperContext::Arenas::getMemoryUse() const
  {
  	__m128i res = outer.getMemoryUse();
-@@ -670,6 +752,7 @@ __m128i WhisperContext::getMemoryUse() const
+@@ -670,6 +753,7 @@ __m128i WhisperContext::getMemoryUse() const
  	res = _mm_add_epi64( res, kvCross.getMemoryUse() );
  	res = _mm_add_epi64( res, decoderInput.getMemoryUse() );
  	res = _mm_add_epi64( res, decoderOutput.getMemoryUse() );
-+	res = _mm_insert_epi64( res, (int64_t)dtwStaging.getMemoryUse(), 1 );
++	res = _mm_add_epi64( res, _mm_cvtsi64_si128( (int64_t)dtwStaging.getMemoryUse() ) );
  	return res;
  }
  
-@@ -687,5 +770,10 @@ HRESULT WhisperContext::clearState()
+@@ -687,5 +771,10 @@ HRESULT WhisperContext::clearState()
  	CHECK( decPool.zeroMemory() );
  	CHECK( decoderInput.zeroMemory() );
  	decoderOutput.clear();
@@ -1817,17 +2383,13 @@ index 6632d81..960ee81 100644
 +	dtwCapture.capturing = false;
 +	dtwTokens = 0;
  	return S_OK;
- }
+-}
+\ No newline at end of file
++}
 diff --git a/Whisper/Whisper/WhisperContext.h b/Whisper/Whisper/WhisperContext.h
-index 07e4ca6..ab5d8cb 100644
+index 07e4ca6..e135716 100644
 --- a/Whisper/Whisper/WhisperContext.h
 +++ b/Whisper/Whisper/WhisperContext.h
-@@ -1,4 +1,4 @@
--#pragma once
-+﻿#pragma once
- #include "../ML/MlContext.h"
- #include "MelInputTensor.h"
- #include "KeyValueBuffers.h"
 @@ -8,6 +8,7 @@
  #include "../ML/TensorsArena.h"
  #include "iSpectrogram.h"
@@ -1872,27 +2434,45 @@ index 07e4ca6..ab5d8cb 100644
  #if BUILD_HYBRID_VERSION
  		std::unique_ptr<HybridContext> hybridContext;
  #endif
-@@ -73,6 +103,19 @@ namespace DirectCompute
+@@ -73,11 +103,25 @@ namespace DirectCompute
  		};
  
  		void createKeyValueBuffers( const sEncodeParams& encParams );
 +		// Set up the DTW score capture: alignment heads of the model's preset, and the
 +		// frame count of the window which is being decoded. An empty head list disables
 +		// the capture; beginDtwWindow() then becomes a no-op.
-+		void setupDtwCapture( std::vector<std::pair<uint32_t, uint32_t>>&& heads );
++
 +		// Start collecting the scores of a new window with `N` tokens and `M` audio
 +		// frames: clears and resizes the accumulated vector, and makes decodeLayer()
 +		// copy the alignment-head slabs of the scores tensor.
-+		void beginDtwWindow( uint32_t N, uint32_t M );
++
 +		// Copy the scores collected for the current window, and stop capturing.
 +		// The vector holds N * M * countHeads floats, ordered [ token ][ frame ][ head ].
-+		void endDtwWindow( std::vector<float>& scores );
++
 +		// Copy the alignment-head rows of one post-softmax scores tensor into dtwScores.
++		struct sLayerDecParams;
 +		void captureDtwScores( const Tensor& KQ, const sLayerDecParams& ldp, size_t il );
  		// Encoder methods
  		Tensor convolutionAndGelu( const Tensor& mel, uint32_t n_ctx );
  		Tensor encodeLayer( const Tensor& source, size_t index, uint32_t n_state, uint32_t n_head, uint32_t n_ctx );
-@@ -101,6 +144,15 @@ namespace DirectCompute
+ 
+-		struct sLayerDecParams;
++
+ 
+ 		// Decoder methods
+ 		Tensor decodeLayer( const Tensor& source, size_t index, const sLayerDecParams& ldp );
+@@ -88,6 +132,10 @@ namespace DirectCompute
+ 		Tensor createTensor( eDataType type, const std::array<uint32_t, 4>& ne ) override final;
+ 
+ 	public:
++	    // DTW window controls used by the transcription context.
++	    void setupDtwCapture( std::vector<std::pair<uint32_t, uint32_t>>&& heads );
++	    void beginDtwWindow( uint32_t N, uint32_t M );
++	    void endDtwWindow( std::vector<float>& scores );
+ #if BUILD_BOTH_VERSIONS
+ 		WhisperContext();
+ 		~WhisperContext();
+@@ -101,6 +149,15 @@ namespace DirectCompute
  
  		void decode( const int* tokens, const int n_tokens, const sDecodeParams& decParams, std::vector<float>& probs, int threads );
  
@@ -1909,7 +2489,7 @@ index 07e4ca6..ab5d8cb 100644
  
  		// Create a RAII object which measures both CPU and GPU time for the complete runFull() method
 diff --git a/Whisper/Whisper/WhisperModel.cpp b/Whisper/Whisper/WhisperModel.cpp
-index 25fa85e..34812c1 100644
+index 25fa85e..3943e1f 100644
 --- a/Whisper/Whisper/WhisperModel.cpp
 +++ b/Whisper/Whisper/WhisperModel.cpp
 @@ -1,4 +1,4 @@
@@ -1981,7 +2561,20 @@ index 25fa85e..34812c1 100644
  			// shader (the K-quants).
  			dtOut = eDataType::FP16;
  			try { buf.fp16.resize( nElements ); }
-@@ -513,8 +521,7 @@ HRESULT WhisperModel::loadGpu( ComLight::iReadStream* stm, CallbacksImpl& callba
+@@ -491,7 +499,11 @@ HRESULT WhisperModel::loadGpu( ComLight::iReadStream* stm, CallbacksImpl& callba
+ 			break;
+ 		if( FAILED( hr ) )
+ 			return hr;
+-		if( header.n_dims < 1 || header.n_dims>3 )
++		if( header.n_dims < 1 || header.n_dims > 3 )
++			return E_INVALIDARG;
++		// Tensor names are short identifiers (for example "encoder.blocks.0.attn.query.weight").
++		// Reject negative or implausibly large lengths before CStringA allocates from file data.
++		if( header.length <= 0 || header.length > 1024 )
+ 			return E_INVALIDARG;
+ 
+ 		std::array<int, 4> ne = { 1, 1, 1, 1 };
+@@ -513,8 +525,7 @@ HRESULT WhisperModel::loadGpu( ComLight::iReadStream* stm, CallbacksImpl& callba
  		}
  
  		DirectCompute::eDataType dt;
@@ -1991,7 +2584,16 @@ index 25fa85e..34812c1 100644
  		CHECK( p->m_value.postProcess( reshape, dt ) );
  		countLoaded++;
  	}
-@@ -577,8 +584,7 @@ HRESULT WhisperModel::loadHybrid( ComLight::iReadStream* stm, CallbacksImpl& cal
+@@ -554,6 +565,8 @@ HRESULT WhisperModel::loadHybrid( ComLight::iReadStream* stm, CallbacksImpl& cal
+ 			return hr;
+ 		if( header.n_dims < 1 || header.n_dims > 3 )
+ 			return E_INVALIDARG;
++		if( header.length <= 0 || header.length > 1024 )
++			return E_INVALIDARG;
+ 
+ 		std::array<int, 4> ne = { 1, 1, 1, 1 };
+ 		CHECK( readBytes( stm, ne.data(), header.n_dims * 4 ) );
+@@ -577,8 +590,7 @@ HRESULT WhisperModel::loadHybrid( ComLight::iReadStream* stm, CallbacksImpl& cal
  		}
  
  		DirectCompute::eDataType dt;
@@ -2001,7 +2603,7 @@ index 25fa85e..34812c1 100644
  		CHECK( p->m_value.postProcess( reshape, dt ) );
  		countLoaded++;
  	}
-@@ -597,7 +603,7 @@ HRESULT WhisperModel::loadHybrid( ComLight::iReadStream* stm, CallbacksImpl& cal
+@@ -597,7 +609,7 @@ HRESULT WhisperModel::loadHybrid( ComLight::iReadStream* stm, CallbacksImpl& cal
  }
  #endif
  
@@ -2010,7 +2612,7 @@ index 25fa85e..34812c1 100644
  {
  	GgufFile gguf;
  	CHECK( gguf.parse( stm, true ) );	// the 4-byte magic was already consumed by load()
-@@ -622,7 +628,11 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
+@@ -622,7 +634,11 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
  	// GPU tensors — reuse the legacy name map + per-tensor loader; read each from the
  	// GGUF data section by its offset.
  	CAtlMap<CStringA, PendingTensor> map;
@@ -2023,7 +2625,7 @@ index 25fa85e..34812c1 100644
  
  	DirectCompute::Reshaper reshape;
  	TensorLoadBuffers loadBuffers;
-@@ -632,19 +642,31 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
+@@ -632,19 +648,31 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
  	for( const GgufTensor& gt : gguf.tensors )
  	{
  		CStringA name( gt.name.c_str() );
@@ -2058,7 +2660,7 @@ index 25fa85e..34812c1 100644
  		CHECK( p->m_value.postProcess( reshape, dt ) );
  		countLoaded++;
  		CHECK( callbacks.call( stm ) );
-@@ -655,6 +677,10 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
+@@ -655,6 +683,10 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
  		logError( u8"GGUF model is missing tensors - expected %zu, got %zu", map.GetCount(), countLoaded );
  		return E_INVALIDARG;
  	}
@@ -2069,7 +2671,7 @@ index 25fa85e..34812c1 100644
  
  	constexpr double mulMb = 1.0 / ( 1 << 20 );
  	logDebug( u8"Loaded GGUF model: %zu GPU tensors, %g MB VRAM", countLoaded, mulMb * cb );
-@@ -675,7 +701,7 @@ HRESULT WhisperModel::load( ComLight::iReadStream* stm, bool hybrid, const sLoad
+@@ -675,7 +707,7 @@ HRESULT WhisperModel::load( ComLight::iReadStream* stm, bool hybrid, const sLoad
  			shared = std::make_shared<ModelShared>();
  			DirectCompute::GpuProfilerSimple gpuProf;
  			CHECK( gpuProf.create() );
@@ -2079,9 +2681,15 @@ index 25fa85e..34812c1 100644
  			loadTimeCpu = cpuPerf.elapsed();
  			return S_OK;
 diff --git a/Whisper/Whisper/WhisperModel.h b/Whisper/Whisper/WhisperModel.h
-index 49ba99f..659193f 100644
+index 49ba99f..3248697 100644
 --- a/Whisper/Whisper/WhisperModel.h
 +++ b/Whisper/Whisper/WhisperModel.h
+@@ -1,4 +1,4 @@
+-﻿#pragma once
++#pragma once
+ #include <memory>
+ #include "Vocabulary.h"
+ #include "ModelBuffers.h"
 @@ -58,6 +58,6 @@ namespace Whisper
  		HRESULT loadHybrid( ComLight::iReadStream* stm, CallbacksImpl& callbacks );
  		// GGUF-container path (both hparams+vocab+mel and the GPU tensors). The 4-byte
@@ -2089,9 +2697,11 @@ index 49ba99f..659193f 100644
 -		HRESULT loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callbacks );
 +		HRESULT loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callbacks, bool hybrid );
  	};
- }
+-}
+\ No newline at end of file
++}
 diff --git a/Whisper/Whisper/audioConstants.h b/Whisper/Whisper/audioConstants.h
-index 25d9613..4d69794 100644
+index 25d9613..eed2fa5 100644
 --- a/Whisper/Whisper/audioConstants.h
 +++ b/Whisper/Whisper/audioConstants.h
 @@ -1,4 +1,4 @@
@@ -2101,7 +2711,7 @@ index 25d9613..4d69794 100644
  
  namespace Whisper
 diff --git a/Whisper/Whisper/ggmlQuants.h b/Whisper/Whisper/ggmlQuants.h
-index 2bb8144..f0cfa9a 100644
+index 2bb8144..b3562ba 100644
 --- a/Whisper/Whisper/ggmlQuants.h
 +++ b/Whisper/Whisper/ggmlQuants.h
 @@ -51,7 +51,7 @@ namespace Whisper
@@ -2114,7 +2724,7 @@ index 2bb8144..f0cfa9a 100644
  
  	// ---- GPU native-quant storage (Structure-of-Arrays inside one R32_UINT buffer) ----
 diff --git a/Whisper/Whisper/melSpectrogram.cpp b/Whisper/Whisper/melSpectrogram.cpp
-index 18f9f31..9ff2bf0 100644
+index 18f9f31..630e3c2 100644
 --- a/Whisper/Whisper/melSpectrogram.cpp
 +++ b/Whisper/Whisper/melSpectrogram.cpp
 @@ -1,4 +1,4 @@
@@ -2124,7 +2734,7 @@ index 18f9f31..9ff2bf0 100644
  #include "melSpectrogram.h"
  
 diff --git a/Whisper/Whisper/sTokenData.h b/Whisper/Whisper/sTokenData.h
-index 3a50a92..e2fa995 100644
+index 3a50a92..4012ec4 100644
 --- a/Whisper/Whisper/sTokenData.h
 +++ b/Whisper/Whisper/sTokenData.h
 @@ -17,6 +17,11 @@ namespace Whisper
@@ -2140,7 +2750,7 @@ index 3a50a92..e2fa995 100644
  
  
 diff --git a/Whisper/source/ggml.c b/Whisper/source/ggml.c
-index c318b20..f3affe7 100644
+index c318b20..10820a7 100644
 --- a/Whisper/source/ggml.c
 +++ b/Whisper/source/ggml.c
 @@ -1,4 +1,4 @@

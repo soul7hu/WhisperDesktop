@@ -13,7 +13,11 @@ This branch is a test candidate. It is not a verified stable release.
 - ONNX Runtime is delay-loaded, so the Whisper-only path can start when its optional runtime DLL is absent.
 - Live capture still uses the legacy energy/F/SFM detector, with digital-silence calibration samples ignored and the learned noise floor retained across PCM buffer resets (zero-level frames no longer reduce the calibrated energy floor).
 
-- The eleven reviewed patches in `patches/01-reviewed-performance-and-loader.patch`.
+- The reviewed patch set `patches/01..04`. These are now the *only* mechanism that
+  produces the build: the CI applies them to a clean `master` and builds the result. Each
+  file belongs to exactly one patch and that patch carries its complete `master`->branch
+  delta, so `master` + patches is byte-for-byte the branch. `patches/expected-files.txt`
+  is generated alongside them and the workflow fails if the two ever disagree.
 - Tokenizer longest-match fallback correction.
 - VAD zero-energy / zero-magnitude protection against `log(0)`, NaN and infinity.
 - MEL streamer shutdown now signals the worker and joins it before object destruction, including the idle/waiting case.
