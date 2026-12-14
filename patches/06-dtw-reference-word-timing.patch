@@ -1048,7 +1048,7 @@ diff --git a/Whisper/Whisper/TokenTimestamps.dtw.cpp b/Whisper/Whisper/TokenTime
 diff --git a/Whisper/Whisper/sTokenData.h b/Whisper/Whisper/sTokenData.h
 --- a/Whisper/Whisper/sTokenData.h
 +++ b/Whisper/Whisper/sTokenData.h
-@@ -17,11 +17,12 @@ namespace Whisper
+@@ -17,9 +17,10 @@ namespace Whisper
  		// do not use if you haven't computed token-level timestamps
  		int64_t t0;        // start time of the token
  		int64_t t1;        //   end time of the token
