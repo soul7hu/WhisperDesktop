@@ -1151,7 +1151,8 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.cpp b/Examples/WhisperDeskto
  		return hr;
  
 diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlModuleTests.cpp
---- a/Tools/AtlModuleTests/AtlModuleTests.cpp
+new file mode 100644
+--- /dev/null
 +++ b/Tools/AtlModuleTests/AtlModuleTests.cpp
 @@ -0,0 +1,45 @@
 +#include "../../Examples/WhisperDesktop/framework.h"
