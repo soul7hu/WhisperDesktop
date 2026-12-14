@@ -105,7 +105,7 @@ static const LPCTSTR regValOutFormat = L"resultFormat";
 static const LPCTSTR regValOutPath = L"resultPath";
 static const LPCTSTR regValUseInputFolder = L"useInputFolder";
 static const LPCTSTR regValVadModel = L"sileroVadModel";
-static const LPCTSTR regValVadEnabled = L"sileroVadEnabled";
+static const LPCTSTR regValVadEnabled = L"sileroVadEnabledV2";
 
 static bool getApplicationDirectory( CString& directory )
 {
@@ -184,7 +184,7 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 			vadModel = candidate;
 	}
 	vadModelPath.SetWindowText( vadModel );
-	const uint32_t useVad = appState.dwordLoad( regValVadEnabled, vadModel.IsEmpty() ? 0u : 1u );
+	const uint32_t useVad = appState.dwordLoad( regValVadEnabled, 0u );
 	vadEnabled.SetCheck( useVad ? BST_CHECKED : BST_UNCHECKED );
 
 	if( appState.boolLoad( regValUseInputFolder ) )
@@ -391,7 +391,7 @@ void TranscribeDlg::updateVadControls()
 		vadEnabled.SetWindowText( L"Silero VAD unavailable (onnxruntime.dll missing)" );
 	}
 	else
-		vadEnabled.SetWindowText( L"Use Silero VAD to skip silent sections (CPU)" );
+		vadEnabled.SetWindowText( L"Use Silero VAD (experimental; speech only)" );
 
 	const BOOL enabled = runtimeAvailable && isChecked( vadEnabled ) ? TRUE : FALSE;
 	vadEnabled.EnableWindow( runtimeAvailable ? TRUE : FALSE );
@@ -642,15 +642,16 @@ HRESULT TranscribeDlg::transcribe()
 			return S_OK;
 		if( FAILED( vadHr ) )
 		{
-			transcribeArgs.errorMessage = vadError.empty() ? L"Silero VAD failed. Check the ONNX model and runtime files." : vadError.c_str();
-			return vadHr;
+			// VAD is advisory only. If it cannot identify speech, let Whisper
+			// process the original recording instead of rejecting the file.
+			goto fullFileTranscription;
 		}
 
 		if( detectedSpeech.empty() )
 		{
-			CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
-			transcribeArgs.noSpeechDetected.store( true, std::memory_order_relaxed );
-			return S_OK;
+			// Music, singing, quiet speech, and unusual audio can score below
+			// Silero's speech threshold. Never turn that into an empty transcript.
+			goto fullFileTranscription;
 		}
 
 		const size_t contextPad = vadAudioSampleRate / 4;
@@ -688,8 +689,8 @@ HRESULT TranscribeDlg::transcribe()
 		}
 		if( runs.empty() )
 		{
-			transcribeArgs.errorMessage = L"Speech was detected, but no usable audio interval could be constructed.";
-			return E_FAIL;
+			// Invalid or unusable VAD intervals must not prevent normal transcription.
+			goto fullFileTranscription;
 		}
 
 		size_t totalSpeechSamples = 0;
@@ -718,13 +719,24 @@ HRESULT TranscribeDlg::transcribe()
 				run.startSample, speechBuffer ) );
 
 			const HRESULT runHr = context->runFull( fullParams, speechBuffer );
-			if( runHr == S_FALSE )
+			if( runHr == S_FALSE || FAILED( runHr ) )
 			{
-				transcribeArgs.errorMessage = L"Whisper skipped an audio interval shorter than one second.";
-				return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
+				// A segmented attempt is not authoritative. Restart with a fresh
+				// context and let the normal whole-file path decide what is audible.
+				context.Release();
+				CHECK_EX( appState.model->createContext( &context ) );
+				CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
+				fullParams.language = transcribeArgs.language;
+				fullParams.setFlag( eFullParamsFlags::Translate, transcribeArgs.translate );
+				fullParams.resetFlag( eFullParamsFlags::PrintRealtime );
+				if( format == eOutputFormat::SubRipWords )
+					fullParams.setFlag( eFullParamsFlags::TokenTimestamps );
+				fullParams.new_segment_callback = &newSegmentCallbackStatic;
+				fullParams.new_segment_callback_user_data = this;
+				fullParams.encoder_begin_callback = &encoderBeginCallback;
+				fullParams.encoder_begin_callback_user_data = this;
+				goto fullFileTranscription;
 			}
-			if( FAILED( runHr ) )
-				return runHr;
 
 			const bool stoppedAfterRun = transcribeArgs.cancelRequested.load( std::memory_order_relaxed );
 			if( format != eOutputFormat::None )
@@ -771,6 +783,28 @@ HRESULT TranscribeDlg::transcribe()
 			progressBar.PostMessage( PBM_SETPOS, progress, 0 );
 		}
 
+		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+			return S_OK;
+
+		if( format != eOutputFormat::None && allSegments.empty() )
+		{
+			// Silero may select music/instrumental passages but no words. Retry
+			// from the original source with a fresh Whisper context.
+			context.Release();
+			CHECK_EX( appState.model->createContext( &context ) );
+			CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
+			fullParams.language = transcribeArgs.language;
+			fullParams.setFlag( eFullParamsFlags::Translate, transcribeArgs.translate );
+			fullParams.resetFlag( eFullParamsFlags::PrintRealtime );
+			if( format == eOutputFormat::SubRipWords )
+				fullParams.setFlag( eFullParamsFlags::TokenTimestamps );
+			fullParams.new_segment_callback = &newSegmentCallbackStatic;
+			fullParams.new_segment_callback_user_data = this;
+			fullParams.encoder_begin_callback = &encoderBeginCallback;
+			fullParams.encoder_begin_callback_user_data = this;
+			goto fullFileTranscription;
+		}
+
 		CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
 		CHECK_EX( context->timingsPrint() );
 		if( format == eOutputFormat::None )
@@ -787,7 +821,9 @@ HRESULT TranscribeDlg::transcribe()
 		}
 	}
 
-	// With VAD disabled, keep the existing streaming GPU transcription path unchanged.
+fullFileTranscription:
+	// VAD is only an optional accelerator. This original full-file Whisper path
+	// remains the authority whenever VAD returns no reliable transcription.
 	sProgressSink progressSink{ &progressCallbackStatic, this };
 	HRESULT transcriptionHr = S_OK;
 	if( format == eOutputFormat::SubRipWords )
@@ -952,7 +988,7 @@ HRESULT TranscribeDlg::writeSubRipWords( const sSegment* const segments, const s
 		{
 			if( nullptr == wordFirst || nullptr == wordLast || wordText.IsEmpty() ) return S_OK;
 			WhisperDesktop::Dtw::WordInterval interval;
-			if( WhisperDesktop::Dtw::resolveWordInterval(
+			if( WhisperDesktop::Dtw::resolveWordIntervalPreservingText(
 				wordFirst->timeDtwStart.ticks, wordLast->timeDtw.ticks,
 				wordFirst->time.begin.ticks, wordLast->time.end.ticks,
 				seg.time.begin.ticks, seg.time.end.ticks, interval ) )

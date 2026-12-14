@@ -15,4 +15,15 @@ inline bool resolveWordInterval(uint64_t dtwStart,uint64_t dtwEnd,uint64_t fallb
  result.startTicks=start;result.endTicks=end;
  return true;
 }
+// Do not discard recognized word text just because both DTW and token timestamps
+// are unusable. The enclosing segment is a last-resort visible cue interval.
+inline bool resolveWordIntervalPreservingText(uint64_t dtwStart,uint64_t dtwEnd,uint64_t fallbackStart,uint64_t fallbackEnd,uint64_t segmentStart,uint64_t segmentEnd,WordInterval& result) noexcept
+{
+ if(resolveWordInterval(dtwStart,dtwEnd,fallbackStart,fallbackEnd,segmentStart,segmentEnd,result))
+  return true;
+ if(segmentEnd<=segmentStart)return false;
+ result.startTicks=segmentStart;
+ result.endTicks=segmentEnd;
+ return true;
+}
 }}

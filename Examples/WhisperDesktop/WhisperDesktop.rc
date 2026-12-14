@@ -82,12 +82,12 @@ BEGIN
     PUSHBUTTON      "Transcribe",IDC_TRANSCRIBE,246,100,50,14
     CONTROL         "",IDC_TRANSCRIBE_PROGRESS,"msctls_progress32",PBS_SMOOTH | NOT WS_VISIBLE | WS_BORDER,14,121,281,6
 
-    GROUPBOX        "Speech Activity Detection (optional)",IDC_STATIC,7,136,296,82
-    CONTROL         "Use Silero VAD to skip silent sections (CPU)",IDC_VAD_ENABLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,153,220,10
+    GROUPBOX        "Silero Speech Detection (experimental)",IDC_STATIC,7,136,296,82
+    CONTROL         "Use Silero VAD (experimental; speech only)",IDC_VAD_ENABLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,153,280,10
     LTEXT           "ONNX model:",IDC_STATIC,14,176,49,8
     EDITTEXT        IDC_VAD_MODEL,67,173,210,12,ES_AUTOHSCROLL
     PUSHBUTTON      "...",IDC_VAD_BROWSE,280,172,16,14
-    LTEXT           "Whisper transcription continues to use the GPU model above.",IDC_STATIC,14,195,275,8
+    LTEXT           "May miss singing/music; regular mode is safer for songs.",IDC_STATIC,14,195,275,8
 
     PUSHBUTTON      "Back",IDC_BACK,7,236,50,14
     PUSHBUTTON      "Audio Capture",IDC_CAPTURE,121,236,72,14

@@ -67,3 +67,12 @@ A successful compile is necessary but not sufficient for a reliable transcriptio
 - The application startup previously called `CoInitializeEx` but never initialized a WTL `CAppModule`/ATL module. `CComObject` increments the ATL module lock count in its constructor, so the missing module initialization explains the null-pointer access.
 - The follow-up initializes a `CAppModule` before application startup and keeps it alive until `AppState` and all dialogs have been destroyed. A focused Windows CI smoke test now exercises `CAppModule::Init` plus `CComObject::CreateInstance`/`AddRef`/`Release`.
 - This fixes the code-level crash path identified from the reported fault offset; it still requires confirmation with VAD enabled on the user's Windows machine.
+
+
+## Fail-open VAD and word-text preservation
+
+- Silero VAD now defaults to off, including on first launch when the bundled ONNX model is present. The preference key was versioned so an earlier saved VAD-enabled state does not silently re-enable the experimental path after upgrade.
+- VAD is advisory: detector errors, zero detected regions, unusable regions, failed/too-short chunk runs, or a zero-segment result fall back to the original full-file Whisper transcription path. After a chunked attempt has begun, the fallback creates a fresh Whisper context so no partial-run state is reused.
+- The UI labels Silero VAD as experimental and warns that it may miss singing/music. Regular full-file transcription remains the default and recommended path for songs.
+- Word-level SRT generation no longer discards recognized word text when both DTW and token timestamps are invalid; it uses the enclosing segment interval as a last-resort cue. Regression coverage was added for this fallback.
+- These safeguards do not prove that VAD cannot omit part of a recording when it detects only some regions. The VAD path remains experimental until representative song and speech tests establish transcript parity with the regular path.
