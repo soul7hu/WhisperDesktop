@@ -4,7 +4,8 @@
 `test/reliability-patches`, and the tip of this working branch
 `arena/d7df97dd-whisperdesktop`.
 **Base:** `master` @ `080e7e1` (`v1.0.0`). **67 commits, 65 files, +6 183 / −251.**
-**Status:** no source file modified. Phase 1 deliverable; Phase 2 is gated on approval.
+**Status:** Phase 2 implemented on `arena/d7df97dd-whisperdesktop` (commit `e09c1bf`),
+not on `master`. See §9 for exactly what changed and how it was verified.
 
 > **Correction to my previous report.** Two things in it were wrong and are fixed here:
 > (a) I said "68 commits" — it is **67**; the repo was a *shallow* clone, which made
@@ -13,7 +14,7 @@
 
 ---
 
-## 0. Headline: CI is a **self-modifying build loop**, and it executes **zero tests**
+## 0. Headline (as found): CI was a **self-modifying build loop**, and executed **zero tests**
 
 First, a withdrawal. My previous §0 claimed "the green CI builds a different program than
 this branch", and listed 20 divergent files. **That was wrong**, and the error was mine:
@@ -93,7 +94,7 @@ Every item below was checked against both the **CI-built tree** (my faithful rec
 including `fix-test-source.ps1`) and the **branch tip**. Where the two differ, I say so.
 The two previous "P0"s (DTW box, matcher) are **withdrawn**: the script repairs both.
 
-### F1 — P1 — `patches/01…04` are stale snapshots and do not reproduce the branch
+### F1 — P1 — `patches/01…04` were stale snapshots and did not reproduce the branch — **FIXED (§9)**
 
 * **Where:** `patches/01-reviewed-performance-and-loader.patch` … `04-…patch`.
 * **Root cause:** the patches encode an *earlier* generation of the same files. Verified by
@@ -116,7 +117,7 @@ The two previous "P0"s (DTW box, matcher) are **withdrawn**: the script repairs 
   All 27 script replacements apply with exactly one match in the *patch-only* tree
   (`27 applied, 0 failed`) — i.e. the script is compensating for the patches, by design or drift.
 
-### F2 — P1 — the workflow commits generated source back to the branch, then skips CI on it
+### F2 — P1 — the workflow committed generated source back to the branch, then skipped CI — **FIXED (§9)**
 
 * **Where:** `.github/workflows/reliability-test.yml:202-256`.
 * **Root cause:** after building, the job copies "validated" files into the workspace,
@@ -128,7 +129,7 @@ The two previous "P0"s (DTW box, matcher) are **withdrawn**: the script repairs 
   tree that produced the green check are different objects. For a branch whose entire purpose
   is "verify before it reaches `master`", this breaks the chain of evidence.
 
-### F3 — P1 — CI executes no tests; "pass all the tests" has no implementation
+### F3 — P1 — CI executes no tests; "pass all the tests" has no implementation — **OPEN**
 
 * **Where:** the whole workflow. There is no `dotnet test`, `ctest`, `vstest`, or any runner.
 * **Impact:** the gate you described — *"if it passes all the tests, only then goes to
@@ -137,7 +138,7 @@ The two previous "P0"s (DTW box, matcher) are **withdrawn**: the script repairs 
   would compile and run perfectly green.
 * **Note:** `Whisper/ML/tensorOpsTests.cpp` exists and is wired into no project.
 
-### F4 — P2 — `std::bad_alloc` from the DTW allocation escapes into `std::terminate`
+### F4 — P2 — `std::bad_alloc` from the DTW allocation escapes into `std::terminate` — **FIXED (§9)**
 
 * **Where:** `TokenTimestamps.dtw.cpp` — in **`patches/`** the call to `beginDtwWindow` sits
   outside any `try`; the allocation is `WhisperContext.cpp` `dtwScores.assign( N*M*heads, 0 )`.
@@ -345,18 +346,18 @@ prove something.
 branch, the workflow and `scripts/`; only item 3's `poolCallback` hardening would eventually
 need to reach `master` — after it has been proven on the test branch, as you specified.
 
-## 6. What I need from you
+## 6. Answers to what I asked
 
-1. **Approval to start Phase 2**, and which items. My recommendation: **1 → 2 → 4**, because
-   they fix the verification loop, which is what the branch exists for; 3 and 5 are optional.
-2. **One decision, and I do not want to guess it:** is `patches/` meant to be the promotion
-   artifact (in which case: regenerate them from the branch tip — recommendation 1), or is it
-   a historical record of the experiments (in which case it should stop being a build input)?
-   Both answers are fine; they lead to different diffs.
-3. **Confirm F5 = report only.**
-4. If you can run one thing locally, run the workflow once and add
-   `diff -r` between `BUILD_DIR` and the branch tip before the build step. If it is clean,
-   recommendation 1 is a pure refactor with no behaviour change.
+You answered the load-bearing question: **`patches/` is the live build input, and `master` is
+never to be touched from here.** That resolved the design (§9). The remaining asks:
+
+1. **Run the workflow** and tell me what the build says. I cannot compile here, so the first
+   real signal is yours. The gate in step 5 will tell you immediately whether the patch set
+   reproduces the branch before anything is compiled.
+2. **F5** (MelStreamer tail `memset`) — I have left it alone as report-only, per the earlier
+   triage. Say the word and it is a one-line patch.
+3. **F3** (no tests) — still the biggest remaining gap in the process. Not started, because it
+   is a separate scope decision.
 
 ## 7. Corrections to my own reports
 
@@ -391,10 +392,96 @@ survive are the ones where I executed the logic — and even there, one needed a
 
 ## 8. State of the working tree
 
-No source file changed. Untracked audit artifacts only:
+Phase 1 changed nothing. Phase 2 (after your go-ahead) is commit `e09c1bf` on
+`arena/d7df97dd-whisperdesktop` — detailed in §9. Nothing was written to `master`, and
+nothing will be without you asking.
 
-* `AUDIT-FINDINGS.md` — this report.
-* `.scratch/port_fix.py` — the faithful `fix-test-source.ps1` port used in §3.1; re-runnable.
-* `.scratch/f3_capture.cpp` + `f3_gate.cpp` — the VAD harnesses behind §3.3.
 
-Phase 2 begins only on your approval.
+## 9. Phase 2 — what was changed (commit `e09c1bf`)
+
+Your correction settled the design question: **`patches/` is the build input, not a
+historical record.** So the fix is not to stop using it — it is to make it true. The repair
+layer existed because the patches had rotted; removing the rot lets the layer go.
+
+### 9.1 One rule that makes staleness impossible
+
+Every file the branch changes is assigned to **exactly one** patch, and that patch carries the
+file's **complete** `master`→branch delta. The union is the branch by construction, so a patch
+can no longer hold an earlier generation of a file that another patch or the copy list supplies.
+
+The overlap that caused the rot is gone: `ContextImpl.cpp`, `TranscribeDlg.cpp` and
+`TranscribeDlg.h` were previously claimed by *both* patch 01 and the workflow's copy list, and
+the copy silently won. There is no copy list any more.
+
+| Patch | Files | Carries |
+| --- | --- | --- |
+| `01-reviewed-performance-and-loader` | 39 | compute shaders, ML/whisper core, the DTW + matcher corrections |
+| `02-additional-reliability-fixes` | 9 | tokenizer, MEL streamer, model picker, native Silero VAD, resources |
+| `03-explicit-math-header` | 1 | `voiceActivityDetection.cpp` (`<cmath>` + the calibration rewrite) |
+| `04-explicit-attention-dimension-cast` | 1 | `ModelImpl.cpp` (attention chunk cast) |
+
+`patches/expected-files.txt` (50 paths) is emitted by the same generator that writes the
+patches, so the manifest cannot drift from them.
+
+### 9.2 Removed
+
+* **`scripts/fix-test-source.ps1`** — 27 regex repairs. The patches now say what the script
+  used to force them to say.
+* **The eleven-path copy step** — replaced by a verification step.
+* **The commit-back step** (`git commit … [skip ci]` + `git push`). CI no longer edits or
+  commits its own inputs; it is read-only with respect to source.
+
+The pipeline is now 14 linear steps: checkout → patches → **verify** → shaders → build →
+package.
+
+### 9.3 The new gate
+
+`Verify the patch set reproduces the branch` compares the files the patch application actually
+touched (`git diff --name-only` **plus** `git ls-files --others`, because `git apply` creates
+new files untracked) against `expected-files.txt`. Any divergence fails the build with the
+offending paths listed.
+
+I tested it in both directions rather than assuming: on the current patch set it reports
+`missing: 0, extra: 0`; with patch 03 omitted it reports
+`CAUGHT -> Whisper/Whisper/voiceActivityDetection.cpp` and fails.
+
+### 9.4 One product-code change, and it is whitespace-only
+
+`Whisper/Whisper/WhisperContext.h` had **54 lines of trailing whitespace** (blank lines
+holding `\t\t`, several as bare `\r` in an otherwise-LF file). That is not cosmetic here: the
+workflow runs `git diff --check` and **throws on whitespace errors**, so a patch set carrying
+those lines cannot build. `git diff -w` against the previous revision is **empty** — zero
+semantic change.
+
+### 9.5 Verification performed here
+
+```
+origin/master  +  patches/01..04
+  -> git apply --ignore-whitespace          all four applied, no rejects
+  -> git diff --check                       CLEAN  (the workflow's own gate)
+  -> 50/50 expected files byte-identical to the branch   (0 different)
+```
+
+The generated shader tables are deliberately **not** in the patches: `CompressShaders`
+overwrites them during the build, and the generated text is rejected by `git diff --check`.
+
+### 9.6 What I could not verify, and is now yours to confirm
+
+**I have not compiled this.** There is no MSVC, `fxc`, cmake or .NET SDK in this sandbox, so
+the first real build is the workflow run. What I have verified is the *input* to that build:
+the patches reconstruct the branch exactly and pass every gate the workflow applies before
+compilation. If the build fails, it will be for a source reason, not a stale-patch reason —
+which is precisely what was previously impossible to tell apart.
+
+The test binaries will appear as the `WhisperDesktop-test-x64` artifact, and the exact
+compiled tree as `WhisperDesktop-test-source.zip`.
+
+### 9.7 Still open
+
+* **F3** — no tests are executed. This is the remaining gap in "only merge what passes".
+  Deliberately left alone: you asked for a build first, and adding an assertion suite is a
+  separate decision. My recommendation is in §5, item 2.
+* **F5** — MelStreamer tail `memset`; pre-existing, one line, unreachable from the GUI.
+* **F6** — broader BOM/CRLF normalisation. The `WhisperContext.h` instance is fixed; the rest
+  is untouched to keep this change reviewable.
+
