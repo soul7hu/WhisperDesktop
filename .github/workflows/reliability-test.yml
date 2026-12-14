@@ -73,13 +73,17 @@ jobs:
           }
 
           Set-Location $buildDir
-          # The source patch records three files without an EOF newline. Normalize those
-          # three base files so the corresponding Windows worktree patch hunks apply.
+          # The source patch records three base files without an EOF newline.
+          # Append the LF byte directly: ReadAllText/WriteAllText strips an existing
+          # UTF-8 BOM, but the patch deliberately removes that BOM itself.
           foreach ($relative in @('Whisper/Whisper/ModelImpl.h', 'Whisper/Whisper/WhisperContext.cpp', 'Whisper/Whisper/WhisperModel.h')) {
             $path = Join-Path $buildDir $relative
-            $content = [IO.File]::ReadAllText($path)
-            if (-not $content.EndsWith([string][char]10)) {
-              [IO.File]::WriteAllText($path, $content + [char]10, [Text.UTF8Encoding]::new($false))
+            $bytes = [IO.File]::ReadAllBytes($path)
+            if ($bytes.Length -gt 0 -and $bytes[$bytes.Length - 1] -ne 10) {
+              $extended = New-Object byte[] ($bytes.Length + 1)
+              [Array]::Copy($bytes, $extended, $bytes.Length)
+              $extended[$bytes.Length] = 10
+              [IO.File]::WriteAllBytes($path, $extended)
             }
           }
           function Apply-Patch([string] $path) {
