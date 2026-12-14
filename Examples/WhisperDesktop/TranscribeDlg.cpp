@@ -935,13 +935,13 @@ HRESULT TranscribeDlg::writeSubRipWords( const sSegment* const segments, const s
 		{
 			CStringA line;
 			cue++;
-			line.Format( "%u\\r\\n", cue );
+			line.Format( "%u\r\n", cue );
 			printTime( line, seg.time.begin, true );
 			line += " --> ";
 			printTime( line, seg.time.end, true );
-			line += "\\r\\n";
+			line += "\r\n";
 			line += skipBlank( seg.text );
-			line += "\\r\\n\\r\\n";
+			line += "\r\n\r\n";
 			CHECK( write( file, line ) );
 			continue;
 		}
@@ -958,13 +958,13 @@ HRESULT TranscribeDlg::writeSubRipWords( const sSegment* const segments, const s
 				seg.time.begin.ticks, seg.time.end.ticks, interval ) )
 			{
 				CStringA line;
-				line.Format( "%u\\r\\n", cue + 1 );
+				line.Format( "%u\r\n", cue + 1 );
 				printTime( line, sTimeSpan{ interval.startTicks }, true );
 				line += " --> ";
 				printTime( line, sTimeSpan{ interval.endTicks }, true );
-				line += "\\r\\n";
+				line += "\r\n";
 				line += skipBlank( wordText );
-				line += "\\r\\n\\r\\n";
+				line += "\r\n\r\n";
 				CHECK( write( file, line ) );
 				cue++;
 			}
