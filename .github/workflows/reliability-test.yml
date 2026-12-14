@@ -161,26 +161,8 @@ jobs:
               $contentMismatches += "$relative (file existence differs)"
               continue
             }
-            if ($prExists) {
-              $expectedText = Read-NormalizedSource $prPath
-              $actualText = Read-NormalizedSource $buildPath
-              if ($expectedText -cne $actualText) {
-                $contentMismatches += $relative
-                Write-Host "DIAGNOSTIC $relative expectedChars=$($expectedText.Length) actualChars=$($actualText.Length)"
-                $expectedLines = $expectedText.Split([char]10)
-                $actualLines = $actualText.Split([char]10)
-                $printed = 0
-                for ($lineIndex = 0; $lineIndex -lt [Math]::Max($expectedLines.Count, $actualLines.Count); $lineIndex++) {
-                  $expectedLine = if ($lineIndex -lt $expectedLines.Count) { $expectedLines[$lineIndex] } else { '<EOF>' }
-                  $actualLine = if ($lineIndex -lt $actualLines.Count) { $actualLines[$lineIndex] } else { '<EOF>' }
-                  if ($expectedLine -cne $actualLine) {
-                    Write-Host "  line $($lineIndex + 1) EXPECTED: [$expectedLine]"
-                    Write-Host "  line $($lineIndex + 1) ACTUAL:   [$actualLine]"
-                    $printed++
-                    if ($printed -ge 5) { break }
-                  }
-                }
-              }
+            if ($prExists -and ((Read-NormalizedSource $prPath) -cne (Read-NormalizedSource $buildPath))) {
+              $contentMismatches += $relative
             }
           }
 

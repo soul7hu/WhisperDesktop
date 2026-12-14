@@ -1,7 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cstddef>
-#include <cstdint>
+#include <stdint.h>
 #include <limits>
 #include <vector>
 namespace Whisper { namespace Dtw {
@@ -35,7 +35,7 @@ inline bool computePath(const std::vector<float>& cost,uint32_t nTokens,uint32_t
  }
  for(uint32_t frame=0;frame<=nFrames;frame++)trace[at(0,frame)]=2;
  for(uint32_t token=0;token<=nTokens;token++)trace[at(token,0)]=1;
- if((size_t)nTokens>path.max_size()-(size_t)nFrames+1)return false;
+ if((size_t)nFrames>path.max_size() || (size_t)nTokens>path.max_size()-(size_t)nFrames+1)return false;
  path.reserve((size_t)nTokens+nFrames-1);
  size_t token=nTokens,frame=nFrames;
  while(token>0||frame>0)
