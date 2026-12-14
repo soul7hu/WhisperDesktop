@@ -219,7 +219,7 @@ diff --git a/Tools/DtwAlignmentTests/DtwAlignmentTests.cpp b/Tools/DtwAlignmentT
 new file mode 100644
 --- /dev/null
 +++ b/Tools/DtwAlignmentTests/DtwAlignmentTests.cpp
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,52 @@
 +#include "../../Whisper/Whisper/DtwAlignment.h"
 +#include "../../Whisper/Whisper/DtwWordTiming.h"
 +#include "../../Whisper/API/TranscribeStructs.h"
@@ -262,6 +262,7 @@ new file mode 100644
 + if(!WhisperDesktop::Dtw::resolveWordInterval(0,0,250,500,100,900,v)||v.startTicks!=250||v.endTicks!=500)return false;
 + if(!WhisperDesktop::Dtw::resolveWordInterval(300,300,280,430,100,900,v)||v.startTicks!=280||v.endTicks!=430)return false;
 + if(WhisperDesktop::Dtw::resolveWordInterval(0,0,300,300,100,900,v))return false;
++ if(!WhisperDesktop::Dtw::resolveWordInterval(UINT64_MAX,700,320,500,100,900,v)||v.startTicks!=320||v.endTicks!=500)return false;
 + return true;
 +}
 +}
@@ -317,7 +318,7 @@ diff --git a/Whisper/API/TranscribeStructs.h b/Whisper/API/TranscribeStructs.h
 +		// [EXPERIMENTAL] DTW-aligned end boundary of this token. Zero when unavailable.
 +		// Filled only when the result was created with eResultFlags::Timestamps.
 +		sTimeSpan timeDtw;
-+		// [EXPERIMENTAL] DTW-aligned start boundary of this token. Zero when unavailable.
++		// [EXPERIMENTAL] DTW-aligned start boundary; UINT64_MAX (TimeSpan ticks = -1) when unavailable.
 +		sTimeSpan timeDtwStart;
  	};
  
@@ -377,7 +378,7 @@ diff --git a/Whisper/Whisper/ContextImpl.misc.cpp b/Whisper/Whisper/ContextImpl.
 +					const int64_t dtwEndTicks = src.t_dtw >= 0 ?
 +						scaleTime( src.t_dtw ) + mediaTimeOffset : -1;
 +					rdi.timeDtwStart = dtwStartTicks >= 0 ?
-+						sTimeSpan{ static_cast<uint64_t>( dtwStartTicks ) } : sTimeSpan{ 0 };
++						sTimeSpan{ static_cast<uint64_t>( dtwStartTicks ) } : sTimeSpan{ UINT64_MAX };
 +					rdi.timeDtw = dtwEndTicks >= 0 ?
 +						sTimeSpan{ static_cast<uint64_t>( dtwEndTicks ) } : sTimeSpan{ 0 };
  				}
@@ -1079,7 +1080,7 @@ diff --git a/WhisperNet/Internal/iTranscribeResult.cs b/WhisperNet/Internal/iTra
 -		/// <summary>DTW-aligned approximate midpoint of this token.</summary>
 +		/// <summary>DTW-aligned end boundary of this token.</summary>
  		public readonly TimeSpan timeDtw;
-+		/// <summary>DTW-aligned start boundary of this token.</summary>
++		/// <summary>DTW-aligned start boundary; TimeSpan ticks is -1 when unavailable.</summary>
 +		public readonly TimeSpan timeDtwStart;
  		/// <summary>True if the token flags has the specified bit set</summary>
  		public bool hasFlag( eTokenFlags bit ) => flags.HasFlag( bit );

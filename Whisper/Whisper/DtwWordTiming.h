@@ -8,7 +8,7 @@ inline bool resolveWordInterval(uint64_t dtwStart,uint64_t dtwEnd,uint64_t fallb
 {
  if(segmentEnd<=segmentStart)return false;
  const auto clamp=[segmentStart,segmentEnd](uint64_t value)noexcept{return value<segmentStart?segmentStart:(value>segmentEnd?segmentEnd:value);};
- const bool hasDtw=dtwEnd>0&&dtwStart<=dtwEnd;
+ const bool hasDtw=dtwEnd>0&&dtwStart!=UINT64_MAX&&dtwStart<=dtwEnd;
  uint64_t start=clamp(hasDtw?dtwStart:fallbackStart),end=clamp(hasDtw?dtwEnd:fallbackEnd);
  if(end<=start&&hasDtw){start=clamp(fallbackStart);end=clamp(fallbackEnd);}
  if(end<=start)return false;

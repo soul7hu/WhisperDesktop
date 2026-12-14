@@ -97,7 +97,7 @@ namespace Whisper
 		// [EXPERIMENTAL] DTW-aligned end boundary of this token. Zero when unavailable.
 		// Filled only when the result was created with eResultFlags::Timestamps.
 		sTimeSpan timeDtw;
-		// [EXPERIMENTAL] DTW-aligned start boundary of this token. Zero when unavailable.
+		// [EXPERIMENTAL] DTW-aligned start boundary; UINT64_MAX (TimeSpan ticks = -1) when unavailable.
 		sTimeSpan timeDtwStart;
 	};
 

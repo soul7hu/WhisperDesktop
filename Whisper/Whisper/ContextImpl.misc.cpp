@@ -290,7 +290,7 @@ HRESULT COMLIGHTCALL ContextImpl::makeResults( eResultFlags flags, TranscribeRes
 					const int64_t dtwEndTicks = src.t_dtw >= 0 ?
 						scaleTime( src.t_dtw ) + mediaTimeOffset : -1;
 					rdi.timeDtwStart = dtwStartTicks >= 0 ?
-						sTimeSpan{ static_cast<uint64_t>( dtwStartTicks ) } : sTimeSpan{ 0 };
+						sTimeSpan{ static_cast<uint64_t>( dtwStartTicks ) } : sTimeSpan{ UINT64_MAX };
 					rdi.timeDtw = dtwEndTicks >= 0 ?
 						sTimeSpan{ static_cast<uint64_t>( dtwEndTicks ) } : sTimeSpan{ 0 };
 				}

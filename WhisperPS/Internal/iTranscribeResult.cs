@@ -88,7 +88,7 @@ namespace Whisper
 		readonly eTokenFlags flags;
 		/// <summary>DTW-aligned end boundary of this token.</summary>
 		public readonly TimeSpan timeDtw;
-		/// <summary>DTW-aligned start boundary of this token.</summary>
+		/// <summary>DTW-aligned start boundary; TimeSpan ticks is -1 when unavailable.</summary>
 		public readonly TimeSpan timeDtwStart;
 		/// <summary>True if the token flags has the specified bit set</summary>
 		public bool hasFlag( eTokenFlags bit ) => flags.HasFlag( bit );
