@@ -110,6 +110,7 @@ jobs:
           $sourceExtensions = @('.c', '.cpp', '.h', '.hlsl', '.hlsli', '.vcxproj', '.filters', '.rc', '.sln', '.props', '.cs')
           $generatedPaths = @('Whisper/D3D/shaderNames.cpp', 'Whisper/D3D/shaderNames.h')
           function Test-BuildSourcePath([string] $path) {
+            if ($path.StartsWith('.scratch/', [StringComparison]::OrdinalIgnoreCase)) { return $false }
             $extension = [IO.Path]::GetExtension($path).ToLowerInvariant()
             return ($sourceExtensions -contains $extension) -and ($generatedPaths -notcontains $path)
           }
