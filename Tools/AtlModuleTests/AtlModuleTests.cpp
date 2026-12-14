@@ -9,6 +9,8 @@ namespace
 	// exercises the same CComObject creation path used by VadSpeechAudioBuffer.
 	struct ModuleProbe : public CComObjectRootEx<CComMultiThreadModel>
 	{
+		BEGIN_COM_MAP( ModuleProbe )
+		END_COM_MAP()
 	};
 }
 

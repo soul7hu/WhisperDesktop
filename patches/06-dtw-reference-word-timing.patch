@@ -1151,10 +1151,9 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.cpp b/Examples/WhisperDeskto
  		return hr;
  
 diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlModuleTests.cpp
-new file mode 100644
---- /dev/null
+--- a/Tools/AtlModuleTests/AtlModuleTests.cpp
 +++ b/Tools/AtlModuleTests/AtlModuleTests.cpp
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,45 @@
 +#include "../../Examples/WhisperDesktop/framework.h"
 +#include "../../Examples/WhisperDesktop/Utils/WTL/atlapp.h"
 +#include <atlcom.h>
@@ -1166,6 +1165,8 @@ new file mode 100644
 +	// exercises the same CComObject creation path used by VadSpeechAudioBuffer.
 +	struct ModuleProbe : public CComObjectRootEx<CComMultiThreadModel>
 +	{
++		BEGIN_COM_MAP( ModuleProbe )
++		END_COM_MAP()
 +	};
 +}
 +
@@ -1198,6 +1199,7 @@ new file mode 100644
 +	std::puts( "ATL module / CComObject lifetime smoke test passed." );
 +	return 0;
 +}
+
 diff --git a/Tools/AtlModuleTests/AtlModuleTests.vcxproj b/Tools/AtlModuleTests/AtlModuleTests.vcxproj
 new file mode 100644
 --- /dev/null
