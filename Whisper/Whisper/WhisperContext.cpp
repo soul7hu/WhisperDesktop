@@ -706,7 +706,7 @@ void WhisperContext::captureDtwScores( const Tensor& KQ, const sLayerDecParams& 
 	size_t head = 0;
 	while( ih < headsCount && dtwCapture.heads[ ih ].first == il )
 	{
-		// One head's slab is laid out [ frame ][ token ], i.e. im * N + it
+		// Each head is one slab in { M frames, N tokens }; frames are contiguous.
 		dtwStaging.download( KQ, dtwCapture.heads[ ih ].second * slab, slab, temp.data() + head * slab );
 		head++;
 		ih++;
@@ -714,19 +714,9 @@ void WhisperContext::captureDtwScores( const Tensor& KQ, const sLayerDecParams& 
 	if( 0 == head )
 		return;
 
-	const size_t heads = dtwCapture.heads.size();
-	const size_t strideToken = (size_t)ldp.M * heads;
-	for( uint32_t it = 0; it < ldp.N; it++ )
-	{
-		const size_t base = (size_t)it * strideToken + column;
-		for( uint32_t im = 0; im < ldp.M; im++ )
-		{
-			float* rdi = dtwScores.data() + base + (size_t)im * heads;
-			const float* rsi = temp.data() + (size_t)im * ldp.N + it;
-			for( size_t h = 0; h < head; h++ )
-				rdi[ h ] = rsi[ (size_t)h * slab ];
-		}
-	}
+	scatterDtwAttentionScores(
+		temp.data(), dtwScores.data(), ldp.M, ldp.N,
+		dtwCapture.heads.size(), column, head );
 }
 
 __m128i WhisperContext::Arenas::getMemoryUse() const

@@ -97,6 +97,7 @@ jobs:
           Apply-Patch 'patches/02-additional-reliability-fixes.patch'
           Apply-Patch 'patches/03-explicit-math-header.patch'
           Apply-Patch 'patches/04-explicit-attention-dimension-cast.patch'
+          Apply-Patch 'patches/05-dtw-capture-layout-tests.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8
@@ -190,6 +191,22 @@ jobs:
             throw 'The patch set does not reproduce the PR source tree.'
           }
           Write-Host "Verified normalized source contents for all $($manifest.Count) patched files."
+
+      - name: Run DTW capture layout regression tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $testOutput = Join-Path $env:RUNNER_TEMP 'DtwScoreLayoutTests'
+          $testIntermediate = Join-Path $testOutput 'obj'
+          New-Item -ItemType Directory -Force -Path $testOutput, $testIntermediate | Out-Null
+          $outDir = $testOutput + '\'
+          $intDir = $testIntermediate + '\'
+          msbuild Tools\DtwScoreLayoutTests\DtwScoreLayoutTests.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:m "/p:OutDir=$outDir" "/p:IntDir=$intDir"
+          if ($LASTEXITCODE -ne 0) { throw 'DTW capture layout regression test did not compile.' }
+          $testExe = Join-Path $testOutput 'DtwScoreLayoutTests.exe'
+          if (-not (Test-Path -LiteralPath $testExe -PathType Leaf)) { throw 'DTW regression test executable was not produced.' }
+          & $testExe
+          if ($LASTEXITCODE -ne 0) { throw 'DTW capture layout regression test failed.' }
 
       - name: Download ONNX Runtime CPU SDK and Silero VAD model
         shell: pwsh

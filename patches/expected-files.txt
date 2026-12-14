@@ -16,6 +16,8 @@ Examples/WhisperDesktop/TranscribeDlg.h
 Examples/WhisperDesktop/Utils/miscUtils.cpp
 Examples/WhisperDesktop/WhisperDesktop.rc
 Examples/WhisperDesktop/WhisperDesktop.vcxproj
+Tools/DtwScoreLayoutTests/DtwScoreLayoutTests.cpp
+Tools/DtwScoreLayoutTests/DtwScoreLayoutTests.vcxproj
 Whisper/API/TranscribeStructs.h
 Whisper/CPU/HybridLoader.cpp
 Whisper/CPU/HybridLoader.h
