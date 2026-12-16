@@ -169,13 +169,15 @@ void ContextImpl::computeDtwTimestamps( int iSegment, int countSegments, int see
 			const int audioCtx = ( exp_n_audio_ctx > 0 ) ? exp_n_audio_ctx : model.parameters.n_audio_ctx;
 			if( nFrames > audioCtx )
 				nFrames = audioCtx;
-			dp.M = (uint32_t)nFrames;
+			// The encoder stores cross-attention with a fixed stride of audioCtx frames per layer,
+			// so decode with the full context and crop afterwards, same as whisper.cpp
+			dp.M = (uint32_t)audioCtx;
 			dp.n_text_layer = model.parameters.n_text_layer;
 			dp.n_vocab = model.parameters.n_vocab;
 
 			std::vector<float> probs;
 			std::vector<float> scores;
-			context.beginDtwWindow( (uint32_t)tokens.size(), (uint32_t)nFrames );
+			context.beginDtwWindow( (uint32_t)tokens.size(), (uint32_t)audioCtx );
 			try
 			{
 			    context.decode( tokens.data(), (int)tokens.size(), dp, probs, threads );
@@ -188,6 +190,13 @@ void ContextImpl::computeDtwTimestamps( int iSegment, int countSegments, int see
 			context.endDtwWindow( scores );
 
 			const uint32_t nHeads = (uint32_t)dtwHeads.size();
+			// Crop [ token ][ audioCtx ][ head ] to [ token ][ nFrames ][ head ], in place
+			if( nFrames < audioCtx )
+			{
+				for( size_t it = 1; it < tokens.size(); it++ )
+					memmove( scores.data() + it * nFrames * nHeads, scores.data() + it * audioCtx * nHeads, (size_t)nFrames * nHeads * sizeof( float ) );
+				scores.resize( tokens.size() * nFrames * nHeads );
+			}
 			normalizeTokens( scores, (uint32_t)tokens.size(), (uint32_t)nFrames, nHeads );
 			medianFilterFrames( scores, (uint32_t)tokens.size(), (uint32_t)nFrames, nHeads, dtw::medianFilterWidth );
 			std::vector<float> cost;
