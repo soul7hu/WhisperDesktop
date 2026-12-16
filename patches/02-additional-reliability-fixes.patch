@@ -580,6 +580,7 @@ index 80952d2..177146a 100644
  		static constexpr uint32_t FFT_POINTS = 256;
  		static constexpr float FFT_STEP = (float)SAMPLE_RATE / (float)FFT_POINTS;
 diff --git a/WhisperNet/API/eLanguage.cs b/WhisperNet/API/eLanguage.cs
+index 95479d2..d4bef33 100644
 --- a/WhisperNet/API/eLanguage.cs
 +++ b/WhisperNet/API/eLanguage.cs
 @@ -1,10 +1,10 @@
@@ -600,7 +601,7 @@ diff --git a/WhisperNet/API/eLanguage.cs b/WhisperNet/API/eLanguage.cs
  	{
  		/// <summary>Afrikaans</summary>
  		Afrikaans = 0x6661,  // "af"
-@@ -206,5 +206,5 @@ public enum eLanguage: uint
+@@ -206,5 +206,5 @@ namespace Whisper
  		Yiddish = 0x6979,  // "yi"
  		/// <summary>Yoruba</summary>
  		Yoruba = 0x6F79,  // "yo"
@@ -609,6 +610,7 @@ diff --git a/WhisperNet/API/eLanguage.cs b/WhisperNet/API/eLanguage.cs
  }
 \ No newline at end of file
 diff --git a/WhisperNet/Internal/iTranscribeResult.cs b/WhisperNet/Internal/iTranscribeResult.cs
+index cbf49dd..51ee785 100644
 --- a/WhisperNet/Internal/iTranscribeResult.cs
 +++ b/WhisperNet/Internal/iTranscribeResult.cs
 @@ -1,4 +1,4 @@
@@ -617,7 +619,7 @@ diff --git a/WhisperNet/Internal/iTranscribeResult.cs b/WhisperNet/Internal/iTra
  using ComLight;
  using System.ComponentModel;
  using System.Runtime.InteropServices;
-@@ -84,6 +84,8 @@ public readonly struct sToken
+@@ -84,6 +84,8 @@ namespace Whisper
  		public readonly int id;
  		/// <summary>Token flags</summary>
  		readonly eTokenFlags flags;
@@ -627,6 +629,7 @@ diff --git a/WhisperNet/Internal/iTranscribeResult.cs b/WhisperNet/Internal/iTra
  		public bool hasFlag( eTokenFlags bit ) => flags.HasFlag( bit );
  	}
 diff --git a/WhisperPS/Internal/iTranscribeResult.cs b/WhisperPS/Internal/iTranscribeResult.cs
+index c35d608..e73b89a 100644
 --- a/WhisperPS/Internal/iTranscribeResult.cs
 +++ b/WhisperPS/Internal/iTranscribeResult.cs
 @@ -1,4 +1,4 @@
@@ -635,7 +638,7 @@ diff --git a/WhisperPS/Internal/iTranscribeResult.cs b/WhisperPS/Internal/iTrans
  using ComLight;
  using System;
  using System.ComponentModel;
-@@ -86,6 +86,8 @@ public readonly struct sToken
+@@ -86,6 +86,8 @@ namespace Whisper
  		public readonly int id;
  		/// <summary>Token flags</summary>
  		readonly eTokenFlags flags;
