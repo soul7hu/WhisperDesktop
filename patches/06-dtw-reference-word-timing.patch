@@ -1,24 +1,55 @@
+diff --git a/Examples/WhisperDesktop/SileroVad.cpp b/Examples/WhisperDesktop/SileroVad.cpp
+index 924bc5a..6ffaea9 100644
+--- a/Examples/WhisperDesktop/SileroVad.cpp
++++ b/Examples/WhisperDesktop/SileroVad.cpp
+@@ -16,9 +16,9 @@ namespace WhisperDesktop
+ 		constexpr size_t contextSamples = 64;
+ 		constexpr size_t inputSamples = frameSamples + contextSamples;
+ 		constexpr size_t stateElements = 2 * 128;
+-		constexpr float speechThreshold = 0.50f;
+-		constexpr float negativeThreshold = 0.35f;
+-		constexpr size_t minimumSpeechSamples = sampleRate * 250 / 1000;
++		constexpr float speechThreshold = 0.35f;
++		constexpr float negativeThreshold = 0.20f;
++		constexpr size_t minimumSpeechSamples = sampleRate * 120 / 1000;
+ 		constexpr size_t minimumSilenceSamples = sampleRate * 100 / 1000;
+ 		constexpr size_t minimumSilenceAtMaxSamples = sampleRate * 98 / 1000;
+ 		constexpr size_t speechPaddingSamples = sampleRate * 30 / 1000;
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+index da239aa..6fd2275 100644
 --- a/Examples/WhisperDesktop/TranscribeDlg.cpp
 +++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
-@@ -2,6 +2,7 @@
+@@ -2,6 +2,8 @@
  #include "TranscribeDlg.h"
  #include "Utils/logger.h"
  #include "SileroVad.h"
++#include "VadPlan.h"
 +#include "../../Whisper/Whisper/DtwWordTiming.h"
  #include <atlcom.h>
  
  HRESULT TranscribeDlg::show()
-@@ -102,7 +103,7 @@ namespace
+@@ -102,9 +104,9 @@ namespace
  static const LPCTSTR regValInput = L"sourceMedia";
  static const LPCTSTR regValOutFormat = L"resultFormat";
  static const LPCTSTR regValOutPath = L"resultPath";
 -static const LPCTSTR regValUseInputFolder = L"useInputFolder";
 +static const LPCTSTR regValUseInputFolder = L"useInputFolder";
  static const LPCTSTR regValVadModel = L"sileroVadModel";
- static const LPCTSTR regValVadEnabled = L"sileroVadEnabled";
+-static const LPCTSTR regValVadEnabled = L"sileroVadEnabled";
++static const LPCTSTR regValVadEnabled = L"sileroVadEnabledV2";
  
-@@ -249,7 +250,7 @@ enum struct TranscribeDlg::eOutputFormat : uint8_t
+ static bool getApplicationDirectory( CString& directory )
+ {
+@@ -183,7 +185,7 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
+ 			vadModel = candidate;
+ 	}
+ 	vadModelPath.SetWindowText( vadModel );
+-	const uint32_t useVad = appState.dwordLoad( regValVadEnabled, vadModel.IsEmpty() ? 0u : 1u );
++	const uint32_t useVad = appState.dwordLoad( regValVadEnabled, 0u );
+ 	vadEnabled.SetCheck( useVad ? BST_CHECKED : BST_UNCHECKED );
+ 
+ 	if( appState.boolLoad( regValUseInputFolder ) )
+@@ -249,7 +251,7 @@ enum struct TranscribeDlg::eOutputFormat : uint8_t
  	TextTimestamps = 2,
  	SubRip = 3,
  	WebVTT = 4,
@@ -27,7 +58,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  };
  
  enum struct TranscribeDlg::eVisualState : uint8_t
-@@ -301,10 +302,10 @@ void TranscribeDlg::onBrowseMedia()
+@@ -301,10 +303,10 @@ void TranscribeDlg::onBrowseMedia()
  		setOutputPath( path );
  }
  
@@ -41,15 +72,312 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  };
  
  void TranscribeDlg::setOutputPath( const CString& input )
-@@ -755,6 +756,7 @@ HRESULT TranscribeDlg::transcribe()
- 						allTokens[ i ].time.begin.ticks = std::min( allTokens[ i ].time.begin.ticks, sourceDurationTicks );
- 						allTokens[ i ].time.end.ticks = std::min( allTokens[ i ].time.end.ticks, sourceDurationTicks );
- 						allTokens[ i ].timeDtw.ticks = std::min( allTokens[ i ].timeDtw.ticks, sourceDurationTicks );
-+						allTokens[ i ].timeDtwStart.ticks = std::min( allTokens[ i ].timeDtwStart.ticks, sourceDurationTicks );
- 					}
- 				}
- 				retainedResults.push_back( part );
-@@ -914,95 +916,76 @@ HRESULT TranscribeDlg::writeSubRip( const sSegment* const segments, const size_t
+@@ -390,7 +392,7 @@ void TranscribeDlg::updateVadControls()
+ 		vadEnabled.SetWindowText( L"Silero VAD unavailable (onnxruntime.dll missing)" );
+ 	}
+ 	else
+-		vadEnabled.SetWindowText( L"Use Silero VAD to skip silent sections (CPU)" );
++		vadEnabled.SetWindowText( L"Use Silero VAD (experimental; speech only)" );
+ 
+ 	const BOOL enabled = runtimeAvailable && isChecked( vadEnabled ) ? TRUE : FALSE;
+ 	vadEnabled.EnableWindow( runtimeAvailable ? TRUE : FALSE );
+@@ -491,7 +493,26 @@ void TranscribeDlg::onTranscribe()
+ 
+ void __stdcall TranscribeDlg::poolCallback() noexcept
+ {
++	// Write into a temporary file, so a failed or cancelled run can't destroy an existing result
++	const CString finalPath = transcribeArgs.pathOutput;
++	const bool hasOutput = transcribeArgs.format != eOutputFormat::None;
++	if( hasOutput )
++		transcribeArgs.pathOutput = finalPath + L".part";
+ 	HRESULT hr = transcribe();
++	if( hasOutput )
++	{
++		WIN32_FILE_ATTRIBUTE_DATA info{};
++		// Every writer emits at least the UTF-8 BOM, an empty file means nothing was written
++		const bool written = GetFileAttributesExW( transcribeArgs.pathOutput, GetFileExInfoStandard, &info ) && info.nFileSizeLow != 0;
++		if( SUCCEEDED( hr ) && written )
++		{
++			if( !MoveFileExW( transcribeArgs.pathOutput, finalPath, MOVEFILE_REPLACE_EXISTING ) )
++				hr = HRESULT_FROM_WIN32( GetLastError() );
++		}
++		else
++			DeleteFileW( transcribeArgs.pathOutput );
++		transcribeArgs.pathOutput = finalPath;
++	}
+ 	PostMessage( WM_CALLBACK_STATUS, (WPARAM)hr );
+ }
+ 
+@@ -563,6 +584,11 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHan
+ 	message += L"\nRelative processing speed: ";
+ 	double mul = (double)media / (double)elapsed;
+ 	message.AppendFormat( L"%g", mul );
++	if( !transcribeArgs.vadNote.IsEmpty() )
++	{
++		message += L"\n\n";
++		message += transcribeArgs.vadNote;
++	}
+ 
+ 	MessageBox( message, L"Transcribe Completed", MB_OK | MB_ICONINFORMATION );
+ 	return 0;
+@@ -580,6 +606,9 @@ HRESULT TranscribeDlg::transcribe()
+ 	transcribeArgs.startTime = GetTickCount64();
+ 	clearLastError();
+ 	transcribeArgs.errorMessage = L"";
++	transcribeArgs.mediaDuration = 0;
++	transcribeArgs.vadNote = L"";
++	transcribeArgs.progressTicks = 0;
+ 
+ 	using namespace Whisper;
+ 	const eOutputFormat format = transcribeArgs.format;
+@@ -621,6 +650,24 @@ HRESULT TranscribeDlg::transcribe()
+ 	fullParams.encoder_begin_callback = &encoderBeginCallback;
+ 	fullParams.encoder_begin_callback_user_data = this;
+ 
++	auto resetContext = [ & ]() -> HRESULT
++	{
++		// A fresh context forgets the state of the failed attempt
++		context.Release();
++		CHECK_EX( appState.model->createContext( &context ) );
++		CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
++		fullParams.language = transcribeArgs.language;
++		fullParams.setFlag( eFullParamsFlags::Translate, transcribeArgs.translate );
++		fullParams.resetFlag( eFullParamsFlags::PrintRealtime );
++		if( format == eOutputFormat::SubRipWords )
++			fullParams.setFlag( eFullParamsFlags::TokenTimestamps );
++		fullParams.new_segment_callback = &newSegmentCallbackStatic;
++		fullParams.new_segment_callback_user_data = this;
++		fullParams.encoder_begin_callback = &encoderBeginCallback;
++		fullParams.encoder_begin_callback_user_data = this;
++		return S_OK;
++	};
++
+ 	if( transcribeArgs.useVad )
+ 	{
+ 		const float* const pcm = fullBuffer->getPcmMono();
+@@ -641,134 +688,88 @@ HRESULT TranscribeDlg::transcribe()
+ 			return S_OK;
+ 		if( FAILED( vadHr ) )
+ 		{
+-			transcribeArgs.errorMessage = vadError.empty() ? L"Silero VAD failed. Check the ONNX model and runtime files." : vadError.c_str();
+-			return vadHr;
++			// VAD is advisory only: transcribe the original recording, and tell the user
++			transcribeArgs.vadNote = L"Speech detection failed, the whole recording was transcribed";
++			if( !vadError.empty() )
++			{
++				transcribeArgs.vadNote += L": ";
++				transcribeArgs.vadNote += vadError.c_str();
++			}
++			goto fullFileTranscription;
+ 		}
+ 
+-		if( detectedSpeech.empty() )
++		// Cut out only the long silences and transcribe everything else in one pass. A single run
++		// keeps the context between sentences, fills every 30 second window, and a short word
++		// the detector missed stays inside the padding around its neighbours.
++		const std::vector<WhisperDesktop::VadPlan::Chunk> plan = WhisperDesktop::VadPlan::makePlan( detectedSpeech, sampleCount );
++		if( !WhisperDesktop::VadPlan::worthUsing( plan, sampleCount ) )
+ 		{
+-			CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
+-			transcribeArgs.noSpeechDetected.store( true, std::memory_order_relaxed );
+-			return S_OK;
++			transcribeArgs.vadNote = detectedSpeech.empty() ?
++				L"No speech was detected, the whole recording was transcribed" :
++				L"Silence is under 10% of the recording, it was transcribed whole";
++			goto fullFileTranscription;
+ 		}
+ 
+-		const size_t contextPad = vadAudioSampleRate / 4;
+-		const size_t minimumRun = vadAudioSampleRate * 13 / 10;
+-		const size_t maximumRun = vadAudioSampleRate * 28;
+-		std::vector<WhisperDesktop::SpeechRegion> runs;
+-		for( const auto& region : detectedSpeech )
+-		{
+-			size_t start = region.startSample > contextPad ? region.startSample - contextPad : 0;
+-			size_t end = std::min( sampleCount, region.endSample + contextPad );
+-			if( end - start < minimumRun )
+-			{
+-				const size_t missing = minimumRun - ( end - start );
+-				const size_t before = std::min( start, missing / 2 );
+-				start -= before;
+-				end = std::min( sampleCount, end + ( missing - before ) );
+-				if( end - start < minimumRun )
+-					start = end > minimumRun ? end - minimumRun : 0;
+-			}
++		const std::vector<float> packed = WhisperDesktop::VadPlan::packAudio( plan, pcm );
++		CComPtr<iAudioBuffer> speechBuffer;
++		CHECK_EX( createVadSpeechBuffer( packed.data(), packed.size(), 0, speechBuffer ) );
+ 
+-			if( !runs.empty() )
+-			{
+-				const size_t combinedEnd = std::max( runs.back().endSample, end );
+-				if( start <= runs.back().endSample &&
+-					combinedEnd - runs.back().startSample <= maximumRun )
+-				{
+-					runs.back().endSample = combinedEnd;
+-					continue;
+-				}
+-				if( start < runs.back().endSample )
+-					start = runs.back().endSample;
+-			}
+-			if( end > start )
+-				runs.push_back( { start, end } );
+-		}
+-		if( runs.empty() )
++		transcribeArgs.progressTicks = (uint64_t)packed.size() * 10'000'000ULL / vadAudioSampleRate;
++		const HRESULT runHr = context->runFull( fullParams, speechBuffer );
++		transcribeArgs.progressTicks = 0;
++		if( runHr == S_FALSE || FAILED( runHr ) )
+ 		{
+-			transcribeArgs.errorMessage = L"Speech was detected, but no usable audio interval could be constructed.";
+-			return E_FAIL;
++			transcribeArgs.vadNote = L"Transcribing the speech parts failed, the whole recording was transcribed";
++			CHECK_EX( resetContext() );
++			goto fullFileTranscription;
+ 		}
+ 
+-		size_t totalSpeechSamples = 0;
+-		for( const auto& run : runs )
+-			totalSpeechSamples += run.endSample - run.startSample;
+-		size_t completedSpeechSamples = 0;
++		CComPtr<iTranscribeResult> part;
++		CHECK_EX( context->getResults( transcribeArgs.resultFlags | eResultFlags::NewObject, &part ) );
++		sTranscribeLength partLength{};
++		CHECK_EX( part->getSize( partLength ) );
++		const bool stopped = transcribeArgs.cancelRequested.load( std::memory_order_relaxed );
++		if( partLength.countSegments == 0 && !stopped )
++		{
++			// Silero may select music or noise but no words
++			transcribeArgs.vadNote = L"No words were found in the speech parts, the whole recording was transcribed";
++			CHECK_EX( resetContext() );
++			goto fullFileTranscription;
++		}
+ 
++		// The result is on the packed timeline, move the times back to the original one
+ 		std::vector<sSegment> allSegments;
+ 		std::vector<sToken> allTokens;
+-		// Each result object is retained because segment text pointers refer to its storage.
+-		std::vector<CComPtr<iTranscribeResult>> retainedResults;
+-		// NoContext clears previous-run state once at the beginning of each call.
+-		// Prompt tokens still carry across the internal windows of this run.
+-		fullParams.setFlag( eFullParamsFlags::NoContext );
+-		const uint64_t sourceDurationTicks =
+-			(uint64_t)sampleCount * 10'000'000ULL / vadAudioSampleRate;
+-
+-		for( const auto& run : runs )
+-		{
+-			if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+-				break;
+-
+-			CComPtr<iAudioBuffer> speechBuffer;
+-			CHECK_EX( createVadSpeechBuffer(
+-				pcm + run.startSample, run.endSample - run.startSample,
+-				run.startSample, speechBuffer ) );
++		if( partLength.countSegments > 0 )
++			allSegments.assign( part->getSegments(), part->getSegments() + partLength.countSegments );
++		if( partLength.countTokens > 0 && part->getTokens() != nullptr )
++			allTokens.assign( part->getTokens(), part->getTokens() + partLength.countTokens );
+ 
+-			const HRESULT runHr = context->runFull( fullParams, speechBuffer );
+-			if( runHr == S_FALSE )
+-			{
+-				transcribeArgs.errorMessage = L"Whisper skipped an audio interval shorter than one second.";
+-				return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
+-			}
+-			if( FAILED( runHr ) )
+-				return runHr;
+-
+-			const bool stoppedAfterRun = transcribeArgs.cancelRequested.load( std::memory_order_relaxed );
+-			if( format != eOutputFormat::None )
+-			{
+-				CComPtr<iTranscribeResult> part;
+-				CHECK_EX( context->getResults( transcribeArgs.resultFlags | eResultFlags::NewObject, &part ) );
+-				sTranscribeLength partLength{};
+-				CHECK_EX( part->getSize( partLength ) );
+-				const uint32_t tokenBase = (uint32_t)allTokens.size();
+-				const sSegment* const partSegments = part->getSegments();
+-				const sToken* const partTokens = part->getTokens();
+-
+-				for( uint32_t i = 0; i < partLength.countSegments; i++ )
+-				{
+-					sSegment segment = partSegments[ i ];
+-					segment.firstToken += tokenBase;
+-					segment.time.begin.ticks = std::min( segment.time.begin.ticks, sourceDurationTicks );
+-					segment.time.end.ticks = std::min( segment.time.end.ticks, sourceDurationTicks );
+-					if( segment.time.end.ticks < segment.time.begin.ticks )
+-						segment.time.end.ticks = segment.time.begin.ticks;
+-					allSegments.push_back( segment );
+-				}
+-				if( partLength.countTokens != 0 && partTokens != nullptr )
+-				{
+-					const size_t firstNewToken = allTokens.size();
+-					allTokens.insert( allTokens.end(), partTokens, partTokens + partLength.countTokens );
+-					for( size_t i = firstNewToken; i < allTokens.size(); i++ )
+-					{
+-						allTokens[ i ].time.begin.ticks = std::min( allTokens[ i ].time.begin.ticks, sourceDurationTicks );
+-						allTokens[ i ].time.end.ticks = std::min( allTokens[ i ].time.end.ticks, sourceDurationTicks );
+-						allTokens[ i ].timeDtw.ticks = std::min( allTokens[ i ].timeDtw.ticks, sourceDurationTicks );
+-					}
+-				}
+-				retainedResults.push_back( part );
+-			}
+-
+-			if( stoppedAfterRun )
+-				break;
+-
+-			completedSpeechSamples += run.endSample - run.startSample;
+-			const int progress = totalSpeechSamples == 0 ? progressMaxInteger :
+-				(int)( completedSpeechSamples * (uint64_t)progressMaxInteger / totalSpeechSamples );
+-			progressBar.PostMessage( PBM_SETPOS, progress, 0 );
++		const uint64_t sourceDurationTicks = (uint64_t)sampleCount * 10'000'000ULL / vadAudioSampleRate;
++		auto toSource = [ & ]( uint64_t& ticks, bool isEnd )
++		{
++			ticks = std::min( WhisperDesktop::VadPlan::toSourceTicks( plan, ticks, isEnd ), sourceDurationTicks );
++		};
++		for( sSegment& seg : allSegments )
++		{
++			toSource( seg.time.begin.ticks, false );
++			toSource( seg.time.end.ticks, true );
++			if( seg.time.end.ticks < seg.time.begin.ticks )
++				seg.time.end.ticks = seg.time.begin.ticks;
++		}
++		for( sToken& tok : allTokens )
++		{
++			toSource( tok.time.begin.ticks, false );
++			toSource( tok.time.end.ticks, true );
++			if( tok.timeDtw.ticks > 0 )
++				toSource( tok.timeDtw.ticks, true );
++			if( tok.timeDtwStart.ticks > 0 && tok.timeDtwStart.ticks != UINT64_MAX )
++				toSource( tok.timeDtwStart.ticks, false );
+ 		}
+ 
++		const size_t removed = sampleCount - std::min( sampleCount, WhisperDesktop::VadPlan::packedLength( plan ) );
++		transcribeArgs.vadNote.Format( L"Speech detection skipped %.0f%% of the recording (silences over 2 seconds)", 100.0 * (double)removed / (double)sampleCount );
++
+ 		CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
+ 		CHECK_EX( context->timingsPrint() );
+ 		if( format == eOutputFormat::None )
+@@ -785,11 +786,18 @@ HRESULT TranscribeDlg::transcribe()
+ 		}
+ 	}
+ 
+-	// With VAD disabled, keep the existing streaming GPU transcription path unchanged.
++fullFileTranscription:
++	// VAD is only an optional accelerator. This original full-file Whisper path
++	// remains the authority whenever VAD returns no reliable transcription.
+ 	sProgressSink progressSink{ &progressCallbackStatic, this };
+ 	HRESULT transcriptionHr = S_OK;
+ 	if( format == eOutputFormat::SubRipWords )
++	{
++		// runFull() has no progress sink, the segment callback reports the progress instead
++		transcribeArgs.progressTicks = (uint64_t)fullBuffer->countSamples() * 10'000'000ULL / vadAudioSampleRate;
+ 		transcriptionHr = context->runFull( fullParams, fullBuffer );
++		transcribeArgs.progressTicks = 0;
++	}
+ 	else
+ 		transcriptionHr = context->runStreamed( fullParams, progressSink, reader );
+ 	if( transcriptionHr == S_FALSE )
+@@ -914,95 +922,55 @@ HRESULT TranscribeDlg::writeSubRip( const sSegment* const segments, const size_t
  	return S_OK;
  }
  
@@ -150,27 +478,6 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +	for( size_t i = 0; i < length; i++ )
 +	{
 +		const sSegment& seg = segments[ i ];
-+		bool hasDtw = false;
-+		for( uint32_t j = 0; j < seg.countTokens; j++ )
-+		{
-+			const sToken& token = tokens[ seg.firstToken + j ];
-+			if( !( token.flags & eTokenFlags::Special ) && token.timeDtw.ticks > 0 )
-+				{ hasDtw = true; break; }
-+		}
-+		if( !hasDtw )
-+		{
-+			CStringA line;
-+			cue++;
-+			line.Format( "%u\r\n", cue );
-+			printTime( line, seg.time.begin, true );
-+			line += " --> ";
-+			printTime( line, seg.time.end, true );
-+			line += "\r\n";
-+			line += skipBlank( seg.text );
-+			line += "\r\n\r\n";
-+			CHECK( write( file, line ) );
-+			continue;
-+		}
 +		CStringA wordText;
 +		const sToken* wordFirst = nullptr;
 +		const sToken* wordLast = nullptr;
@@ -178,7 +485,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +		{
 +			if( nullptr == wordFirst || nullptr == wordLast || wordText.IsEmpty() ) return S_OK;
 +			WhisperDesktop::Dtw::WordInterval interval;
-+			if( WhisperDesktop::Dtw::resolveWordInterval(
++			if( WhisperDesktop::Dtw::resolveWordIntervalPreservingText(
 +				wordFirst->timeDtwStart.ticks, wordLast->timeDtw.ticks,
 +				wordFirst->time.begin.ticks, wordLast->time.end.ticks,
 +				seg.time.begin.ticks, seg.time.end.ticks, interval ) )
@@ -215,11 +522,274 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  HRESULT TranscribeDlg::writeWebVTT( const sSegment* const segments, const size_t length, CAtlFile& file )
  {
  	CHECK( writeUtf8Bom( file ) );
+@@ -1031,6 +999,15 @@ inline HRESULT TranscribeDlg::newSegmentCallback( Whisper::iContext* ctx, uint32
+ 	using namespace Whisper;
+ 	CComPtr<iTranscribeResult> result;
+ 	CHECK( ctx->getResults( transcribeArgs.resultFlags, &result ) );
++	if( transcribeArgs.progressTicks > 0 )
++	{
++		sTranscribeLength len{};
++		if( SUCCEEDED( result->getSize( len ) ) && len.countSegments > 0 )
++		{
++			const double p = (double)result->getSegments()[ len.countSegments - 1 ].time.end.ticks / (double)transcribeArgs.progressTicks;
++			progressCallback( std::min( 1.0, p ) );
++		}
++	}
+ 	return logNewSegments( result, n_new );
+ }
+ 
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.h b/Examples/WhisperDesktop/TranscribeDlg.h
+index eeadaee..213eb03 100644
+--- a/Examples/WhisperDesktop/TranscribeDlg.h
++++ b/Examples/WhisperDesktop/TranscribeDlg.h
+@@ -128,6 +128,10 @@ private:
+ 		CString errorMessage;
+ 		bool useVad = false;
+ 		CString pathVadModel;
++		// Shown after the run: what the speech detection did
++		CString vadNote;
++		// Length of the audio of a runFull() call, in ticks, to report progress from the segment callback
++		uint64_t progressTicks = 0;
+ 	};
+ 	TranscribeArgs transcribeArgs;
+ 
+diff --git a/Examples/WhisperDesktop/VadPlan.h b/Examples/WhisperDesktop/VadPlan.h
+new file mode 100644
+index 0000000..981165b
+--- /dev/null
++++ b/Examples/WhisperDesktop/VadPlan.h
+@@ -0,0 +1,89 @@
++#pragma once
++// Turns speech regions into one packed buffer for Whisper, plus a map back to the original timeline.
++// Only long silences are removed, so a detector which misses a short word doesn't drop it.
++// Portable C++17, tested by Tools/PortableTests
++#include <cstddef>
++#include <cstdint>
++#include <vector>
++#include <algorithm>
++
++namespace WhisperDesktop { namespace VadPlan
++{
++	constexpr size_t sampleRate = 16000;
++	// Silences shorter than this stay in the audio
++	constexpr size_t keepGap = sampleRate * 2;
++	// Audio kept before and after every detection
++	constexpr size_t pad = sampleRate * 4 / 10;
++	// Silence inserted where a long pause was cut out
++	constexpr size_t joinSilence = sampleRate / 5;
++
++	struct Chunk { size_t source, packed, length; };
++
++	// `regions` are sorted [ startSample, endSample ) detections
++	template<class Region>
++	inline std::vector<Chunk> makePlan( const std::vector<Region>& regions, size_t totalSamples )
++	{
++		std::vector<Chunk> res;
++		for( const Region& r : regions )
++		{
++			if( r.endSample <= r.startSample || r.startSample >= totalSamples )
++				continue;
++			const size_t start = r.startSample > pad ? r.startSample - pad : 0;
++			const size_t end = std::min( totalSamples, r.endSample + pad );
++			if( !res.empty() && start < res.back().source + res.back().length + keepGap )
++			{
++				Chunk& c = res.back();
++				c.length = std::max( c.source + c.length, end ) - c.source;
++				continue;
++			}
++			res.push_back( { start, 0, end - start } );
++		}
++		size_t packed = 0;
++		for( Chunk& c : res )
++		{
++			c.packed = packed;
++			packed += c.length + joinSilence;
++		}
++		return res;
++	}
++
++	inline size_t packedLength( const std::vector<Chunk>& plan )
++	{
++		return plan.empty() ? 0 : plan.back().packed + plan.back().length;
++	}
++
++	// VAD is only worth it when it removes a noticeable part of the recording
++	inline bool worthUsing( const std::vector<Chunk>& plan, size_t totalSamples )
++	{
++		return !plan.empty() && packedLength( plan ) < totalSamples - totalSamples / 10;
++	}
++
++	inline std::vector<float> packAudio( const std::vector<Chunk>& plan, const float* pcm )
++	{
++		std::vector<float> res( packedLength( plan ), 0.0f );
++		for( const Chunk& c : plan )
++			std::copy( pcm + c.source, pcm + c.source + c.length, res.begin() + c.packed );
++		return res;
++	}
++
++	// Convert a time in the packed audio, in 100 ns ticks, to the original timeline.
++	// `isEnd` makes a boundary between two chunks belong to the earlier one.
++	inline uint64_t toSourceTicks( const std::vector<Chunk>& plan, uint64_t ticks, bool isEnd )
++	{
++		constexpr uint64_t ticksPerSample = 10'000'000 / sampleRate;
++		if( plan.empty() )
++			return ticks;
++		size_t i = 0;
++		while( i + 1 < plan.size() )
++		{
++			const uint64_t next = plan[ i + 1 ].packed * ticksPerSample;
++			if( isEnd ? ticks <= next : ticks < next )
++				break;
++			i++;
++		}
++		const Chunk& c = plan[ i ];
++		const uint64_t begin = c.packed * ticksPerSample;
++		const uint64_t offset = ticks > begin ? ticks - begin : 0;
++		return c.source * ticksPerSample + std::min<uint64_t>( offset, c.length * ticksPerSample );
++	}
++} }
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.cpp b/Examples/WhisperDesktop/WhisperDesktop.cpp
+index 87ee0a4..f7bd543 100644
+--- a/Examples/WhisperDesktop/WhisperDesktop.cpp
++++ b/Examples/WhisperDesktop/WhisperDesktop.cpp
+@@ -5,6 +5,12 @@
+ #include "TranscribeDlg.h"
+ #include "CaptureDlg.h"
+ 
++namespace
++{
++	// CComObject<T> locks the ATL module during construction and unlocks it on release.
++	CAppModule atlModule;
++}
++
+ static HRESULT dialogLoadModel( AppState& appState )
+ {
+ 	LoadModelDlg loadDialog{ appState };
+@@ -41,8 +47,21 @@ static const std::array<pfnDialog, 4> s_dialogs =
+ 
+ int __stdcall wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nCmdShow )
+ {
++	HRESULT hr = atlModule.Init( nullptr, hInstance );
++	if( FAILED( hr ) )
++	{
++		reportFatalError( "ATL module initialization failed", hr );
++		return hr;
++	}
++
++	// Keep the ATL module alive until AppState and all dialogs have been destroyed.
++	struct AtlModuleLifetime
++	{
++		~AtlModuleLifetime() { atlModule.Term(); }
++	} atlModuleLifetime;
++
+ 	AppState appState;
+-	HRESULT hr = appState.startup();
++	hr = appState.startup();
+ 	if( FAILED( hr ) )
+ 		return hr;
+ 
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.rc b/Examples/WhisperDesktop/WhisperDesktop.rc
+index 7b54678..7ec27d4 100644
+--- a/Examples/WhisperDesktop/WhisperDesktop.rc
++++ b/Examples/WhisperDesktop/WhisperDesktop.rc
+@@ -82,12 +82,12 @@ BEGIN
+     PUSHBUTTON      "Transcribe",IDC_TRANSCRIBE,246,100,50,14
+     CONTROL         "",IDC_TRANSCRIBE_PROGRESS,"msctls_progress32",PBS_SMOOTH | NOT WS_VISIBLE | WS_BORDER,14,121,281,6
+ 
+-    GROUPBOX        "Speech Activity Detection (optional)",IDC_STATIC,7,136,296,82
+-    CONTROL         "Use Silero VAD to skip silent sections (CPU)",IDC_VAD_ENABLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,153,220,10
++    GROUPBOX        "Silero Speech Detection (experimental)",IDC_STATIC,7,136,296,82
++    CONTROL         "Use Silero VAD (experimental; speech only)",IDC_VAD_ENABLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,153,280,10
+     LTEXT           "ONNX model:",IDC_STATIC,14,176,49,8
+     EDITTEXT        IDC_VAD_MODEL,67,173,210,12,ES_AUTOHSCROLL
+     PUSHBUTTON      "...",IDC_VAD_BROWSE,280,172,16,14
+-    LTEXT           "Whisper transcription continues to use the GPU model above.",IDC_STATIC,14,195,275,8
++    LTEXT           "May miss singing/music; regular mode is safer for songs.",IDC_STATIC,14,195,275,8
+ 
+     PUSHBUTTON      "Back",IDC_BACK,7,236,50,14
+     PUSHBUTTON      "Audio Capture",IDC_CAPTURE,121,236,72,14
+diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlModuleTests.cpp
+new file mode 100644
+index 0000000..5a7749d
+--- /dev/null
++++ b/Tools/AtlModuleTests/AtlModuleTests.cpp
+@@ -0,0 +1,45 @@
++#include "../../Examples/WhisperDesktop/framework.h"
++#include "../../Examples/WhisperDesktop/Utils/WTL/atlapp.h"
++#include <atlcom.h>
++#include <cstdio>
++
++namespace
++{
++	// CComObject's constructor/destructor take the ATL module lock. This probe
++	// exercises the same CComObject creation path used by VadSpeechAudioBuffer.
++	struct ModuleProbe : public CComObjectRootEx<CComMultiThreadModel>
++	{
++		BEGIN_COM_MAP( ModuleProbe )
++		END_COM_MAP()
++	};
++}
++
++int main()
++{
++	CAppModule module;
++	HRESULT hr = module.Init( nullptr, GetModuleHandleW( nullptr ) );
++	if( FAILED( hr ) )
++	{
++		std::printf( "CAppModule::Init failed: 0x%08lX\n", (unsigned long)hr );
++		return 1;
++	}
++
++	struct ModuleLifetime
++	{
++		CAppModule& module;
++		~ModuleLifetime() { module.Term(); }
++	} lifetime{ module };
++
++	CComObject<ModuleProbe>* probe = nullptr;
++	hr = CComObject<ModuleProbe>::CreateInstance( &probe );
++	if( FAILED( hr ) || nullptr == probe )
++	{
++		std::printf( "CComObject::CreateInstance failed: 0x%08lX\n", (unsigned long)hr );
++		return 2;
++	}
++
++	probe->AddRef();
++	probe->Release();
++	std::puts( "ATL module / CComObject lifetime smoke test passed." );
++	return 0;
++}
+diff --git a/Tools/AtlModuleTests/AtlModuleTests.vcxproj b/Tools/AtlModuleTests/AtlModuleTests.vcxproj
+new file mode 100644
+index 0000000..9ef4f7e
+--- /dev/null
++++ b/Tools/AtlModuleTests/AtlModuleTests.vcxproj
+@@ -0,0 +1,19 @@
++<?xml version="1.0" encoding="utf-8"?>
++<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
++  <ItemGroup Label="ProjectConfigurations">
++    <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
++    <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration>
++  </ItemGroup>
++  <PropertyGroup Label="Globals">
++    <VCProjectVersion>16.0</VCProjectVersion><Keyword>Win32Proj</Keyword><ProjectGuid>{BEAD7019-813D-447B-B18E-71B7EF223D12}</ProjectGuid><RootNamespace>AtlModuleTests</RootNamespace><WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
++  </PropertyGroup>
++  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
++  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration"><ConfigurationType>Application</ConfigurationType><UseDebugLibraries>true</UseDebugLibraries><PlatformToolset>v145</PlatformToolset><CharacterSet>Unicode</CharacterSet></PropertyGroup>
++  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration"><ConfigurationType>Application</ConfigurationType><UseDebugLibraries>false</UseDebugLibraries><PlatformToolset>v145</PlatformToolset><CharacterSet>Unicode</CharacterSet></PropertyGroup>
++  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
++  <ImportGroup Label="ExtensionSettings" /><ImportGroup Label="Shared" /><PropertyGroup Label="UserMacros" />
++  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'"><ClCompile><WarningLevel>Level4</WarningLevel><SDLCheck>true</SDLCheck><ConformanceMode>true</ConformanceMode><LanguageStandard>stdcpp20</LanguageStandard><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile><Link><SubSystem>Console</SubSystem><GenerateDebugInformation>true</GenerateDebugInformation></Link></ItemDefinitionGroup>
++  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'"><ClCompile><WarningLevel>Level4</WarningLevel><SDLCheck>true</SDLCheck><ConformanceMode>true</ConformanceMode><LanguageStandard>stdcpp20</LanguageStandard><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile><Link><SubSystem>Console</SubSystem><GenerateDebugInformation>true</GenerateDebugInformation></Link></ItemDefinitionGroup>
++  <ItemGroup><ClCompile Include="AtlModuleTests.cpp" /></ItemGroup>
++  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
++</Project>
 diff --git a/Tools/DtwAlignmentTests/DtwAlignmentTests.cpp b/Tools/DtwAlignmentTests/DtwAlignmentTests.cpp
 new file mode 100644
+index 0000000..1c6a8e3
 --- /dev/null
 +++ b/Tools/DtwAlignmentTests/DtwAlignmentTests.cpp
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,55 @@
 +#include "../../Whisper/Whisper/DtwAlignment.h"
 +#include "../../Whisper/Whisper/DtwWordTiming.h"
 +#include "../../Whisper/API/TranscribeStructs.h"
@@ -264,6 +834,8 @@ new file mode 100644
 + if(WhisperDesktop::Dtw::resolveWordInterval(0,0,300,300,100,900,v))return false;
 + if(!WhisperDesktop::Dtw::resolveWordInterval(0,200,0,200,0,900,v)||v.startTicks!=0||v.endTicks!=200)return false;
 + if(!WhisperDesktop::Dtw::resolveWordInterval(UINT64_MAX,700,320,500,100,900,v)||v.startTicks!=320||v.endTicks!=500)return false;
++ if(!WhisperDesktop::Dtw::resolveWordIntervalPreservingText(0,0,300,300,100,900,v)||v.startTicks!=100||v.endTicks!=900)return false;
++ if(WhisperDesktop::Dtw::resolveWordIntervalPreservingText(0,0,300,300,500,500,v))return false;
 + return true;
 +}
 +}
@@ -275,6 +847,7 @@ new file mode 100644
 +}
 diff --git a/Tools/DtwAlignmentTests/DtwAlignmentTests.vcxproj b/Tools/DtwAlignmentTests/DtwAlignmentTests.vcxproj
 new file mode 100644
+index 0000000..3c2a220
 --- /dev/null
 +++ b/Tools/DtwAlignmentTests/DtwAlignmentTests.vcxproj
 @@ -0,0 +1,19 @@
@@ -297,7 +870,91 @@ new file mode 100644
 +<ItemGroup><ClCompile Include="DtwAlignmentTests.cpp" /></ItemGroup>
 +<Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 +</Project>
+diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
+new file mode 100644
+index 0000000..0c9bd04
+--- /dev/null
++++ b/Tools/PortableTests/main.cpp
+@@ -0,0 +1,77 @@
++// g++ -std=c++17 -O2 Tools/PortableTests/main.cpp -o portable-tests
++#include "../../Examples/WhisperDesktop/VadPlan.h"
++#include "../../Whisper/Whisper/DecodeFallback.h"
++#include <cstdio>
++#include <random>
++
++static int failures = 0;
++#define CHECK_TRUE( x ) do { if( !( x ) ) { std::printf( "FAIL line %d: %s\n", __LINE__, #x ); failures++; } } while( 0 )
++
++struct Region { size_t startSample, endSample; };
++
++int main()
++{
++	using namespace WhisperDesktop;
++	constexpr size_t s = VadPlan::sampleRate;
++	constexpr uint64_t sec = 10'000'000;
++
++	// A short pause is kept, a long one is cut
++	auto plan = VadPlan::makePlan( std::vector<Region>{ { 5 * s, 6 * s }, { 7 * s, 8 * s }, { 30 * s, 31 * s } }, 60 * s );
++	CHECK_TRUE( plan.size() == 2 );
++	CHECK_TRUE( plan[ 0 ].source == 5 * s - VadPlan::pad && plan[ 0 ].length == 3 * s + 2 * VadPlan::pad );
++	CHECK_TRUE( VadPlan::worthUsing( plan, 60 * s ) );
++	CHECK_TRUE( VadPlan::toSourceTicks( plan, 0, false ) == 46 * sec / 10 );
++	const uint64_t second = plan[ 1 ].packed * 625;
++	CHECK_TRUE( VadPlan::toSourceTicks( plan, second, false ) == 296 * sec / 10 );
++	CHECK_TRUE( VadPlan::toSourceTicks( plan, second, true ) == 84 * sec / 10 );
++	// Mostly speech: not worth cutting
++	CHECK_TRUE( !VadPlan::worthUsing( VadPlan::makePlan( std::vector<Region>{ { 0, 59 * s } }, 60 * s ), 60 * s ) );
++	CHECK_TRUE( VadPlan::makePlan( std::vector<Region>{}, 60 * s ).empty() );
++
++	// Random inputs: every detected sample survives, and the time map is monotonic
++	std::mt19937 rng( 1 );
++	for( int iter = 0; iter < 2000; iter++ )
++	{
++		std::vector<Region> regions;
++		size_t pos = 0;
++		const size_t total = 120 * s;
++		while( true )
++		{
++			const size_t a = pos + rng() % ( 6 * s ), b = a + 1 + rng() % ( 4 * s );
++			if( b > total ) break;
++			regions.push_back( { a, b } );
++			pos = b;
++		}
++		const auto p = VadPlan::makePlan( regions, total );
++		for( const Region& r : regions )
++		{
++			bool covered = false;
++			for( const auto& c : p )
++				covered |= r.startSample >= c.source && r.endSample <= c.source + c.length;
++			CHECK_TRUE( covered );
++		}
++		uint64_t previous = 0;
++		for( uint64_t t = 0; t <= VadPlan::packedLength( p ) * 625; t += sec / 7 )
++		{
++			const uint64_t m = VadPlan::toSourceTicks( p, t, false );
++			CHECK_TRUE( m >= previous && m <= total * 625 );
++			previous = m;
++		}
++	}
++
++	using namespace Whisper::Fallback;
++	std::vector<int> loop( 100, 7 ), varied;
++	for( int i = 0; i < 100; i++ ) varied.push_back( i );
++	CHECK_TRUE( isBadDecode( loop, -0.1 ) );
++	CHECK_TRUE( !isBadDecode( varied, -0.1 ) );
++	CHECK_TRUE( isBadDecode( varied, -1.5 ) );
++	CHECK_TRUE( !isBadDecode( std::vector<int>{}, -9 ) );
++	const std::vector<std::pair<double, int>> probs{ { 0.7, 1 }, { 0.3, 2 }, { -1e30, 3 }, { 0.5, 4 } };
++	const auto not4 = []( int id ) { return id != 4; };
++	CHECK_TRUE( sampleWithTemperature( probs, 1.0f, 0.0, not4 ) == 1 );
++	CHECK_TRUE( sampleWithTemperature( probs, 1.0f, 0.999999, not4 ) == 2 );
++	CHECK_TRUE( sampleWithTemperature( probs, 0.2f, 0.9, not4 ) == 1 );
++
++	std::printf( failures ? "%d failures\n" : "All portable tests passed\n", failures );
++	return failures ? 1 : 0;
++}
 diff --git a/Whisper/API/TranscribeStructs.h b/Whisper/API/TranscribeStructs.h
+index b1c44a2..6120c34 100644
 --- a/Whisper/API/TranscribeStructs.h
 +++ b/Whisper/API/TranscribeStructs.h
 @@ -1,5 +1,6 @@
@@ -337,6 +994,7 @@ diff --git a/Whisper/API/TranscribeStructs.h b/Whisper/API/TranscribeStructs.h
  }
 \ No newline at end of file
 diff --git a/Whisper/API/iTranscribeResult.cl.h b/Whisper/API/iTranscribeResult.cl.h
+index ab65178..6ed433d 100644
 --- a/Whisper/API/iTranscribeResult.cl.h
 +++ b/Whisper/API/iTranscribeResult.cl.h
 @@ -6,7 +6,7 @@ namespace Whisper
@@ -349,6 +1007,7 @@ diff --git a/Whisper/API/iTranscribeResult.cl.h b/Whisper/API/iTranscribeResult.
  		virtual HRESULT COMLIGHTCALL getSize( sTranscribeLength& rdi ) const = 0;
  		virtual const sSegment* COMLIGHTCALL getSegments() const = 0;
 diff --git a/Whisper/API/iTranscribeResult.h b/Whisper/API/iTranscribeResult.h
+index 27e0c0d..68d273a 100644
 --- a/Whisper/API/iTranscribeResult.h
 +++ b/Whisper/API/iTranscribeResult.h
 @@ -3,7 +3,7 @@
@@ -360,7 +1019,245 @@ diff --git a/Whisper/API/iTranscribeResult.h b/Whisper/API/iTranscribeResult.h
  	{
  		HRESULT __stdcall getSize( sTranscribeLength& rdi ) const;
  		const sSegment* __stdcall getSegments() const;
+diff --git a/Whisper/ML/MlContext.h b/Whisper/ML/MlContext.h
+index fbae2cb..53b15b6 100644
+--- a/Whisper/ML/MlContext.h
++++ b/Whisper/ML/MlContext.h
+@@ -49,13 +49,14 @@ namespace DirectCompute
+ 		// to need less memory for the scores
+ 		Tensor flashAttentionUnmasked( const Tensor& q, const Tensor& k, const Tensor& v );
+ 
++
++		void bindShader( eComputeShader cs );
++
++	protected:
+ 		// A view of the same memory which starts `firstElement` elements later, with the shape and the strides
+ 		// of the source. The caller cuts the shape down to the part which starts there.
+ 		Tensor viewOffset( const Tensor& a, uint32_t firstElement );
+ 
+-		void bindShader( eComputeShader cs );
+-
+-	protected:
+ 		void copyImpl( const Tensor& a, Tensor& res, bool downcastFp32 );
+ 
+ 		// Create a dense output tensor for the results of a computation
+diff --git a/Whisper/Whisper/ContextImpl.capture.cpp b/Whisper/Whisper/ContextImpl.capture.cpp
+index f7a0bac..a1255f3 100644
+--- a/Whisper/Whisper/ContextImpl.capture.cpp
++++ b/Whisper/Whisper/ContextImpl.capture.cpp
+@@ -176,7 +176,22 @@ namespace
+ 		}
+ 
+ 		HRESULT run();
+-	};
++
++		// Transcribe the audio which is still buffered when the user presses Stop
++		HRESULT flush()
++		{
++			WaitForThreadpoolWorkCallbacks( work, FALSE );
++			HRESULT hr = workStatus;
++			CHECK( hr );
++			if( 0 == detectVoice() )
++				return S_OK;
++			CHECK( postPoolWork() );
++			WaitForThreadpoolWorkCallbacks( work, FALSE );
++			hr = workStatus;
++			CHECK( hr );
++			return S_OK;
++		}
++		};
+ 
+ 	HRESULT Capture::startup( const iAudioCapture* ac )
+ 	{
+@@ -424,7 +439,7 @@ HRESULT COMLIGHTCALL ContextImpl::runCapture( const sFullParams& params, const s
+ 		HRESULT hr = capture.checkCancel();
+ 		CHECK( hr );
+ 		if( hr != S_OK )
+-			return S_OK;
++			return capture.flush();
+ 		CHECK( capture.run() );
+ 	}
+ }
+\ No newline at end of file
+diff --git a/Whisper/Whisper/ContextImpl.cpp b/Whisper/Whisper/ContextImpl.cpp
+index 253e961..1086279 100644
+--- a/Whisper/Whisper/ContextImpl.cpp
++++ b/Whisper/Whisper/ContextImpl.cpp
+@@ -2,6 +2,7 @@
+ #include "ContextImpl.h"
+ #include "Languages.h"
+ #include <limits>
++#include "DecodeFallback.h"
+ #include "../Utils/Trace/tracing.h"
+ using namespace Whisper;
+ 
+@@ -125,6 +126,22 @@ sTokenData ContextImpl::sampleBest( const float* probs, bool force_timestamp, bo
+ 		result.ptsum = (float)sum_ts;
+ 	}
+ 
++	// When a previous attempt looked broken, sample instead of taking the maximum
++	if( temperature > 0.0f )
++	{
++		std::uniform_real_distribution<double> unit( 0.0, 1.0 );
++		const int id = Fallback::sampleWithTemperature( probs_id, temperature, unit( rng ),
++			[ & ]( int tokenId ) { return tokenId <= vocab.token_eot || tokenId >= vocab.token_beg; } );
++		if( id >= 0 )
++		{
++			result.id = id;
++			result.p = probs[ id ];
++			if( id >= vocab.token_beg )
++				result.tid = id;
++			return result;
++		}
++	}
++
+ 	// find the top K tokens
+ 	const int top_k = 4;
+ 
+@@ -414,7 +431,7 @@ void ContextImpl::expComputeTokenLevelTimestamps( int i_segment, float thold_pt,
+ 					while( k < n_samples - 1 && this->energy[ k ] > thold )
+ 						k++;
+ 					tokens[ j ].t1 = sample_to_timestamp( k );
+-					if( j < ns - 1 && tokens[ j ].t1 > tokens[ j + 1 ].t0 )
++					if( j < n - 1 && tokens[ j ].t1 > tokens[ j + 1 ].t0 )
+ 						tokens[ j ].t1 = tokens[ j + 1 ].t0;
+ 					else
+ 						s1 = k;
+@@ -608,22 +625,36 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const
+ 
+ 		prompt.insert( prompt.end(), prompt_init.begin(), prompt_init.end() );
+ 
++		const std::vector<whisper_token> basePrompt = prompt;
+ 		int seek_delta = 100 * WHISPER_CHUNK_SIZE;
+-
+-		// print the prompt
+-		//printf("\n\n");
+-		//for (int i = 0; i < prompt.size(); i++) {
+-		//    printf("%s: prompt[%d] = %s\n", __func__, i, ctx->vocab.id_to_token[prompt[i]].c_str());
+-		//}
+-		//printf("\n\n");
+-
+-		// the accumulated transcription in the current iteration
+ 		int result_len = 0;
+-		tokens_cur.clear();
+-
+ 		bool failed = false;
+ 		bool has_ts = false; // have we already sampled a non-beg timestamp token for the current segment?
+ 
++		// Greedy decoding first. When the result looks broken (repetition loop, very low confidence, or no
++		// timestamps at all), decode the window again with sampling at a higher temperature, like whisper.cpp does.
++		struct Attempt
++		{
++			std::vector<sTokenData> tokens;
++			int resultLen = 0, seekDelta = 0;
++			double score = -INFINITY;
++			float temperature = 0;
++		};
++		Attempt best;
++		bool haveBest = false;
++
++		for( size_t attempt = 0; attempt < std::size( Fallback::temperatures ); attempt++ )
++		{
++		temperature = Fallback::temperatures[ attempt ];
++		rng.seed( (uint32_t)( 1234 + attempt ) );
++		prompt = basePrompt;
++		n_past = 0;
++		seek_delta = 100 * WHISPER_CHUNK_SIZE;
++		result_len = 0;
++		tokens_cur.clear();
++		failed = false;
++		has_ts = false;
++
+ 		{
+ 			// Measure "Decode" profiler value, both CPU and GPU times
+ 			auto prof = context.decodeProfiler();
+@@ -706,17 +737,62 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const
+ 			}
+ 		}
+ 		if( failed )
++			continue;
++
++		{
++			std::vector<int> ids;
++			double sumLog = 0;
++			bool hasText = false;
++			for( int k = 0; k < result_len; k++ )
++			{
++				ids.push_back( tokens_cur[ k ].id );
++				hasText |= ( tokens_cur[ k ].id < vocab.token_eot );
++				sumLog += std::log( std::max( 1e-9, (double)tokens_cur[ k ].p ) );
++			}
++			const double score = ids.empty() ? 0.0 : sumLog / (double)ids.size();
++			// An empty or text-free window is silence, no reason to retry it
++			const bool bad = hasText && Fallback::isBadDecode( ids, score );
++			if( !haveBest || score > best.score )
++			{
++				best.tokens = tokens_cur;
++				best.resultLen = result_len;
++				best.seekDelta = seek_delta;
++				best.score = score;
++				best.temperature = temperature;
++				haveBest = true;
++			}
++			if( !bad )
++			{
++				best.tokens = tokens_cur;
++				best.resultLen = result_len;
++				best.seekDelta = seek_delta;
++				best.temperature = temperature;
++				break;
++			}
++			logDebug( u8"%s: decoding attempt %zu at temperature %g looks broken, average log probability %g", __func__, attempt + 1, temperature, score );
++		}
++		}	// attempts
++		temperature = 0;
++
++		if( !haveBest )
+ 		{
+ 			logError( u8"%s: failed to generate timestamp token - skipping one second", __func__ );
+ 			seek += 100;
+ 			continue;
+ 		}
++		tokens_cur = best.tokens;
++		result_len = best.resultLen;
++		seek_delta = best.seekDelta;
+ 
+ 		// shrink down to result_len
+ 		tokens_cur.resize( result_len );
+ 
+-		for( const auto& r : tokens_cur )
+-			prompt_past.push_back( r.id );
++		// Text sampled at a high temperature is a poor prompt for the next window
++		if( best.temperature > 0.5f )
++			prompt_past.clear();
++		else
++			for( const auto& r : tokens_cur )
++				prompt_past.push_back( r.id );
+ 
+ 		// store the text from this iteration
+ 		if( !tokens_cur.empty() )
+diff --git a/Whisper/Whisper/ContextImpl.h b/Whisper/Whisper/ContextImpl.h
+index 3367363..38096fc 100644
+--- a/Whisper/Whisper/ContextImpl.h
++++ b/Whisper/Whisper/ContextImpl.h
+@@ -1,4 +1,5 @@
+ #pragma once
++#include <random>
+ #include "../API/iContext.cl.h"
+ #include "../ComLightLib/comLightServer.h"
+ #include "WhisperContext.h"
+@@ -72,6 +73,9 @@ namespace Whisper
+ 		void computeDtwTimestamps( int iSegment, int countSegments, int seek, int nFrames, int threads );
+ 
+ 		std::vector<float> probs;
++		// Sampling temperature of the current decoding attempt, 0 = greedy
++		float temperature = 0;
++		std::mt19937 rng;
+ 		std::vector<std::pair<double, Vocabulary::id>> probs_id;
+ 
+ 		mutable TranscribeResultStatic results;
 diff --git a/Whisper/Whisper/ContextImpl.misc.cpp b/Whisper/Whisper/ContextImpl.misc.cpp
+index 7d806d2..8dd6943 100644
 --- a/Whisper/Whisper/ContextImpl.misc.cpp
 +++ b/Whisper/Whisper/ContextImpl.misc.cpp
 @@ -284,18 +284,22 @@ HRESULT COMLIGHTCALL ContextImpl::makeResults( eResultFlags flags, TranscribeRes
@@ -395,8 +1292,91 @@ diff --git a/Whisper/Whisper/ContextImpl.misc.cpp b/Whisper/Whisper/ContextImpl.
  
  				// Copy 4 floats with unaligned load and store instructions
  				_mm_storeu_ps( &rdi.probability, _mm_loadu_ps( &src.p ) );
+diff --git a/Whisper/Whisper/DecodeFallback.h b/Whisper/Whisper/DecodeFallback.h
+new file mode 100644
+index 0000000..aa1d971
+--- /dev/null
++++ b/Whisper/Whisper/DecodeFallback.h
+@@ -0,0 +1,76 @@
++#pragma once
++// Retry rules for a bad decode, following whisper.cpp: greedy first, then higher temperatures.
++// Portable C++17, tested by Tools/PortableTests
++#include <cmath>
++#include <cstddef>
++#include <utility>
++#include <vector>
++#include <algorithm>
++
++namespace Whisper { namespace Fallback
++{
++	constexpr float temperatures[] = { 0.0f, 0.2f, 0.4f, 0.6f, 0.8f, 1.0f };
++	constexpr double logprobThreshold = -1.0;
++	constexpr double entropyThreshold = 2.4;
++	constexpr size_t entropyWindow = 32;
++
++	// Shannon entropy of the last `entropyWindow` token ids; low values mean repetition loops
++	inline double entropy( const std::vector<int>& ids )
++	{
++		const size_t n = std::min( ids.size(), entropyWindow );
++		if( 0 == n )
++			return 0;
++		std::vector<int> tail( ids.end() - n, ids.end() );
++		std::sort( tail.begin(), tail.end() );
++		double res = 0;
++		for( size_t i = 0; i < n; )
++		{
++			size_t j = i;
++			while( j < n && tail[ j ] == tail[ i ] )
++				j++;
++			const double p = (double)( j - i ) / (double)n;
++			res -= p * std::log( p );
++			i = j;
++		}
++		return res;
++	}
++
++	inline bool isBadDecode( const std::vector<int>& ids, double averageLogprob )
++	{
++		if( ids.empty() )
++			return false;
++		if( averageLogprob < logprobThreshold )
++			return true;
++		return ids.size() > entropyWindow && entropy( ids ) < entropyThreshold;
++	}
++
++	// Draw a token with probability proportional to p^( 1 / temperature ).
++	// `unit` is a uniform random number in [ 0, 1 ). Entries with p <= 0 are never chosen. Returns -1 if nothing is usable.
++	template<class Usable>
++	inline int sampleWithTemperature( const std::vector<std::pair<double, int>>& probs, float temperature, double unit, Usable usable )
++	{
++		const double power = 1.0 / temperature;
++		std::vector<double> weights( probs.size(), 0.0 );
++		double total = 0;
++		for( size_t i = 0; i < probs.size(); i++ )
++		{
++			if( probs[ i ].first > 0 && usable( probs[ i ].second ) )
++				weights[ i ] = std::pow( probs[ i ].first, power );
++			total += weights[ i ];
++		}
++		if( !( total > 0 ) )
++			return -1;
++		double remaining = unit * total;
++		int last = -1;
++		for( size_t i = 0; i < probs.size(); i++ )
++		{
++			if( weights[ i ] <= 0 )
++				continue;
++			last = probs[ i ].second;
++			remaining -= weights[ i ];
++			if( remaining < 0 )
++				break;
++		}
++		return last;
++	}
++} }
 diff --git a/Whisper/Whisper/DtwAlignment.h b/Whisper/Whisper/DtwAlignment.h
 new file mode 100644
+index 0000000..55d705f
 --- /dev/null
 +++ b/Whisper/Whisper/DtwAlignment.h
 @@ -0,0 +1,74 @@
@@ -476,9 +1456,10 @@ new file mode 100644
 +}}
 diff --git a/Whisper/Whisper/DtwWordTiming.h b/Whisper/Whisper/DtwWordTiming.h
 new file mode 100644
+index 0000000..d48e543
 --- /dev/null
 +++ b/Whisper/Whisper/DtwWordTiming.h
-@@ -0,0 +1,18 @@
+@@ -0,0 +1,29 @@
 +#pragma once
 +#include <stdint.h>
 +namespace WhisperDesktop { namespace Dtw {
@@ -496,8 +1477,72 @@ new file mode 100644
 + result.startTicks=start;result.endTicks=end;
 + return true;
 +}
++// Do not discard recognized word text just because both DTW and token timestamps
++// are unusable. The enclosing segment is a last-resort visible cue interval.
++inline bool resolveWordIntervalPreservingText(uint64_t dtwStart,uint64_t dtwEnd,uint64_t fallbackStart,uint64_t fallbackEnd,uint64_t segmentStart,uint64_t segmentEnd,WordInterval& result) noexcept
++{
++ if(resolveWordInterval(dtwStart,dtwEnd,fallbackStart,fallbackEnd,segmentStart,segmentEnd,result))
++  return true;
++ if(segmentEnd<=segmentStart)return false;
++ result.startTicks=segmentStart;
++ result.endTicks=segmentEnd;
++ return true;
++}
 +}}
+diff --git a/Whisper/Whisper/MelStreamer.cpp b/Whisper/Whisper/MelStreamer.cpp
+index 6ae7f48..7110d67 100644
+--- a/Whisper/Whisper/MelStreamer.cpp
++++ b/Whisper/Whisper/MelStreamer.cpp
+@@ -286,16 +286,35 @@ HRESULT MelStreamerThread::threadMain()
+ 		// Count of MEL chunks remaining in the whole stream
+ 		// availableMel of them are already on the queue
+ 		const ptrdiff_t remainingMel = (ptrdiff_t)getLength() - (ptrdiff_t)streamStartOffset;
+-		LeaveCriticalSection( &m_cs.m_sec );
+ 
+ 		const ptrdiff_t missingChunks = prebufferChunks - availableMel;
+ 		ptrdiff_t chunks = std::min( missingChunks, chunksPerWakeup );
+ 		chunks = std::min( chunks, remainingMel - availableMel );
+ 		if( chunks <= 0 )
++		{
++			LeaveCriticalSection( &m_cs.m_sec );
+ 			return S_OK; // This thread has produced all chunks of the stream
++		}
+ 
+-		CHECK( ensurePcmChunks( availableMel + chunks ) );
+-		const size_t pcmChunks = serializePcm( availableMel );
++		// Keep the lock while touching the PCM queues: the consumer thread calls
++		// dropOldChunks(), which shifts the indices of these deques
++		size_t pcmChunks = 0;
++		try
++		{
++			const HRESULT hr = ensurePcmChunks( availableMel + chunks );
++			if( FAILED( hr ) )
++			{
++				LeaveCriticalSection( &m_cs.m_sec );
++				return hr;
++			}
++			pcmChunks = serializePcm( availableMel );
++		}
++		catch( ... )
++		{
++			LeaveCriticalSection( &m_cs.m_sec );
++			throw;
++		}
++		LeaveCriticalSection( &m_cs.m_sec );
+ 		if( 0 == pcmChunks )
+ 			return S_OK;
+ 
+@@ -534,6 +553,6 @@ HRESULT MelStreamer::copyStereoPcm( size_t offset, size_t length, std::vector<St
+ 	// If needed, write zeros to the tail
+ 	if( lengthToCopy == length )
+ 		return S_OK;
+-	memset( rdi, 0, ( length - lengthToCopy ) * FFT_STEP );
++	memset( rdi, 0, ( length - lengthToCopy ) * FFT_STEP * sizeof( StereoSample ) );
+ 	return S_OK;
+ }
+\ No newline at end of file
 diff --git a/Whisper/Whisper/TokenTimestamps.dtw.cpp b/Whisper/Whisper/TokenTimestamps.dtw.cpp
+index ba61bf9..eb5dfe4 100644
 --- a/Whisper/Whisper/TokenTimestamps.dtw.cpp
 +++ b/Whisper/Whisper/TokenTimestamps.dtw.cpp
 @@ -1,69 +1,70 @@
@@ -636,7 +1681,7 @@ diff --git a/Whisper/Whisper/TokenTimestamps.dtw.cpp b/Whisper/Whisper/TokenTime
  						int32_t idx = (int32_t)im + off;
  						// Reflect padding, including very short clips.
  						if( nFrames <= 1 )
-@@ -77,195 +78,102 @@ namespace
+@@ -77,197 +78,106 @@ namespace
  						    if( idx >= (int32_t)nFrames )
  						        idx = period - idx;
  						}
@@ -918,15 +1963,20 @@ diff --git a/Whisper/Whisper/TokenTimestamps.dtw.cpp b/Whisper/Whisper/TokenTime
 +			const int audioCtx = ( exp_n_audio_ctx > 0 ) ? exp_n_audio_ctx : model.parameters.n_audio_ctx;
 +			if( nFrames > audioCtx )
 +				nFrames = audioCtx;
-+			dp.M = (uint32_t)nFrames;
++			// The encoder stores cross-attention with a fixed stride of audioCtx frames per layer,
++			// so decode with the full context and crop afterwards, same as whisper.cpp
++			dp.M = (uint32_t)audioCtx;
 +			dp.n_text_layer = model.parameters.n_text_layer;
 +			dp.n_vocab = model.parameters.n_vocab;
 +
 +			std::vector<float> probs;
  			std::vector<float> scores;
- 			context.beginDtwWindow( (uint32_t)tokens.size(), (uint32_t)nFrames );
+-			context.beginDtwWindow( (uint32_t)tokens.size(), (uint32_t)nFrames );
++			context.beginDtwWindow( (uint32_t)tokens.size(), (uint32_t)audioCtx );
  			try
-@@ -277,57 +185,67 @@ void ContextImpl::computeDtwTimestamps( int iSegment, int countSegments, int see
+ 			{
+ 			    context.decode( tokens.data(), (int)tokens.size(), dp, probs, threads );
+@@ -277,50 +187,67 @@ void ContextImpl::computeDtwTimestamps( int iSegment, int countSegments, int see
  			    context.endDtwWindow( scores );
  			    throw;
  			}
@@ -977,6 +2027,13 @@ diff --git a/Whisper/Whisper/TokenTimestamps.dtw.cpp b/Whisper/Whisper/TokenTime
 +			context.endDtwWindow( scores );
 +
 +			const uint32_t nHeads = (uint32_t)dtwHeads.size();
++			// Crop [ token ][ audioCtx ][ head ] to [ token ][ nFrames ][ head ], in place
++			if( nFrames < audioCtx )
++			{
++				for( size_t it = 1; it < tokens.size(); it++ )
++					memmove( scores.data() + it * nFrames * nHeads, scores.data() + it * audioCtx * nHeads, (size_t)nFrames * nHeads * sizeof( float ) );
++				scores.resize( tokens.size() * nFrames * nHeads );
++			}
 +			normalizeTokens( scores, (uint32_t)tokens.size(), (uint32_t)nFrames, nHeads );
 +			medianFilterFrames( scores, (uint32_t)tokens.size(), (uint32_t)nFrames, nHeads, dtw::medianFilterWidth );
 +			std::vector<float> cost;
@@ -1031,7 +2088,7 @@ diff --git a/Whisper/Whisper/TokenTimestamps.dtw.cpp b/Whisper/Whisper/TokenTime
  		catch( HRESULT hr )
  		{
  		    logWarning( u8"%s: the alignment decode failed with HRESULT 0x%08X, skipping DTW timestamps", __func__, (unsigned)hr );
- 		}
+@@ -328,6 +255,6 @@ void ContextImpl::computeDtwTimestamps( int iSegment, int countSegments, int see
  		catch( const std::bad_alloc& )
  		{
  		    logWarning( u8"%s: insufficient memory for DTW timestamps, skipping the optional alignment", __func__ );
@@ -1041,7 +2098,357 @@ diff --git a/Whisper/Whisper/TokenTimestamps.dtw.cpp b/Whisper/Whisper/TokenTime
 +		}
 +	}
 +}
+diff --git a/Whisper/Whisper/WhisperContext.cpp b/Whisper/Whisper/WhisperContext.cpp
+index feae697..26f2635 100644
+--- a/Whisper/Whisper/WhisperContext.cpp
++++ b/Whisper/Whisper/WhisperContext.cpp
+@@ -646,6 +646,15 @@ void WhisperContext::decode( const int* tokens, const int n_tokens, const sDecod
+ 	cur = norm( cur );
+ 	fmaRepeat( cur, gpuModel.dec.ln );
+ 
++	// Only the last token is sampled. The prompt of a window has up to ~230 tokens, computing the logits
++	// of all of them costs N * n_vocab * n_state multiply-adds, and a download of N * n_vocab floats.
++	if( N > 1 )
++	{
++		Tensor lastRow = viewOffset( cur, ( N - 1 ) * cur.nb[ 1 ] );
++		lastRow.ne[ 1 ] = 1;
++		cur = lastRow;
++	}
++
+ 	profiler.setNextTag( "dec.logits" );
+ 	cur = mulMat( gpuModel.dec.tokenEmbedding, cur );
+ 
+@@ -654,7 +663,7 @@ void WhisperContext::decode( const int* tokens, const int n_tokens, const sDecod
+ 	softMax( cur );
+ 
+ 	decoderOutput.copyFromVram( cur );
+-	assert( decoderOutput.size() == N * decParams.n_vocab );
++	assert( decoderOutput.size() == decParams.n_vocab );
+ 
+ 	decoderOutput.copyToVector( probs );
+ 	Tracing::vector( "probs", probs );
+diff --git a/Whisper/Whisper/WhisperModel.cpp b/Whisper/Whisper/WhisperModel.cpp
+index 3943e1f..a058522 100644
+--- a/Whisper/Whisper/WhisperModel.cpp
++++ b/Whisper/Whisper/WhisperModel.cpp
+@@ -1,4 +1,5 @@
+-﻿#include "stdafx.h"
++﻿#include "stdafx.h"
++#include <dxgi1_4.h>
+ #include "WhisperModel.h"
+ #include "loaderUtils.h"
+ #include "audioConstants.h"
+@@ -193,22 +194,63 @@ namespace
+ 
+ 	inline const char* cstr( const CStringA& s ) { return s; }
+ 
++	// Keep the large decoder embedding/logits matrix in FP16. Native quantized
++	// projection performance is not yet demonstrated on the target GPU class.
++	constexpr char c_tokenEmbeddingName[] = "decoder.token_embedding.weight";
++
+ 	// token_embedding is used both as the decoder input-embedding gather (addRows) and as
+-	// the output logits projection. Both of them have shaders for the block-quantized types,
+-	// so like every other quantized tensor it stays quantized in VRAM.
++	// the output logits projection. Both of them have shaders for the block-quantized types,
++	// so like every other quantized tensor it stays quantized in VRAM.
+ 
+ 	// Reusable scratch buffers for streaming tensor payloads.
+ 	struct TensorLoadBuffers
+ 	{
+ 		std::vector<uint8_t> raw;		// raw on-disk bytes (f16/f32/quant blocks)
+ 		std::vector<uint8_t> repacked;	// SoA bytes for native-quant GPU upload
+-		std::vector<uint16_t> fp16;		// dequantized fp16, for the types without a GPU shader
++		std::vector<uint16_t> fp16;		// dequantized fp16, for the types without a GPU shader
++		// Extra video memory that expanding block-quantized weights to FP16 may still use, in bytes
++		int64_t expandBudget = 0;
++		int64_t expandedBytes = 0;
+ 	};
+ 
++	// The native quantized shaders read several buffers and do bit tricks for every weight, FP16 weights are faster
++	// and also use the faster panel multiplication. Quantized weights are expanded to FP16 while the video memory allows that.
++	// Set the environment variable WHISPER_EXPAND_QUANT=0 to keep them quantized.
++	void initExpandBudget( TensorLoadBuffers& buf, ComLight::iReadStream* stm )
++	{
++		buf.expandBudget = 0;
++		char env[ 8 ] = {};
++		if( GetEnvironmentVariableA( "WHISPER_EXPAND_QUANT", env, sizeof( env ) ) && env[ 0 ] == '0' )
++		{
++			logDebug( u8"Quantized weights stay quantized, WHISPER_EXPAND_QUANT=0" );
++			return;
++		}
++		int64_t modelBytes = 0;
++		if( FAILED( stm->getLength( modelBytes ) ) )
++			return;
++
++		CComQIPtr<IDXGIDevice> dxgiDevice{ DirectCompute::device() };
++		CComPtr<IDXGIAdapter> adapter;
++		if( !dxgiDevice || FAILED( dxgiDevice->GetAdapter( &adapter ) ) )
++			return;
++		CComQIPtr<IDXGIAdapter3> adapter3{ adapter };
++		DXGI_QUERY_VIDEO_MEMORY_INFO info = {};
++		if( !adapter3 || FAILED( adapter3->QueryVideoMemoryInfo( 0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info ) ) )
++			return;
++
++		const int64_t freeBytes = info.Budget > info.CurrentUsage ? (int64_t)( info.Budget - info.CurrentUsage ) : 0;
++		// The weights have to fit in their native size anyway, and the contexts need working memory: the encoder
++		// activations, the key and value caches, the temporary buffers of the shaders
++		constexpr int64_t reserve = 1536ll * 1024 * 1024;
++		buf.expandBudget = std::max<int64_t>( 0, freeBytes - modelBytes - reserve );
++		constexpr double mulMb = 1.0 / ( 1 << 20 );
++		logDebug( u8"Free video memory %.0f MB, model file %.0f MB, quantized weights may grow by %.0f MB", mulMb * freeBytes, mulMb * modelBytes, mulMb * buf.expandBudget );
++	}
++
+ 	// Reads one tensor's payload from the stream and creates the GPU tensor `dest`.
+ 	// dtOut receives the effective GPU data type (for the caller's postProcess step).
+ 	HRESULT loadTensorPayload( ComLight::iReadStream* stm, int ftype, const std::array<int, 4>& ne,
+-		DirectCompute::Tensor& dest, DirectCompute::eDataType& dtOut,
++		bool preferNativeQuant, DirectCompute::Tensor& dest, DirectCompute::eDataType& dtOut,
+ 		TensorLoadBuffers& buf, int64_t& cbVram )
+ 	{
+ 		using namespace DirectCompute;
+@@ -234,16 +276,16 @@ namespace
+ 		}
+ 
+ 		const size_t nElements = (size_t)(uint32_t)ne[ 0 ] * (uint32_t)ne[ 1 ] * (uint32_t)ne[ 2 ] * (uint32_t)ne[ 3 ];
+-
+-		// Quantized tensors are stored in whole blocks along the first axis. ggmlTensorBytes() only asserts that,
+-		// and release builds have no asserts: a malformed tensor would be sized by a truncated division, and
+-		// every tensor after it would be read from a wrong position of the file.
+-		if( ggmlIsQuantized( gt ) && 0 != ( (uint32_t)ne[ 0 ] % ggmlBlockSize( gt ) ) )
+-		{
+-			logError( u8"Invalid model file: a tensor has %i elements per row, which is not a multiple of the %i-element blocks of ggml type %i",
+-				ne[ 0 ], (int)ggmlBlockSize( gt ), ftype );
+-			return E_INVALIDARG;
+-		}
++
++		// Quantized tensors are stored in whole blocks along the first axis. ggmlTensorBytes() only asserts that,
++		// and release builds have no asserts: a malformed tensor would be sized by a truncated division, and
++		// every tensor after it would be read from a wrong position of the file.
++		if( ggmlIsQuantized( gt ) && 0 != ( (uint32_t)ne[ 0 ] % ggmlBlockSize( gt ) ) )
++		{
++			logError( u8"Invalid model file: a tensor has %i elements per row, which is not a multiple of the %i-element blocks of ggml type %i",
++				ne[ 0 ], (int)ggmlBlockSize( gt ), ftype );
++			return E_INVALIDARG;
++		}
+ 		const size_t rawBytes = ggmlTensorBytes( gt, nElements );
+ 		if( rawBytes > UINT_MAX )
+ 			return DISP_E_OVERFLOW;
+@@ -263,7 +305,8 @@ namespace
+ 			CHECK( dest.createImmutable( dtOut, ne, buf.raw.data() ) );
+ 			cbVram += (int64_t)rawBytes;
+ 		}
+-		else if( ggmlHasNativeGpuQuant( gt ) )
++		else if( preferNativeQuant && ggmlHasNativeGpuQuant( gt ) &&
++			( (int64_t)nElements * 2 - (int64_t)rawBytes > buf.expandBudget ) )
+ 		{
+ 			switch( gt )
+ 			{
+@@ -283,8 +326,14 @@ namespace
+ 		}
+ 		else
+ 		{
+-			// Dequantize to fp16: a quant type without a native GPU
+-			// shader (the K-quants).
++			// Dequantize to fp16: a quant type without a native GPU shader (the K-quants),
++			// or a weight which fits in the video memory budget for the faster FP16 path.
++			if( preferNativeQuant && ggmlHasNativeGpuQuant( gt ) )
++			{
++				const int64_t extra = (int64_t)nElements * 2 - (int64_t)rawBytes;
++				buf.expandBudget -= extra;
++				buf.expandedBytes += extra;
++			}
+ 			dtOut = eDataType::FP16;
+ 			try { buf.fp16.resize( nElements ); }
+ 			catch( const std::bad_alloc& ) { return E_OUTOFMEMORY; }
+@@ -486,6 +535,7 @@ HRESULT WhisperModel::loadGpu( ComLight::iReadStream* stm, CallbacksImpl& callba
+ 	DirectCompute::Reshaper reshape;
+ 
+ 	TensorLoadBuffers loadBuffers;
++	initExpandBudget( loadBuffers, stm );
+ 	size_t countLoaded = 0;
+ 	CStringA name;
+ 	int64_t cb = 0;
+@@ -499,11 +549,11 @@ HRESULT WhisperModel::loadGpu( ComLight::iReadStream* stm, CallbacksImpl& callba
+ 			break;
+ 		if( FAILED( hr ) )
+ 			return hr;
+-		if( header.n_dims < 1 || header.n_dims > 3 )
+-			return E_INVALIDARG;
+-		// Tensor names are short identifiers (for example "encoder.blocks.0.attn.query.weight").
+-		// Reject negative or implausibly large lengths before CStringA allocates from file data.
+-		if( header.length <= 0 || header.length > 1024 )
++		if( header.n_dims < 1 || header.n_dims > 3 )
++			return E_INVALIDARG;
++		// Tensor names are short identifiers (for example "encoder.blocks.0.attn.query.weight").
++		// Reject negative or implausibly large lengths before CStringA allocates from file data.
++		if( header.length <= 0 || header.length > 1024 )
+ 			return E_INVALIDARG;
+ 
+ 		std::array<int, 4> ne = { 1, 1, 1, 1 };
+@@ -525,7 +575,8 @@ HRESULT WhisperModel::loadGpu( ComLight::iReadStream* stm, CallbacksImpl& callba
+ 		}
+ 
+ 		DirectCompute::eDataType dt;
+-		CHECK( loadTensorPayload( stm, header.ftype, ne, *p->m_value.dest, dt, loadBuffers, cb ) );
++		const bool preferNativeQuant = ( 0 != name.Compare( c_tokenEmbeddingName ) );
++		CHECK( loadTensorPayload( stm, header.ftype, ne, preferNativeQuant, *p->m_value.dest, dt, loadBuffers, cb ) );
+ 		CHECK( p->m_value.postProcess( reshape, dt ) );
+ 		countLoaded++;
+ 	}
+@@ -538,6 +589,8 @@ HRESULT WhisperModel::loadGpu( ComLight::iReadStream* stm, CallbacksImpl& callba
+ 
+ 	constexpr double mulMb = 1.0 / ( 1 << 20 );
+ 	logDebug( u8"Loaded %zu GPU tensors, %g MB VRAM", countLoaded, mulMb * cb );
++	if( loadBuffers.expandedBytes > 0 )
++		logDebug( u8"%g MB of that is quantized weights expanded to FP16 for speed", mulMb * loadBuffers.expandedBytes );
+ 	return S_OK;
+ }
+ 
+@@ -550,6 +603,7 @@ HRESULT WhisperModel::loadHybrid( ComLight::iReadStream* stm, CallbacksImpl& cal
+ 	CpuCompute::HybridLoader loader( shared->hybridTensors, parameters.n_text_layer );
+ 
+ 	TensorLoadBuffers loadBuffers;
++	initExpandBudget( loadBuffers, stm );
+ 	size_t countLoaded = 0;
+ 	CStringA name;
+ 	int64_t cb = 0;
+@@ -565,8 +619,8 @@ HRESULT WhisperModel::loadHybrid( ComLight::iReadStream* stm, CallbacksImpl& cal
+ 			return hr;
+ 		if( header.n_dims < 1 || header.n_dims > 3 )
+ 			return E_INVALIDARG;
+-		if( header.length <= 0 || header.length > 1024 )
+-			return E_INVALIDARG;
++		if( header.length <= 0 || header.length > 1024 )
++			return E_INVALIDARG;
+ 
+ 		std::array<int, 4> ne = { 1, 1, 1, 1 };
+ 		CHECK( readBytes( stm, ne.data(), header.n_dims * 4 ) );
+@@ -590,7 +644,8 @@ HRESULT WhisperModel::loadHybrid( ComLight::iReadStream* stm, CallbacksImpl& cal
+ 		}
+ 
+ 		DirectCompute::eDataType dt;
+-		CHECK( loadTensorPayload( stm, header.ftype, ne, *p->m_value.dest, dt, loadBuffers, cb ) );
++		const bool preferNativeQuant = ( 0 != name.Compare( c_tokenEmbeddingName ) );
++		CHECK( loadTensorPayload( stm, header.ftype, ne, preferNativeQuant, *p->m_value.dest, dt, loadBuffers, cb ) );
+ 		CHECK( p->m_value.postProcess( reshape, dt ) );
+ 		countLoaded++;
+ 	}
+@@ -603,13 +658,15 @@ HRESULT WhisperModel::loadHybrid( ComLight::iReadStream* stm, CallbacksImpl& cal
+ 
+ 	constexpr double mulMb = 1.0 / ( 1 << 20 );
+ 	logDebug( u8"Loaded %zu GPU tensors, %g MB VRAM", countLoaded, mulMb * cb );
++	if( loadBuffers.expandedBytes > 0 )
++		logDebug( u8"%g MB of that is quantized weights expanded to FP16 for speed", mulMb * loadBuffers.expandedBytes );
+ 
+ 	CHECK( loader.completeLoad( stm, callbacks ) );
+ 	return S_OK;
+ }
+ #endif
+ 
+-HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callbacks, bool hybrid )
++HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callbacks, bool hybrid )
+ {
+ 	GgufFile gguf;
+ 	CHECK( gguf.parse( stm, true ) );	// the 4-byte magic was already consumed by load()
+@@ -634,37 +691,38 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
+ 	// GPU tensors — reuse the legacy name map + per-tensor loader; read each from the
+ 	// GGUF data section by its offset.
+ 	CAtlMap<CStringA, PendingTensor> map;
+-	populateTensorsMap( map, parameters.n_audio_layer, parameters.n_text_layer, tensors, hybrid );
+-#if BUILD_HYBRID_VERSION
+-	// In the hybrid implementation the decoder tensors that are not in the map above live in system RAM
+-	CpuCompute::HybridLoader hybridLoader( shared->hybridTensors, parameters.n_text_layer );
+-#endif
++	populateTensorsMap( map, parameters.n_audio_layer, parameters.n_text_layer, tensors, hybrid );
++#if BUILD_HYBRID_VERSION
++	// In the hybrid implementation the decoder tensors that are not in the map above live in system RAM
++	CpuCompute::HybridLoader hybridLoader( shared->hybridTensors, parameters.n_text_layer );
++#endif
+ 
+ 	DirectCompute::Reshaper reshape;
+ 	TensorLoadBuffers loadBuffers;
++	initExpandBudget( loadBuffers, stm );
+ 	size_t countLoaded = 0;
+ 	int64_t cb = 0;
+ 
+ 	for( const GgufTensor& gt : gguf.tensors )
+ 	{
+ 		CStringA name( gt.name.c_str() );
+-		std::array<int, 4> ne = { (int)gt.ne[ 0 ], (int)gt.ne[ 1 ], (int)gt.ne[ 2 ], (int)gt.ne[ 3 ] };
++		std::array<int, 4> ne = { (int)gt.ne[ 0 ], (int)gt.ne[ 1 ], (int)gt.ne[ 2 ], (int)gt.ne[ 3 ] };
+ 		auto p = map.Lookup( name );
+ 		if( nullptr == p )
+-		{
+-#if BUILD_HYBRID_VERSION
+-			if( hybrid )
+-			{
+-				if( !allPositive( ne ) || 1 != ne[ 3 ] )
+-					return E_INVALIDARG;
+-				CHECK( stm->seek( gguf.dataOffset + (int64_t)gt.offset, ComLight::eSeekOrigin::Begin ) );
+-				const HRESULT hr = hybridLoader.setupTensor( name, (int)gt.nDims, gt.ggmlType, ne, stm, callbacks.postponedBytes );
+-				CHECK( hr );
+-				continue;	// S_FALSE: not part of the whisper model (e.g. an embedded mel bank)
+-			}
+-#endif
++		{
++#if BUILD_HYBRID_VERSION
++			if( hybrid )
++			{
++				if( !allPositive( ne ) || 1 != ne[ 3 ] )
++					return E_INVALIDARG;
++				CHECK( stm->seek( gguf.dataOffset + (int64_t)gt.offset, ComLight::eSeekOrigin::Begin ) );
++				const HRESULT hr = hybridLoader.setupTensor( name, (int)gt.nDims, gt.ggmlType, ne, stm, callbacks.postponedBytes );
++				CHECK( hr );
++				continue;	// S_FALSE: not part of the whisper model (e.g. an embedded mel bank)
++			}
++#endif
+ 			continue;	// not part of the whisper model (e.g. an embedded mel bank)
+-		}
++		}
+ 
+ 		if( !allPositive( ne ) )
+ 			return E_INVALIDARG;
+@@ -672,7 +730,8 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
+ 		CHECK( stm->seek( gguf.dataOffset + (int64_t)gt.offset, ComLight::eSeekOrigin::Begin ) );
+ 
+ 		DirectCompute::eDataType dt;
+-		CHECK( loadTensorPayload( stm, gt.ggmlType, ne, *p->m_value.dest, dt, loadBuffers, cb ) );
++		const bool preferNativeQuant = ( 0 != name.Compare( c_tokenEmbeddingName ) );
++		CHECK( loadTensorPayload( stm, gt.ggmlType, ne, preferNativeQuant, *p->m_value.dest, dt, loadBuffers, cb ) );
+ 		CHECK( p->m_value.postProcess( reshape, dt ) );
+ 		countLoaded++;
+ 		CHECK( callbacks.call( stm ) );
+@@ -683,13 +742,15 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
+ 		logError( u8"GGUF model is missing tensors - expected %zu, got %zu", map.GetCount(), countLoaded );
+ 		return E_INVALIDARG;
+ 	}
+-#if BUILD_HYBRID_VERSION
+-	if( hybrid )
+-		CHECK( hybridLoader.completeLoad( stm, callbacks ) );
+-#endif
++#if BUILD_HYBRID_VERSION
++	if( hybrid )
++		CHECK( hybridLoader.completeLoad( stm, callbacks ) );
++#endif
+ 
+ 	constexpr double mulMb = 1.0 / ( 1 << 20 );
+ 	logDebug( u8"Loaded GGUF model: %zu GPU tensors, %g MB VRAM", countLoaded, mulMb * cb );
++	if( loadBuffers.expandedBytes > 0 )
++		logDebug( u8"%g MB of that is quantized weights expanded to FP16 for speed", mulMb * loadBuffers.expandedBytes );
+ 	return S_OK;
+ }
+ 
+@@ -707,7 +768,7 @@ HRESULT WhisperModel::load( ComLight::iReadStream* stm, bool hybrid, const sLoad
+ 			shared = std::make_shared<ModelShared>();
+ 			DirectCompute::GpuProfilerSimple gpuProf;
+ 			CHECK( gpuProf.create() );
+-			CHECK( loadGguf( stm, cb, hybrid ) );
++			CHECK( loadGguf( stm, cb, hybrid ) );
+ 			CHECK( gpuProf.time( loadTimeGpu ) );
+ 			loadTimeCpu = cpuPerf.elapsed();
+ 			return S_OK;
 diff --git a/Whisper/Whisper/sTokenData.h b/Whisper/Whisper/sTokenData.h
+index 4012ec4..6174994 100644
 --- a/Whisper/Whisper/sTokenData.h
 +++ b/Whisper/Whisper/sTokenData.h
 @@ -17,11 +17,12 @@ namespace Whisper
@@ -1063,9 +2470,10 @@ diff --git a/Whisper/Whisper/sTokenData.h b/Whisper/Whisper/sTokenData.h
  
  
 diff --git a/WhisperNet/Internal/iTranscribeResult.cs b/WhisperNet/Internal/iTranscribeResult.cs
+index 51ee785..78b5723 100644
 --- a/WhisperNet/Internal/iTranscribeResult.cs
 +++ b/WhisperNet/Internal/iTranscribeResult.cs
-@@ -15,7 +15,7 @@ public readonly struct sTranscribeLength
+@@ -15,7 +15,7 @@ namespace Whisper.Internal
  	}
  
  	/// <summary>Output data from the model</summary>
@@ -1074,7 +2482,7 @@ diff --git a/WhisperNet/Internal/iTranscribeResult.cs b/WhisperNet/Internal/iTra
  	public interface iTranscribeResult
  	{
  		/// <summary>Get size of the buffers</summary>
-@@ -84,8 +84,10 @@ public readonly struct sToken
+@@ -84,8 +84,10 @@ namespace Whisper
  		public readonly int id;
  		/// <summary>Token flags</summary>
  		readonly eTokenFlags flags;
@@ -1087,9 +2495,10 @@ diff --git a/WhisperNet/Internal/iTranscribeResult.cs b/WhisperNet/Internal/iTra
  		public bool hasFlag( eTokenFlags bit ) => flags.HasFlag( bit );
  	}
 diff --git a/WhisperPS/Internal/iTranscribeResult.cs b/WhisperPS/Internal/iTranscribeResult.cs
+index e73b89a..23513e1 100644
 --- a/WhisperPS/Internal/iTranscribeResult.cs
 +++ b/WhisperPS/Internal/iTranscribeResult.cs
-@@ -17,7 +17,7 @@ public readonly struct sTranscribeLength
+@@ -17,7 +17,7 @@ namespace Whisper.Internal
  	}
  
  	/// <summary>Output data from the model</summary>
@@ -1098,7 +2507,7 @@ diff --git a/WhisperPS/Internal/iTranscribeResult.cs b/WhisperPS/Internal/iTrans
  	public interface iTranscribeResult: IDisposable
  	{
  		/// <summary>Get size of the buffers</summary>
-@@ -86,8 +86,10 @@ public readonly struct sToken
+@@ -86,8 +86,10 @@ namespace Whisper
  		public readonly int id;
  		/// <summary>Token flags</summary>
  		readonly eTokenFlags flags;
@@ -1110,2419 +2519,3 @@ diff --git a/WhisperPS/Internal/iTranscribeResult.cs b/WhisperPS/Internal/iTrans
  		/// <summary>True if the token flags has the specified bit set</summary>
  		public bool hasFlag( eTokenFlags bit ) => flags.HasFlag( bit );
  	}
-
-diff --git a/Examples/WhisperDesktop/WhisperDesktop.cpp b/Examples/WhisperDesktop/WhisperDesktop.cpp
---- a/Examples/WhisperDesktop/WhisperDesktop.cpp
-+++ b/Examples/WhisperDesktop/WhisperDesktop.cpp
-@@ -4,6 +4,12 @@
- #include "LoadModelDlg.h"
- #include "TranscribeDlg.h"
- #include "CaptureDlg.h"
-+
-+namespace
-+{
-+	// CComObject<T> locks the ATL module during construction and unlocks it on release.
-+	CAppModule atlModule;
-+}
- 
- static HRESULT dialogLoadModel( AppState& appState )
- {
-@@ -41,8 +47,21 @@
- 
- int __stdcall wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nCmdShow )
- {
-+	HRESULT hr = atlModule.Init( nullptr, hInstance );
-+	if( FAILED( hr ) )
-+	{
-+		reportFatalError( "ATL module initialization failed", hr );
-+		return hr;
-+	}
-+
-+	// Keep the ATL module alive until AppState and all dialogs have been destroyed.
-+	struct AtlModuleLifetime
-+	{
-+		~AtlModuleLifetime() { atlModule.Term(); }
-+	} atlModuleLifetime;
-+
- 	AppState appState;
--	HRESULT hr = appState.startup();
-+	hr = appState.startup();
- 	if( FAILED( hr ) )
- 		return hr;
- 
-diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlModuleTests.cpp
-new file mode 100644
---- /dev/null
-+++ b/Tools/AtlModuleTests/AtlModuleTests.cpp
-@@ -0,0 +1,45 @@
-+#include "../../Examples/WhisperDesktop/framework.h"
-+#include "../../Examples/WhisperDesktop/Utils/WTL/atlapp.h"
-+#include <atlcom.h>
-+#include <cstdio>
-+
-+namespace
-+{
-+	// CComObject's constructor/destructor take the ATL module lock. This probe
-+	// exercises the same CComObject creation path used by VadSpeechAudioBuffer.
-+	struct ModuleProbe : public CComObjectRootEx<CComMultiThreadModel>
-+	{
-+		BEGIN_COM_MAP( ModuleProbe )
-+		END_COM_MAP()
-+	};
-+}
-+
-+int main()
-+{
-+	CAppModule module;
-+	HRESULT hr = module.Init( nullptr, GetModuleHandleW( nullptr ) );
-+	if( FAILED( hr ) )
-+	{
-+		std::printf( "CAppModule::Init failed: 0x%08lX\n", (unsigned long)hr );
-+		return 1;
-+	}
-+
-+	struct ModuleLifetime
-+	{
-+		CAppModule& module;
-+		~ModuleLifetime() { module.Term(); }
-+	} lifetime{ module };
-+
-+	CComObject<ModuleProbe>* probe = nullptr;
-+	hr = CComObject<ModuleProbe>::CreateInstance( &probe );
-+	if( FAILED( hr ) || nullptr == probe )
-+	{
-+		std::printf( "CComObject::CreateInstance failed: 0x%08lX\n", (unsigned long)hr );
-+		return 2;
-+	}
-+
-+	probe->AddRef();
-+	probe->Release();
-+	std::puts( "ATL module / CComObject lifetime smoke test passed." );
-+	return 0;
-+}
-
-diff --git a/Tools/AtlModuleTests/AtlModuleTests.vcxproj b/Tools/AtlModuleTests/AtlModuleTests.vcxproj
-new file mode 100644
---- /dev/null
-+++ b/Tools/AtlModuleTests/AtlModuleTests.vcxproj
-@@ -0,0 +1,19 @@
-+<?xml version="1.0" encoding="utf-8"?>
-+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-+  <ItemGroup Label="ProjectConfigurations">
-+    <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
-+    <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration>
-+  </ItemGroup>
-+  <PropertyGroup Label="Globals">
-+    <VCProjectVersion>16.0</VCProjectVersion><Keyword>Win32Proj</Keyword><ProjectGuid>{BEAD7019-813D-447B-B18E-71B7EF223D12}</ProjectGuid><RootNamespace>AtlModuleTests</RootNamespace><WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
-+  </PropertyGroup>
-+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
-+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration"><ConfigurationType>Application</ConfigurationType><UseDebugLibraries>true</UseDebugLibraries><PlatformToolset>v145</PlatformToolset><CharacterSet>Unicode</CharacterSet></PropertyGroup>
-+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration"><ConfigurationType>Application</ConfigurationType><UseDebugLibraries>false</UseDebugLibraries><PlatformToolset>v145</PlatformToolset><CharacterSet>Unicode</CharacterSet></PropertyGroup>
-+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
-+  <ImportGroup Label="ExtensionSettings" /><ImportGroup Label="Shared" /><PropertyGroup Label="UserMacros" />
-+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'"><ClCompile><WarningLevel>Level4</WarningLevel><SDLCheck>true</SDLCheck><ConformanceMode>true</ConformanceMode><LanguageStandard>stdcpp20</LanguageStandard><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile><Link><SubSystem>Console</SubSystem><GenerateDebugInformation>true</GenerateDebugInformation></Link></ItemDefinitionGroup>
-+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'"><ClCompile><WarningLevel>Level4</WarningLevel><SDLCheck>true</SDLCheck><ConformanceMode>true</ConformanceMode><LanguageStandard>stdcpp20</LanguageStandard><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile><Link><SubSystem>Console</SubSystem><GenerateDebugInformation>true</GenerateDebugInformation></Link></ItemDefinitionGroup>
-+  <ItemGroup><ClCompile Include="AtlModuleTests.cpp" /></ItemGroup>
-+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-+</Project>
-
-diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
---- a/Examples/WhisperDesktop/TranscribeDlg.cpp
-+++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
-@@ -1,1058 +1,1094 @@
- #include "stdafx.h"
- #include "TranscribeDlg.h"
- #include "Utils/logger.h"
- #include "SileroVad.h"
- #include "../../Whisper/Whisper/DtwWordTiming.h"
- #include <atlcom.h>
- 
- HRESULT TranscribeDlg::show()
- {
- 	auto res = DoModal( nullptr );
- 	if( res == -1 )
- 		return HRESULT_FROM_WIN32( GetLastError() );
- 	switch( res )
- 	{
- 	case IDC_BACK:
- 		return SCREEN_MODEL;
- 	case IDC_CAPTURE:
- 		return SCREEN_CAPTURE;
- 	}
- 	return S_OK;
- }
- 
- constexpr int progressMaxInteger = 1024 * 8;
- constexpr uint32_t vadAudioSampleRate = 16000;
- 
- namespace
- {
- 	// An in-memory mono PCM interval. Its media time is the interval's original
- 	// position in the source recording, so Whisper's normal result timestamps
- 	// remain aligned with the full file.
- 	class VadSpeechAudioBuffer :
- 		public CComObjectRootEx<CComMultiThreadModel>,
- 		public Whisper::iAudioBuffer
- 	{
- 		std::vector<float> pcm;
- 		int64_t mediaTime = 0;
- 
- 	public:
- 		BEGIN_COM_MAP( VadSpeechAudioBuffer )
- 			COM_INTERFACE_ENTRY( Whisper::iAudioBuffer )
- 		END_COM_MAP()
- 
- 		HRESULT initialize( const float* samples, size_t count, size_t minimumSamples, int64_t startTicks )
- 		{
- 			if( samples == nullptr || count == 0 || count > UINT32_MAX )
- 				return E_INVALIDARG;
- 			try
- 			{
- 				pcm.assign( samples, samples + count );
- 				const size_t paddedLength = std::max( minimumSamples, count + (size_t)vadAudioSampleRate );
- 				if( paddedLength > UINT32_MAX )
- 					return HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
- 				pcm.resize( paddedLength, 0.0f );
- 			}
- 			catch( const std::bad_alloc& )
- 			{
- 				return E_OUTOFMEMORY;
- 			}
- 			mediaTime = startTicks;
- 			return S_OK;
- 		}
- 
- 		uint32_t __stdcall countSamples() const noexcept override final
- 		{
- 			return (uint32_t)pcm.size();
- 		}
- 		const float* __stdcall getPcmMono() const noexcept override final
- 		{
- 			return pcm.empty() ? nullptr : pcm.data();
- 		}
- 		const float* __stdcall getPcmStereo() const noexcept override final
- 		{
- 			return nullptr;
- 		}
- 		HRESULT __stdcall getTime( int64_t& rdi ) const noexcept override final
- 		{
- 			rdi = mediaTime;
- 			return S_OK;
- 		}
- 	};
- 
- 	HRESULT createVadSpeechBuffer(
- 		const float* samples, size_t count, size_t startSample,
- 		CComPtr<Whisper::iAudioBuffer>& result )
- 	{
- 		CComObject<VadSpeechAudioBuffer>* object = nullptr;
- 		HRESULT hr = CComObject<VadSpeechAudioBuffer>::CreateInstance( &object );
- 		if( FAILED( hr ) )
- 			return hr;
- 
- 		object->AddRef();
- 		const int64_t startTicks = (int64_t)( (uint64_t)startSample * 10'000'000ULL / vadAudioSampleRate );
- 		hr = object->initialize( samples, count, vadAudioSampleRate * 13 / 10, startTicks );
- 		if( SUCCEEDED( hr ) )
- 			hr = object->QueryInterface(
- 				__uuidof( Whisper::iAudioBuffer ), reinterpret_cast<void**>( &result ) );
- 		object->Release();
- 		return hr;
- 	}
- }
- 
- 
- static const LPCTSTR regValInput = L"sourceMedia";
- static const LPCTSTR regValOutFormat = L"resultFormat";
- static const LPCTSTR regValOutPath = L"resultPath";
- static const LPCTSTR regValUseInputFolder = L"useInputFolder";
- static const LPCTSTR regValVadModel = L"sileroVadModel";
--static const LPCTSTR regValVadEnabled = L"sileroVadEnabled";
-+static const LPCTSTR regValVadEnabled = L"sileroVadEnabledV2";
- 
- static bool getApplicationDirectory( CString& directory )
- {
- 	std::vector<wchar_t> modulePath( 32768 );
- 	const DWORD pathLength = GetModuleFileNameW( nullptr, modulePath.data(), (DWORD)modulePath.size() );
- 	if( pathLength == 0 || pathLength >= modulePath.size() )
- 		return false;
- 
- 	CString fullPath( modulePath.data(), (int)pathLength );
- 	const int separator = fullPath.ReverseFind( L'\\' );
- 	if( separator < 0 )
- 		return false;
- 	directory = fullPath.Left( separator + 1 );
- 	return true;
- }
- 
- static HMODULE loadOnnxRuntimeFromApplicationFolder() noexcept
- {
- 	// Keep the app-local DLL loaded. This also satisfies the delay-load thunk.
- 	static HMODULE runtime = []() noexcept -> HMODULE
- 	{
- 		CString directory;
- 		if( !getApplicationDirectory( directory ) )
- 			return nullptr;
- 		const CString path = directory + L"onnxruntime.dll";
- 		return LoadLibraryExW( path, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH );
- 	}();
- 	return runtime;
- }
- 
- LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
- {
- 	// First DDX call, hooks up variables to controls.
- 	DoDataExchange( false );
- 	printModelDescription();
- 	languageSelector.initialize( m_hWnd, IDC_LANGUAGE, appState );
- 	cbConsole.initialize( m_hWnd, IDC_CONSOLE, appState );
- 	cbTranslate.initialize( m_hWnd, IDC_TRANSLATE, appState );
- 	populateOutputFormats();
- 
- 	pendingState.initialize(
- 		{
- 			languageSelector, GetDlgItem( IDC_TRANSLATE ),
- 			sourceMediaPath, GetDlgItem( IDC_BROWSE_MEDIA ),
- 			transcribeOutFormat, useInputFolder,
- 			transcribeOutputPath, GetDlgItem( IDC_BROWSE_RESULT ),
- 			GetDlgItem( IDCANCEL ),
- 			GetDlgItem( IDC_BACK ),
- 			GetDlgItem( IDC_CAPTURE )
- 		},
- 		{
- 			progressBar, GetDlgItem( IDC_PENDING_TEXT )
- 		} );
- 
- 	HRESULT hr = work.create( this );
- 	if( FAILED( hr ) )
- 	{
- 		reportError( m_hWnd, L"CreateThreadpoolWork failed", nullptr, hr );
- 		EndDialog( IDCANCEL );
- 	}
- 
- 	progressBar.SetRange32( 0, progressMaxInteger );
- 	progressBar.SetStep( 1 );
- 
- 	sourceMediaPath.SetWindowText( appState.stringLoad( regValInput ) );
- 	transcribeOutFormat.SetCurSel( (int)appState.dwordLoad( regValOutFormat, 0 ) );
- 	transcribeOutputPath.SetWindowText( appState.stringLoad( regValOutPath ) );
- 
- 	// Restore optional Silero VAD settings. Whisper itself remains the loaded GPU model.
- 	CString applicationDirectory;
- 	CString vadModel = appState.stringLoad( regValVadModel );
- 	if( vadModel.IsEmpty() && getApplicationDirectory( applicationDirectory ) )
- 	{
- 		CString candidate = applicationDirectory + L"silero_vad.onnx";
- 		if( PathFileExists( candidate ) )
- 			vadModel = candidate;
- 	}
- 	vadModelPath.SetWindowText( vadModel );
--	const uint32_t useVad = appState.dwordLoad( regValVadEnabled, vadModel.IsEmpty() ? 0u : 1u );
-+	const uint32_t useVad = appState.dwordLoad( regValVadEnabled, 0u );
- 	vadEnabled.SetCheck( useVad ? BST_CHECKED : BST_UNCHECKED );
- 
- 	if( appState.boolLoad( regValUseInputFolder ) )
- 		useInputFolder.SetCheck( BST_CHECKED );
- 	BOOL unused;
- 	onOutFormatChange( 0, 0, nullptr, unused );
- 	updateVadControls();
- 
- 	appState.lastScreenSave( SCREEN_TRANSCRIBE );
- 	appState.setupIcon( this );
- 	ATLVERIFY( CenterWindow() );
- 	return 0;
- }
- 
- void TranscribeDlg::printModelDescription()
- {
- 	CString text;
- 	if( S_OK == appState.model->isMultilingual() )
- 		text = L"Multilingual";
- 	else
- 		text = L"Single-language";
- 	text += L" model \"";
- 	LPCTSTR path = appState.source.path;
- 	path = ::PathFindFileName( path );
- 	text += path;
- 	text += L"\", ";
- 	const int64_t cb = appState.source.sizeInBytes;
- 	if( cb < 1 << 30 )
- 	{
- 		constexpr double mul = 1.0 / ( 1 << 20 );
- 		double mb = (double)cb * mul;
- 		text.AppendFormat( L"%.1f MB", mb );
- 	}
- 	else
- 	{
- 		constexpr double mul = 1.0 / ( 1 << 30 );
- 		double gb = (double)cb * mul;
- 		text.AppendFormat( L"%.2f GB", gb );
- 	}
- 	text += L" on disk, ";
- 	text += implString( appState.source.impl );
- 	text += L" implementation";
- 
- 	modelDesc.SetWindowText( text );
- }
- 
- // Populate the "Output Format" combobox
- void TranscribeDlg::populateOutputFormats()
- {
- 	transcribeOutFormat.AddString( L"None" );
- 	transcribeOutFormat.AddString( L"Text file" );
- 	transcribeOutFormat.AddString( L"Text with timestamps" );
- 	transcribeOutFormat.AddString( L"SubRip subtitles" );
- 	transcribeOutFormat.AddString( L"WebVTT subtitles" );
- 	transcribeOutFormat.AddString( L"SubRip subtitles, word level" );
- }
- 
- // The enum values should match 0-based indices of the combobox items
- enum struct TranscribeDlg::eOutputFormat : uint8_t
- {
- 	None = 0,
- 	Text = 1,
- 	TextTimestamps = 2,
- 	SubRip = 3,
- 	WebVTT = 4,
- 	SubRipWords = 5,
- };
- 
- enum struct TranscribeDlg::eVisualState : uint8_t
- {
- 	Idle = 0,
- 	Running = 1,
- 	Stopping = 2
- };
- 
- // CBN_SELCHANGE notification for IDC_OUTPUT_FORMAT combobox
- LRESULT TranscribeDlg::onOutFormatChange( UINT, INT, HWND, BOOL& bHandled )
- {
- 	BOOL enabled = transcribeOutFormat.GetCurSel() != 0;
- 	useInputFolder.EnableWindow( enabled );
- 
- 	if( isChecked( useInputFolder ) && enabled )
- 	{
- 		enabled = FALSE;
- 		setOutputPath();
- 	}
- 	transcribeOutputPath.EnableWindow( enabled );
- 	transcribeOutputBrowse.EnableWindow( enabled );
- 
- 	return 0;
- }
- 
- // EN_CHANGE notification for IDC_PATH_MEDIA edit box
- LRESULT TranscribeDlg::onInputChange( UINT, INT, HWND, BOOL& )
- {
- 	if( !useInputFolder.IsWindowEnabled() )
- 		return 0;
- 	if( !isChecked( useInputFolder ) )
- 		return 0;
- 	setOutputPath();
- 	return 0;
- }
- 
- void TranscribeDlg::onBrowseMedia()
- {
- 	LPCTSTR title = L"Input audio file to transcribe";
- 	LPCTSTR filters = L"Multimedia Files\0*.wav;*.wave;*.mp3;*.flac;*.wma;*.mp4;*.mpeg4;*.mkv;*.m4a\0\0";
- 
- 	CString path;
- 	sourceMediaPath.GetWindowText( path );
- 	if( !getOpenFileName( m_hWnd, title, filters, path ) )
- 		return;
- 	sourceMediaPath.SetWindowText( path );
- 	if( useInputFolder.IsWindowEnabled() && useInputFolder.GetCheck() == BST_CHECKED )
- 		setOutputPath( path );
- }
- 
- static const LPCTSTR outputFilters = L"Text files (*.txt)\0*.txt\0Text with timestamps (*.txt)\0*.txt\0SubRip subtitles (*.srt)\0*.srt\0WebVTT subtitles (*.vtt)\0*.vtt\0SubRip subtitles, word level (*.srt)\0*.srt\0\0";
- static const std::array<LPCTSTR, 5> outputExtensions =
- {
- 	L".txt", L".txt", L".srt", L".vtt", L".srt"
- };
- 
- void TranscribeDlg::setOutputPath( const CString& input )
- {
- 	const int format = transcribeOutFormat.GetCurSel() - 1;
- 	if( format < 0 || format >= outputExtensions.size() )
- 		return;
- 	const LPCTSTR ext = outputExtensions[ format ];
- 	CString path = input;
- 	path.Trim();
- 	const bool renamed = PathRenameExtension( path.GetBufferSetLength( path.GetLength() + 4 ), ext );
- 	path.ReleaseBuffer();
- 	if( !renamed )
- 		return;
- 	transcribeOutputPath.SetWindowText( path );
- }
- 
- void TranscribeDlg::setOutputPath()
- {
- 	CString path;
- 	if( !sourceMediaPath.GetWindowText( path ) )
- 		return;
- 	if( path.GetLength() <= 0 )
- 		return;
- 	setOutputPath( path );
- }
- 
- void TranscribeDlg::onInputFolderCheck()
- {
- 	const bool checked = isChecked( useInputFolder );
- 
- 	BOOL enableOutput = checked ? FALSE : TRUE;
- 	transcribeOutputPath.EnableWindow( enableOutput );
- 	transcribeOutputBrowse.EnableWindow( enableOutput );
- 
- 	if( !checked )
- 		return;
- 	setOutputPath();
- }
- 
- void TranscribeDlg::onBrowseOutput()
- {
- 	const DWORD origFilterIndex = (DWORD)transcribeOutFormat.GetCurSel() - 1;
- 
- 	LPCTSTR title = L"Output Text File";
- 	CString path;
- 	transcribeOutputPath.GetWindowText( path );
- 	DWORD filterIndex = origFilterIndex;
- 	if( !getSaveFileName( m_hWnd, title, outputFilters, path, &filterIndex ) )
- 		return;
- 
- 	LPCTSTR ext = PathFindExtension( path );
- 	if( 0 == *ext && filterIndex < outputExtensions.size() )
- 	{
- 		wchar_t* const buffer = path.GetBufferSetLength( path.GetLength() + 5 );
- 		PathRenameExtension( buffer, outputExtensions[ filterIndex ] );
- 		path.ReleaseBuffer();
- 	}
- 
- 	transcribeOutputPath.SetWindowText( path );
- 	if( filterIndex != origFilterIndex )
- 		transcribeOutFormat.SetCurSel( filterIndex + 1 );
- }
- 
- 
- static const LPCTSTR vadModelFilter =
- 	L"Silero VAD ONNX model (*.onnx)\0*.onnx\0All files (*.*)\0*.*\0\0";
- 
- void TranscribeDlg::onBrowseVadModel()
- {
- 	CString path;
- 	vadModelPath.GetWindowText( path );
- 	if( getOpenFileName( m_hWnd, L"Select Silero VAD ONNX model", vadModelFilter, path ) )
- 		vadModelPath.SetWindowText( path );
- }
- 
- void TranscribeDlg::updateVadControls()
- {
- 	const bool runtimeAvailable = loadOnnxRuntimeFromApplicationFolder() != nullptr;
- 	if( !runtimeAvailable )
- 	{
- 		vadEnabled.SetCheck( BST_UNCHECKED );
- 		vadEnabled.SetWindowText( L"Silero VAD unavailable (onnxruntime.dll missing)" );
- 	}
- 	else
--		vadEnabled.SetWindowText( L"Use Silero VAD to skip silent sections (CPU)" );
-+		vadEnabled.SetWindowText( L"Use Silero VAD (experimental; speech only)" );
- 
- 	const BOOL enabled = runtimeAvailable && isChecked( vadEnabled ) ? TRUE : FALSE;
- 	vadEnabled.EnableWindow( runtimeAvailable ? TRUE : FALSE );
- 	vadModelPath.EnableWindow( enabled );
- 	vadModelBrowse.EnableWindow( enabled );
- }
- 
- void TranscribeDlg::onVadChange()
- {
- 	updateVadControls();
- }
- 
- void TranscribeDlg::setPending( bool nowPending )
- {
- 	pendingState.setPending( nowPending );
- }
- 
- void TranscribeDlg::transcribeError( LPCTSTR text, HRESULT hr )
- {
- 	reportError( m_hWnd, text, L"Unable to transcribe audio", hr );
- }
- 
- void TranscribeDlg::onTranscribe()
- {
- 	switch( transcribeArgs.visualState.load( std::memory_order_relaxed ) )
- 	{
- 	case eVisualState::Running:
- 		transcribeArgs.visualState.store( eVisualState::Stopping, std::memory_order_relaxed );
- 		transcribeArgs.cancelRequested.store( true, std::memory_order_relaxed );
- 		transcribeButton.EnableWindow( FALSE );
- 		return;
- 	case eVisualState::Stopping:
- 		return;
- 	}
- 
- 	// Validate input
- 	sourceMediaPath.GetWindowText( transcribeArgs.pathMedia );
- 	if( transcribeArgs.pathMedia.GetLength() <= 0 )
- 	{
- 		transcribeError( L"Please select an input audio file" );
- 		return;
- 	}
- 
- 	if( !PathFileExists( transcribeArgs.pathMedia ) )
- 	{
- 		transcribeError( L"Input audio file does not exist", HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND ) );
- 		return;
- 	}
- 
- 	transcribeArgs.language = languageSelector.selectedLanguage();
- 	transcribeArgs.translate = cbTranslate.checked();
- 	if( isInvalidTranslate( m_hWnd, transcribeArgs.language, transcribeArgs.translate ) )
- 		return;
- 
- 	transcribeArgs.format = (eOutputFormat)(uint8_t)transcribeOutFormat.GetCurSel();
- 	if( transcribeArgs.format != eOutputFormat::None )
- 	{
- 		transcribeOutputPath.GetWindowText( transcribeArgs.pathOutput );
- 		if( transcribeArgs.pathOutput.GetLength() <= 0 )
- 		{
- 			transcribeError( L"Please select an output text file" );
- 			return;
- 		}
- 		if( PathFileExists( transcribeArgs.pathOutput ) )
- 		{
- 			const int resp = MessageBox( L"The output file is already there.\nOverwrite the file?", L"Confirm Overwrite", MB_ICONQUESTION | MB_YESNO );
- 			if( resp != IDYES )
- 				return;
- 		}
- 		appState.stringStore( regValOutPath, transcribeArgs.pathOutput );
- 	}
- 	else
- 		cbConsole.ensureChecked();
- 
- 	appState.dwordStore( regValOutFormat, (uint32_t)(int)transcribeArgs.format );
- 	appState.boolStore( regValUseInputFolder, isChecked( useInputFolder ) );
- 	languageSelector.saveSelection( appState );
- 	cbTranslate.saveSelection( appState );
- 	appState.stringStore( regValInput, transcribeArgs.pathMedia );
- 
- 	transcribeArgs.useVad = ( vadEnabled.GetCheck() == BST_CHECKED );
- 	transcribeArgs.cancelRequested.store( false, std::memory_order_relaxed );
- 	transcribeArgs.noSpeechDetected.store( false, std::memory_order_relaxed );
- 	vadModelPath.GetWindowText( transcribeArgs.pathVadModel );
- 	if( transcribeArgs.useVad && ( transcribeArgs.pathVadModel.IsEmpty() || !PathFileExists( transcribeArgs.pathVadModel ) ) )
- 	{
- 		transcribeError( L"Silero VAD model not found. Select the silero_vad.onnx model file.", HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND ) );
- 		return;
- 	}
- 	appState.stringStore( regValVadModel, transcribeArgs.pathVadModel );
- 	appState.dwordStore( regValVadEnabled, transcribeArgs.useVad ? 1u : 0u );
- 
- 	setPending( true );
- 	transcribeArgs.visualState.store( eVisualState::Running, std::memory_order_relaxed );
- 	transcribeButton.SetWindowText( L"Stop" );
- 	work.post();
- }
- 
- void __stdcall TranscribeDlg::poolCallback() noexcept
- {
- 	HRESULT hr = transcribe();
- 	PostMessage( WM_CALLBACK_STATUS, (WPARAM)hr );
- }
- 
- static void printTime( CString& rdi, int64_t ticks )
- {
- 	const Whisper::sTimeSpan ts{ (uint64_t)ticks };
- 	const Whisper::sTimeSpanFields fields = ts;
- 
- 	if( fields.days != 0 )
- 	{
- 		rdi.AppendFormat( L"%i days, %i hours", fields.days, (int)fields.hours );
- 		return;
- 	}
- 	if( ( fields.hours | fields.minutes ) != 0 )
- 	{
- 		rdi.AppendFormat( L"%02d:%02d:%02d", (int)fields.hours, (int)fields.minutes, (int)fields.seconds );
- 		return;
- 	}
- 	rdi.AppendFormat( L"%.3f seconds", (double)ticks / 1E7 );
- }
- 
- LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled )
- {
- 	setPending( false );
- 	transcribeButton.SetWindowText( L"Transcribe" );
- 	transcribeButton.EnableWindow( TRUE );
- 	const bool prematurely = ( transcribeArgs.visualState.load( std::memory_order_relaxed ) == eVisualState::Stopping );
- 	const bool noSpeech = transcribeArgs.noSpeechDetected.load( std::memory_order_relaxed );
- 	transcribeArgs.visualState.store( eVisualState::Idle, std::memory_order_relaxed );
- 
- 	const HRESULT hr = (HRESULT)wParam;
- 	if( FAILED( hr ) )
- 	{
- 		LPCTSTR failMessage = L"Transcribe failed";
- 
- 		if( transcribeArgs.errorMessage.GetLength() > 0 )
- 		{
- 			CString tmp = failMessage;
- 			tmp += L"\n";
- 			tmp += transcribeArgs.errorMessage;
- 			transcribeError( tmp, hr );
- 		}
- 		else
- 			transcribeError( failMessage, hr );
- 
- 		return 0;
- 	}
- 
- 	if( noSpeech && !prematurely )
- 	{
- 		CString message = L"No speech detected.";
- 		if( transcribeArgs.format != eOutputFormat::None )
- 			message += L" An empty output file was created.";
- 		MessageBox( message, L"Silero VAD", MB_OK | MB_ICONINFORMATION );
- 		return 0;
- 	}
- 
- 	const int64_t elapsed = ( GetTickCount64() - transcribeArgs.startTime ) * 10'000;
- 	const int64_t media = transcribeArgs.mediaDuration;
- 	CString message;
- 	if( prematurely )
- 		message = L"Transcribed an initial portion of the audio";
- 	else
- 		message = L"Transcribed the audio";
- 	message += L"\nMedia duration: ";
- 	printTime( message, media );
- 	message += L"\nProcessing time: ";
- 	printTime( message, elapsed );
- 	message += L"\nRelative processing speed: ";
- 	double mul = (double)media / (double)elapsed;
- 	message.AppendFormat( L"%g", mul );
- 
- 	MessageBox( message, L"Transcribe Completed", MB_OK | MB_ICONINFORMATION );
- 	return 0;
- }
- 
- void TranscribeDlg::getThreadError()
- {
- 	getLastError( transcribeArgs.errorMessage );
- }
- 
- #define CHECK_EX( hr ) do { const HRESULT __hr = ( hr ); if( FAILED( __hr ) ) { getThreadError(); return __hr; } } while( 0 )
- 
- HRESULT TranscribeDlg::transcribe()
- {
- 	transcribeArgs.startTime = GetTickCount64();
- 	clearLastError();
- 	transcribeArgs.errorMessage = L"";
- 
- 	using namespace Whisper;
- 	const eOutputFormat format = transcribeArgs.format;
- 	CComPtr<iAudioReader> reader;
- 	CComPtr<iAudioBuffer> fullBuffer;
- 
- 	CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
- 	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
- 		return S_OK;
- 
- 	if( transcribeArgs.useVad || format == eOutputFormat::SubRipWords )
- 	{
- 		CHECK_EX( appState.mediaFoundation->loadAudioFile( transcribeArgs.pathMedia, false, &fullBuffer ) );
- 		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
- 			return S_OK;
- 	}
- 
- 	CAtlFile outputFile;
- 	if( format != eOutputFormat::None )
- 		CHECK( outputFile.Create( transcribeArgs.pathOutput, GENERIC_WRITE, 0, CREATE_ALWAYS ) );
- 
- 	transcribeArgs.resultFlags = eResultFlags::Timestamps | eResultFlags::Tokens;
- 
- 	CComPtr<iContext> context;
- 	CHECK_EX( appState.model->createContext( &context ) );
- 
- 	sFullParams fullParams;
- 	CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
- 	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
- 		return S_OK;
- 	fullParams.language = transcribeArgs.language;
- 	fullParams.setFlag( eFullParamsFlags::Translate, transcribeArgs.translate );
- 	fullParams.resetFlag( eFullParamsFlags::PrintRealtime );
- 	if( format == eOutputFormat::SubRipWords )
- 		fullParams.setFlag( eFullParamsFlags::TokenTimestamps );
- 
- 	fullParams.new_segment_callback = &newSegmentCallbackStatic;
- 	fullParams.new_segment_callback_user_data = this;
- 	fullParams.encoder_begin_callback = &encoderBeginCallback;
- 	fullParams.encoder_begin_callback_user_data = this;
- 
- 	if( transcribeArgs.useVad )
- 	{
- 		const float* const pcm = fullBuffer->getPcmMono();
- 		const size_t sampleCount = fullBuffer->countSamples();
- 		if( pcm == nullptr || sampleCount == 0 )
- 		{
- 			transcribeArgs.errorMessage = L"The audio decoder returned an empty PCM buffer.";
- 			return E_FAIL;
- 		}
- 
- 		std::vector<WhisperDesktop::SpeechRegion> detectedSpeech;
- 		std::wstring vadError;
- 		const HRESULT vadHr = WhisperDesktop::detectSileroSpeech(
- 			transcribeArgs.pathVadModel, pcm, sampleCount, detectedSpeech, vadError,
- 			&transcribeArgs.cancelRequested );
- 		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) ||
- 			vadHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) )
- 			return S_OK;
- 		if( FAILED( vadHr ) )
- 		{
--			transcribeArgs.errorMessage = vadError.empty() ? L"Silero VAD failed. Check the ONNX model and runtime files." : vadError.c_str();
--			return vadHr;
-+			// VAD is advisory only. If it cannot identify speech, let Whisper
-+			// process the original recording instead of rejecting the file.
-+			goto fullFileTranscription;
- 		}
- 
- 		if( detectedSpeech.empty() )
- 		{
--			CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
--			transcribeArgs.noSpeechDetected.store( true, std::memory_order_relaxed );
--			return S_OK;
-+			// Music, singing, quiet speech, and unusual audio can score below
-+			// Silero's speech threshold. Never turn that into an empty transcript.
-+			goto fullFileTranscription;
- 		}
- 
- 		const size_t contextPad = vadAudioSampleRate / 4;
- 		const size_t minimumRun = vadAudioSampleRate * 13 / 10;
- 		const size_t maximumRun = vadAudioSampleRate * 28;
- 		std::vector<WhisperDesktop::SpeechRegion> runs;
- 		for( const auto& region : detectedSpeech )
- 		{
- 			size_t start = region.startSample > contextPad ? region.startSample - contextPad : 0;
- 			size_t end = std::min( sampleCount, region.endSample + contextPad );
- 			if( end - start < minimumRun )
- 			{
- 				const size_t missing = minimumRun - ( end - start );
- 				const size_t before = std::min( start, missing / 2 );
- 				start -= before;
- 				end = std::min( sampleCount, end + ( missing - before ) );
- 				if( end - start < minimumRun )
- 					start = end > minimumRun ? end - minimumRun : 0;
- 			}
- 
- 			if( !runs.empty() )
- 			{
- 				const size_t combinedEnd = std::max( runs.back().endSample, end );
- 				if( start <= runs.back().endSample &&
- 					combinedEnd - runs.back().startSample <= maximumRun )
- 				{
- 					runs.back().endSample = combinedEnd;
- 					continue;
- 				}
- 				if( start < runs.back().endSample )
- 					start = runs.back().endSample;
- 			}
- 			if( end > start )
- 				runs.push_back( { start, end } );
- 		}
- 		if( runs.empty() )
- 		{
--			transcribeArgs.errorMessage = L"Speech was detected, but no usable audio interval could be constructed.";
--			return E_FAIL;
-+			// Invalid or unusable VAD intervals must not prevent normal transcription.
-+			goto fullFileTranscription;
- 		}
- 
- 		size_t totalSpeechSamples = 0;
- 		for( const auto& run : runs )
- 			totalSpeechSamples += run.endSample - run.startSample;
- 		size_t completedSpeechSamples = 0;
- 
- 		std::vector<sSegment> allSegments;
- 		std::vector<sToken> allTokens;
- 		// Each result object is retained because segment text pointers refer to its storage.
- 		std::vector<CComPtr<iTranscribeResult>> retainedResults;
- 		// NoContext clears previous-run state once at the beginning of each call.
- 		// Prompt tokens still carry across the internal windows of this run.
- 		fullParams.setFlag( eFullParamsFlags::NoContext );
- 		const uint64_t sourceDurationTicks =
- 			(uint64_t)sampleCount * 10'000'000ULL / vadAudioSampleRate;
- 
- 		for( const auto& run : runs )
- 		{
- 			if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
- 				break;
- 
- 			CComPtr<iAudioBuffer> speechBuffer;
- 			CHECK_EX( createVadSpeechBuffer(
- 				pcm + run.startSample, run.endSample - run.startSample,
- 				run.startSample, speechBuffer ) );
- 
- 			const HRESULT runHr = context->runFull( fullParams, speechBuffer );
--			if( runHr == S_FALSE )
-+			if( runHr == S_FALSE || FAILED( runHr ) )
- 			{
--				transcribeArgs.errorMessage = L"Whisper skipped an audio interval shorter than one second.";
--				return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
-+				// A segmented attempt is not authoritative. Restart with a fresh
-+				// context and let the normal whole-file path decide what is audible.
-+				context.Release();
-+				CHECK_EX( appState.model->createContext( &context ) );
-+				CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
-+				fullParams.language = transcribeArgs.language;
-+				fullParams.setFlag( eFullParamsFlags::Translate, transcribeArgs.translate );
-+				fullParams.resetFlag( eFullParamsFlags::PrintRealtime );
-+				if( format == eOutputFormat::SubRipWords )
-+					fullParams.setFlag( eFullParamsFlags::TokenTimestamps );
-+				fullParams.new_segment_callback = &newSegmentCallbackStatic;
-+				fullParams.new_segment_callback_user_data = this;
-+				fullParams.encoder_begin_callback = &encoderBeginCallback;
-+				fullParams.encoder_begin_callback_user_data = this;
-+				goto fullFileTranscription;
- 			}
--			if( FAILED( runHr ) )
--				return runHr;
- 
- 			const bool stoppedAfterRun = transcribeArgs.cancelRequested.load( std::memory_order_relaxed );
- 			if( format != eOutputFormat::None )
- 			{
- 				CComPtr<iTranscribeResult> part;
- 				CHECK_EX( context->getResults( transcribeArgs.resultFlags | eResultFlags::NewObject, &part ) );
- 				sTranscribeLength partLength{};
- 				CHECK_EX( part->getSize( partLength ) );
- 				const uint32_t tokenBase = (uint32_t)allTokens.size();
- 				const sSegment* const partSegments = part->getSegments();
- 				const sToken* const partTokens = part->getTokens();
- 
- 				for( uint32_t i = 0; i < partLength.countSegments; i++ )
- 				{
- 					sSegment segment = partSegments[ i ];
- 					segment.firstToken += tokenBase;
- 					segment.time.begin.ticks = std::min( segment.time.begin.ticks, sourceDurationTicks );
- 					segment.time.end.ticks = std::min( segment.time.end.ticks, sourceDurationTicks );
- 					if( segment.time.end.ticks < segment.time.begin.ticks )
- 						segment.time.end.ticks = segment.time.begin.ticks;
- 					allSegments.push_back( segment );
- 				}
- 				if( partLength.countTokens != 0 && partTokens != nullptr )
- 				{
- 					const size_t firstNewToken = allTokens.size();
- 					allTokens.insert( allTokens.end(), partTokens, partTokens + partLength.countTokens );
- 					for( size_t i = firstNewToken; i < allTokens.size(); i++ )
- 					{
- 						allTokens[ i ].time.begin.ticks = std::min( allTokens[ i ].time.begin.ticks, sourceDurationTicks );
- 						allTokens[ i ].time.end.ticks = std::min( allTokens[ i ].time.end.ticks, sourceDurationTicks );
- 						allTokens[ i ].timeDtw.ticks = std::min( allTokens[ i ].timeDtw.ticks, sourceDurationTicks );
- 						allTokens[ i ].timeDtwStart.ticks = std::min( allTokens[ i ].timeDtwStart.ticks, sourceDurationTicks );
- 					}
- 				}
- 				retainedResults.push_back( part );
- 			}
- 
- 			if( stoppedAfterRun )
- 				break;
- 
- 			completedSpeechSamples += run.endSample - run.startSample;
- 			const int progress = totalSpeechSamples == 0 ? progressMaxInteger :
- 				(int)( completedSpeechSamples * (uint64_t)progressMaxInteger / totalSpeechSamples );
- 			progressBar.PostMessage( PBM_SETPOS, progress, 0 );
- 		}
- 
-+		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
-+			return S_OK;
-+
-+		if( format != eOutputFormat::None && allSegments.empty() )
-+		{
-+			// Silero may select music/instrumental passages but no words. Retry
-+			// from the original source with a fresh Whisper context.
-+			context.Release();
-+			CHECK_EX( appState.model->createContext( &context ) );
-+			CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
-+			fullParams.language = transcribeArgs.language;
-+			fullParams.setFlag( eFullParamsFlags::Translate, transcribeArgs.translate );
-+			fullParams.resetFlag( eFullParamsFlags::PrintRealtime );
-+			if( format == eOutputFormat::SubRipWords )
-+				fullParams.setFlag( eFullParamsFlags::TokenTimestamps );
-+			fullParams.new_segment_callback = &newSegmentCallbackStatic;
-+			fullParams.new_segment_callback_user_data = this;
-+			fullParams.encoder_begin_callback = &encoderBeginCallback;
-+			fullParams.encoder_begin_callback_user_data = this;
-+			goto fullFileTranscription;
-+		}
-+
- 		CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
- 		CHECK_EX( context->timingsPrint() );
- 		if( format == eOutputFormat::None )
- 			return S_OK;
- 
- 		switch( format )
- 		{
- 		case eOutputFormat::Text: return writeTextFile( allSegments.data(), allSegments.size(), outputFile, false );
- 		case eOutputFormat::TextTimestamps: return writeTextFile( allSegments.data(), allSegments.size(), outputFile, true );
- 		case eOutputFormat::SubRip: return writeSubRip( allSegments.data(), allSegments.size(), outputFile );
- 		case eOutputFormat::SubRipWords: return writeSubRipWords( allSegments.data(), allSegments.size(), allTokens.data(), outputFile );
- 		case eOutputFormat::WebVTT: return writeWebVTT( allSegments.data(), allSegments.size(), outputFile );
- 		default: return E_FAIL;
- 		}
- 	}
- 
--	// With VAD disabled, keep the existing streaming GPU transcription path unchanged.
-+fullFileTranscription:
-+	// VAD is only an optional accelerator. This original full-file Whisper path
-+	// remains the authority whenever VAD returns no reliable transcription.
- 	sProgressSink progressSink{ &progressCallbackStatic, this };
- 	HRESULT transcriptionHr = S_OK;
- 	if( format == eOutputFormat::SubRipWords )
- 		transcriptionHr = context->runFull( fullParams, fullBuffer );
- 	else
- 		transcriptionHr = context->runStreamed( fullParams, progressSink, reader );
- 	if( transcriptionHr == S_FALSE )
- 	{
- 		transcribeArgs.errorMessage = L"Whisper could not process this audio interval because it is shorter than one second.";
- 		return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
- 	}
- 	if( FAILED( transcriptionHr ) )
- 	{
- 		getThreadError();
- 		return transcriptionHr;
- 	}
- 
- 	CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
- 	CHECK_EX( context->timingsPrint() );
- 	if( format == eOutputFormat::None )
- 		return S_OK;
- 
- 	CComPtr<iTranscribeResult> result;
- 	CHECK_EX( context->getResults( transcribeArgs.resultFlags, &result ) );
- 	sTranscribeLength len{};
- 	CHECK_EX( result->getSize( len ) );
- 	const sSegment* const segments = result->getSegments();
- 
- 	switch( format )
- 	{
- 	case eOutputFormat::Text: return writeTextFile( segments, len.countSegments, outputFile, false );
- 	case eOutputFormat::TextTimestamps: return writeTextFile( segments, len.countSegments, outputFile, true );
- 	case eOutputFormat::SubRip: return writeSubRip( segments, len.countSegments, outputFile );
- 	case eOutputFormat::SubRipWords: return writeSubRipWords( segments, len.countSegments, result->getTokens(), outputFile );
- 	case eOutputFormat::WebVTT: return writeWebVTT( segments, len.countSegments, outputFile );
- 	default: return E_FAIL;
- 	}
- }
- #undef CHECK_EX
- 
- inline HRESULT TranscribeDlg::progressCallback( double p ) noexcept
- {
- 	constexpr double mul = progressMaxInteger;
- 	int pos = lround( mul * p );
- 	progressBar.PostMessage( PBM_SETPOS, pos, 0 );
- 	return S_OK;
- }
- 
- HRESULT __cdecl TranscribeDlg::progressCallbackStatic( double p, Whisper::iContext* ctx, void* pv ) noexcept
- {
- 	TranscribeDlg* dlg = (TranscribeDlg*)pv;
- 	return dlg->progressCallback( p );
- }
- 
- namespace
- {
- 	HRESULT write( CAtlFile& file, const CStringA& line )
- 	{
- 		if( line.GetLength() > 0 )
- 			CHECK( file.Write( cstr( line ), (DWORD)line.GetLength() ) );
- 		return S_OK;
- 	}
- 
- 	const char* skipBlank( const char* rsi )
- 	{
- 		while( true )
- 		{
- 			const char c = *rsi;
- 			if( c == ' ' || c == '\t' )
- 			{
- 				rsi++;
- 				continue;
- 			}
- 			return rsi;
- 		}
- 	}
- }
- 
- using Whisper::sSegment;
- 
- 
- HRESULT TranscribeDlg::writeTextFile( const sSegment* const segments, const size_t length, CAtlFile& file, bool timestamps )
- {
- 	using namespace Whisper;
- 	CHECK( writeUtf8Bom( file ) );
- 	CStringA line;
- 	for( size_t i = 0; i < length; i++ )
- 	{
- 		const sSegment& seg = segments[ i ];
- 
- 		if( timestamps )
- 		{
- 			line = "[";
- 			printTime( line, seg.time.begin );
- 			line += " --> ";
- 			printTime( line, seg.time.end );
- 			line += "]  ";
- 		}
- 		else
- 			line = "";
- 
- 		line += skipBlank( seg.text );
- 		line += "\r\n";
- 		CHECK( write( file, line ) );
- 	}
- 	return S_OK;
- }
- 
- HRESULT TranscribeDlg::writeSubRip( const sSegment* const segments, const size_t length, CAtlFile& file )
- {
- 	CHECK( writeUtf8Bom( file ) );
- 	CStringA line;
- 	for( size_t i = 0; i < length; i++ )
- 	{
- 		const sSegment& seg = segments[ i ];
- 
- 		line.Format( "%zu\r\n", i + 1 );
- 		printTime( line, seg.time.begin, true );
- 		line += " --> ";
- 		printTime( line, seg.time.end, true );
- 		line += "\r\n";
- 		line += skipBlank( seg.text );
- 		line += "\r\n\r\n";
- 		CHECK( write( file, line ) );
- 	}
- 	return S_OK;
- }
- 
- HRESULT TranscribeDlg::writeSubRipWords( const sSegment* const segments, const size_t length, const Whisper::sToken* const tokens, CAtlFile& file )
- {
- 	using namespace Whisper;
- 	CHECK( writeUtf8Bom( file ) );
- 	uint32_t cue = 0;
- 	for( size_t i = 0; i < length; i++ )
- 	{
- 		const sSegment& seg = segments[ i ];
- 		bool hasDtw = false;
- 		for( uint32_t j = 0; j < seg.countTokens; j++ )
- 		{
- 			const sToken& token = tokens[ seg.firstToken + j ];
- 			if( !( token.flags & eTokenFlags::Special ) && token.timeDtw.ticks > 0 )
- 				{ hasDtw = true; break; }
- 		}
- 		if( !hasDtw )
- 		{
- 			CStringA line;
- 			cue++;
- 			line.Format( "%u\r\n", cue );
- 			printTime( line, seg.time.begin, true );
- 			line += " --> ";
- 			printTime( line, seg.time.end, true );
- 			line += "\r\n";
- 			line += skipBlank( seg.text );
- 			line += "\r\n\r\n";
- 			CHECK( write( file, line ) );
- 			continue;
- 		}
- 		CStringA wordText;
- 		const sToken* wordFirst = nullptr;
- 		const sToken* wordLast = nullptr;
- 		auto emitWord = [&]() -> HRESULT
- 		{
- 			if( nullptr == wordFirst || nullptr == wordLast || wordText.IsEmpty() ) return S_OK;
- 			WhisperDesktop::Dtw::WordInterval interval;
--			if( WhisperDesktop::Dtw::resolveWordInterval(
-+			if( WhisperDesktop::Dtw::resolveWordIntervalPreservingText(
- 				wordFirst->timeDtwStart.ticks, wordLast->timeDtw.ticks,
- 				wordFirst->time.begin.ticks, wordLast->time.end.ticks,
- 				seg.time.begin.ticks, seg.time.end.ticks, interval ) )
- 			{
- 				CStringA line;
- 				line.Format( "%u\r\n", cue + 1 );
- 				printTime( line, sTimeSpan{ interval.startTicks }, true );
- 				line += " --> ";
- 				printTime( line, sTimeSpan{ interval.endTicks }, true );
- 				line += "\r\n";
- 				line += skipBlank( wordText );
- 				line += "\r\n\r\n";
- 				CHECK( write( file, line ) );
- 				cue++;
- 			}
- 			wordText.Empty(); wordFirst = nullptr; wordLast = nullptr;
- 			return S_OK;
- 		};
- 		for( uint32_t j = 0; j < seg.countTokens; j++ )
- 		{
- 			const sToken& token = tokens[ seg.firstToken + j ];
- 			if( ( token.flags & eTokenFlags::Special ) || nullptr == token.text ) continue;
- 			const bool startsWord = nullptr == wordFirst || token.text[ 0 ] == ' ';
- 			if( startsWord && nullptr != wordFirst ) CHECK( emitWord() );
- 			if( nullptr == wordFirst ) wordFirst = &token;
- 			wordLast = &token;
- 			wordText += token.text;
- 		}
- 		CHECK( emitWord() );
- 	}
- 	return S_OK;
- }
- 
- HRESULT TranscribeDlg::writeWebVTT( const sSegment* const segments, const size_t length, CAtlFile& file )
- {
- 	CHECK( writeUtf8Bom( file ) );
- 	CStringA line;
- 	line = "WEBVTT\r\n\r\n";
- 	CHECK( write( file, line ) );
- 
- 	for( size_t i = 0; i < length; i++ )
- 	{
- 		const sSegment& seg = segments[ i ];
- 		line = "";
- 
- 		printTime( line, seg.time.begin, false );
- 		line += " --> ";
- 		printTime( line, seg.time.end, false );
- 		line += "\r\n";
- 		line += skipBlank( seg.text );
- 		line += "\r\n\r\n";
- 		CHECK( write( file, line ) );
- 	}
- 	return S_OK;
- }
- 
- inline HRESULT TranscribeDlg::newSegmentCallback( Whisper::iContext* ctx, uint32_t n_new )
- {
- 	using namespace Whisper;
- 	CComPtr<iTranscribeResult> result;
- 	CHECK( ctx->getResults( transcribeArgs.resultFlags, &result ) );
- 	return logNewSegments( result, n_new );
- }
- 
- HRESULT __cdecl TranscribeDlg::newSegmentCallbackStatic( Whisper::iContext* ctx, uint32_t n_new, void* user_data ) noexcept
- {
- 	TranscribeDlg* dlg = (TranscribeDlg*)user_data;
- 	return dlg->newSegmentCallback( ctx, n_new );
- }
- 
- HRESULT __cdecl TranscribeDlg::encoderBeginCallback( Whisper::iContext* ctx, void* user_data ) noexcept
- {
- 	TranscribeDlg* dlg = (TranscribeDlg*)user_data;
- 	const eVisualState visualState = dlg->transcribeArgs.visualState.load( std::memory_order_relaxed );
- 	switch( visualState )
- 	{
- 	case eVisualState::Idle:
- 		return E_NOT_VALID_STATE;
- 	case eVisualState::Running:
- 		return S_OK;
- 	case eVisualState::Stopping:
- 		return S_FALSE;
- 	default:
- 		return E_UNEXPECTED;
- 	}
- }
- 
- void TranscribeDlg::onWmClose()
- {
- 	if( GetDlgItem( IDCANCEL ).IsWindowEnabled() )
- 	{
- 		EndDialog( IDCANCEL );
- 		return;
- 	}
- 
- 	constexpr UINT flags = MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2;
- 	const int res = this->MessageBox( L"Transcribe is in progress.\nDo you want to quit anyway?", L"Confirm exit", flags );
- 	if( res != IDYES )
- 		return;
- 
- 	// TODO: instead of ExitProcess(), implement another callback in the DLL API, for proper cancellation of the background task
- 	ExitProcess( 1 );
- }
-\ No newline at end of file
-
-diff --git a/Examples/WhisperDesktop/WhisperDesktop.rc b/Examples/WhisperDesktop/WhisperDesktop.rc
---- a/Examples/WhisperDesktop/WhisperDesktop.rc
-+++ b/Examples/WhisperDesktop/WhisperDesktop.rc
-@@ -1,269 +1,269 @@
- ﻿// Microsoft Visual C++ generated resource script.
- //
- #include "resource.h"
- 
- #define APSTUDIO_READONLY_SYMBOLS
- /////////////////////////////////////////////////////////////////////////////
- //
- // Generated from the TEXTINCLUDE 2 resource.
- //
- #ifndef APSTUDIO_INVOKED
- #include "targetver.h"
- #endif
- #define APSTUDIO_HIDDEN_SYMBOLS
- #include "windows.h"
- #undef APSTUDIO_HIDDEN_SYMBOLS
- 
- /////////////////////////////////////////////////////////////////////////////
- #undef APSTUDIO_READONLY_SYMBOLS
- 
- /////////////////////////////////////////////////////////////////////////////
- // English (United States) resources
- 
- #if !defined(AFX_RESOURCE_DLL) || defined(AFX_TARG_ENU)
- LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
- 
- /////////////////////////////////////////////////////////////////////////////
- //
- // Icon
- //
- 
- // Icon with lowest ID value placed first to ensure application icon
- // remains consistent on all systems.
- IDI_WHISPERDESKTOP      ICON                    "sunflower.ico"
- 
- 
- /////////////////////////////////////////////////////////////////////////////
- //
- // Dialog
- //
- 
- IDD_OPEN_MODEL DIALOGEX 0, 0, 310, 160
- STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
- CAPTION "Load Whisper Model"
- FONT 11, "Calibri", 400, 0, 0x0
- BEGIN
-     LTEXT           "Please provide a Whisper model in GGML binary format.",IDC_STATIC,7,8,203,8
-     CONTROL         "Debug Console",IDC_CONSOLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,237,7,66,10
-     CONTROL         "You can download these binary files from <a href=""https://huggingface.co/ggerganov/whisper.cpp/tree/main"">Hugging Face</a>, or <a href=""https://github.com/ggerganov/whisper.cpp/tree/master/models"">generate</a> from OpenAI’s Python models.",IDC_HYPERLINKS,
-                     "SysLink",WS_TABSTOP,7,22,296,17
-     LTEXT           "Model Path",IDC_STATIC,7,45,39,8
-     EDITTEXT        IDC_PATH,7,60,280,12,ES_AUTOHSCROLL
-     PUSHBUTTON      "...",IDC_BROWSE,288,60,15,12
-     LTEXT           "Model Implementation:",IDC_STATIC,7,81,80,8
-     COMBOBOX        IDC_MODEL_TYPE,93,80,79,47,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-     LTEXT           "Loading model, please wait…",IDC_PENDING_TEXT,7,103,96,8,NOT WS_VISIBLE | WS_TABSTOP
-     CONTROL         "",IDC_PROGRESS,"msctls_progress32",PBS_SMOOTH | NOT WS_VISIBLE | WS_BORDER,7,117,296,6
-     DEFPUSHBUTTON   "OK",IDOK,199,139,50,14
-     PUSHBUTTON      "Cancel",IDCANCEL,253,139,50,14
-     PUSHBUTTON      "advanced…",IDC_MODEL_ADV,186,80,55,11
- END
- 
- IDD_TRANSCRIBE_DIALOG DIALOGEX 0, 0, 310, 262
- STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
- CAPTION "Transcribe Audio File"
- FONT 11, "Calibri", 400, 0, 0x0
- BEGIN
-     LTEXT           "",IDC_MODEL_DESC,7,7,227,8
-     CONTROL         "Debug Console",IDC_CONSOLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,237,7,66,10
-     LTEXT           "Language:",IDC_STATIC,7,21,34,8
-     COMBOBOX        IDC_LANGUAGE,49,20,76,137,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-     CONTROL         "Translate",IDC_TRANSLATE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,136,20,51,10
-     GROUPBOX        "Transcribe File",IDC_STATIC,7,38,296,95
-     EDITTEXT        IDC_PATH_MEDIA,14,51,266,12,ES_AUTOHSCROLL
-     PUSHBUTTON      "...",IDC_BROWSE_MEDIA,281,51,15,12
-     LTEXT           "Output Format:",IDC_STATIC,15,69,53,8
-     COMBOBOX        IDC_OUTPUT_FORMAT,74,68,86,137,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-     CONTROL         "Place that file to the input folder",IDC_USE_INPUT_FOLDER,
-                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,168,68,126,10
-     EDITTEXT        IDC_PATH_RESULT,14,84,266,12,ES_AUTOHSCROLL | WS_DISABLED
-     PUSHBUTTON      "...",IDC_BROWSE_RESULT,281,84,15,12,WS_DISABLED
-     LTEXT           "Transcribing the audio, please wait…",IDC_PENDING_TEXT,15,107,121,8,NOT WS_VISIBLE | WS_TABSTOP
-     PUSHBUTTON      "Transcribe",IDC_TRANSCRIBE,246,100,50,14
-     CONTROL         "",IDC_TRANSCRIBE_PROGRESS,"msctls_progress32",PBS_SMOOTH | NOT WS_VISIBLE | WS_BORDER,14,121,281,6
- 
--    GROUPBOX        "Speech Activity Detection (optional)",IDC_STATIC,7,136,296,82
--    CONTROL         "Use Silero VAD to skip silent sections (CPU)",IDC_VAD_ENABLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,153,220,10
-+    GROUPBOX        "Silero Speech Detection (experimental)",IDC_STATIC,7,136,296,82
-+    CONTROL         "Use Silero VAD (experimental; speech only)",IDC_VAD_ENABLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,153,280,10
-     LTEXT           "ONNX model:",IDC_STATIC,14,176,49,8
-     EDITTEXT        IDC_VAD_MODEL,67,173,210,12,ES_AUTOHSCROLL
-     PUSHBUTTON      "...",IDC_VAD_BROWSE,280,172,16,14
--    LTEXT           "Whisper transcription continues to use the GPU model above.",IDC_STATIC,14,195,275,8
-+    LTEXT           "May miss singing/music; regular mode is safer for songs.",IDC_STATIC,14,195,275,8
- 
-     PUSHBUTTON      "Back",IDC_BACK,7,236,50,14
-     PUSHBUTTON      "Audio Capture",IDC_CAPTURE,121,236,72,14
-     PUSHBUTTON      "Close",IDCANCEL,253,236,50,14
- END
- 
- IDD_CAPTURE_DIALOG DIALOGEX 0, 0, 310, 160
- STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
- CAPTION "Capture Audio"
- FONT 11, "Calibri", 400, 0, 0x0
- BEGIN
-     LTEXT           "",IDC_MODEL_DESC,7,7,227,8
-     CONTROL         "Debug Console",IDC_CONSOLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,237,7,66,10
-     LTEXT           "Language:",-1,7,21,34,8
-     COMBOBOX        IDC_LANGUAGE,49,20,76,137,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-     CONTROL         "Translate",IDC_TRANSLATE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,136,20,51,10
-     LTEXT           "Capture device:",-1,7,39,53,8
-     COMBOBOX        IDC_DEVICE,67,38,194,137,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-     PUSHBUTTON      "refresh",IDC_DEV_REFRESH,265,38,38,11
-     CONTROL         "Save to text file",IDC_SAVE_TEXT,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,7,65,67,10
-     CONTROL         "Append to that file",IDC_SAVE_APPEND,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,88,65,78,10
-     CONTROL         "Include timestamps",IDC_SAVE_TIMESTAMPS,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,176,65,81,10
-     EDITTEXT        IDC_PATH_RESULT,7,79,279,12,ES_AUTOHSCROLL
-     PUSHBUTTON      "...",IDC_BROWSE_RESULT,289,79,15,12
-     LTEXT           "",IDC_VOICE_ACTIVITY,22,100,13,10,NOT WS_VISIBLE | NOT WS_GROUP
-     LTEXT           "voice activity",IDC_VOICE_ACTIVITY_LBL,38,102,43,8,NOT WS_VISIBLE
-     LTEXT           "",IDC_TRANS_STATUS,91,100,13,10,NOT WS_VISIBLE | NOT WS_GROUP
-     LTEXT           "transcribing",IDC_TRANS_LBL,107,102,40,8,NOT WS_VISIBLE
-     LTEXT           "",IDC_STALL_STATUS,162,100,13,10,NOT WS_VISIBLE | NOT WS_GROUP
-     LTEXT           "stalled",IDC_STALL_LBL,178,102,23,8,NOT WS_VISIBLE
-     PUSHBUTTON      "Capture",IDC_RUN_CAPTURE,253,99,50,14
-     CONTROL         "",IDC_TRANSCRIBE_PROGRESS,"msctls_progress32",PBS_SMOOTH | PBS_MARQUEE | NOT WS_VISIBLE | WS_BORDER,7,121,296,6
-     PUSHBUTTON      "Back",IDC_BACK,7,139,50,14
-     PUSHBUTTON      "Transcribe File",IDC_TRANSCRIBE,121,139,72,14
-     PUSHBUTTON      "Close",IDCANCEL,253,139,50,14
- END
- 
- IDD_MODEL_ADV DIALOGEX 0, 0, 215, 81
- STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
- CAPTION "Advanced GPU Settings"
- FONT 11, "Calibri", 400, 0, 0x0
- BEGIN
-     LTEXT           "Compute shaders:",IDC_STATIC,9,8,62,8
-     COMBOBOX        IDC_WAVE,103,7,105,30,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-     LTEXT           "Reshaped matrix multiply:",IDC_STATIC,9,25,88,8
-     COMBOBOX        IDC_RESHAPED_MAT_MUL,103,24,105,30,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-     LTEXT           "Graphics adapter:",IDC_STATIC,9,43,60,8
-     COMBOBOX        IDC_GPU,74,42,134,30,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-     DEFPUSHBUTTON   "OK",IDOK,104,60,50,14
-     PUSHBUTTON      "Cancel",IDCANCEL,158,60,50,14
- END
- 
- 
- /////////////////////////////////////////////////////////////////////////////
- //
- // DESIGNINFO
- //
- 
- #ifdef APSTUDIO_INVOKED
- GUIDELINES DESIGNINFO
- BEGIN
-     IDD_OPEN_MODEL, DIALOG
-     BEGIN
-         LEFTMARGIN, 7
-         RIGHTMARGIN, 303
-         TOPMARGIN, 7
-         BOTTOMMARGIN, 153
-     END
- 
-     IDD_TRANSCRIBE_DIALOG, DIALOG
-     BEGIN
-         LEFTMARGIN, 7
-         RIGHTMARGIN, 303
-         TOPMARGIN, 7
-         BOTTOMMARGIN, 319
-     END
- 
-     IDD_CAPTURE_DIALOG, DIALOG
-     BEGIN
-         LEFTMARGIN, 7
-         RIGHTMARGIN, 303
-         TOPMARGIN, 7
-         BOTTOMMARGIN, 153
-     END
- 
-     IDD_MODEL_ADV, DIALOG
-     BEGIN
-         LEFTMARGIN, 7
-         RIGHTMARGIN, 208
-         TOPMARGIN, 7
-         BOTTOMMARGIN, 74
-     END
- END
- #endif    // APSTUDIO_INVOKED
- 
- 
- #ifdef APSTUDIO_INVOKED
- /////////////////////////////////////////////////////////////////////////////
- //
- // TEXTINCLUDE
- //
- 
- 1 TEXTINCLUDE 
- BEGIN
-     "resource.h\0"
- END
- 
- 2 TEXTINCLUDE 
- BEGIN
-     "#ifndef APSTUDIO_INVOKED\r\n"
-     "#include ""targetver.h""\r\n"
-     "#endif\r\n"
-     "#define APSTUDIO_HIDDEN_SYMBOLS\r\n"
-     "#include ""windows.h""\r\n"
-     "#undef APSTUDIO_HIDDEN_SYMBOLS\r\n"
-     "\0"
- END
- 
- 3 TEXTINCLUDE 
- BEGIN
-     "\r\n"
-     "\0"
- END
- 
- #endif    // APSTUDIO_INVOKED
- 
- 
- /////////////////////////////////////////////////////////////////////////////
- //
- // Version
- //
- 
- VS_VERSION_INFO VERSIONINFO
-  FILEVERSION 1,11,0,0
-  PRODUCTVERSION 1,11,0,0
-  FILEFLAGSMASK 0x3fL
- #ifdef _DEBUG
-  FILEFLAGS 0x1L
- #else
-  FILEFLAGS 0x0L
- #endif
-  FILEOS 0x40004L
-  FILETYPE 0x2L
-  FILESUBTYPE 0x0L
- BEGIN
-     BLOCK "StringFileInfo"
-     BEGIN
-         BLOCK "040904b0"
-         BEGIN
-             VALUE "CompanyName", "const.me"
-             VALUE "FileDescription", "OpenAI's Whisper automatic speech recognition (ASR) model"
-             VALUE "FileVersion", "1.11.0.0"
-             VALUE "InternalName", "Whisper.dll"
-             VALUE "LegalCopyright", "Copyright © const.me, 2022-2023"
-             VALUE "OriginalFilename", "WhisperDesktop.exe"
-             VALUE "ProductVersion", "1.11.0.0"
-         END
-     END
-     BLOCK "VarFileInfo"
-     BEGIN
-         VALUE "Translation", 0x409, 1200
-     END
- END
- 
- #endif    // English (United States) resources
- /////////////////////////////////////////////////////////////////////////////
- 
- 
- 
- #ifndef APSTUDIO_INVOKED
- /////////////////////////////////////////////////////////////////////////////
- //
- // Generated from the TEXTINCLUDE 3 resource.
- //
- 
- 
- /////////////////////////////////////////////////////////////////////////////
- #endif    // not APSTUDIO_INVOKED
- 
-
-diff --git a/Whisper/Whisper/DtwWordTiming.h b/Whisper/Whisper/DtwWordTiming.h
---- a/Whisper/Whisper/DtwWordTiming.h
-+++ b/Whisper/Whisper/DtwWordTiming.h
-@@ -1,18 +1,29 @@
- #pragma once
- #include <stdint.h>
- namespace WhisperDesktop { namespace Dtw {
- struct WordInterval { uint64_t startTicks=0; uint64_t endTicks=0; };
- // Prefer valid DTW bounds, otherwise use ordinary token timestamps.
- // Clamp the cue to its segment and never return a zero-duration interval.
- inline bool resolveWordInterval(uint64_t dtwStart,uint64_t dtwEnd,uint64_t fallbackStart,uint64_t fallbackEnd,uint64_t segmentStart,uint64_t segmentEnd,WordInterval& result) noexcept
- {
-  if(segmentEnd<=segmentStart)return false;
-  const auto clamp=[segmentStart,segmentEnd](uint64_t value)noexcept{return value<segmentStart?segmentStart:(value>segmentEnd?segmentEnd:value);};
-  const bool hasDtw=dtwEnd>0&&dtwStart!=UINT64_MAX&&dtwStart<=dtwEnd;
-  uint64_t start=clamp(hasDtw?dtwStart:fallbackStart),end=clamp(hasDtw?dtwEnd:fallbackEnd);
-  if(end<=start&&hasDtw){start=clamp(fallbackStart);end=clamp(fallbackEnd);}
-  if(end<=start)return false;
-  result.startTicks=start;result.endTicks=end;
-  return true;
- }
-+// Do not discard recognized word text just because both DTW and token timestamps
-+// are unusable. The enclosing segment is a last-resort visible cue interval.
-+inline bool resolveWordIntervalPreservingText(uint64_t dtwStart,uint64_t dtwEnd,uint64_t fallbackStart,uint64_t fallbackEnd,uint64_t segmentStart,uint64_t segmentEnd,WordInterval& result) noexcept
-+{
-+ if(resolveWordInterval(dtwStart,dtwEnd,fallbackStart,fallbackEnd,segmentStart,segmentEnd,result))
-+  return true;
-+ if(segmentEnd<=segmentStart)return false;
-+ result.startTicks=segmentStart;
-+ result.endTicks=segmentEnd;
-+ return true;
-+}
- }}
-
-diff --git a/Tools/DtwAlignmentTests/DtwAlignmentTests.cpp b/Tools/DtwAlignmentTests/DtwAlignmentTests.cpp
---- a/Tools/DtwAlignmentTests/DtwAlignmentTests.cpp
-+++ b/Tools/DtwAlignmentTests/DtwAlignmentTests.cpp
-@@ -1,53 +1,55 @@
- #include "../../Whisper/Whisper/DtwAlignment.h"
- #include "../../Whisper/Whisper/DtwWordTiming.h"
- #include "../../Whisper/API/TranscribeStructs.h"
- #include <cstdio>
- #include <vector>
- namespace {
- using Whisper::Dtw::PathPoint;
- bool samePath(const std::vector<float>& costs,uint32_t tokens,uint32_t frames,const PathPoint* expected,size_t count,const char* name)
- {
-  std::vector<PathPoint> path;
-  if(!Whisper::Dtw::computePath(costs,tokens,frames,path)){std::printf("%s: computePath failed\n",name);return false;}
-  if(path.size()!=count){std::printf("%s: expected %zu points, got %zu\n",name,count,path.size());return false;}
-  for(size_t i=0;i<count;i++)if(path[i].token!=expected[i].token||path[i].frame!=expected[i].frame){std::printf("%s: point %zu differs\n",name,i);return false;}
-  return true;
- }
- bool testReferencePaths()
- {
-  const PathPoint p1[]={{0,0},{1,0},{1,1},{1,2}},p2[]={{0,0},{1,1},{2,2},{2,3}};
-  const PathPoint p3[]={{0,0},{1,0},{2,0},{2,1},{2,2},{2,3},{2,4}};
-  const PathPoint p4[]={{0,0},{1,0},{2,0},{3,0},{3,1},{3,2}};
-  if(!samePath({0,0,0,0,5,0},2,3,p1,_countof(p1),"tie-break"))return false;
-  if(!samePath({0.2f,0.8f,1.3f,1.5f,1.8f,0.1f,0.7f,1.2f,2.1f,1.7f,0.2f,0.1f},3,4,p2,_countof(p2),"diagonal"))return false;
-  if(!samePath({0,0,0,0,0,0,3,2,1,0,0,3,2,1,0},3,5,p3,_countof(p3),"frame-extended"))return false;
-  if(!samePath({1,0,2,2,1,0,0,1,2,0,0,0},4,3,p4,_countof(p4),"token-extended"))return false;
-  std::vector<PathPoint> path;
-  if(Whisper::Dtw::computePath({1.0f},2,3,path)||Whisper::Dtw::computePath({},0,0,path)){std::puts("invalid DTW input accepted");return false;}
-  return true;
- }
- bool testTokenRanges()
- {
-  const std::vector<PathPoint> path={{0,0},{1,0},{1,1},{1,2}};
-  std::vector<Whisper::Dtw::TokenFrameRange> ranges;
-  return Whisper::Dtw::collectTokenFrameRanges(path,2,3,ranges)&&ranges.size()==2&&ranges[0].firstFrame==0&&ranges[0].lastFrame==0&&ranges[1].firstFrame==0&&ranges[1].lastFrame==2;
- }
- bool testWordIntervals()
- {
-  using WhisperDesktop::Dtw::WordInterval;WordInterval v;
-  if(!WhisperDesktop::Dtw::resolveWordInterval(200,700,180,720,100,900,v)||v.startTicks!=200||v.endTicks!=700)return false;
-  if(!WhisperDesktop::Dtw::resolveWordInterval(50,1200,250,500,100,900,v)||v.startTicks!=100||v.endTicks!=900)return false;
-  if(!WhisperDesktop::Dtw::resolveWordInterval(0,0,250,500,100,900,v)||v.startTicks!=250||v.endTicks!=500)return false;
-  if(!WhisperDesktop::Dtw::resolveWordInterval(300,300,280,430,100,900,v)||v.startTicks!=280||v.endTicks!=430)return false;
-  if(WhisperDesktop::Dtw::resolveWordInterval(0,0,300,300,100,900,v))return false;
-  if(!WhisperDesktop::Dtw::resolveWordInterval(0,200,0,200,0,900,v)||v.startTicks!=0||v.endTicks!=200)return false;
-  if(!WhisperDesktop::Dtw::resolveWordInterval(UINT64_MAX,700,320,500,100,900,v)||v.startTicks!=320||v.endTicks!=500)return false;
-+ if(!WhisperDesktop::Dtw::resolveWordIntervalPreservingText(0,0,300,300,100,900,v)||v.startTicks!=100||v.endTicks!=900)return false;
-+ if(WhisperDesktop::Dtw::resolveWordIntervalPreservingText(0,0,300,300,500,500,v))return false;
-  return true;
- }
- }
- int main()
- {
-  static_assert(sizeof(void*)!=8||sizeof(Whisper::sToken)==64,"sToken ABI mismatch");
-  if(!testReferencePaths()||!testTokenRanges()||!testWordIntervals())return 1;
-  std::puts("DTW reference-path and word-timing regression tests passed.");return 0;
- }
-
-diff --git a/Whisper/Whisper/WhisperModel.cpp b/Whisper/Whisper/WhisperModel.cpp
---- a/Whisper/Whisper/WhisperModel.cpp
-+++ b/Whisper/Whisper/WhisperModel.cpp
-@@ -1,795 +1,802 @@
- ﻿#include "stdafx.h"
- #include "WhisperModel.h"
- #include "loaderUtils.h"
- #include "audioConstants.h"
- #include "ggmlQuants.h"
- #include "ggufFile.h"
- #include <cmath>
- #include <algorithm>
- #include <cstdio>
- #include "../D3D/createBuffer.h"
- #include <atlcoll.h>
- #include <atlstr.h>
- #include "../Utils/GpuProfilerSimple.h"
- #include "../Utils/CpuProfiler.h"
- #include "../CPU/HybridLoader.h"
- #include "../ML/Reshaper.h"
- using namespace Whisper;
- using namespace DirectCompute;
- 
- namespace
- {
- 	struct ParamsAndMelHeader
- 	{
- 		sModelParams mp;
- 		uint32_t n_mel = 0, n_fft = 0;
- 	};
- 
- 	enum struct ePostProcessing : uint8_t
- 	{
- 		None = 0,
- 		MakePanels = 1
- 	};
- 
- 	struct PendingTensor
- 	{
- 		DirectCompute::Tensor* dest = nullptr;
- 		ePostProcessing postProcessing = ePostProcessing::None;
- 
- 		PendingTensor() = default;
- 		PendingTensor( const PendingTensor& ) = default;
- 		PendingTensor( DirectCompute::Tensor& tensor, ePostProcessing pp = ePostProcessing::None ) :
- 			dest( &tensor ), postProcessing( pp ) { }
- 
- 		// If you wonder why not reshape them after all tensors are loaded, doing that on the fly is faster because CPU and GPU work in parallel
- 		// In the current version, CPU reads data for a next tensor, while in the meantime GPU reshapes a previously loaded tensor.
- 		HRESULT postProcess( Reshaper& rs, eDataType dt )
- 		{
- 			// Block-quantized weights are computed natively via the plain (non-panel) matmul
- 			// shaders; the panel reshape shuffles individual floats and would destroy the
- 			// quant blocks, so it never applies to them.
- 			if( isQuantized( dt ) )
- 				return S_OK;
- 			switch( postProcessing )
- 			{
- 			case ePostProcessing::None:
- 				return S_OK;
- 			case ePostProcessing::MakePanels:
- 				if( gpuInfo().useReshapedMatMul() )
- 				{
- 					// GpuInfo structure says we should use that new method
- 					return rs.makePanels( *dest, dt );
- 				}
- 				else
- 				{
- 					// The feature ain't enabled on the current user's GPU
- 					return S_OK;
- 				}
- 			default:
- 				return E_UNEXPECTED;
- 			}
- 		}
- 	};
- 
- 	void populateEncodeTensorsMap( CAtlMap<CStringA, PendingTensor>& map, int layersEnc, DirectCompute::ModelBuffers& tensors )
- 	{
- 		tensors.enc.layers.resize( layersEnc );
- 
- 		CStringA tempString;
- 		// Encoder tensors
- 		auto& enc = tensors.enc;
- 
- 		map[ "encoder.positional_embedding" ] = enc.positionalEmbedding;
- 		map[ "encoder.conv1.weight" ] = enc.conv1.w;
- 		map[ "encoder.conv1.bias" ] = enc.conv1.b;
- 
- 		map[ "encoder.conv2.weight" ] = enc.conv2.w;
- 		map[ "encoder.conv2.bias" ] = enc.conv2.b;
- 
- 		map[ "encoder.ln_post.weight" ] = enc.lnPost.w;
- 		map[ "encoder.ln_post.bias" ] = enc.lnPost.b;
- 
- 		auto add = [ & ]( const char* name, int i, DirectCompute::Tensor& t, ePostProcessing pp = ePostProcessing::None )
- 		{
- 			tempString.Format( "encoder.blocks.%i.%s", i, name );
- 			map[ tempString ] = PendingTensor{ t, pp };
- 		};
- 		auto add2 = [ & ]( const char* name, int i, DirectCompute::TensorPair& t, ePostProcessing ppWeight = ePostProcessing::None, ePostProcessing ppBias = ePostProcessing::None )
- 		{
- 			tempString.Format( "encoder.blocks.%i.%s.weight", i, name );
- 			map[ tempString ] = PendingTensor{ t.w, ppWeight };
- 			tempString.Format( "encoder.blocks.%i.%s.bias", i, name );
- 			map[ tempString ] = PendingTensor{ t.b, ppBias };
- 		};
- 
- 		for( int i = 0; i < layersEnc; i++ )
- 		{
- 			auto& gpu = enc.layers[ i ];
- 			add2( "mlp_ln", i, gpu.mlpLn );
- 			add2( "mlp.0", i, gpu.mlp0, ePostProcessing::MakePanels );
- 			add2( "mlp.2", i, gpu.mlp1, ePostProcessing::MakePanels );
- 			add2( "attn_ln", i, gpu.attnLn0 );
- 			add2( "attn.query", i, gpu.attnQuery, ePostProcessing::MakePanels );
- 			add( "attn.key.weight", i, gpu.attnKey, ePostProcessing::MakePanels );
- 			add2( "attn.value", i, gpu.attnValue, ePostProcessing::MakePanels );
- 			add2( "attn.out", i, gpu.attnLn1, ePostProcessing::MakePanels );
- 		}
- 	}
- 
- 	void populateDecodeTensorsMap( CAtlMap<CStringA, PendingTensor>& map, int layersDec, DirectCompute::ModelBuffers& tensors, bool hybrid )
- 	{
- 		tensors.dec.layers.resize( layersDec );
- 		CStringA tempString;
- 		// Decoder tensors
- 
- 		auto& dec = tensors.dec;
- 		if( !hybrid )
- 		{
- 			map[ "decoder.positional_embedding" ] = dec.positionalEmbedding;
- 			map[ "decoder.token_embedding.weight" ] = dec.tokenEmbedding;
- 			map[ "decoder.ln.weight" ] = dec.ln.w;
- 			map[ "decoder.ln.bias" ] = dec.ln.b;
- 		}
- 
- 		auto add = [ & ]( const char* name, int i, DirectCompute::Tensor& t, ePostProcessing pp = ePostProcessing::None )
- 		{
- 			tempString.Format( "decoder.blocks.%i.%s", i, name );
- 			map[ tempString ] = PendingTensor{ t, pp };
- 		};
- 		auto add2 = [ & ]( const char* name, int i, DirectCompute::TensorPair& t, ePostProcessing ppWeight = ePostProcessing::None, ePostProcessing ppBias = ePostProcessing::None )
- 		{
- 			tempString.Format( "decoder.blocks.%i.%s.weight", i, name );
- 			map[ tempString ] = PendingTensor{ t.w, ppWeight };
- 			tempString.Format( "decoder.blocks.%i.%s.bias", i, name );
- 			map[ tempString ] = PendingTensor{ t.b, ppBias };
- 		};
- 
- 		for( int i = 0; i < layersDec; i++ )
- 		{
- 			auto& gpu = dec.layers[ i ];
- 			add( "cross_attn.key.weight", i, gpu.crossAttnKey, ePostProcessing::MakePanels );
- 			add2( "cross_attn.value", i, gpu.crossAttnValue, ePostProcessing::MakePanels );
- 			if( hybrid )
- 				continue;
- 
- 			add2( "mlp_ln", i, gpu.mlpLn );
- 			add2( "mlp.0", i, gpu.mlp0, ePostProcessing::MakePanels );
- 			add2( "mlp.2", i, gpu.mlp1, ePostProcessing::MakePanels );
- 			add2( "attn_ln", i, gpu.attnLn0 );
- 			add2( "attn.query", i, gpu.attnQuery );
- 			add( "attn.key.weight", i, gpu.attnKey );
- 			add2( "attn.value", i, gpu.attnValue );
- 			add2( "attn.out", i, gpu.attnLn1 );
- 			add2( "cross_attn_ln", i, gpu.crossAttnLn0 );
- 			add2( "cross_attn.query", i, gpu.crossAttnQuery );
- 			add2( "cross_attn.out", i, gpu.crossAttnLn1 );
- 		}
- 	}
- 
- 	void populateTensorsMap( CAtlMap<CStringA, PendingTensor>& map, int layersEnc, int layersDec, DirectCompute::ModelBuffers& tensors, bool hybrid )
- 	{
- 		populateEncodeTensorsMap( map, layersEnc, tensors );
- 		populateDecodeTensorsMap( map, layersDec, tensors, hybrid );
- 	}
- 
- 	struct sTensorHeader
- 	{
- 		int n_dims, length, ftype;
- 	};
- 
- 	// compare signed int32 lanes for a <= b
- 	inline __m128i cmple( __m128i a, __m128i b )
- 	{
- 		__m128i i = _mm_min_epi32( a, b );
- 		return _mm_cmpeq_epi32( a, i );
- 	}
- 
- 	inline bool allPositive( const std::array<int, 4>& ne )
- 	{
- 		const __m128i v = _mm_loadu_si128( ( const __m128i* )ne.data() );
- 		const __m128i le = cmple( v, _mm_setzero_si128() );
- 		return (bool)_mm_testz_si128( le, le );
- 	}
- 
- 	inline const char* cstr( const CStringA& s ) { return s; }
- 
-+	// Keep the large decoder embedding/logits matrix in FP16. Native quantized
-+	// projection performance is not yet demonstrated on the target GPU class.
-+	constexpr char c_tokenEmbeddingName[] = "decoder.token_embedding.weight";
-+
- 	// token_embedding is used both as the decoder input-embedding gather (addRows) and as
- 	// the output logits projection. Both of them have shaders for the block-quantized types,
- 	// so like every other quantized tensor it stays quantized in VRAM.
- 
- 	// Reusable scratch buffers for streaming tensor payloads.
- 	struct TensorLoadBuffers
- 	{
- 		std::vector<uint8_t> raw;		// raw on-disk bytes (f16/f32/quant blocks)
- 		std::vector<uint8_t> repacked;	// SoA bytes for native-quant GPU upload
- 		std::vector<uint16_t> fp16;		// dequantized fp16, for the types without a GPU shader
- 	};
- 
- 	// Reads one tensor's payload from the stream and creates the GPU tensor `dest`.
- 	// dtOut receives the effective GPU data type (for the caller's postProcess step).
- 	HRESULT loadTensorPayload( ComLight::iReadStream* stm, int ftype, const std::array<int, 4>& ne,
--		DirectCompute::Tensor& dest, DirectCompute::eDataType& dtOut,
-+		bool preferNativeQuant, DirectCompute::Tensor& dest, DirectCompute::eDataType& dtOut,
- 		TensorLoadBuffers& buf, int64_t& cbVram )
- 	{
- 		using namespace DirectCompute;
- 		const eGgmlType gt = (eGgmlType)ftype;
- 		switch( gt )
- 		{
- 		case eGgmlType::f32:
- 		case eGgmlType::f16:
- 		case eGgmlType::q4_0:
- 		case eGgmlType::q4_1:
- 		case eGgmlType::q5_0:
- 		case eGgmlType::q5_1:
- 		case eGgmlType::q8_0:
- 		case eGgmlType::q2_K:	// K-quants: loaded via dequant-to-fp16 (no native GPU shader)
- 		case eGgmlType::q3_K:
- 		case eGgmlType::q4_K:
- 		case eGgmlType::q5_K:
- 		case eGgmlType::q6_K:
- 			break;
- 		default:
- 			logError( u8"Unsupported tensor ggml type %i in model file", ftype );
- 			return E_INVALIDARG;
- 		}
- 
- 		const size_t nElements = (size_t)(uint32_t)ne[ 0 ] * (uint32_t)ne[ 1 ] * (uint32_t)ne[ 2 ] * (uint32_t)ne[ 3 ];
- 
- 		// Quantized tensors are stored in whole blocks along the first axis. ggmlTensorBytes() only asserts that,
- 		// and release builds have no asserts: a malformed tensor would be sized by a truncated division, and
- 		// every tensor after it would be read from a wrong position of the file.
- 		if( ggmlIsQuantized( gt ) && 0 != ( (uint32_t)ne[ 0 ] % ggmlBlockSize( gt ) ) )
- 		{
- 			logError( u8"Invalid model file: a tensor has %i elements per row, which is not a multiple of the %i-element blocks of ggml type %i",
- 				ne[ 0 ], (int)ggmlBlockSize( gt ), ftype );
- 			return E_INVALIDARG;
- 		}
- 		const size_t rawBytes = ggmlTensorBytes( gt, nElements );
- 		if( rawBytes > UINT_MAX )
- 			return DISP_E_OVERFLOW;
- 		try { buf.raw.resize( rawBytes ); }
- 		catch( const std::bad_alloc& ) { return E_OUTOFMEMORY; }
- 		CHECK( readBytes( stm, buf.raw.data(), rawBytes ) );
- 
- 		if( gt == eGgmlType::f32 )
- 		{
- 			dtOut = eDataType::FP32;
- 			CHECK( dest.createImmutable( dtOut, ne, buf.raw.data() ) );
- 			cbVram += (int64_t)rawBytes;
- 		}
- 		else if( gt == eGgmlType::f16 )
- 		{
- 			dtOut = eDataType::FP16;
- 			CHECK( dest.createImmutable( dtOut, ne, buf.raw.data() ) );
- 			cbVram += (int64_t)rawBytes;
- 		}
--		else if( ggmlHasNativeGpuQuant( gt ) )
-+		else if( preferNativeQuant && ggmlHasNativeGpuQuant( gt ) )
- 		{
- 			switch( gt )
- 			{
- 			case eGgmlType::q5_0: dtOut = eDataType::Q5_0; break;
- 			case eGgmlType::q8_0: dtOut = eDataType::Q8_0; break;
- 			case eGgmlType::q4_0: dtOut = eDataType::Q4_0; break;
- 			case eGgmlType::q4_1: dtOut = eDataType::Q4_1; break;
- 			case eGgmlType::q5_1: dtOut = eDataType::Q5_1; break;
- 			default: return E_UNEXPECTED;
- 			}
- 			const QuantGpuLayout layout = computeQuantGpuLayout( gt, nElements );
- 			try { buf.repacked.resize( layout.totalBytes ); }
- 			catch( const std::bad_alloc& ) { return E_OUTOFMEMORY; }
- 			repackQuantToGpu( gt, buf.raw.data(), nElements, buf.repacked.data() );
- 			CHECK( dest.createImmutableQuantized( dtOut, ne, buf.repacked.data(), layout.totalBytes ) );
- 			cbVram += (int64_t)layout.totalBytes;
- 		}
- 		else
- 		{
- 			// Dequantize to fp16: a quant type without a native GPU
- 			// shader (the K-quants).
- 			dtOut = eDataType::FP16;
- 			try { buf.fp16.resize( nElements ); }
- 			catch( const std::bad_alloc& ) { return E_OUTOFMEMORY; }
- 			dequantizeToFp16( gt, buf.raw.data(), buf.fp16.data(), nElements );
- 			CHECK( dest.createImmutable( dtOut, ne, buf.fp16.data() ) );
- 			cbVram += (int64_t)nElements * 2;
- 		}
- 		return S_OK;
- 	}
- 
- 	// ---- GGUF helpers ----
- 
- 	// Slaney mel scale (matches librosa / whisper's precomputed mel_filters).
- 	inline double hzToMelSlaney( double hz )
- 	{
- 		constexpr double f_sp = 200.0 / 3.0;
- 		constexpr double min_log_hz = 1000.0;
- 		const double min_log_mel = min_log_hz / f_sp;			// 15
- 		const double logstep = std::log( 6.4 ) / 27.0;
- 		if( hz < min_log_hz )
- 			return hz / f_sp;
- 		return min_log_mel + std::log( hz / min_log_hz ) / logstep;
- 	}
- 	inline double melToHzSlaney( double mel )
- 	{
- 		constexpr double f_sp = 200.0 / 3.0;
- 		constexpr double min_log_hz = 1000.0;
- 		const double min_log_mel = min_log_hz / f_sp;
- 		const double logstep = std::log( 6.4 ) / 27.0;
- 		if( mel < min_log_mel )
- 			return f_sp * mel;
- 		return min_log_hz * std::exp( logstep * ( mel - min_log_mel ) );
- 	}
- 
- 	// Reconstruct whisper's mel filter bank [n_mels x (1+FFT_SIZE/2)], row-major (mel-major),
- 	// matching librosa.filters.mel(sr=16000, n_fft=400, n_mels). GGUF has no standard slot
- 	// for the filters, so we compute the deterministic standard bank.
- 	void computeWhisperMelFilters( int n_mels, std::vector<float>& out )
- 	{
- 		const int nBins = 1 + (int)FFT_SIZE / 2;			// 201
- 		const double sr = (double)SAMPLE_RATE;
- 		out.assign( (size_t)n_mels * nBins, 0.0f );
- 
- 		const double melMin = hzToMelSlaney( 0.0 );
- 		const double melMax = hzToMelSlaney( sr / 2.0 );
- 		std::vector<double> hz( n_mels + 2 );
- 		for( int i = 0; i < n_mels + 2; i++ )
- 		{
- 			const double mel = melMin + ( melMax - melMin ) * i / ( n_mels + 1 );
- 			hz[ i ] = melToHzSlaney( mel );
- 		}
- 		for( int m = 0; m < n_mels; m++ )
- 		{
- 			const double lo = hz[ m ], ctr = hz[ m + 1 ], hi = hz[ m + 2 ];
- 			const double enorm = 2.0 / ( hi - lo );			// slaney normalization
- 			for( int k = 0; k < nBins; k++ )
- 			{
- 				const double f = (double)k * sr / (double)FFT_SIZE;	// fft bin frequency
- 				const double lower = ( f - lo ) / ( ctr - lo );
- 				const double upper = ( hi - f ) / ( hi - ctr );
- 				double w = std::min( lower, upper );
- 				if( w < 0 ) w = 0;
- 				out[ (size_t)m * nBins + k ] = (float)( w * enorm );
- 			}
- 		}
- 	}
- 
- 	// Derive whisper hyperparameters from the GGUF tensor shapes (robust to any metadata
- 	// convention), with optional metadata overrides. whisper always uses head_dim 64.
- 	HRESULT inferGgufHparams( const GgufFile& gguf, Whisper::sModelParams& p )
- 	{
- 		const GgufTensor* tokEmb = gguf.findTensor( "decoder.token_embedding.weight" );
- 		const GgufTensor* conv1 = gguf.findTensor( "encoder.conv1.weight" );
- 		const GgufTensor* encPos = gguf.findTensor( "encoder.positional_embedding" );
- 		const GgufTensor* decPos = gguf.findTensor( "decoder.positional_embedding" );
- 		if( nullptr == tokEmb || nullptr == conv1 || nullptr == encPos || nullptr == decPos )
- 		{
- 			logError( u8"GGUF model is missing required whisper tensors (token_embedding / conv1 / positional_embedding)" );
- 			return E_INVALIDARG;
- 		}
- 
- 		p.n_text_state = (int)tokEmb->ne[ 0 ];
- 		p.n_vocab = (int)tokEmb->ne[ 1 ];
- 		p.n_mels = (int)conv1->ne[ 1 ];
- 		p.n_audio_state = (int)encPos->ne[ 0 ];
- 		p.n_audio_ctx = (int)encPos->ne[ 1 ];
- 		p.n_text_ctx = (int)decPos->ne[ 1 ];
- 
- 		int encLayers = 0, decLayers = 0, idx = 0;
- 		for( const GgufTensor& t : gguf.tensors )
- 		{
- 			if( 1 == sscanf_s( t.name.c_str(), "encoder.blocks.%d.", &idx ) )
- 				encLayers = std::max( encLayers, idx + 1 );
- 			else if( 1 == sscanf_s( t.name.c_str(), "decoder.blocks.%d.", &idx ) )
- 				decLayers = std::max( decLayers, idx + 1 );
- 		}
- 		p.n_audio_layer = encLayers;
- 		p.n_text_layer = decLayers;
- 		p.n_audio_head = p.n_audio_state / 64;
- 		p.n_text_head = p.n_text_state / 64;
- 		p.f16 = 1;
- 
- 		// Optional metadata overrides (documented whisper.* keys), if present.
- 		int64_t v;
- 		if( gguf.getInt( "whisper.mel_bins", v ) ) p.n_mels = (int)v;
- 		if( gguf.getInt( "whisper.vocab_size", v ) ) p.n_vocab = (int)v;
- 
- 		if( p.n_audio_layer <= 0 || p.n_text_layer <= 0 || p.n_audio_head <= 0 || p.n_text_head <= 0 ||
- 			p.n_vocab <= 0 || p.n_text_state <= 0 || p.n_audio_state <= 0 )
- 		{
- 			logError( u8"GGUF model has implausible whisper dimensions" );
- 			return E_INVALIDARG;
- 		}
- 		if( p.n_mels > N_MEL_MAX )
- 		{
- 			logError( u8"Unsupported mel-filterbank size %i (max %u)", p.n_mels, (uint32_t)N_MEL_MAX );
- 			return E_INVALIDARG;
- 		}
- 		return S_OK;
- 	}
- }
- 
- class WhisperModel::CallbacksImpl : public CpuCompute::iLoaderProgressSink
- {
- 	sLoadModelCallbacks lmcb;
- 	int64_t fileSize;
- 
- 	HRESULT gotBytes( int64_t cb ) override final
- 	{
- 		if( nullptr != lmcb.cancel )
- 		{
- 			HRESULT hr = lmcb.cancel( lmcb.pv );
- 			CHECK( hr );
- 			if( S_OK != hr )
- 				return HRESULT_FROM_WIN32( ERROR_CANCELLED );
- 		}
- 
- 		if( nullptr != lmcb.progress )
- 		{
- 			postponedBytes -= cb;
- 			assert( postponedBytes >= 0 );
- 			int64_t pos = fileSize - postponedBytes;
- 			const double progressVal = (double)pos / (double)fileSize;
- 			HRESULT hr = lmcb.progress( progressVal, lmcb.pv );
- 			CHECK( hr );
- 		}
- 		return S_OK;
- 	}
- public:
- 	int64_t postponedBytes;
- 
- 	CallbacksImpl()
- 	{
- 		lmcb.progress = nullptr;
- 		lmcb.cancel = nullptr;
- 		lmcb.pv = nullptr;
- 		fileSize = 0;
- 		postponedBytes = 0;
- 	}
- 
- 	HRESULT initialize( ComLight::iReadStream* stm, const sLoadModelCallbacks* rsi )
- 	{
- 		if( nullptr == rsi )
- 			return S_OK;
- 		lmcb = *rsi;
- 		if( nullptr != lmcb.progress )
- 			CHECK( stm->getLength( fileSize ) );
- 		return S_OK;
- 	}
- 
- 	HRESULT call( ComLight::iReadStream* stm )
- 	{
- 		if( nullptr != lmcb.cancel )
- 		{
- 			HRESULT hr = lmcb.cancel( lmcb.pv );
- 			CHECK( hr );
- 			if( S_OK != hr )
- 				return HRESULT_FROM_WIN32( ERROR_CANCELLED );
- 		}
- 
- 		if( nullptr != lmcb.progress )
- 		{
- 			int64_t pos;
- 			CHECK( stm->getPosition( pos ) );
- 			pos -= postponedBytes;
- 			const double progressVal = (double)pos / (double)fileSize;
- 			HRESULT hr = lmcb.progress( progressVal, lmcb.pv );
- 			CHECK( hr );
- 		}
- 		return S_OK;
- 	}
- };
- 
- HRESULT WhisperModel::loadGpu( ComLight::iReadStream* stm, CallbacksImpl& callbacks )
- {
- 	CAtlMap<CStringA, PendingTensor> map;
- 	populateTensorsMap( map, parameters.n_audio_layer, parameters.n_text_layer, tensors, false );
- 
- 	DirectCompute::Reshaper reshape;
- 
- 	TensorLoadBuffers loadBuffers;
- 	size_t countLoaded = 0;
- 	CStringA name;
- 	int64_t cb = 0;
- 	while( true )
- 	{
- 		CHECK( callbacks.call( stm ) );
- 
- 		sTensorHeader header;
- 		HRESULT hr = readStruct( stm, header );
- 		if( hr == E_EOF )
- 			break;
- 		if( FAILED( hr ) )
- 			return hr;
- 		if( header.n_dims < 1 || header.n_dims > 3 )
- 			return E_INVALIDARG;
- 		// Tensor names are short identifiers (for example "encoder.blocks.0.attn.query.weight").
- 		// Reject negative or implausibly large lengths before CStringA allocates from file data.
- 		if( header.length <= 0 || header.length > 1024 )
- 			return E_INVALIDARG;
- 
- 		std::array<int, 4> ne = { 1, 1, 1, 1 };
- 		CHECK( readBytes( stm, ne.data(), header.n_dims * 4 ) );
- 		if( !allPositive( ne ) )
- 			return E_INVALIDARG;
- 
- 		char* nameBuffer = name.GetBufferSetLength( header.length );
- 		hr = readBytes( stm, nameBuffer, header.length );
- 		name.ReleaseBuffer();
- 		if( FAILED( hr ) )
- 			return hr;
- 
- 		auto p = map.Lookup( name );
- 		if( nullptr == p )
- 		{
- 			logError( u8"%s: unknown tensor '%s' in model file", __func__, cstr( name ) );
- 			return E_INVALIDARG;
- 		}
- 
- 		DirectCompute::eDataType dt;
--		CHECK( loadTensorPayload( stm, header.ftype, ne, *p->m_value.dest, dt, loadBuffers, cb ) );
-+		const bool preferNativeQuant = ( 0 != name.Compare( c_tokenEmbeddingName ) );
-+		CHECK( loadTensorPayload( stm, header.ftype, ne, preferNativeQuant, *p->m_value.dest, dt, loadBuffers, cb ) );
- 		CHECK( p->m_value.postProcess( reshape, dt ) );
- 		countLoaded++;
- 	}
- 
- 	if( countLoaded != map.GetCount() )
- 	{
- 		logError( u8"Not all tensors loaded from model file - expected %zu, got %zu", map.GetCount(), countLoaded );
- 		return E_INVALIDARG;
- 	}
- 
- 	constexpr double mulMb = 1.0 / ( 1 << 20 );
- 	logDebug( u8"Loaded %zu GPU tensors, %g MB VRAM", countLoaded, mulMb * cb );
- 	return S_OK;
- }
- 
- #if BUILD_HYBRID_VERSION
- HRESULT WhisperModel::loadHybrid( ComLight::iReadStream* stm, CallbacksImpl& callbacks )
- {
- 	CAtlMap<CStringA, PendingTensor> map;
- 	populateTensorsMap( map, parameters.n_audio_layer, parameters.n_text_layer, tensors, true );
- 	DirectCompute::Reshaper reshape;
- 	CpuCompute::HybridLoader loader( shared->hybridTensors, parameters.n_text_layer );
- 
- 	TensorLoadBuffers loadBuffers;
- 	size_t countLoaded = 0;
- 	CStringA name;
- 	int64_t cb = 0;
- 	while( true )
- 	{
- 		CHECK( callbacks.call( stm ) );
- 
- 		sTensorHeader header;
- 		HRESULT hr = readStruct( stm, header );
- 		if( hr == E_EOF )
- 			break;
- 		if( FAILED( hr ) )
- 			return hr;
- 		if( header.n_dims < 1 || header.n_dims > 3 )
- 			return E_INVALIDARG;
- 		if( header.length <= 0 || header.length > 1024 )
- 			return E_INVALIDARG;
- 
- 		std::array<int, 4> ne = { 1, 1, 1, 1 };
- 		CHECK( readBytes( stm, ne.data(), header.n_dims * 4 ) );
- 		if( !allPositive( ne ) )
- 			return E_INVALIDARG;
- 
- 		char* nameBuffer = name.GetBufferSetLength( header.length );
- 		hr = readBytes( stm, nameBuffer, header.length );
- 		name.ReleaseBuffer();
- 		if( FAILED( hr ) )
- 			return hr;
- 
- 		auto p = map.Lookup( name );
- 		if( nullptr == p )
- 		{
- 			HRESULT hr = loader.setupTensor( name, header.n_dims, header.ftype, ne, stm, callbacks.postponedBytes );
- 			if( hr == S_OK )
- 				continue;
- 			logError( u8"%s: unknown tensor '%s' in model file", __func__, cstr( name ) );
- 			return E_INVALIDARG;
- 		}
- 
- 		DirectCompute::eDataType dt;
--		CHECK( loadTensorPayload( stm, header.ftype, ne, *p->m_value.dest, dt, loadBuffers, cb ) );
-+		const bool preferNativeQuant = ( 0 != name.Compare( c_tokenEmbeddingName ) );
-+		CHECK( loadTensorPayload( stm, header.ftype, ne, preferNativeQuant, *p->m_value.dest, dt, loadBuffers, cb ) );
- 		CHECK( p->m_value.postProcess( reshape, dt ) );
- 		countLoaded++;
- 	}
- 
- 	if( countLoaded != map.GetCount() )
- 	{
- 		logError( u8"Not all tensors loaded from model file - expected %zu, got %zu", map.GetCount(), countLoaded );
- 		return E_INVALIDARG;
- 	}
- 
- 	constexpr double mulMb = 1.0 / ( 1 << 20 );
- 	logDebug( u8"Loaded %zu GPU tensors, %g MB VRAM", countLoaded, mulMb * cb );
- 
- 	CHECK( loader.completeLoad( stm, callbacks ) );
- 	return S_OK;
- }
- #endif
- 
- HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callbacks, bool hybrid )
- {
- 	GgufFile gguf;
- 	CHECK( gguf.parse( stm, true ) );	// the 4-byte magic was already consumed by load()
- 
- 	// Hyperparameters — inferred from the tensor shapes (+ optional metadata overrides).
- 	CHECK( inferGgufHparams( gguf, parameters ) );
- 
- 	// Vocabulary from the GGUF tokenizer metadata.
- 	const std::vector<std::string>* toks = gguf.getStringArray( "tokenizer.ggml.tokens" );
- 	if( nullptr == toks )
- 	{
- 		logError( u8"GGUF model has no 'tokenizer.ggml.tokens' metadata; cannot build vocabulary" );
- 		return E_INVALIDARG;
- 	}
- 	CHECK( shared->vocab.loadFromTokens( *toks, parameters.n_vocab ) );
- 
- 	// Mel filter bank — GGUF has no standard slot, so compute the deterministic whisper bank.
- 	shared->filters.n_mel = (uint32_t)parameters.n_mels;
- 	shared->filters.n_fft = 1 + FFT_SIZE / 2;
- 	computeWhisperMelFilters( parameters.n_mels, shared->filters.data );
- 
- 	// GPU tensors — reuse the legacy name map + per-tensor loader; read each from the
- 	// GGUF data section by its offset.
- 	CAtlMap<CStringA, PendingTensor> map;
- 	populateTensorsMap( map, parameters.n_audio_layer, parameters.n_text_layer, tensors, hybrid );
- #if BUILD_HYBRID_VERSION
- 	// In the hybrid implementation the decoder tensors that are not in the map above live in system RAM
- 	CpuCompute::HybridLoader hybridLoader( shared->hybridTensors, parameters.n_text_layer );
- #endif
- 
- 	DirectCompute::Reshaper reshape;
- 	TensorLoadBuffers loadBuffers;
- 	size_t countLoaded = 0;
- 	int64_t cb = 0;
- 
- 	for( const GgufTensor& gt : gguf.tensors )
- 	{
- 		CStringA name( gt.name.c_str() );
- 		std::array<int, 4> ne = { (int)gt.ne[ 0 ], (int)gt.ne[ 1 ], (int)gt.ne[ 2 ], (int)gt.ne[ 3 ] };
- 		auto p = map.Lookup( name );
- 		if( nullptr == p )
- 		{
- #if BUILD_HYBRID_VERSION
- 			if( hybrid )
- 			{
- 				if( !allPositive( ne ) || 1 != ne[ 3 ] )
- 					return E_INVALIDARG;
- 				CHECK( stm->seek( gguf.dataOffset + (int64_t)gt.offset, ComLight::eSeekOrigin::Begin ) );
- 				const HRESULT hr = hybridLoader.setupTensor( name, (int)gt.nDims, gt.ggmlType, ne, stm, callbacks.postponedBytes );
- 				CHECK( hr );
- 				continue;	// S_FALSE: not part of the whisper model (e.g. an embedded mel bank)
- 			}
- #endif
- 			continue;	// not part of the whisper model (e.g. an embedded mel bank)
- 		}
- 
- 		if( !allPositive( ne ) )
- 			return E_INVALIDARG;
- 
- 		CHECK( stm->seek( gguf.dataOffset + (int64_t)gt.offset, ComLight::eSeekOrigin::Begin ) );
- 
- 		DirectCompute::eDataType dt;
--		CHECK( loadTensorPayload( stm, gt.ggmlType, ne, *p->m_value.dest, dt, loadBuffers, cb ) );
-+		const bool preferNativeQuant = ( 0 != name.Compare( c_tokenEmbeddingName ) );
-+		CHECK( loadTensorPayload( stm, gt.ggmlType, ne, preferNativeQuant, *p->m_value.dest, dt, loadBuffers, cb ) );
- 		CHECK( p->m_value.postProcess( reshape, dt ) );
- 		countLoaded++;
- 		CHECK( callbacks.call( stm ) );
- 	}
- 
- 	if( countLoaded != map.GetCount() )
- 	{
- 		logError( u8"GGUF model is missing tensors - expected %zu, got %zu", map.GetCount(), countLoaded );
- 		return E_INVALIDARG;
- 	}
- #if BUILD_HYBRID_VERSION
- 	if( hybrid )
- 		CHECK( hybridLoader.completeLoad( stm, callbacks ) );
- #endif
- 
- 	constexpr double mulMb = 1.0 / ( 1 << 20 );
- 	logDebug( u8"Loaded GGUF model: %zu GPU tensors, %g MB VRAM", countLoaded, mulMb * cb );
- 	return S_OK;
- }
- 
- HRESULT WhisperModel::load( ComLight::iReadStream* stm, bool hybrid, const sLoadModelCallbacks* callbacks )
- {
- 	CpuProfiler cpuPerf;
- 	CallbacksImpl cb;
- 	CHECK( cb.initialize( stm, callbacks ) );
- 	// verify magic — dispatch to the GGUF path if it's a GGUF container.
- 	{
- 		uint32_t magic;
- 		CHECK( readStruct( stm, magic ) );
- 		if( magic == GgufFile::magic )
- 		{
- 			shared = std::make_shared<ModelShared>();
- 			DirectCompute::GpuProfilerSimple gpuProf;
- 			CHECK( gpuProf.create() );
- 			CHECK( loadGguf( stm, cb, hybrid ) );
- 			CHECK( gpuProf.time( loadTimeGpu ) );
- 			loadTimeCpu = cpuPerf.elapsed();
- 			return S_OK;
- 		}
- 		if( magic != 0x67676d6c )
- 		{
- 			logError( u8"Invalid model file, bad magic" );
- 			return E_INVALIDARG;
- 		}
- 	}
- 
- 	shared = std::make_shared<ModelShared>();
- 
- 	// hparams and MEL filters
- 	{
- 		ParamsAndMelHeader pmh;
- 		CHECK( readStruct( stm, pmh ) );
- 		parameters = pmh.mp;
- 		assert( parameters.n_text_state == parameters.n_audio_state );
- 
- 		shared->filters.n_mel = pmh.n_mel;
- 		shared->filters.n_fft = pmh.n_fft;
- 
- 		// The CPU mel-spectrogram path sizes std::array buffers to N_MEL_MAX and copies
- 		// exactly parameters.n_mels rows into the encoder input tensor. Guard both invariants.
- 		if( pmh.n_mel > N_MEL_MAX )
- 		{
- 			logError( u8"Unsupported mel-filterbank size %u (max %u). Rebuild with a larger N_MEL_MAX.", pmh.n_mel, (uint32_t)N_MEL_MAX );
- 			return E_INVALIDARG;
- 		}
- 		if( (int)pmh.n_mel != parameters.n_mels )
- 		{
- 			logError( u8"Model is inconsistent: MEL filter rows %u != hparams n_mels %i", pmh.n_mel, parameters.n_mels );
- 			return E_INVALIDARG;
- 		}
- 
- 		const size_t len = (size_t)pmh.n_mel * pmh.n_fft;
- 		shared->filters.data.resize( len );
- 		CHECK( readBytes( stm, shared->filters.data.data(), len * 4 ) );
- 
- 		const int64_t cb = len * 4;
- 		constexpr double mulKb = 1.0 / ( 1 << 10 );
- 		logDebug( u8"Loaded MEL filters, %.1f kb RAM", mulKb * cb );
- 	}
- 	CHECK( cb.call( stm ) );
- 
- 	// Vocabulary
- 	CHECK( shared->vocab.load( stm, parameters.n_vocab ) );
- 	CHECK( cb.call( stm ) );
- 
- 	DirectCompute::GpuProfilerSimple gpuProfiler;
- 	CHECK( gpuProfiler.create() );
- 
- 	if( hybrid )
- 	{
- #if BUILD_HYBRID_VERSION
- 		CHECK( loadHybrid( stm, cb ) )
- #else
- 		return E_NOTIMPL;
- #endif
- 	}
- 	else
- 		CHECK( loadGpu( stm, cb ) );
- 
- 	CHECK( gpuProfiler.time( loadTimeGpu ) );
- 	loadTimeCpu = cpuPerf.elapsed();
- 	return S_OK;
- }
- 
- HRESULT Whisper::WhisperModel::createClone( const WhisperModel& rsi )
- {
- 	parameters = rsi.parameters;
- 	shared = rsi.shared;
- 	CHECK( tensors.createClone( rsi.tensors ) );
- 	return S_OK;
- }
- 
- __m128i Whisper::WhisperModel::getMemoryUse() const
- {
- 	size_t cb = shared->vocab.getMemoryUse();
- 	cb += vectorMemoryUse( shared->filters.data );
- 	__m128i v = _mm_cvtsi64_si128( (int64_t)cb );
- 	v = _mm_add_epi64( v, tensors.getMemoryUse() );
- 	return v;
- }
-\ No newline at end of file
