@@ -717,6 +717,9 @@ HRESULT TranscribeDlg::transcribe()
 		transcribeArgs.progressTicks = (uint64_t)packed.size() * 10'000'000ULL / vadAudioSampleRate;
 		const HRESULT runHr = context->runFull( fullParams, speechBuffer );
 		transcribeArgs.progressTicks = 0;
+		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) ||
+			runHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) )
+			return S_OK;
 		if( runHr == S_FALSE || FAILED( runHr ) )
 		{
 			transcribeArgs.vadNote = L"Transcribing the speech parts failed, the whole recording was transcribed";
