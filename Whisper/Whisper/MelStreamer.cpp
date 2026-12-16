@@ -286,16 +286,35 @@ HRESULT MelStreamerThread::threadMain()
 		// Count of MEL chunks remaining in the whole stream
 		// availableMel of them are already on the queue
 		const ptrdiff_t remainingMel = (ptrdiff_t)getLength() - (ptrdiff_t)streamStartOffset;
-		LeaveCriticalSection( &m_cs.m_sec );
 
 		const ptrdiff_t missingChunks = prebufferChunks - availableMel;
 		ptrdiff_t chunks = std::min( missingChunks, chunksPerWakeup );
 		chunks = std::min( chunks, remainingMel - availableMel );
 		if( chunks <= 0 )
+		{
+			LeaveCriticalSection( &m_cs.m_sec );
 			return S_OK; // This thread has produced all chunks of the stream
+		}
 
-		CHECK( ensurePcmChunks( availableMel + chunks ) );
-		const size_t pcmChunks = serializePcm( availableMel );
+		// Keep the lock while touching the PCM queues: the consumer thread calls
+		// dropOldChunks(), which shifts the indices of these deques
+		size_t pcmChunks = 0;
+		try
+		{
+			const HRESULT hr = ensurePcmChunks( availableMel + chunks );
+			if( FAILED( hr ) )
+			{
+				LeaveCriticalSection( &m_cs.m_sec );
+				return hr;
+			}
+			pcmChunks = serializePcm( availableMel );
+		}
+		catch( ... )
+		{
+			LeaveCriticalSection( &m_cs.m_sec );
+			throw;
+		}
+		LeaveCriticalSection( &m_cs.m_sec );
 		if( 0 == pcmChunks )
 			return S_OK;
 
@@ -534,6 +553,6 @@ HRESULT MelStreamer::copyStereoPcm( size_t offset, size_t length, std::vector<St
 	// If needed, write zeros to the tail
 	if( lengthToCopy == length )
 		return S_OK;
-	memset( rdi, 0, ( length - lengthToCopy ) * FFT_STEP );
+	memset( rdi, 0, ( length - lengthToCopy ) * FFT_STEP * sizeof( StereoSample ) );
 	return S_OK;
 }
