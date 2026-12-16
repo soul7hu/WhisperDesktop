@@ -49,13 +49,14 @@ namespace DirectCompute
 		// to need less memory for the scores
 		Tensor flashAttentionUnmasked( const Tensor& q, const Tensor& k, const Tensor& v );
 
-		// A view of the same memory which starts `firstElement` elements later, with the shape and the strides
-		// of the source. The caller cuts the shape down to the part which starts there.
-		Tensor viewOffset( const Tensor& a, uint32_t firstElement );
 
 		void bindShader( eComputeShader cs );
 
 	protected:
+		// A view of the same memory which starts `firstElement` elements later, with the shape and the strides
+		// of the source. The caller cuts the shape down to the part which starts there.
+		Tensor viewOffset( const Tensor& a, uint32_t firstElement );
+
 		void copyImpl( const Tensor& a, Tensor& res, bool downcastFp32 );
 
 		// Create a dense output tensor for the results of a computation
