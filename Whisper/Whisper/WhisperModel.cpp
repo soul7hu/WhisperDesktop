@@ -1,4 +1,5 @@
 ﻿#include "stdafx.h"
+#include <dxgi1_4.h>
 #include "WhisperModel.h"
 #include "loaderUtils.h"
 #include "audioConstants.h"
@@ -207,7 +208,44 @@ namespace
 		std::vector<uint8_t> raw;		// raw on-disk bytes (f16/f32/quant blocks)
 		std::vector<uint8_t> repacked;	// SoA bytes for native-quant GPU upload
 		std::vector<uint16_t> fp16;		// dequantized fp16, for the types without a GPU shader
+		// Extra video memory that expanding block-quantized weights to FP16 may still use, in bytes
+		int64_t expandBudget = 0;
+		int64_t expandedBytes = 0;
 	};
+
+	// The native quantized shaders read several buffers and do bit tricks for every weight, FP16 weights are faster
+	// and also use the faster panel multiplication. Quantized weights are expanded to FP16 while the video memory allows that.
+	// Set the environment variable WHISPER_EXPAND_QUANT=0 to keep them quantized.
+	void initExpandBudget( TensorLoadBuffers& buf, ComLight::iReadStream* stm )
+	{
+		buf.expandBudget = 0;
+		char env[ 8 ] = {};
+		if( GetEnvironmentVariableA( "WHISPER_EXPAND_QUANT", env, sizeof( env ) ) && env[ 0 ] == '0' )
+		{
+			logDebug( u8"Quantized weights stay quantized, WHISPER_EXPAND_QUANT=0" );
+			return;
+		}
+		int64_t modelBytes = 0;
+		if( FAILED( stm->getLength( modelBytes ) ) )
+			return;
+
+		CComQIPtr<IDXGIDevice> dxgiDevice{ DirectCompute::device() };
+		CComPtr<IDXGIAdapter> adapter;
+		if( !dxgiDevice || FAILED( dxgiDevice->GetAdapter( &adapter ) ) )
+			return;
+		CComQIPtr<IDXGIAdapter3> adapter3{ adapter };
+		DXGI_QUERY_VIDEO_MEMORY_INFO info = {};
+		if( !adapter3 || FAILED( adapter3->QueryVideoMemoryInfo( 0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info ) ) )
+			return;
+
+		const int64_t freeBytes = info.Budget > info.CurrentUsage ? (int64_t)( info.Budget - info.CurrentUsage ) : 0;
+		// The weights have to fit in their native size anyway, and the contexts need working memory: the encoder
+		// activations, the key and value caches, the temporary buffers of the shaders
+		constexpr int64_t reserve = 1536ll * 1024 * 1024;
+		buf.expandBudget = std::max<int64_t>( 0, freeBytes - modelBytes - reserve );
+		constexpr double mulMb = 1.0 / ( 1 << 20 );
+		logDebug( u8"Free video memory %.0f MB, model file %.0f MB, quantized weights may grow by %.0f MB", mulMb * freeBytes, mulMb * modelBytes, mulMb * buf.expandBudget );
+	}
 
 	// Reads one tensor's payload from the stream and creates the GPU tensor `dest`.
 	// dtOut receives the effective GPU data type (for the caller's postProcess step).
@@ -267,7 +305,8 @@ namespace
 			CHECK( dest.createImmutable( dtOut, ne, buf.raw.data() ) );
 			cbVram += (int64_t)rawBytes;
 		}
-		else if( preferNativeQuant && ggmlHasNativeGpuQuant( gt ) )
+		else if( preferNativeQuant && ggmlHasNativeGpuQuant( gt ) &&
+			( (int64_t)nElements * 2 - (int64_t)rawBytes > buf.expandBudget ) )
 		{
 			switch( gt )
 			{
@@ -287,8 +326,14 @@ namespace
 		}
 		else
 		{
-			// Dequantize to fp16: a quant type without a native GPU
-			// shader (the K-quants).
+			// Dequantize to fp16: a quant type without a native GPU shader (the K-quants),
+			// or a weight which fits in the video memory budget for the faster FP16 path.
+			if( preferNativeQuant && ggmlHasNativeGpuQuant( gt ) )
+			{
+				const int64_t extra = (int64_t)nElements * 2 - (int64_t)rawBytes;
+				buf.expandBudget -= extra;
+				buf.expandedBytes += extra;
+			}
 			dtOut = eDataType::FP16;
 			try { buf.fp16.resize( nElements ); }
 			catch( const std::bad_alloc& ) { return E_OUTOFMEMORY; }
@@ -490,6 +535,7 @@ HRESULT WhisperModel::loadGpu( ComLight::iReadStream* stm, CallbacksImpl& callba
 	DirectCompute::Reshaper reshape;
 
 	TensorLoadBuffers loadBuffers;
+	initExpandBudget( loadBuffers, stm );
 	size_t countLoaded = 0;
 	CStringA name;
 	int64_t cb = 0;
@@ -543,6 +589,8 @@ HRESULT WhisperModel::loadGpu( ComLight::iReadStream* stm, CallbacksImpl& callba
 
 	constexpr double mulMb = 1.0 / ( 1 << 20 );
 	logDebug( u8"Loaded %zu GPU tensors, %g MB VRAM", countLoaded, mulMb * cb );
+	if( loadBuffers.expandedBytes > 0 )
+		logDebug( u8"%g MB of that is quantized weights expanded to FP16 for speed", mulMb * loadBuffers.expandedBytes );
 	return S_OK;
 }
 
@@ -555,6 +603,7 @@ HRESULT WhisperModel::loadHybrid( ComLight::iReadStream* stm, CallbacksImpl& cal
 	CpuCompute::HybridLoader loader( shared->hybridTensors, parameters.n_text_layer );
 
 	TensorLoadBuffers loadBuffers;
+	initExpandBudget( loadBuffers, stm );
 	size_t countLoaded = 0;
 	CStringA name;
 	int64_t cb = 0;
@@ -609,6 +658,8 @@ HRESULT WhisperModel::loadHybrid( ComLight::iReadStream* stm, CallbacksImpl& cal
 
 	constexpr double mulMb = 1.0 / ( 1 << 20 );
 	logDebug( u8"Loaded %zu GPU tensors, %g MB VRAM", countLoaded, mulMb * cb );
+	if( loadBuffers.expandedBytes > 0 )
+		logDebug( u8"%g MB of that is quantized weights expanded to FP16 for speed", mulMb * loadBuffers.expandedBytes );
 
 	CHECK( loader.completeLoad( stm, callbacks ) );
 	return S_OK;
@@ -648,6 +699,7 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
 
 	DirectCompute::Reshaper reshape;
 	TensorLoadBuffers loadBuffers;
+	initExpandBudget( loadBuffers, stm );
 	size_t countLoaded = 0;
 	int64_t cb = 0;
 
@@ -697,6 +749,8 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
 
 	constexpr double mulMb = 1.0 / ( 1 << 20 );
 	logDebug( u8"Loaded GGUF model: %zu GPU tensors, %g MB VRAM", countLoaded, mulMb * cb );
+	if( loadBuffers.expandedBytes > 0 )
+		logDebug( u8"%g MB of that is quantized weights expanded to FP16 for speed", mulMb * loadBuffers.expandedBytes );
 	return S_OK;
 }
 
