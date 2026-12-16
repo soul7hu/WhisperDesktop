@@ -155,7 +155,7 @@ index da239aa..6fd2275 100644
  	if( transcribeArgs.useVad )
  	{
  		const float* const pcm = fullBuffer->getPcmMono();
-@@ -641,134 +688,88 @@ HRESULT TranscribeDlg::transcribe()
+@@ -641,134 +688,91 @@ HRESULT TranscribeDlg::transcribe()
  			return S_OK;
  		if( FAILED( vadHr ) )
  		{
@@ -227,6 +227,9 @@ index da239aa..6fd2275 100644
 +		transcribeArgs.progressTicks = (uint64_t)packed.size() * 10'000'000ULL / vadAudioSampleRate;
 +		const HRESULT runHr = context->runFull( fullParams, speechBuffer );
 +		transcribeArgs.progressTicks = 0;
++		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) ||
++			runHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) )
++			return S_OK;
 +		if( runHr == S_FALSE || FAILED( runHr ) )
  		{
 -			transcribeArgs.errorMessage = L"Speech was detected, but no usable audio interval could be constructed.";
@@ -357,7 +360,7 @@ index da239aa..6fd2275 100644
  		CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
  		CHECK_EX( context->timingsPrint() );
  		if( format == eOutputFormat::None )
-@@ -785,11 +786,18 @@ HRESULT TranscribeDlg::transcribe()
+@@ -785,11 +789,18 @@ HRESULT TranscribeDlg::transcribe()
  		}
  	}
  
@@ -377,7 +380,7 @@ index da239aa..6fd2275 100644
  	else
  		transcriptionHr = context->runStreamed( fullParams, progressSink, reader );
  	if( transcriptionHr == S_FALSE )
-@@ -914,95 +922,55 @@ HRESULT TranscribeDlg::writeSubRip( const sSegment* const segments, const size_t
+@@ -914,95 +925,55 @@ HRESULT TranscribeDlg::writeSubRip( const sSegment* const segments, const size_t
  	return S_OK;
  }
  
@@ -522,7 +525,7 @@ index da239aa..6fd2275 100644
  HRESULT TranscribeDlg::writeWebVTT( const sSegment* const segments, const size_t length, CAtlFile& file )
  {
  	CHECK( writeUtf8Bom( file ) );
-@@ -1031,6 +999,15 @@ inline HRESULT TranscribeDlg::newSegmentCallback( Whisper::iContext* ctx, uint32
+@@ -1031,6 +1002,15 @@ inline HRESULT TranscribeDlg::newSegmentCallback( Whisper::iContext* ctx, uint32
  	using namespace Whisper;
  	CComPtr<iTranscribeResult> result;
  	CHECK( ctx->getResults( transcribeArgs.resultFlags, &result ) );
