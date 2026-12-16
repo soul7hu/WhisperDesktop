@@ -4,6 +4,7 @@
 #include "loaderUtils.h"
 #include "audioConstants.h"
 #include "ggmlQuants.h"
+#include "CheckedTensorSize.h"
 #include "ggufFile.h"
 #include <cmath>
 #include <algorithm>
@@ -198,9 +199,8 @@ namespace
 	// projection performance is not yet demonstrated on the target GPU class.
 	constexpr char c_tokenEmbeddingName[] = "decoder.token_embedding.weight";
 
-	// token_embedding is used both as the decoder input-embedding gather (addRows) and as
-	// the output logits projection. Both of them have shaders for the block-quantized types,
-	// so like every other quantized tensor it stays quantized in VRAM.
+	// token_embedding participates in both decoder input gathering and output projection.
+	// Keep it in FP16 until native-quant performance is measured on the target GPUs.
 
 	// Reusable scratch buffers for streaming tensor payloads.
 	struct TensorLoadBuffers
@@ -275,18 +275,26 @@ namespace
 			return E_INVALIDARG;
 		}
 
-		const size_t nElements = (size_t)(uint32_t)ne[ 0 ] * (uint32_t)ne[ 1 ] * (uint32_t)ne[ 2 ] * (uint32_t)ne[ 3 ];
-
-		// Quantized tensors are stored in whole blocks along the first axis. ggmlTensorBytes() only asserts that,
-		// and release builds have no asserts: a malformed tensor would be sized by a truncated division, and
-		// every tensor after it would be read from a wrong position of the file.
-		if( ggmlIsQuantized( gt ) && 0 != ( (uint32_t)ne[ 0 ] % ggmlBlockSize( gt ) ) )
+		size_t nElements = 0;
+		if( !ModelLoading::checkedTensorElementCount( ne, nElements ) )
 		{
-			logError( u8"Invalid model file: a tensor has %i elements per row, which is not a multiple of the %i-element blocks of ggml type %i",
-				ne[ 0 ], (int)ggmlBlockSize( gt ), ftype );
+			logError( u8"Invalid model file: tensor dimensions overflow the supported element count" );
+			return DISP_E_OVERFLOW;
+		}
+
+		// Check quantized row shape and full tensor byte count before allocating or reading model-controlled data.
+		const size_t blockSize = ggmlBlockSize( gt );
+		const size_t typeSize = ggmlTypeSize( gt );
+		if( 0 == blockSize || 0 == typeSize ||
+			( ggmlIsQuantized( gt ) && 0 != ( (uint32_t)ne[ 0 ] % blockSize ) ) ||
+			0 != nElements % blockSize )
+		{
+			logError( u8"Invalid model file: tensor dimensions do not match ggml type %i blocks", ftype );
 			return E_INVALIDARG;
 		}
-		const size_t rawBytes = ggmlTensorBytes( gt, nElements );
+		size_t rawBytes = 0;
+		if( !ModelLoading::checkedTensorByteCount( nElements, blockSize, typeSize, rawBytes ) )
+			return DISP_E_OVERFLOW;
 		if( rawBytes > UINT_MAX )
 			return DISP_E_OVERFLOW;
 		try { buf.raw.resize( rawBytes ); }
