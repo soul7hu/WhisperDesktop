@@ -45,12 +45,12 @@ bool testWordIntervals()
  if(!WhisperDesktop::Dtw::resolveWordIntervalPreservingText(0,0,300,300,100,900,0,1,2,v)||v.startTicks!=100||v.endTicks!=500)return false;
  if(!WhisperDesktop::Dtw::resolveWordIntervalPreservingText(0,0,300,300,100,900,1,1,2,v)||v.startTicks!=500||v.endTicks!=900)return false;
  if(WhisperDesktop::Dtw::resolveWordIntervalPreservingText(0,0,300,300,500,500,0,1,2,v))return false;
- if(!WhisperDesktop::Dtw::startsWithCjkCodePoint("\\xE6\\x97\\xA5")||
-    !WhisperDesktop::Dtw::startsWithCjkCodePoint("\\xE3\\x81\\x82")||
+ if(!WhisperDesktop::Dtw::startsWithCjkCodePoint("\xE6\x97\xA5")||
+    !WhisperDesktop::Dtw::startsWithCjkCodePoint("\xE3\x81\x82")||
     WhisperDesktop::Dtw::startsWithCjkCodePoint("English")||
-    WhisperDesktop::Dtw::startsWithCjkCodePoint("\\xE6")||
-    WhisperDesktop::Dtw::startsWithCjkCodePoint("\\x80"))return false;
- if(WhisperDesktop::Dtw::countUtf8CodePoints("\\xE6\\x97\\xA5\\xE6\\x9C\\xAC")!=2)return false;
+    WhisperDesktop::Dtw::startsWithCjkCodePoint("\xE6")||
+    WhisperDesktop::Dtw::startsWithCjkCodePoint("\x80"))return false;
+ if(WhisperDesktop::Dtw::countUtf8CodePoints("\xE6\x97\xA5\xE6\x9C\xAC")!=2)return false;
  if(WhisperDesktop::Dtw::fallbackTokenWeight(0.0f,"hello")!=5)return false;
  if(WhisperDesktop::Dtw::fallbackTokenWeight(1.25f,"hello")!=1250)return false;
  return true;
