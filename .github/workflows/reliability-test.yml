@@ -30,6 +30,15 @@ jobs:
           fetch-depth: 0
           persist-credentials: true
 
+      - name: Portable logic tests (VAD plan, decode fallback)
+        shell: pwsh
+        run: |
+          if (-not (Get-Command g++ -ErrorAction SilentlyContinue)) { Write-Warning 'g++ not found, skipping portable tests'; exit 0 }
+          g++ -std=c++17 -O2 Tools/PortableTests/main.cpp -o portable-tests.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Portable tests did not compile' }
+          ./portable-tests.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Portable tests failed' }
+
       - name: Set up .NET SDK
         uses: actions/setup-dotnet@v4
         with:
