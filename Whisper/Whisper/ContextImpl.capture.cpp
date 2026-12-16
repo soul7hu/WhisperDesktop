@@ -176,7 +176,22 @@ namespace
 		}
 
 		HRESULT run();
-	};
+
+		// Transcribe the audio which is still buffered when the user presses Stop
+		HRESULT flush()
+		{
+			WaitForThreadpoolWorkCallbacks( work, FALSE );
+			HRESULT hr = workStatus;
+			CHECK( hr );
+			if( 0 == detectVoice() )
+				return S_OK;
+			CHECK( postPoolWork() );
+			WaitForThreadpoolWorkCallbacks( work, FALSE );
+			hr = workStatus;
+			CHECK( hr );
+			return S_OK;
+		}
+		};
 
 	HRESULT Capture::startup( const iAudioCapture* ac )
 	{
@@ -424,7 +439,7 @@ HRESULT COMLIGHTCALL ContextImpl::runCapture( const sFullParams& params, const s
 		HRESULT hr = capture.checkCancel();
 		CHECK( hr );
 		if( hr != S_OK )
-			return S_OK;
+			return capture.flush();
 		CHECK( capture.run() );
 	}
 }
