@@ -6,7 +6,7 @@ Run from any working directory after fetching origin/master:
 
 Patches 01-04 reconstruct the reviewed baseline. Patch 05 adds the A-01 DTW capture
 layout fix and its regression test. Patch 06 adds the upstream-compatible DTW path and
-word-boundary corrections. CI applies them in order and verifies the final source tree.
+word-boundary corrections. Patch 07 carries follow-up reliability and subtitle fixes. CI applies them in order and verifies the final source tree.
 """
 from pathlib import Path
 import os
@@ -18,6 +18,7 @@ os.chdir(ROOT)
 BASE = "origin/master"
 PATCH_BASE = "a4910a078ad037769ca355b6b0c22cf6206aa7e7"
 PATCH05_BASE = "e106d46463daa4764e6c2cea6d580f18f1167047"
+PATCH06_BASE = "26cfeabdab3ffc8f8e83b6912faa92266c781003"
 HEAD = None  # None means compare with the checked-out tree, including local edits.
 
 BUILD_EXT = (
@@ -50,7 +51,8 @@ target = [] if HEAD is None else [HEAD]
 all_changed = source_paths(git("diff", "--name-only", BASE, *target).splitlines())
 baseline_changed = source_paths(git("diff", "--name-only", BASE, PATCH_BASE).splitlines())
 patch05_changed = source_paths(git("diff", "--name-only", PATCH_BASE, PATCH05_BASE).splitlines())
-incremental_changed = source_paths(git("diff", "--name-only", PATCH05_BASE, *target).splitlines())
+incremental_changed = source_paths(git("diff", "--name-only", PATCH05_BASE, PATCH06_BASE).splitlines())
+review_changed = source_paths(git("diff", "--name-only", PATCH06_BASE, *target).splitlines())
 
 # Explicit ownership keeps conceptual groups stable in the original reviewed baseline.
 P02 = [
@@ -136,11 +138,19 @@ if not incremental_changed:
     raise SystemExit("patch 06 would be empty; expected incremental DTW/timing source changes")
 write_patch(
     "patches/06-dtw-reference-word-timing.patch",
-    [PATCH05_BASE] if HEAD is None else [PATCH05_BASE, HEAD],
+    [PATCH05_BASE, PATCH06_BASE],
     incremental_changed,
 )
 
-covered = set(baseline_changed) | set(patch05_changed) | set(incremental_changed)
+if not review_changed:
+    raise SystemExit("patch 07 would be empty; expected code-review fixes")
+write_patch(
+    "patches/07-code-review-fixes.patch",
+    [PATCH06_BASE] if HEAD is None else [PATCH06_BASE, HEAD],
+    review_changed,
+)
+
+covered = set(baseline_changed) | set(patch05_changed) | set(incremental_changed) | set(review_changed)
 missing = sorted(set(all_changed) - covered)
 unexpected = sorted(covered - set(all_changed))
 if missing or unexpected:
@@ -157,3 +167,4 @@ for number in (1, 2, 3, 4):
     print(f"  patch 0{number}: {len(by_patch[number])} baseline files")
 print(f"  patch 05: {len(patch05_changed)} A-01 files")
 print(f"  patch 06: {len(incremental_changed)} A-09/A-07 files")
+print(f"  patch 07: {len(review_changed)} code-review fix files")

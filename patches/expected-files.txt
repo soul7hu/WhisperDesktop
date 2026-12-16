@@ -35,6 +35,7 @@ Whisper/ML/MlContext.cpp
 Whisper/ML/MlContext.h
 Whisper/Whisper.vcxproj
 Whisper/Whisper.vcxproj.filters
+Whisper/Whisper/CheckedTensorSize.h
 Whisper/Whisper/ContextImpl.capture.cpp
 Whisper/Whisper/ContextImpl.cpp
 Whisper/Whisper/ContextImpl.h
