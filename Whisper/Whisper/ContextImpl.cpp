@@ -2,6 +2,7 @@
 #include "ContextImpl.h"
 #include "Languages.h"
 #include <limits>
+#include "DecodeFallback.h"
 #include "../Utils/Trace/tracing.h"
 using namespace Whisper;
 
@@ -123,6 +124,22 @@ sTokenData ContextImpl::sampleBest( const float* probs, bool force_timestamp, bo
 
 		result.pt = (float)( max_ts / ( sum_ts + 1e-10 ) );
 		result.ptsum = (float)sum_ts;
+	}
+
+	// When a previous attempt looked broken, sample instead of taking the maximum
+	if( temperature > 0.0f )
+	{
+		std::uniform_real_distribution<double> unit( 0.0, 1.0 );
+		const int id = Fallback::sampleWithTemperature( probs_id, temperature, unit( rng ),
+			[ & ]( int tokenId ) { return tokenId <= vocab.token_eot || tokenId >= vocab.token_beg; } );
+		if( id >= 0 )
+		{
+			result.id = id;
+			result.p = probs[ id ];
+			if( id >= vocab.token_beg )
+				result.tid = id;
+			return result;
+		}
 	}
 
 	// find the top K tokens
@@ -414,7 +431,7 @@ void ContextImpl::expComputeTokenLevelTimestamps( int i_segment, float thold_pt,
 					while( k < n_samples - 1 && this->energy[ k ] > thold )
 						k++;
 					tokens[ j ].t1 = sample_to_timestamp( k );
-					if( j < ns - 1 && tokens[ j ].t1 > tokens[ j + 1 ].t0 )
+					if( j < n - 1 && tokens[ j ].t1 > tokens[ j + 1 ].t0 )
 						tokens[ j ].t1 = tokens[ j + 1 ].t0;
 					else
 						s1 = k;
@@ -608,21 +625,35 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 
 		prompt.insert( prompt.end(), prompt_init.begin(), prompt_init.end() );
 
+		const std::vector<whisper_token> basePrompt = prompt;
 		int seek_delta = 100 * WHISPER_CHUNK_SIZE;
-
-		// print the prompt
-		//printf("\n\n");
-		//for (int i = 0; i < prompt.size(); i++) {
-		//    printf("%s: prompt[%d] = %s\n", __func__, i, ctx->vocab.id_to_token[prompt[i]].c_str());
-		//}
-		//printf("\n\n");
-
-		// the accumulated transcription in the current iteration
 		int result_len = 0;
-		tokens_cur.clear();
-
 		bool failed = false;
 		bool has_ts = false; // have we already sampled a non-beg timestamp token for the current segment?
+
+		// Greedy decoding first. When the result looks broken (repetition loop, very low confidence, or no
+		// timestamps at all), decode the window again with sampling at a higher temperature, like whisper.cpp does.
+		struct Attempt
+		{
+			std::vector<sTokenData> tokens;
+			int resultLen = 0, seekDelta = 0;
+			double score = -INFINITY;
+			float temperature = 0;
+		};
+		Attempt best;
+		bool haveBest = false;
+
+		for( size_t attempt = 0; attempt < std::size( Fallback::temperatures ); attempt++ )
+		{
+		temperature = Fallback::temperatures[ attempt ];
+		rng.seed( (uint32_t)( 1234 + attempt ) );
+		prompt = basePrompt;
+		n_past = 0;
+		seek_delta = 100 * WHISPER_CHUNK_SIZE;
+		result_len = 0;
+		tokens_cur.clear();
+		failed = false;
+		has_ts = false;
 
 		{
 			// Measure "Decode" profiler value, both CPU and GPU times
@@ -706,17 +737,62 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 			}
 		}
 		if( failed )
+			continue;
+
+		{
+			std::vector<int> ids;
+			double sumLog = 0;
+			bool hasText = false;
+			for( int k = 0; k < result_len; k++ )
+			{
+				ids.push_back( tokens_cur[ k ].id );
+				hasText |= ( tokens_cur[ k ].id < vocab.token_eot );
+				sumLog += std::log( std::max( 1e-9, (double)tokens_cur[ k ].p ) );
+			}
+			const double score = ids.empty() ? 0.0 : sumLog / (double)ids.size();
+			// An empty or text-free window is silence, no reason to retry it
+			const bool bad = hasText && Fallback::isBadDecode( ids, score );
+			if( !haveBest || score > best.score )
+			{
+				best.tokens = tokens_cur;
+				best.resultLen = result_len;
+				best.seekDelta = seek_delta;
+				best.score = score;
+				best.temperature = temperature;
+				haveBest = true;
+			}
+			if( !bad )
+			{
+				best.tokens = tokens_cur;
+				best.resultLen = result_len;
+				best.seekDelta = seek_delta;
+				best.temperature = temperature;
+				break;
+			}
+			logDebug( u8"%s: decoding attempt %zu at temperature %g looks broken, average log probability %g", __func__, attempt + 1, temperature, score );
+		}
+		}	// attempts
+		temperature = 0;
+
+		if( !haveBest )
 		{
 			logError( u8"%s: failed to generate timestamp token - skipping one second", __func__ );
 			seek += 100;
 			continue;
 		}
+		tokens_cur = best.tokens;
+		result_len = best.resultLen;
+		seek_delta = best.seekDelta;
 
 		// shrink down to result_len
 		tokens_cur.resize( result_len );
 
-		for( const auto& r : tokens_cur )
-			prompt_past.push_back( r.id );
+		// Text sampled at a high temperature is a poor prompt for the next window
+		if( best.temperature > 0.5f )
+			prompt_past.clear();
+		else
+			for( const auto& r : tokens_cur )
+				prompt_past.push_back( r.id );
 
 		// store the text from this iteration
 		if( !tokens_cur.empty() )
