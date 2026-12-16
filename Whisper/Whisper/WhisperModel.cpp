@@ -276,7 +276,7 @@ namespace
 		}
 
 		size_t nElements = 0;
-		if( !ModelLoading::checkedTensorElementCount( ne, nElements ) )
+		if( !WhisperDesktop::ModelLoading::checkedTensorElementCount( ne, nElements ) )
 		{
 			logError( u8"Invalid model file: tensor dimensions overflow the supported element count" );
 			return DISP_E_OVERFLOW;
@@ -293,7 +293,7 @@ namespace
 			return E_INVALIDARG;
 		}
 		size_t rawBytes = 0;
-		if( !ModelLoading::checkedTensorByteCount( nElements, blockSize, typeSize, rawBytes ) )
+		if( !WhisperDesktop::ModelLoading::checkedTensorByteCount( nElements, blockSize, typeSize, rawBytes ) )
 			return DISP_E_OVERFLOW;
 		if( rawBytes > UINT_MAX )
 			return DISP_E_OVERFLOW;
