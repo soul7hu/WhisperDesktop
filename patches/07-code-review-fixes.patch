@@ -445,7 +445,7 @@ diff --git a/Whisper/Whisper/WhisperModel.cpp b/Whisper/Whisper/WhisperModel.cpp
  
 -		const size_t nElements = (size_t)(uint32_t)ne[ 0 ] * (uint32_t)ne[ 1 ] * (uint32_t)ne[ 2 ] * (uint32_t)ne[ 3 ];
 +		size_t nElements = 0;
-+		if( !ModelLoading::checkedTensorElementCount( ne, nElements ) )
++		if( !WhisperDesktop::ModelLoading::checkedTensorElementCount( ne, nElements ) )
 +		{
 +			logError( u8"Invalid model file: tensor dimensions overflow the supported element count" );
 +			return DISP_E_OVERFLOW;
@@ -469,7 +469,7 @@ diff --git a/Whisper/Whisper/WhisperModel.cpp b/Whisper/Whisper/WhisperModel.cpp
  		}
 -		const size_t rawBytes = ggmlTensorBytes( gt, nElements );
 +		size_t rawBytes = 0;
-+		if( !ModelLoading::checkedTensorByteCount( nElements, blockSize, typeSize, rawBytes ) )
++		if( !WhisperDesktop::ModelLoading::checkedTensorByteCount( nElements, blockSize, typeSize, rawBytes ) )
 +			return DISP_E_OVERFLOW;
  		if( rawBytes > UINT_MAX )
  			return DISP_E_OVERFLOW;
