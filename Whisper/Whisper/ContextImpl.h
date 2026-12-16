@@ -1,4 +1,5 @@
 #pragma once
+#include <random>
 #include "../API/iContext.cl.h"
 #include "../ComLightLib/comLightServer.h"
 #include "WhisperContext.h"
@@ -72,6 +73,9 @@ namespace Whisper
 		void computeDtwTimestamps( int iSegment, int countSegments, int seek, int nFrames, int threads );
 
 		std::vector<float> probs;
+		// Sampling temperature of the current decoding attempt, 0 = greedy
+		float temperature = 0;
+		std::mt19937 rng;
 		std::vector<std::pair<double, Vocabulary::id>> probs_id;
 
 		mutable TranscribeResultStatic results;
