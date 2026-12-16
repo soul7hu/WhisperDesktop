@@ -646,6 +646,15 @@ void WhisperContext::decode( const int* tokens, const int n_tokens, const sDecod
 	cur = norm( cur );
 	fmaRepeat( cur, gpuModel.dec.ln );
 
+	// Only the last token is sampled. The prompt of a window has up to ~230 tokens, computing the logits
+	// of all of them costs N * n_vocab * n_state multiply-adds, and a download of N * n_vocab floats.
+	if( N > 1 )
+	{
+		Tensor lastRow = viewOffset( cur, ( N - 1 ) * cur.nb[ 1 ] );
+		lastRow.ne[ 1 ] = 1;
+		cur = lastRow;
+	}
+
 	profiler.setNextTag( "dec.logits" );
 	cur = mulMat( gpuModel.dec.tokenEmbedding, cur );
 
@@ -654,7 +663,7 @@ void WhisperContext::decode( const int* tokens, const int n_tokens, const sDecod
 	softMax( cur );
 
 	decoderOutput.copyFromVram( cur );
-	assert( decoderOutput.size() == N * decParams.n_vocab );
+	assert( decoderOutput.size() == decParams.n_vocab );
 
 	decoderOutput.copyToVector( probs );
 	Tracing::vector( "probs", probs );
