@@ -21,8 +21,8 @@ void DirectCompute::DtwStagingBuffer::download( struct ID3D11ShaderResourceView*
 	CComPtr<ID3D11Buffer> sourceBuffer;
 	check( source.QueryInterface( &sourceBuffer ) );
 
-	if( count > UINT_MAX / 4u )
-	    throw DISP_E_OVERFLOW;
+	if( offsetElements > UINT_MAX / 4u || count > UINT_MAX / 4u - offsetElements )
+		throw DISP_E_OVERFLOW;
 	if( count > capacityElements )
 	{
 	    buffer = nullptr;
@@ -31,10 +31,12 @@ void DirectCompute::DtwStagingBuffer::download( struct ID3D11ShaderResourceView*
 		capacityElements = count;
 	}
 
-	// Coordinates of a box are in bytes for buffers
-	D3D11_BOX box;
-	store16( &box, _mm_setr_epi32( (int)( offsetElements * 4 ), 0, 0, (int)( ( offsetElements + count ) * 4 ) ) );
-	*(uint64_t*)&box.bottom = 0x100000001ull;
+	// Coordinates of a box are in bytes for buffers.
+	D3D11_BOX box{};
+	box.left = offsetElements * 4u;
+	box.right = ( offsetElements + count ) * 4u;
+	box.bottom = 1;
+	box.back = 1;
 	context()->CopySubresourceRegion( buffer, 0, 0, 0, 0, sourceBuffer, 0, &box );
 
 	MappedResource mapped;

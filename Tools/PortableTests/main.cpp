@@ -1,16 +1,46 @@
 // g++ -std=c++17 -O2 Tools/PortableTests/main.cpp -o portable-tests
 #include "../../Examples/WhisperDesktop/VadPlan.h"
 #include "../../Whisper/Whisper/DecodeFallback.h"
+#include "../../Whisper/Whisper/CheckedTensorSize.h"
 #include <cstdio>
 #include <random>
+#include <array>
+#include <limits>
 
 static int failures = 0;
 #define CHECK_TRUE( x ) do { if( !( x ) ) { std::printf( "FAIL line %d: %s\n", __LINE__, #x ); failures++; } } while( 0 )
 
 struct Region { size_t startSample, endSample; };
 
+static bool testCheckedTensorSizes()
+{
+	using WhisperDesktop::ModelLoading::checkedTensorByteCount;
+	using WhisperDesktop::ModelLoading::checkedTensorElementCount;
+	size_t elements = 0, bytes = 0;
+	if( !checkedTensorElementCount( std::array<int, 4>{ 4, 2, 1, 1 }, elements ) || elements != 8 )
+		return false;
+	if( !checkedTensorByteCount( elements, 1, 4, bytes ) || bytes != 32 )
+		return false;
+	if( checkedTensorElementCount( std::array<int, 4>{ 1 << 30, 1 << 30, 1 << 30, 1 }, elements ) )
+		return false;
+	if( !checkedTensorElementCount( std::array<int, 4>{ 32, 2, 1, 1 }, elements ) || elements != 64 )
+		return false;
+	if( !checkedTensorByteCount( elements, 32, 22, bytes ) || bytes != 44 )
+		return false;
+	if( checkedTensorByteCount( 65, 32, 22, bytes ) )
+		return false;
+	if( checkedTensorByteCount( std::numeric_limits<size_t>::max(), 1, 2, bytes ) )
+		return false;
+	return true;
+}
+
 int main()
 {
+	if( !testCheckedTensorSizes() )
+	{
+		std::puts( "checked tensor-size regression test failed" );
+		return 1;
+	}
 	using namespace WhisperDesktop;
 	constexpr size_t s = VadPlan::sampleRate;
 	constexpr uint64_t sec = 10'000'000;

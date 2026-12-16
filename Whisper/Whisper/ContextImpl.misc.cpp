@@ -298,7 +298,7 @@ HRESULT COMLIGHTCALL ContextImpl::makeResults( eResultFlags flags, TranscribeRes
 				{
 					store16( &rdi.time, _mm_setzero_si128() );
 					rdi.timeDtw = sTimeSpan{ 0 };
-					rdi.timeDtwStart = sTimeSpan{ 0 };
+					rdi.timeDtwStart = sTimeSpan{ UINT64_MAX };
 				}
 
 				// Copy 4 floats with unaligned load and store instructions
