@@ -119,6 +119,9 @@ namespace
 		// Temporaries of the decoder for 16 tokens: the smaller tensors of the decoder layers, the scores of
 		// the attention, and the output values for every token
 		res += 4 * 16 * ( 20 * s + c * (uint64_t)p.n_audio_head + (uint64_t)p.n_vocab );
+		// DTW reads cross-attention scores through one FP32 staging slab at a time.
+		// Bound it by the largest text-token count times the audio-frame count.
+		res += 4 * c * (uint64_t)p.n_text_ctx;
 		return res;
 	}
 }
