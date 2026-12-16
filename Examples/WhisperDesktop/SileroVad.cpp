@@ -16,9 +16,9 @@ namespace WhisperDesktop
 		constexpr size_t contextSamples = 64;
 		constexpr size_t inputSamples = frameSamples + contextSamples;
 		constexpr size_t stateElements = 2 * 128;
-		constexpr float speechThreshold = 0.50f;
-		constexpr float negativeThreshold = 0.35f;
-		constexpr size_t minimumSpeechSamples = sampleRate * 250 / 1000;
+		constexpr float speechThreshold = 0.35f;
+		constexpr float negativeThreshold = 0.20f;
+		constexpr size_t minimumSpeechSamples = sampleRate * 120 / 1000;
 		constexpr size_t minimumSilenceSamples = sampleRate * 100 / 1000;
 		constexpr size_t minimumSilenceAtMaxSamples = sampleRate * 98 / 1000;
 		constexpr size_t speechPaddingSamples = sampleRate * 30 / 1000;
