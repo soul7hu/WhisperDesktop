@@ -128,6 +128,10 @@ private:
 		CString errorMessage;
 		bool useVad = false;
 		CString pathVadModel;
+		// Shown after the run: what the speech detection did
+		CString vadNote;
+		// Length of the audio of a runFull() call, in ticks, to report progress from the segment callback
+		uint64_t progressTicks = 0;
 	};
 	TranscribeArgs transcribeArgs;
 
