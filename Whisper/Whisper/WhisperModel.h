@@ -20,6 +20,9 @@ namespace Whisper
 	{
 		Vocabulary vocab;
 		Filters filters;
+		std::vector<int> suppressTokens;
+		std::vector<int> beginSuppressTokens;
+		int maxInitialTimestampIndex = 100;
 #if BUILD_HYBRID_VERSION
 		CpuCompute::DecoderTensors hybridTensors;
 #endif

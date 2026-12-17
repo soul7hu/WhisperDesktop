@@ -508,6 +508,50 @@ namespace
 		return S_OK;
 	}
 
+	bool isGgufIntegerType( eGgufType type )
+	{
+		switch( type )
+		{
+		case eGgufType::u8: case eGgufType::i8:
+		case eGgufType::u16: case eGgufType::i16:
+		case eGgufType::u32: case eGgufType::i32:
+		case eGgufType::u64: case eGgufType::i64:
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	HRESULT loadGgufTokenIdArray( const GgufFile& gguf, const char* key, int vocabSize, std::vector<int>& output )
+	{
+		const GgufValue* value = gguf.find( key );
+		if( nullptr == value )
+			return S_OK;
+		if( value->type != eGgufType::array || !isGgufIntegerType( value->elemType ) ||
+			value->numArray.size() > (size_t)vocabSize )
+		{
+			logError( u8"GGUF token metadata %s is not a valid integer array", key );
+			return E_INVALIDARG;
+		}
+
+		std::vector<int> parsed;
+		try { parsed.reserve( value->numArray.size() ); }
+		catch( const std::bad_alloc& ) { return E_OUTOFMEMORY; }
+		for( double item : value->numArray )
+		{
+			if( !std::isfinite( item ) || std::floor( item ) != item || item < 0 || item >= vocabSize )
+			{
+				logError( u8"GGUF token metadata %s contains an out-of-range token ID", key );
+				return E_INVALIDARG;
+			}
+			parsed.push_back( (int)item );
+		}
+		std::sort( parsed.begin(), parsed.end() );
+		parsed.erase( std::unique( parsed.begin(), parsed.end() ), parsed.end() );
+		output = std::move( parsed );
+		return S_OK;
+	}
+
 	HRESULT validateGgufSpecialTokens( const GgufFile& gguf, const Vocabulary& vocab )
 	{
 		SpecialTokens tokens{};
@@ -515,6 +559,7 @@ namespace
 		const struct { const char* key; int id; } checks[] =
 		{
 			{ "stt.whisper.decoder_start_token_id", tokens.TranscriptionStart },
+			{ "stt.whisper.sot_token_id", tokens.TranscriptionStart },
 			{ "stt.whisper.no_timestamps_token_id", tokens.Not },
 			{ "stt.whisper.prev_sot_token_id", tokens.PreviousWord },
 			{ "stt.whisper.transcribe_token_id", tokens.TaskTranscribe },
@@ -825,6 +870,21 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
 	}
 	CHECK( shared->vocab.loadFromTokens( *toks, parameters.n_vocab ) );
 	CHECK( validateGgufSpecialTokens( gguf, shared->vocab ) );
+	CHECK( loadGgufTokenIdArray( gguf, "stt.whisper.suppress_tokens", parameters.n_vocab, shared->suppressTokens ) );
+	CHECK( loadGgufTokenIdArray( gguf, "stt.whisper.begin_suppress_tokens", parameters.n_vocab, shared->beginSuppressTokens ) );
+
+	// Some Whisper GGUF exporters omit this generation setting. Preserve the
+	// application's historical default (100) when it is absent.
+	int64_t maxInitialTimestamp = 0;
+	if( gguf.getInt( "stt.whisper.max_initial_timestamp_index", maxInitialTimestamp ) )
+	{
+		if( maxInitialTimestamp < 0 || maxInitialTimestamp > parameters.n_audio_ctx )
+		{
+			logError( u8"GGUF max_initial_timestamp_index is out of range" );
+			return E_INVALIDARG;
+		}
+		shared->maxInitialTimestampIndex = (int)maxInitialTimestamp;
+	}
 
 	CHECK( validateTranscribeCppFrontend( gguf, parameters.n_mels ) );
 	CHECK( loadGgufMelFilterbank( gguf, stm, parameters.n_mels, shared->filters ) );

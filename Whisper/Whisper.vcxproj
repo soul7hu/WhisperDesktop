@@ -152,8 +152,6 @@
     <ClCompile Include="Whisper\ContextImpl.diarize.cpp" />
     <ClCompile Include="Whisper\ModelBuffers.clone.cpp" />
     <ClCompile Include="Whisper\voiceActivityDetection.cpp" />
-    <ClCompile Include="Whisper\TokenTimestamps.cpp" />
-    <ClCompile Include="Whisper\TokenTimestamps.dtw.cpp" />
     <ClCompile Include="Whisper\ContextImpl.capture.cpp" />
     <ClCompile Include="Whisper\MelStreamer.cpp" />
     <ClCompile Include="Whisper\melSpectrogram.cpp" />
@@ -189,7 +187,6 @@
     <ClCompile Include="Whisper\WhisperModel.cpp" />
     <ClCompile Include="Whisper\Vocabulary.cpp" />
     <ClCompile Include="Whisper\DecoderResultBuffer.cpp" />
-    <ClCompile Include="Whisper\DtwStaging.cpp" />
     <ClCompile Include="Whisper\DecoderInputBuffers.cpp" />
     <ClCompile Include="ML\mlUtils.cpp" />
     <ClCompile Include="Whisper\KeyValueBuffers.cpp" />
@@ -303,7 +300,6 @@
     <ClInclude Include="Utils\GpuProfilerSimple.h" />
     <ClInclude Include="Whisper\Languages.h" />
     <ClInclude Include="Whisper\ContextImpl.h" />
-    <ClInclude Include="Whisper\TokenTimestamps.h" />
     <ClInclude Include="Whisper\ModelImpl.h" />
     <ClInclude Include="Utils\parallelFor.h" />
     <ClInclude Include="Whisper\Spectrogram.h" />
@@ -314,7 +310,6 @@
     <ClInclude Include="Whisper\WhisperModel.h" />
     <ClInclude Include="Whisper\Vocabulary.h" />
     <ClInclude Include="Whisper\DecoderResultBuffer.h" />
-    <ClInclude Include="Whisper\DtwStaging.h" />
     <ClInclude Include="Whisper\DecoderInputBuffers.h" />
     <ClInclude Include="Whisper\KeyValueBuffers.h" />
     <ClInclude Include="D3D\Binder.h" />

@@ -1,8 +1,11 @@
 #pragma once
 
 #include <cstddef>
+#include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace Whisper::GgufCompat
 {
@@ -132,5 +135,21 @@ namespace Whisper::GgufCompat
 			return mapped;
 
 		return std::string( name );
+	}
+
+	// Apply the checkpoint's Whisper generation_config suppressions to decoder scores.
+	// Begin-suppressions apply only to the first generated token after the prompt.
+	inline void applyTokenSuppressions( std::vector<std::pair<double, int>>& scores,
+		const std::vector<int>& suppressTokens, const std::vector<int>& beginSuppressTokens, bool isInitial )
+	{
+		auto suppress = [ & ]( const std::vector<int>& ids )
+		{
+			for( int id : ids )
+				if( id >= 0 && (size_t)id < scores.size() )
+					scores[ (size_t)id ].first = -std::numeric_limits<double>::infinity();
+		};
+		suppress( suppressTokens );
+		if( isInitial )
+			suppress( beginSuppressTokens );
 	}
 }

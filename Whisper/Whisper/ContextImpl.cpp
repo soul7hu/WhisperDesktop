@@ -3,6 +3,7 @@
 #include "Languages.h"
 #include <limits>
 #include "DecodeFallback.h"
+#include "TranscribeCppGguf.h"
 #include "../Utils/Trace/tracing.h"
 using namespace Whisper;
 
@@ -84,6 +85,9 @@ sTokenData ContextImpl::sampleBest( const float* probs, bool force_timestamp, bo
 	for( size_t i = 0; i < n_logits; i++ )
 		probs_id.emplace_back( probs[ i ], (int)i );
 
+	GgufCompat::applyTokenSuppressions( probs_id, model.shared->suppressTokens,
+		model.shared->beginSuppressTokens, is_initial );
+
 	{
 		double sum_ts = 0.0;
 		double max_ts = -1.0;
@@ -92,11 +96,12 @@ sTokenData ContextImpl::sampleBest( const float* probs, bool force_timestamp, bo
 		for( int i = 0; i < vocab.token_beg; i++ )
 			max_tx = std::max( max_tx, probs_id[ i ].first );
 
-		const int i0 = is_initial ? vocab.token_beg + 101 : vocab.token_beg;
-		const int i1 = is_initial ? vocab.token_beg + 101 : (int)n_logits;
+		const int initialTimestampCount = model.shared->maxInitialTimestampIndex + 1;
+		const int i0 = is_initial ? vocab.token_beg + initialTimestampCount : vocab.token_beg;
+		const int i1 = is_initial ? vocab.token_beg + initialTimestampCount : (int)n_logits;
 
-		// the initial timestamp cannot be larger than 100
-		// ref: https://github.com/openai/whisper/blob/0b1ba3d46ebf7fe6f953acfd8cad62a4f851b49f/whisper/decoding.py#L426-L429
+		// The initial timestamp is bounded by the checkpoint's generation metadata
+		// when available; legacy GGML files keep the historical limit of 100.
 		if( is_initial )
 		{
 			for( int i = i0; i < n_logits; i++ )
