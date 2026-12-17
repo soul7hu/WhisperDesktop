@@ -873,8 +873,11 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
 	CHECK( loadGgufTokenIdArray( gguf, "stt.whisper.suppress_tokens", parameters.n_vocab, shared->suppressTokens ) );
 	CHECK( loadGgufTokenIdArray( gguf, "stt.whisper.begin_suppress_tokens", parameters.n_vocab, shared->beginSuppressTokens ) );
 
-	// Some Whisper GGUF exporters omit this generation setting. Preserve the
-	// application's historical default (100) when it is absent.
+	// Some GGUF exporters omit this setting. transcribe.cpp exports carry the
+	// standard Whisper generation metadata, whose default initial timestamp cap
+	// is 50 tokens (1 s); older GGUFs retain the application's legacy value 100.
+	const bool hasTranscribeCppMetadata = nullptr != gguf.find( "stt.whisper.decoder_start_token_id" );
+	shared->maxInitialTimestampIndex = GgufCompat::defaultMaxInitialTimestampIndex( hasTranscribeCppMetadata );
 	int64_t maxInitialTimestamp = 0;
 	if( gguf.getInt( "stt.whisper.max_initial_timestamp_index", maxInitialTimestamp ) )
 	{

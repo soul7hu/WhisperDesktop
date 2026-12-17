@@ -9,6 +9,14 @@
 
 namespace Whisper::GgufCompat
 {
+	// OpenAI Whisper uses 20 ms timestamp tokens and caps the first timestamp
+	// at 1 second (50 tokens). Keep the older application's wider 2 s limit
+	// only for GGUF files without transcribe.cpp generation metadata.
+	inline int defaultMaxInitialTimestampIndex( bool transcribeCppMetadata )
+	{
+		return transcribeCppMetadata ? 50 : 100;
+	}
+
 	struct TensorNameAlias
 	{
 		std::string_view source;

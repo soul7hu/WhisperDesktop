@@ -65,6 +65,13 @@ static bool testTranscribeCppGgufTensorAliases()
 }
 
 
+static bool testTranscribeCppGgufDefaultTimestampLimit()
+{
+	using Whisper::GgufCompat::defaultMaxInitialTimestampIndex;
+	return defaultMaxInitialTimestampIndex( true ) == 50 &&
+		defaultMaxInitialTimestampIndex( false ) == 100;
+}
+
 static bool testTranscribeCppGgufTokenSuppressions()
 {
 	using Whisper::GgufCompat::applyTokenSuppressions;
@@ -128,6 +135,11 @@ int main()
 	if( !testTranscribeCppGgufTokenSuppressions() )
 	{
 		std::puts( "transcribe.cpp GGUF token-suppression regression test failed" );
+		return 1;
+	}
+	if( !testTranscribeCppGgufDefaultTimestampLimit() )
+	{
+		std::puts( "transcribe.cpp GGUF default timestamp regression test failed" );
 		return 1;
 	}
 	using namespace WhisperDesktop;
