@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "Vocabulary.h"
 #include "loaderUtils.h"
+#include "TranscribeCppGguf.h"
 #include <regex>
 using ComLight::iReadStream;
 using namespace Whisper;
@@ -169,12 +170,27 @@ HRESULT Vocabulary::loadFromTokens( const std::vector<std::string>& toks, int le
 	if( countWords <= 0 )
 		return E_INVALIDARG;
 
+	// Only decode when the vocabulary contains GPT-2 byte-alphabet markers.
+	// This keeps already-decoded/legacy token tables unchanged.
+	const bool decodeByteLevel = GgufCompat::hasGpt2ByteLevelMarkers( toks );
+
 	const size_t actualCount = std::max( (size_t)countWords, (size_t)lengthInHeader );
 	tokens.resize( actualCount );
 
 	for( int i = 0; i < countWords; i++ )
 	{
-		const std::string& s = toks[ i ];
+		std::string decoded;
+		const std::string* token = &toks[ i ];
+		if( decodeByteLevel )
+		{
+			if( !GgufCompat::decodeGpt2ByteLevelToken( toks[ i ], decoded ) )
+			{
+				logError( u8"GGUF vocabulary token %i is not valid GPT-2 byte-level text", i );
+				return E_INVALIDARG;
+			}
+			token = &decoded;
+		}
+		const std::string& s = *token;
 		const size_t len = s.size();
 		const size_t offset = stringData.size();
 		stringData.resize( offset + len + 1 );
