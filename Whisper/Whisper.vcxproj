@@ -310,6 +310,7 @@
     <ClInclude Include="Whisper\loaderUtils.h" />
     <ClInclude Include="Whisper\ggmlQuants.h" />
     <ClInclude Include="Whisper\ggufFile.h" />
+    <ClInclude Include="Whisper\TranscribeCppGguf.h" />
     <ClInclude Include="Whisper\WhisperModel.h" />
     <ClInclude Include="Whisper\Vocabulary.h" />
     <ClInclude Include="Whisper\DecoderResultBuffer.h" />

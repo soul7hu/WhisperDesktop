@@ -132,6 +132,7 @@
     <ClInclude Include="Whisper\DecoderResultBuffer.h" />
     <ClInclude Include="Whisper\DtwStaging.h" />
     <ClInclude Include="Whisper\Vocabulary.h" />
+    <ClInclude Include="Whisper\TranscribeCppGguf.h" />
     <ClInclude Include="Whisper\WhisperModel.h" />
     <ClInclude Include="Whisper\loaderUtils.h" />
     <ClInclude Include="Whisper\Spectrogram.h" />

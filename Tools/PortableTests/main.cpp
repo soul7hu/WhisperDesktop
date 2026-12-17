@@ -2,6 +2,7 @@
 #include "../../Examples/WhisperDesktop/VadPlan.h"
 #include "../../Whisper/Whisper/DecodeFallback.h"
 #include "../../Whisper/Whisper/CheckedTensorSize.h"
+#include "../../Whisper/Whisper/TranscribeCppGguf.h"
 #include <cstdio>
 #include <random>
 #include <array>
@@ -11,6 +12,56 @@ static int failures = 0;
 #define CHECK_TRUE( x ) do { if( !( x ) ) { std::printf( "FAIL line %d: %s\n", __LINE__, #x ); failures++; } } while( 0 )
 
 struct Region { size_t startSample, endSample; };
+
+
+static bool testTranscribeCppGgufTensorAliases()
+{
+	using Whisper::GgufCompat::canonicalTensorName;
+	struct Alias { const char* source; const char* expected; };
+	const Alias aliases[] =
+	{
+		{ "enc.conv.0.weight", "encoder.conv1.weight" },
+		{ "enc.conv.0.bias", "encoder.conv1.bias" },
+		{ "enc.conv.1.weight", "encoder.conv2.weight" },
+		{ "enc.conv.1.bias", "encoder.conv2.bias" },
+		{ "enc.pos_emb.weight", "encoder.positional_embedding" },
+		{ "enc.final_norm.weight", "encoder.ln_post.weight" },
+		{ "enc.final_norm.bias", "encoder.ln_post.bias" },
+		{ "dec.token_embd.weight", "decoder.token_embedding.weight" },
+		{ "dec.pos_emb.weight", "decoder.positional_embedding" },
+		{ "dec.final_norm.weight", "decoder.ln.weight" },
+		{ "dec.final_norm.bias", "decoder.ln.bias" },
+		{ "enc.blocks.31.norm_attn.weight", "encoder.blocks.31.attn_ln.weight" },
+		{ "enc.blocks.0.attn.q.bias", "encoder.blocks.0.attn.query.bias" },
+		{ "enc.blocks.2.attn.k.weight", "encoder.blocks.2.attn.key.weight" },
+		{ "enc.blocks.3.attn.v.weight", "encoder.blocks.3.attn.value.weight" },
+		{ "enc.blocks.4.attn.out.bias", "encoder.blocks.4.attn.out.bias" },
+		{ "enc.blocks.5.norm_ffn.weight", "encoder.blocks.5.mlp_ln.weight" },
+		{ "enc.blocks.6.ffn.fc1.weight", "encoder.blocks.6.mlp.0.weight" },
+		{ "enc.blocks.7.ffn.fc2.bias", "encoder.blocks.7.mlp.2.bias" },
+		{ "dec.blocks.3.norm_self.bias", "decoder.blocks.3.attn_ln.bias" },
+		{ "dec.blocks.1.self_attn.q.weight", "decoder.blocks.1.attn.query.weight" },
+		{ "dec.blocks.1.self_attn.k.weight", "decoder.blocks.1.attn.key.weight" },
+		{ "dec.blocks.1.self_attn.v.bias", "decoder.blocks.1.attn.value.bias" },
+		{ "dec.blocks.1.self_attn.out.weight", "decoder.blocks.1.attn.out.weight" },
+		{ "dec.blocks.2.norm_cross.weight", "decoder.blocks.2.cross_attn_ln.weight" },
+		{ "dec.blocks.2.cross_attn.q.bias", "decoder.blocks.2.cross_attn.query.bias" },
+		{ "dec.blocks.2.cross_attn.k.weight", "decoder.blocks.2.cross_attn.key.weight" },
+		{ "dec.blocks.2.cross_attn.v.weight", "decoder.blocks.2.cross_attn.value.weight" },
+		{ "dec.blocks.2.cross_attn.out.bias", "decoder.blocks.2.cross_attn.out.bias" },
+		{ "dec.blocks.2.norm_ffn.bias", "decoder.blocks.2.mlp_ln.bias" },
+		{ "dec.blocks.2.ffn.fc1.bias", "decoder.blocks.2.mlp.0.bias" },
+		{ "dec.blocks.2.ffn.fc2.weight", "decoder.blocks.2.mlp.2.weight" },
+	};
+	for( const Alias& alias : aliases )
+		if( canonicalTensorName( alias.source ) != alias.expected )
+			return false;
+
+	// Existing Whisper GGUF names and non-model frontend tensors remain unchanged.
+	return canonicalTensorName( "encoder.blocks.0.attn.query.weight" ) == "encoder.blocks.0.attn.query.weight" &&
+		canonicalTensorName( "frontend.mel_filterbank" ) == "frontend.mel_filterbank" &&
+		canonicalTensorName( "enc.blocks.bad.attn.q.weight" ) == "enc.blocks.bad.attn.q.weight";
+}
 
 static bool testCheckedTensorSizes()
 {
@@ -39,6 +90,11 @@ int main()
 	if( !testCheckedTensorSizes() )
 	{
 		std::puts( "checked tensor-size regression test failed" );
+		return 1;
+	}
+	if( !testTranscribeCppGgufTensorAliases() )
+	{
+		std::puts( "transcribe.cpp GGUF tensor-alias regression test failed" );
 		return 1;
 	}
 	using namespace WhisperDesktop;

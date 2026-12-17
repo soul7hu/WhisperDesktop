@@ -6,6 +6,7 @@
 #include "ggmlQuants.h"
 #include "CheckedTensorSize.h"
 #include "ggufFile.h"
+#include "TranscribeCppGguf.h"
 #include <cmath>
 #include <algorithm>
 #include <cstdio>
@@ -409,14 +410,141 @@ namespace
 		}
 	}
 
+	// transcribe.cpp exports the exact Whisper frontend beside the weights. Prefer that
+	// filterbank over reconstructing it, and reject incompatible frontend settings rather
+	// than silently transcribing with a different mel transform.
+	HRESULT loadGgufMelFilterbank( const GgufFile& gguf, ComLight::iReadStream* stm, int nMel, Filters& filters )
+	{
+		const GgufTensor* bank = gguf.findTensor( "frontend.mel_filterbank" );
+		filters.n_mel = (uint32_t)nMel;
+		filters.n_fft = 1 + FFT_SIZE / 2;
+		if( nullptr == bank )
+		{
+			computeWhisperMelFilters( nMel, filters.data );
+			return S_OK;
+		}
+
+		const size_t nBins = 1 + FFT_SIZE / 2;
+		if( bank->nDims != 2 || bank->ne[ 0 ] != (int64_t)nBins || bank->ne[ 1 ] != nMel )
+		{
+			logError( u8"GGUF frontend.mel_filterbank has incompatible dimensions" );
+			return E_INVALIDARG;
+		}
+		const eGgmlType type = (eGgmlType)bank->ggmlType;
+		if( type != eGgmlType::f32 && type != eGgmlType::f16 )
+		{
+			logError( u8"GGUF frontend.mel_filterbank must be F16 or F32" );
+			return E_INVALIDARG;
+		}
+
+		const size_t elements = nBins * (size_t)nMel;
+		const size_t bytes = ggmlTensorBytes( type, elements );
+		std::vector<uint8_t> raw;
+		try { raw.resize( bytes ); }
+		catch( const std::bad_alloc& ) { return E_OUTOFMEMORY; }
+
+		if( bank->offset > (uint64_t)( INT64_MAX - gguf.dataOffset ) )
+			return DISP_E_OVERFLOW;
+		CHECK( stm->seek( gguf.dataOffset + (int64_t)bank->offset, ComLight::eSeekOrigin::Begin ) );
+		CHECK( readBytes( stm, raw.data(), bytes ) );
+
+		filters.data.resize( elements );
+		dequantizeToFp32( type, raw.data(), filters.data.data(), elements );
+		return S_OK;
+	}
+
+	HRESULT validateTranscribeCppFrontend( const GgufFile& gguf, int nMel )
+	{
+		auto checkInt = [ & ]( const char* key, int64_t expected ) -> HRESULT
+		{
+			const GgufValue* value = gguf.find( key );
+			if( nullptr == value )
+				return S_OK;
+			if( !value->isInt() || value->i != expected )
+			{
+				logError( u8"Unsupported GGUF frontend setting %s", key );
+				return E_INVALIDARG;
+			}
+			return S_OK;
+		};
+		auto checkString = [ & ]( const char* key, const char* expected ) -> HRESULT
+		{
+			const GgufValue* value = gguf.find( key );
+			if( nullptr == value )
+				return S_OK;
+			if( value->type != eGgufType::str || value->str != expected )
+			{
+				logError( u8"Unsupported GGUF frontend setting %s", key );
+				return E_INVALIDARG;
+			}
+			return S_OK;
+		};
+		auto checkFloat = [ & ]( const char* key, double expected ) -> HRESULT
+		{
+			const GgufValue* value = gguf.find( key );
+			if( nullptr == value )
+				return S_OK;
+			if( !value->isFloat() || std::abs( value->f - expected ) > 1e-9 )
+			{
+				logError( u8"Unsupported GGUF frontend setting %s", key );
+				return E_INVALIDARG;
+			}
+			return S_OK;
+		};
+
+		CHECK( checkInt( "stt.frontend.num_mels", nMel ) );
+		CHECK( checkInt( "stt.frontend.sample_rate", SAMPLE_RATE ) );
+		CHECK( checkInt( "stt.frontend.n_fft", FFT_SIZE ) );
+		CHECK( checkInt( "stt.frontend.win_length", FFT_SIZE ) );
+		CHECK( checkInt( "stt.frontend.hop_length", FFT_STEP ) );
+		CHECK( checkInt( "stt.frontend.center", 1 ) );
+		CHECK( checkFloat( "stt.frontend.dither", 0.0 ) );
+		CHECK( checkFloat( "stt.frontend.pre_emphasis", 0.0 ) );
+		CHECK( checkString( "stt.frontend.type", "mel" ) );
+		CHECK( checkString( "stt.frontend.window", "hann_periodic" ) );
+		CHECK( checkString( "stt.frontend.normalize", "whisper_logmel" ) );
+		CHECK( checkString( "stt.frontend.pad_mode", "reflect" ) );
+		CHECK( checkString( "stt.frontend.mel_norm", "slaney" ) );
+		return S_OK;
+	}
+
+	HRESULT validateGgufSpecialTokens( const GgufFile& gguf, const Vocabulary& vocab )
+	{
+		SpecialTokens tokens{};
+		vocab.getSpecialTokens( tokens );
+		const struct { const char* key; int id; } checks[] =
+		{
+			{ "stt.whisper.decoder_start_token_id", tokens.TranscriptionStart },
+			{ "stt.whisper.no_timestamps_token_id", tokens.Not },
+			{ "stt.whisper.prev_sot_token_id", tokens.PreviousWord },
+			{ "stt.whisper.transcribe_token_id", tokens.TaskTranscribe },
+			{ "stt.whisper.translate_token_id", tokens.TaskTranslate },
+		};
+		for( const auto& check : checks )
+		{
+			const GgufValue* value = gguf.find( check.key );
+			if( nullptr != value && ( !value->isInt() || value->i != check.id ) )
+			{
+				logError( u8"GGUF Whisper special token %s does not match this decoder", check.key );
+				return E_INVALIDARG;
+			}
+		}
+		return S_OK;
+	}
+
 	// Derive whisper hyperparameters from the GGUF tensor shapes (robust to any metadata
 	// convention), with optional metadata overrides. whisper always uses head_dim 64.
 	HRESULT inferGgufHparams( const GgufFile& gguf, Whisper::sModelParams& p )
 	{
+		// Native Whisper GGUFs use canonical names; transcribe.cpp GGUFs use enc./dec. aliases.
 		const GgufTensor* tokEmb = gguf.findTensor( "decoder.token_embedding.weight" );
+		if( nullptr == tokEmb ) tokEmb = gguf.findTensor( "dec.token_embd.weight" );
 		const GgufTensor* conv1 = gguf.findTensor( "encoder.conv1.weight" );
+		if( nullptr == conv1 ) conv1 = gguf.findTensor( "enc.conv.0.weight" );
 		const GgufTensor* encPos = gguf.findTensor( "encoder.positional_embedding" );
+		if( nullptr == encPos ) encPos = gguf.findTensor( "enc.pos_emb.weight" );
 		const GgufTensor* decPos = gguf.findTensor( "decoder.positional_embedding" );
+		if( nullptr == decPos ) decPos = gguf.findTensor( "dec.pos_emb.weight" );
 		if( nullptr == tokEmb || nullptr == conv1 || nullptr == encPos || nullptr == decPos )
 		{
 			logError( u8"GGUF model is missing required whisper tensors (token_embedding / conv1 / positional_embedding)" );
@@ -433,9 +561,10 @@ namespace
 		int encLayers = 0, decLayers = 0, idx = 0;
 		for( const GgufTensor& t : gguf.tensors )
 		{
-			if( 1 == sscanf_s( t.name.c_str(), "encoder.blocks.%d.", &idx ) )
+			const std::string canonical = GgufCompat::canonicalTensorName( t.name );
+			if( 1 == sscanf_s( canonical.c_str(), "encoder.blocks.%d.", &idx ) )
 				encLayers = std::max( encLayers, idx + 1 );
-			else if( 1 == sscanf_s( t.name.c_str(), "decoder.blocks.%d.", &idx ) )
+			else if( 1 == sscanf_s( canonical.c_str(), "decoder.blocks.%d.", &idx ) )
 				decLayers = std::max( decLayers, idx + 1 );
 		}
 		p.n_audio_layer = encLayers;
@@ -689,12 +818,16 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
 		logError( u8"GGUF model has no 'tokenizer.ggml.tokens' metadata; cannot build vocabulary" );
 		return E_INVALIDARG;
 	}
+	if( toks->size() != (size_t)parameters.n_vocab )
+	{
+		logError( u8"GGUF tokenizer has %zu tokens, model expects %i", toks->size(), parameters.n_vocab );
+		return E_INVALIDARG;
+	}
 	CHECK( shared->vocab.loadFromTokens( *toks, parameters.n_vocab ) );
+	CHECK( validateGgufSpecialTokens( gguf, shared->vocab ) );
 
-	// Mel filter bank — GGUF has no standard slot, so compute the deterministic whisper bank.
-	shared->filters.n_mel = (uint32_t)parameters.n_mels;
-	shared->filters.n_fft = 1 + FFT_SIZE / 2;
-	computeWhisperMelFilters( parameters.n_mels, shared->filters.data );
+	CHECK( validateTranscribeCppFrontend( gguf, parameters.n_mels ) );
+	CHECK( loadGgufMelFilterbank( gguf, stm, parameters.n_mels, shared->filters ) );
 
 	// GPU tensors — reuse the legacy name map + per-tensor loader; read each from the
 	// GGUF data section by its offset.
@@ -713,7 +846,8 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
 
 	for( const GgufTensor& gt : gguf.tensors )
 	{
-		CStringA name( gt.name.c_str() );
+		const std::string canonicalName = GgufCompat::canonicalTensorName( gt.name );
+		CStringA name( canonicalName.c_str() );
 		std::array<int, 4> ne = { (int)gt.ne[ 0 ], (int)gt.ne[ 1 ], (int)gt.ne[ 2 ], (int)gt.ne[ 3 ] };
 		auto p = map.Lookup( name );
 		if( nullptr == p )
