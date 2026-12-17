@@ -15,6 +15,40 @@ static int failures = 0;
 struct Region { size_t startSample, endSample; };
 
 
+
+static bool testGgufGpt2ByteDecoding()
+{
+	using namespace Whisper::GgufCompat;
+	std::string decoded;
+	if( !decodeGpt2ByteLevelToken( u8"ĠØ¨Ø§", decoded ) )
+		return false;
+	if( decoded != std::string( " \xD8\xA8\xD8\xA7", 5 ) )
+		return false;
+
+	// ASCII special tokens remain unchanged.
+	const std::string special = "<|startoftranscript|>";
+	if( !decodeGpt2ByteLevelToken( special, decoded ) || decoded != special )
+		return false;
+
+	if( gpt2ByteFromUnicode( 0x0120 ) != 0x20 ||
+		gpt2ByteFromUnicode( 0x00D8 ) != 0xD8 ||
+		gpt2ByteFromUnicode( 0x00A8 ) != 0xA8 )
+		return false;
+
+	const std::vector<std::string> byteLevelTokens{ u8"Ġ", u8"Ø¨" };
+	if( !hasGpt2ByteLevelMarkers( byteLevelTokens ) )
+		return false;
+	const std::vector<std::string> ordinaryTokens{ "hello", u8"سلام" };
+	if( hasGpt2ByteLevelMarkers( ordinaryTokens ) )
+		return false;
+
+	// A literal Persian code point is not a GPT-2 byte-alphabet code point.
+	if( decodeGpt2ByteLevelToken( u8"ب", decoded ) )
+		return false;
+	const std::string malformedUtf8( "\xF0\x28\x8C\x28", 4 );
+	return !decodeGpt2ByteLevelToken( malformedUtf8, decoded );
+}
+
 static bool testTranscribeCppGgufTensorAliases()
 {
 	using Whisper::GgufCompat::canonicalTensorName;
@@ -122,6 +156,11 @@ static bool testCheckedTensorSizes()
 
 int main()
 {
+	if( !testGgufGpt2ByteDecoding() )
+	{
+		std::puts( "GGUF GPT-2 byte-level tokenizer regression test failed" );
+		return 1;
+	}
 	if( !testCheckedTensorSizes() )
 	{
 		std::puts( "checked tensor-size regression test failed" );
