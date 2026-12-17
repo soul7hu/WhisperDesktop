@@ -68,22 +68,27 @@ static bool testTranscribeCppGgufTensorAliases()
 static bool testTranscribeCppGgufTokenSuppressions()
 {
 	using Whisper::GgufCompat::applyTokenSuppressions;
+	constexpr size_t vocabSize = 51866;
 	const std::vector<int> all{ 50360 };
 	const std::vector<int> first{ 220, 50257 };
-	std::vector<std::pair<double, int>> initial{
-		{ 0.1, 0 }, { 0.2, 220 }, { 0.3, 50257 }, { 0.4, 1000 }, { 0.5, 50360 }
+	auto makeScores = []
+	{
+		std::vector<std::pair<double, int>> scores( vocabSize );
+		for( size_t i = 0; i < scores.size(); i++ )
+			scores[ i ] = { 0.5, (int)i };
+		return scores;
 	};
+
+	auto initial = makeScores();
 	applyTokenSuppressions( initial, all, first, true );
-	if( std::isfinite( initial[ 1 ].first ) || std::isfinite( initial[ 2 ].first ) ||
-		std::isfinite( initial[ 4 ].first ) || initial[ 3 ].first != 0.4 )
+	if( std::isfinite( initial[ 220 ].first ) || std::isfinite( initial[ 50257 ].first ) ||
+		std::isfinite( initial[ 50360 ].first ) || initial[ 1000 ].first != 0.5 )
 		return false;
 
-	std::vector<std::pair<double, int>> later{
-		{ 0.1, 0 }, { 0.2, 220 }, { 0.3, 50257 }, { 0.4, 1000 }, { 0.5, 50360 }
-	};
+	auto later = makeScores();
 	applyTokenSuppressions( later, all, first, false );
-	return later[ 1 ].first == 0.2 && later[ 2 ].first == 0.3 &&
-		later[ 3 ].first == 0.4 && !std::isfinite( later[ 4 ].first );
+	return later[ 220 ].first == 0.5 && later[ 50257 ].first == 0.5 &&
+		later[ 1000 ].first == 0.5 && !std::isfinite( later[ 50360 ].first );
 }
 
 static bool testCheckedTensorSizes()
