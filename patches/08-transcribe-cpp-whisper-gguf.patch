@@ -769,3 +769,1463 @@ diff --git a/Whisper/Whisper/WhisperModel.h b/Whisper/Whisper/WhisperModel.h
  	};
  }
 
+# Follow-up: GPT-2 byte-level vocabulary decoding for Persian and other UTF-8 languages.
+diff --git a/Whisper/Whisper/TranscribeCppGguf.h b/Whisper/Whisper/TranscribeCppGguf.h
+--- a/Whisper/Whisper/TranscribeCppGguf.h
++++ b/Whisper/Whisper/TranscribeCppGguf.h
+@@ -1,163 +1,270 @@
+-#pragma once
+-
+-#include <cstddef>
+-#include <limits>
+-#include <string>
+-#include <string_view>
+-#include <utility>
+-#include <vector>
+-
+-namespace Whisper::GgufCompat
+-{
+-	// OpenAI Whisper uses 20 ms timestamp tokens and caps the first timestamp
+-	// at 1 second (50 tokens). Keep the older application's wider 2 s limit
+-	// only for GGUF files without transcribe.cpp generation metadata.
+-	inline int defaultMaxInitialTimestampIndex( bool transcribeCppMetadata )
+-	{
+-		return transcribeCppMetadata ? 50 : 100;
+-	}
+-
+-	struct TensorNameAlias
+-	{
+-		std::string_view source;
+-		std::string_view target;
+-	};
+-
+-	inline bool isLayerNumber( std::string_view value )
+-	{
+-		if( value.empty() )
+-			return false;
+-		for( char c : value )
+-			if( c < '0' || c > '9' )
+-				return false;
+-		return true;
+-	}
+-
+-	inline std::string mapBlockTensorName( std::string_view name, std::string_view sourcePrefix,
+-		std::string_view targetPrefix, const TensorNameAlias* aliases, std::size_t aliasCount )
+-	{
+-		if( name.size() <= sourcePrefix.size() || name.substr( 0, sourcePrefix.size() ) != sourcePrefix )
+-			return {};
+-
+-		const std::string_view rest = name.substr( sourcePrefix.size() );
+-		const std::size_t dot = rest.find( '.' );
+-		if( dot == std::string_view::npos )
+-			return {};
+-
+-		const std::string_view layer = rest.substr( 0, dot );
+-		if( !isLayerNumber( layer ) )
+-			return {};
+-
+-		const std::string_view suffix = rest.substr( dot + 1 );
+-		for( std::size_t i = 0; i < aliasCount; i++ )
+-		{
+-			if( suffix == aliases[ i ].source )
+-			{
+-				std::string result( targetPrefix );
+-				result.append( layer.data(), layer.size() );
+-				result.push_back( '.' );
+-				result.append( aliases[ i ].target.data(), aliases[ i ].target.size() );
+-				return result;
+-			}
+-		}
+-		return {};
+-	}
+-
+-	// transcribe.cpp uses a compact tensor naming scheme. Convert its Whisper names
+-	// to the canonical names used by this application's existing DirectCompute map.
+-	// Unknown names (frontend tensors, auxiliary data, future metadata tensors) are
+-	// deliberately returned unchanged so the caller can ignore or handle them safely.
+-	inline std::string canonicalTensorName( std::string_view name )
+-	{
+-		static constexpr TensorNameAlias topLevel[] =
+-		{
+-			{ "enc.conv.0.weight", "encoder.conv1.weight" },
+-			{ "enc.conv.0.bias", "encoder.conv1.bias" },
+-			{ "enc.conv.1.weight", "encoder.conv2.weight" },
+-			{ "enc.conv.1.bias", "encoder.conv2.bias" },
+-			{ "enc.pos_emb.weight", "encoder.positional_embedding" },
+-			{ "enc.final_norm.weight", "encoder.ln_post.weight" },
+-			{ "enc.final_norm.bias", "encoder.ln_post.bias" },
+-			{ "dec.token_embd.weight", "decoder.token_embedding.weight" },
+-			{ "dec.pos_emb.weight", "decoder.positional_embedding" },
+-			{ "dec.final_norm.weight", "decoder.ln.weight" },
+-			{ "dec.final_norm.bias", "decoder.ln.bias" },
+-		};
+-		for( const auto& alias : topLevel )
+-			if( name == alias.source )
+-				return std::string( alias.target );
+-
+-		static constexpr TensorNameAlias encoderBlocks[] =
+-		{
+-			{ "norm_attn.weight", "attn_ln.weight" },
+-			{ "norm_attn.bias", "attn_ln.bias" },
+-			{ "attn.q.weight", "attn.query.weight" },
+-			{ "attn.q.bias", "attn.query.bias" },
+-			{ "attn.k.weight", "attn.key.weight" },
+-			{ "attn.v.weight", "attn.value.weight" },
+-			{ "attn.v.bias", "attn.value.bias" },
+-			{ "attn.out.weight", "attn.out.weight" },
+-			{ "attn.out.bias", "attn.out.bias" },
+-			{ "norm_ffn.weight", "mlp_ln.weight" },
+-			{ "norm_ffn.bias", "mlp_ln.bias" },
+-			{ "ffn.fc1.weight", "mlp.0.weight" },
+-			{ "ffn.fc1.bias", "mlp.0.bias" },
+-			{ "ffn.fc2.weight", "mlp.2.weight" },
+-			{ "ffn.fc2.bias", "mlp.2.bias" },
+-		};
+-		std::string mapped = mapBlockTensorName( name, "enc.blocks.", "encoder.blocks.",
+-			encoderBlocks, sizeof( encoderBlocks ) / sizeof( encoderBlocks[ 0 ] ) );
+-		if( !mapped.empty() )
+-			return mapped;
+-
+-		static constexpr TensorNameAlias decoderBlocks[] =
+-		{
+-			{ "norm_self.weight", "attn_ln.weight" },
+-			{ "norm_self.bias", "attn_ln.bias" },
+-			{ "self_attn.q.weight", "attn.query.weight" },
+-			{ "self_attn.q.bias", "attn.query.bias" },
+-			{ "self_attn.k.weight", "attn.key.weight" },
+-			{ "self_attn.v.weight", "attn.value.weight" },
+-			{ "self_attn.v.bias", "attn.value.bias" },
+-			{ "self_attn.out.weight", "attn.out.weight" },
+-			{ "self_attn.out.bias", "attn.out.bias" },
+-			{ "norm_cross.weight", "cross_attn_ln.weight" },
+-			{ "norm_cross.bias", "cross_attn_ln.bias" },
+-			{ "cross_attn.q.weight", "cross_attn.query.weight" },
+-			{ "cross_attn.q.bias", "cross_attn.query.bias" },
+-			{ "cross_attn.k.weight", "cross_attn.key.weight" },
+-			{ "cross_attn.v.weight", "cross_attn.value.weight" },
+-			{ "cross_attn.v.bias", "cross_attn.value.bias" },
+-			{ "cross_attn.out.weight", "cross_attn.out.weight" },
+-			{ "cross_attn.out.bias", "cross_attn.out.bias" },
+-			{ "norm_ffn.weight", "mlp_ln.weight" },
+-			{ "norm_ffn.bias", "mlp_ln.bias" },
+-			{ "ffn.fc1.weight", "mlp.0.weight" },
+-			{ "ffn.fc1.bias", "mlp.0.bias" },
+-			{ "ffn.fc2.weight", "mlp.2.weight" },
+-			{ "ffn.fc2.bias", "mlp.2.bias" },
+-		};
+-		mapped = mapBlockTensorName( name, "dec.blocks.", "decoder.blocks.",
+-			decoderBlocks, sizeof( decoderBlocks ) / sizeof( decoderBlocks[ 0 ] ) );
+-		if( !mapped.empty() )
+-			return mapped;
+-
+-		return std::string( name );
+-	}
+-
+-	// Apply the checkpoint's Whisper generation_config suppressions to decoder scores.
+-	// Begin-suppressions apply only to the first generated token after the prompt.
+-	inline void applyTokenSuppressions( std::vector<std::pair<double, int>>& scores,
+-		const std::vector<int>& suppressTokens, const std::vector<int>& beginSuppressTokens, bool isInitial )
+-	{
+-		auto suppress = [ & ]( const std::vector<int>& ids )
+-		{
+-			for( int id : ids )
+-				if( id >= 0 && (size_t)id < scores.size() )
+-					scores[ (size_t)id ].first = -std::numeric_limits<double>::infinity();
+-		};
+-		suppress( suppressTokens );
+-		if( isInitial )
+-			suppress( beginSuppressTokens );
+-	}
+-}
++#pragma once
++
++#include <cstddef>
++#include <limits>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace Whisper::GgufCompat
++{
++	// OpenAI Whisper uses 20 ms timestamp tokens and caps the first timestamp
++	// at 1 second (50 tokens). Keep the older application's wider 2 s limit
++	// only for GGUF files without transcribe.cpp generation metadata.
++	inline int defaultMaxInitialTimestampIndex( bool transcribeCppMetadata )
++	{
++		return transcribeCppMetadata ? 50 : 100;
++	}
++
++	struct TensorNameAlias
++	{
++		std::string_view source;
++		std::string_view target;
++	};
++
++	inline bool isLayerNumber( std::string_view value )
++	{
++		if( value.empty() )
++			return false;
++		for( char c : value )
++			if( c < '0' || c > '9' )
++				return false;
++		return true;
++	}
++
++	inline std::string mapBlockTensorName( std::string_view name, std::string_view sourcePrefix,
++		std::string_view targetPrefix, const TensorNameAlias* aliases, std::size_t aliasCount )
++	{
++		if( name.size() <= sourcePrefix.size() || name.substr( 0, sourcePrefix.size() ) != sourcePrefix )
++			return {};
++
++		const std::string_view rest = name.substr( sourcePrefix.size() );
++		const std::size_t dot = rest.find( '.' );
++		if( dot == std::string_view::npos )
++			return {};
++
++		const std::string_view layer = rest.substr( 0, dot );
++		if( !isLayerNumber( layer ) )
++			return {};
++
++		const std::string_view suffix = rest.substr( dot + 1 );
++		for( std::size_t i = 0; i < aliasCount; i++ )
++		{
++			if( suffix == aliases[ i ].source )
++			{
++				std::string result( targetPrefix );
++				result.append( layer.data(), layer.size() );
++				result.push_back( '.' );
++				result.append( aliases[ i ].target.data(), aliases[ i ].target.size() );
++				return result;
++			}
++		}
++		return {};
++	}
++
++	// transcribe.cpp uses a compact tensor naming scheme. Convert its Whisper names
++	// to the canonical names used by this application's existing DirectCompute map.
++	// Unknown names (frontend tensors, auxiliary data, future metadata tensors) are
++	// deliberately returned unchanged so the caller can ignore or handle them safely.
++	inline std::string canonicalTensorName( std::string_view name )
++	{
++		static constexpr TensorNameAlias topLevel[] =
++		{
++			{ "enc.conv.0.weight", "encoder.conv1.weight" },
++			{ "enc.conv.0.bias", "encoder.conv1.bias" },
++			{ "enc.conv.1.weight", "encoder.conv2.weight" },
++			{ "enc.conv.1.bias", "encoder.conv2.bias" },
++			{ "enc.pos_emb.weight", "encoder.positional_embedding" },
++			{ "enc.final_norm.weight", "encoder.ln_post.weight" },
++			{ "enc.final_norm.bias", "encoder.ln_post.bias" },
++			{ "dec.token_embd.weight", "decoder.token_embedding.weight" },
++			{ "dec.pos_emb.weight", "decoder.positional_embedding" },
++			{ "dec.final_norm.weight", "decoder.ln.weight" },
++			{ "dec.final_norm.bias", "decoder.ln.bias" },
++		};
++		for( const auto& alias : topLevel )
++			if( name == alias.source )
++				return std::string( alias.target );
++
++		static constexpr TensorNameAlias encoderBlocks[] =
++		{
++			{ "norm_attn.weight", "attn_ln.weight" },
++			{ "norm_attn.bias", "attn_ln.bias" },
++			{ "attn.q.weight", "attn.query.weight" },
++			{ "attn.q.bias", "attn.query.bias" },
++			{ "attn.k.weight", "attn.key.weight" },
++			{ "attn.v.weight", "attn.value.weight" },
++			{ "attn.v.bias", "attn.value.bias" },
++			{ "attn.out.weight", "attn.out.weight" },
++			{ "attn.out.bias", "attn.out.bias" },
++			{ "norm_ffn.weight", "mlp_ln.weight" },
++			{ "norm_ffn.bias", "mlp_ln.bias" },
++			{ "ffn.fc1.weight", "mlp.0.weight" },
++			{ "ffn.fc1.bias", "mlp.0.bias" },
++			{ "ffn.fc2.weight", "mlp.2.weight" },
++			{ "ffn.fc2.bias", "mlp.2.bias" },
++		};
++		std::string mapped = mapBlockTensorName( name, "enc.blocks.", "encoder.blocks.",
++			encoderBlocks, sizeof( encoderBlocks ) / sizeof( encoderBlocks[ 0 ] ) );
++		if( !mapped.empty() )
++			return mapped;
++
++		static constexpr TensorNameAlias decoderBlocks[] =
++		{
++			{ "norm_self.weight", "attn_ln.weight" },
++			{ "norm_self.bias", "attn_ln.bias" },
++			{ "self_attn.q.weight", "attn.query.weight" },
++			{ "self_attn.q.bias", "attn.query.bias" },
++			{ "self_attn.k.weight", "attn.key.weight" },
++			{ "self_attn.v.weight", "attn.value.weight" },
++			{ "self_attn.v.bias", "attn.value.bias" },
++			{ "self_attn.out.weight", "attn.out.weight" },
++			{ "self_attn.out.bias", "attn.out.bias" },
++			{ "norm_cross.weight", "cross_attn_ln.weight" },
++			{ "norm_cross.bias", "cross_attn_ln.bias" },
++			{ "cross_attn.q.weight", "cross_attn.query.weight" },
++			{ "cross_attn.q.bias", "cross_attn.query.bias" },
++			{ "cross_attn.k.weight", "cross_attn.key.weight" },
++			{ "cross_attn.v.weight", "cross_attn.value.weight" },
++			{ "cross_attn.v.bias", "cross_attn.value.bias" },
++			{ "cross_attn.out.weight", "cross_attn.out.weight" },
++			{ "cross_attn.out.bias", "cross_attn.out.bias" },
++			{ "norm_ffn.weight", "mlp_ln.weight" },
++			{ "norm_ffn.bias", "mlp_ln.bias" },
++			{ "ffn.fc1.weight", "mlp.0.weight" },
++			{ "ffn.fc1.bias", "mlp.0.bias" },
++			{ "ffn.fc2.weight", "mlp.2.weight" },
++			{ "ffn.fc2.bias", "mlp.2.bias" },
++		};
++		mapped = mapBlockTensorName( name, "dec.blocks.", "decoder.blocks.",
++			decoderBlocks, sizeof( decoderBlocks ) / sizeof( decoderBlocks[ 0 ] ) );
++		if( !mapped.empty() )
++			return mapped;
++
++		return std::string( name );
++	}
++
++	// Apply the checkpoint's Whisper generation_config suppressions to decoder scores.
++	// Begin-suppressions apply only to the first generated token after the prompt.
++	inline void applyTokenSuppressions( std::vector<std::pair<double, int>>& scores,
++		const std::vector<int>& suppressTokens, const std::vector<int>& beginSuppressTokens, bool isInitial )
++	{
++		auto suppress = [ & ]( const std::vector<int>& ids )
++		{
++			for( int id : ids )
++				if( id >= 0 && (size_t)id < scores.size() )
++					scores[ (size_t)id ].first = -std::numeric_limits<double>::infinity();
++		};
++		suppress( suppressTokens );
++		if( isInitial )
++			suppress( beginSuppressTokens );
++	}
++
++	// GPT-2 byte-level BPE stores arbitrary bytes as a reversible Unicode alphabet.
++	// Whisper GGUF exporters preserve that alphabet in tokenizer.ggml.tokens; turn
++	// each token back into its original bytes before exposing it as transcription text.
++	inline bool nextUtf8CodePoint( std::string_view text, size_t& position, unsigned int& codePoint ) noexcept
++	{
++		if( position >= text.size() )
++			return false;
++		const unsigned char first = (unsigned char)text[ position++ ];
++		unsigned int remaining = 0, minimum = 0;
++		if( first < 0x80 )
++			codePoint = first;
++		else if( first >= 0xC2 && first <= 0xDF )
++		{
++			codePoint = first & 0x1F;
++			remaining = 1;
++			minimum = 0x80;
++		}
++		else if( first >= 0xE0 && first <= 0xEF )
++		{
++			codePoint = first & 0x0F;
++			remaining = 2;
++			minimum = 0x800;
++		}
++		else if( first >= 0xF0 && first <= 0xF4 )
++		{
++			codePoint = first & 0x07;
++			remaining = 3;
++			minimum = 0x10000;
++		}
++		else
++			return false;
++
++		if( remaining > text.size() - position )
++			return false;
++		for( unsigned int i = 0; i < remaining; i++ )
++		{
++			const unsigned char next = (unsigned char)text[ position++ ];
++			if( ( next & 0xC0 ) != 0x80 )
++				return false;
++			codePoint = ( codePoint << 6 ) | ( next & 0x3F );
++		}
++		return codePoint >= minimum && codePoint <= 0x10FFFF &&
++			!( codePoint >= 0xD800 && codePoint <= 0xDFFF );
++	}
++
++	inline int gpt2ByteFromUnicode( unsigned int codePoint ) noexcept
++	{
++		// Bytes that are safe to print keep their own Unicode code point.
++		if( ( codePoint >= 0x21 && codePoint <= 0x7E ) ||
++			( codePoint >= 0xA1 && codePoint <= 0xAC ) ||
++			( codePoint >= 0xAE && codePoint <= 0xFF ) )
++			return (int)codePoint;
++
++		// The remaining 68 bytes map consecutively to U+0100..U+0143.
++		if( codePoint < 0x100 || codePoint > 0x143 )
++			return -1;
++		unsigned int missingIndex = codePoint - 0x100;
++		for( unsigned int byte = 0; byte < 256; byte++ )
++		{
++			const bool direct = ( byte >= 0x21 && byte <= 0x7E ) ||
++				( byte >= 0xA1 && byte <= 0xAC ) ||
++				( byte >= 0xAE && byte <= 0xFF );
++			if( !direct )
++			{
++				if( 0 == missingIndex )
++					return (int)byte;
++				--missingIndex;
++			}
++		}
++		return -1;
++	}
++
++	inline bool hasGpt2ByteLevelMarkers( const std::vector<std::string>& tokens )
++	{
++		for( const std::string& token : tokens )
++		{
++			size_t position = 0;
++			while( position < token.size() )
++			{
++				unsigned int codePoint = 0;
++				if( !nextUtf8CodePoint( token, position, codePoint ) )
++					break;
++				if( codePoint >= 0x100 && codePoint <= 0x143 )
++					return true;
++			}
++		}
++		return false;
++	}
++
++	inline bool decodeGpt2ByteLevelToken( std::string_view encoded, std::string& decoded )
++	{
++		decoded.clear();
++		decoded.reserve( encoded.size() );
++		size_t position = 0;
++		while( position < encoded.size() )
++		{
++			unsigned int codePoint = 0;
++			if( !nextUtf8CodePoint( encoded, position, codePoint ) )
++				return false;
++			const int byte = gpt2ByteFromUnicode( codePoint );
++			if( byte < 0 )
++				return false;
++			decoded.push_back( (char)byte );
++		}
++		return true;
++	}
++}
+
+diff --git a/Whisper/Whisper/Vocabulary.cpp b/Whisper/Whisper/Vocabulary.cpp
+--- a/Whisper/Whisper/Vocabulary.cpp
++++ b/Whisper/Whisper/Vocabulary.cpp
+@@ -1,270 +1,286 @@
+-#include "stdafx.h"
+-#include "Vocabulary.h"
+-#include "loaderUtils.h"
+-#include <regex>
+-using ComLight::iReadStream;
+-using namespace Whisper;
+-
+-Vocabulary::Vocabulary() :
+-	idFromToken( 17u, 0.75f, 0.25f, 1.5f, 1024 )
+-{ }
+-
+-void Vocabulary::addExtra( int index, const char* format, int i )
+-{
+-	const int len = std::snprintf( nullptr, 0, format, i );
+-	const size_t offset = stringData.size();
+-	stringData.resize( offset + len + 1 );
+-	char* const rdi = stringData.data() + offset;
+-	std::snprintf( rdi, len + 1, format, i );
+-	rdi[ len ] = '\0';
+-	tokens[ index ] = reinterpret_cast<const char*>( offset );
+-}
+-
+-void Vocabulary::completeBuild()
+-{
+-	stringData.shrink_to_fit();
+-
+-	// Replace offsets with char pointers
+-	const size_t dataLength = stringData.size();
+-	for( auto& s : tokens )
+-	{
+-		// The reason this hack works - on Windows, lower 2GB of address space is reserved to the kernel.
+-		// That's why the strings from the read only section of this DLL like "[_PREV_]" are guaranteed to have their addresses much larger than the size of the data buffer
+-		const size_t ri = reinterpret_cast<size_t>( s );
+-		if( ri < dataLength )
+-			s = stringData.data() + ri;
+-	}
+-
+-	// Build hash map to lookup the tokens
+-	const size_t tokensCount = tokens.size();
+-	for( size_t i = 0; i < tokensCount; i++ )
+-		idFromToken.SetAt( tokens[ i ], (int)i );
+-	idFromToken.Rehash();
+-
+-	// Log success message
+-	int64_t cb = stringData.size();
+-	cb += tokens.size() * sizeof( void* );
+-
+-	cb += sizeof( void* ) * idFromToken.GetHashTableSize();
+-	cb += ( sizeof( THashMap::CPair ) + 16 ) * idFromToken.GetCount();
+-
+-	constexpr double mulKb = 1.0 / ( 1 << 10 );
+-	logDebug( u8"Loaded vocabulary, %zu strings, %.1f kb RAM", tokens.size(), mulKb * cb );
+-}
+-
+-int Vocabulary::findId( const char* token ) const
+-{
+-	auto p = idFromToken.Lookup( token );
+-	if( nullptr != p )
+-		return p->m_value;
+-	else
+-		return -1;
+-}
+-
+-HRESULT Vocabulary::load( ComLight::iReadStream* stm, int lengthInHeader )
+-{
+-	if( lengthInHeader <= 0 )
+-		return E_INVALIDARG;
+-
+-	tokens.clear();
+-	stringData.clear();
+-
+-	int countWords = 0;
+-	CHECK( readStruct( stm, countWords ) );
+-	if( countWords <= 0 )
+-		return E_INVALIDARG;
+-
+-	const size_t count = (uint32_t)countWords;
+-	const size_t actualCount = std::max( count, (size_t)lengthInHeader );
+-	tokens.resize( actualCount );
+-
+-	for( int i = 0; i < count; i++ )
+-	{
+-		int countChars = 0;
+-		CHECK( readStruct( stm, countChars ) );
+-		if( countChars < 0 )
+-		{
+-			logError( u8"Vocabulary.load failed: string length is negative" );
+-			return E_INVALIDARG;
+-		}
+-		if( countChars == 0 )
+-		{
+-			// This happens with `ggml-large.bin` and `ggml-large-v1.bin` models.
+-			// A bug in the model maybe?
+-			tokens[ i ] = "";
+-			continue;
+-		}
+-		const size_t len = (size_t)countChars;
+-
+-		const size_t offset = stringData.size();
+-		stringData.resize( offset + len + 1 );
+-
+-		CHECK( readBytes( stm, &stringData[ offset ], len ) );
+-		*stringData.rbegin() = '\0';
+-
+-		tokens[ i ] = reinterpret_cast<const char*>( offset );
+-	}
+-
+-	finalizeSpecialTokens( countWords, lengthInHeader );
+-	return S_OK;
+-}
+-
+-void Vocabulary::finalizeSpecialTokens( int countWords, int lengthInHeader )
+-{
+-	n_vocab = lengthInHeader;
+-
+-	if( is_multilingual() )
+-	{
+-		// extra = 0 for v1/v2 (51865), 1 for large-v3 (51866). v3 adds one language token
+-		// (Cantonese) inside the language block, shifting every token after it up by one.
+-		// token_eot / token_sot precede the language block, so they only get the multilingual +1.
+-		const int extra = n_vocab - 51865;
+-		token_eot++;
+-		token_sot++;
+-		token_translate += extra;
+-		token_transcribe += extra;
+-		token_prev += 1 + extra;
+-		// The multilingual vocabularies order these tokens differently from the English-only ones:
+-		// start of LM, previous, no captions or no speech, no timestamps. An English-only vocabulary
+-		// has no token for no captions or no speech, and does not come here.
+-		token_solm -= 1 - extra;
+-		token_nosp += 1 + extra;
+-		token_not += 1 + extra;
+-		token_beg += 1 + extra;
+-	};
+-
+-	if( countWords < lengthInHeader )
+-	{
+-		for( int i = countWords; i < lengthInHeader; i++ )
+-		{
+-			if( i > token_beg )
+-				addExtra( i, "[_TT_%i]", i - token_beg );
+-			else if( i == token_eot )
+-				tokens[ i ] = "[_EOT_]";
+-			else if( i == token_sot )
+-				tokens[ i ] = "[_SOT_]";
+-			else if( i == token_prev )
+-				tokens[ i ] = "[_PREV_]";
+-			else if( i == token_not )
+-				tokens[ i ] = "[_NOT_]";
+-			else if( i == token_beg )
+-				tokens[ i ] = "[_BEG_]";
+-			else
+-				addExtra( i, "[_extra_token_%i]", i );
+-		}
+-	}
+-
+-	completeBuild();
+-}
+-
+-HRESULT Vocabulary::loadFromTokens( const std::vector<std::string>& toks, int lengthInHeader )
+-{
+-	if( lengthInHeader <= 0 )
+-		return E_INVALIDARG;
+-
+-	tokens.clear();
+-	stringData.clear();
+-
+-	const int countWords = (int)toks.size();
+-	if( countWords <= 0 )
+-		return E_INVALIDARG;
+-
+-	const size_t actualCount = std::max( (size_t)countWords, (size_t)lengthInHeader );
+-	tokens.resize( actualCount );
+-
+-	for( int i = 0; i < countWords; i++ )
+-	{
+-		const std::string& s = toks[ i ];
+-		const size_t len = s.size();
+-		const size_t offset = stringData.size();
+-		stringData.resize( offset + len + 1 );
+-		if( len != 0 )
+-			memcpy( &stringData[ offset ], s.data(), len );
+-		stringData[ offset + len ] = '\0';
+-		tokens[ i ] = reinterpret_cast<const char*>( offset );
+-	}
+-
+-	finalizeSpecialTokens( countWords, lengthInHeader );
+-	return S_OK;
+-}
+-
+-void Vocabulary::getSpecialTokens( SpecialTokens& rdi ) const
+-{
+-	rdi.TranscriptionEnd = token_eot;
+-	rdi.TranscriptionStart = token_sot;
+-	rdi.PreviousWord = token_prev;
+-	rdi.SentenceStart = token_solm;
+-	rdi.Not = token_not;
+-	rdi.TranscriptionBegin = token_beg;
+-	rdi.TaskTranslate = token_translate;
+-	rdi.TaskTranscribe = token_transcribe;
+-}
+-
+-// https://github.com/ggerganov/whisper.cpp/blob/v1.2.1/whisper.cpp#L2451
+-HRESULT Vocabulary::tokenize( const std::string& text, std::vector<id>& tokens ) const
+-{
+-	std::vector<std::string> words;
+-
+-	// first split the text into words
+-	{
+-		std::string str = text;
+-		std::string pat = R"('s|'t|'re|'ve|'m|'ll|'d| ?[[:alpha:]]+| ?[[:digit:]]+| ?[^\s[:alpha:][:digit:]]+|\s+(?!\S)|\s+)";
+-		std::regex re( pat );
+-		std::smatch m;
+-
+-		while( std::regex_search( str, m, re ) )
+-		{
+-			for( auto x : m )
+-				words.push_back( x );
+-			str = m.suffix();
+-		}
+-	}
+-
+-	// find the longest tokens that form the words:
+-	tokens.clear();
+-	for( const auto& word : words )
+-	{
+-		if( word.empty() )
+-			continue;
+-
+-		int i = 0;
+-		int n = (int)word.size();
+-		while( i < n )
+-		{
+-			int j = n;
+-			bool matched = false;
+-			while( j > i )
+-			{
+-				const int it = findId( word.substr( i, j - i ) );
+-				if( it >= 0 )
+-				{
+-					tokens.push_back( it );
+-					i = j;
+-					matched = true;
+-					break;
+-				}
+-				j--;
+-			}
+-			if( i == n )
+-				break;
+-
+-			// If no vocabulary entry matched, fall back to one byte. Do not infer this
+-			// from j == i: after a successful match i has already been advanced to j.
+-			if( !matched )
+-			{
+-				const auto sub = word.substr( i, 1 );
+-				const int it = findId( sub );
+-				if( it >= 0 )
+-					tokens.push_back( it );
+-				else
+-				{
+-					logError( u8"Unknown token \"%s\"", sub.c_str() );
+-					return E_INVALIDARG;
+-				}
+-				i++;
+-			}
+-		}
+-	}
+-
+-	return S_OK;
+-}
++#include "stdafx.h"
++#include "Vocabulary.h"
++#include "loaderUtils.h"
++#include "TranscribeCppGguf.h"
++#include <regex>
++using ComLight::iReadStream;
++using namespace Whisper;
++
++Vocabulary::Vocabulary() :
++	idFromToken( 17u, 0.75f, 0.25f, 1.5f, 1024 )
++{ }
++
++void Vocabulary::addExtra( int index, const char* format, int i )
++{
++	const int len = std::snprintf( nullptr, 0, format, i );
++	const size_t offset = stringData.size();
++	stringData.resize( offset + len + 1 );
++	char* const rdi = stringData.data() + offset;
++	std::snprintf( rdi, len + 1, format, i );
++	rdi[ len ] = '\0';
++	tokens[ index ] = reinterpret_cast<const char*>( offset );
++}
++
++void Vocabulary::completeBuild()
++{
++	stringData.shrink_to_fit();
++
++	// Replace offsets with char pointers
++	const size_t dataLength = stringData.size();
++	for( auto& s : tokens )
++	{
++		// The reason this hack works - on Windows, lower 2GB of address space is reserved to the kernel.
++		// That's why the strings from the read only section of this DLL like "[_PREV_]" are guaranteed to have their addresses much larger than the size of the data buffer
++		const size_t ri = reinterpret_cast<size_t>( s );
++		if( ri < dataLength )
++			s = stringData.data() + ri;
++	}
++
++	// Build hash map to lookup the tokens
++	const size_t tokensCount = tokens.size();
++	for( size_t i = 0; i < tokensCount; i++ )
++		idFromToken.SetAt( tokens[ i ], (int)i );
++	idFromToken.Rehash();
++
++	// Log success message
++	int64_t cb = stringData.size();
++	cb += tokens.size() * sizeof( void* );
++
++	cb += sizeof( void* ) * idFromToken.GetHashTableSize();
++	cb += ( sizeof( THashMap::CPair ) + 16 ) * idFromToken.GetCount();
++
++	constexpr double mulKb = 1.0 / ( 1 << 10 );
++	logDebug( u8"Loaded vocabulary, %zu strings, %.1f kb RAM", tokens.size(), mulKb * cb );
++}
++
++int Vocabulary::findId( const char* token ) const
++{
++	auto p = idFromToken.Lookup( token );
++	if( nullptr != p )
++		return p->m_value;
++	else
++		return -1;
++}
++
++HRESULT Vocabulary::load( ComLight::iReadStream* stm, int lengthInHeader )
++{
++	if( lengthInHeader <= 0 )
++		return E_INVALIDARG;
++
++	tokens.clear();
++	stringData.clear();
++
++	int countWords = 0;
++	CHECK( readStruct( stm, countWords ) );
++	if( countWords <= 0 )
++		return E_INVALIDARG;
++
++	const size_t count = (uint32_t)countWords;
++	const size_t actualCount = std::max( count, (size_t)lengthInHeader );
++	tokens.resize( actualCount );
++
++	for( int i = 0; i < count; i++ )
++	{
++		int countChars = 0;
++		CHECK( readStruct( stm, countChars ) );
++		if( countChars < 0 )
++		{
++			logError( u8"Vocabulary.load failed: string length is negative" );
++			return E_INVALIDARG;
++		}
++		if( countChars == 0 )
++		{
++			// This happens with `ggml-large.bin` and `ggml-large-v1.bin` models.
++			// A bug in the model maybe?
++			tokens[ i ] = "";
++			continue;
++		}
++		const size_t len = (size_t)countChars;
++
++		const size_t offset = stringData.size();
++		stringData.resize( offset + len + 1 );
++
++		CHECK( readBytes( stm, &stringData[ offset ], len ) );
++		*stringData.rbegin() = '\0';
++
++		tokens[ i ] = reinterpret_cast<const char*>( offset );
++	}
++
++	finalizeSpecialTokens( countWords, lengthInHeader );
++	return S_OK;
++}
++
++void Vocabulary::finalizeSpecialTokens( int countWords, int lengthInHeader )
++{
++	n_vocab = lengthInHeader;
++
++	if( is_multilingual() )
++	{
++		// extra = 0 for v1/v2 (51865), 1 for large-v3 (51866). v3 adds one language token
++		// (Cantonese) inside the language block, shifting every token after it up by one.
++		// token_eot / token_sot precede the language block, so they only get the multilingual +1.
++		const int extra = n_vocab - 51865;
++		token_eot++;
++		token_sot++;
++		token_translate += extra;
++		token_transcribe += extra;
++		token_prev += 1 + extra;
++		// The multilingual vocabularies order these tokens differently from the English-only ones:
++		// start of LM, previous, no captions or no speech, no timestamps. An English-only vocabulary
++		// has no token for no captions or no speech, and does not come here.
++		token_solm -= 1 - extra;
++		token_nosp += 1 + extra;
++		token_not += 1 + extra;
++		token_beg += 1 + extra;
++	};
++
++	if( countWords < lengthInHeader )
++	{
++		for( int i = countWords; i < lengthInHeader; i++ )
++		{
++			if( i > token_beg )
++				addExtra( i, "[_TT_%i]", i - token_beg );
++			else if( i == token_eot )
++				tokens[ i ] = "[_EOT_]";
++			else if( i == token_sot )
++				tokens[ i ] = "[_SOT_]";
++			else if( i == token_prev )
++				tokens[ i ] = "[_PREV_]";
++			else if( i == token_not )
++				tokens[ i ] = "[_NOT_]";
++			else if( i == token_beg )
++				tokens[ i ] = "[_BEG_]";
++			else
++				addExtra( i, "[_extra_token_%i]", i );
++		}
++	}
++
++	completeBuild();
++}
++
++HRESULT Vocabulary::loadFromTokens( const std::vector<std::string>& toks, int lengthInHeader )
++{
++	if( lengthInHeader <= 0 )
++		return E_INVALIDARG;
++
++	tokens.clear();
++	stringData.clear();
++
++	const int countWords = (int)toks.size();
++	if( countWords <= 0 )
++		return E_INVALIDARG;
++
++	// Only decode when the vocabulary contains GPT-2 byte-alphabet markers.
++	// This keeps already-decoded/legacy token tables unchanged.
++	const bool decodeByteLevel = GgufCompat::hasGpt2ByteLevelMarkers( toks );
++
++	const size_t actualCount = std::max( (size_t)countWords, (size_t)lengthInHeader );
++	tokens.resize( actualCount );
++
++	for( int i = 0; i < countWords; i++ )
++	{
++		std::string decoded;
++		const std::string* token = &toks[ i ];
++		if( decodeByteLevel )
++		{
++			if( !GgufCompat::decodeGpt2ByteLevelToken( toks[ i ], decoded ) )
++			{
++				logError( u8"GGUF vocabulary token %i is not valid GPT-2 byte-level text", i );
++				return E_INVALIDARG;
++			}
++			token = &decoded;
++		}
++		const std::string& s = *token;
++		const size_t len = s.size();
++		const size_t offset = stringData.size();
++		stringData.resize( offset + len + 1 );
++		if( len != 0 )
++			memcpy( &stringData[ offset ], s.data(), len );
++		stringData[ offset + len ] = '\0';
++		tokens[ i ] = reinterpret_cast<const char*>( offset );
++	}
++
++	finalizeSpecialTokens( countWords, lengthInHeader );
++	return S_OK;
++}
++
++void Vocabulary::getSpecialTokens( SpecialTokens& rdi ) const
++{
++	rdi.TranscriptionEnd = token_eot;
++	rdi.TranscriptionStart = token_sot;
++	rdi.PreviousWord = token_prev;
++	rdi.SentenceStart = token_solm;
++	rdi.Not = token_not;
++	rdi.TranscriptionBegin = token_beg;
++	rdi.TaskTranslate = token_translate;
++	rdi.TaskTranscribe = token_transcribe;
++}
++
++// https://github.com/ggerganov/whisper.cpp/blob/v1.2.1/whisper.cpp#L2451
++HRESULT Vocabulary::tokenize( const std::string& text, std::vector<id>& tokens ) const
++{
++	std::vector<std::string> words;
++
++	// first split the text into words
++	{
++		std::string str = text;
++		std::string pat = R"('s|'t|'re|'ve|'m|'ll|'d| ?[[:alpha:]]+| ?[[:digit:]]+| ?[^\s[:alpha:][:digit:]]+|\s+(?!\S)|\s+)";
++		std::regex re( pat );
++		std::smatch m;
++
++		while( std::regex_search( str, m, re ) )
++		{
++			for( auto x : m )
++				words.push_back( x );
++			str = m.suffix();
++		}
++	}
++
++	// find the longest tokens that form the words:
++	tokens.clear();
++	for( const auto& word : words )
++	{
++		if( word.empty() )
++			continue;
++
++		int i = 0;
++		int n = (int)word.size();
++		while( i < n )
++		{
++			int j = n;
++			bool matched = false;
++			while( j > i )
++			{
++				const int it = findId( word.substr( i, j - i ) );
++				if( it >= 0 )
++				{
++					tokens.push_back( it );
++					i = j;
++					matched = true;
++					break;
++				}
++				j--;
++			}
++			if( i == n )
++				break;
++
++			// If no vocabulary entry matched, fall back to one byte. Do not infer this
++			// from j == i: after a successful match i has already been advanced to j.
++			if( !matched )
++			{
++				const auto sub = word.substr( i, 1 );
++				const int it = findId( sub );
++				if( it >= 0 )
++					tokens.push_back( it );
++				else
++				{
++					logError( u8"Unknown token \"%s\"", sub.c_str() );
++					return E_INVALIDARG;
++				}
++				i++;
++			}
++		}
++	}
++
++	return S_OK;
++}
+
+diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
+--- a/Tools/PortableTests/main.cpp
++++ b/Tools/PortableTests/main.cpp
+@@ -1,208 +1,247 @@
+-// g++ -std=c++17 -O2 Tools/PortableTests/main.cpp -o portable-tests
+-#include "../../Examples/WhisperDesktop/VadPlan.h"
+-#include "../../Whisper/Whisper/DecodeFallback.h"
+-#include "../../Whisper/Whisper/CheckedTensorSize.h"
+-#include "../../Whisper/Whisper/TranscribeCppGguf.h"
+-#include <cstdio>
+-#include <cmath>
+-#include <random>
+-#include <array>
+-#include <limits>
+-
+-static int failures = 0;
+-#define CHECK_TRUE( x ) do { if( !( x ) ) { std::printf( "FAIL line %d: %s\n", __LINE__, #x ); failures++; } } while( 0 )
+-
+-struct Region { size_t startSample, endSample; };
+-
+-
+-static bool testTranscribeCppGgufTensorAliases()
+-{
+-	using Whisper::GgufCompat::canonicalTensorName;
+-	struct Alias { const char* source; const char* expected; };
+-	const Alias aliases[] =
+-	{
+-		{ "enc.conv.0.weight", "encoder.conv1.weight" },
+-		{ "enc.conv.0.bias", "encoder.conv1.bias" },
+-		{ "enc.conv.1.weight", "encoder.conv2.weight" },
+-		{ "enc.conv.1.bias", "encoder.conv2.bias" },
+-		{ "enc.pos_emb.weight", "encoder.positional_embedding" },
+-		{ "enc.final_norm.weight", "encoder.ln_post.weight" },
+-		{ "enc.final_norm.bias", "encoder.ln_post.bias" },
+-		{ "dec.token_embd.weight", "decoder.token_embedding.weight" },
+-		{ "dec.pos_emb.weight", "decoder.positional_embedding" },
+-		{ "dec.final_norm.weight", "decoder.ln.weight" },
+-		{ "dec.final_norm.bias", "decoder.ln.bias" },
+-		{ "enc.blocks.31.norm_attn.weight", "encoder.blocks.31.attn_ln.weight" },
+-		{ "enc.blocks.0.attn.q.bias", "encoder.blocks.0.attn.query.bias" },
+-		{ "enc.blocks.2.attn.k.weight", "encoder.blocks.2.attn.key.weight" },
+-		{ "enc.blocks.3.attn.v.weight", "encoder.blocks.3.attn.value.weight" },
+-		{ "enc.blocks.4.attn.out.bias", "encoder.blocks.4.attn.out.bias" },
+-		{ "enc.blocks.5.norm_ffn.weight", "encoder.blocks.5.mlp_ln.weight" },
+-		{ "enc.blocks.6.ffn.fc1.weight", "encoder.blocks.6.mlp.0.weight" },
+-		{ "enc.blocks.7.ffn.fc2.bias", "encoder.blocks.7.mlp.2.bias" },
+-		{ "dec.blocks.3.norm_self.bias", "decoder.blocks.3.attn_ln.bias" },
+-		{ "dec.blocks.1.self_attn.q.weight", "decoder.blocks.1.attn.query.weight" },
+-		{ "dec.blocks.1.self_attn.k.weight", "decoder.blocks.1.attn.key.weight" },
+-		{ "dec.blocks.1.self_attn.v.bias", "decoder.blocks.1.attn.value.bias" },
+-		{ "dec.blocks.1.self_attn.out.weight", "decoder.blocks.1.attn.out.weight" },
+-		{ "dec.blocks.2.norm_cross.weight", "decoder.blocks.2.cross_attn_ln.weight" },
+-		{ "dec.blocks.2.cross_attn.q.bias", "decoder.blocks.2.cross_attn.query.bias" },
+-		{ "dec.blocks.2.cross_attn.k.weight", "decoder.blocks.2.cross_attn.key.weight" },
+-		{ "dec.blocks.2.cross_attn.v.weight", "decoder.blocks.2.cross_attn.value.weight" },
+-		{ "dec.blocks.2.cross_attn.out.bias", "decoder.blocks.2.cross_attn.out.bias" },
+-		{ "dec.blocks.2.norm_ffn.bias", "decoder.blocks.2.mlp_ln.bias" },
+-		{ "dec.blocks.2.ffn.fc1.bias", "decoder.blocks.2.mlp.0.bias" },
+-		{ "dec.blocks.2.ffn.fc2.weight", "decoder.blocks.2.mlp.2.weight" },
+-	};
+-	for( const Alias& alias : aliases )
+-		if( canonicalTensorName( alias.source ) != alias.expected )
+-			return false;
+-
+-	// Existing Whisper GGUF names and non-model frontend tensors remain unchanged.
+-	return canonicalTensorName( "encoder.blocks.0.attn.query.weight" ) == "encoder.blocks.0.attn.query.weight" &&
+-		canonicalTensorName( "frontend.mel_filterbank" ) == "frontend.mel_filterbank" &&
+-		canonicalTensorName( "enc.blocks.bad.attn.q.weight" ) == "enc.blocks.bad.attn.q.weight";
+-}
+-
+-
+-static bool testTranscribeCppGgufDefaultTimestampLimit()
+-{
+-	using Whisper::GgufCompat::defaultMaxInitialTimestampIndex;
+-	return defaultMaxInitialTimestampIndex( true ) == 50 &&
+-		defaultMaxInitialTimestampIndex( false ) == 100;
+-}
+-
+-static bool testTranscribeCppGgufTokenSuppressions()
+-{
+-	using Whisper::GgufCompat::applyTokenSuppressions;
+-	constexpr size_t vocabSize = 51866;
+-	const std::vector<int> all{ 50360 };
+-	const std::vector<int> first{ 220, 50257 };
+-	auto makeScores = []
+-	{
+-		std::vector<std::pair<double, int>> scores( vocabSize );
+-		for( size_t i = 0; i < scores.size(); i++ )
+-			scores[ i ] = { 0.5, (int)i };
+-		return scores;
+-	};
+-
+-	auto initial = makeScores();
+-	applyTokenSuppressions( initial, all, first, true );
+-	if( std::isfinite( initial[ 220 ].first ) || std::isfinite( initial[ 50257 ].first ) ||
+-		std::isfinite( initial[ 50360 ].first ) || initial[ 1000 ].first != 0.5 )
+-		return false;
+-
+-	auto later = makeScores();
+-	applyTokenSuppressions( later, all, first, false );
+-	return later[ 220 ].first == 0.5 && later[ 50257 ].first == 0.5 &&
+-		later[ 1000 ].first == 0.5 && !std::isfinite( later[ 50360 ].first );
+-}
+-
+-static bool testCheckedTensorSizes()
+-{
+-	using WhisperDesktop::ModelLoading::checkedTensorByteCount;
+-	using WhisperDesktop::ModelLoading::checkedTensorElementCount;
+-	size_t elements = 0, bytes = 0;
+-	if( !checkedTensorElementCount( std::array<int, 4>{ 4, 2, 1, 1 }, elements ) || elements != 8 )
+-		return false;
+-	if( !checkedTensorByteCount( elements, 1, 4, bytes ) || bytes != 32 )
+-		return false;
+-	if( checkedTensorElementCount( std::array<int, 4>{ 1 << 30, 1 << 30, 1 << 30, 1 }, elements ) )
+-		return false;
+-	if( !checkedTensorElementCount( std::array<int, 4>{ 32, 2, 1, 1 }, elements ) || elements != 64 )
+-		return false;
+-	if( !checkedTensorByteCount( elements, 32, 22, bytes ) || bytes != 44 )
+-		return false;
+-	if( checkedTensorByteCount( 65, 32, 22, bytes ) )
+-		return false;
+-	if( checkedTensorByteCount( std::numeric_limits<size_t>::max(), 1, 2, bytes ) )
+-		return false;
+-	return true;
+-}
+-
+-int main()
+-{
+-	if( !testCheckedTensorSizes() )
+-	{
+-		std::puts( "checked tensor-size regression test failed" );
+-		return 1;
+-	}
+-	if( !testTranscribeCppGgufTensorAliases() )
+-	{
+-		std::puts( "transcribe.cpp GGUF tensor-alias regression test failed" );
+-		return 1;
+-	}
+-	if( !testTranscribeCppGgufTokenSuppressions() )
+-	{
+-		std::puts( "transcribe.cpp GGUF token-suppression regression test failed" );
+-		return 1;
+-	}
+-	if( !testTranscribeCppGgufDefaultTimestampLimit() )
+-	{
+-		std::puts( "transcribe.cpp GGUF default timestamp regression test failed" );
+-		return 1;
+-	}
+-	using namespace WhisperDesktop;
+-	constexpr size_t s = VadPlan::sampleRate;
+-	constexpr uint64_t sec = 10'000'000;
+-
+-	// A short pause is kept, a long one is cut
+-	auto plan = VadPlan::makePlan( std::vector<Region>{ { 5 * s, 6 * s }, { 7 * s, 8 * s }, { 30 * s, 31 * s } }, 60 * s );
+-	CHECK_TRUE( plan.size() == 2 );
+-	CHECK_TRUE( plan[ 0 ].source == 5 * s - VadPlan::pad && plan[ 0 ].length == 3 * s + 2 * VadPlan::pad );
+-	CHECK_TRUE( VadPlan::worthUsing( plan, 60 * s ) );
+-	CHECK_TRUE( VadPlan::toSourceTicks( plan, 0, false ) == 46 * sec / 10 );
+-	const uint64_t second = plan[ 1 ].packed * 625;
+-	CHECK_TRUE( VadPlan::toSourceTicks( plan, second, false ) == 296 * sec / 10 );
+-	CHECK_TRUE( VadPlan::toSourceTicks( plan, second, true ) == 84 * sec / 10 );
+-	// Mostly speech: not worth cutting
+-	CHECK_TRUE( !VadPlan::worthUsing( VadPlan::makePlan( std::vector<Region>{ { 0, 59 * s } }, 60 * s ), 60 * s ) );
+-	CHECK_TRUE( VadPlan::makePlan( std::vector<Region>{}, 60 * s ).empty() );
+-
+-	// Random inputs: every detected sample survives, and the time map is monotonic
+-	std::mt19937 rng( 1 );
+-	for( int iter = 0; iter < 2000; iter++ )
+-	{
+-		std::vector<Region> regions;
+-		size_t pos = 0;
+-		const size_t total = 120 * s;
+-		while( true )
+-		{
+-			const size_t a = pos + rng() % ( 6 * s ), b = a + 1 + rng() % ( 4 * s );
+-			if( b > total ) break;
+-			regions.push_back( { a, b } );
+-			pos = b;
+-		}
+-		const auto p = VadPlan::makePlan( regions, total );
+-		for( const Region& r : regions )
+-		{
+-			bool covered = false;
+-			for( const auto& c : p )
+-				covered |= r.startSample >= c.source && r.endSample <= c.source + c.length;
+-			CHECK_TRUE( covered );
+-		}
+-		uint64_t previous = 0;
+-		for( uint64_t t = 0; t <= VadPlan::packedLength( p ) * 625; t += sec / 7 )
+-		{
+-			const uint64_t m = VadPlan::toSourceTicks( p, t, false );
+-			CHECK_TRUE( m >= previous && m <= total * 625 );
+-			previous = m;
+-		}
+-	}
+-
+-	using namespace Whisper::Fallback;
+-	std::vector<int> loop( 100, 7 ), varied;
+-	for( int i = 0; i < 100; i++ ) varied.push_back( i );
+-	CHECK_TRUE( isBadDecode( loop, -0.1 ) );
+-	CHECK_TRUE( !isBadDecode( varied, -0.1 ) );
+-	CHECK_TRUE( isBadDecode( varied, -1.5 ) );
+-	CHECK_TRUE( !isBadDecode( std::vector<int>{}, -9 ) );
+-	const std::vector<std::pair<double, int>> probs{ { 0.7, 1 }, { 0.3, 2 }, { -1e30, 3 }, { 0.5, 4 } };
+-	const auto not4 = []( int id ) { return id != 4; };
+-	CHECK_TRUE( sampleWithTemperature( probs, 1.0f, 0.0, not4 ) == 1 );
+-	CHECK_TRUE( sampleWithTemperature( probs, 1.0f, 0.999999, not4 ) == 2 );
+-	CHECK_TRUE( sampleWithTemperature( probs, 0.2f, 0.9, not4 ) == 1 );
+-
+-	std::printf( failures ? "%d failures\n" : "All portable tests passed\n", failures );
+-	return failures ? 1 : 0;
+-}
++// g++ -std=c++17 -O2 Tools/PortableTests/main.cpp -o portable-tests
++#include "../../Examples/WhisperDesktop/VadPlan.h"
++#include "../../Whisper/Whisper/DecodeFallback.h"
++#include "../../Whisper/Whisper/CheckedTensorSize.h"
++#include "../../Whisper/Whisper/TranscribeCppGguf.h"
++#include <cstdio>
++#include <cmath>
++#include <random>
++#include <array>
++#include <limits>
++
++static int failures = 0;
++#define CHECK_TRUE( x ) do { if( !( x ) ) { std::printf( "FAIL line %d: %s\n", __LINE__, #x ); failures++; } } while( 0 )
++
++struct Region { size_t startSample, endSample; };
++
++
++
++static bool testGgufGpt2ByteDecoding()
++{
++	using namespace Whisper::GgufCompat;
++	std::string decoded;
++	if( !decodeGpt2ByteLevelToken( u8"ĠØ¨Ø§", decoded ) )
++		return false;
++	if( decoded != std::string( " \xD8\xA8\xD8\xA7", 5 ) )
++		return false;
++
++	// ASCII special tokens remain unchanged.
++	const std::string special = "<|startoftranscript|>";
++	if( !decodeGpt2ByteLevelToken( special, decoded ) || decoded != special )
++		return false;
++
++	if( gpt2ByteFromUnicode( 0x0120 ) != 0x20 ||
++		gpt2ByteFromUnicode( 0x00D8 ) != 0xD8 ||
++		gpt2ByteFromUnicode( 0x00A8 ) != 0xA8 )
++		return false;
++
++	const std::vector<std::string> byteLevelTokens{ u8"Ġ", u8"Ø¨" };
++	if( !hasGpt2ByteLevelMarkers( byteLevelTokens ) )
++		return false;
++	const std::vector<std::string> ordinaryTokens{ "hello", u8"سلام" };
++	if( hasGpt2ByteLevelMarkers( ordinaryTokens ) )
++		return false;
++
++	// A literal Persian code point is not a GPT-2 byte-alphabet code point.
++	if( decodeGpt2ByteLevelToken( u8"ب", decoded ) )
++		return false;
++	const std::string malformedUtf8( "\xF0\x28\x8C\x28", 4 );
++	return !decodeGpt2ByteLevelToken( malformedUtf8, decoded );
++}
++
++static bool testTranscribeCppGgufTensorAliases()
++{
++	using Whisper::GgufCompat::canonicalTensorName;
++	struct Alias { const char* source; const char* expected; };
++	const Alias aliases[] =
++	{
++		{ "enc.conv.0.weight", "encoder.conv1.weight" },
++		{ "enc.conv.0.bias", "encoder.conv1.bias" },
++		{ "enc.conv.1.weight", "encoder.conv2.weight" },
++		{ "enc.conv.1.bias", "encoder.conv2.bias" },
++		{ "enc.pos_emb.weight", "encoder.positional_embedding" },
++		{ "enc.final_norm.weight", "encoder.ln_post.weight" },
++		{ "enc.final_norm.bias", "encoder.ln_post.bias" },
++		{ "dec.token_embd.weight", "decoder.token_embedding.weight" },
++		{ "dec.pos_emb.weight", "decoder.positional_embedding" },
++		{ "dec.final_norm.weight", "decoder.ln.weight" },
++		{ "dec.final_norm.bias", "decoder.ln.bias" },
++		{ "enc.blocks.31.norm_attn.weight", "encoder.blocks.31.attn_ln.weight" },
++		{ "enc.blocks.0.attn.q.bias", "encoder.blocks.0.attn.query.bias" },
++		{ "enc.blocks.2.attn.k.weight", "encoder.blocks.2.attn.key.weight" },
++		{ "enc.blocks.3.attn.v.weight", "encoder.blocks.3.attn.value.weight" },
++		{ "enc.blocks.4.attn.out.bias", "encoder.blocks.4.attn.out.bias" },
++		{ "enc.blocks.5.norm_ffn.weight", "encoder.blocks.5.mlp_ln.weight" },
++		{ "enc.blocks.6.ffn.fc1.weight", "encoder.blocks.6.mlp.0.weight" },
++		{ "enc.blocks.7.ffn.fc2.bias", "encoder.blocks.7.mlp.2.bias" },
++		{ "dec.blocks.3.norm_self.bias", "decoder.blocks.3.attn_ln.bias" },
++		{ "dec.blocks.1.self_attn.q.weight", "decoder.blocks.1.attn.query.weight" },
++		{ "dec.blocks.1.self_attn.k.weight", "decoder.blocks.1.attn.key.weight" },
++		{ "dec.blocks.1.self_attn.v.bias", "decoder.blocks.1.attn.value.bias" },
++		{ "dec.blocks.1.self_attn.out.weight", "decoder.blocks.1.attn.out.weight" },
++		{ "dec.blocks.2.norm_cross.weight", "decoder.blocks.2.cross_attn_ln.weight" },
++		{ "dec.blocks.2.cross_attn.q.bias", "decoder.blocks.2.cross_attn.query.bias" },
++		{ "dec.blocks.2.cross_attn.k.weight", "decoder.blocks.2.cross_attn.key.weight" },
++		{ "dec.blocks.2.cross_attn.v.weight", "decoder.blocks.2.cross_attn.value.weight" },
++		{ "dec.blocks.2.cross_attn.out.bias", "decoder.blocks.2.cross_attn.out.bias" },
++		{ "dec.blocks.2.norm_ffn.bias", "decoder.blocks.2.mlp_ln.bias" },
++		{ "dec.blocks.2.ffn.fc1.bias", "decoder.blocks.2.mlp.0.bias" },
++		{ "dec.blocks.2.ffn.fc2.weight", "decoder.blocks.2.mlp.2.weight" },
++	};
++	for( const Alias& alias : aliases )
++		if( canonicalTensorName( alias.source ) != alias.expected )
++			return false;
++
++	// Existing Whisper GGUF names and non-model frontend tensors remain unchanged.
++	return canonicalTensorName( "encoder.blocks.0.attn.query.weight" ) == "encoder.blocks.0.attn.query.weight" &&
++		canonicalTensorName( "frontend.mel_filterbank" ) == "frontend.mel_filterbank" &&
++		canonicalTensorName( "enc.blocks.bad.attn.q.weight" ) == "enc.blocks.bad.attn.q.weight";
++}
++
++
++static bool testTranscribeCppGgufDefaultTimestampLimit()
++{
++	using Whisper::GgufCompat::defaultMaxInitialTimestampIndex;
++	return defaultMaxInitialTimestampIndex( true ) == 50 &&
++		defaultMaxInitialTimestampIndex( false ) == 100;
++}
++
++static bool testTranscribeCppGgufTokenSuppressions()
++{
++	using Whisper::GgufCompat::applyTokenSuppressions;
++	constexpr size_t vocabSize = 51866;
++	const std::vector<int> all{ 50360 };
++	const std::vector<int> first{ 220, 50257 };
++	auto makeScores = []
++	{
++		std::vector<std::pair<double, int>> scores( vocabSize );
++		for( size_t i = 0; i < scores.size(); i++ )
++			scores[ i ] = { 0.5, (int)i };
++		return scores;
++	};
++
++	auto initial = makeScores();
++	applyTokenSuppressions( initial, all, first, true );
++	if( std::isfinite( initial[ 220 ].first ) || std::isfinite( initial[ 50257 ].first ) ||
++		std::isfinite( initial[ 50360 ].first ) || initial[ 1000 ].first != 0.5 )
++		return false;
++
++	auto later = makeScores();
++	applyTokenSuppressions( later, all, first, false );
++	return later[ 220 ].first == 0.5 && later[ 50257 ].first == 0.5 &&
++		later[ 1000 ].first == 0.5 && !std::isfinite( later[ 50360 ].first );
++}
++
++static bool testCheckedTensorSizes()
++{
++	using WhisperDesktop::ModelLoading::checkedTensorByteCount;
++	using WhisperDesktop::ModelLoading::checkedTensorElementCount;
++	size_t elements = 0, bytes = 0;
++	if( !checkedTensorElementCount( std::array<int, 4>{ 4, 2, 1, 1 }, elements ) || elements != 8 )
++		return false;
++	if( !checkedTensorByteCount( elements, 1, 4, bytes ) || bytes != 32 )
++		return false;
++	if( checkedTensorElementCount( std::array<int, 4>{ 1 << 30, 1 << 30, 1 << 30, 1 }, elements ) )
++		return false;
++	if( !checkedTensorElementCount( std::array<int, 4>{ 32, 2, 1, 1 }, elements ) || elements != 64 )
++		return false;
++	if( !checkedTensorByteCount( elements, 32, 22, bytes ) || bytes != 44 )
++		return false;
++	if( checkedTensorByteCount( 65, 32, 22, bytes ) )
++		return false;
++	if( checkedTensorByteCount( std::numeric_limits<size_t>::max(), 1, 2, bytes ) )
++		return false;
++	return true;
++}
++
++int main()
++{
++	if( !testGgufGpt2ByteDecoding() )
++	{
++		std::puts( "GGUF GPT-2 byte-level tokenizer regression test failed" );
++		return 1;
++	}
++	if( !testCheckedTensorSizes() )
++	{
++		std::puts( "checked tensor-size regression test failed" );
++		return 1;
++	}
++	if( !testTranscribeCppGgufTensorAliases() )
++	{
++		std::puts( "transcribe.cpp GGUF tensor-alias regression test failed" );
++		return 1;
++	}
++	if( !testTranscribeCppGgufTokenSuppressions() )
++	{
++		std::puts( "transcribe.cpp GGUF token-suppression regression test failed" );
++		return 1;
++	}
++	if( !testTranscribeCppGgufDefaultTimestampLimit() )
++	{
++		std::puts( "transcribe.cpp GGUF default timestamp regression test failed" );
++		return 1;
++	}
++	using namespace WhisperDesktop;
++	constexpr size_t s = VadPlan::sampleRate;
++	constexpr uint64_t sec = 10'000'000;
++
++	// A short pause is kept, a long one is cut
++	auto plan = VadPlan::makePlan( std::vector<Region>{ { 5 * s, 6 * s }, { 7 * s, 8 * s }, { 30 * s, 31 * s } }, 60 * s );
++	CHECK_TRUE( plan.size() == 2 );
++	CHECK_TRUE( plan[ 0 ].source == 5 * s - VadPlan::pad && plan[ 0 ].length == 3 * s + 2 * VadPlan::pad );
++	CHECK_TRUE( VadPlan::worthUsing( plan, 60 * s ) );
++	CHECK_TRUE( VadPlan::toSourceTicks( plan, 0, false ) == 46 * sec / 10 );
++	const uint64_t second = plan[ 1 ].packed * 625;
++	CHECK_TRUE( VadPlan::toSourceTicks( plan, second, false ) == 296 * sec / 10 );
++	CHECK_TRUE( VadPlan::toSourceTicks( plan, second, true ) == 84 * sec / 10 );
++	// Mostly speech: not worth cutting
++	CHECK_TRUE( !VadPlan::worthUsing( VadPlan::makePlan( std::vector<Region>{ { 0, 59 * s } }, 60 * s ), 60 * s ) );
++	CHECK_TRUE( VadPlan::makePlan( std::vector<Region>{}, 60 * s ).empty() );
++
++	// Random inputs: every detected sample survives, and the time map is monotonic
++	std::mt19937 rng( 1 );
++	for( int iter = 0; iter < 2000; iter++ )
++	{
++		std::vector<Region> regions;
++		size_t pos = 0;
++		const size_t total = 120 * s;
++		while( true )
++		{
++			const size_t a = pos + rng() % ( 6 * s ), b = a + 1 + rng() % ( 4 * s );
++			if( b > total ) break;
++			regions.push_back( { a, b } );
++			pos = b;
++		}
++		const auto p = VadPlan::makePlan( regions, total );
++		for( const Region& r : regions )
++		{
++			bool covered = false;
++			for( const auto& c : p )
++				covered |= r.startSample >= c.source && r.endSample <= c.source + c.length;
++			CHECK_TRUE( covered );
++		}
++		uint64_t previous = 0;
++		for( uint64_t t = 0; t <= VadPlan::packedLength( p ) * 625; t += sec / 7 )
++		{
++			const uint64_t m = VadPlan::toSourceTicks( p, t, false );
++			CHECK_TRUE( m >= previous && m <= total * 625 );
++			previous = m;
++		}
++	}
++
++	using namespace Whisper::Fallback;
++	std::vector<int> loop( 100, 7 ), varied;
++	for( int i = 0; i < 100; i++ ) varied.push_back( i );
++	CHECK_TRUE( isBadDecode( loop, -0.1 ) );
++	CHECK_TRUE( !isBadDecode( varied, -0.1 ) );
++	CHECK_TRUE( isBadDecode( varied, -1.5 ) );
++	CHECK_TRUE( !isBadDecode( std::vector<int>{}, -9 ) );
++	const std::vector<std::pair<double, int>> probs{ { 0.7, 1 }, { 0.3, 2 }, { -1e30, 3 }, { 0.5, 4 } };
++	const auto not4 = []( int id ) { return id != 4; };
++	CHECK_TRUE( sampleWithTemperature( probs, 1.0f, 0.0, not4 ) == 1 );
++	CHECK_TRUE( sampleWithTemperature( probs, 1.0f, 0.999999, not4 ) == 2 );
++	CHECK_TRUE( sampleWithTemperature( probs, 0.2f, 0.9, not4 ) == 1 );
++
++	std::printf( failures ? "%d failures\n" : "All portable tests passed\n", failures );
++	return failures ? 1 : 0;
++}
+
