@@ -109,6 +109,7 @@ jobs:
           Apply-Patch 'patches/05-dtw-capture-layout-tests.patch'
           Apply-Patch 'patches/06-dtw-reference-word-timing.patch'
           Apply-Patch 'patches/07-code-review-fixes.patch'
+          Apply-Patch 'patches/08-transcribe-cpp-whisper-gguf.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8

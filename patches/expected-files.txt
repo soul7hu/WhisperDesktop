@@ -51,6 +51,7 @@ Whisper/Whisper/ModelImpl.h
 Whisper/Whisper/TokenTimestamps.cpp
 Whisper/Whisper/TokenTimestamps.dtw.cpp
 Whisper/Whisper/TokenTimestamps.h
+Whisper/Whisper/TranscribeCppGguf.h
 Whisper/Whisper/Vocabulary.cpp
 Whisper/Whisper/Vocabulary.h
 Whisper/Whisper/WhisperContext.cpp
