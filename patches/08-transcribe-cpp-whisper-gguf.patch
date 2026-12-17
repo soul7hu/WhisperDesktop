@@ -1474,6 +1474,7 @@ diff --git a/Whisper/Whisper/Vocabulary.cpp b/Whisper/Whisper/Vocabulary.cpp
 -
 -	return S_OK;
 -}
+\ No newline at end of file
 +#include "stdafx.h"
 +#include "Vocabulary.h"
 +#include "loaderUtils.h"
@@ -1760,6 +1761,7 @@ diff --git a/Whisper/Whisper/Vocabulary.cpp b/Whisper/Whisper/Vocabulary.cpp
 +
 +	return S_OK;
 +}
+\ No newline at end of file
 
 diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
 --- a/Tools/PortableTests/main.cpp
