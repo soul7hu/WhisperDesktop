@@ -160,4 +160,111 @@ namespace Whisper::GgufCompat
 		if( isInitial )
 			suppress( beginSuppressTokens );
 	}
+
+	// GPT-2 byte-level BPE stores arbitrary bytes as a reversible Unicode alphabet.
+	// Whisper GGUF exporters preserve that alphabet in tokenizer.ggml.tokens; turn
+	// each token back into its original bytes before exposing it as transcription text.
+	inline bool nextUtf8CodePoint( std::string_view text, size_t& position, unsigned int& codePoint ) noexcept
+	{
+		if( position >= text.size() )
+			return false;
+		const unsigned char first = (unsigned char)text[ position++ ];
+		unsigned int remaining = 0, minimum = 0;
+		if( first < 0x80 )
+			codePoint = first;
+		else if( first >= 0xC2 && first <= 0xDF )
+		{
+			codePoint = first & 0x1F;
+			remaining = 1;
+			minimum = 0x80;
+		}
+		else if( first >= 0xE0 && first <= 0xEF )
+		{
+			codePoint = first & 0x0F;
+			remaining = 2;
+			minimum = 0x800;
+		}
+		else if( first >= 0xF0 && first <= 0xF4 )
+		{
+			codePoint = first & 0x07;
+			remaining = 3;
+			minimum = 0x10000;
+		}
+		else
+			return false;
+
+		if( remaining > text.size() - position )
+			return false;
+		for( unsigned int i = 0; i < remaining; i++ )
+		{
+			const unsigned char next = (unsigned char)text[ position++ ];
+			if( ( next & 0xC0 ) != 0x80 )
+				return false;
+			codePoint = ( codePoint << 6 ) | ( next & 0x3F );
+		}
+		return codePoint >= minimum && codePoint <= 0x10FFFF &&
+			!( codePoint >= 0xD800 && codePoint <= 0xDFFF );
+	}
+
+	inline int gpt2ByteFromUnicode( unsigned int codePoint ) noexcept
+	{
+		// Bytes that are safe to print keep their own Unicode code point.
+		if( ( codePoint >= 0x21 && codePoint <= 0x7E ) ||
+			( codePoint >= 0xA1 && codePoint <= 0xAC ) ||
+			( codePoint >= 0xAE && codePoint <= 0xFF ) )
+			return (int)codePoint;
+
+		// The remaining 68 bytes map consecutively to U+0100..U+0143.
+		if( codePoint < 0x100 || codePoint > 0x143 )
+			return -1;
+		unsigned int missingIndex = codePoint - 0x100;
+		for( unsigned int byte = 0; byte < 256; byte++ )
+		{
+			const bool direct = ( byte >= 0x21 && byte <= 0x7E ) ||
+				( byte >= 0xA1 && byte <= 0xAC ) ||
+				( byte >= 0xAE && byte <= 0xFF );
+			if( !direct )
+			{
+				if( 0 == missingIndex )
+					return (int)byte;
+				--missingIndex;
+			}
+		}
+		return -1;
+	}
+
+	inline bool hasGpt2ByteLevelMarkers( const std::vector<std::string>& tokens )
+	{
+		for( const std::string& token : tokens )
+		{
+			size_t position = 0;
+			while( position < token.size() )
+			{
+				unsigned int codePoint = 0;
+				if( !nextUtf8CodePoint( token, position, codePoint ) )
+					break;
+				if( codePoint >= 0x100 && codePoint <= 0x143 )
+					return true;
+			}
+		}
+		return false;
+	}
+
+	inline bool decodeGpt2ByteLevelToken( std::string_view encoded, std::string& decoded )
+	{
+		decoded.clear();
+		decoded.reserve( encoded.size() );
+		size_t position = 0;
+		while( position < encoded.size() )
+		{
+			unsigned int codePoint = 0;
+			if( !nextUtf8CodePoint( encoded, position, codePoint ) )
+				return false;
+			const int byte = gpt2ByteFromUnicode( codePoint );
+			if( byte < 0 )
+				return false;
+			decoded.push_back( (char)byte );
+		}
+		return true;
+	}
 }
