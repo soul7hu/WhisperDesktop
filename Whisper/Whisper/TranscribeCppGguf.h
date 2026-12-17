@@ -164,7 +164,7 @@ namespace Whisper::GgufCompat
 	// GPT-2 byte-level BPE stores arbitrary bytes as a reversible Unicode alphabet.
 	// Whisper GGUF exporters preserve that alphabet in tokenizer.ggml.tokens; turn
 	// each token back into its original bytes before exposing it as transcription text.
-	inline bool nextUtf8CodePoint( std::string_view text, size_t& position, unsigned int& codePoint ) noexcept
+	inline bool nextUtf8CodePoint( std::string_view text, std::size_t& position, unsigned int& codePoint ) noexcept
 	{
 		if( position >= text.size() )
 			return false;
@@ -217,19 +217,13 @@ namespace Whisper::GgufCompat
 		// The remaining 68 bytes map consecutively to U+0100..U+0143.
 		if( codePoint < 0x100 || codePoint > 0x143 )
 			return -1;
-		unsigned int missingIndex = codePoint - 0x100;
-		for( unsigned int byte = 0; byte < 256; byte++ )
-		{
-			const bool direct = ( byte >= 0x21 && byte <= 0x7E ) ||
-				( byte >= 0xA1 && byte <= 0xAC ) ||
-				( byte >= 0xAE && byte <= 0xFF );
-			if( !direct )
-			{
-				if( 0 == missingIndex )
-					return (int)byte;
-				--missingIndex;
-			}
-		}
+		const unsigned int missingIndex = codePoint - 0x100;
+		if( missingIndex <= 0x20 )
+			return (int)missingIndex;                 // Bytes 0x00..0x20.
+		if( missingIndex <= 0x42 )
+			return (int)( 0x7F + missingIndex - 0x21 ); // Bytes 0x7F..0xA0.
+		if( missingIndex == 0x43 )
+			return 0xAD;
 		return -1;
 	}
 
@@ -237,7 +231,7 @@ namespace Whisper::GgufCompat
 	{
 		for( const std::string& token : tokens )
 		{
-			size_t position = 0;
+			std::size_t position = 0;
 			while( position < token.size() )
 			{
 				unsigned int codePoint = 0;
