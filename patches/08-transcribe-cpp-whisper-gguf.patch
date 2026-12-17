@@ -769,7 +769,6 @@ diff --git a/Whisper/Whisper/WhisperModel.h b/Whisper/Whisper/WhisperModel.h
  	};
  }
 
-# Follow-up: GPT-2 byte-level vocabulary decoding for Persian and other UTF-8 languages.
 diff --git a/Whisper/Whisper/TranscribeCppGguf.h b/Whisper/Whisper/TranscribeCppGguf.h
 --- a/Whisper/Whisper/TranscribeCppGguf.h
 +++ b/Whisper/Whisper/TranscribeCppGguf.h
