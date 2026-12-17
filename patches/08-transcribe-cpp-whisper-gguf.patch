@@ -11,7 +11,7 @@ diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
  #include <random>
  #include <array>
  #include <limits>
-@@ -12,6 +14,83 @@ static int failures = 0;
+@@ -12,6 +14,90 @@ static int failures = 0;
  
  struct Region { size_t startSample, endSample; };
  
@@ -66,6 +66,13 @@ diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
 +}
 +
 +
++static bool testTranscribeCppGgufDefaultTimestampLimit()
++{
++	using Whisper::GgufCompat::defaultMaxInitialTimestampIndex;
++	return defaultMaxInitialTimestampIndex( true ) == 50 &&
++		defaultMaxInitialTimestampIndex( false ) == 100;
++}
++
 +static bool testTranscribeCppGgufTokenSuppressions()
 +{
 +	using Whisper::GgufCompat::applyTokenSuppressions;
@@ -95,7 +102,7 @@ diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
  static bool testCheckedTensorSizes()
  {
  	using WhisperDesktop::ModelLoading::checkedTensorByteCount;
-@@ -41,6 +120,16 @@ int main()
+@@ -41,6 +127,21 @@ int main()
  		std::puts( "checked tensor-size regression test failed" );
  		return 1;
  	}
@@ -107,6 +114,11 @@ diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
 +	if( !testTranscribeCppGgufTokenSuppressions() )
 +	{
 +		std::puts( "transcribe.cpp GGUF token-suppression regression test failed" );
++		return 1;
++	}
++	if( !testTranscribeCppGgufDefaultTimestampLimit() )
++	{
++		std::puts( "transcribe.cpp GGUF default timestamp regression test failed" );
 +		return 1;
 +	}
  	using namespace WhisperDesktop;
@@ -309,7 +321,7 @@ diff --git a/Whisper/Whisper/TranscribeCppGguf.h b/Whisper/Whisper/TranscribeCpp
 new file mode 100644
 --- /dev/null
 +++ b/Whisper/Whisper/TranscribeCppGguf.h
-@@ -0,0 +1,155 @@
+@@ -0,0 +1,163 @@
 +#pragma once
 +
 +#include <cstddef>
@@ -321,6 +333,14 @@ new file mode 100644
 +
 +namespace Whisper::GgufCompat
 +{
++	// OpenAI Whisper uses 20 ms timestamp tokens and caps the first timestamp
++	// at 1 second (50 tokens). Keep the older application's wider 2 s limit
++	// only for GGUF files without transcribe.cpp generation metadata.
++	inline int defaultMaxInitialTimestampIndex( bool transcribeCppMetadata )
++	{
++		return transcribeCppMetadata ? 50 : 100;
++	}
++
 +	struct TensorNameAlias
 +	{
 +		std::string_view source;
@@ -677,7 +697,7 @@ diff --git a/Whisper/Whisper/WhisperModel.cpp b/Whisper/Whisper/WhisperModel.cpp
  				decLayers = std::max( decLayers, idx + 1 );
  		}
  		p.n_audio_layer = encLayers;
-@@ -689,12 +863,31 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
+@@ -689,12 +863,34 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
  		logError( u8"GGUF model has no 'tokenizer.ggml.tokens' metadata; cannot build vocabulary" );
  		return E_INVALIDARG;
  	}
@@ -691,8 +711,11 @@ diff --git a/Whisper/Whisper/WhisperModel.cpp b/Whisper/Whisper/WhisperModel.cpp
 +	CHECK( loadGgufTokenIdArray( gguf, "stt.whisper.suppress_tokens", parameters.n_vocab, shared->suppressTokens ) );
 +	CHECK( loadGgufTokenIdArray( gguf, "stt.whisper.begin_suppress_tokens", parameters.n_vocab, shared->beginSuppressTokens ) );
 +
-+	// Some Whisper GGUF exporters omit this generation setting. Preserve the
-+	// application's historical default (100) when it is absent.
++	// Some GGUF exporters omit this setting. transcribe.cpp exports carry the
++	// standard Whisper generation metadata, whose default initial timestamp cap
++	// is 50 tokens (1 s); older GGUFs retain the application's legacy value 100.
++	const bool hasTranscribeCppMetadata = nullptr != gguf.find( "stt.whisper.decoder_start_token_id" );
++	shared->maxInitialTimestampIndex = GgufCompat::defaultMaxInitialTimestampIndex( hasTranscribeCppMetadata );
 +	int64_t maxInitialTimestamp = 0;
 +	if( gguf.getInt( "stt.whisper.max_initial_timestamp_index", maxInitialTimestamp ) )
 +	{
@@ -713,7 +736,7 @@ diff --git a/Whisper/Whisper/WhisperModel.cpp b/Whisper/Whisper/WhisperModel.cpp
  
  	// GPU tensors — reuse the legacy name map + per-tensor loader; read each from the
  	// GGUF data section by its offset.
-@@ -713,7 +906,8 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
+@@ -713,7 +909,8 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
  
  	for( const GgufTensor& gt : gguf.tensors )
  	{
