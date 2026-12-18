@@ -4,7 +4,7 @@
 #include "../../Whisper/Whisper/CheckedTensorSize.h"
 #include "../../Whisper/Whisper/TranscribeCppGguf.h"
 #include "../../Whisper/Whisper/DtwWordTiming.h"
-#include "../../Examples/WhisperDesktop/VulkanCli.h"
+#include "../../Examples/WhisperDesktop/GgufCli.h"
 #include "../../Examples/WhisperDesktop/OutputPath.h"
 #include <cstdio>
 #include <cmath>
@@ -388,6 +388,26 @@ int main()
 		CHECK_TRUE( !h.suspect( { 1,2,1,2,1,2 } ) );
 	}
 
+	{
+		using namespace WhisperDesktop::VulkanCli;
+		CHECK_TRUE( route( 0x46554747, false ) == Route::Gguf );
+		CHECK_TRUE( route( 0x67676d6c, false ) == Route::Classic );
+		CHECK_TRUE( route( 0x46554747, true ) == Route::Builtin && route( 0, false ) == Route::Builtin );
+		Options o; o.language = "fa"; o.model = L"a b.gguf";
+		CHECK_TRUE( batchCommand( o ).find( L"\"a b.gguf\"" ) != std::wstring::npos );
+		const char* head = R"({"type":"batch_header","load_ms":12})";
+		Batch b;
+		CHECK_TRUE( b.parse( head ) && !b.complete() );
+		CHECK_TRUE( b.parse( R"({"file":"input.wav","text":"duplicate duplicate","segments":[{"t0_ms":125,"t1_ms":1500,"text":"\u0633\u0644\u0627\u0645"}]})" ) );
+		CHECK_TRUE( b.complete() && b.cues.size() == 1 && b.cues[0].text.size() == 8 && b.cues[0].begin == 1250000 && b.cues[0].end == 15000000 );
+		for( auto bad : { "{", "{}", R"({"error":"failed"})", R"({"file":"input.wav","segments":[]})", R"({"file":"input.wav","segments":[{"t0_ms":2,"t1_ms":1,"text":"x"}]})" } )
+		{
+			Batch x; CHECK_TRUE( x.parse( head ) && !x.parse( bad ) && !x.complete() );
+		}
+		std::vector<Cue> v( 2, b.cues[0] );
+		CHECK_TRUE( !repeating( v ) );
+		v.resize( 6, b.cues[0] ); CHECK_TRUE( repeating( v ) );
+	}
 	std::printf( failures ? "%d failures\n" : "All portable tests passed\n", failures );
 	return failures ? 1 : 0;
 }

@@ -3,7 +3,7 @@
 #include "Utils/logger.h"
 #include "SileroVad.h"
 #include "VadPlan.h"
-#include "VulkanCli.h"
+#include "GgufCli.h"
 #include "OutputPath.h"
 #include <deque>
 #include <mfapi.h>
@@ -425,12 +425,12 @@ void TranscribeDlg::onVadChange()
 	updateVadControls();
 }
 
-static bool findVulkanEngine( CString& exePath )
+static bool findVulkanEngine( CString& exePath, bool gguf = false )
 {
 	CString directory;
 	if( !getApplicationDirectory( directory ) )
 		return false;
-	exePath = directory + L"vulkan\\whisper-cli.exe";
+	exePath = directory + ( gguf ? L"gguf-vulkan\\transcribe-cli.exe" : L"vulkan\\whisper-cli.exe" );
 	return PathFileExists( exePath ) != FALSE;
 }
 
@@ -453,13 +453,13 @@ static bool chooseUnusedOutputPath( const CString& requested, CString& result )
 void TranscribeDlg::updateVulkanControls()
 {
 	CString exePath;
-	const bool found = findVulkanEngine( exePath );
+	const bool found = findVulkanEngine( exePath ) || findVulkanEngine( exePath, true );
 	if( found )
 		vulkanEnabled.SetWindowText( L"Use the Vulkan engine for long files (over 5 minutes)" );
 	else
 	{
 		vulkanEnabled.SetCheck( BST_UNCHECKED );
-		vulkanEnabled.SetWindowText( L"Vulkan engine not installed (vulkan\\whisper-cli.exe)" );
+		vulkanEnabled.SetWindowText( L"Optional Vulkan engines not installed" );
 	}
 	vulkanEnabled.EnableWindow( found ? TRUE : FALSE );
 }
@@ -787,6 +787,7 @@ namespace
 		bool stopped = false;
 		while( true )
 		{
+			const size_t scanned = pending.size();
 			bool gotData = false;
 			DWORD available = 0;
 			if( PeekNamedPipe( readEnd, nullptr, 0, nullptr, &available, nullptr ) && available > 0 )
@@ -799,7 +800,7 @@ namespace
 				}
 			}
 			size_t from = 0;
-			for( size_t i = 0; i < pending.size(); i++ )
+			for( size_t i = scanned; i < pending.size(); i++ )
 			{
 				if( pending[ i ] != '\n' && pending[ i ] != '\r' )
 					continue;
@@ -808,8 +809,8 @@ namespace
 				from = i + 1;
 			}
 			pending.erase( 0, from );
-			if( pending.size() > 65536 )
-				pending.clear();
+			if( pending.size() > 32u * 1024 * 1024 )
+				stopped = true;
 
 			if( stopped || cancel.load( std::memory_order_relaxed ) )
 			{
@@ -824,8 +825,7 @@ namespace
 				break;
 			exited = ( WaitForSingleObject( pi.hProcess, 50 ) == WAIT_OBJECT_0 );
 		}
-		if( !pending.empty() )
-			onLine( pending );
+		if( !pending.empty() && !onLine( pending ) ) return S_FALSE;
 		GetExitCodeProcess( pi.hProcess, &exitCode );
 		return S_OK;
 	}
@@ -863,6 +863,8 @@ namespace
 			if( path.IsEmpty() )
 				return;
 			DeleteFileW( path + L"input.wav" );
+			DeleteFileW( path + L"input.list" );
+			DeleteFileW( path + L"model.gguf" );
 			DeleteFileW( path + L"out.srt" );
 			RemoveDirectoryW( path );
 		}
@@ -1044,24 +1046,29 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	using namespace Whisper;
 	using namespace WhisperDesktop;
 
+	uint32_t magic = 0;
+	{
+		CAtlFile modelFile;
+		DWORD got = 0;
+		if( FAILED( modelFile.Create( appState.source.path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING ) ) ||
+			FAILED( modelFile.Read( &magic, 4, got ) ) || got != 4 )
+		{
+			transcribeArgs.vulkanSkipReason = L"could not inspect model header";
+			return S_FALSE;
+		}
+	}
+	const auto route = VulkanCli::route( magic, format == eOutputFormat::SubRipWords );
+	if( route == VulkanCli::Route::Builtin )
+	{
+		transcribeArgs.vulkanSkipReason = format == eOutputFormat::SubRipWords ? L"word alignment uses the built-in engine" : L"unknown model header";
+		return S_FALSE;
+	}
+	const bool gguf = route == VulkanCli::Route::Gguf;
 	CString exePath;
-	if( !findVulkanEngine( exePath ) )
+	if( !findVulkanEngine( exePath, gguf ) )
 	{
-	transcribeArgs.vulkanSkipReason = L"the Vulkan engine is not installed";
-	return S_FALSE;
-	}
-
-	// whisper.cpp reads the classic ggml format only, a GGUF model would fail after the built-in one is unloaded
-	{
-	CAtlFile modelFile;
-	char magic[ 4 ] = {};
-	DWORD got = 0;
-	if( SUCCEEDED( modelFile.Create( appState.source.path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING ) ) &&
-	SUCCEEDED( modelFile.Read( magic, 4, got ) ) && got == 4 && 0 == memcmp( magic, "GGUF", 4 ) )
-	{
-	transcribeArgs.vulkanSkipReason = L"the Vulkan engine reads classic ggml .bin models only, this model is GGUF";
-	return S_FALSE;
-	}
+		transcribeArgs.vulkanSkipReason = gguf ? L"GGUF Vulkan engine not installed" : L"classic Vulkan engine not installed";
+		return S_FALSE;
 	}
 
 	const float* const pcm = fullBuffer ? fullBuffer->getPcmMono() : nullptr;
@@ -1150,9 +1157,28 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	VulkanCli::Options options;
 	options.executable = std::wstring( (LPCWSTR)exePath );
 	std::wstring modelPath, inputPath, outputPath;
-	if( !toShortAnsiPath( appState.source.path, modelPath ) ||
-		!toShortAnsiPath( wavPath, inputPath ) ||
-		!toShortAnsiPath( folder.path, outputPath ) )
+	if( gguf )
+	{
+		// The child runs in this Unicode directory. Keep narrow CLI paths relative.
+		CAtlFile list;
+		if( FAILED( list.Create( folder.path + L"input.list", GENERIC_WRITE, 0, CREATE_NEW ) ) ||
+			FAILED( list.Write( "input.wav\n", 10 ) ) )
+		{
+			transcribeArgs.vulkanSkipReason = L"cannot write GGUF batch list";
+			return S_FALSE;
+		}
+		if( !toShortAnsiPath( appState.source.path, modelPath ) )
+		{
+			if( !CreateHardLinkW( folder.path + L"model.gguf", appState.source.path, nullptr ) )
+			{
+				transcribeArgs.vulkanSkipReason = L"model requires an ASCII alias on the temporary volume";
+				return S_FALSE;
+			}
+			modelPath = L"model.gguf";
+		}
+	}
+	else if( !toShortAnsiPath( appState.source.path, modelPath ) ||
+		!toShortAnsiPath( wavPath, inputPath ) || !toShortAnsiPath( folder.path, outputPath ) )
 	{
 		transcribeArgs.vulkanSkipReason = L"a usable ASCII short path is unavailable for the model or temporary files";
 		return S_FALSE;
@@ -1173,6 +1199,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	DWORD exitCode = 0;
 	HRESULT runHr = S_OK;
 	std::deque<std::string> tail;
+	VulkanCli::Batch batch;
 	bool reportedTranscribing = false;
 	for( int attempt = 0; attempt < 2; attempt++ )
 	{
@@ -1180,9 +1207,19 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 		int declared = 0;
 		int betterDevice = -1;
 		tail.clear();
-		runHr = runHiddenProcess( VulkanCli::buildCommandLine( options ), folder.path, transcribeArgs.cancelRequested, exitCode,
+		runHr = runHiddenProcess( gguf ? VulkanCli::batchCommand( options ) : VulkanCli::buildCommandLine( options ), folder.path, transcribeArgs.cancelRequested, exitCode,
 			[ & ]( const std::string& line )
 			{
+				if( gguf )
+				{
+					if( !line.empty() && line.front() == '{' )
+					{
+						if( !batch.parse( line ) ) return false;
+						PostMessage( WM_CALLBACK_STAGE, transcribeStageVulkanRunning, 0 );
+						progressCallback( batch.received ? 0.99 : 0.15 );
+					}
+					return true;
+				}
 				int percent = 0;
 				if( VulkanCli::parseProgress( line, percent ) )
 				{
@@ -1226,7 +1263,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	std::string srt;
 	HRESULT readHr = E_FAIL;
 	if( !stopped && SUCCEEDED( runHr ) && runHr != S_FALSE && exitCode == 0 )
-		readHr = readWholeFile( folder.path + L"out.srt", srt );
+		readHr = gguf ? ( batch.complete() ? S_OK : E_FAIL ) : readWholeFile( folder.path + L"out.srt", srt );
 
 	// Put the model back before anything else, the next steps need it
 	PostMessage( WM_CALLBACK_STAGE, transcribeStageRestoringModel, 0 );
@@ -1237,7 +1274,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 		return reloadHr;
 	}
 
-	if( stopped )
+	if( stopped || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
 	{
 		transcribeArgs.vulkanUsed = true;
 		return S_OK;
@@ -1245,8 +1282,13 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 
 	std::vector<VulkanCli::Cue> cues;
 	if( SUCCEEDED( readHr ) )
-		cues = VulkanCli::parseSrt( srt );
-	if( FAILED( readHr ) || ( cues.empty() && srt.size() > 16 ) )
+		cues = gguf ? std::move( batch.cues ) : VulkanCli::parseSrt( srt );
+	if( VulkanCli::repeating( cues ) || ( cues.empty() && exitCode == 0 && runHr == S_OK ) )
+	{
+		transcribeArgs.vulkanSkipReason = cues.empty() ? L"missing or invalid Vulkan segments" : L"repeating Vulkan subtitles";
+		return S_FALSE;
+	}
+	if( FAILED( readHr ) )
 	{
 		CString reason;
 		if( !tail.empty() )
@@ -1335,7 +1377,7 @@ HRESULT TranscribeDlg::transcribe()
 			transcribeArgs.vulkanSkipReason = L"the Vulkan engine needs an output file, and the output format is None";
 		else if( FAILED( reader->getDuration( durationTicks ) ) )
 			transcribeArgs.vulkanSkipReason = L"the length of the recording is unknown";
-		else if( !findVulkanEngine( vulkanExe ) )
+		else if( !findVulkanEngine( vulkanExe ) && !findVulkanEngine( vulkanExe, true ) )
 			transcribeArgs.vulkanSkipReason = L"the Vulkan engine is not installed";
 		else if( !WhisperDesktop::VulkanCli::shouldUse( true, true, durationTicks ) )
 			transcribeArgs.vulkanSkipReason = L"the recording is shorter than 5 minutes";
