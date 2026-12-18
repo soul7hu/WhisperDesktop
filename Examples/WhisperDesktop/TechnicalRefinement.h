@@ -1,0 +1,253 @@
+﻿#pragma once
+#include <algorithm>
+#include <cstddef>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace WhisperDesktop::Refinement
+{
+	using std::size_t;
+	using std::string;
+
+	enum class Format { Text, Srt, Vtt };
+	struct Edit { size_t begin, end; string term; bool observed; bool dictionary; };
+	using Edits = std::vector<Edit>;
+
+	// Visit only transcript payload. Original file bytes, timestamps and line endings
+	// are never reconstructed from parsed subtitle structures.
+	template<class F> void payload( const string& file, Format format, F visit )
+	{
+		bool first = true, body = false, metadata = false;
+		for( size_t at = file.compare( 0, 3, "\xef\xbb\xbf" ) == 0 ? 3 : 0; at < file.size(); )
+		{
+			const size_t nl = file.find( '\n', at );
+			const size_t offset = at;
+			string line = file.substr( at, nl == string::npos ? string::npos : nl - at );
+			at = nl == string::npos ? file.size() : nl + 1;
+			if( !line.empty() && line.back() == '\r' ) line.pop_back();
+
+			if( format == Format::Text )
+			{
+				const size_t close = line.find( ']' );
+				const size_t arrow = line.find( " --> " );
+				const size_t skip = !line.empty() && line[0] == '[' && close != string::npos &&
+					arrow != string::npos && arrow < close ? close + 1 : 0;
+				visit( offset + skip, line.substr( skip ) );
+				continue;
+			}
+			if( line.find_first_not_of( " \t" ) == string::npos )
+			{
+				first = true;
+				body = metadata = false;
+				continue;
+			}
+			if( first && format == Format::Vtt )
+				metadata = line.find( "WEBVTT" ) == 0 || line.find( "NOTE" ) == 0 ||
+					line == "STYLE" || line == "REGION";
+			first = false;
+			if( metadata ) continue;
+			if( line.find( "-->" ) != string::npos ) { body = true; continue; }
+			if( body && line.find_first_of( "<>" ) == string::npos ) visit( offset, line );
+		}
+	}
+
+	inline void normalizeLine( string& line )
+	{
+		for( size_t i = 0; i < line.size(); ++i )
+		{
+			const unsigned char c = (unsigned char)line[i];
+			if( c < 128 && !( ( c >= 'A' && c <= 'Z' ) || ( c >= 'a' && c <= 'z' ) ||
+				( c >= '0' && c <= '9' ) || c == '_' ) )
+				line[i] = ' ';
+
+			if( c == 0xe2 && i + 2 < line.size() &&
+				(unsigned char)line[i + 1] == 0x80 && (unsigned char)line[i + 2] == 0x8c )
+			{
+				line[i] = line[i + 1] = line[i + 2] = ' ';
+				i += 2;
+				continue;
+			}
+			if( i + 1 >= line.size() ) continue;
+			const unsigned char d = (unsigned char)line[i + 1];
+			if( ( c == 0xd8 && ( d == 0x8c || d == 0x9b || d == 0x9f ) ) ||
+				( c == 0xc2 && ( d == 0xab || d == 0xbb ) ) )
+			{
+				line[i] = line[i + 1] = ' ';
+				++i;
+			}
+			else if( c == 0xd9 && ( d == 0x8a || d == 0x83 ) )
+			{
+				line[i] = char( d == 0x8a ? 0xdb : 0xda );
+				line[i + 1] = char( d == 0x8a ? 0x8c : 0xa9 );
+				++i;
+			}
+		}
+	}
+
+	// Collapse repeated spaces for phrase lookup while retaining a byte-for-byte
+	// map to the normalized line. This keeps edit offsets valid for UTF-8.
+	inline string compactSpaces( const string& source, std::vector<size_t>* offsets = nullptr )
+	{
+		string result;
+		if( offsets ) offsets->clear();
+		for( size_t i = 0; i < source.size(); ++i )
+		{
+			if( source[i] == ' ' && ( result.empty() || result.back() == ' ' ) ) continue;
+			result += source[i];
+			if( offsets ) offsets->push_back( i );
+		}
+		if( !result.empty() && result.back() == ' ' )
+		{
+			result.pop_back();
+			if( offsets ) offsets->pop_back();
+		}
+		return result;
+	}
+
+	inline Edits suggest( const string& file, Format format )
+	{
+		// UTF-8 literals are independent of the MSVC execution code page.
+		static const char* const letters[] = {
+#define WD_NAME(x) reinterpret_cast<const char*>(u8##x)
+			WD_NAME("ای"),WD_NAME("بی"),WD_NAME("سی"),WD_NAME("دی"),WD_NAME("ای"),WD_NAME("اف"),
+			WD_NAME("جی"),WD_NAME("اچ"),WD_NAME("آی"),WD_NAME("جی"),WD_NAME("کی"),WD_NAME("ال"),
+			WD_NAME("ام"),WD_NAME("ان"),WD_NAME("او"),WD_NAME("پی"),WD_NAME("کیو"),WD_NAME("آر"),
+			WD_NAME("اس"),WD_NAME("تی"),WD_NAME("یو"),WD_NAME("وی"),WD_NAME("دبلیو"),WD_NAME("ایکس"),
+			WD_NAME("وای"),WD_NAME("زد")
+#undef WD_NAME
+		};
+		struct Target { string term; bool observed = false; };
+		std::map<string, Target> index;
+		auto add = [&]( const string& term, bool observed )
+		{
+			string key;
+			for( char c : term )
+			{
+				if( !key.empty() ) key += ' ';
+				key += letters[c - 'A'];
+			}
+			auto& entry = index[key];
+			if( entry.term.empty() ) entry.term = term;
+			else if( entry.term != term ) entry.term = "?";
+			entry.observed |= observed;
+		};
+		for( auto term : {
+			"VPN", "DNS", "HTTP", "HTTPS", "API", "CPU", "GPU", "USB", "TCP", "UDP",
+			"SSH", "SSL", "TLS", "SQL", "HTML", "CSS", "URL", "RAM", "VRAM", "SDK",
+			"CDN", "PDF", "AES", "VAD", "GGUF", "SRT", "VTT", "CLI", "GUI", "JSON",
+			"YAML", "XML", "OCR", "ASR", "RTF", "WAV", "MP3", "FLAC"
+		} ) add( term, false );
+
+		auto scan = [&]( auto fn )
+		{
+			payload( file, format, [&]( size_t base, string line )
+			{
+				normalizeLine( line );
+				for( size_t a = 0; ( a = line.find_first_not_of( ' ', a ) ) != string::npos; )
+				{
+					size_t b = line.find( ' ', a );
+					if( b == string::npos ) b = line.size();
+					fn( base + a, base + b, line.substr( a, b - a ) );
+					a = b;
+				}
+			} );
+		};
+
+		// An uppercase occurrence elsewhere in this file is only supporting context,
+		// not evidence that the specific Persian occurrence matches the audio.
+		scan( [&]( size_t, size_t, const string& word )
+		{
+			if( word.size() >= 3 && word.size() <= 8 &&
+				word.find_first_not_of( "ABCDEFGHIJKLMNOPQRSTUVWXYZ" ) == string::npos )
+				add( word, true );
+		} );
+
+		Edits edits;
+		string run;
+		size_t start = 0, last = 0;
+		auto flush = [&]
+		{
+			if( run.empty() ) return;
+			auto it = index.find( run );
+			if( it != index.end() && it->second.term != "?" )
+				edits.push_back( { start, last, it->second.term, it->second.observed, false } );
+			run.clear();
+		};
+		scan( [&]( size_t a, size_t b, const string& word )
+		{
+			bool name = false;
+			for( auto letter : letters ) if( word == letter ) { name = true; break; }
+			if( !name || a != last + 1 || last >= file.size() || file[last] != ' ' ) flush();
+			if( !name ) return;
+			if( run.empty() ) start = a;
+			else run += ' ';
+			run += word;
+			last = b;
+		} );
+		flush();
+
+		// Curated, exact Persian phonetic aliases. These are suggestions, never
+		// automatic replacements. Keep this starter list conservative and reviewable.
+#define WD_TEXT(x) reinterpret_cast<const char*>(u8##x)
+		struct Alias { const char* spoken; const char* replacement; };
+		static const Alias aliases[] = {
+			{ WD_TEXT("ای اس"), "AES" },
+			{ WD_TEXT("ریوز"), "Reuse" },
+			{ WD_TEXT("یوزج"), "Usage" },
+			{ WD_TEXT("فیک یوآرلز"), "Fake URLs" },
+			{ WD_TEXT("تیلش اف"), "tail -f" }
+		};
+#undef WD_TEXT
+		payload( file, format, [&]( size_t base, string line )
+		{
+			normalizeLine( line );
+			std::vector<size_t> offsets;
+			const string compact = compactSpaces( line, &offsets );
+			for( const Alias& alias : aliases )
+			{
+				string needle = alias.spoken;
+				normalizeLine( needle );
+				needle = compactSpaces( needle );
+				if( needle.empty() ) continue;
+				for( size_t at = 0; ( at = compact.find( needle, at ) ) != string::npos; ++at )
+				{
+					const size_t after = at + needle.size();
+					const bool left = at == 0 || compact[at - 1] == ' ';
+					const bool right = after == compact.size() || compact[after] == ' ';
+					if( left && right )
+					{
+						const size_t begin = offsets[at];
+						const size_t end = offsets[after - 1] + 1;
+						edits.push_back( { base + begin, base + end, alias.replacement, false, true } );
+					}
+				}
+			}
+		} );
+
+		// Sort and reject overlapping/competing suggestions. This guarantees the
+		// writer can apply edits in one forward pass without offset underflow.
+		std::sort( edits.begin(), edits.end(), []( const Edit& a, const Edit& b )
+		{
+			return a.begin != b.begin ? a.begin < b.begin : a.end < b.end;
+		} );
+		Edits safe;
+		for( size_t i = 0; i < edits.size(); )
+		{
+			size_t j = i + 1;
+			size_t groupEnd = edits[i].end;
+			while( j < edits.size() && edits[j].begin < groupEnd )
+			{
+				groupEnd = std::max( groupEnd, edits[j].end );
+				++j;
+			}
+			bool identical = true;
+			for( size_t k = i + 1; k < j; ++k )
+				identical &= edits[k].begin == edits[i].begin && edits[k].end == edits[i].end &&
+					edits[k].term == edits[i].term;
+			if( j == i + 1 || identical ) safe.push_back( edits[i] );
+			i = j;
+		}
+		return safe;
+	}
+}

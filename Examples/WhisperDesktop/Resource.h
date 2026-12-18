@@ -57,6 +57,7 @@
 #define IDC_VAD_MODEL                   1036
 #define IDC_VAD_BROWSE                  1037
 #define IDC_VULKAN_ENABLE               1044
+#define IDC_REFINE_TERMS                1045
 #define IDC_STATIC                      -1
 
 // Next default values for new objects
@@ -66,7 +67,7 @@
 #define _APS_NO_MFC                     1
 #define _APS_NEXT_RESOURCE_VALUE        131
 #define _APS_NEXT_COMMAND_VALUE         32771
-#define _APS_NEXT_CONTROL_VALUE        1045
+#define _APS_NEXT_CONTROL_VALUE        1046
 #define _APS_NEXT_SYMED_VALUE           110
 #endif
 #endif

@@ -35,6 +35,7 @@ public:
 		ON_BUTTON_CLICK( IDC_BROWSE_MEDIA, onBrowseMedia )
 		ON_BUTTON_CLICK( IDC_BROWSE_RESULT, onBrowseOutput )
 		ON_BUTTON_CLICK( IDC_TRANSCRIBE, onTranscribe )
+		ON_BUTTON_CLICK( IDC_REFINE_TERMS, onRefineOutput )
 		ON_BUTTON_CLICK( IDC_VAD_ENABLE, onVadChange )
 		ON_BUTTON_CLICK( IDC_VAD_BROWSE, onBrowseVadModel )
 		ON_BUTTON_CLICK( IDC_CAPTURE, onCapture )
@@ -90,6 +91,7 @@ private:
 		CButton vulkanEnabled;
 		void updateVulkanControls();
 	void onBrowseVadModel();
+	void onRefineOutput();
 	void onVadChange();
 	void updateVadControls();
 	CButton useInputFolder;

@@ -63,6 +63,9 @@
     <ClInclude Include="OutputPath.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="TechnicalRefinement.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="Utils\LanguageDropdown.h">
       <Filter>Header Files</Filter>
     </ClInclude>

@@ -1,0 +1,521 @@
+diff --git a/Examples/WhisperDesktop/Resource.h b/Examples/WhisperDesktop/Resource.h
+--- a/Examples/WhisperDesktop/Resource.h
++++ b/Examples/WhisperDesktop/Resource.h
+@@ -57,6 +57,7 @@
+ #define IDC_VAD_MODEL                   1036
+ #define IDC_VAD_BROWSE                  1037
+ #define IDC_VULKAN_ENABLE               1044
++#define IDC_REFINE_TERMS                1045
+ #define IDC_STATIC                      -1
+ 
+ // Next default values for new objects
+@@ -66,7 +67,7 @@
+ #define _APS_NO_MFC                     1
+ #define _APS_NEXT_RESOURCE_VALUE        131
+ #define _APS_NEXT_COMMAND_VALUE         32771
++#define _APS_NEXT_CONTROL_VALUE        1046
+-#define _APS_NEXT_CONTROL_VALUE        1045
+ #define _APS_NEXT_SYMED_VALUE           110
+ #endif
+ #endif
+diff --git a/Examples/WhisperDesktop/TechnicalRefinement.h b/Examples/WhisperDesktop/TechnicalRefinement.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/TechnicalRefinement.h
+@@ -0,0 +1,253 @@
++﻿#pragma once
++#include <algorithm>
++#include <cstddef>
++#include <map>
++#include <string>
++#include <vector>
++
++namespace WhisperDesktop::Refinement
++{
++	using std::size_t;
++	using std::string;
++
++	enum class Format { Text, Srt, Vtt };
++	struct Edit { size_t begin, end; string term; bool observed; bool dictionary; };
++	using Edits = std::vector<Edit>;
++
++	// Visit only transcript payload. Original file bytes, timestamps and line endings
++	// are never reconstructed from parsed subtitle structures.
++	template<class F> void payload( const string& file, Format format, F visit )
++	{
++		bool first = true, body = false, metadata = false;
++		for( size_t at = file.compare( 0, 3, "\xef\xbb\xbf" ) == 0 ? 3 : 0; at < file.size(); )
++		{
++			const size_t nl = file.find( '\n', at );
++			const size_t offset = at;
++			string line = file.substr( at, nl == string::npos ? string::npos : nl - at );
++			at = nl == string::npos ? file.size() : nl + 1;
++			if( !line.empty() && line.back() == '\r' ) line.pop_back();
++
++			if( format == Format::Text )
++			{
++				const size_t close = line.find( ']' );
++				const size_t arrow = line.find( " --> " );
++				const size_t skip = !line.empty() && line[0] == '[' && close != string::npos &&
++					arrow != string::npos && arrow < close ? close + 1 : 0;
++				visit( offset + skip, line.substr( skip ) );
++				continue;
++			}
++			if( line.find_first_not_of( " \t" ) == string::npos )
++			{
++				first = true;
++				body = metadata = false;
++				continue;
++			}
++			if( first && format == Format::Vtt )
++				metadata = line.find( "WEBVTT" ) == 0 || line.find( "NOTE" ) == 0 ||
++					line == "STYLE" || line == "REGION";
++			first = false;
++			if( metadata ) continue;
++			if( line.find( "-->" ) != string::npos ) { body = true; continue; }
++			if( body && line.find_first_of( "<>" ) == string::npos ) visit( offset, line );
++		}
++	}
++
++	inline void normalizeLine( string& line )
++	{
++		for( size_t i = 0; i < line.size(); ++i )
++		{
++			const unsigned char c = (unsigned char)line[i];
++			if( c < 128 && !( ( c >= 'A' && c <= 'Z' ) || ( c >= 'a' && c <= 'z' ) ||
++				( c >= '0' && c <= '9' ) || c == '_' ) )
++				line[i] = ' ';
++
++			if( c == 0xe2 && i + 2 < line.size() &&
++				(unsigned char)line[i + 1] == 0x80 && (unsigned char)line[i + 2] == 0x8c )
++			{
++				line[i] = line[i + 1] = line[i + 2] = ' ';
++				i += 2;
++				continue;
++			}
++			if( i + 1 >= line.size() ) continue;
++			const unsigned char d = (unsigned char)line[i + 1];
++			if( ( c == 0xd8 && ( d == 0x8c || d == 0x9b || d == 0x9f ) ) ||
++				( c == 0xc2 && ( d == 0xab || d == 0xbb ) ) )
++			{
++				line[i] = line[i + 1] = ' ';
++				++i;
++			}
++			else if( c == 0xd9 && ( d == 0x8a || d == 0x83 ) )
++			{
++				line[i] = char( d == 0x8a ? 0xdb : 0xda );
++				line[i + 1] = char( d == 0x8a ? 0x8c : 0xa9 );
++				++i;
++			}
++		}
++	}
++
++	// Collapse repeated spaces for phrase lookup while retaining a byte-for-byte
++	// map to the normalized line. This keeps edit offsets valid for UTF-8.
++	inline string compactSpaces( const string& source, std::vector<size_t>* offsets = nullptr )
++	{
++		string result;
++		if( offsets ) offsets->clear();
++		for( size_t i = 0; i < source.size(); ++i )
++		{
++			if( source[i] == ' ' && ( result.empty() || result.back() == ' ' ) ) continue;
++			result += source[i];
++			if( offsets ) offsets->push_back( i );
++		}
++		if( !result.empty() && result.back() == ' ' )
++		{
++			result.pop_back();
++			if( offsets ) offsets->pop_back();
++		}
++		return result;
++	}
++
++	inline Edits suggest( const string& file, Format format )
++	{
++		// UTF-8 literals are independent of the MSVC execution code page.
++		static const char* const letters[] = {
++#define WD_NAME(x) reinterpret_cast<const char*>(u8##x)
++			WD_NAME("ای"),WD_NAME("بی"),WD_NAME("سی"),WD_NAME("دی"),WD_NAME("ای"),WD_NAME("اف"),
++			WD_NAME("جی"),WD_NAME("اچ"),WD_NAME("آی"),WD_NAME("جی"),WD_NAME("کی"),WD_NAME("ال"),
++			WD_NAME("ام"),WD_NAME("ان"),WD_NAME("او"),WD_NAME("پی"),WD_NAME("کیو"),WD_NAME("آر"),
++			WD_NAME("اس"),WD_NAME("تی"),WD_NAME("یو"),WD_NAME("وی"),WD_NAME("دبلیو"),WD_NAME("ایکس"),
++			WD_NAME("وای"),WD_NAME("زد")
++#undef WD_NAME
++		};
++		struct Target { string term; bool observed = false; };
++		std::map<string, Target> index;
++		auto add = [&]( const string& term, bool observed )
++		{
++			string key;
++			for( char c : term )
++			{
++				if( !key.empty() ) key += ' ';
++				key += letters[c - 'A'];
++			}
++			auto& entry = index[key];
++			if( entry.term.empty() ) entry.term = term;
++			else if( entry.term != term ) entry.term = "?";
++			entry.observed |= observed;
++		};
++		for( auto term : {
++			"VPN", "DNS", "HTTP", "HTTPS", "API", "CPU", "GPU", "USB", "TCP", "UDP",
++			"SSH", "SSL", "TLS", "SQL", "HTML", "CSS", "URL", "RAM", "VRAM", "SDK",
++			"CDN", "PDF", "AES", "VAD", "GGUF", "SRT", "VTT", "CLI", "GUI", "JSON",
++			"YAML", "XML", "OCR", "ASR", "RTF", "WAV", "MP3", "FLAC"
++		} ) add( term, false );
++
++		auto scan = [&]( auto fn )
++		{
++			payload( file, format, [&]( size_t base, string line )
++			{
++				normalizeLine( line );
++				for( size_t a = 0; ( a = line.find_first_not_of( ' ', a ) ) != string::npos; )
++				{
++					size_t b = line.find( ' ', a );
++					if( b == string::npos ) b = line.size();
++					fn( base + a, base + b, line.substr( a, b - a ) );
++					a = b;
++				}
++			} );
++		};
++
++		// An uppercase occurrence elsewhere in this file is only supporting context,
++		// not evidence that the specific Persian occurrence matches the audio.
++		scan( [&]( size_t, size_t, const string& word )
++		{
++			if( word.size() >= 3 && word.size() <= 8 &&
++				word.find_first_not_of( "ABCDEFGHIJKLMNOPQRSTUVWXYZ" ) == string::npos )
++				add( word, true );
++		} );
++
++		Edits edits;
++		string run;
++		size_t start = 0, last = 0;
++		auto flush = [&]
++		{
++			if( run.empty() ) return;
++			auto it = index.find( run );
++			if( it != index.end() && it->second.term != "?" )
++				edits.push_back( { start, last, it->second.term, it->second.observed, false } );
++			run.clear();
++		};
++		scan( [&]( size_t a, size_t b, const string& word )
++		{
++			bool name = false;
++			for( auto letter : letters ) if( word == letter ) { name = true; break; }
++			if( !name || a != last + 1 || last >= file.size() || file[last] != ' ' ) flush();
++			if( !name ) return;
++			if( run.empty() ) start = a;
++			else run += ' ';
++			run += word;
++			last = b;
++		} );
++		flush();
++
++		// Curated, exact Persian phonetic aliases. These are suggestions, never
++		// automatic replacements. Keep this starter list conservative and reviewable.
++#define WD_TEXT(x) reinterpret_cast<const char*>(u8##x)
++		struct Alias { const char* spoken; const char* replacement; };
++		static const Alias aliases[] = {
++			{ WD_TEXT("ای اس"), "AES" },
++			{ WD_TEXT("ریوز"), "Reuse" },
++			{ WD_TEXT("یوزج"), "Usage" },
++			{ WD_TEXT("فیک یوآرلز"), "Fake URLs" },
++			{ WD_TEXT("تیلش اف"), "tail -f" }
++		};
++#undef WD_TEXT
++		payload( file, format, [&]( size_t base, string line )
++		{
++			normalizeLine( line );
++			std::vector<size_t> offsets;
++			const string compact = compactSpaces( line, &offsets );
++			for( const Alias& alias : aliases )
++			{
++				string needle = alias.spoken;
++				normalizeLine( needle );
++				needle = compactSpaces( needle );
++				if( needle.empty() ) continue;
++				for( size_t at = 0; ( at = compact.find( needle, at ) ) != string::npos; ++at )
++				{
++					const size_t after = at + needle.size();
++					const bool left = at == 0 || compact[at - 1] == ' ';
++					const bool right = after == compact.size() || compact[after] == ' ';
++					if( left && right )
++					{
++						const size_t begin = offsets[at];
++						const size_t end = offsets[after - 1] + 1;
++						edits.push_back( { base + begin, base + end, alias.replacement, false, true } );
++					}
++				}
++			}
++		} );
++
++		// Sort and reject overlapping/competing suggestions. This guarantees the
++		// writer can apply edits in one forward pass without offset underflow.
++		std::sort( edits.begin(), edits.end(), []( const Edit& a, const Edit& b )
++		{
++			return a.begin != b.begin ? a.begin < b.begin : a.end < b.end;
++		} );
++		Edits safe;
++		for( size_t i = 0; i < edits.size(); )
++		{
++			size_t j = i + 1;
++			size_t groupEnd = edits[i].end;
++			while( j < edits.size() && edits[j].begin < groupEnd )
++			{
++				groupEnd = std::max( groupEnd, edits[j].end );
++				++j;
++			}
++			bool identical = true;
++			for( size_t k = i + 1; k < j; ++k )
++				identical &= edits[k].begin == edits[i].begin && edits[k].end == edits[i].end &&
++					edits[k].term == edits[i].term;
++			if( j == i + 1 || identical ) safe.push_back( edits[i] );
++			i = j;
++		}
++		return safe;
++	}
++}
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -5,6 +5,7 @@
+ #include "VadPlan.h"
+ #include "GgufCli.h"
+ #include "OutputPath.h"
++#include "TechnicalRefinement.h"
+ #include <deque>
+ #include <mfapi.h>
+ #include <mfidl.h>
+@@ -169,7 +170,7 @@
+ 		{
+ 			languageSelector, GetDlgItem( IDC_TRANSLATE ),
+ 			sourceMediaPath, GetDlgItem( IDC_BROWSE_MEDIA ),
++			transcribeOutFormat, useInputFolder, vulkanEnabled, GetDlgItem( IDC_REFINE_TERMS ),
+-			transcribeOutFormat, useInputFolder, vulkanEnabled,
+ 			transcribeOutputPath, GetDlgItem( IDC_BROWSE_RESULT ),
+ 			GetDlgItem( IDCANCEL ),
+ 			GetDlgItem( IDC_BACK ),
+@@ -450,6 +451,114 @@
+ 	return false;
+ }
+ 
++
++// Standalone transcript refinement. It never opens source media or changes the
++// selected output path, and it always writes a separate copy.
++void TranscribeDlg::onRefineOutput()
++{
++	using namespace WhisperDesktop::Refinement;
++	CString path;
++	transcribeOutputPath.GetWindowText( path );
++	if( !PathFileExists( path ) ) path.Empty();
++	if( !getOpenFileName( m_hWnd, L"Refine Persian transcript - select TXT, segment SRT or VTT",
++		L"WhisperDesktop transcripts\0*.txt;*.srt;*.vtt\0\0", path ) ) return;
++
++	CString ext = path.Right( 4 );
++	ext.MakeLower();
++	if( ext != L".txt" && ext != L".srt" && ext != L".vtt" )
++		return transcribeError( L"Select a TXT, segment SRT or VTT file." );
++
++	try
++	{
++		CAtlFile input;
++		ULONGLONG length = 0;
++		if( FAILED( input.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING ) ) ||
++			FAILED( input.GetSize( length ) ) || !length || length > 4 * 1024 * 1024 )
++			return transcribeError( L"Cannot read transcript. Select a nonempty file up to 4 MiB." );
++
++		std::string file( (size_t)length, '\0' );
++		DWORD got = 0;
++		if( FAILED( input.Read( file.data(), (DWORD)length, got ) ) || got != length ||
++			file.find( '\0' ) != std::string::npos ||
++			!MultiByteToWideChar( CP_UTF8, MB_ERR_INVALID_CHARS, file.data(), (int)length, nullptr, 0 ) )
++			return transcribeError( L"Could not read a valid UTF-8 transcript." );
++
++		const auto edits = suggest( file, ext == L".txt" ? Format::Text : ext == L".srt" ? Format::Srt : Format::Vtt );
++		std::string output;
++		size_t pos = 0, number = 0;
++		for( const auto& edit : edits )
++		{
++			if( edit.begin < pos || edit.end < edit.begin || edit.end > file.size() )
++				return transcribeError( L"An invalid refinement range was detected; no output was written." );
++
++			const size_t previousLine = file.rfind( '\n', edit.begin );
++			const size_t line = previousLine == std::string::npos ? 0 : previousLine + 1;
++			const size_t end = file.find_first_of( "\r\n", edit.end );
++			const std::string context = file.substr( line, end == std::string::npos ? std::string::npos : end - line );
++			const std::string original = file.substr( edit.begin, edit.end - edit.begin );
++
++			const wchar_t* evidence = edit.dictionary ?
++				L"Curated Persian pronunciation match; check the context." :
++				( edit.observed ?
++					L"This acronym also appears elsewhere in the transcript; this is not audio verification." :
++					L"Common acronym pattern; this is not audio verification." );
++			CString prompt;
++			prompt.Format( L"%zu of %zu: Replace %s with %s?\n%s\n\n%s\n\nYes: accept this occurrence. No: skip. Cancel: discard all.",
++				++number, edits.size(), (LPCWSTR)CA2W( original.c_str(), CP_UTF8 ),
++				(LPCWSTR)CA2W( edit.term.c_str(), CP_UTF8 ), evidence,
++				(LPCWSTR)CA2W( context.c_str(), CP_UTF8 ) );
++
++			const int choice = MessageBox( prompt, L"Review Persian terminology", MB_YESNOCANCEL | MB_DEFBUTTON2 );
++			if( choice == IDNO ) continue;
++			if( choice != IDYES ) return;
++
++			output.append( file, pos, edit.begin - pos );
++			output += edit.term;
++			pos = edit.end;
++		}
++
++		if( !pos )
++		{
++			MessageBox( edits.empty() ? L"No matching acronyms or curated terms." : L"No changes accepted.",
++				L"Refine output", MB_OK );
++			return;
++		}
++		output.append( file, pos, std::string::npos );
++
++		const CString requested = path.Left( path.GetLength() - 4 ) + L".refined" + path.Right( 4 );
++		CString dest = requested;
++		CAtlFile result;
++		HRESULT createHr = E_FAIL;
++		for( uint32_t attempt = 0; attempt < 100; ++attempt )
++		{
++			if( attempt != 0 || PathFileExists( dest ) )
++			{
++				if( !chooseUnusedOutputPath( requested, dest ) ) break;
++			}
++			createHr = result.Create( dest, GENERIC_WRITE, 0, CREATE_NEW );
++			if( SUCCEEDED( createHr ) ) break;
++			if( createHr != HRESULT_FROM_WIN32( ERROR_FILE_EXISTS ) &&
++				createHr != HRESULT_FROM_WIN32( ERROR_ALREADY_EXISTS ) ) break;
++		}
++		if( FAILED( createHr ) )
++			return transcribeError( L"Cannot create a unique refined copy.", createHr );
++
++		if( FAILED( result.Write( output.data(), (DWORD)output.size() ) ) || !FlushFileBuffers( result ) )
++		{
++			result.Close();
++			DeleteFileW( dest );
++			return transcribeError( L"Cannot write the refined copy." );
++		}
++		result.Close();
++		MessageBox( dest, L"Refined copy saved", MB_OK );
++	}
++	catch( ... )
++	{
++		transcribeError( L"Unable to review transcript." );
++	}
++}
++
++
+ void TranscribeDlg::updateVulkanControls()
+ {
+ 	CString exePath;
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.h b/Examples/WhisperDesktop/TranscribeDlg.h
+--- a/Examples/WhisperDesktop/TranscribeDlg.h
++++ b/Examples/WhisperDesktop/TranscribeDlg.h
+@@ -35,6 +35,7 @@
+ 		ON_BUTTON_CLICK( IDC_BROWSE_MEDIA, onBrowseMedia )
+ 		ON_BUTTON_CLICK( IDC_BROWSE_RESULT, onBrowseOutput )
+ 		ON_BUTTON_CLICK( IDC_TRANSCRIBE, onTranscribe )
++		ON_BUTTON_CLICK( IDC_REFINE_TERMS, onRefineOutput )
+ 		ON_BUTTON_CLICK( IDC_VAD_ENABLE, onVadChange )
+ 		ON_BUTTON_CLICK( IDC_VAD_BROWSE, onBrowseVadModel )
+ 		ON_BUTTON_CLICK( IDC_CAPTURE, onCapture )
+@@ -90,6 +91,7 @@
+ 		CButton vulkanEnabled;
+ 		void updateVulkanControls();
+ 	void onBrowseVadModel();
++	void onRefineOutput();
+ 	void onVadChange();
+ 	void updateVadControls();
+ 	CButton useInputFolder;
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.rc b/Examples/WhisperDesktop/WhisperDesktop.rc
+--- a/Examples/WhisperDesktop/WhisperDesktop.rc
++++ b/Examples/WhisperDesktop/WhisperDesktop.rc
+@@ -79,6 +79,7 @@
+     EDITTEXT        IDC_PATH_RESULT,14,84,266,12,ES_AUTOHSCROLL | WS_DISABLED
+     PUSHBUTTON      "...",IDC_BROWSE_RESULT,281,84,15,12,WS_DISABLED
+     LTEXT           "Transcribing the audio, please wait…",IDC_PENDING_TEXT,15,107,121,8,NOT WS_VISIBLE | WS_TABSTOP
++    PUSHBUTTON      "Refine existing output...",IDC_REFINE_TERMS,139,100,102,14
+     PUSHBUTTON      "Transcribe",IDC_TRANSCRIBE,246,100,50,14
+     CONTROL         "",IDC_TRANSCRIBE_PROGRESS,"msctls_progress32",PBS_SMOOTH | NOT WS_VISIBLE | WS_BORDER,14,121,281,6
+ 
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+@@ -110,6 +110,7 @@
+     <ClInclude Include="LoadModelDlg.h" />
+     <ClInclude Include="TranscribeDlg.h" />
+     <ClInclude Include="OutputPath.h" />
++    <ClInclude Include="TechnicalRefinement.h" />
+     <ClInclude Include="SileroVad.h" />
+     <ClInclude Include="Utils\miscUtils.h" />
+     <ClInclude Include="stdafx.h" />
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+@@ -63,6 +63,9 @@
+     <ClInclude Include="OutputPath.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
++    <ClInclude Include="TechnicalRefinement.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
+     <ClInclude Include="Utils\LanguageDropdown.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
+diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
+--- a/Tools/PortableTests/main.cpp
++++ b/Tools/PortableTests/main.cpp
+@@ -1,5 +1,6 @@
+ // g++ -std=c++17 -O2 Tools/PortableTests/main.cpp -o portable-tests
+ #include "../../Examples/WhisperDesktop/VadPlan.h"
++#include "../../Examples/WhisperDesktop/TechnicalRefinement.h"
+ #include "../../Whisper/Whisper/DecodeFallback.h"
+ #include "../../Whisper/Whisper/CheckedTensorSize.h"
+ #include "../../Whisper/Whisper/TranscribeCppGguf.h"
+@@ -409,6 +410,43 @@
+ 		CHECK_TRUE( !repeating( v ) );
+ 		v.resize( 6, b.cues[0] ); CHECK_TRUE( repeating( v ) );
+ 	}
++
++	{
++		using namespace WhisperDesktop::Refinement;
++		const std::string prefix = "\xef\xbb\xbf" "1\r\n00:00:00,000 --> 00:00:02,000\r\n";
++		std::string input = prefix + u8"وی پی ان، فعال است\r\n\r\n";
++		auto e = suggest( input, Format::Srt );
++		CHECK_TRUE( e.size() == 1 );
++		if( !e.empty() )
++		{
++			CHECK_TRUE( !e[0].observed && !e[0].dictionary );
++			input.replace( e[0].begin, e[0].end-e[0].begin, e[0].term );
++			CHECK_TRUE( input == prefix + "VPN، فعال است\r\n\r\n" );
++		}
++		CHECK_TRUE( suggest( u8"وی پی ان دی\nوی، پی ان\nوی پی\nان", Format::Text ).empty() );
++		CHECK_TRUE( suggest( u8"ای پی آی API EPI", Format::Text ).empty() );
++
++		e = suggest( u8"[00:00:00.000 --> 00:00:01.000]  وي پي ان و دی ان اس\nVPN", Format::Text );
++		CHECK_TRUE( e.size() == 2 && e[0].observed && e[0].term == "VPN" && e[1].term == "DNS" );
++
++		e = suggest( u8"WEBVTT\n\nNOTE metadata\nignored\n\n00:00.000 --> 00:01.000\nبی بی سی\n\n00:01.000 --> 00:02.000\nBBC\n\n", Format::Vtt );
++		CHECK_TRUE( e.size() == 1 && e[0].term == "BBC" && e[0].observed );
++
++		e = suggest( u8"ای اس را فعال کن؛ یوزج زیاد شد. فیک، یوآرلز را ببین. تیلش اف را اجرا کن.", Format::Text );
++		CHECK_TRUE( e.size() == 4 );
++		if( e.size() == 4 )
++		{
++			CHECK_TRUE( e[0].term == "AES" && e[0].dictionary );
++			CHECK_TRUE( e[1].term == "Usage" && e[1].dictionary );
++			CHECK_TRUE( e[2].term == "Fake URLs" && e[2].dictionary );
++			CHECK_TRUE( e[3].term == "tail -f" && e[3].dictionary );
++		}
++		CHECK_TRUE( suggest( u8"پریوزشده", Format::Text ).empty() );
++
++		e = suggest( u8"VPN and وی پی ان", Format::Text );
++		CHECK_TRUE( e.size() == 1 && e[0].observed && !e[0].dictionary );
++	}
++
+ 	std::printf( failures ? "%d failures\n" : "All portable tests passed\n", failures );
+ 	return failures ? 1 : 0;
+ }

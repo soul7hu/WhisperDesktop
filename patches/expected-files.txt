@@ -15,6 +15,7 @@ Examples/WhisperDesktop/OutputPath.h
 Examples/WhisperDesktop/Resource.h
 Examples/WhisperDesktop/SileroVad.cpp
 Examples/WhisperDesktop/SileroVad.h
+Examples/WhisperDesktop/TechnicalRefinement.h
 Examples/WhisperDesktop/TranscribeDlg.cpp
 Examples/WhisperDesktop/TranscribeDlg.h
 Examples/WhisperDesktop/Utils/miscUtils.cpp

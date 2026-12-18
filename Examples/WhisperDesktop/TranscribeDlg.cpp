@@ -5,6 +5,7 @@
 #include "VadPlan.h"
 #include "GgufCli.h"
 #include "OutputPath.h"
+#include "TechnicalRefinement.h"
 #include <deque>
 #include <mfapi.h>
 #include <mfidl.h>
@@ -169,7 +170,7 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 		{
 			languageSelector, GetDlgItem( IDC_TRANSLATE ),
 			sourceMediaPath, GetDlgItem( IDC_BROWSE_MEDIA ),
-			transcribeOutFormat, useInputFolder, vulkanEnabled,
+			transcribeOutFormat, useInputFolder, vulkanEnabled, GetDlgItem( IDC_REFINE_TERMS ),
 			transcribeOutputPath, GetDlgItem( IDC_BROWSE_RESULT ),
 			GetDlgItem( IDCANCEL ),
 			GetDlgItem( IDC_BACK ),
@@ -449,6 +450,114 @@ static bool chooseUnusedOutputPath( const CString& requested, CString& result )
 	}
 	return false;
 }
+
+
+// Standalone transcript refinement. It never opens source media or changes the
+// selected output path, and it always writes a separate copy.
+void TranscribeDlg::onRefineOutput()
+{
+	using namespace WhisperDesktop::Refinement;
+	CString path;
+	transcribeOutputPath.GetWindowText( path );
+	if( !PathFileExists( path ) ) path.Empty();
+	if( !getOpenFileName( m_hWnd, L"Refine Persian transcript - select TXT, segment SRT or VTT",
+		L"WhisperDesktop transcripts\0*.txt;*.srt;*.vtt\0\0", path ) ) return;
+
+	CString ext = path.Right( 4 );
+	ext.MakeLower();
+	if( ext != L".txt" && ext != L".srt" && ext != L".vtt" )
+		return transcribeError( L"Select a TXT, segment SRT or VTT file." );
+
+	try
+	{
+		CAtlFile input;
+		ULONGLONG length = 0;
+		if( FAILED( input.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING ) ) ||
+			FAILED( input.GetSize( length ) ) || !length || length > 4 * 1024 * 1024 )
+			return transcribeError( L"Cannot read transcript. Select a nonempty file up to 4 MiB." );
+
+		std::string file( (size_t)length, '\0' );
+		DWORD got = 0;
+		if( FAILED( input.Read( file.data(), (DWORD)length, got ) ) || got != length ||
+			file.find( '\0' ) != std::string::npos ||
+			!MultiByteToWideChar( CP_UTF8, MB_ERR_INVALID_CHARS, file.data(), (int)length, nullptr, 0 ) )
+			return transcribeError( L"Could not read a valid UTF-8 transcript." );
+
+		const auto edits = suggest( file, ext == L".txt" ? Format::Text : ext == L".srt" ? Format::Srt : Format::Vtt );
+		std::string output;
+		size_t pos = 0, number = 0;
+		for( const auto& edit : edits )
+		{
+			if( edit.begin < pos || edit.end < edit.begin || edit.end > file.size() )
+				return transcribeError( L"An invalid refinement range was detected; no output was written." );
+
+			const size_t previousLine = file.rfind( '\n', edit.begin );
+			const size_t line = previousLine == std::string::npos ? 0 : previousLine + 1;
+			const size_t end = file.find_first_of( "\r\n", edit.end );
+			const std::string context = file.substr( line, end == std::string::npos ? std::string::npos : end - line );
+			const std::string original = file.substr( edit.begin, edit.end - edit.begin );
+
+			const wchar_t* evidence = edit.dictionary ?
+				L"Curated Persian pronunciation match; check the context." :
+				( edit.observed ?
+					L"This acronym also appears elsewhere in the transcript; this is not audio verification." :
+					L"Common acronym pattern; this is not audio verification." );
+			CString prompt;
+			prompt.Format( L"%zu of %zu: Replace %s with %s?\n%s\n\n%s\n\nYes: accept this occurrence. No: skip. Cancel: discard all.",
+				++number, edits.size(), (LPCWSTR)CA2W( original.c_str(), CP_UTF8 ),
+				(LPCWSTR)CA2W( edit.term.c_str(), CP_UTF8 ), evidence,
+				(LPCWSTR)CA2W( context.c_str(), CP_UTF8 ) );
+
+			const int choice = MessageBox( prompt, L"Review Persian terminology", MB_YESNOCANCEL | MB_DEFBUTTON2 );
+			if( choice == IDNO ) continue;
+			if( choice != IDYES ) return;
+
+			output.append( file, pos, edit.begin - pos );
+			output += edit.term;
+			pos = edit.end;
+		}
+
+		if( !pos )
+		{
+			MessageBox( edits.empty() ? L"No matching acronyms or curated terms." : L"No changes accepted.",
+				L"Refine output", MB_OK );
+			return;
+		}
+		output.append( file, pos, std::string::npos );
+
+		const CString requested = path.Left( path.GetLength() - 4 ) + L".refined" + path.Right( 4 );
+		CString dest = requested;
+		CAtlFile result;
+		HRESULT createHr = E_FAIL;
+		for( uint32_t attempt = 0; attempt < 100; ++attempt )
+		{
+			if( attempt != 0 || PathFileExists( dest ) )
+			{
+				if( !chooseUnusedOutputPath( requested, dest ) ) break;
+			}
+			createHr = result.Create( dest, GENERIC_WRITE, 0, CREATE_NEW );
+			if( SUCCEEDED( createHr ) ) break;
+			if( createHr != HRESULT_FROM_WIN32( ERROR_FILE_EXISTS ) &&
+				createHr != HRESULT_FROM_WIN32( ERROR_ALREADY_EXISTS ) ) break;
+		}
+		if( FAILED( createHr ) )
+			return transcribeError( L"Cannot create a unique refined copy.", createHr );
+
+		if( FAILED( result.Write( output.data(), (DWORD)output.size() ) ) || !FlushFileBuffers( result ) )
+		{
+			result.Close();
+			DeleteFileW( dest );
+			return transcribeError( L"Cannot write the refined copy." );
+		}
+		result.Close();
+		MessageBox( dest, L"Refined copy saved", MB_OK );
+	}
+	catch( ... )
+	{
+		transcribeError( L"Unable to review transcript." );
+	}
+}
+
 
 void TranscribeDlg::updateVulkanControls()
 {

@@ -1,5 +1,6 @@
 // g++ -std=c++17 -O2 Tools/PortableTests/main.cpp -o portable-tests
 #include "../../Examples/WhisperDesktop/VadPlan.h"
+#include "../../Examples/WhisperDesktop/TechnicalRefinement.h"
 #include "../../Whisper/Whisper/DecodeFallback.h"
 #include "../../Whisper/Whisper/CheckedTensorSize.h"
 #include "../../Whisper/Whisper/TranscribeCppGguf.h"
@@ -409,6 +410,43 @@ int main()
 		CHECK_TRUE( !repeating( v ) );
 		v.resize( 6, b.cues[0] ); CHECK_TRUE( repeating( v ) );
 	}
+
+	{
+		using namespace WhisperDesktop::Refinement;
+		const std::string prefix = "\xef\xbb\xbf" "1\r\n00:00:00,000 --> 00:00:02,000\r\n";
+		std::string input = prefix + u8"وی پی ان، فعال است\r\n\r\n";
+		auto e = suggest( input, Format::Srt );
+		CHECK_TRUE( e.size() == 1 );
+		if( !e.empty() )
+		{
+			CHECK_TRUE( !e[0].observed && !e[0].dictionary );
+			input.replace( e[0].begin, e[0].end-e[0].begin, e[0].term );
+			CHECK_TRUE( input == prefix + "VPN، فعال است\r\n\r\n" );
+		}
+		CHECK_TRUE( suggest( u8"وی پی ان دی\nوی، پی ان\nوی پی\nان", Format::Text ).empty() );
+		CHECK_TRUE( suggest( u8"ای پی آی API EPI", Format::Text ).empty() );
+
+		e = suggest( u8"[00:00:00.000 --> 00:00:01.000]  وي پي ان و دی ان اس\nVPN", Format::Text );
+		CHECK_TRUE( e.size() == 2 && e[0].observed && e[0].term == "VPN" && e[1].term == "DNS" );
+
+		e = suggest( u8"WEBVTT\n\nNOTE metadata\nignored\n\n00:00.000 --> 00:01.000\nبی بی سی\n\n00:01.000 --> 00:02.000\nBBC\n\n", Format::Vtt );
+		CHECK_TRUE( e.size() == 1 && e[0].term == "BBC" && e[0].observed );
+
+		e = suggest( u8"ای اس را فعال کن؛ یوزج زیاد شد. فیک، یوآرلز را ببین. تیلش اف را اجرا کن.", Format::Text );
+		CHECK_TRUE( e.size() == 4 );
+		if( e.size() == 4 )
+		{
+			CHECK_TRUE( e[0].term == "AES" && e[0].dictionary );
+			CHECK_TRUE( e[1].term == "Usage" && e[1].dictionary );
+			CHECK_TRUE( e[2].term == "Fake URLs" && e[2].dictionary );
+			CHECK_TRUE( e[3].term == "tail -f" && e[3].dictionary );
+		}
+		CHECK_TRUE( suggest( u8"پریوزشده", Format::Text ).empty() );
+
+		e = suggest( u8"VPN and وی پی ان", Format::Text );
+		CHECK_TRUE( e.size() == 1 && e[0].observed && !e[0].dictionary );
+	}
+
 	std::printf( failures ? "%d failures\n" : "All portable tests passed\n", failures );
 	return failures ? 1 : 0;
 }
