@@ -445,10 +445,10 @@ int main()
 
 		// Audio evidence is only available when the transcript carries cue timing.
 		uint64_t cueBegin = 0, cueEnd = 0;
-		e = suggest( std::string( "\\xEF\\xBB\\xBF" ) + "1\\r\\n00:00:01,500 --> 00:00:03,250\\r\\n" + u8"لطفاً وی پی ان را فعال کنید\\r\\n\\r\\n", Format::Srt );
-		CHECK_TRUE( e.size() == 1 && cueTimeAt( std::string( "\\xEF\\xBB\\xBF" ) + "1\\r\\n00:00:01,500 --> 00:00:03,250\\r\\n" + u8"لطفاً وی پی ان را فعال کنید\\r\\n\\r\\n", Format::Srt, e[0].begin, cueBegin, cueEnd ) );
+		e = suggest( std::string( "\xEF\xBB\xBF" ) + "1\r\n00:00:01,500 --> 00:00:03,250\r\n" + u8"لطفاً وی پی ان را فعال کنید\r\n\r\n", Format::Srt );
+		CHECK_TRUE( e.size() == 1 && cueTimeAt( std::string( "\xEF\xBB\xBF" ) + "1\r\n00:00:01,500 --> 00:00:03,250\r\n" + u8"لطفاً وی پی ان را فعال کنید\r\n\r\n", Format::Srt, e[0].begin, cueBegin, cueEnd ) );
 		CHECK_TRUE( cueBegin == 15'000'000ull && cueEnd == 32'500'000ull );
-		const std::string timedTxt = std::string( "[00:00:01.000 --> 00:00:02.500]  " ) + u8"وی پی ان را فعال کن\\n";
+		const std::string timedTxt = std::string( "[00:00:01.000 --> 00:00:02.500]  " ) + u8"وی پی ان را فعال کن\n";
 		e = suggest( timedTxt, Format::Text );
 		CHECK_TRUE( e.size() == 1 && cueTimeAt( timedTxt, Format::Text, e[0].begin, cueBegin, cueEnd ) );
 		CHECK_TRUE( cueBegin == 10'000'000ull && cueEnd == 25'000'000ull );

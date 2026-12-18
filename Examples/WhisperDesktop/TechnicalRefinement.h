@@ -5,6 +5,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include <utility>
 
 namespace WhisperDesktop::Refinement
 {
@@ -257,7 +258,7 @@ namespace WhisperDesktop::Refinement
 	inline bool parseClock( const string& value, uint64_t& ticks )
 	{
 		size_t p = 0;
-		while( p < value.size() && ( value[p] == ' ' || value[p] == '\\t' || value[p] == '[' ) ) ++p;
+		while( p < value.size() && ( value[p] == ' ' || value[p] == '\t' || value[p] == '[' ) ) ++p;
 		auto readNumber = [&]( uint64_t& number ) -> bool
 		{
 			const size_t begin = p;
@@ -321,11 +322,11 @@ namespace WhisperDesktop::Refinement
 		uint64_t& begin, uint64_t& end )
 	{
 		if( offset > file.size() ) return false;
-		const size_t lineStartAt = offset == 0 ? 0 : file.rfind( '\\n', offset - 1 );
+		const size_t lineStartAt = offset == 0 ? 0 : file.rfind( '\n', offset - 1 );
 		const size_t lineStart = lineStartAt == string::npos ? 0 : lineStartAt + 1;
 		if( format == Format::Text )
 		{
-			const size_t lineEnd = file.find_first_of( "\\r\\n", lineStart );
+			const size_t lineEnd = file.find_first_of( "\r\n", lineStart );
 			return parseTimeRange( file.substr( lineStart,
 				lineEnd == string::npos ? string::npos : lineEnd - lineStart ), begin, end );
 		}
@@ -334,7 +335,7 @@ namespace WhisperDesktop::Refinement
 		for( unsigned depth = 0; depth < 8 && cursor > 0; ++depth )
 		{
 			const size_t previousEnd = cursor - 1;
-			const size_t previousBreak = previousEnd == 0 ? string::npos : file.rfind( '\\n', previousEnd - 1 );
+			const size_t previousBreak = previousEnd == 0 ? string::npos : file.rfind( '\n', previousEnd - 1 );
 			const size_t previousStart = previousBreak == string::npos ? 0 : previousBreak + 1;
 			const string line = file.substr( previousStart, previousEnd - previousStart );
 			if( parseTimeRange( line, begin, end ) ) return true;
