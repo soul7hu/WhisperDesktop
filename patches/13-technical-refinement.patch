@@ -467,7 +467,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  			transcribeOutputPath, GetDlgItem( IDC_BROWSE_RESULT ),
  			GetDlgItem( IDCANCEL ),
  			GetDlgItem( IDC_BACK ),
-@@ -450,6 +451,380 @@ static bool chooseUnusedOutputPath( const CString& requested, CString& result )
+@@ -450,6 +451,386 @@ static bool chooseUnusedOutputPath( const CString& requested, CString& result )
  	return false;
  }
  
