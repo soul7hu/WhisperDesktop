@@ -9,7 +9,11 @@ import os
 os.chdir(Path(__file__).resolve().parents[1])
 BASE = '080e7e1037a3e5d322adf462a57e1cfe57c4da1f'
 START = 'e73e8aa1d1a01376b34ae36e6ccbf386fda3d783'
-SERIES = [('2c2f9612f5fc585dd4d38088001080454ade1122', '11-window-recovery'), ('HEAD', '12-vulkan-gguf')]
+SERIES = [
+    ('2c2f9612f5fc585dd4d38088001080454ade1122', '11-window-recovery'),
+    ('ce9b657710d48931d0ce1062f7a90f84287f24b4', '12-vulkan-gguf'),
+    ('HEAD', '13-technical-refinement'),
+]
 
 def git(*args):
     return subprocess.check_output(('git', *args))
