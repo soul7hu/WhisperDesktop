@@ -372,6 +372,22 @@ int main()
 		CHECK_TRUE( pcm[ 0 ] == 0 && pcm[ 1 ] == 32767 && pcm[ 2 ] == -32767 && pcm[ 3 ] == 32767 && pcm[ 4 ] == -32767 && pcm[ 5 ] == 0 && pcm[ 6 ] == 16384 );
 	}
 
+	{
+		Whisper::Fallback::History h;
+		std::vector<int> phrase = { 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16 };
+		h.accept( phrase );
+		CHECK_TRUE( !h.suspect( phrase ) );
+		h.accept( phrase );
+		phrase[6] = 99;
+		CHECK_TRUE( h.suspect( phrase ) );
+		h.accept( {} );
+		CHECK_TRUE( !h.suspect( phrase ) );
+		std::vector<int> loop;
+		for( int i = 0; i < 4; ++i ) loop.insert( loop.end(), phrase.begin(), phrase.end() );
+		CHECK_TRUE( h.suspect( loop ) );
+		CHECK_TRUE( !h.suspect( { 1,2,1,2,1,2 } ) );
+	}
+
 	std::printf( failures ? "%d failures\n" : "All portable tests passed\n", failures );
 	return failures ? 1 : 0;
 }

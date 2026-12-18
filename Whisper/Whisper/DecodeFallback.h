@@ -44,6 +44,43 @@ namespace Whisper { namespace Fallback
 		return ids.size() > entropyWindow && entropy( ids ) < entropyThreshold;
 	}
 
+	// Compare text tokens only. A second matching window alone can be a real refrain.
+	inline bool similar( const std::vector<int>& a, const std::vector<int>& b )
+	{
+		if( a.size() < 12 || a.size() != b.size() ) return false;
+		size_t errors = 0;
+		for( size_t i = 0; i < a.size(); ++i )
+			if( a[i] != b[i] && ++errors > a.size() / 10 ) return false;
+		return true;
+	}
+
+	inline bool periodicTail( const std::vector<int>& text )
+	{
+		for( size_t period = 1; period <= 48 && period * 4 <= text.size(); ++period )
+		{
+			const size_t span = std::max<size_t>( 20, period * 4 );
+			if( span > text.size() ) continue;
+			auto start = text.end() - span;
+			if( std::equal( start, text.end() - period, start + period ) ) return true;
+		}
+		return false;
+	}
+
+	struct History
+	{
+		std::vector<int> previous;
+		bool repeated = false;
+		bool suspect( const std::vector<int>& text ) const
+		{
+			return periodicTail( text ) || ( repeated && similar( previous, text ) );
+		}
+		void accept( const std::vector<int>& text )
+		{
+			repeated = similar( previous, text );
+			previous = text;
+		}
+	};
+
 	// Draw a token with probability proportional to p^( 1 / temperature ).
 	// `unit` is a uniform random number in [ 0, 1 ). Entries with p <= 0 are never chosen. Returns -1 if nothing is usable.
 	template<class Usable>

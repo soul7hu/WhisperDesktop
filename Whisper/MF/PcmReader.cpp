@@ -325,8 +325,13 @@ HRESULT PcmReader::readNextSample()
 		pcm.clear();
 	bufferReadOffset = 0;
 
-	while( true )
+	for( unsigned empty = 0; ; ++empty )
 	{
+		if( empty >= 1024 )
+		{
+			logError( u8"Audio reader stalled for 1024 consecutive reads" );
+			return E_FAIL;
+		}
 		DWORD dwFlags = 0;
 		CComPtr<IMFSample> sample;
 
@@ -338,6 +343,11 @@ HRESULT PcmReader::readNextSample()
 			return hr;
 		}
 
+		if( dwFlags & MF_SOURCE_READERF_ERROR )
+		{
+			logError( u8"Media Foundation reported an audio stream error" );
+			return E_FAIL;
+		}
 		if( dwFlags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED )
 		{
 			// logError( u8"Media type changes ain’t supported by the library." );
@@ -369,9 +379,19 @@ HRESULT PcmReader::readNextSample()
 		if( FAILED( hr ) )
 			return hr;
 
+		if( !cbBuffer )
+		{
+			CHECK( buffer->Unlock() );
+			continue;
+		}
+		if( cbBuffer % ( sizeof( float ) * sampleHandler->readerChannelsCount() ) )
+		{
+			buffer->Unlock();
+			logError( u8"Incomplete PCM frame" );
+			return E_INVALIDARG;
+		}
 		try
 		{
-			assert( 0 == ( cbBuffer % sizeof( float ) ) );
 			const size_t countFloats = cbBuffer / sizeof( float );
 			sampleHandler->appendPcm( pcm, pAudioData, countFloats );
 		}
@@ -413,6 +433,8 @@ HRESULT PcmReader::readChunk( PcmMonoChunk& mono, PcmStereoChunk* stereo )
 			if( hr != E_EOF )
 				return hr;
 			m_readerEndOfFile = true;
+			// readNextSample compacted pcm. Recompute off before copying the final chunk.
+			continue;
 		}
 
 		if( availableSamples > 0 )

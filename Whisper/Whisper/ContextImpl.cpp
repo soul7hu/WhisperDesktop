@@ -579,6 +579,7 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 		CHECK( context.clearState() );
 	}
 
+	Fallback::History history;
 	while( true )
 	{
 		if( nullptr != progress.pfn )
@@ -642,7 +643,7 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 		{
 			std::vector<sTokenData> tokens;
 			int resultLen = 0, seekDelta = 0;
-			double score = -INFINITY;
+			bool fresh = false;
 			float temperature = 0;
 		};
 		Attempt best;
@@ -652,7 +653,7 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 		{
 		temperature = Fallback::temperatures[ attempt ];
 		rng.seed( (uint32_t)( 1234 + attempt ) );
-		prompt = basePrompt;
+		prompt = attempt == 0 ? basePrompt : prompt_init;
 		n_past = 0;
 		seek_delta = 100 * WHISPER_CHUNK_SIZE;
 		result_len = 0;
@@ -741,47 +742,43 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 				}
 			}
 		}
-		if( failed )
-			continue;
-
+		if( failed || seek_delta <= 0 || result_len <= 0 )
 		{
-			std::vector<int> ids;
-			double sumLog = 0;
-			bool hasText = false;
-			for( int k = 0; k < result_len; k++ )
-			{
-				ids.push_back( tokens_cur[ k ].id );
-				hasText |= ( tokens_cur[ k ].id < vocab.token_eot );
-				sumLog += std::log( std::max( 1e-9, (double)tokens_cur[ k ].p ) );
-			}
-			const double score = ids.empty() ? 0.0 : sumLog / (double)ids.size();
-			// An empty or text-free window is silence, no reason to retry it
-			const bool bad = hasText && Fallback::isBadDecode( ids, score );
-			if( !haveBest || score > best.score )
-			{
-				best.tokens = tokens_cur;
-				best.resultLen = result_len;
-				best.seekDelta = seek_delta;
-				best.score = score;
-				best.temperature = temperature;
-				haveBest = true;
-			}
-			if( !bad )
-			{
-				best.tokens = tokens_cur;
-				best.resultLen = result_len;
-				best.seekDelta = seek_delta;
-				best.temperature = temperature;
-				break;
-			}
-			logDebug( u8"%s: decoding attempt %zu at temperature %g looks broken, average log probability %g", __func__, attempt + 1, temperature, score );
+			logDebug( u8"%s: attempt %zu at %d cs missing a usable timestamp", __func__, attempt + 1, seek );
+			continue;
 		}
+		std::vector<int> textIds;
+		double sumLog = 0;
+		for( int k = 0; k < result_len; ++k )
+		{
+			const auto& token = tokens_cur[k];
+			if( token.id >= vocab.token_eot ) continue;
+			textIds.push_back( token.id );
+			sumLog += std::log( std::max( 1e-9, (double)token.p ) );
+		}
+		const double score = textIds.empty() ? 0.0 : sumLog / textIds.size();
+		const bool loop = history.suspect( textIds );
+		if( loop || Fallback::isBadDecode( textIds, score ) )
+		{
+			logDebug( u8"%s: reject at %d cs, attempt %zu T=%g loop=%d logp=%g entropy=%g", __func__, seek,
+				attempt + 1, temperature, (int)loop, score, Fallback::entropy( textIds ) );
+			continue;
+		}
+		history.accept( textIds );
+		best.tokens = tokens_cur;
+		best.resultLen = result_len;
+		best.seekDelta = seek_delta;
+		best.temperature = temperature;
+		best.fresh = attempt != 0 || textIds.empty() || history.repeated;
+		haveBest = true;
+		break;
 		}	// attempts
 		temperature = 0;
 
 		if( !haveBest )
 		{
-			logError( u8"%s: failed to generate timestamp token - skipping one second", __func__ );
+			logError( u8"%s: retries exhausted; skipping [%d,%d) cs", __func__, seek, seek + 100 );
+			prompt_past.clear();
 			seek += 100;
 			continue;
 		}
@@ -793,7 +790,7 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 		tokens_cur.resize( result_len );
 
 		// Text sampled at a high temperature is a poor prompt for the next window
-		if( best.temperature > 0.5f )
+		if( best.fresh || best.temperature > 0.5f || params.flag( eFullParamsFlags::NoContext ) )
 			prompt_past.clear();
 		else
 			for( const auto& r : tokens_cur )
