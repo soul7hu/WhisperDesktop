@@ -443,6 +443,28 @@ int main()
 		}
 		CHECK_TRUE( suggest( u8"پریوزشده", Format::Text ).empty() );
 
+		// Audio evidence is only available when the transcript carries cue timing.
+		uint64_t cueBegin = 0, cueEnd = 0;
+		e = suggest( std::string( "\\xEF\\xBB\\xBF" ) + "1\\r\\n00:00:01,500 --> 00:00:03,250\\r\\n" + u8"لطفاً وی پی ان را فعال کنید\\r\\n\\r\\n", Format::Srt );
+		CHECK_TRUE( e.size() == 1 && cueTimeAt( std::string( "\\xEF\\xBB\\xBF" ) + "1\\r\\n00:00:01,500 --> 00:00:03,250\\r\\n" + u8"لطفاً وی پی ان را فعال کنید\\r\\n\\r\\n", Format::Srt, e[0].begin, cueBegin, cueEnd ) );
+		CHECK_TRUE( cueBegin == 15'000'000ull && cueEnd == 32'500'000ull );
+		const std::string timedTxt = std::string( "[00:00:01.000 --> 00:00:02.500]  " ) + u8"وی پی ان را فعال کن\\n";
+		e = suggest( timedTxt, Format::Text );
+		CHECK_TRUE( e.size() == 1 && cueTimeAt( timedTxt, Format::Text, e[0].begin, cueBegin, cueEnd ) );
+		CHECK_TRUE( cueBegin == 10'000'000ull && cueEnd == 25'000'000ull );
+		const std::string untimed = u8"لطفاً وی پی ان را فعال کنید";
+		e = suggest( untimed, Format::Text );
+		CHECK_TRUE( e.size() == 1 && !cueTimeAt( untimed, Format::Text, e[0].begin, cueBegin, cueEnd ) );
+
+		// Audio must explicitly contain the curated target plus two matching anchors.
+		CHECK_TRUE( audioSupportsCandidate( u8"لطفاً ", u8" را فعال کنید", "VPN", u8"لطفاً VPN را فعال کنید" ) );
+		CHECK_TRUE( !audioSupportsCandidate( u8"لطفاً ", u8" را فعال کنید", "VPN", u8"لطفاً DNS را فعال کنید" ) );
+		CHECK_TRUE( audioSupportsCandidate( u8"لطفاً ", u8" را اجرا کنید", "Fake URLs", u8"لطفاً Fake URLs را اجرا کنید" ) );
+		CHECK_TRUE( !audioSupportsCandidate( "", "", "VPN", "VPN VPN" ) );
+		CHECK_TRUE( !audioSupportsCandidate( u8"لطفاً ", u8" را فعال کنید", "VPN", u8"لطفاً VPN را حذف کنید" ) );
+		// Duplicate alignments are rejected rather than guessed.
+		CHECK_TRUE( !audioSupportsCandidate( u8"لطفاً VPN ", u8" را", "VPN", u8"لطفاً VPN VPN را" ) );
+
 		e = suggest( u8"VPN and وی پی ان", Format::Text );
 		CHECK_TRUE( e.size() == 1 && e[0].observed && !e[0].dictionary );
 	}

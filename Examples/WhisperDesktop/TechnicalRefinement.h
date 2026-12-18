@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
@@ -249,5 +250,151 @@ namespace WhisperDesktop::Refinement
 			i = j;
 		}
 		return safe;
+	}
+
+	// Parse the timestamp formats emitted by this application (SRT comma,
+	// VTT/TXT period). Also accepts WebVTT's MM:SS.mmm form.
+	inline bool parseClock( const string& value, uint64_t& ticks )
+	{
+		size_t p = 0;
+		while( p < value.size() && ( value[p] == ' ' || value[p] == '\\t' || value[p] == '[' ) ) ++p;
+		auto readNumber = [&]( uint64_t& number ) -> bool
+		{
+			const size_t begin = p;
+			number = 0;
+			while( p < value.size() && value[p] >= '0' && value[p] <= '9' )
+			{
+				const uint64_t digit = (uint64_t)( value[p++] - '0' );
+				if( number > ( UINT64_MAX - digit ) / 10 ) return false;
+				number = number * 10 + digit;
+			}
+			return p > begin;
+		};
+
+		uint64_t first = 0, second = 0, third = 0;
+		if( !readNumber( first ) || p >= value.size() || value[p++] != ':' || !readNumber( second ) )
+			return false;
+		uint64_t hours = 0, minutes = first, seconds = second;
+		if( p < value.size() && value[p] == ':' )
+		{
+			++p;
+			hours = first;
+			minutes = second;
+			if( !readNumber( third ) ) return false;
+			seconds = third;
+		}
+		if( minutes >= 60 || seconds >= 60 || p >= value.size() ||
+			( value[p] != ',' && value[p] != '.' ) ) return false;
+		++p;
+
+		uint64_t millis = 0;
+		size_t fractionalDigits = 0;
+		while( p < value.size() && value[p] >= '0' && value[p] <= '9' )
+		{
+			if( fractionalDigits < 3 ) millis = millis * 10 + (uint64_t)( value[p] - '0' );
+			++fractionalDigits;
+			++p;
+		}
+		if( fractionalDigits == 0 ) return false;
+		if( fractionalDigits == 1 ) millis *= 100;
+		else if( fractionalDigits == 2 ) millis *= 10;
+
+		if( hours > ( UINT64_MAX / 1000 - 3599999 ) / 3600 ) return false;
+		const uint64_t totalSeconds = hours * 3600 + minutes * 60 + seconds;
+		if( totalSeconds > ( UINT64_MAX / 10000 - millis ) / 1000 ) return false;
+		ticks = ( totalSeconds * 1000 + millis ) * 10000;
+		return true;
+	}
+
+	inline bool parseTimeRange( const string& line, uint64_t& begin, uint64_t& end )
+	{
+		const size_t arrow = line.find( "-->" );
+		if( arrow == string::npos ) return false;
+		if( !parseClock( line.substr( 0, arrow ), begin ) ) return false;
+		if( !parseClock( line.substr( arrow + 3 ), end ) ) return false;
+		return end > begin;
+	}
+
+	// Locate the cue timestamp belonging to a payload byte offset. Plain TXT
+	// without timestamps deliberately returns false rather than guessing timing.
+	inline bool cueTimeAt( const string& file, Format format, size_t offset,
+		uint64_t& begin, uint64_t& end )
+	{
+		if( offset > file.size() ) return false;
+		const size_t lineStartAt = offset == 0 ? 0 : file.rfind( '\\n', offset - 1 );
+		const size_t lineStart = lineStartAt == string::npos ? 0 : lineStartAt + 1;
+		if( format == Format::Text )
+		{
+			const size_t lineEnd = file.find_first_of( "\\r\\n", lineStart );
+			return parseTimeRange( file.substr( lineStart,
+				lineEnd == string::npos ? string::npos : lineEnd - lineStart ), begin, end );
+		}
+
+		size_t cursor = lineStart;
+		for( unsigned depth = 0; depth < 8 && cursor > 0; ++depth )
+		{
+			const size_t previousEnd = cursor - 1;
+			const size_t previousBreak = previousEnd == 0 ? string::npos : file.rfind( '\\n', previousEnd - 1 );
+			const size_t previousStart = previousBreak == string::npos ? 0 : previousBreak + 1;
+			const string line = file.substr( previousStart, previousEnd - previousStart );
+			if( parseTimeRange( line, begin, end ) ) return true;
+			cursor = previousStart;
+		}
+		return false;
+	}
+
+	inline std::vector<string> matchingWords( const string& source )
+	{
+		string normalized = source;
+		normalizeLine( normalized );
+		normalized = compactSpaces( normalized );
+		std::vector<string> result;
+		for( size_t at = 0; at < normalized.size(); )
+		{
+			const size_t end = normalized.find( ' ', at );
+			string word = normalized.substr( at, end == string::npos ? string::npos : end - at );
+			for( char& c : word ) if( c >= 'A' && c <= 'Z' ) c = char( c + ( 'a' - 'A' ) );
+			if( !word.empty() ) result.push_back( std::move( word ) );
+			if( end == string::npos ) break;
+			at = end + 1;
+		}
+		return result;
+	}
+
+	// The second decode must contain the exact dictionary target, a unique
+	// alignment, and at least two unchanged neighboring words. This is evidence
+	// for a human reviewer, never permission to replace text automatically.
+	inline bool audioSupportsCandidate( const string& before, const string& after,
+		const string& target, const string& heard )
+	{
+		const auto left = matchingWords( before );
+		const auto right = matchingWords( after );
+		const auto wanted = matchingWords( target );
+		const auto output = matchingWords( heard );
+		if( wanted.empty() || output.size() < wanted.size() ) return false;
+
+		size_t validAlignments = 0;
+		for( size_t at = 0; at + wanted.size() <= output.size(); ++at )
+		{
+			bool same = true;
+			for( size_t j = 0; j < wanted.size(); ++j )
+				if( output[ at + j ] != wanted[j] ) { same = false; break; }
+			if( !same ) continue;
+
+			size_t anchors = 0;
+			for( size_t distance = 1; distance <= 2 && distance <= left.size() && distance <= at; ++distance )
+			{
+				if( left[ left.size() - distance ] != output[ at - distance ] ) break;
+				++anchors;
+			}
+			const size_t afterAt = at + wanted.size();
+			for( size_t distance = 0; distance < 2 && distance < right.size() && afterAt + distance < output.size(); ++distance )
+			{
+				if( right[ distance ] != output[ afterAt + distance ] ) break;
+				++anchors;
+			}
+			if( anchors >= 2 && ++validAlignments > 1 ) return false;
+		}
+		return validAlignments == 1;
 	}
 }

@@ -452,8 +452,160 @@ static bool chooseUnusedOutputPath( const CString& requested, CString& result )
 }
 
 
-// Standalone transcript refinement. It never opens source media or changes the
-// selected output path, and it always writes a separate copy.
+namespace
+{
+	struct RefinementAudioEvidence
+	{
+		bool hasText = false;
+		bool supportsCandidate = false;
+		float minimumProbability = 1.0f;
+		std::string heard;
+	};
+
+	static void refinementContextForEdit( const std::string& file,
+		const WhisperDesktop::Refinement::Edit& edit,
+		WhisperDesktop::Refinement::Format format,
+		std::string& before, std::string& after )
+	{
+		const size_t previous = edit.begin == 0 ? std::string::npos : file.rfind( '\\n', edit.begin - 1 );
+		const size_t lineStart = previous == std::string::npos ? 0 : previous + 1;
+		const size_t lineEnd = file.find_first_of( "\\r\\n", edit.end );
+		size_t payloadStart = lineStart;
+		if( format == WhisperDesktop::Refinement::Format::Text )
+		{
+			const size_t close = file.find( ']', lineStart );
+			if( close != std::string::npos && close < edit.begin )
+			{
+				payloadStart = close + 1;
+				while( payloadStart < edit.begin && ( file[payloadStart] == ' ' || file[payloadStart] == '\\t' ) )
+					++payloadStart;
+			}
+		}
+		before = file.substr( payloadStart, edit.begin - payloadStart );
+		after = file.substr( edit.end, lineEnd == std::string::npos ? std::string::npos : lineEnd - edit.end );
+	}
+
+	static bool verifyRefinementAudio( const std::string& file,
+		WhisperDesktop::Refinement::Format format,
+		const WhisperDesktop::Refinement::Edit& edit,
+		const std::string& before, const std::string& after,
+		Whisper::iAudioBuffer* audio, Whisper::iContext* verifier,
+		RefinementAudioEvidence& evidence )
+	{
+		using namespace Whisper;
+		using namespace WhisperDesktop::Refinement;
+		constexpr uint64_t second = 10'000'000;
+		uint64_t cueBegin = 0, cueEnd = 0;
+		if( !audio || !verifier || !cueTimeAt( file, format, edit.begin, cueBegin, cueEnd ) ||
+			cueEnd <= cueBegin || cueEnd - cueBegin > 23 * second )
+			return false;
+
+		const float* const pcm = audio->getPcmMono();
+		const size_t samples = audio->countSamples();
+		if( !pcm || !samples ) return false;
+		const uint64_t duration = (uint64_t)samples * 625;
+		if( cueEnd > duration ) return false;
+
+		const uint64_t clipBegin = cueBegin > 2 * second ? cueBegin - 2 * second : 0;
+		const uint64_t clipEnd = std::min( duration, cueEnd + 2 * second );
+		const size_t firstSample = (size_t)( clipBegin / 625 );
+		const size_t lastSample = (size_t)( clipEnd / 625 );
+		if( lastSample <= firstSample || lastSample > samples ) return false;
+
+		CComPtr<iAudioBuffer> clip;
+		if( FAILED( createVadSpeechBuffer( pcm + firstSample, lastSample - firstSample, 0, clip ) ) )
+			return false;
+
+		sFullParams params{};
+		if( FAILED( verifier->fullDefaultParams( eSamplingStrategy::Greedy, &params ) ) )
+			return false;
+		params.language = findLanguageKeyA( "fa" );
+		params.setFlag( eFullParamsFlags::NoContext );
+		params.resetFlag( eFullParamsFlags::PrintRealtime );
+		params.resetFlag( eFullParamsFlags::Translate );
+		if( verifier->runFull( params, clip ) != S_OK )
+			return false;
+
+		CComPtr<iTranscribeResult> result;
+		sTranscribeLength length{};
+		if( FAILED( verifier->getResults( eResultFlags::Tokens | eResultFlags::Timestamps, &result ) ) ||
+			FAILED( result->getSize( length ) ) || !result->getTokens() || !length.countTokens )
+			return false;
+
+		for( uint32_t i = 0; i < length.countTokens; ++i )
+		{
+			const sToken& token = result->getTokens()[i];
+			if( token.flags & eTokenFlags::Special ) continue;
+			if( !token.text || !( token.probability >= 0.0f && token.probability <= 1.0f ) )
+				return false;
+			evidence.minimumProbability = std::min( evidence.minimumProbability, token.probability );
+			evidence.heard += token.text;
+		}
+		if( evidence.heard.empty() ) return false;
+
+		evidence.hasText = true;
+		evidence.supportsCandidate = evidence.minimumProbability >= 0.80f &&
+			audioSupportsCandidate( before, after, edit.term, evidence.heard );
+		return true;
+	}
+
+	static HRESULT writeAtomicRefinedCopy( const CString& requested,
+		const std::string& contents, CString& savedPath )
+	{
+		for( uint32_t attempt = 0; attempt < 100; ++attempt )
+		{
+			CString destination = requested;
+			if( attempt != 0 || PathFileExists( destination ) )
+			{
+				if( !chooseUnusedOutputPath( requested, destination ) ) break;
+			}
+
+			CString temporary;
+			temporary.Format( L"%s.tmp.%lu.%llu", (LPCWSTR)destination,
+				GetCurrentProcessId(), (unsigned long long)( GetTickCount64() + attempt ) );
+			CAtlFile file;
+			HRESULT hr = file.Create( temporary, GENERIC_WRITE, 0, CREATE_NEW );
+			if( FAILED( hr ) )
+			{
+				const DWORD error = GetLastError();
+				if( error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS ) continue;
+				return hr;
+			}
+
+			hr = file.Write( contents.data(), (DWORD)contents.size() );
+			if( FAILED( hr ) || !FlushFileBuffers( file ) )
+			{
+				const DWORD error = FAILED( hr ) ? HRESULT_CODE( hr ) : GetLastError();
+				file.Close();
+				DeleteFileW( temporary );
+				return FAILED( hr ) ? hr : HRESULT_FROM_WIN32( error );
+			}
+			hr = file.Close();
+			if( FAILED( hr ) )
+			{
+				DeleteFileW( temporary );
+				return hr;
+			}
+
+			// Same-directory rename; no REPLACE_EXISTING means a competing or
+			// pre-existing output can never be overwritten.
+			if( MoveFileExW( temporary, destination, MOVEFILE_WRITE_THROUGH ) )
+			{
+				savedPath = destination;
+				return S_OK;
+			}
+			const DWORD error = GetLastError();
+			DeleteFileW( temporary );
+			if( error != ERROR_FILE_EXISTS && error != ERROR_ALREADY_EXISTS )
+				return HRESULT_FROM_WIN32( error );
+		}
+		return HRESULT_FROM_WIN32( ERROR_FILE_EXISTS );
+	}
+}
+
+
+// Standalone transcript refinement. Audio verification is optional and uses
+// the already-loaded Whisper model; transcript-only review remains available.
 void TranscribeDlg::onRefineOutput()
 {
 	using namespace WhisperDesktop::Refinement;
@@ -461,7 +613,7 @@ void TranscribeDlg::onRefineOutput()
 	transcribeOutputPath.GetWindowText( path );
 	if( !PathFileExists( path ) ) path.Empty();
 	if( !getOpenFileName( m_hWnd, L"Refine Persian transcript - select TXT, segment SRT or VTT",
-		L"WhisperDesktop transcripts\0*.txt;*.srt;*.vtt\0\0", path ) ) return;
+		L"WhisperDesktop transcripts\\0*.txt;*.srt;*.vtt\\0\\0", path ) ) return;
 
 	CString ext = path.Right( 4 );
 	ext.MakeLower();
@@ -476,14 +628,72 @@ void TranscribeDlg::onRefineOutput()
 			FAILED( input.GetSize( length ) ) || !length || length > 4 * 1024 * 1024 )
 			return transcribeError( L"Cannot read transcript. Select a nonempty file up to 4 MiB." );
 
-		std::string file( (size_t)length, '\0' );
+		std::string file( (size_t)length, '\\0' );
 		DWORD got = 0;
 		if( FAILED( input.Read( file.data(), (DWORD)length, got ) ) || got != length ||
-			file.find( '\0' ) != std::string::npos ||
+			file.find( '\\0' ) != std::string::npos ||
 			!MultiByteToWideChar( CP_UTF8, MB_ERR_INVALID_CHARS, file.data(), (int)length, nullptr, 0 ) )
 			return transcribeError( L"Could not read a valid UTF-8 transcript." );
 
-		const auto edits = suggest( file, ext == L".txt" ? Format::Text : ext == L".srt" ? Format::Srt : Format::Vtt );
+		const Format format = ext == L".txt" ? Format::Text : ext == L".srt" ? Format::Srt : Format::Vtt;
+		const auto edits = suggest( file, format );
+		if( edits.empty() )
+		{
+			MessageBox( L"No matching acronyms or curated terms.", L"Refine output", MB_OK );
+			return;
+		}
+
+		CComPtr<Whisper::iAudioBuffer> audio;
+		CComPtr<Whisper::iContext> audioVerifier;
+		unsigned audioAttempts = 0;
+		bool hasTimedCandidate = false;
+		for( const auto& edit : edits )
+		{
+			uint64_t begin = 0, finish = 0;
+			if( cueTimeAt( file, format, edit.begin, begin, finish ) && finish > begin &&
+				finish - begin <= 23 * 10'000'000ULL )
+			{
+				hasTimedCandidate = true;
+				break;
+			}
+		}
+		if( hasTimedCandidate )
+		{
+			const int choice = MessageBox(
+				L"Would you like an optional second Whisper pass against the original audio?\\n\\nYes: select the original audio and re-check up to 24 timestamped candidates.\\nNo: use transcript-only suggestions.\\nCancel: stop.",
+				L"Audio-assisted terminology check", MB_ICONQUESTION | MB_YESNOCANCEL | MB_DEFBUTTON2 );
+			if( choice == IDCANCEL ) return;
+			if( choice == IDYES )
+			{
+				if( !appState.model )
+					return transcribeError( L"No built-in Whisper model is currently loaded for the optional audio check." );
+
+				CString audioPath;
+				sourceMediaPath.GetWindowText( audioPath );
+				if( !PathFileExists( audioPath ) ) audioPath.Empty();
+				if( !getOpenFileName( m_hWnd, L"Select the original audio for verification",
+					L"Audio files\\0*.wav;*.wave;*.mp3;*.flac;*.wma;*.mp4;*.m4a;*.mkv\\0All files\\0*.*\\0\\0", audioPath ) )
+					return;
+
+				CComPtr<Whisper::iAudioReader> reader;
+				int64_t audioDuration = 0;
+				HRESULT audioHr = appState.mediaFoundation->openAudioFile( audioPath, false, &reader );
+				if( FAILED( audioHr ) || !reader || FAILED( reader->getDuration( audioDuration ) ) ||
+					audioDuration <= 0 || audioDuration > 90LL * 60 * 10'000'000 )
+					return transcribeError( L"Audio verification supports readable recordings up to 90 minutes.", audioHr );
+
+				audioHr = appState.mediaFoundation->loadAudioFile( audioPath, false, &audio );
+				if( FAILED( audioHr ) || !audio || !audio->getPcmMono() || !audio->countSamples() )
+					return transcribeError( L"Could not load mono audio for the optional second pass.", audioHr );
+				audioHr = appState.model->createContext( &audioVerifier );
+				if( FAILED( audioHr ) || !audioVerifier )
+					return transcribeError( L"Could not create a fresh Whisper context for audio verification.", audioHr );
+			}
+		}
+		else
+			MessageBox( L"This transcript has no usable segment timestamps. Audio verification is unavailable; continuing with transcript-only suggestions.",
+				L"Audio check unavailable", MB_OK | MB_ICONINFORMATION );
+
 		std::string output;
 		size_t pos = 0, number = 0;
 		for( const auto& edit : edits )
@@ -491,22 +701,59 @@ void TranscribeDlg::onRefineOutput()
 			if( edit.begin < pos || edit.end < edit.begin || edit.end > file.size() )
 				return transcribeError( L"An invalid refinement range was detected; no output was written." );
 
-			const size_t previousLine = file.rfind( '\n', edit.begin );
+			const size_t previousLine = file.rfind( '\\n', edit.begin );
 			const size_t line = previousLine == std::string::npos ? 0 : previousLine + 1;
-			const size_t end = file.find_first_of( "\r\n", edit.end );
-			const std::string context = file.substr( line, end == std::string::npos ? std::string::npos : end - line );
+			const size_t lineEnd = file.find_first_of( "\\r\\n", edit.end );
+			const std::string context = file.substr( line, lineEnd == std::string::npos ? std::string::npos : lineEnd - line );
 			const std::string original = file.substr( edit.begin, edit.end - edit.begin );
 
-			const wchar_t* evidence = edit.dictionary ?
+			const wchar_t* baseEvidence = edit.dictionary ?
 				L"Curated Persian pronunciation match; check the context." :
 				( edit.observed ?
-					L"This acronym also appears elsewhere in the transcript; this is not audio verification." :
-					L"Common acronym pattern; this is not audio verification." );
+					L"This acronym also appears elsewhere in the transcript; that is supporting context only." :
+					L"Common acronym pattern; this is a candidate, not proof." );
+
+			CString audioNote;
+			if( audio && audioVerifier )
+			{
+				uint64_t cueBegin = 0, cueEnd = 0;
+				if( audioAttempts >= 24 )
+					audioNote = L"Audio check limit reached (24 attempts); manual review only.";
+				else if( !cueTimeAt( file, format, edit.begin, cueBegin, cueEnd ) ||
+					cueEnd <= cueBegin || cueEnd - cueBegin > 23 * 10'000'000ULL )
+					audioNote = L"No usable timestamp for this candidate; manual review only.";
+				else
+				{
+					std::string before, after;
+					refinementContextForEdit( file, edit, format, before, after );
+					RefinementAudioEvidence checked;
+					++audioAttempts;
+					if( verifyRefinementAudio( file, format, edit, before, after, audio, audioVerifier, checked ) )
+					{
+						CString heard( CA2W( checked.heard.c_str(), CP_UTF8 ) );
+						if( checked.supportsCandidate )
+							audioNote.Format( L"Second Whisper pass supports this candidate and its surrounding words (minimum token probability %.0f%%). Still review manually.\\nHeard: %s",
+							checked.minimumProbability * 100.0f, (LPCWSTR)heard );
+						else
+							audioNote.Format( L"Second Whisper pass did not confirm the exact candidate and context (minimum token probability %.0f%%). Manual review only.\\nHeard: %s",
+							checked.minimumProbability * 100.0f, (LPCWSTR)heard );
+					}
+					else
+						audioNote = L"Second Whisper pass did not produce a usable result; manual review only.";
+				}
+			}
+
+			CString audioDetails;
+			if( !audioNote.IsEmpty() )
+			{
+				audioDetails = L"\\n\\n";
+				audioDetails += audioNote;
+			}
 			CString prompt;
-			prompt.Format( L"%zu of %zu: Replace %s with %s?\n%s\n\n%s\n\nYes: accept this occurrence. No: skip. Cancel: discard all.",
+			prompt.Format( L"%zu of %zu: Replace %s with %s?\\n%s%s\\n\\n%s\\n\\nYes: accept this occurrence. No: skip. Cancel: discard all.",
 				++number, edits.size(), (LPCWSTR)CA2W( original.c_str(), CP_UTF8 ),
-				(LPCWSTR)CA2W( edit.term.c_str(), CP_UTF8 ), evidence,
-				(LPCWSTR)CA2W( context.c_str(), CP_UTF8 ) );
+				(LPCWSTR)CA2W( edit.term.c_str(), CP_UTF8 ), baseEvidence,
+				(LPCWSTR)audioDetails, (LPCWSTR)CA2W( context.c_str(), CP_UTF8 ) );
 
 			const int choice = MessageBox( prompt, L"Review Persian terminology", MB_YESNOCANCEL | MB_DEFBUTTON2 );
 			if( choice == IDNO ) continue;
@@ -519,45 +766,23 @@ void TranscribeDlg::onRefineOutput()
 
 		if( !pos )
 		{
-			MessageBox( edits.empty() ? L"No matching acronyms or curated terms." : L"No changes accepted.",
-				L"Refine output", MB_OK );
+			MessageBox( L"No changes accepted.", L"Refine output", MB_OK );
 			return;
 		}
 		output.append( file, pos, std::string::npos );
 
 		const CString requested = path.Left( path.GetLength() - 4 ) + L".refined" + path.Right( 4 );
-		CString dest = requested;
-		CAtlFile result;
-		HRESULT createHr = E_FAIL;
-		for( uint32_t attempt = 0; attempt < 100; ++attempt )
-		{
-			if( attempt != 0 || PathFileExists( dest ) )
-			{
-				if( !chooseUnusedOutputPath( requested, dest ) ) break;
-			}
-			createHr = result.Create( dest, GENERIC_WRITE, 0, CREATE_NEW );
-			if( SUCCEEDED( createHr ) ) break;
-			if( createHr != HRESULT_FROM_WIN32( ERROR_FILE_EXISTS ) &&
-				createHr != HRESULT_FROM_WIN32( ERROR_ALREADY_EXISTS ) ) break;
-		}
-		if( FAILED( createHr ) )
-			return transcribeError( L"Cannot create a unique refined copy.", createHr );
-
-		if( FAILED( result.Write( output.data(), (DWORD)output.size() ) ) || !FlushFileBuffers( result ) )
-		{
-			result.Close();
-			DeleteFileW( dest );
-			return transcribeError( L"Cannot write the refined copy." );
-		}
-		result.Close();
-		MessageBox( dest, L"Refined copy saved", MB_OK );
+		CString saved;
+		const HRESULT saveHr = writeAtomicRefinedCopy( requested, output, saved );
+		if( FAILED( saveHr ) )
+			return transcribeError( L"Cannot write the refined copy safely.", saveHr );
+		MessageBox( saved, L"Refined copy saved", MB_OK );
 	}
 	catch( ... )
 	{
 		transcribeError( L"Unable to review transcript." );
 	}
 }
-
 
 void TranscribeDlg::updateVulkanControls()
 {

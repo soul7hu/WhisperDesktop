@@ -1,22 +1,31 @@
 # Refine an existing Persian transcript
 
-Build WhisperCpp.sln in Release x64. In Transcribe Audio File, choose **Refine existing output...** and select a UTF-8 TXT, segment SRT or VTT export (up to 4 MiB). This is separate from transcription and does not open the original media. The normal application still requires loading a model to reach this dialog.
+Build WhisperCpp.sln in Release x64. In Transcribe Audio File, choose **Refine existing output...** and select a UTF-8 TXT, segment SRT or VTT export (up to 4 MiB). This is separate from transcription and never opens or changes the normal output path. The original transcript is preserved.
 
-The offline engine has two conservative sources of suggestions:
+The offline engine proposes candidates from two conservative sources:
 
-- A spelled-letter matcher for common acronyms (VPN, DNS, API, AES, GGUF, VAD, ASR, and others). If the uppercase acronym occurs elsewhere in the same file, that is only supporting context; it does not verify the current occurrence.
-- A small curated Persian-to-English pronunciation list for terms such as «ریوز» → Reuse and «یوزج» → Usage. These are exact phrase candidates, not fuzzy guesses. The list is deliberately small and is intended to grow into a user-editable terminology file after testing.
+- A spelled-letter matcher for common acronyms (VPN, DNS, API, AES, GGUF, VAD, ASR, and others).
+- A small curated Persian-to-English pronunciation list for terms such as «ریوز» → Reuse and «یوزج» → Usage. These are exact phrase candidates, not unrestricted fuzzy guesses.
 
-No AI model, internet connection, audio analysis, or automatic replacement is used. Every proposed edit requires explicit approval. The original file is never overwritten; a separate numbered `.refined` copy is created only when at least one change is accepted. Cancel discards all decisions.
+Every proposed correction still requires explicit approval. The optional **audio-assisted second pass** asks for the original audio and re-decodes only timestamped candidate cues using a fresh context from the application's already-loaded built-in Whisper model. It does not need another ASR model, model download, VAD model, internet connection or LLM. The second pass is evidence for review, not automatic permission to edit.
 
-Offsets are byte-based and edits are restricted to transcript payload lines. Timestamps, cue numbering, line endings and all unaccepted text are copied unchanged. Arabic yeh/kaf variants, zero-width non-joiners, and common Persian punctuation are normalized only for matching, not in the output.
+Audio-assisted review is limited to timestamped TXT, segment SRT and VTT cues, recordings up to 90 minutes, cues no longer than 23 seconds, and at most 24 re-decodes. Each clip includes up to two seconds of surrounding audio on both sides. A candidate is marked as supported only when the second decode contains the exact dictionary target, at least two unchanged neighboring words, a unique alignment, and a minimum token probability of 0.80. This threshold is a heuristic, not calibrated accuracy; the same recognizer can repeat its mistakes. Candidates without usable timestamps or confirmation remain manually reviewable.
 
-Use segment-level SRT, not word-level SRT. The SRT format itself does not identify whether cues came from segment or word output, so this tool cannot reliably infer that distinction. VTT metadata blocks and subtitle lines containing markup are skipped. This is a review assistant, not a proofreader: candidates are not acoustic evidence and may be wrong.
+For output originally produced by the external GGUF Vulkan CLI, audio-assisted review still uses the application's built-in Whisper model. It does not load or invoke the external GGUF CLI a second time.
 
-Portable tests:
+Audio for a 90-minute recording can require roughly 346 MB of mono PCM memory. If the original audio is unavailable, choose transcript-only review. Plain TXT without timestamps also remains transcript-only.
+
+The accepted edits are saved to a separate numbered `.refined` copy. The output is first written to a unique temporary file in the same folder, flushed, then renamed into place without replacing an existing file. Timestamps, cue numbering, line endings and all unaccepted bytes are preserved. No raw second-pass sidecar is written.
+
+Use segment-level SRT, not word-level SRT. The SRT format itself does not identify whether cues came from segment or word output, so the standalone tool cannot reliably infer that distinction. VTT metadata blocks and subtitle lines containing markup are skipped. Arabic yeh/kaf variants, zero-width non-joiners, and common Persian punctuation are normalized only for matching, not in the output.
+
+## Verification
+
+Run the portable tests:
+
 ```sh
 g++ -std=c++17 -O2 Tools/PortableTests/main.cpp -o portable-tests
 ./portable-tests
 ```
 
-Windows manual checks: test TXT, timestamped TXT, segment SRT and VTT; confirm Cancel, no-match, repeated saves, filename collisions, invalid UTF-8, Arabic-script variants, and byte-compare unchanged timestamps and unaccepted content. Also test with the source audio moved away.
+On Windows, compare transcript-only review with audio-assisted review using the same recording. Include timestamped TXT, segment SRT and VTT; test a known acronym, a multiword alias, a mismatching second decode, Cancel, repeated saves, filename collisions and a recording above the 90-minute limit. Listen to every accepted correction. The second pass does not replace human review.
