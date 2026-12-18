@@ -22,7 +22,7 @@ diff --git a/Examples/WhisperDesktop/TechnicalRefinement.h b/Examples/WhisperDes
 new file mode 100644
 --- /dev/null
 +++ b/Examples/WhisperDesktop/TechnicalRefinement.h
-@@ -0,0 +1,401 @@
+@@ -0,0 +1,424 @@
 +﻿#pragma once
 +#include <algorithm>
 +#include <cstddef>
@@ -399,29 +399,52 @@ new file mode 100644
 +		const auto output = matchingWords( heard );
 +		if( wanted.empty() || output.size() < wanted.size() ) return false;
 +
-+		size_t validAlignments = 0;
++		// A repeated target in the second decode is ambiguous even if one copy
++		// happens to sit beside matching context words.
++		size_t occurrence = string::npos;
 +		for( size_t at = 0; at + wanted.size() <= output.size(); ++at )
 +		{
 +			bool same = true;
 +			for( size_t j = 0; j < wanted.size(); ++j )
 +				if( output[ at + j ] != wanted[j] ) { same = false; break; }
 +			if( !same ) continue;
-+
-+			size_t anchors = 0;
-+			for( size_t distance = 1; distance <= 2 && distance <= left.size() && distance <= at; ++distance )
-+			{
-+				if( left[ left.size() - distance ] != output[ at - distance ] ) break;
-+				++anchors;
-+			}
-+			const size_t afterAt = at + wanted.size();
-+			for( size_t distance = 0; distance < 2 && distance < right.size() && afterAt + distance < output.size(); ++distance )
-+			{
-+				if( right[ distance ] != output[ afterAt + distance ] ) break;
-+				++anchors;
-+			}
-+			if( anchors >= 2 && ++validAlignments > 1 ) return false;
++			if( occurrence != string::npos ) return false;
++			occurrence = at;
 +		}
-+		return validAlignments == 1;
++		if( occurrence == string::npos ) return false;
++
++		const size_t afterAt = occurrence + wanted.size();
++		const size_t leftAvailable = std::min<size_t>( 2, std::min( left.size(), occurrence ) );
++		const size_t rightAvailable = std::min<size_t>( 2, std::min( right.size(), output.size() - afterAt ) );
++		auto leftMatches = [&]() -> bool
++		{
++			if( leftAvailable < 2 ) return false;
++			return left[ left.size() - 1 ] == output[ occurrence - 1 ] &&
++				left[ left.size() - 2 ] == output[ occurrence - 2 ];
++		};
++		auto rightMatches = [&]() -> bool
++		{
++			if( rightAvailable < 2 ) return false;
++			return right[0] == output[ afterAt ] && right[1] == output[ afterAt + 1 ];
++		};
++
++		if( leftAvailable >= 2 || rightAvailable >= 2 )
++			return leftMatches() || rightMatches();
++
++		// When neither side alone has two words, require every available
++		// neighboring word on both sides to agree, with two matches total.
++		size_t anchors = 0;
++		for( size_t distance = 1; distance <= leftAvailable; ++distance )
++		{
++			if( left[ left.size() - distance ] != output[ occurrence - distance ] ) return false;
++			++anchors;
++		}
++		for( size_t distance = 0; distance < rightAvailable; ++distance )
++		{
++			if( right[ distance ] != output[ afterAt + distance ] ) return false;
++			++anchors;
++		}
++		return anchors >= 2;
 +	}
 +}
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
