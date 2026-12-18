@@ -1,0 +1,252 @@
+diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
+index 99b51f0c513242516b343ba3f7a7675505735382..914666b0331557bcff81dce67c98eb9d85fc5ef1 100644
+--- a/Tools/PortableTests/main.cpp
++++ b/Tools/PortableTests/main.cpp
+@@ -372,6 +372,22 @@ int main()
+ 		CHECK_TRUE( pcm[ 0 ] == 0 && pcm[ 1 ] == 32767 && pcm[ 2 ] == -32767 && pcm[ 3 ] == 32767 && pcm[ 4 ] == -32767 && pcm[ 5 ] == 0 && pcm[ 6 ] == 16384 );
+ 	}
+ 
++	{
++		Whisper::Fallback::History h;
++		std::vector<int> phrase = { 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16 };
++		h.accept( phrase );
++		CHECK_TRUE( !h.suspect( phrase ) );
++		h.accept( phrase );
++		phrase[6] = 99;
++		CHECK_TRUE( h.suspect( phrase ) );
++		h.accept( {} );
++		CHECK_TRUE( !h.suspect( phrase ) );
++		std::vector<int> loop;
++		for( int i = 0; i < 4; ++i ) loop.insert( loop.end(), phrase.begin(), phrase.end() );
++		CHECK_TRUE( h.suspect( loop ) );
++		CHECK_TRUE( !h.suspect( { 1,2,1,2,1,2 } ) );
++	}
++
+ 	std::printf( failures ? "%d failures\n" : "All portable tests passed\n", failures );
+ 	return failures ? 1 : 0;
+ }
+diff --git a/Whisper/MF/PcmReader.cpp b/Whisper/MF/PcmReader.cpp
+index b8387aacdf53f1e8e623cfd2279c412134b4278f..60f4c1e817c3cbce9ab5b179832068ca055e3180 100644
+--- a/Whisper/MF/PcmReader.cpp
++++ b/Whisper/MF/PcmReader.cpp
+@@ -325,8 +325,13 @@ HRESULT PcmReader::readNextSample()
+ 		pcm.clear();
+ 	bufferReadOffset = 0;
+ 
+-	while( true )
++	for( unsigned empty = 0; ; ++empty )
+ 	{
++		if( empty >= 1024 )
++		{
++			logError( u8"Audio reader stalled for 1024 consecutive reads" );
++			return E_FAIL;
++		}
+ 		DWORD dwFlags = 0;
+ 		CComPtr<IMFSample> sample;
+ 
+@@ -338,6 +343,11 @@ HRESULT PcmReader::readNextSample()
+ 			return hr;
+ 		}
+ 
++		if( dwFlags & MF_SOURCE_READERF_ERROR )
++		{
++			logError( u8"Media Foundation reported an audio stream error" );
++			return E_FAIL;
++		}
+ 		if( dwFlags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED )
+ 		{
+ 			// logError( u8"Media type changes ain’t supported by the library." );
+@@ -369,9 +379,19 @@ HRESULT PcmReader::readNextSample()
+ 		if( FAILED( hr ) )
+ 			return hr;
+ 
++		if( !cbBuffer )
++		{
++			CHECK( buffer->Unlock() );
++			continue;
++		}
++		if( cbBuffer % ( sizeof( float ) * sampleHandler->readerChannelsCount() ) )
++		{
++			buffer->Unlock();
++			logError( u8"Incomplete PCM frame" );
++			return E_INVALIDARG;
++		}
+ 		try
+ 		{
+-			assert( 0 == ( cbBuffer % sizeof( float ) ) );
+ 			const size_t countFloats = cbBuffer / sizeof( float );
+ 			sampleHandler->appendPcm( pcm, pAudioData, countFloats );
+ 		}
+@@ -413,6 +433,8 @@ HRESULT PcmReader::readChunk( PcmMonoChunk& mono, PcmStereoChunk* stereo )
+ 			if( hr != E_EOF )
+ 				return hr;
+ 			m_readerEndOfFile = true;
++			// readNextSample compacted pcm. Recompute off before copying the final chunk.
++			continue;
+ 		}
+ 
+ 		if( availableSamples > 0 )
+diff --git a/Whisper/Whisper/ContextImpl.cpp b/Whisper/Whisper/ContextImpl.cpp
+index 20f965070f4b1ea43b0fff62f3848f860af5fe32..24aeac19eb7e38258300f526b1417aece837ed84 100644
+--- a/Whisper/Whisper/ContextImpl.cpp
++++ b/Whisper/Whisper/ContextImpl.cpp
+@@ -579,6 +579,7 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const
+ 		CHECK( context.clearState() );
+ 	}
+ 
++	Fallback::History history;
+ 	while( true )
+ 	{
+ 		if( nullptr != progress.pfn )
+@@ -642,7 +643,7 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const
+ 		{
+ 			std::vector<sTokenData> tokens;
+ 			int resultLen = 0, seekDelta = 0;
+-			double score = -INFINITY;
++			bool fresh = false;
+ 			float temperature = 0;
+ 		};
+ 		Attempt best;
+@@ -652,7 +653,7 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const
+ 		{
+ 		temperature = Fallback::temperatures[ attempt ];
+ 		rng.seed( (uint32_t)( 1234 + attempt ) );
+-		prompt = basePrompt;
++		prompt = attempt == 0 ? basePrompt : prompt_init;
+ 		n_past = 0;
+ 		seek_delta = 100 * WHISPER_CHUNK_SIZE;
+ 		result_len = 0;
+@@ -741,47 +742,43 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const
+ 				}
+ 			}
+ 		}
+-		if( failed )
++		if( failed || seek_delta <= 0 || result_len <= 0 )
++		{
++			logDebug( u8"%s: attempt %zu at %d cs missing a usable timestamp", __func__, attempt + 1, seek );
+ 			continue;
+-
++		}
++		std::vector<int> textIds;
++		double sumLog = 0;
++		for( int k = 0; k < result_len; ++k )
+ 		{
+-			std::vector<int> ids;
+-			double sumLog = 0;
+-			bool hasText = false;
+-			for( int k = 0; k < result_len; k++ )
+-			{
+-				ids.push_back( tokens_cur[ k ].id );
+-				hasText |= ( tokens_cur[ k ].id < vocab.token_eot );
+-				sumLog += std::log( std::max( 1e-9, (double)tokens_cur[ k ].p ) );
+-			}
+-			const double score = ids.empty() ? 0.0 : sumLog / (double)ids.size();
+-			// An empty or text-free window is silence, no reason to retry it
+-			const bool bad = hasText && Fallback::isBadDecode( ids, score );
+-			if( !haveBest || score > best.score )
+-			{
+-				best.tokens = tokens_cur;
+-				best.resultLen = result_len;
+-				best.seekDelta = seek_delta;
+-				best.score = score;
+-				best.temperature = temperature;
+-				haveBest = true;
+-			}
+-			if( !bad )
+-			{
+-				best.tokens = tokens_cur;
+-				best.resultLen = result_len;
+-				best.seekDelta = seek_delta;
+-				best.temperature = temperature;
+-				break;
+-			}
+-			logDebug( u8"%s: decoding attempt %zu at temperature %g looks broken, average log probability %g", __func__, attempt + 1, temperature, score );
++			const auto& token = tokens_cur[k];
++			if( token.id >= vocab.token_eot ) continue;
++			textIds.push_back( token.id );
++			sumLog += std::log( std::max( 1e-9, (double)token.p ) );
+ 		}
++		const double score = textIds.empty() ? 0.0 : sumLog / textIds.size();
++		const bool loop = history.suspect( textIds );
++		if( loop || Fallback::isBadDecode( textIds, score ) )
++		{
++			logDebug( u8"%s: reject at %d cs, attempt %zu T=%g loop=%d logp=%g entropy=%g", __func__, seek,
++				attempt + 1, temperature, (int)loop, score, Fallback::entropy( textIds ) );
++			continue;
++		}
++		history.accept( textIds );
++		best.tokens = tokens_cur;
++		best.resultLen = result_len;
++		best.seekDelta = seek_delta;
++		best.temperature = temperature;
++		best.fresh = attempt != 0 || textIds.empty() || history.repeated;
++		haveBest = true;
++		break;
+ 		}	// attempts
+ 		temperature = 0;
+ 
+ 		if( !haveBest )
+ 		{
+-			logError( u8"%s: failed to generate timestamp token - skipping one second", __func__ );
++			logError( u8"%s: retries exhausted; skipping [%d,%d) cs", __func__, seek, seek + 100 );
++			prompt_past.clear();
+ 			seek += 100;
+ 			continue;
+ 		}
+@@ -793,7 +790,7 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const
+ 		tokens_cur.resize( result_len );
+ 
+ 		// Text sampled at a high temperature is a poor prompt for the next window
+-		if( best.temperature > 0.5f )
++		if( best.fresh || best.temperature > 0.5f || params.flag( eFullParamsFlags::NoContext ) )
+ 			prompt_past.clear();
+ 		else
+ 			for( const auto& r : tokens_cur )
+diff --git a/Whisper/Whisper/DecodeFallback.h b/Whisper/Whisper/DecodeFallback.h
+index aa1d971eff771a3a1a46f01e48a0ccdc3569db3a..384f01a0188df923fe81f40776b235215437046a 100644
+--- a/Whisper/Whisper/DecodeFallback.h
++++ b/Whisper/Whisper/DecodeFallback.h
+@@ -44,6 +44,43 @@ namespace Whisper { namespace Fallback
+ 		return ids.size() > entropyWindow && entropy( ids ) < entropyThreshold;
+ 	}
+ 
++	// Compare text tokens only. A second matching window alone can be a real refrain.
++	inline bool similar( const std::vector<int>& a, const std::vector<int>& b )
++	{
++		if( a.size() < 12 || a.size() != b.size() ) return false;
++		size_t errors = 0;
++		for( size_t i = 0; i < a.size(); ++i )
++			if( a[i] != b[i] && ++errors > a.size() / 10 ) return false;
++		return true;
++	}
++
++	inline bool periodicTail( const std::vector<int>& text )
++	{
++		for( size_t period = 1; period <= 48 && period * 4 <= text.size(); ++period )
++		{
++			const size_t span = std::max<size_t>( 20, period * 4 );
++			if( span > text.size() ) continue;
++			auto start = text.end() - span;
++			if( std::equal( start, text.end() - period, start + period ) ) return true;
++		}
++		return false;
++	}
++
++	struct History
++	{
++		std::vector<int> previous;
++		bool repeated = false;
++		bool suspect( const std::vector<int>& text ) const
++		{
++			return periodicTail( text ) || ( repeated && similar( previous, text ) );
++		}
++		void accept( const std::vector<int>& text )
++		{
++			repeated = similar( previous, text );
++			previous = text;
++		}
++	};
++
+ 	// Draw a token with probability proportional to p^( 1 / temperature ).
+ 	// `unit` is a uniform random number in [ 0, 1 ). Entries with p <= 0 are never chosen. Returns -1 if nothing is usable.
+ 	template<class Usable>

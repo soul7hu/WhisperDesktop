@@ -1,0 +1,31 @@
+# WhisperDesktop — reliability review
+
+Local candidate, not a published Windows release. Target: soul7hu/WhisperDesktop, test/reliability-patches.
+
+## Baseline
+
+- e73e8aa1d1a01376b34ae36e6ccbf386fda3d783. master and v1.0.0 both resolved to 080e7e1037a3e5d322adf462a57e1cfe57c4da1f. Neither was changed.
+- [Build 126](https://github.com/soul7hu/WhisperDesktop/actions/runs/50335254558) succeeded at that baseline. GitHub reported WhisperDesktop-test-x64 (23,607,138 bytes) and WhisperDesktop-test-source (12,591,922 bytes). These do **not** contain the candidate.
+- Preserved 01–10. Use the pinned clean source, the three EOF adjustments in reliability-test.yml and patches 01–12 (00 is historical, not additive). For the next patch freeze the HEAD endpoint of 12 and add a new boundary in scripts/regenerate_patches.py. Regenerate after committing source, not from an uncommitted tree. Keep full history.
+
+## Failure hypothesis and patch 11
+
+ContextImpl saved a best-scoring result even when the probability/entropy gate rejected it. After all six failures it could emit that result. Attempts reused the same contextual prompt. Low-temperature results could seed later windows. Timestamp tokens could raise measured entropy, and a repeating phrase with 16 equally frequent tokens has entropy ln(16) > 2.4. These are source findings, not a diagnosis of the absent recordings.
+
+Score only text. Reject periodic tails (four cycles, at least 20 tokens, periods up to 48) and third near-identical text windows (equal lengths of at least 12 tokens; at most 10% substitutions). Allow a second refrain but clear context. Retry using only the initial language/task prompt. No rejected candidate wins. After the six-temperature schedule is exhausted, clear context and log the skipped second in centiseconds on the input timeline. No redesign of the 30-second window. VAD logs use packed time, not the original media timeline. Repeated genuine speech may still be suppressed and high-entropy loops with changing boundaries can escape. Low confidence across a long interval can cause many expensive retries.
+
+Both MEL implementations consume PcmReader. A refill before EOF can compact buffered samples, invalidating the old offset for the last partial chunk. Recompute it, detect stalled reads, check frame size and handle Media Foundation errors. VAD and word modes still load full audio. 33 minutes at 16 kHz mono float32 is ~121 MiB before VAD packing, alignment buffers or GPU allocations. Incremental VAD needs recurrent state and boundary overlap; word alignment needs stable rolling sample offsets. Neither memory optimization is claimed here.
+
+## Vulkan and patch 12
+
+- Magic-based routing after built-in loading. Existing duration policy (at least five minutes), WAV preparation, VAD remapping and output writer retained. Word alignment uses the built-in path. Suspicious consecutive or periodic Vulkan cues trigger whole-file fallback before writing; the CLI doesn't expose reliable per-window retry state.
+- Optional pinned handy-computer/transcribe.cpp fcdf11ce393741db1bf7a84c9d3b6d74c6684866 in gguf-vulkan. Vulkan backend, default device, one relative WAV per batch, language hint including fa, segment milliseconds to 100 ns ticks. Never use joined text. Error, empty, truncated or duplicate rows cause fallback. 32 MiB maximum pending line. GGUF progress is stage-based. Windows narrow paths use a short name or temporary same-volume hard link, otherwise built-in. External process termination and model restoration reuse the existing job-object path.
+- The optional build is isolated but relies on the Vulkan SDK installation earlier in CI. Check its step outcome and actual package contents even on a green primary run. JSON library MIT notice in THIRD_PARTY_NOTICES.md.
+
+## Evidence and remaining gates
+
+Portable C++17 tests passed on baseline and reconstructed candidate. Normalized source comparison: 78 manifest files. Synthetic tests cover periodic and near-repeat text, a genuine double, context break, GGUF routes, escaped Persian, timestamps, duplicate/error/malformed batches, Vulkan repeats, VAD and existing tests. Not proof of real audio quality.
+
+Run `python scripts/analyze_srt.py first.srt second.srt` locally. Compare candidate onset, previous cue, count and phrase to audio and decoder seek logs. Fixed 30-second clock boundaries cannot establish actual sliding windows. No source SRT, recording or Q8_0 model was supplied. No evidence here attributes repetition specifically to Persian.
+
+Before merging: run Actions on Windows x64 and verify both artifacts and optional CLIs. Exercise Persian Q8_0 and a second supported model, Unicode and spaced paths, device selection, repeated GPU switches, cancellation at each stage, restoration, silence, genuine refrains and 33-minute audio. Compare all engines above/below five minutes with and without VAD, segment and word output, single/multi-thread MEL, collision handling and skipped intervals. Record elapsed time, peak RSS/VRAM, matched reference error and subtitle timing drift. No Windows, hardware or quality results are claimed.

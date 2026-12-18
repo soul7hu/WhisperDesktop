@@ -33,7 +33,7 @@ jobs:
       - name: Portable logic tests (VAD plan, decode fallback)
         shell: pwsh
         run: |
-          if (-not (Get-Command g++ -ErrorAction SilentlyContinue)) { Write-Warning 'g++ not found, skipping portable tests'; exit 0 }
+          if (-not (Get-Command g++ -ErrorAction SilentlyContinue)) { throw 'g++ required for regression tests' }
           g++ -std=c++17 -O2 Tools/PortableTests/main.cpp -o portable-tests.exe
           if ($LASTEXITCODE -ne 0) { throw 'Portable tests did not compile' }
           ./portable-tests.exe
@@ -59,7 +59,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not fetch master' }
           git config core.autocrlf false
           git config core.whitespace cr-at-eol
-          git worktree add --detach $buildDir origin/master
+          git worktree add --detach $buildDir 080e7e1037a3e5d322adf462a57e1cfe57c4da1f
           if ($LASTEXITCODE -ne 0) { throw 'Could not create clean source worktree' }
 
           $patchDir = Join-Path $buildDir 'patches'
@@ -72,6 +72,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $scriptDir | Out-Null
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'scripts\regenerate_patches.py') $scriptDir -Force
 
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'scripts/analyze_srt.py') $scriptDir -Force
           $githubDir = Join-Path $buildDir '.github\workflows'
           New-Item -ItemType Directory -Force -Path $githubDir | Out-Null
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE '.github\workflows\reliability-test.yml') $githubDir -Force
@@ -112,6 +113,8 @@ jobs:
           Apply-Patch 'patches/08-transcribe-cpp-whisper-gguf.patch'
           Apply-Patch 'patches/09-vulkan-whisper-and-token-fixes.patch'
           Apply-Patch 'patches/10-vulkan-startup-and-output-path.patch'
+          Apply-Patch 'patches/11-window-recovery.patch'
+          Apply-Patch 'patches/12-vulkan-gguf.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8
@@ -139,7 +142,7 @@ jobs:
             Sort-Object -Unique)
 
           # Confirm that the manifest covers every changed source file in this PR.
-          $branchChanged = @(git -C $env:GITHUB_WORKSPACE diff --name-only origin/master...HEAD)
+          $branchChanged = @(git -C $env:GITHUB_WORKSPACE diff --name-only 080e7e1037a3e5d322adf462a57e1cfe57c4da1f...HEAD)
           if ($LASTEXITCODE -ne 0) { throw 'Unable to list source changes in the PR checkout.' }
           $branchSource = @($branchChanged | Where-Object { Test-BuildSourcePath $_ } | Sort-Object -Unique)
           $missingFromManifest = @($branchSource | Where-Object { $manifest -notcontains $_ })
@@ -323,7 +326,14 @@ jobs:
           Get-ChildItem -Force $root |
             Where-Object { $_.Name -notin @('.git', 'WhisperDesktop-test-source.zip') } |
             ForEach-Object { Copy-Item $_.FullName -Destination $stage -Recurse -Force }
-          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Force
+          [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip)
+          $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            $paths = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
+            foreach ($path in (Get-Content (Join-Path $stage 'patches/expected-files.txt'))) {
+              if ($path -and $paths -notcontains $path) { throw "Missing source: $path" }
+            }
+          } finally { $archive.Dispose() }
           Get-Item $zip | Select-Object Name, Length
 
       - name: Build WhisperDesktop and main examples
@@ -382,6 +392,38 @@ jobs:
           Copy-Item (Join-Path $src 'LICENSE') (Join-Path $dest 'LICENSE-whisper.cpp.txt') -Force
           Get-ChildItem $dest | Select-Object Name, Length
 
+      - name: Build isolated transcribe.cpp Vulkan CLI
+        id: gguf
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pin = 'fcdf11ce393741db1bf7a84c9d3b6d74c6684866'
+          $src = Join-Path $env:RUNNER_TEMP 'transcribe-src'
+          $sdk = Get-ChildItem 'C:\VulkanSDK' -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          if (!$sdk) { throw 'No Vulkan SDK' }
+          $env:VULKAN_SDK = $sdk.FullName
+          $env:Path = "$($sdk.FullName)\Bin;$env:Path"
+          git init $src
+          Set-Location $src
+          git fetch --depth 1 https://github.com/handy-computer/transcribe.cpp.git $pin
+          if ($LASTEXITCODE) { throw 'transcribe fetch failed' }
+          git checkout --detach FETCH_HEAD
+          if ((git rev-parse HEAD).Trim() -ne $pin) { throw 'Unexpected transcribe revision' }
+          cmake -S . -B build -A x64 -DTRANSCRIBE_VULKAN=ON -DTRANSCRIBE_BUILD_SHARED=OFF -DTRANSCRIBE_BUILD_EXAMPLES=ON -DTRANSCRIBE_BUILD_TESTS=OFF -DGGML_NATIVE=OFF
+          if ($LASTEXITCODE) { throw 'transcribe configure failed' }
+          cmake --build build --config Release --target transcribe-cli -j 4
+          if ($LASTEXITCODE) { throw 'transcribe build failed' }
+          $exe = Get-ChildItem build -Recurse -Filter transcribe-cli.exe | Select-Object -First 1
+          if (!$exe) { throw 'No GGUF CLI' }
+          $dir = Join-Path $env:RUNNER_TEMP 'gguf-vulkan'
+          New-Item -ItemType Directory $dir -Force | Out-Null
+          Copy-Item $exe.FullName $dir
+          Copy-Item LICENSE,THIRD-PARTY-LICENSES.md $dir
+          Copy-Item ggml/LICENSE "$dir\LICENSE-ggml"
+          & "$dir\transcribe-cli.exe" --help
+          if ($LASTEXITCODE) { throw 'transcribe smoke test failed' }
+
       - name: Collect Windows x64 binaries
         if: success()
         shell: pwsh
@@ -414,6 +456,13 @@ jobs:
             Copy-Item (Join-Path $vulkanEngine '*') "$out\WhisperDesktop\vulkan\" -Force
           } else {
             Write-Warning 'The Vulkan tool was not built, the package has no vulkan folder'
+          }
+          if ('${{ steps.gguf.outcome }}' -eq 'success') {
+            Copy-Item "$env:RUNNER_TEMP\gguf-vulkan" "$out\WhisperDesktop" -Recurse
+            if (!(Test-Path "$out\WhisperDesktop\gguf-vulkan\transcribe-cli.exe")) { throw 'GGUF packaging failed' }
+          } else {
+            Write-Warning 'GGUF Vulkan build failed; built-in GGUF only'
+            Add-Content $env:GITHUB_STEP_SUMMARY 'GGUF CLI missing: see optional build log.'
           }
           Get-ChildItem $out -Recurse -File | Select-Object FullName, Length
 
