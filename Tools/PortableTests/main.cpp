@@ -5,6 +5,7 @@
 #include "../../Whisper/Whisper/TranscribeCppGguf.h"
 #include "../../Whisper/Whisper/DtwWordTiming.h"
 #include "../../Examples/WhisperDesktop/VulkanCli.h"
+#include "../../Examples/WhisperDesktop/OutputPath.h"
 #include <cstdio>
 #include <cmath>
 #include <random>
@@ -269,6 +270,15 @@ int main()
 		CHECK_TRUE( !startsWithCjkCodePoint( " hello" ) );
 		CHECK_TRUE( !startsWithCjkCodePoint( "" ) );
 		CHECK_TRUE( !startsWithCjkCodePoint( nullptr ) );
+	}
+
+	// Numbered output names preserve folders and extensions, including hidden files.
+	{
+		using WhisperDesktop::withNumberedSuffix;
+		CHECK_TRUE( withNumberedSuffix( L"C:\\Audio\\movie.srt", 1 ) == L"C:\\Audio\\movie (1).srt" );
+		CHECK_TRUE( withNumberedSuffix( L"C:\\Audio\\movie.part.srt", 2 ) == L"C:\\Audio\\movie.part (2).srt" );
+		CHECK_TRUE( withNumberedSuffix( L"C:\\Audio\\recording", 3 ) == L"C:\\Audio\\recording (3)" );
+		CHECK_TRUE( withNumberedSuffix( L"C:\\Audio\\.hidden", 1 ) == L"C:\\Audio\\.hidden (1)" );
 	}
 
 	// The Vulkan engine: command line, parsing of the output, mapping of the times

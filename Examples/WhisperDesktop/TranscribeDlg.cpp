@@ -4,7 +4,13 @@
 #include "SileroVad.h"
 #include "VadPlan.h"
 #include "VulkanCli.h"
+#include "OutputPath.h"
 #include <deque>
+#include <mfapi.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
+#pragma comment(lib, "Mfplat.lib")
+#pragma comment(lib, "mfuuid.lib")
 #include "../../Whisper/Whisper/DtwWordTiming.h"
 #include <atlcom.h>
 
@@ -25,6 +31,15 @@ HRESULT TranscribeDlg::show()
 
 constexpr int progressMaxInteger = 1024 * 8;
 constexpr uint32_t vadAudioSampleRate = 16000;
+enum : WPARAM
+{
+	transcribeStageStarting = 1,
+	transcribeStagePreparingAudio,
+	transcribeStageLoadingVulkan,
+	transcribeStageVulkanRunning,
+	transcribeStageRestoringModel,
+	transcribeStageBuiltin
+};
 
 namespace
 {
@@ -419,6 +434,22 @@ static bool findVulkanEngine( CString& exePath )
 	return PathFileExists( exePath ) != FALSE;
 }
 
+static bool chooseUnusedOutputPath( const CString& requested, CString& result )
+{
+	const std::wstring original( (LPCWSTR)requested, (size_t)requested.GetLength() );
+	for( uint32_t number = 1; number < 1'000'000; number++ )
+	{
+		const std::wstring numbered = WhisperDesktop::withNumberedSuffix( original, number );
+		CString candidate( numbered.c_str() );
+		if( !PathFileExists( candidate ) )
+		{
+			result = candidate;
+			return true;
+		}
+	}
+	return false;
+}
+
 void TranscribeDlg::updateVulkanControls()
 {
 	CString exePath;
@@ -484,10 +515,26 @@ void TranscribeDlg::onTranscribe()
 			transcribeError( L"Please select an output text file" );
 			return;
 		}
+		transcribeArgs.replaceOutput = false;
 		if( PathFileExists( transcribeArgs.pathOutput ) )
 		{
-			const int resp = MessageBox( L"The output file is already there.\nOverwrite the file?", L"Confirm Overwrite", MB_ICONQUESTION | MB_YESNO );
-			if( resp != IDYES )
+			const int resp = MessageBox(
+				L"The output file already exists.\n\nYes: replace it after successful transcription.\nNo: create a numbered copy.",
+				L"Output file already exists", MB_ICONQUESTION | MB_YESNO );
+			if( resp == IDYES )
+				transcribeArgs.replaceOutput = true;
+			else if( resp == IDNO )
+			{
+				CString numberedPath;
+				if( !chooseUnusedOutputPath( transcribeArgs.pathOutput, numberedPath ) )
+				{
+					transcribeError( L"Unable to find an unused output filename.", HRESULT_FROM_WIN32( ERROR_FILE_EXISTS ) );
+					return;
+				}
+				transcribeArgs.pathOutput = numberedPath;
+				transcribeOutputPath.SetWindowText( numberedPath );
+			}
+			else
 				return;
 		}
 		appState.stringStore( regValOutPath, transcribeArgs.pathOutput );
@@ -516,6 +563,8 @@ void TranscribeDlg::onTranscribe()
 	appState.dwordStore( regValVulkanEnabled, transcribeArgs.useVulkan ? 1u : 0u );
 
 	setPending( true );
+	::SetWindowText( GetDlgItem( IDC_PENDING_TEXT ), L"Starting transcription..." );
+	progressBar.PostMessage( PBM_SETPOS, 0, 0 );
 	transcribeArgs.visualState.store( eVisualState::Running, std::memory_order_relaxed );
 	transcribeButton.SetWindowText( L"Stop" );
 	work.post();
@@ -536,8 +585,12 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 		const bool written = GetFileAttributesExW( transcribeArgs.pathOutput, GetFileExInfoStandard, &info ) && info.nFileSizeLow != 0;
 		if( SUCCEEDED( hr ) && written )
 		{
-			if( !MoveFileExW( transcribeArgs.pathOutput, finalPath, MOVEFILE_REPLACE_EXISTING ) )
+			const DWORD moveFlags = transcribeArgs.replaceOutput ? MOVEFILE_REPLACE_EXISTING : 0;
+			if( !MoveFileExW( transcribeArgs.pathOutput, finalPath, moveFlags ) )
+			{
 				hr = HRESULT_FROM_WIN32( GetLastError() );
+				DeleteFileW( transcribeArgs.pathOutput );
+			}
 		}
 		else
 			DeleteFileW( transcribeArgs.pathOutput );
@@ -641,6 +694,24 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHan
 	}
 
 	MessageBox( message, L"Transcribe Completed", MB_OK | MB_ICONINFORMATION );
+	return 0;
+}
+
+LRESULT TranscribeDlg::onCallbackStage( UINT, WPARAM stage, LPARAM, BOOL& )
+{
+	LPCTSTR text = L"Working...";
+	switch( stage )
+	{
+	case transcribeStageStarting: text = L"Starting transcription..."; break;
+	case transcribeStagePreparingAudio: text = L"Preparing audio for Vulkan..."; break;
+	case transcribeStageLoadingVulkan: text = L"Loading the Vulkan model onto the GPU..."; break;
+	case transcribeStageVulkanRunning: text = L"Transcribing with Vulkan..."; break;
+	case transcribeStageRestoringModel: text = L"Finishing transcription and restoring the built-in model..."; break;
+	case transcribeStageBuiltin: text = L"Transcribing with the built-in Whisper engine..."; break;
+	}
+	::SetWindowText( GetDlgItem( IDC_PENDING_TEXT ), text );
+	if( stage == transcribeStageLoadingVulkan )
+		progressBar.PostMessage( PBM_SETPOS, progressMaxInteger / 10, 0 );
 	return 0;
 }
 
@@ -830,9 +901,145 @@ namespace
 			CHECK( file.Read( text.data(), (DWORD)size ) );
 		return S_OK;
 	}
+
+	template<class OnProgress>
+	HRESULT writeWavFromReader( const CString& path, Whisper::iAudioReader* audioReader,
+		const std::atomic<bool>& cancel, int64_t durationTicks, OnProgress&& onProgress )
+	{
+		if( audioReader == nullptr )
+			return E_POINTER;
+
+		CComPtr<IMFSourceReader> reader;
+		CHECK( audioReader->getReader( &reader ) );
+		CHECK( reader->SetStreamSelection( MF_SOURCE_READER_ALL_STREAMS, FALSE ) );
+		CHECK( reader->SetStreamSelection( MF_SOURCE_READER_FIRST_AUDIO_STREAM, TRUE ) );
+
+		CComPtr<IMFMediaType> nativeType;
+		CHECK( reader->GetNativeMediaType( MF_SOURCE_READER_FIRST_AUDIO_STREAM, MF_SOURCE_READER_CURRENT_TYPE_INDEX, &nativeType ) );
+		UINT32 nativeChannels = 0;
+		CHECK( nativeType->GetUINT32( MF_MT_AUDIO_NUM_CHANNELS, &nativeChannels ) );
+		const UINT32 outputChannels = nativeChannels > 1 ? 2u : 1u;
+
+		CComPtr<IMFMediaType> mediaType;
+		CHECK( MFCreateMediaType( &mediaType ) );
+		CHECK( mediaType->SetGUID( MF_MT_MAJOR_TYPE, MFMediaType_Audio ) );
+		CHECK( mediaType->SetGUID( MF_MT_SUBTYPE, MFAudioFormat_Float ) );
+		CHECK( mediaType->SetUINT32( MF_MT_AUDIO_SAMPLES_PER_SECOND, vadAudioSampleRate ) );
+		CHECK( mediaType->SetUINT32( MF_MT_AUDIO_NUM_CHANNELS, outputChannels ) );
+		CHECK( mediaType->SetUINT32( MF_MT_AUDIO_BLOCK_ALIGNMENT, outputChannels * sizeof( float ) ) );
+		CHECK( mediaType->SetUINT32( MF_MT_AUDIO_AVG_BYTES_PER_SECOND, outputChannels * sizeof( float ) * vadAudioSampleRate ) );
+		CHECK( mediaType->SetUINT32( MF_MT_AUDIO_BITS_PER_SAMPLE, 32 ) );
+		CHECK( mediaType->SetUINT32( MF_MT_ALL_SAMPLES_INDEPENDENT, TRUE ) );
+		CHECK( reader->SetCurrentMediaType( MF_SOURCE_READER_FIRST_AUDIO_STREAM, nullptr, mediaType ) );
+
+		CAtlFile file;
+		CHECK( file.Create( path, GENERIC_WRITE, FILE_SHARE_READ, CREATE_ALWAYS ) );
+		const std::vector<uint8_t> emptyHeader = WhisperDesktop::VulkanCli::wavHeader( 0 );
+		CHECK( file.Write( emptyHeader.data(), (DWORD)emptyHeader.size() ) );
+
+		constexpr size_t chunkCapacity = 1u << 16;
+		std::vector<int16_t> pcm( chunkCapacity );
+		std::vector<float> downmix( outputChannels == 2 ? chunkCapacity : 0 );
+		uint64_t totalSamples = 0;
+		uint64_t dataBytes = 0;
+		uint64_t expectedSamples = 0;
+		if( durationTicks > 0 )
+			expectedSamples = (uint64_t)( (long double)durationTicks * vadAudioSampleRate / 10'000'000.0L );
+
+		while( true )
+		{
+			if( cancel.load( std::memory_order_relaxed ) )
+				return HRESULT_FROM_WIN32( ERROR_CANCELLED );
+
+			DWORD flags = 0;
+			CComPtr<IMFSample> sample;
+			HRESULT hr = reader->ReadSample( MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0, nullptr, &flags, nullptr, &sample );
+			if( FAILED( hr ) )
+				return hr;
+
+			if( flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED )
+			{
+				CComPtr<IMFMediaType> currentType;
+				CHECK( reader->GetCurrentMediaType( MF_SOURCE_READER_FIRST_AUDIO_STREAM, &currentType ) );
+				GUID major{}, subtype{};
+				UINT32 rate = 0, channels = 0;
+				CHECK( currentType->GetGUID( MF_MT_MAJOR_TYPE, &major ) );
+				CHECK( currentType->GetGUID( MF_MT_SUBTYPE, &subtype ) );
+				CHECK( currentType->GetUINT32( MF_MT_AUDIO_SAMPLES_PER_SECOND, &rate ) );
+				CHECK( currentType->GetUINT32( MF_MT_AUDIO_NUM_CHANNELS, &channels ) );
+				if( major != MFMediaType_Audio || subtype != MFAudioFormat_Float ||
+					rate != vadAudioSampleRate || channels != outputChannels )
+					return E_UNEXPECTED;
+			}
+
+			if( flags & MF_SOURCE_READERF_ENDOFSTREAM )
+				break;
+			if( !sample )
+				continue;
+
+			CComPtr<IMFMediaBuffer> buffer;
+			hr = sample->ConvertToContiguousBuffer( &buffer );
+			if( FAILED( hr ) )
+				return hr;
+			BYTE* raw = nullptr;
+			DWORD byteCount = 0;
+			hr = buffer->Lock( &raw, nullptr, &byteCount );
+			if( FAILED( hr ) )
+				return hr;
+
+			HRESULT writeHr = S_OK;
+			if( byteCount % ( sizeof( float ) * outputChannels ) != 0 )
+				writeHr = E_INVALIDARG;
+			else
+			{
+				const float* samples = reinterpret_cast<const float*>( raw );
+				const size_t sampleCount = byteCount / ( sizeof( float ) * outputChannels );
+				for( size_t done = 0; done < sampleCount && SUCCEEDED( writeHr ); )
+				{
+					const size_t count = std::min( chunkCapacity, sampleCount - done );
+					if( dataBytes > UINT32_MAX - 36ull ||
+						count > ( UINT32_MAX - 36ull - dataBytes ) / sizeof( int16_t ) )
+					{
+						writeHr = HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
+						break;
+					}
+					if( outputChannels == 1 )
+						WhisperDesktop::VulkanCli::floatToPcm16( samples + done, count, pcm.data() );
+					else
+					{
+						for( size_t i = 0; i < count; i++ )
+							downmix[ i ] = ( samples[ ( done + i ) * 2 ] + samples[ ( done + i ) * 2 + 1 ] ) * 0.5f;
+						WhisperDesktop::VulkanCli::floatToPcm16( downmix.data(), count, pcm.data() );
+					}
+					writeHr = file.Write( pcm.data(), (DWORD)( count * sizeof( int16_t ) ) );
+					if( SUCCEEDED( writeHr ) )
+					{
+						dataBytes += count * sizeof( int16_t );
+						totalSamples += count;
+						done += count;
+					}
+				}
+			}
+
+			const HRESULT unlockHr = buffer->Unlock();
+			if( FAILED( writeHr ) )
+				return writeHr;
+			if( FAILED( unlockHr ) )
+				return unlockHr;
+
+			if( expectedSamples != 0 )
+				onProgress( std::min( 1.0, (double)totalSamples / (double)expectedSamples ) );
+		}
+
+		CHECK( file.Seek( 0, FILE_BEGIN ) );
+		const std::vector<uint8_t> header = WhisperDesktop::VulkanCli::wavHeader( (uint32_t)dataBytes );
+		CHECK( file.Write( header.data(), (DWORD)header.size() ) );
+		onProgress( 1.0 );
+		return S_OK;
+	}
 }
 
-HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format )
+HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format )
 {
 	using namespace Whisper;
 	using namespace WhisperDesktop;
@@ -857,17 +1064,16 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	}
 	}
 
-	if( !fullBuffer )
-	{
-		CHECK_EX( appState.mediaFoundation->loadAudioFile( transcribeArgs.pathMedia, false, &fullBuffer ) );
-		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
-			return S_OK;
-	}
-	const float* const pcm = fullBuffer->getPcmMono();
-	const size_t sampleCount = fullBuffer->countSamples();
-	if( pcm == nullptr || sampleCount == 0 )
+	const float* const pcm = fullBuffer ? fullBuffer->getPcmMono() : nullptr;
+	const size_t sampleCount = fullBuffer ? fullBuffer->countSamples() : 0;
+	if( fullBuffer && ( pcm == nullptr || sampleCount == 0 ) )
 	{
 		transcribeArgs.errorMessage = L"The audio decoder returned an empty PCM buffer.";
+		return E_FAIL;
+	}
+	if( transcribeArgs.useVad && !fullBuffer )
+	{
+		transcribeArgs.errorMessage = L"The audio buffer required for VAD is unavailable.";
 		return E_FAIL;
 	}
 
@@ -913,16 +1119,33 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 		return S_FALSE;
 	}
 	const CString wavPath = folder.path + L"input.wav";
+	PostMessage( WM_CALLBACK_STAGE, transcribeStagePreparingAudio, 0 );
+	HRESULT wavHr = S_OK;
+	if( fullBuffer )
 	{
-		const HRESULT wavHr = writeWavFile( wavPath, wavSamples, wavCount );
-		if( FAILED( wavHr ) )
+		wavHr = writeWavFile( wavPath, wavSamples, wavCount );
+		if( SUCCEEDED( wavHr ) )
+			progressCallback( 0.1 );
+	}
+	else
+		wavHr = writeWavFromReader( wavPath, audioReader, transcribeArgs.cancelRequested, durationTicks,
+			[ this ]( double p ) { progressCallback( 0.1 * p ); } );
+	if( FAILED( wavHr ) )
+	{
+		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) ||
+			wavHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) )
 		{
-			transcribeArgs.vulkanSkipReason = L"the temporary audio file for the Vulkan engine could not be written";
-			return S_FALSE;
+			transcribeArgs.vulkanUsed = true;
+			return S_OK;
 		}
+		transcribeArgs.vulkanSkipReason = L"the temporary audio file for the Vulkan engine could not be prepared";
+		return S_FALSE;
 	}
 	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+	{
+		transcribeArgs.vulkanUsed = true;
 		return S_OK;
+	}
 
 	VulkanCli::Options options;
 	options.executable = std::wstring( (LPCWSTR)exePath );
@@ -944,11 +1167,13 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	transcribeArgs.mediaDuration = durationTicks;
 
 	// The two engines should not hold the model in the video memory at the same time
+	PostMessage( WM_CALLBACK_STAGE, transcribeStageLoadingVulkan, 0 );
 	appState.model = nullptr;
 
 	DWORD exitCode = 0;
 	HRESULT runHr = S_OK;
 	std::deque<std::string> tail;
+	bool reportedTranscribing = false;
 	for( int attempt = 0; attempt < 2; attempt++ )
 	{
 		std::vector<VulkanCli::Device> devices;
@@ -961,7 +1186,12 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 				int percent = 0;
 				if( VulkanCli::parseProgress( line, percent ) )
 				{
-					progressCallback( (double)percent / 100.0 );
+					if( !reportedTranscribing )
+					{
+						PostMessage( WM_CALLBACK_STAGE, transcribeStageVulkanRunning, 0 );
+						reportedTranscribing = true;
+					}
+					progressCallback( 0.1 + 0.9 * (double)percent / 100.0 );
 					return true;
 				}
 				tail.push_back( line );
@@ -999,6 +1229,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 		readHr = readWholeFile( folder.path + L"out.srt", srt );
 
 	// Put the model back before anything else, the next steps need it
+	PostMessage( WM_CALLBACK_STAGE, transcribeStageRestoringModel, 0 );
 	const HRESULT reloadHr = appState.reloadModel();
 	if( FAILED( reloadHr ) )
 	{
@@ -1032,7 +1263,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 		return S_FALSE;
 	}
 
-	const uint64_t sourceTicks = (uint64_t)sampleCount * 10'000'000ULL / vadAudioSampleRate;
+	const uint64_t sourceTicks = fullBuffer ? (uint64_t)sampleCount * 10'000'000ULL / vadAudioSampleRate : (uint64_t)durationTicks;
 	if( !plan.empty() )
 		VulkanCli::remapCues( cues, plan, sourceTicks );
 
@@ -1110,12 +1341,19 @@ HRESULT TranscribeDlg::transcribe()
 			transcribeArgs.vulkanSkipReason = L"the recording is shorter than 5 minutes";
 		else
 		{
-			const HRESULT vulkanHr = transcribeVulkan( durationTicks, fullBuffer, outputFile, format );
+			const HRESULT vulkanHr = transcribeVulkan( durationTicks, reader, fullBuffer, outputFile, format );
 			if( vulkanHr != S_FALSE )
 				return vulkanHr;
+			if( !fullBuffer )
+			{
+				// Vulkan preparation consumed the streaming reader; reopen it for built-in fallback.
+				reader.Release();
+				CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
+			}
 		}
 	}
 
+	PostMessage( WM_CALLBACK_STAGE, transcribeStageBuiltin, 0 );
 	CHECK_EX( appState.reloadModel() );
 	CComPtr<iContext> context;
 	CHECK_EX( appState.model->createContext( &context ) );

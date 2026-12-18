@@ -18,6 +18,7 @@ class TranscribeDlg :
 public:
 	static constexpr UINT IDD = IDD_TRANSCRIBE_DIALOG;
 	static constexpr UINT WM_CALLBACK_STATUS = WM_APP + 1;
+	static constexpr UINT WM_CALLBACK_STAGE = WM_APP + 2;
 
 	TranscribeDlg( AppState& app ) : appState( app ) { }
 	~TranscribeDlg() = default;
@@ -40,6 +41,7 @@ public:
 		COMMAND_HANDLER( IDC_OUTPUT_FORMAT, CBN_SELCHANGE, onOutFormatChange )
 		COMMAND_HANDLER( IDC_PATH_MEDIA, EN_CHANGE, onInputChange )
 		MESSAGE_HANDLER( WM_CALLBACK_STATUS, onCallbackStatus )
+		MESSAGE_HANDLER( WM_CALLBACK_STAGE, onCallbackStage )
 		MSG_WM_CLOSE( onWmClose )
 	END_MSG_MAP()
 
@@ -134,6 +136,8 @@ private:
 		bool useVulkan = false;
 		// Set when the Vulkan engine produced the result. When it was requested but not used, this says why
 		bool vulkanUsed = false;
+		// The final destination may be replaced only after an explicit Yes response.
+		bool replaceOutput = false;
 		CString vulkanSkipReason;
 		CString pathVadModel;
 		// Shown after the run: what the speech detection did
@@ -146,10 +150,11 @@ private:
 	void __stdcall poolCallback() noexcept override final;
 
 	LRESULT onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled );
+	LRESULT onCallbackStage( UINT, WPARAM stage, LPARAM, BOOL& bHandled );
 
 	HRESULT transcribe();
 		// S_OK: done, or stopped. S_FALSE: the engine is not usable here, transcribeArgs.vadNote tells why, the caller continues with the built-in engine
-		HRESULT transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format );
+		HRESULT transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format );
 	void getThreadError();
 	
 	static HRESULT writeTextFile( const Whisper::sSegment* const segments, const size_t length, CAtlFile& file, bool timestamps );

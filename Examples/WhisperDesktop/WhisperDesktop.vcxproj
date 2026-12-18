@@ -109,6 +109,7 @@
     <ClInclude Include="Utils\LanguageDropdown.h" />
     <ClInclude Include="LoadModelDlg.h" />
     <ClInclude Include="TranscribeDlg.h" />
+    <ClInclude Include="OutputPath.h" />
     <ClInclude Include="SileroVad.h" />
     <ClInclude Include="Utils\miscUtils.h" />
     <ClInclude Include="stdafx.h" />
