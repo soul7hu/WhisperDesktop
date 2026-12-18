@@ -467,7 +467,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  			transcribeOutputPath, GetDlgItem( IDC_BROWSE_RESULT ),
  			GetDlgItem( IDCANCEL ),
  			GetDlgItem( IDC_BACK ),
-@@ -450,6 +451,340 @@ static bool chooseUnusedOutputPath( const CString& requested, CString& result )
+@@ -450,6 +451,335 @@ static bool chooseUnusedOutputPath( const CString& requested, CString& result )
  	return false;
  }
  
@@ -600,12 +600,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +				DeleteFileW( temporary );
 +				return FAILED( hr ) ? hr : HRESULT_FROM_WIN32( error );
 +			}
-+			hr = file.Close();
-+			if( FAILED( hr ) )
-+			{
-+				DeleteFileW( temporary );
-+				return hr;
-+			}
++			file.Close();
 +
 +			// Same-directory rename; no REPLACE_EXISTING means a competing or
 +			// pre-existing output can never be overwritten.
