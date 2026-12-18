@@ -30,6 +30,9 @@ public:
 
 	HRESULT saveModelSource();
 
+		// Load the model again with the saved settings, if it was released to free the video memory
+		HRESULT reloadModel();
+
 	uint32_t languageRead();
 	void languageWrite( uint32_t key );
 

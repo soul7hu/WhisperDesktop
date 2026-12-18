@@ -14,8 +14,42 @@ namespace WhisperDesktop
 			uint64_t endTicks = 0;
 		};
 
-		// Incomplete UTF-8 prefixes are not word boundaries: keep them with the
-		// following token so Whisper tokens that split a code point stay intact.
+		inline bool isCjkCodePoint( uint32_t codePoint ) noexcept
+		{
+			return
+				( codePoint >= 0x2E80 && codePoint <= 0x2FFF ) ||
+				( codePoint >= 0x3000 && codePoint <= 0x30FF ) ||
+				( codePoint >= 0x3100 && codePoint <= 0x312F ) ||
+				( codePoint >= 0x31A0 && codePoint <= 0x31FF ) ||
+				( codePoint >= 0x3400 && codePoint <= 0x4DBF ) ||
+				( codePoint >= 0x4E00 && codePoint <= 0x9FFF ) ||
+				( codePoint >= 0xAC00 && codePoint <= 0xD7AF ) ||
+				( codePoint >= 0xF900 && codePoint <= 0xFAFF ) ||
+				( codePoint >= 0xFF65 && codePoint <= 0xFF9F ) ||
+				( codePoint >= 0x1100 && codePoint <= 0x11FF ) ||
+				( codePoint >= 0x20000 && codePoint <= 0x323AF );
+		}
+
+		inline bool cjkRangeIntersects( uint32_t first, uint32_t last ) noexcept
+		{
+			return
+				( first <= 0x2FFF && last >= 0x2E80 ) ||
+				( first <= 0x30FF && last >= 0x3000 ) ||
+				( first <= 0x312F && last >= 0x3100 ) ||
+				( first <= 0x31FF && last >= 0x31A0 ) ||
+				( first <= 0x4DBF && last >= 0x3400 ) ||
+				( first <= 0x9FFF && last >= 0x4E00 ) ||
+				( first <= 0xD7AF && last >= 0xAC00 ) ||
+				( first <= 0xFAFF && last >= 0xF900 ) ||
+				( first <= 0xFF9F && last >= 0xFF65 ) ||
+				( first <= 0x11FF && last >= 0x1100 ) ||
+				( first <= 0x323AF && last >= 0x20000 );
+		}
+
+		// Whisper's tokenizer can split a UTF-8 character across tokens. If this token
+		// ends partway through a CJK code point, treat its lead bytes as the start of a word.
+		// For partial prefixes, test the actual possible code-point range rather than only
+		// the lead byte; this avoids classifying split emoji (for example F0 9F) as CJK.
 		inline bool startsWithCjkCodePoint( const char* text ) noexcept
 		{
 			if( nullptr == text || '\0' == text[ 0 ] )
@@ -43,29 +77,28 @@ namespace WhisperDesktop
 
 			for( size_t i = 1; i < length; i++ )
 			{
-				if( '\0' == p[ i ] || ( p[ i ] & 0xC0 ) != 0x80 )
+				unsigned char minByte = 0x80;
+				unsigned char maxByte = 0xBF;
+				if( i == 1 )
+				{
+					if( p[ 0 ] == 0xE0 || p[ 0 ] == 0xF0 ) minByte = p[ 0 ] == 0xE0 ? 0xA0 : 0x90;
+					if( p[ 0 ] == 0xED ) maxByte = 0x9F;
+					if( p[ 0 ] == 0xF4 ) maxByte = 0x8F;
+				}
+				if( p[ i ] == '\0' )
+				{
+					const unsigned int remaining = (unsigned int)( length - i );
+					const unsigned int shift = 6 * remaining;
+					const unsigned int tailShift = 6 * ( remaining - 1 );
+					const uint32_t first = ( codePoint << shift ) | ( (uint32_t)( minByte & 0x3F ) << tailShift );
+					const uint32_t last = ( codePoint << shift ) | ( (uint32_t)( maxByte & 0x3F ) << tailShift ) | ( tailShift ? ( ( 1u << tailShift ) - 1u ) : 0u );
+					return cjkRangeIntersects( first, last );
+				}
+				if( p[ i ] < minByte || p[ i ] > maxByte )
 					return false;
 				codePoint = ( codePoint << 6 ) | ( p[ i ] & 0x3F );
 			}
-			if( ( length == 2 && codePoint < 0x80 ) ||
-				( length == 3 && codePoint < 0x800 ) ||
-				( length == 4 && codePoint < 0x10000 ) ||
-				codePoint > 0x10FFFF ||
-				( codePoint >= 0xD800 && codePoint <= 0xDFFF ) )
-				return false;
-
-			return
-				( codePoint >= 0x2E80 && codePoint <= 0x2FFF ) ||
-				( codePoint >= 0x3000 && codePoint <= 0x30FF ) ||
-				( codePoint >= 0x3100 && codePoint <= 0x312F ) ||
-				( codePoint >= 0x31A0 && codePoint <= 0x31FF ) ||
-				( codePoint >= 0x3400 && codePoint <= 0x4DBF ) ||
-				( codePoint >= 0x4E00 && codePoint <= 0x9FFF ) ||
-				( codePoint >= 0xAC00 && codePoint <= 0xD7AF ) ||
-				( codePoint >= 0xF900 && codePoint <= 0xFAFF ) ||
-				( codePoint >= 0xFF65 && codePoint <= 0xFF9F ) ||
-				( codePoint >= 0x1100 && codePoint <= 0x11FF ) ||
-				( codePoint >= 0x20000 && codePoint <= 0x323AF );
+			return isCjkCodePoint( codePoint );
 		}
 
 		inline uint64_t countUtf8CodePoints( const char* text ) noexcept

@@ -48,7 +48,8 @@ bool testWordIntervals()
  if(!WhisperDesktop::Dtw::startsWithCjkCodePoint("\xE6\x97\xA5")||
     !WhisperDesktop::Dtw::startsWithCjkCodePoint("\xE3\x81\x82")||
     WhisperDesktop::Dtw::startsWithCjkCodePoint("English")||
-    WhisperDesktop::Dtw::startsWithCjkCodePoint("\xE6")||
+    !WhisperDesktop::Dtw::startsWithCjkCodePoint("\xE6")||
+    WhisperDesktop::Dtw::startsWithCjkCodePoint("\xF0\x9F")||
     WhisperDesktop::Dtw::startsWithCjkCodePoint("\x80"))return false;
  if(WhisperDesktop::Dtw::countUtf8CodePoints("\xE6\x97\xA5\xE6\x9C\xAC")!=2)return false;
  if(WhisperDesktop::Dtw::fallbackTokenWeight(0.0f,"hello")!=5)return false;

@@ -227,6 +227,20 @@ namespace Whisper::GgufCompat
 		return -1;
 	}
 
+
+	// Whisper GGUF exporters may omit the trailing timestamp tokens. The
+	// non-timestamp vocabulary (including the final no-timestamps/begin tokens)
+	// must still be present; otherwise padding would silently invent ordinary tokens.
+	inline bool acceptsWhisperTokenCount( size_t count, int vocabSize ) noexcept
+	{
+		if( vocabSize <= 0 )
+			return false;
+		if( vocabSize < 51864 || vocabSize > 51866 )
+			return count == (size_t)vocabSize;
+		const size_t firstTimestampToken = 50364u + (size_t)( vocabSize - 51864 );
+		return count >= firstTimestampToken && count <= (size_t)vocabSize;
+	}
+
 	inline bool hasGpt2ByteLevelMarkers( const std::vector<std::string>& tokens )
 	{
 		for( const std::string& token : tokens )

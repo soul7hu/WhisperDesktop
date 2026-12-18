@@ -863,11 +863,13 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
 		logError( u8"GGUF model has no 'tokenizer.ggml.tokens' metadata; cannot build vocabulary" );
 		return E_INVALIDARG;
 	}
-	if( toks->size() != (size_t)parameters.n_vocab )
+	if( !GgufCompat::acceptsWhisperTokenCount( toks->size(), parameters.n_vocab ) )
 	{
-		logError( u8"GGUF tokenizer has %zu tokens, model expects %i", toks->size(), parameters.n_vocab );
+		logError( u8"GGUF tokenizer has %zu tokens, incompatible with the model vocabulary size %i", toks->size(), parameters.n_vocab );
 		return E_INVALIDARG;
 	}
+	if( toks->size() < (size_t)parameters.n_vocab )
+		logDebug( u8"GGUF tokenizer has %zu tokens, model has %i: only trailing timestamp tokens are omitted", toks->size(), parameters.n_vocab );
 	CHECK( shared->vocab.loadFromTokens( *toks, parameters.n_vocab ) );
 	CHECK( validateGgufSpecialTokens( gguf, shared->vocab ) );
 	CHECK( loadGgufTokenIdArray( gguf, "stt.whisper.suppress_tokens", parameters.n_vocab, shared->suppressTokens ) );

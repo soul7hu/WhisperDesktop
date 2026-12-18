@@ -220,3 +220,28 @@ void AppState::boolStore( LPCTSTR name, bool val )
 	else
 		registryKey.DeleteValue( name );
 }
+static HRESULT __stdcall ignoreLoadProgress( double, void* ) noexcept
+{
+	return S_OK;
+}
+
+HRESULT AppState::reloadModel()
+{
+	if( model )
+		return S_OK;
+	if( source.path.IsEmpty() )
+		return E_FAIL;
+	Whisper::sLoadModelCallbacks callbacks;
+	callbacks.cancel = nullptr;
+	callbacks.progress = &ignoreLoadProgress;
+	callbacks.pv = nullptr;
+	Whisper::sModelSetup setup;
+	setup.impl = source.impl;
+	setup.flags = gpuFlagsLoad();
+	CString adapter = stringLoad( L"gpu" );
+	setup.adapter = adapter;
+	CComPtr<Whisper::iModel> loaded;
+	CHECK( Whisper::loadModel( source.path, setup, &callbacks, &loaded ) );
+	model = loaded;
+	return S_OK;
+}

@@ -3,6 +3,8 @@
 #include "../../Whisper/Whisper/DecodeFallback.h"
 #include "../../Whisper/Whisper/CheckedTensorSize.h"
 #include "../../Whisper/Whisper/TranscribeCppGguf.h"
+#include "../../Whisper/Whisper/DtwWordTiming.h"
+#include "../../Examples/WhisperDesktop/VulkanCli.h"
 #include <cstdio>
 #include <cmath>
 #include <random>
@@ -46,7 +48,16 @@ static bool testGgufGpt2ByteDecoding()
 	if( decodeGpt2ByteLevelToken( u8"ب", decoded ) )
 		return false;
 	const std::string malformedUtf8( "\xF0\x28\x8C\x28", 4 );
-	return !decodeGpt2ByteLevelToken( malformedUtf8, decoded );
+	if( decodeGpt2ByteLevelToken( malformedUtf8, decoded ) )
+		return false;
+	return acceptsWhisperTokenCount( 51864, 51864 ) &&
+		acceptsWhisperTokenCount( 50364, 51864 ) &&
+		acceptsWhisperTokenCount( 50365, 51865 ) &&
+		acceptsWhisperTokenCount( 50366, 51866 ) &&
+		!acceptsWhisperTokenCount( 50363, 51864 ) &&
+		!acceptsWhisperTokenCount( 50364, 51865 ) &&
+		!acceptsWhisperTokenCount( 51865, 51864 ) &&
+		!acceptsWhisperTokenCount( 0, 0 );
 }
 
 static bool testTranscribeCppGgufTensorAliases()
@@ -241,6 +252,115 @@ int main()
 	CHECK_TRUE( sampleWithTemperature( probs, 1.0f, 0.0, not4 ) == 1 );
 	CHECK_TRUE( sampleWithTemperature( probs, 1.0f, 0.999999, not4 ) == 2 );
 	CHECK_TRUE( sampleWithTemperature( probs, 0.2f, 0.9, not4 ) == 1 );
+
+	// A CJK character split between two tokens: the first token starts it, the continuation belongs to it
+	{
+		using namespace WhisperDesktop::Dtw;
+		CHECK_TRUE( startsWithCjkCodePoint( "\xE4\xB8" ) );
+		CHECK_TRUE( startsWithCjkCodePoint( "\xE9" ) );
+		CHECK_TRUE( startsWithCjkCodePoint( "\xF0\xA0" ) );
+		CHECK_TRUE( startsWithCjkCodePoint( "\xE2\xBA" ) );
+		CHECK_TRUE( !startsWithCjkCodePoint( "\xF0\x9F" ) ); // split emoji, not CJK
+		CHECK_TRUE( !startsWithCjkCodePoint( "\xED\xA0" ) ); // UTF-8 surrogate prefix
+		CHECK_TRUE( startsWithCjkCodePoint( "\xE6\x96\x87" ) );
+		CHECK_TRUE( !startsWithCjkCodePoint( "\xAD" ) );
+		CHECK_TRUE( !startsWithCjkCodePoint( "\xE2\x80" ) );
+		CHECK_TRUE( !startsWithCjkCodePoint( "\xC3" ) );
+		CHECK_TRUE( !startsWithCjkCodePoint( " hello" ) );
+		CHECK_TRUE( !startsWithCjkCodePoint( "" ) );
+		CHECK_TRUE( !startsWithCjkCodePoint( nullptr ) );
+	}
+
+	// The Vulkan engine: command line, parsing of the output, mapping of the times
+	{
+		using namespace WhisperDesktop::VulkanCli;
+		CHECK_TRUE( shouldUse( true, true, minimumTicks ) );
+		CHECK_TRUE( !shouldUse( true, true, minimumTicks - 1 ) );
+		CHECK_TRUE( !shouldUse( false, true, minimumTicks * 10 ) );
+		CHECK_TRUE( !shouldUse( true, false, minimumTicks * 10 ) );
+
+		CHECK_TRUE( languageCode( 0 ) == "auto" );
+		CHECK_TRUE( languageCode( UINT32_MAX ) == "auto" );
+		CHECK_TRUE( languageCode( (uint32_t)'e' | ( (uint32_t)'n' << 8 ) ) == "en" );
+		CHECK_TRUE( languageCode( (uint32_t)'a' | ( (uint32_t)'u' << 8 ) | ( (uint32_t)'t' << 16 ) | ( (uint32_t)'o' << 24 ) ) == "auto" );
+
+		CHECK_TRUE( quoteArgument( L"C:\\My Dir\\x.bin" ) == L"\"C:\\My Dir\\x.bin\"" );
+		CHECK_TRUE( quoteArgument( L"C:\\dir\\" ) == L"\"C:\\dir\\\\\"" );
+		CHECK_TRUE( quoteArgument( L"a\"b" ) == L"\"a\\\"b\"" );
+		Options o;
+		o.executable = L"C:\\app\\vulkan\\whisper-cli.exe";
+		o.model = L"D:\\models\\m.bin";
+		o.input = L"C:\\t\\in.wav";
+		o.outputPrefix = L"C:\\t\\out";
+		o.language = "de";
+		o.translate = true;
+		o.wordLevel = true;
+		o.device = 1;
+		o.threads = 6;
+		const std::wstring cmd = buildCommandLine( o );
+		CHECK_TRUE( cmd.find( L"-m \"D:\\models\\m.bin\"" ) != std::wstring::npos );
+		CHECK_TRUE( cmd.find( L"-of \"C:\\t\\out\" -osrt -pp" ) != std::wstring::npos );
+		CHECK_TRUE( cmd.find( L" -l de" ) != std::wstring::npos && cmd.find( L" -tr" ) != std::wstring::npos );
+		CHECK_TRUE( cmd.find( L" -ml 1 -sow" ) != std::wstring::npos && cmd.find( L" -t 6" ) != std::wstring::npos && cmd.find( L" -dev 1" ) != std::wstring::npos );
+		Options plain;
+		plain.executable = L"w.exe"; plain.model = L"m"; plain.input = L"i"; plain.outputPrefix = L"o";
+		const std::wstring cmd2 = buildCommandLine( plain );
+		CHECK_TRUE( cmd2.find( L"-tr" ) == std::wstring::npos && cmd2.find( L"-dev" ) == std::wstring::npos && cmd2.find( L"-ml" ) == std::wstring::npos );
+
+		int percent = 0;
+		CHECK_TRUE( parseProgress( "whisper_print_progress_callback: progress =  42%", percent ) && percent == 42 );
+		CHECK_TRUE( parseProgress( "whisper_print_progress_callback: progress = 100%", percent ) && percent == 100 );
+		CHECK_TRUE( !parseProgress( "progress = abc%", percent ) );
+		CHECK_TRUE( !parseProgress( "nothing here", percent ) );
+
+		Device d;
+		CHECK_TRUE( parseDevice( "ggml_vulkan: 0 = NVIDIA GeForce RTX 3050 Ti Laptop GPU (NVIDIA) | uma: 0 | fp16: 1 | warp size: 32", d ) );
+		CHECK_TRUE( d.index == 0 && !d.unified && d.name == "NVIDIA GeForce RTX 3050 Ti Laptop GPU (NVIDIA)" );
+		CHECK_TRUE( parseDevice( "ggml_vulkan: 1 = Intel(R) Iris(R) Xe Graphics (Intel) | uma: 1 | fp16: 1", d ) );
+		CHECK_TRUE( d.index == 1 && d.unified );
+		CHECK_TRUE( !parseDevice( "ggml_vulkan: Found 2 Vulkan devices:", d ) );
+		int count = 0;
+		CHECK_TRUE( parseDeviceCount( "ggml_vulkan: Found 2 Vulkan devices:", count ) && count == 2 );
+		const std::vector<Device> igpuFirst{ { 0, "Intel", true }, { 1, "NVIDIA", false } };
+		const std::vector<Device> dgpuFirst{ { 0, "NVIDIA", false }, { 1, "Intel", true } };
+		const std::vector<Device> onlyIgpu{ { 0, "Intel", true } };
+		CHECK_TRUE( betterDevice( igpuFirst, 0 ) == 1 );
+		CHECK_TRUE( betterDevice( dgpuFirst, 0 ) == -1 );
+		CHECK_TRUE( betterDevice( onlyIgpu, 0 ) == -1 );
+		CHECK_TRUE( betterDevice( igpuFirst, 1 ) == -1 );
+
+		const std::string srt = "\xEF\xBB\xBF" "1\r\n00:00:01,500 --> 00:00:03,250\r\n Hello there\r\n\r\n"
+			"2\r\n01:02:03,004 --> 01:02:05,000\r\nline one\r\nline two\r\n\r\n3\r\nbroken --> time\r\nignored\r\n";
+		const auto cues = parseSrt( srt );
+		CHECK_TRUE( cues.size() == 2 );
+		if( cues.size() == 2 )
+		{
+			CHECK_TRUE( cues[ 0 ].begin == 15'000'000ull && cues[ 0 ].end == 32'500'000ull && cues[ 0 ].text == "Hello there" );
+			CHECK_TRUE( cues[ 1 ].begin == ( 3723ull * 1000 + 4 ) * 10'000 && cues[ 1 ].text == "line one line two" );
+		}
+		CHECK_TRUE( parseSrt( "" ).empty() );
+
+		// Cues of a packed recording go back to the original timeline
+		const auto plan = VadPlan::makePlan( std::vector<Region>{ { 5 * s, 6 * s }, { 30 * s, 31 * s } }, 60 * s );
+		std::vector<Cue> packedCues( 2 );
+		packedCues[ 0 ].begin = 0; packedCues[ 0 ].end = 2 * sec;
+		packedCues[ 1 ].begin = plan[ 1 ].packed * 625; packedCues[ 1 ].end = plan[ 1 ].packed * 625 + 3 * sec;
+		remapCues( packedCues, plan, 60 * sec );
+		CHECK_TRUE( packedCues[ 0 ].begin == 46 * sec / 10 && packedCues[ 0 ].end == 64 * sec / 10 );
+		CHECK_TRUE( packedCues[ 1 ].begin == 296 * sec / 10 && packedCues[ 1 ].end == 314 * sec / 10 );
+		std::vector<Cue> late( 1 );
+		late[ 0 ].begin = 1000 * sec; late[ 0 ].end = 1001 * sec;
+		remapCues( late, plan, 60 * sec );
+		CHECK_TRUE( late[ 0 ].end <= 60 * sec && late[ 0 ].begin <= late[ 0 ].end );
+
+		const auto header = wavHeader( 32000 );
+		CHECK_TRUE( header.size() == 44 && header[ 0 ] == 'R' && header[ 8 ] == 'W' && header[ 20 ] == 1 && header[ 22 ] == 1 );
+		CHECK_TRUE( header[ 24 ] == 0x80 && header[ 25 ] == 0x3E && header[ 40 ] == 0x00 && header[ 41 ] == 0x7D );
+		const float samples[] = { 0.0f, 1.0f, -1.0f, 2.5f, -3.0f, std::nanf( "" ), 0.5f };
+		int16_t pcm[ 7 ];
+		floatToPcm16( samples, 7, pcm );
+		CHECK_TRUE( pcm[ 0 ] == 0 && pcm[ 1 ] == 32767 && pcm[ 2 ] == -32767 && pcm[ 3 ] == 32767 && pcm[ 4 ] == -32767 && pcm[ 5 ] == 0 && pcm[ 6 ] == 16384 );
+	}
 
 	std::printf( failures ? "%d failures\n" : "All portable tests passed\n", failures );
 	return failures ? 1 : 0;

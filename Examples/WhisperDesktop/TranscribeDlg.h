@@ -54,6 +54,7 @@ public:
 		DDX_CONTROL_HANDLE( IDC_VAD_ENABLE, vadEnabled )
 		DDX_CONTROL_HANDLE( IDC_VAD_MODEL, vadModelPath )
 		DDX_CONTROL_HANDLE( IDC_VAD_BROWSE, vadModelBrowse )
+				DDX_CONTROL_HANDLE( IDC_VULKAN_ENABLE, vulkanEnabled )
 		DDX_CONTROL_HANDLE( IDC_TRANSCRIBE_PROGRESS, progressBar );
 	END_DDX_MAP()
 
@@ -84,6 +85,8 @@ private:
 		CButton vadEnabled;
 	CEdit vadModelPath;
 	CButton vadModelBrowse;
+		CButton vulkanEnabled;
+		void updateVulkanControls();
 	void onBrowseVadModel();
 	void onVadChange();
 	void updateVadControls();
@@ -127,6 +130,11 @@ private:
 		int64_t mediaDuration;
 		CString errorMessage;
 		bool useVad = false;
+		// Run long recordings with the whisper.cpp command line tool built with Vulkan
+		bool useVulkan = false;
+		// Set when the Vulkan engine produced the result. When it was requested but not used, this says why
+		bool vulkanUsed = false;
+		CString vulkanSkipReason;
 		CString pathVadModel;
 		// Shown after the run: what the speech detection did
 		CString vadNote;
@@ -140,6 +148,8 @@ private:
 	LRESULT onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled );
 
 	HRESULT transcribe();
+		// S_OK: done, or stopped. S_FALSE: the engine is not usable here, transcribeArgs.vadNote tells why, the caller continues with the built-in engine
+		HRESULT transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format );
 	void getThreadError();
 	
 	static HRESULT writeTextFile( const Whisper::sSegment* const segments, const size_t length, CAtlFile& file, bool timestamps );

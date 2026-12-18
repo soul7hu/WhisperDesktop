@@ -88,6 +88,7 @@ BEGIN
     EDITTEXT        IDC_VAD_MODEL,67,173,210,12,ES_AUTOHSCROLL
     PUSHBUTTON      "...",IDC_VAD_BROWSE,280,172,16,14
     LTEXT           "May miss singing/music; regular mode is safer for songs.",IDC_STATIC,14,195,275,8
+    CONTROL         "Use the Vulkan engine for long files (over 5 minutes)",IDC_VULKAN_ENABLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,221,280,10
 
     PUSHBUTTON      "Back",IDC_BACK,7,236,50,14
     PUSHBUTTON      "Audio Capture",IDC_CAPTURE,121,236,72,14

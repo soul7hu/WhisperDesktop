@@ -3,6 +3,8 @@
 #include "Utils/logger.h"
 #include "SileroVad.h"
 #include "VadPlan.h"
+#include "VulkanCli.h"
+#include <deque>
 #include "../../Whisper/Whisper/DtwWordTiming.h"
 #include <atlcom.h>
 
@@ -107,6 +109,7 @@ static const LPCTSTR regValOutPath = L"resultPath";
 static const LPCTSTR regValUseInputFolder = L"useInputFolder";
 static const LPCTSTR regValVadModel = L"sileroVadModel";
 static const LPCTSTR regValVadEnabled = L"sileroVadEnabledV2";
+static const LPCTSTR regValVulkanEnabled = L"vulkanEngineEnabled";
 
 static bool getApplicationDirectory( CString& directory )
 {
@@ -151,7 +154,7 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 		{
 			languageSelector, GetDlgItem( IDC_TRANSLATE ),
 			sourceMediaPath, GetDlgItem( IDC_BROWSE_MEDIA ),
-			transcribeOutFormat, useInputFolder,
+			transcribeOutFormat, useInputFolder, vulkanEnabled,
 			transcribeOutputPath, GetDlgItem( IDC_BROWSE_RESULT ),
 			GetDlgItem( IDCANCEL ),
 			GetDlgItem( IDC_BACK ),
@@ -187,14 +190,16 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 	vadModelPath.SetWindowText( vadModel );
 	const uint32_t useVad = appState.dwordLoad( regValVadEnabled, 0u );
 	vadEnabled.SetCheck( useVad ? BST_CHECKED : BST_UNCHECKED );
+		vulkanEnabled.SetCheck( appState.dwordLoad( regValVulkanEnabled, 0u ) ? BST_CHECKED : BST_UNCHECKED );
 
 	if( appState.boolLoad( regValUseInputFolder ) )
 		useInputFolder.SetCheck( BST_CHECKED );
 	BOOL unused;
 	onOutFormatChange( 0, 0, nullptr, unused );
 	updateVadControls();
+		updateVulkanControls();
 
-	appState.lastScreenSave( SCREEN_TRANSCRIBE );
+		appState.lastScreenSave( SCREEN_TRANSCRIBE );
 	appState.setupIcon( this );
 	ATLVERIFY( CenterWindow() );
 	return 0;
@@ -405,6 +410,29 @@ void TranscribeDlg::onVadChange()
 	updateVadControls();
 }
 
+static bool findVulkanEngine( CString& exePath )
+{
+	CString directory;
+	if( !getApplicationDirectory( directory ) )
+		return false;
+	exePath = directory + L"vulkan\\whisper-cli.exe";
+	return PathFileExists( exePath ) != FALSE;
+}
+
+void TranscribeDlg::updateVulkanControls()
+{
+	CString exePath;
+	const bool found = findVulkanEngine( exePath );
+	if( found )
+		vulkanEnabled.SetWindowText( L"Use the Vulkan engine for long files (over 5 minutes)" );
+	else
+	{
+		vulkanEnabled.SetCheck( BST_UNCHECKED );
+		vulkanEnabled.SetWindowText( L"Vulkan engine not installed (vulkan\\whisper-cli.exe)" );
+	}
+	vulkanEnabled.EnableWindow( found ? TRUE : FALSE );
+}
+
 void TranscribeDlg::setPending( bool nowPending )
 {
 	pendingState.setPending( nowPending );
@@ -484,6 +512,8 @@ void TranscribeDlg::onTranscribe()
 	}
 	appState.stringStore( regValVadModel, transcribeArgs.pathVadModel );
 	appState.dwordStore( regValVadEnabled, transcribeArgs.useVad ? 1u : 0u );
+	transcribeArgs.useVulkan = ( vulkanEnabled.GetCheck() == BST_CHECKED );
+	appState.dwordStore( regValVulkanEnabled, transcribeArgs.useVulkan ? 1u : 0u );
 
 	setPending( true );
 	transcribeArgs.visualState.store( eVisualState::Running, std::memory_order_relaxed );
@@ -537,6 +567,7 @@ static void printTime( CString& rdi, int64_t ticks )
 LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled )
 {
 	setPending( false );
+	updateVulkanControls();
 	transcribeButton.SetWindowText( L"Transcribe" );
 	transcribeButton.EnableWindow( TRUE );
 	const bool prematurely = ( transcribeArgs.visualState.load( std::memory_order_relaxed ) == eVisualState::Stopping );
@@ -556,8 +587,11 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHan
 			transcribeError( tmp, hr );
 		}
 		else
-			transcribeError( failMessage, hr );
+		transcribeError( failMessage, hr );
 
+		// The Vulkan engine releases the model while it runs. When it can't be loaded again, the model screen can
+		if( nullptr == appState.model )
+		EndDialog( IDC_BACK );
 		return 0;
 	}
 
@@ -567,6 +601,12 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHan
 		if( transcribeArgs.format != eOutputFormat::None )
 			message += L" An empty output file was created.";
 		MessageBox( message, L"Silero VAD", MB_OK | MB_ICONINFORMATION );
+		return 0;
+	}
+
+	if( prematurely && transcribeArgs.vulkanUsed )
+	{
+		MessageBox( L"Vulkan transcription was stopped before completion. This engine only saves its result at the end, so no output file was saved.", L"Transcription stopped", MB_OK | MB_ICONINFORMATION );
 		return 0;
 	}
 
@@ -584,6 +624,16 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHan
 	message += L"\nRelative processing speed: ";
 	double mul = (double)media / (double)elapsed;
 	message.AppendFormat( L"%g", mul );
+	// Which engine did the work. A stop before the engine was chosen leaves the line out
+	if( transcribeArgs.vulkanUsed )
+		message += L"\n\nEngine: Vulkan (whisper.cpp)";
+	else if( !transcribeArgs.useVulkan )
+		message += L"\n\nEngine: built-in WhisperDesktop";
+	else if( !transcribeArgs.vulkanSkipReason.IsEmpty() )
+	{
+		message += L"\n\nEngine: built-in WhisperDesktop, not Vulkan\nReason: ";
+		message += transcribeArgs.vulkanSkipReason;
+	}
 	if( !transcribeArgs.vadNote.IsEmpty() )
 	{
 		message += L"\n\n";
@@ -601,6 +651,417 @@ void TranscribeDlg::getThreadError()
 
 #define CHECK_EX( hr ) do { const HRESULT __hr = ( hr ); if( FAILED( __hr ) ) { getThreadError(); return __hr; } } while( 0 )
 
+namespace
+{
+	// Runs a console program without a window and gives the lines it prints to the callback.
+	// The callback returns false to stop the program. Returns S_FALSE when the program was stopped, S_OK when it finished.
+	template<class OnLine>
+	HRESULT runHiddenProcess( const std::wstring& commandLine, const wchar_t* directory, const std::atomic<bool>& cancel, DWORD& exitCode, OnLine&& onLine )
+	{
+		exitCode = 0;
+		CHandle job( CreateJobObjectW( nullptr, nullptr ) );
+		if( !job )
+			return HRESULT_FROM_WIN32( GetLastError() );
+		JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
+		info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+		if( !SetInformationJobObject( job, JobObjectExtendedLimitInformation, &info, sizeof( info ) ) )
+			return HRESULT_FROM_WIN32( GetLastError() );
+
+		SECURITY_ATTRIBUTES sa{};
+		sa.nLength = sizeof( sa );
+		sa.bInheritHandle = TRUE;
+		HANDLE readEnd = nullptr, writeEnd = nullptr;
+		if( !CreatePipe( &readEnd, &writeEnd, &sa, 0 ) )
+			return HRESULT_FROM_WIN32( GetLastError() );
+		CHandle pipeRead( readEnd ), pipeWrite( writeEnd );
+		if( !SetHandleInformation( readEnd, HANDLE_FLAG_INHERIT, 0 ) )
+			return HRESULT_FROM_WIN32( GetLastError() );
+
+		CHandle nullInput( CreateFileW( L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr ) );
+		if( !nullInput )
+			return HRESULT_FROM_WIN32( GetLastError() );
+		STARTUPINFOW si{};
+		si.cb = sizeof( si );
+		si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+		si.wShowWindow = SW_HIDE;
+		si.hStdInput = nullInput;
+		si.hStdOutput = writeEnd;
+		si.hStdError = writeEnd;
+		PROCESS_INFORMATION pi{};
+		std::wstring cmd = commandLine;
+		if( !CreateProcessW( nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, directory, &si, &pi ) )
+			return HRESULT_FROM_WIN32( GetLastError() );
+		CHandle process( pi.hProcess ), mainThread( pi.hThread );
+
+		// Keep the child tied to this process. Fail closed rather than leave an untracked CLI running.
+		if( !AssignProcessToJobObject( job, pi.hProcess ) )
+		{
+			const HRESULT hr = HRESULT_FROM_WIN32( GetLastError() );
+			TerminateProcess( pi.hProcess, 1 );
+			WaitForSingleObject( pi.hProcess, 5000 );
+			return hr;
+		}
+		if( ResumeThread( pi.hThread ) == (DWORD)-1 )
+		{
+			const HRESULT hr = HRESULT_FROM_WIN32( GetLastError() );
+			TerminateProcess( pi.hProcess, 1 );
+			WaitForSingleObject( pi.hProcess, 5000 );
+			return hr;
+		}
+		pipeWrite.Close();
+
+		std::string pending;
+		char buffer[ 4096 ];
+		bool exited = false;
+		bool stopped = false;
+		while( true )
+		{
+			bool gotData = false;
+			DWORD available = 0;
+			if( PeekNamedPipe( readEnd, nullptr, 0, nullptr, &available, nullptr ) && available > 0 )
+			{
+				DWORD got = 0;
+				if( ReadFile( readEnd, buffer, std::min<DWORD>( available, (DWORD)sizeof( buffer ) ), &got, nullptr ) && got > 0 )
+				{
+					pending.append( buffer, got );
+					gotData = true;
+				}
+			}
+			size_t from = 0;
+			for( size_t i = 0; i < pending.size(); i++ )
+			{
+				if( pending[ i ] != '\n' && pending[ i ] != '\r' )
+					continue;
+				if( i > from && !onLine( pending.substr( from, i - from ) ) )
+					stopped = true;
+				from = i + 1;
+			}
+			pending.erase( 0, from );
+			if( pending.size() > 65536 )
+				pending.clear();
+
+			if( stopped || cancel.load( std::memory_order_relaxed ) )
+			{
+				TerminateProcess( pi.hProcess, 1 );
+				WaitForSingleObject( pi.hProcess, 5000 );
+				GetExitCodeProcess( pi.hProcess, &exitCode );
+				return S_FALSE;
+			}
+			if( gotData )
+				continue;
+			if( exited )
+				break;
+			exited = ( WaitForSingleObject( pi.hProcess, 50 ) == WAIT_OBJECT_0 );
+		}
+		if( !pending.empty() )
+			onLine( pending );
+		GetExitCodeProcess( pi.hProcess, &exitCode );
+		return S_OK;
+	}
+
+	// whisper.cpp's Windows CLI uses narrow file paths. Use a real ASCII short path
+	// or decline the optional engine; never pass an unrepresentable Unicode path.
+	bool toShortAnsiPath( const CString& path, std::wstring& result )
+	{
+		std::vector<wchar_t> buffer( 32768 );
+		const DWORD len = GetShortPathNameW( path, buffer.data(), (DWORD)buffer.size() );
+		if( len == 0 || len >= buffer.size() )
+			return false;
+		result.assign( buffer.data(), len );
+		return std::all_of( result.begin(), result.end(), []( wchar_t c ) { return c >= 0x20 && c <= 0x7E; } );
+	}
+
+	// A folder for the files of one run, deleted with all of them
+	struct TempFolder
+	{
+		CString path;
+		bool create()
+		{
+			wchar_t temp[ MAX_PATH + 1 ];
+			const DWORD len = GetTempPathW( (DWORD)std::size( temp ), temp );
+			if( len == 0 || len > MAX_PATH )
+				return false;
+			path.Format( L"%sWhisperDesktop-vulkan-%u-%llu\\", temp, GetCurrentProcessId(), GetTickCount64() );
+			if( CreateDirectoryW( path, nullptr ) )
+				return true;
+			path = L"";
+			return false;
+		}
+		~TempFolder()
+		{
+			if( path.IsEmpty() )
+				return;
+			DeleteFileW( path + L"input.wav" );
+			DeleteFileW( path + L"out.srt" );
+			RemoveDirectoryW( path );
+		}
+	};
+
+	HRESULT writeWavFile( const CString& path, const float* samples, size_t count )
+	{
+		if( count > ( UINT32_MAX - 64 ) / 2 )
+			return HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
+		CAtlFile file;
+		CHECK( file.Create( path, GENERIC_WRITE, 0, CREATE_ALWAYS ) );
+		const std::vector<uint8_t> header = WhisperDesktop::VulkanCli::wavHeader( (uint32_t)( count * 2 ) );
+		CHECK( file.Write( header.data(), (DWORD)header.size() ) );
+		std::vector<int16_t> chunk( 1 << 16 );
+		for( size_t done = 0; done < count; )
+		{
+			const size_t n = std::min( chunk.size(), count - done );
+			WhisperDesktop::VulkanCli::floatToPcm16( samples + done, n, chunk.data() );
+			CHECK( file.Write( chunk.data(), (DWORD)( n * 2 ) ) );
+			done += n;
+		}
+		return S_OK;
+	}
+
+	HRESULT readWholeFile( const CString& path, std::string& text )
+	{
+		CAtlFile file;
+		CHECK( file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING ) );
+		ULONGLONG size = 0;
+		CHECK( file.GetSize( size ) );
+		if( size > 512ull * 1024 * 1024 )
+			return HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
+		try { text.resize( (size_t)size ); }
+		catch( const std::bad_alloc& ) { return E_OUTOFMEMORY; }
+		if( size > 0 )
+			CHECK( file.Read( text.data(), (DWORD)size ) );
+		return S_OK;
+	}
+}
+
+HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format )
+{
+	using namespace Whisper;
+	using namespace WhisperDesktop;
+
+	CString exePath;
+	if( !findVulkanEngine( exePath ) )
+	{
+	transcribeArgs.vulkanSkipReason = L"the Vulkan engine is not installed";
+	return S_FALSE;
+	}
+
+	// whisper.cpp reads the classic ggml format only, a GGUF model would fail after the built-in one is unloaded
+	{
+	CAtlFile modelFile;
+	char magic[ 4 ] = {};
+	DWORD got = 0;
+	if( SUCCEEDED( modelFile.Create( appState.source.path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING ) ) &&
+	SUCCEEDED( modelFile.Read( magic, 4, got ) ) && got == 4 && 0 == memcmp( magic, "GGUF", 4 ) )
+	{
+	transcribeArgs.vulkanSkipReason = L"the Vulkan engine reads classic ggml .bin models only, this model is GGUF";
+	return S_FALSE;
+	}
+	}
+
+	if( !fullBuffer )
+	{
+		CHECK_EX( appState.mediaFoundation->loadAudioFile( transcribeArgs.pathMedia, false, &fullBuffer ) );
+		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+			return S_OK;
+	}
+	const float* const pcm = fullBuffer->getPcmMono();
+	const size_t sampleCount = fullBuffer->countSamples();
+	if( pcm == nullptr || sampleCount == 0 )
+	{
+		transcribeArgs.errorMessage = L"The audio decoder returned an empty PCM buffer.";
+		return E_FAIL;
+	}
+
+	// Silero VAD cuts out the long silences, the same way as for the built-in engine
+	std::vector<VadPlan::Chunk> plan;
+	std::vector<float> packed;
+	const float* wavSamples = pcm;
+	size_t wavCount = sampleCount;
+	CString notes;
+	if( transcribeArgs.useVad )
+	{
+		std::vector<SpeechRegion> detectedSpeech;
+		std::wstring vadError;
+		const HRESULT vadHr = detectSileroSpeech( transcribeArgs.pathVadModel, pcm, sampleCount, detectedSpeech, vadError, &transcribeArgs.cancelRequested );
+		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) || vadHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) )
+			return S_OK;
+		if( SUCCEEDED( vadHr ) )
+		{
+			plan = VadPlan::makePlan( detectedSpeech, sampleCount );
+			if( VadPlan::worthUsing( plan, sampleCount ) )
+			{
+				packed = VadPlan::packAudio( plan, pcm );
+				wavSamples = packed.data();
+				wavCount = packed.size();
+				notes.Format( L"\nSpeech detection skipped %.0f%% of the recording.", 100.0 * (double)( sampleCount - wavCount ) / (double)sampleCount );
+			}
+			else
+			{
+				notes = detectedSpeech.empty() ?
+					L"\nNo speech was detected, the whole recording was transcribed." :
+					L"\nSilence is under 10% of the recording, it was transcribed whole.";
+				plan.clear();
+			}
+		}
+		else
+			notes = L"\nSpeech detection failed, the whole recording was transcribed.";
+	}
+
+	TempFolder folder;
+	if( !folder.create() )
+	{
+		transcribeArgs.vulkanSkipReason = L"a temporary folder for the Vulkan engine could not be created";
+		return S_FALSE;
+	}
+	const CString wavPath = folder.path + L"input.wav";
+	{
+		const HRESULT wavHr = writeWavFile( wavPath, wavSamples, wavCount );
+		if( FAILED( wavHr ) )
+		{
+			transcribeArgs.vulkanSkipReason = L"the temporary audio file for the Vulkan engine could not be written";
+			return S_FALSE;
+		}
+	}
+	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+		return S_OK;
+
+	VulkanCli::Options options;
+	options.executable = std::wstring( (LPCWSTR)exePath );
+	std::wstring modelPath, inputPath, outputPath;
+	if( !toShortAnsiPath( appState.source.path, modelPath ) ||
+		!toShortAnsiPath( wavPath, inputPath ) ||
+		!toShortAnsiPath( folder.path, outputPath ) )
+	{
+		transcribeArgs.vulkanSkipReason = L"a usable ASCII short path is unavailable for the model or temporary files";
+		return S_FALSE;
+	}
+	options.model = std::move( modelPath );
+	options.input = std::move( inputPath );
+	options.outputPrefix = std::move( outputPath ) + L"out";
+	options.language = VulkanCli::languageCode( transcribeArgs.language );
+	options.translate = transcribeArgs.translate;
+	options.wordLevel = ( format == eOutputFormat::SubRipWords );
+
+	transcribeArgs.mediaDuration = durationTicks;
+
+	// The two engines should not hold the model in the video memory at the same time
+	appState.model = nullptr;
+
+	DWORD exitCode = 0;
+	HRESULT runHr = S_OK;
+	std::deque<std::string> tail;
+	for( int attempt = 0; attempt < 2; attempt++ )
+	{
+		std::vector<VulkanCli::Device> devices;
+		int declared = 0;
+		int betterDevice = -1;
+		tail.clear();
+		runHr = runHiddenProcess( VulkanCli::buildCommandLine( options ), folder.path, transcribeArgs.cancelRequested, exitCode,
+			[ & ]( const std::string& line )
+			{
+				int percent = 0;
+				if( VulkanCli::parseProgress( line, percent ) )
+				{
+					progressCallback( (double)percent / 100.0 );
+					return true;
+				}
+				tail.push_back( line );
+				if( tail.size() > 12 )
+					tail.pop_front();
+				int count = 0;
+				VulkanCli::Device device;
+				if( VulkanCli::parseDeviceCount( line, count ) )
+					declared = count;
+				else if( VulkanCli::parseDevice( line, device ) )
+				{
+					devices.push_back( device );
+					// The tool starts on the first device. When that is an integrated GPU, restart on the discrete one
+					if( attempt == 0 && options.device < 0 && declared > 0 && (int)devices.size() == declared )
+					{
+						betterDevice = VulkanCli::betterDevice( devices, 0 );
+						if( betterDevice >= 0 )
+							return false;
+					}
+				}
+				return true;
+			} );
+		if( runHr == S_FALSE && betterDevice >= 0 && !transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+		{
+			options.device = betterDevice;
+			continue;
+		}
+		break;
+	}
+
+	const bool stopped = transcribeArgs.cancelRequested.load( std::memory_order_relaxed );
+	std::string srt;
+	HRESULT readHr = E_FAIL;
+	if( !stopped && SUCCEEDED( runHr ) && runHr != S_FALSE && exitCode == 0 )
+		readHr = readWholeFile( folder.path + L"out.srt", srt );
+
+	// Put the model back before anything else, the next steps need it
+	const HRESULT reloadHr = appState.reloadModel();
+	if( FAILED( reloadHr ) )
+	{
+		getThreadError();
+		return reloadHr;
+	}
+
+	if( stopped )
+	{
+		transcribeArgs.vulkanUsed = true;
+		return S_OK;
+	}
+
+	std::vector<VulkanCli::Cue> cues;
+	if( SUCCEEDED( readHr ) )
+		cues = VulkanCli::parseSrt( srt );
+	if( FAILED( readHr ) || ( cues.empty() && srt.size() > 16 ) )
+	{
+		CString reason;
+		if( !tail.empty() )
+			reason = CString( CA2W( tail.back().c_str(), CP_UTF8 ) );
+		if( FAILED( runHr ) )
+			transcribeArgs.vulkanSkipReason.Format( L"the Vulkan tool could not be started (error 0x%08X)", (unsigned)runHr );
+		else
+			transcribeArgs.vulkanSkipReason.Format( L"the Vulkan engine failed (exit code %u)", (unsigned)exitCode );
+		if( !reason.IsEmpty() )
+		{
+			transcribeArgs.vulkanSkipReason += L": ";
+			transcribeArgs.vulkanSkipReason += reason;
+		}
+		return S_FALSE;
+	}
+
+	const uint64_t sourceTicks = (uint64_t)sampleCount * 10'000'000ULL / vadAudioSampleRate;
+	if( !plan.empty() )
+		VulkanCli::remapCues( cues, plan, sourceTicks );
+
+	std::vector<sSegment> segments( cues.size() );
+	for( size_t i = 0; i < cues.size(); i++ )
+	{
+		segments[ i ].text = cues[ i ].text.c_str();
+		segments[ i ].time.begin.ticks = cues[ i ].begin;
+		segments[ i ].time.end.ticks = cues[ i ].end;
+		segments[ i ].firstToken = 0;
+		segments[ i ].countTokens = 0;
+	}
+
+	transcribeArgs.mediaDuration = durationTicks;
+	transcribeArgs.vulkanUsed = true;
+	transcribeArgs.vadNote = notes;
+	transcribeArgs.vadNote.Trim();
+
+	switch( format )
+	{
+	case eOutputFormat::Text: return writeTextFile( segments.data(), segments.size(), outputFile, false );
+	case eOutputFormat::TextTimestamps: return writeTextFile( segments.data(), segments.size(), outputFile, true );
+	case eOutputFormat::SubRip:
+	case eOutputFormat::SubRipWords: return writeSubRip( segments.data(), segments.size(), outputFile );
+	case eOutputFormat::WebVTT: return writeWebVTT( segments.data(), segments.size(), outputFile );
+	default: return E_FAIL;
+	}
+}
+
 HRESULT TranscribeDlg::transcribe()
 {
 	transcribeArgs.startTime = GetTickCount64();
@@ -608,6 +1069,8 @@ HRESULT TranscribeDlg::transcribe()
 	transcribeArgs.errorMessage = L"";
 	transcribeArgs.mediaDuration = 0;
 	transcribeArgs.vadNote = L"";
+	transcribeArgs.vulkanUsed = false;
+	transcribeArgs.vulkanSkipReason = L"";
 	transcribeArgs.progressTicks = 0;
 
 	using namespace Whisper;
@@ -632,6 +1095,28 @@ HRESULT TranscribeDlg::transcribe()
 
 	transcribeArgs.resultFlags = eResultFlags::Timestamps | eResultFlags::Tokens;
 
+	// Long recordings can use whisper.cpp with Vulkan. S_FALSE means the built-in engine takes over.
+	if( transcribeArgs.useVulkan )
+	{
+		int64_t durationTicks = 0;
+		CString vulkanExe;
+		if( format == eOutputFormat::None )
+			transcribeArgs.vulkanSkipReason = L"the Vulkan engine needs an output file, and the output format is None";
+		else if( FAILED( reader->getDuration( durationTicks ) ) )
+			transcribeArgs.vulkanSkipReason = L"the length of the recording is unknown";
+		else if( !findVulkanEngine( vulkanExe ) )
+			transcribeArgs.vulkanSkipReason = L"the Vulkan engine is not installed";
+		else if( !WhisperDesktop::VulkanCli::shouldUse( true, true, durationTicks ) )
+			transcribeArgs.vulkanSkipReason = L"the recording is shorter than 5 minutes";
+		else
+		{
+			const HRESULT vulkanHr = transcribeVulkan( durationTicks, fullBuffer, outputFile, format );
+			if( vulkanHr != S_FALSE )
+				return vulkanHr;
+		}
+	}
+
+	CHECK_EX( appState.reloadModel() );
 	CComPtr<iContext> context;
 	CHECK_EX( appState.model->createContext( &context ) );
 
@@ -717,11 +1202,12 @@ HRESULT TranscribeDlg::transcribe()
 		transcribeArgs.progressTicks = (uint64_t)packed.size() * 10'000'000ULL / vadAudioSampleRate;
 		const HRESULT runHr = context->runFull( fullParams, speechBuffer );
 		transcribeArgs.progressTicks = 0;
-		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) ||
-			runHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) )
-			return S_OK;
 		if( runHr == S_FALSE || FAILED( runHr ) )
 		{
+		// After Stop there is nothing worth retrying. A Stop which arrives during a successful run
+		// is not handled here: runFull() returns S_OK with the partial result, which gets saved below.
+		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+		return S_OK;
 			transcribeArgs.vadNote = L"Transcribing the speech parts failed, the whole recording was transcribed";
 			CHECK_EX( resetContext() );
 			goto fullFileTranscription;

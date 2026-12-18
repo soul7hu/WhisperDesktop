@@ -6,6 +6,8 @@ ComputeShaders/addRowsQ5.hlsl
 ComputeShaders/addRowsQ51.hlsl
 ComputeShaders/addRowsQ8.hlsl
 ComputeShaders/addRowsQuant.hlsli
+Examples/WhisperDesktop/AppState.cpp
+Examples/WhisperDesktop/AppState.h
 Examples/WhisperDesktop/CaptureDlg.cpp
 Examples/WhisperDesktop/LoadModelDlg.cpp
 Examples/WhisperDesktop/Resource.h
@@ -15,6 +17,7 @@ Examples/WhisperDesktop/TranscribeDlg.cpp
 Examples/WhisperDesktop/TranscribeDlg.h
 Examples/WhisperDesktop/Utils/miscUtils.cpp
 Examples/WhisperDesktop/VadPlan.h
+Examples/WhisperDesktop/VulkanCli.h
 Examples/WhisperDesktop/WhisperDesktop.cpp
 Examples/WhisperDesktop/WhisperDesktop.rc
 Examples/WhisperDesktop/WhisperDesktop.vcxproj

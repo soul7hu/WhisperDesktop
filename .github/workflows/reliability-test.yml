@@ -110,6 +110,7 @@ jobs:
           Apply-Patch 'patches/06-dtw-reference-word-timing.patch'
           Apply-Patch 'patches/07-code-review-fixes.patch'
           Apply-Patch 'patches/08-transcribe-cpp-whisper-gguf.patch'
+          Apply-Patch 'patches/09-vulkan-whisper-and-token-fixes.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8
@@ -348,6 +349,38 @@ jobs:
         run: |
           Copy-Item (Join-Path $env:BUILD_DIR 'WhisperDesktop-test-source.zip') (Join-Path $env:GITHUB_WORKSPACE 'WhisperDesktop-test-source.zip') -Force
 
+      - name: Build whisper.cpp Vulkan tool (optional engine)
+        # The package works without it: the application then offers no Vulkan engine
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'v1.9.6'
+          $expectedCommit = '96ec4d9823e9d0211944172da35f9f29134af990'
+          $dest = Join-Path $env:RUNNER_TEMP 'vulkan-engine'
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          choco install vulkan-sdk -y --no-progress
+          $sdk = Get-ChildItem 'C:\VulkanSDK' -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          if ($null -eq $sdk) { throw 'Vulkan SDK was not installed' }
+          $env:VULKAN_SDK = $sdk.FullName
+          $env:Path = "$($sdk.FullName)\Bin;$env:Path"
+          $src = Join-Path $env:RUNNER_TEMP 'whisper.cpp'
+          git clone --depth 1 --branch $tag https://github.com/ggml-org/whisper.cpp $src
+          if ($LASTEXITCODE -ne 0) { throw 'Could not clone the pinned whisper.cpp release' }
+          Set-Location $src
+          $actualCommit = (git rev-parse HEAD).Trim()
+          if ($actualCommit -ne $expectedCommit) { throw "Unexpected whisper.cpp commit: $actualCommit" }
+          # Static libraries: one small exe, the Vulkan loader comes with the graphics driver
+          cmake -B build -A x64 -DGGML_VULKAN=ON -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_EXAMPLES=ON -DWHISPER_BUILD_TESTS=OFF -DGGML_NATIVE=OFF -DGGML_AVX512=OFF -DGGML_AVX2=OFF -DGGML_AVX=OFF -DGGML_SSE42=OFF
+          if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
+          cmake --build build --config Release --target whisper-cli -j 4
+          if ($LASTEXITCODE -ne 0) { throw 'cmake build failed' }
+          $exe = Get-ChildItem build -Recurse -Filter whisper-cli.exe | Select-Object -First 1
+          if ($null -eq $exe) { throw 'whisper-cli.exe not found' }
+          Copy-Item $exe.FullName $dest -Force
+          Copy-Item (Join-Path $src 'LICENSE') (Join-Path $dest 'LICENSE-whisper.cpp.txt') -Force
+          Get-ChildItem $dest | Select-Object Name, Length
+
       - name: Collect Windows x64 binaries
         if: success()
         shell: pwsh
@@ -374,6 +407,13 @@ jobs:
           Get-ChildItem -LiteralPath (Join-Path $env:BUILD_DIR 'packages\onnxruntime\lib') -Filter '*.dll' -File | Copy-Item -Destination "$out\WhisperDesktop\" -Force
           Copy-Item (Join-Path $env:RUNNER_TEMP 'silero_vad.onnx') "$out\WhisperDesktop\"
           Copy-Item 'THIRD_PARTY_NOTICES.md' "$out\WhisperDesktop\"
+          $vulkanEngine = Join-Path $env:RUNNER_TEMP 'vulkan-engine'
+          if (Test-Path (Join-Path $vulkanEngine 'whisper-cli.exe')) {
+            New-Item -ItemType Directory -Force -Path "$out\WhisperDesktop\vulkan" | Out-Null
+            Copy-Item (Join-Path $vulkanEngine '*') "$out\WhisperDesktop\vulkan\" -Force
+          } else {
+            Write-Warning 'The Vulkan tool was not built, the package has no vulkan folder'
+          }
           Get-ChildItem $out -Recurse -File | Select-Object FullName, Length
 
       - name: Upload complete source ZIP
