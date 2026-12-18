@@ -580,12 +580,7 @@ namespace
 				DeleteFileW( temporary );
 				return FAILED( hr ) ? hr : HRESULT_FROM_WIN32( error );
 			}
-			hr = file.Close();
-			if( FAILED( hr ) )
-			{
-				DeleteFileW( temporary );
-				return hr;
-			}
+			file.Close();
 
 			// Same-directory rename; no REPLACE_EXISTING means a competing or
 			// pre-existing output can never be overwritten.
