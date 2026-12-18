@@ -30,7 +30,7 @@ namespace WhisperDesktop::VulkanCli
 		bool complete() const { return header && received && !failed && !cues.empty(); }
 		bool parse( const std::string& line )
 		{
-			if( failed || received ) return false;
+			if( failed || received ) { failed = true; return false; }
 			failed = true;
 			const auto row = nlohmann::json::parse( line, nullptr, false );
 			if( !row.is_object() || row.contains( "error" ) ) return false;

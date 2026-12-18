@@ -404,6 +404,7 @@ int main()
 		{
 			Batch x; CHECK_TRUE( x.parse( head ) && !x.parse( bad ) && !x.complete() );
 		}
+		CHECK_TRUE( !b.parse( head ) && !b.complete() );
 		std::vector<Cue> v( 2, b.cues[0] );
 		CHECK_TRUE( !repeating( v ) );
 		v.resize( 6, b.cues[0] ); CHECK_TRUE( repeating( v ) );
