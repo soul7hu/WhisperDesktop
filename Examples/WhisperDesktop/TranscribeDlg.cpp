@@ -468,9 +468,17 @@ namespace
 	class RefinementReviewDlg : public CDialogImpl<RefinementReviewDlg>
 	{
 		const std::vector<RefinementReviewRow>& rows;
+		const std::vector<WhisperDesktop::Refinement::EditGroup>& groups;
+		const std::string& originalFile;
+		WhisperDesktop::Refinement::Format format;
 		size_t totalOccurrences;
 		HWND list = nullptr;
-		std::vector<size_t> selectedRows;
+		HWND transcript = nullptr;
+		bool transcriptMode = false;
+		bool originalHadBom = false;
+		bool restoreLfOnly = false;
+		std::string transcriptBaseline;
+		std::string savedTranscript;
 
 		static void insertColumn( HWND listView, int index, LPCTSTR title, int width )
 		{
@@ -482,18 +490,111 @@ namespace
 			ListView_InsertColumn( listView, index, &column );
 		}
 
+		static std::string toCrlf( const std::string& source )
+		{
+			std::string result;
+			result.reserve( source.size() + 16 );
+			for( size_t i = 0; i < source.size(); ++i )
+			{
+				if( source[i] == '\r' ) continue;
+				if( source[i] == '\n' ) result += "\r\n";
+				else result += source[i];
+			}
+			return result;
+		}
+
+		bool showTranscript( const std::string& source )
+		{
+			transcriptBaseline = WhisperDesktop::Refinement::stripBidiIsolates( source, format );
+			originalHadBom = transcriptBaseline.compare( 0, 3, "\xef\xbb\xbf" ) == 0;
+			restoreLfOnly = originalFile.find( "\r\n" ) == std::string::npos &&
+				originalFile.find( '\n' ) != std::string::npos;
+			std::string display = transcriptBaseline;
+			if( originalHadBom ) display.erase( 0, 3 );
+			display = toCrlf( display );
+
+			const int wideLength = MultiByteToWideChar( CP_UTF8, MB_ERR_INVALID_CHARS,
+				display.data(), (int)display.size(), nullptr, 0 );
+			if( wideLength < 0 || ( wideLength == 0 && !display.empty() ) ) return false;
+			std::vector<wchar_t> wide( (size_t)wideLength + 1, L'\0' );
+			if( wideLength > 0 && !MultiByteToWideChar( CP_UTF8, MB_ERR_INVALID_CHARS,
+				display.data(), (int)display.size(), wide.data(), wideLength ) ) return false;
+			if( !::SetWindowTextW( transcript, wide.data() ) ) return false;
+
+			transcriptMode = true;
+			::ShowWindow( list, SW_HIDE );
+			::ShowWindow( transcript, SW_SHOW );
+			::ShowWindow( GetDlgItem( IDC_REFINEMENT_SELECT_ALL ), SW_HIDE );
+			::ShowWindow( GetDlgItem( IDC_REFINEMENT_SELECT_NONE ), SW_HIDE );
+			::ShowWindow( GetDlgItem( IDC_REFINEMENT_EDIT_ORIGINAL ), SW_HIDE );
+			SetDlgItemText( IDC_REFINEMENT_COUNT,
+				L"Review the complete transcript. You can correct subtitle text; cue timestamps and SRT numbering are protected." );
+			SetDlgItemText( IDOK, L"Save refined copy" );
+			::SendMessage( transcript, EM_SETLIMITTEXT, 4 * 1024 * 1024, 0 );
+			::SetFocus( transcript );
+			return true;
+		}
+
+		bool finishTranscript()
+		{
+			const int length = ::GetWindowTextLengthW( transcript );
+			if( length <= 0 ) return false;
+			std::vector<wchar_t> wide( (size_t)length + 1, L'\0' );
+			if( ::GetWindowTextW( transcript, wide.data(), length + 1 ) <= 0 ) return false;
+			const int byteLength = WideCharToMultiByte( CP_UTF8, WC_ERR_INVALID_CHARS,
+				wide.data(), length, nullptr, 0, nullptr, nullptr );
+			if( byteLength <= 0 ) return false;
+			std::string edited( (size_t)byteLength, '\0' );
+			if( !WideCharToMultiByte( CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(), length,
+				edited.data(), byteLength, nullptr, nullptr ) ) return false;
+			if( restoreLfOnly )
+			{
+				std::string normalized;
+				normalized.reserve( edited.size() );
+				for( size_t i = 0; i < edited.size(); ++i )
+				{
+					if( edited[i] == '\r' && i + 1 < edited.size() && edited[i + 1] == '\n' )
+						continue;
+					normalized += edited[i];
+				}
+				edited.swap( normalized );
+			}
+			if( originalHadBom ) edited.insert( 0, "\xef\xbb\xbf" );
+			if( edited.size() > 4 * 1024 * 1024 )
+			{
+				::MessageBox( m_hWnd, L"The edited transcript exceeds the 4 MiB safety limit.",
+					L"Review transcript", MB_OK | MB_ICONWARNING );
+				return false;
+			}
+			if( !WhisperDesktop::Refinement::sameSubtitleTiming( transcriptBaseline, edited, format ) )
+			{
+				::MessageBox( m_hWnd,
+					L"Subtitle timestamps or SRT cue numbers were changed. Restore the original timing and try again.",
+					L"Subtitle timing changed", MB_OK | MB_ICONWARNING );
+				return false;
+			}
+			savedTranscript = std::move( edited );
+			EndDialog( IDOK );
+			return true;
+		}
+
 	public:
 		static constexpr UINT IDD = IDD_REFINE_REVIEW;
 
-		explicit RefinementReviewDlg( const std::vector<RefinementReviewRow>& reviewRows, size_t count ) :
-			rows( reviewRows ), totalOccurrences( count ) { }
+		explicit RefinementReviewDlg( const std::vector<RefinementReviewRow>& reviewRows,
+			size_t count, const std::string& source,
+			const std::vector<WhisperDesktop::Refinement::EditGroup>& editGroups,
+			WhisperDesktop::Refinement::Format sourceFormat ) :
+			rows( reviewRows ), groups( editGroups ), originalFile( source ),
+			format( sourceFormat ), totalOccurrences( count ) { }
 
-		const std::vector<size_t>& acceptedRows() const noexcept { return selectedRows; }
+		const std::string& editedTranscript() const noexcept { return savedTranscript; }
 
 		BEGIN_MSG_MAP( RefinementReviewDlg )
 			MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
 			COMMAND_ID_HANDLER( IDC_REFINEMENT_SELECT_ALL, OnSelectAll )
 			COMMAND_ID_HANDLER( IDC_REFINEMENT_SELECT_NONE, OnSelectNone )
+			COMMAND_ID_HANDLER( IDC_REFINEMENT_EDIT_ORIGINAL, OnEditOriginal )
 			COMMAND_ID_HANDLER( IDOK, OnApply )
 			COMMAND_ID_HANDLER( IDCANCEL, OnCancel )
 		END_MSG_MAP()
@@ -502,7 +603,8 @@ namespace
 		{
 			bHandled = TRUE;
 			list = GetDlgItem( IDC_REFINEMENT_LIST );
-			if( !::IsWindow( list ) )
+			transcript = GetDlgItem( IDC_REFINEMENT_TRANSCRIPT );
+			if( !::IsWindow( list ) || !::IsWindow( transcript ) )
 			{
 				EndDialog( IDCANCEL );
 				return TRUE;
@@ -510,12 +612,12 @@ namespace
 
 			ListView_SetExtendedListViewStyle( list,
 				LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER );
-			insertColumn( list, 0, L"Current text", 125 );
-			insertColumn( list, 1, L"Suggested", 90 );
-			insertColumn( list, 2, L"Occurrences", 72 );
-			insertColumn( list, 3, L"Match type", 104 );
-			insertColumn( list, 4, L"Audio check", 125 );
-			insertColumn( list, 5, L"Context", 155 );
+			insertColumn( list, 0, L"Current text", 145 );
+			insertColumn( list, 1, L"Suggested", 115 );
+			insertColumn( list, 2, L"Occurrences", 80 );
+			insertColumn( list, 3, L"Match type", 125 );
+			insertColumn( list, 4, L"Audio check", 145 );
+			insertColumn( list, 5, L"Context", 195 );
 
 			for( size_t i = 0; i < rows.size(); ++i )
 			{
@@ -543,10 +645,16 @@ namespace
 			}
 
 			CString summary;
-			summary.Format( L"%zu distinct suggestions across %zu occurrences. Check rows to approve; repeated identical phrases are grouped.",
+			summary.Format( L"%zu distinct suggestions across %zu occurrences. Review suggestions or open the full transcript.",
 				rows.size(), totalOccurrences );
 			SetDlgItemText( IDC_REFINEMENT_COUNT, summary );
+			::ShowWindow( transcript, SW_HIDE );
 			CenterWindow( GetParent() );
+			if( rows.empty() )
+			{
+				if( !showTranscript( originalFile ) ) EndDialog( IDCANCEL );
+				return FALSE;
+			}
 			return TRUE;
 		}
 
@@ -564,19 +672,63 @@ namespace
 			return 0;
 		}
 
+		LRESULT OnEditOriginal( UINT, INT, HWND, BOOL& )
+		{
+			if( !showTranscript( originalFile ) )
+				::MessageBox( m_hWnd, L"Could not load the transcript into the editor.",
+					L"Review transcript", MB_OK | MB_ICONERROR );
+			return 0;
+		}
+
 		LRESULT OnApply( UINT, INT, HWND, BOOL& )
 		{
-			selectedRows.clear();
+			if( transcriptMode )
+			{
+				finishTranscript();
+				return 0;
+			}
+
+			std::vector<size_t> selectedRows;
 			for( int i = 0; i < ListView_GetItemCount( list ); ++i )
 				if( ListView_GetCheckState( list, i ) )
 					selectedRows.push_back( (size_t)i );
 			if( selectedRows.empty() )
 			{
-				::MessageBox( m_hWnd, L"Select at least one suggestion, or choose Cancel.",
+				::MessageBox( m_hWnd, L"Select at least one suggestion, or choose Edit transcript.",
 					L"Review Persian terminology", MB_OK | MB_ICONINFORMATION );
 				return 0;
 			}
-			EndDialog( IDOK );
+
+			std::vector<WhisperDesktop::Refinement::Edit> accepted;
+			for( size_t index : selectedRows )
+			{
+				if( index >= groups.size() ) continue;
+				accepted.insert( accepted.end(), groups[index].occurrences.begin(), groups[index].occurrences.end() );
+			}
+			std::sort( accepted.begin(), accepted.end(), []( const auto& a, const auto& b )
+			{
+				return a.begin < b.begin;
+			} );
+
+			std::string output;
+			size_t pos = 0;
+			for( const auto& edit : accepted )
+			{
+				if( edit.begin < pos || edit.end < edit.begin || edit.end > originalFile.size() )
+				{
+					::MessageBox( m_hWnd, L"An invalid suggestion range was detected; no output was changed.",
+						L"Review transcript", MB_OK | MB_ICONERROR );
+					return 0;
+				}
+				output.append( originalFile, pos, edit.begin - pos );
+				output += edit.term;
+				pos = edit.end;
+			}
+			output.append( originalFile, pos, std::string::npos );
+			output = WhisperDesktop::Refinement::stripBidiIsolates( output, format );
+			if( !showTranscript( output ) )
+				::MessageBox( m_hWnd, L"Could not load the refined transcript into the editor.",
+					L"Review transcript", MB_OK | MB_ICONERROR );
 			return 0;
 		}
 
@@ -766,11 +918,6 @@ void TranscribeDlg::onRefineOutput()
 		const Format format = ext == L".txt" ? Format::Text : ext == L".srt" ? Format::Srt : Format::Vtt;
 		const auto edits = suggest( file, format );
 		const auto groups = groupEdits( file, edits );
-		if( groups.empty() )
-		{
-			MessageBox( L"No matching acronyms or curated terms.", L"Refine output", MB_OK );
-			return;
-		}
 
 		// Audio evidence is optional. It is summarized in the review list; raw
 		// second-pass text is intentionally not shown because low-confidence output
@@ -895,42 +1042,15 @@ void TranscribeDlg::onRefineOutput()
 			reviewRows.push_back( std::move( row ) );
 		}
 
-		RefinementReviewDlg reviewDialog( reviewRows, edits.size() );
+		RefinementReviewDlg reviewDialog( reviewRows, edits.size(), file, groups, format );
 		const INT_PTR reviewResult = reviewDialog.DoModal( m_hWnd );
 		if( reviewResult == -1 )
 			return transcribeError( L"Could not open the terminology review window.", HRESULT_FROM_WIN32( GetLastError() ) );
 		if( reviewResult != IDOK ) return;
 
-		std::vector<Edit> accepted;
-		for( size_t index : reviewDialog.acceptedRows() )
-		{
-			if( index >= groups.size() ) continue;
-			accepted.insert( accepted.end(), groups[index].occurrences.begin(), groups[index].occurrences.end() );
-		}
-		std::sort( accepted.begin(), accepted.end(), []( const Edit& a, const Edit& b )
-		{
-			return a.begin < b.begin;
-		} );
-		if( accepted.empty() )
-		{
-			MessageBox( L"No changes selected.", L"Refine output", MB_OK );
-			return;
-		}
-
-		std::string output;
-		size_t pos = 0;
-		for( const auto& edit : accepted )
-		{
-			if( edit.begin < pos || edit.end < edit.begin || edit.end > file.size() )
-				return transcribeError( L"An invalid refinement range was detected; no output was written." );
-			output.append( file, pos, edit.begin - pos );
-			output += edit.term;
-			pos = edit.end;
-		}
-		output.append( file, pos, std::string::npos );
-		// Remove RLI/LRI/PDI markers written by the previous test build. Do not add
-		// new bidi controls: Persian-led SRT lines should establish their own direction.
-		output = stripBidiIsolates( output, format );
+		const std::string& output = reviewDialog.editedTranscript();
+		if( output.empty() )
+			return transcribeError( L"The transcript editor returned an empty result; no output was written." );
 
 		const CString requested = path.Left( path.GetLength() - 4 ) + L".refined" + path.Right( 4 );
 		CString saved;

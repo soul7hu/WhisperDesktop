@@ -431,6 +431,55 @@ namespace WhisperDesktop::Refinement
 		return false;
 	}
 
+	// Extract timing/numbering information that transcript editing must preserve.
+	// Payload text is intentionally excluded so ordinary transcription fixes remain editable.
+	inline std::vector<string> subtitleTimingStructure( const string& file, Format format )
+	{
+		std::vector<string> structure;
+		string previousNonEmpty;
+		for( size_t at = file.compare( 0, 3, "\xef\xbb\xbf" ) == 0 ? 3 : 0; at < file.size(); )
+		{
+			const size_t nl = file.find( '\n', at );
+			string line = file.substr( at, nl == string::npos ? string::npos : nl - at );
+			at = nl == string::npos ? file.size() : nl + 1;
+			if( !line.empty() && line.back() == '\r' ) line.pop_back();
+
+			if( format == Format::Text )
+			{
+				const size_t open = line.find( '[' );
+				const size_t close = open == string::npos ? string::npos : line.find( ']', open + 1 );
+				if( open != string::npos && close != string::npos )
+				{
+					const string stamp = line.substr( open, close - open + 1 );
+					uint64_t begin = 0, end = 0;
+					if( parseTimeRange( stamp, begin, end ) )
+						structure.push_back( "T:" + stamp );
+				}
+			}
+			else if( line.find( "-->" ) != string::npos )
+			{
+				uint64_t begin = 0, end = 0;
+				if( parseTimeRange( line, begin, end ) )
+				{
+					if( format == Format::Srt && !previousNonEmpty.empty() &&
+						previousNonEmpty.find_first_not_of( "0123456789" ) == string::npos )
+						structure.push_back( "N:" + previousNonEmpty );
+					structure.push_back( "T:" + line );
+				}
+			}
+			if( line.find_first_not_of( " \t" ) != string::npos )
+				previousNonEmpty = line;
+			else
+				previousNonEmpty.clear();
+		}
+		return structure;
+	}
+
+	inline bool sameSubtitleTiming( const string& before, const string& after, Format format )
+	{
+		return subtitleTimingStructure( before, format ) == subtitleTimingStructure( after, format );
+	}
+
 	inline std::vector<string> matchingWords( const string& source )
 	{
 		string normalized = source;

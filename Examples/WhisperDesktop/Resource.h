@@ -63,6 +63,8 @@
 #define IDC_REFINEMENT_SELECT_ALL        1047
 #define IDC_REFINEMENT_SELECT_NONE       1048
 #define IDC_REFINEMENT_COUNT             1049
+#define IDC_REFINEMENT_TRANSCRIPT        1050
+#define IDC_REFINEMENT_EDIT_ORIGINAL     1051
 #define IDC_STATIC                      -1
 
 // Next default values for new objects
@@ -72,7 +74,7 @@
 #define _APS_NO_MFC                     1
 #define _APS_NEXT_RESOURCE_VALUE        134
 #define _APS_NEXT_COMMAND_VALUE         32771
-#define _APS_NEXT_CONTROL_VALUE        1050
+#define _APS_NEXT_CONTROL_VALUE        1052
 #define _APS_NEXT_SYMED_VALUE           110
 #endif
 #endif

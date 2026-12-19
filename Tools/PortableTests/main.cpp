@@ -474,6 +474,20 @@ int main()
 			CHECK_TRUE( mixedOutput == prefix + "VPN" + u8"، فعال است\r\n\r\n" );
 			CHECK_TRUE( suggest( mixedOutput, Format::Srt ).empty() );
 		}
+		const std::string timingBase = prefix + u8"وی پی ان، فعال است\r\n\r\n";
+		const std::string timingTextOnly = prefix + u8"VPN، کاملاً فعال است\r\n\r\n";
+		CHECK_TRUE( sameSubtitleTiming( timingBase, timingTextOnly, Format::Srt ) );
+		CHECK_TRUE( !sameSubtitleTiming( timingBase,
+			std::string( "\xef\xbb\xbf" ) + "1\r\n00:00:00,000 --> 00:00:03,000\r\n" +
+			u8"وی پی ان، فعال است\r\n\r\n", Format::Srt ) );
+		CHECK_TRUE( !sameSubtitleTiming( timingBase,
+			std::string( "\xef\xbb\xbf" ) + "2\r\n00:00:00,000 --> 00:00:02,000\r\n" +
+			u8"وی پی ان، فعال است\r\n\r\n", Format::Srt ) );
+		const std::string txtTimed = "[00:00:01.000 --> 00:00:02.000]  " + u8"درود\n";
+		CHECK_TRUE( sameSubtitleTiming( txtTimed,
+			"[00:00:01.000 --> 00:00:02.000]  " + u8"سلام\n", Format::Text ) );
+		CHECK_TRUE( !sameSubtitleTiming( txtTimed,
+			"[00:00:02.000 --> 00:00:03.000]  " + u8"درود\n", Format::Text ) );
 		// Clean up the old faulty output format, preserving ordinary words and timing.
 		const std::string legacyBidi = prefix + rli + lri + "VPN" + pdi +
 			u8"، فعال است" + pdi + "\r\n\r\n";
