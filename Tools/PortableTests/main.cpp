@@ -483,11 +483,11 @@ int main()
 		CHECK_TRUE( !sameSubtitleTiming( timingBase,
 			std::string( "\xef\xbb\xbf" ) + "2\r\n00:00:00,000 --> 00:00:02,000\r\n" +
 			u8"وی پی ان، فعال است\r\n\r\n", Format::Srt ) );
-		const std::string txtTimed = "[00:00:01.000 --> 00:00:02.000]  " + u8"درود\n";
+		const std::string txtTimed = std::string( "[00:00:01.000 --> 00:00:02.000]  " ) + u8"درود\n";
 		CHECK_TRUE( sameSubtitleTiming( txtTimed,
-			"[00:00:01.000 --> 00:00:02.000]  " + u8"سلام\n", Format::Text ) );
+			std::string( "[00:00:01.000 --> 00:00:02.000]  " ) + u8"سلام\n", Format::Text ) );
 		CHECK_TRUE( !sameSubtitleTiming( txtTimed,
-			"[00:00:02.000 --> 00:00:03.000]  " + u8"درود\n", Format::Text ) );
+			std::string( "[00:00:02.000 --> 00:00:03.000]  " ) + u8"درود\n", Format::Text ) );
 		// Clean up the old faulty output format, preserving ordinary words and timing.
 		const std::string legacyBidi = prefix + rli + lri + "VPN" + pdi +
 			u8"، فعال است" + pdi + "\r\n\r\n";
