@@ -590,8 +590,7 @@ namespace WhisperDesktop::Refinement
 					}
 					firstVttLine = false;
 
-					uint64_t begin = 0, end = 0;
-					if( parseTimeRange( line, begin, end ) )
+					if( !vttMetadata && line.find( "-->" ) != string::npos )
 						inCue = true;
 					else if( !vttMetadata && inCue )
 						payloadLine = true;

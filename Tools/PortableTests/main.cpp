@@ -457,8 +457,8 @@ int main()
 		}
 		CHECK_TRUE( suggest( u8"پریوزشده", Format::Text ).empty() );
 
-		// Mixed Persian/English output stays in logical Unicode order, without
-		// injecting directional controls that subtitle renderers may mishandle.
+		// The editable text remains in logical Unicode order. Direction controls
+		// are added only when writing the final file, never around individual English words.
 		const std::string rli = "\xE2\x81\xA7";
 		const std::string lri = "\xE2\x81\xA6";
 		const std::string pdi = "\xE2\x81\xA9";
@@ -516,6 +516,11 @@ int main()
 		const std::string rtlVtt = u8"WEBVTT\n\n00:00.000 --> 00:01.000\nدرود Fake URLs\n\n";
 		CHECK_TRUE( addRtlMarks( rtlVtt, Format::Vtt ) ==
 			u8"WEBVTT\n\n00:00.000 --> 00:01.000\n" + rlm +
+			u8"درود Fake URLs" + rlm + "\n\n" );
+		const std::string rtlVttWithCueSettings =
+			u8"WEBVTT\n\n00:00.000 --> 00:01.000 align:start\nدرود Fake URLs\n\n";
+		CHECK_TRUE( addRtlMarks( rtlVttWithCueSettings, Format::Vtt ) ==
+			u8"WEBVTT\n\n00:00.000 --> 00:01.000 align:start\n" + rlm +
 			u8"درود Fake URLs" + rlm + "\n\n" );
 		CHECK_TRUE( addRtlMarks( latinOnly, Format::Srt ) == latinOnly );
 
