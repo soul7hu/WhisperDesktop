@@ -33,7 +33,7 @@ diff --git a/Examples/WhisperDesktop/TechnicalRefinement.h b/Examples/WhisperDes
 new file mode 100644
 --- /dev/null
 +++ b/Examples/WhisperDesktop/TechnicalRefinement.h
-@@ -0,0 +1,689 @@
+@@ -0,0 +1,693 @@
 +﻿#pragma once
 +#include <algorithm>
 +#include <cstddef>
@@ -601,7 +601,11 @@ new file mode 100644
 +				{
 +					uint64_t begin = 0, end = 0;
 +					if( parseTimeRange( line.substr( open + 1, close - open - 1 ), begin, end ) )
++					{
 +						contentStart = close + 1;
++						while( contentStart < line.size() && ( line[contentStart] == ' ' || line[contentStart] == '\t' ) )
++							++contentStart;
++					}
 +				}
 +			}
 +			else
