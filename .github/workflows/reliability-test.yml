@@ -344,6 +344,17 @@ jobs:
           nuget restore Examples\WhisperDesktop\packages.config -PackagesDirectory packages -NonInteractive
           if ($LASTEXITCODE -ne 0) { throw 'NuGet restore for the WebView2 native SDK failed.' }
 
+      - name: Validate embedded transcript editor JavaScript
+        shell: pwsh
+        run: |
+          $html = Get-Content 'Examples\WhisperDesktop\TranscriptEditor.html' -Raw
+          $match = [regex]::Match($html, '(?s)<script>(.*?)</script>')
+          if (-not $match.Success) { throw 'Embedded transcript editor script was not found.' }
+          $scriptPath = Join-Path $env:RUNNER_TEMP 'transcript-editor.js'
+          Set-Content -Path $scriptPath -Value $match.Groups[1].Value -Encoding utf8
+          node --check $scriptPath
+          if ($LASTEXITCODE -ne 0) { throw 'Embedded transcript editor JavaScript failed syntax validation.' }
+
       - name: Build WhisperDesktop and main examples
         shell: pwsh
         run: |
