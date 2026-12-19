@@ -106,7 +106,6 @@ namespace
 
     class TranscriptEditorDlg : public CDialogImpl<TranscriptEditorDlg>
     {
-        HWND owner;
         const std::string& baseline;
         WhisperDesktop::Refinement::Format format;
         std::string output;
@@ -237,8 +236,8 @@ namespace
 
     public:
         static constexpr UINT IDD = IDD_TRANSCRIPT_EDITOR;
-        TranscriptEditorDlg(HWND h, const std::string& text, WhisperDesktop::Refinement::Format f)
-            : owner(h), baseline(text), format(f) {}
+        TranscriptEditorDlg(const std::string& text, WhisperDesktop::Refinement::Format f)
+            : baseline(text), format(f) {}
         ~TranscriptEditorDlg() { CloseWebView(); }
         const std::string& EditedText() const noexcept { return output; }
 
@@ -255,7 +254,7 @@ namespace
         LRESULT OnInitDialog(UINT, WPARAM, LPARAM, BOOL& handled)
         {
             handled = TRUE; SetWindowTextW(L"Review and edit transcript");
-            if (owner) CenterWindow(owner); else CenterWindow();
+            CenterWindow();
             StartWebView(); return TRUE;
         }
         LRESULT OnSize(UINT, WPARAM, LPARAM, BOOL&) { ResizeWebView(); return 0; }
@@ -304,8 +303,10 @@ HRESULT showTranscriptEditor(HWND owner, const std::string& initialText,
                 result = co; error = L"Could not initialize the editor's single-threaded COM apartment."; return;
             }
             {
-                TranscriptEditorDlg dialog(owner, initialText, format);
-                INT_PTR r = dialog.DoModal(owner);
+                // The caller's HWND belongs to the main MTA thread. Avoid a
+                // cross-thread modal owner while that thread is waiting on join.
+                TranscriptEditorDlg dialog(initialText, format);
+                INT_PTR r = dialog.DoModal(nullptr);
                 if (r == -1) { result = HRESULT_FROM_WIN32(GetLastError()); error = L"Could not open the embedded transcript editor."; }
                 else if (r == IDOK) { editedText = dialog.EditedText(); result = editedText.empty() ? E_FAIL : S_OK; }
                 else result = S_FALSE;
