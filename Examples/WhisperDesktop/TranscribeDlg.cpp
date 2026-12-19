@@ -471,6 +471,7 @@ namespace
 		const std::vector<RefinementReviewRow>& rows;
 		const std::vector<WhisperDesktop::Refinement::EditGroup>& groups;
 		const std::string& originalFile;
+		WhisperDesktop::Refinement::Format format;
 		size_t totalOccurrences;
 		HWND list = nullptr;
 		std::string editorInput;
@@ -490,9 +491,10 @@ namespace
 
 		explicit RefinementReviewDlg( const std::vector<RefinementReviewRow>& reviewRows,
 			size_t count, const std::string& source,
-			const std::vector<WhisperDesktop::Refinement::EditGroup>& editGroups ) :
+			const std::vector<WhisperDesktop::Refinement::EditGroup>& editGroups,
+			WhisperDesktop::Refinement::Format sourceFormat ) :
 			rows( reviewRows ), groups( editGroups ), originalFile( source ),
-			totalOccurrences( count ) { }
+			format( sourceFormat ), totalOccurrences( count ) { }
 
 		const std::string& transcriptForEditor() const noexcept { return editorInput; }
 
@@ -631,8 +633,7 @@ namespace
 			// Normalize old direction controls before the browser editor applies
 			// its own consistent per-line formatting when the new copy is saved.
 			output = WhisperDesktop::Refinement::stripRtlMarks(
-				WhisperDesktop::Refinement::stripBidiIsolates( output,
-					WhisperDesktop::Refinement::Format::Srt ) );
+				WhisperDesktop::Refinement::stripBidiIsolates( output, format ) );
 			editorInput = std::move( output );
 			EndDialog( IDOK );
 			return 0;
@@ -948,7 +949,7 @@ void TranscribeDlg::onRefineOutput()
 			reviewRows.push_back( std::move( row ) );
 		}
 
-		RefinementReviewDlg reviewDialog( reviewRows, edits.size(), file, groups );
+		RefinementReviewDlg reviewDialog( reviewRows, edits.size(), file, groups, format );
 		const INT_PTR reviewResult = reviewDialog.DoModal( m_hWnd );
 		if( reviewResult == -1 )
 			return transcribeError( L"Could not open the terminology review window.", HRESULT_FROM_WIN32( GetLastError() ) );
