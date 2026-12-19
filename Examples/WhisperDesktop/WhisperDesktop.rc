@@ -117,7 +117,6 @@ STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICK
 CAPTION "Review and edit transcript"
 FONT 9, "Segoe UI", 400, 0, 0x0
 BEGIN
-    LTEXT           "Loading the local transcript editor...",IDC_TRANSCRIPT_STATUS,12,12,300,16
 END
 
 IDR_TRANSCRIPT_EDITOR RCDATA "TranscriptEditor.html"

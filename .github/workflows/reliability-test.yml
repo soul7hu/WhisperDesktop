@@ -359,6 +359,35 @@ jobs:
           const fs = require("node:fs");
           const assert = require("node:assert/strict");
           const html = fs.readFileSync(process.argv[2], "utf8");
+          const helpers = html.match(/function stripMarks\(text\)\{[\s\S]*?\nfunction linesOf/);
+          if (!helpers) throw new Error("Could not locate the embedded editor's direction helpers.");
+          const helperSource = helpers[0].slice(0, -"\nfunction linesOf".length);
+          const normalizer = html.match(/function normalizePersianText\(text\)\{[^\n]*\}/);
+          if (!normalizer) throw new Error("Could not locate the Persian normalizer.");
+          const rtl = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+          const bidi = new Function("RTL", helperSource + ";" + normalizer[0] + "; return { stripMarks, wrapLine, dir, normalizePersianText };")(rtl);
+          const mixed = "درود OpenAI نسخه 3";
+          const wrapped = "\u200f\u202b" + mixed + "\u202c\u200f";
+          assert.equal(bidi.dir(mixed), "rtl");
+          assert.equal(bidi.wrapLine(mixed), wrapped);
+          assert.equal(bidi.stripMarks(wrapped), mixed);
+          assert.equal(bidi.wrapLine("OpenAI Whisper"), "OpenAI Whisper");
+          assert.equal((bidi.wrapLine(mixed).match(/\u202b/g) || []).length, 1);
+          assert.equal((bidi.wrapLine(mixed).match(/\u202c/g) || []).length, 1);
+          const dirty = "ي ك ١٢ فارسی?;,  test\u200c\u200e\u200b";
+          assert.equal(bidi.normalizePersianText(dirty), "ی ک ۱۲ فارسی؟؛، test\u200c");
+          assert.equal(bidi.normalizePersianText("already فارسی\u200cclean"), "already فارسی\u200cclean");
+          console.log("Mixed RTL/LTR direction and Persian normalizer tests passed.");
+          '@
+          $bidiTestPath = Join-Path $env:RUNNER_TEMP 'transcript-editor-bidi-test.cjs'
+          Set-Content -Path $bidiTestPath -Value $bidiTest -Encoding utf8
+          node $bidiTestPath 'Examples\WhisperDesktop\TranscriptEditor.html'
+          if ($LASTEXITCODE -ne 0) { throw 'Embedded transcript editor bidi/normalizer behavior tests failed.' }
+
+          $bidiTest = @'
+          const fs = require("node:fs");
+          const assert = require("node:assert/strict");
+          const html = fs.readFileSync(process.argv[2], "utf8");
           const match = html.match(/function stripMarks\(text\)\{[\s\S]*?\nfunction linesOf/);
           if (!match) throw new Error("Could not locate the embedded editor's bidi helpers.");
           const helperSource = match[0].slice(0, -"\nfunction linesOf".length);
