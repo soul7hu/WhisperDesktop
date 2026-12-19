@@ -6252,11 +6252,95 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
 +</Project>
 \ No newline at end of file
 
+diff --git a/Examples/WhisperDesktop/TranscriptEditor.h b/Examples/WhisperDesktop/TranscriptEditor.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/TranscriptEditor.h
+@@ -0,0 +1,6 @@
++#pragma once
++#include <windows.h>
++#include <string>
++#include "TechnicalRefinement.h"
++HRESULT showTranscriptEditor(HWND owner, const std::string& initialText,
++    WhisperDesktop::Refinement::Format format, std::string& editedText);
+
+diff --git a/Examples/WhisperDesktop/TranscriptEditor.html b/Examples/WhisperDesktop/TranscriptEditor.html
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/TranscriptEditor.html
+@@ -0,0 +1,55 @@
++<!doctype html>
++<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WhisperDesktop transcript editor</title>
++<style>
++:root{color-scheme:dark;font:14px/1.5 "Segoe UI",Arial,sans-serif;background:#101318;color:#eef1f5;--edge:#303640;--muted:#aab2bd;--accent:#65dfbd}
++*{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden}body{display:flex;flex-direction:column;background:#101318}
++header{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 18px;background:#171c23;border-bottom:1px solid var(--edge);box-shadow:0 3px 14px #0005}
++.heading{min-width:0}h1{font-size:17px;font-weight:650;margin:0}#info{color:var(--muted);font-size:12px;margin:2px 0 0}.actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
++button{border:1px solid #444d58;border-radius:7px;background:#252c35;color:#eef1f5;padding:8px 13px;font:600 13px "Segoe UI",Arial,sans-serif;cursor:pointer}button:hover{background:#303945}button:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}button.primary{background:var(--accent);border-color:var(--accent);color:#08241d}button.primary:hover{background:#8af0d2}
++#content{flex:1;min-height:0;overflow:auto;padding:14px 18px 26px;overscroll-behavior:contain}.cue{background:#191f27;border:1px solid #303844;border-radius:10px;margin:0 auto 10px;max-width:1180px;overflow:hidden}
++.cue-head{display:flex;align-items:center;gap:12px;padding:8px 13px;background:#202731;border-bottom:1px solid #303844;min-height:38px}.badge{font:600 12px Consolas,monospace;color:#c0cad6;background:#303a47;padding:3px 8px;border-radius:5px;flex-shrink:0}
++.timing{font:12px Consolas,monospace;color:#b9c3cf;white-space:pre-wrap;overflow-wrap:anywhere}
++textarea{display:block;width:100%;min-height:54px;resize:vertical;border:0;background:#11171d;color:#f5f6f7;padding:12px 14px;font:17px/1.65 "Segoe UI",Tahoma,Arial,sans-serif;text-align:start;white-space:pre-wrap;overflow-wrap:anywhere}
++textarea[dir=rtl]{text-align:right}textarea[dir=ltr]{text-align:left}
++footer{padding:7px 18px;color:var(--muted);font-size:12px;border-top:1px solid var(--edge);background:#171c23;display:flex;justify-content:space-between;gap:12px}
++#status{color:#c6d0dc}#error{display:none;margin:18px auto;padding:14px;max-width:900px;color:#ffd2cc;background:#3a2322;border:1px solid #80413b;border-radius:8px;white-space:pre-wrap}
++@media(max-width:620px){header{align-items:flex-start;flex-direction:column}.actions{width:100%;justify-content:flex-end}.cue-head{align-items:flex-start;flex-direction:column;gap:5px}textarea{font-size:16px}}
++</style></head>
++<body>
++<header><div class="heading"><h1>Subtitle and transcript editor</h1><p id="info">Each cue is edited separately. Numbers and timestamps are kept outside the text fields.</p></div>
++<div class="actions"><button id="reset" type="button">Reset edits</button><button id="cancel" type="button">Cancel</button><button id="save" class="primary" type="button">Save refined copy</button></div></header>
++<div id="content" aria-label="Transcript segments"><div id="error"></div><p id="loading">Loading transcript…</p></div>
++<footer><span>Persian direction is set on each editing field automatically.</span><span id="status" role="status" aria-live="polite"></span></footer>
++<script>
++(()=>{"use strict";
++const RTL=/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/,TIMING=/^\s*(?:\d{2}:)?\d{2}:\d{2}[,.]\d{1,3}\s+-->\s+(?:\d{2}:)?\d{2}:\d{2}[,.]\d{1,3}(?:\s+.*)?$/;
++const content=document.getElementById("content"),errorBox=document.getElementById("error"),status=document.getElementById("status"),info=document.getElementById("info");
++let model=null,fields=[];
++function stripMarks(text){return text.split("\n").map(line=>line.replace(/^\u200f\u202b([\s\S]*)\u202c\u200f$/,"$1").replace(/^\u200f+|\u200f+$/g,"").replace(/[\u2066-\u2069]/g,"")).join("\n")}
++function wrapLine(line){line=line.replace(/^\u200f\u202b([\s\S]*)\u202c\u200f$/,"$1");return RTL.test(line)?"\u200f\u202b"+line+"\u202c\u200f":line}
++function dir(text){return RTL.test(text)?"rtl":"ltr"}
++function linesOf(text){const out=[];let p=0;while(p<=text.length){const n=text.indexOf("\n",p),e=n<0?text.length:n;out.push({text:text.slice(p,e),start:p,end:e,after:n<0?e:n+1});if(n<0)break;p=n+1}return out}
++function parse(source,format){
++ const bom=source.charCodeAt(0)===0xfeff;if(bom)source=source.slice(1);
++ const eol=(source.match(/\r\n|\r|\n/)||["\r\n"])[0],raw=source.replace(/\r\n?/g,"\n"),lines=linesOf(raw),cues=[];
++ function add(start,end,label){if(start>end||start<0||end>raw.length)return;const text=stripMarks(raw.slice(start,end));cues.push({start,end,label,original:text,text})}
++ if(format==="txt"){let n=0;for(const line of lines){if(!line.text.trim())continue;n++;const prefix=line.text.match(/^(\s*\[[^\]]+\]\s*)/);add(line.start+(prefix?prefix[1].length:0),line.end,prefix?prefix[1].trim():"Text line "+n)}}
++ else{let i=0;while(i<lines.length){while(i<lines.length&&!lines[i].text.trim())i++;if(i>=lines.length)break;const first=i;while(i<lines.length&&lines[i].text.trim())i++;const last=i-1,block=lines.slice(first,i),lead=block[0].text.trim();if(format==="vtt"&&/^(WEBVTT|NOTE|REGION|STYLE)(\s|$)/i.test(lead))continue;let ti=-1;for(let n=0;n<Math.min(2,block.length);n++)if(TIMING.test(block[n].text.trim())){ti=n;break}if(ti<0)continue;const line=block[ti],start=Math.min(line.after,lines[last].end),end=lines[last].end;let label="Cue "+String(cues.length+1).padStart(3,"0");if(ti===1&&block[0].text.trim())label+=" · "+block[0].text.trim();label+=" · "+line.text.trim();add(start,end,label)}}
++ if(!cues.length)throw Error("No editable subtitle text was found. Check that the file is a valid SRT, VTT or TXT file.");
++ return{raw,format,bom,eol,cues}
++}
++function updateStatus(){if(model){const n=model.cues.filter(c=>c.text!==c.original).length;status.textContent=model.cues.length+" segments · "+n+" edited"}}
++function render(){content.replaceChildren();errorBox.style.display="none";const frag=document.createDocumentFragment();fields=[];
++ model.cues.forEach((cue,index)=>{const card=document.createElement("section");card.className="cue";const head=document.createElement("div");head.className="cue-head";const badge=document.createElement("span");badge.className="badge";badge.textContent=String(index+1).padStart(3,"0");const label=document.createElement("span");label.className="timing";label.textContent=cue.label;const area=document.createElement("textarea");area.rows=Math.max(2,cue.text.split("\n").length);area.value=cue.text;area.dir=dir(cue.text);area.spellcheck=false;area.setAttribute("aria-label","Edit subtitle text "+(index+1));area.addEventListener("input",()=>{cue.text=area.value;area.dir=dir(area.value);area.rows=Math.max(2,area.value.split("\n").length);updateStatus()});head.append(badge,label);card.append(head,area);frag.append(card);fields.push(area)});
++ content.append(frag);document.getElementById("loading")?.remove();updateStatus()
++}
++function reset(){if(!model)return;model.cues.forEach(c=>c.text=c.original);fields.forEach((f,i)=>{f.value=model.cues[i].text;f.dir=dir(f.value);f.rows=Math.max(2,f.value.split("\n").length)});updateStatus();status.textContent="Edits reset"}
++function serialize(){let out="",p=0;for(const c of model.cues){out+=model.raw.slice(p,c.start);out+=c.text.split("\n").map(wrapLine).join("\n");p=c.end}out+=model.raw.slice(p);out=out.replace(/\n/g,model.eol);if(model.bom)out="\ufeff"+out;return out}
++function post(m){if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage(m);return}showError("The native editor connection is unavailable.")}
++function showError(m){errorBox.textContent=m;errorBox.style.display="block"}
++function receive(m){if(typeof m!=="string"||!m.startsWith("LOAD\n"))return;try{const p=m.indexOf("\n",5);if(p<0)throw Error("Invalid load message.");const f=m.slice(5,p).toLowerCase();if(!["srt","vtt","txt"].includes(f))throw Error("Unsupported subtitle format.");model=parse(m.slice(p+1),f);info.textContent="Editing "+f.toUpperCase()+" · Each cue has its own direction-aware text field. Cue numbers and timestamps remain outside the editor.";render()}catch(e){showError(e.message||String(e));status.textContent="Could not load transcript"}}
++document.getElementById("save").addEventListener("click",()=>{if(!model)return;const out=serialize();if(!out.trim()){showError("The transcript is empty. Nothing was saved.");return}post("SAVE\n"+out)});
++document.getElementById("reset").addEventListener("click",reset);document.getElementById("cancel").addEventListener("click",()=>post("CANCEL"));
++if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("message",e=>receive(e.data));
++})();
++</script></body></html>
+\ No newline at end of file
+
+diff --git a/Examples/WhisperDesktop/packages.config b/Examples/WhisperDesktop/packages.config
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/packages.config
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<packages>
++  <package id="Microsoft.Web.WebView2" version="1.0.4402.50" targetFramework="native" />
++</packages>
+
 diff --git a/Examples/WhisperDesktop/TranscriptEditor.cpp b/Examples/WhisperDesktop/TranscriptEditor.cpp
 new file mode 100644
 --- /dev/null
 +++ b/Examples/WhisperDesktop/TranscriptEditor.cpp
-@@ -0,0 +1,325 @@
+@@ -0,0 +1,327 @@
 +#include "stdafx.h"
 +#include "TranscriptEditor.h"
 +#include "Resource.h"
@@ -6554,6 +6638,8 @@ new file mode 100644
 +    std::wstring error;
 +    try
 +    {
++        // WebView2 owns its own STA message pump; the Whisper UI stays on its
++        // existing MTA apartment used by Media Foundation.
 +        std::thread worker([&]()
 +        {
 +            HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -6582,88 +6668,4 @@ new file mode 100644
 +        MessageBoxW(owner, error.c_str(), L"Transcript editor", MB_OK | MB_ICONERROR);
 +    return result;
 +}
-
-diff --git a/Examples/WhisperDesktop/TranscriptEditor.h b/Examples/WhisperDesktop/TranscriptEditor.h
-new file mode 100644
---- /dev/null
-+++ b/Examples/WhisperDesktop/TranscriptEditor.h
-@@ -0,0 +1,6 @@
-+#pragma once
-+#include <windows.h>
-+#include <string>
-+#include "TechnicalRefinement.h"
-+HRESULT showTranscriptEditor(HWND owner, const std::string& initialText,
-+    WhisperDesktop::Refinement::Format format, std::string& editedText);
-
-diff --git a/Examples/WhisperDesktop/TranscriptEditor.html b/Examples/WhisperDesktop/TranscriptEditor.html
-new file mode 100644
---- /dev/null
-+++ b/Examples/WhisperDesktop/TranscriptEditor.html
-@@ -0,0 +1,55 @@
-+<!doctype html>
-+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WhisperDesktop transcript editor</title>
-+<style>
-+:root{color-scheme:dark;font:14px/1.5 "Segoe UI",Arial,sans-serif;background:#101318;color:#eef1f5;--edge:#303640;--muted:#aab2bd;--accent:#65dfbd}
-+*{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden}body{display:flex;flex-direction:column;background:#101318}
-+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 18px;background:#171c23;border-bottom:1px solid var(--edge);box-shadow:0 3px 14px #0005}
-+.heading{min-width:0}h1{font-size:17px;font-weight:650;margin:0}#info{color:var(--muted);font-size:12px;margin:2px 0 0}.actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
-+button{border:1px solid #444d58;border-radius:7px;background:#252c35;color:#eef1f5;padding:8px 13px;font:600 13px "Segoe UI",Arial,sans-serif;cursor:pointer}button:hover{background:#303945}button:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}button.primary{background:var(--accent);border-color:var(--accent);color:#08241d}button.primary:hover{background:#8af0d2}
-+#content{flex:1;min-height:0;overflow:auto;padding:14px 18px 26px;overscroll-behavior:contain}.cue{background:#191f27;border:1px solid #303844;border-radius:10px;margin:0 auto 10px;max-width:1180px;overflow:hidden}
-+.cue-head{display:flex;align-items:center;gap:12px;padding:8px 13px;background:#202731;border-bottom:1px solid #303844;min-height:38px}.badge{font:600 12px Consolas,monospace;color:#c0cad6;background:#303a47;padding:3px 8px;border-radius:5px;flex-shrink:0}
-+.timing{font:12px Consolas,monospace;color:#b9c3cf;white-space:pre-wrap;overflow-wrap:anywhere}
-+textarea{display:block;width:100%;min-height:54px;resize:vertical;border:0;background:#11171d;color:#f5f6f7;padding:12px 14px;font:17px/1.65 "Segoe UI",Tahoma,Arial,sans-serif;text-align:start;white-space:pre-wrap;overflow-wrap:anywhere}
-+textarea[dir=rtl]{text-align:right}textarea[dir=ltr]{text-align:left}
-+footer{padding:7px 18px;color:var(--muted);font-size:12px;border-top:1px solid var(--edge);background:#171c23;display:flex;justify-content:space-between;gap:12px}
-+#status{color:#c6d0dc}#error{display:none;margin:18px auto;padding:14px;max-width:900px;color:#ffd2cc;background:#3a2322;border:1px solid #80413b;border-radius:8px;white-space:pre-wrap}
-+@media(max-width:620px){header{align-items:flex-start;flex-direction:column}.actions{width:100%;justify-content:flex-end}.cue-head{align-items:flex-start;flex-direction:column;gap:5px}textarea{font-size:16px}}
-+</style></head>
-+<body>
-+<header><div class="heading"><h1>Subtitle and transcript editor</h1><p id="info">Each cue is edited separately. Numbers and timestamps are kept outside the text fields.</p></div>
-+<div class="actions"><button id="reset" type="button">Reset edits</button><button id="cancel" type="button">Cancel</button><button id="save" class="primary" type="button">Save refined copy</button></div></header>
-+<div id="content" aria-label="Transcript segments"><div id="error"></div><p id="loading">Loading transcript…</p></div>
-+<footer><span>Persian direction is set on each editing field automatically.</span><span id="status" role="status" aria-live="polite"></span></footer>
-+<script>
-+(()=>{"use strict";
-+const RTL=/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/,TIMING=/^\s*(?:\d{2}:)?\d{2}:\d{2}[,.]\d{1,3}\s+-->\s+(?:\d{2}:)?\d{2}:\d{2}[,.]\d{1,3}(?:\s+.*)?$/;
-+const content=document.getElementById("content"),errorBox=document.getElementById("error"),status=document.getElementById("status"),info=document.getElementById("info");
-+let model=null,fields=[];
-+function stripMarks(text){return text.split("\n").map(line=>line.replace(/^\u200f\u202b([\s\S]*)\u202c\u200f$/,"$1").replace(/^\u200f+|\u200f+$/g,"").replace(/[\u2066-\u2069]/g,"")).join("\n")}
-+function wrapLine(line){line=line.replace(/^\u200f\u202b([\s\S]*)\u202c\u200f$/,"$1");return RTL.test(line)?"\u200f\u202b"+line+"\u202c\u200f":line}
-+function dir(text){return RTL.test(text)?"rtl":"ltr"}
-+function linesOf(text){const out=[];let p=0;while(p<=text.length){const n=text.indexOf("\n",p),e=n<0?text.length:n;out.push({text:text.slice(p,e),start:p,end:e,after:n<0?e:n+1});if(n<0)break;p=n+1}return out}
-+function parse(source,format){
-+ const bom=source.charCodeAt(0)===0xfeff;if(bom)source=source.slice(1);
-+ const eol=(source.match(/\r\n|\r|\n/)||["\r\n"])[0],raw=source.replace(/\r\n?/g,"\n"),lines=linesOf(raw),cues=[];
-+ function add(start,end,label){if(start>end||start<0||end>raw.length)return;const text=stripMarks(raw.slice(start,end));cues.push({start,end,label,original:text,text})}
-+ if(format==="txt"){let n=0;for(const line of lines){if(!line.text.trim())continue;n++;const prefix=line.text.match(/^(\s*\[[^\]]+\]\s*)/);add(line.start+(prefix?prefix[1].length:0),line.end,prefix?prefix[1].trim():"Text line "+n)}}
-+ else{let i=0;while(i<lines.length){while(i<lines.length&&!lines[i].text.trim())i++;if(i>=lines.length)break;const first=i;while(i<lines.length&&lines[i].text.trim())i++;const last=i-1,block=lines.slice(first,i),lead=block[0].text.trim();if(format==="vtt"&&/^(WEBVTT|NOTE|REGION|STYLE)(\s|$)/i.test(lead))continue;let ti=-1;for(let n=0;n<Math.min(2,block.length);n++)if(TIMING.test(block[n].text.trim())){ti=n;break}if(ti<0)continue;const line=block[ti],start=Math.min(line.after,lines[last].end),end=lines[last].end;let label="Cue "+String(cues.length+1).padStart(3,"0");if(ti===1&&block[0].text.trim())label+=" · "+block[0].text.trim();label+=" · "+line.text.trim();add(start,end,label)}}
-+ if(!cues.length)throw Error("No editable subtitle text was found. Check that the file is a valid SRT, VTT or TXT file.");
-+ return{raw,format,bom,eol,cues}
-+}
-+function updateStatus(){if(model){const n=model.cues.filter(c=>c.text!==c.original).length;status.textContent=model.cues.length+" segments · "+n+" edited"}}
-+function render(){content.replaceChildren();errorBox.style.display="none";const frag=document.createDocumentFragment();fields=[];
-+ model.cues.forEach((cue,index)=>{const card=document.createElement("section");card.className="cue";const head=document.createElement("div");head.className="cue-head";const badge=document.createElement("span");badge.className="badge";badge.textContent=String(index+1).padStart(3,"0");const label=document.createElement("span");label.className="timing";label.textContent=cue.label;const area=document.createElement("textarea");area.rows=Math.max(2,cue.text.split("\n").length);area.value=cue.text;area.dir=dir(cue.text);area.spellcheck=false;area.setAttribute("aria-label","Edit subtitle text "+(index+1));area.addEventListener("input",()=>{cue.text=area.value;area.dir=dir(area.value);area.rows=Math.max(2,area.value.split("\n").length);updateStatus()});head.append(badge,label);card.append(head,area);frag.append(card);fields.push(area)});
-+ content.append(frag);document.getElementById("loading")?.remove();updateStatus()
-+}
-+function reset(){if(!model)return;model.cues.forEach(c=>c.text=c.original);fields.forEach((f,i)=>{f.value=model.cues[i].text;f.dir=dir(f.value);f.rows=Math.max(2,f.value.split("\n").length)});updateStatus();status.textContent="Edits reset"}
-+function serialize(){let out="",p=0;for(const c of model.cues){out+=model.raw.slice(p,c.start);out+=c.text.split("\n").map(wrapLine).join("\n");p=c.end}out+=model.raw.slice(p);out=out.replace(/\n/g,model.eol);if(model.bom)out="\ufeff"+out;return out}
-+function post(m){if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage(m);return}showError("The native editor connection is unavailable.")}
-+function showError(m){errorBox.textContent=m;errorBox.style.display="block"}
-+function receive(m){if(typeof m!=="string"||!m.startsWith("LOAD\n"))return;try{const p=m.indexOf("\n",5);if(p<0)throw Error("Invalid load message.");const f=m.slice(5,p).toLowerCase();if(!["srt","vtt","txt"].includes(f))throw Error("Unsupported subtitle format.");model=parse(m.slice(p+1),f);info.textContent="Editing "+f.toUpperCase()+" · Each cue has its own direction-aware text field. Cue numbers and timestamps remain outside the editor.";render()}catch(e){showError(e.message||String(e));status.textContent="Could not load transcript"}}
-+document.getElementById("save").addEventListener("click",()=>{if(!model)return;const out=serialize();if(!out.trim()){showError("The transcript is empty. Nothing was saved.");return}post("SAVE\n"+out)});
-+document.getElementById("reset").addEventListener("click",reset);document.getElementById("cancel").addEventListener("click",()=>post("CANCEL"));
-+if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("message",e=>receive(e.data));
-+})();
-+</script></body></html>
-\ No newline at end of file
-
-diff --git a/Examples/WhisperDesktop/packages.config b/Examples/WhisperDesktop/packages.config
-new file mode 100644
---- /dev/null
-+++ b/Examples/WhisperDesktop/packages.config
-@@ -0,0 +1,4 @@
-+<?xml version="1.0" encoding="utf-8"?>
-+<packages>
-+  <package id="Microsoft.Web.WebView2" version="1.0.4402.50" targetFramework="native" />
-+</packages>
 
