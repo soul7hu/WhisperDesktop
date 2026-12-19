@@ -295,6 +295,8 @@ HRESULT showTranscriptEditor(HWND owner, const std::string& initialText,
     std::wstring error;
     try
     {
+        // WebView2 owns its own STA message pump; the Whisper UI stays on its
+        // existing MTA apartment used by Media Foundation.
         std::thread worker([&]()
         {
             HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
