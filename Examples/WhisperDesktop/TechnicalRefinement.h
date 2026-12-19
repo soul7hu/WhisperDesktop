@@ -90,6 +90,90 @@ namespace WhisperDesktop::Refinement
 		}
 	}
 
+	inline bool containsRtlScript( const string& value )
+	{
+		for( size_t i = 0; i < value.size(); )
+		{
+			const unsigned char first = (unsigned char)value[i];
+			uint32_t codePoint = 0;
+			size_t width = 0;
+			if( first < 0x80 ) { codePoint = first; width = 1; }
+			else if( ( first & 0xe0 ) == 0xc0 && i + 1 < value.size() )
+			{
+				codePoint = ( first & 0x1f ) << 6 | ( (unsigned char)value[i + 1] & 0x3f );
+				width = 2;
+			}
+			else if( ( first & 0xf0 ) == 0xe0 && i + 2 < value.size() )
+			{
+				codePoint = ( first & 0x0f ) << 12 |
+					( (unsigned char)value[i + 1] & 0x3f ) << 6 |
+					( (unsigned char)value[i + 2] & 0x3f );
+				width = 3;
+			}
+			else if( ( first & 0xf8 ) == 0xf0 && i + 3 < value.size() )
+			{
+				codePoint = ( first & 0x07 ) << 18 |
+					( (unsigned char)value[i + 1] & 0x3f ) << 12 |
+					( (unsigned char)value[i + 2] & 0x3f ) << 6 |
+					( (unsigned char)value[i + 3] & 0x3f );
+				width = 4;
+			}
+			else { ++i; continue; }
+
+			if( ( codePoint >= 0x0590 && codePoint <= 0x08ff ) ||
+				( codePoint >= 0xfb1d && codePoint <= 0xfdff ) ||
+				( codePoint >= 0xfe70 && codePoint <= 0xfeff ) ||
+				( codePoint >= 0x10ec0 && codePoint <= 0x10eff ) ||
+				( codePoint >= 0x1e800 && codePoint <= 0x1e8df ) ||
+				( codePoint >= 0x1ee00 && codePoint <= 0x1eeff ) )
+				return true;
+			i += width;
+		}
+		return false;
+	}
+
+	// Keep English substitutions as an isolated left-to-right run inside RTL text.
+	inline string isolateLtr( const string& value )
+	{
+		string result( "\xE2\x81\xA6", 3 ); // U+2066 LEFT-TO-RIGHT ISOLATE
+		result += value;
+		result += "\xE2\x81\xA9"; // U+2069 POP DIRECTIONAL ISOLATE
+		return result;
+	}
+
+	// Apply paragraph direction only to transcript payload. Timestamps, cue numbers,
+	// WebVTT metadata, BOMs and original line endings are kept byte-for-byte.
+	inline string addRtlParagraphIsolates( const string& file, Format format )
+	{
+		const string rli = "\xE2\x81\xA7"; // U+2067 RIGHT-TO-LEFT ISOLATE
+		const string pdi = "\xE2\x81\xA9"; // U+2069 POP DIRECTIONAL ISOLATE
+		std::vector<std::pair<size_t, size_t>> ranges;
+		payload( file, format, [&]( size_t begin, string line )
+		{
+			if( !containsRtlScript( line ) ) return;
+			const bool alreadyWrapped = line.size() >= 6 &&
+				line.compare( 0, 3, rli ) == 0 && line.compare( line.size() - 3, 3, pdi ) == 0;
+			if( !alreadyWrapped )
+				ranges.emplace_back( begin, begin + line.size() );
+		} );
+		if( ranges.empty() ) return file;
+
+		string result;
+		result.reserve( file.size() + ranges.size() * 6 );
+		size_t position = 0;
+		for( const auto& range : ranges )
+		{
+			if( range.first < position || range.second > file.size() ) continue;
+			result.append( file, position, range.first - position );
+			result += rli;
+			result.append( file, range.first, range.second - range.first );
+			result += pdi;
+			position = range.second;
+		}
+		result.append( file, position, string::npos );
+		return result;
+	}
+
 	inline void normalizeLine( string& line )
 	{
 		for( size_t i = 0; i < line.size(); ++i )
@@ -99,16 +183,24 @@ namespace WhisperDesktop::Refinement
 				( c >= '0' && c <= '9' ) || c == '_' ) )
 				line[i] = ' ';
 
-			if( c == 0xe2 && i + 2 < line.size() &&
-				(unsigned char)line[i + 1] == 0x80 && (unsigned char)line[i + 2] == 0x8c )
+			if( c == 0xe2 && i + 2 < line.size() )
 			{
-				line[i] = line[i + 1] = line[i + 2] = ' ';
-				i += 2;
-				continue;
+				const unsigned char second = (unsigned char)line[i + 1];
+				const unsigned char third = (unsigned char)line[i + 2];
+				const bool bidiControl =
+					( second == 0x80 && ( third == 0x8c || third == 0x8e || third == 0x8f ||
+						( third >= 0xaa && third <= 0xae ) ) ) ||
+					( second == 0x81 && third >= 0xa6 && third <= 0xa9 );
+				if( bidiControl )
+				{
+					line[i] = line[i + 1] = line[i + 2] = ' ';
+					i += 2;
+					continue;
+				}
 			}
 			if( i + 1 >= line.size() ) continue;
 			const unsigned char d = (unsigned char)line[i + 1];
-			if( ( c == 0xd8 && ( d == 0x8c || d == 0x9b || d == 0x9f ) ) ||
+			if( ( c == 0xd8 && ( d == 0x8c || d == 0x9b || d == 0x9c || d == 0x9f ) ) ||
 				( c == 0xc2 && ( d == 0xab || d == 0xbb ) ) )
 			{
 				line[i] = line[i + 1] = ' ';

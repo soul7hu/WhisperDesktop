@@ -924,10 +924,13 @@ void TranscribeDlg::onRefineOutput()
 			if( edit.begin < pos || edit.end < edit.begin || edit.end > file.size() )
 				return transcribeError( L"An invalid refinement range was detected; no output was written." );
 			output.append( file, pos, edit.begin - pos );
-			output += edit.term;
+			output += isolateLtr( edit.term );
 			pos = edit.end;
 		}
 		output.append( file, pos, std::string::npos );
+		// Make Persian payload lines explicitly RTL while isolating each inserted
+		// English term as LTR. These controls affect rendering, not logical text.
+		output = addRtlParagraphIsolates( output, format );
 
 		const CString requested = path.Left( path.GetLength() - 4 ) + L".refined" + path.Right( 4 );
 		CString saved;
