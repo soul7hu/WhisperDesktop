@@ -565,7 +565,11 @@ namespace WhisperDesktop::Refinement
 				{
 					uint64_t begin = 0, end = 0;
 					if( parseTimeRange( line.substr( open + 1, close - open - 1 ), begin, end ) )
+					{
 						contentStart = close + 1;
+						while( contentStart < line.size() && ( line[contentStart] == ' ' || line[contentStart] == '\t' ) )
+							++contentStart;
+					}
 				}
 			}
 			else
