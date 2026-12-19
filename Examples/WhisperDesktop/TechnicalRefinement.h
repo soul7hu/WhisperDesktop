@@ -90,84 +90,36 @@ namespace WhisperDesktop::Refinement
 		}
 	}
 
-	inline bool containsRtlScript( const string& value )
+	// Remove directional isolates introduced by the previous refinement build.
+	// SRT has no paragraph-direction metadata; leave ordinary Unicode text in logical
+	// order so the renderer can derive RTL from the first strong character.
+	inline string stripBidiIsolates( const string& file, Format format )
 	{
-		for( size_t i = 0; i < value.size(); )
+		std::vector<std::pair<size_t, size_t>> removals;
+		payload( file, format, [&]( size_t base, string line )
 		{
-			const unsigned char first = (unsigned char)value[i];
-			uint32_t codePoint = 0;
-			size_t width = 0;
-			if( first < 0x80 ) { codePoint = first; width = 1; }
-			else if( ( first & 0xe0 ) == 0xc0 && i + 1 < value.size() )
+			for( size_t i = 0; i + 2 < line.size(); )
 			{
-				codePoint = ( first & 0x1f ) << 6 | ( (unsigned char)value[i + 1] & 0x3f );
-				width = 2;
+				if( (unsigned char)line[i] == 0xe2 &&
+					(unsigned char)line[i + 1] == 0x81 &&
+					(unsigned char)line[i + 2] >= 0xa6 &&
+					(unsigned char)line[i + 2] <= 0xa9 )
+				{
+					removals.emplace_back( base + i, base + i + 3 );
+					i += 3;
+				}
+				else ++i;
 			}
-			else if( ( first & 0xf0 ) == 0xe0 && i + 2 < value.size() )
-			{
-				codePoint = ( first & 0x0f ) << 12 |
-					( (unsigned char)value[i + 1] & 0x3f ) << 6 |
-					( (unsigned char)value[i + 2] & 0x3f );
-				width = 3;
-			}
-			else if( ( first & 0xf8 ) == 0xf0 && i + 3 < value.size() )
-			{
-				codePoint = ( first & 0x07 ) << 18 |
-					( (unsigned char)value[i + 1] & 0x3f ) << 12 |
-					( (unsigned char)value[i + 2] & 0x3f ) << 6 |
-					( (unsigned char)value[i + 3] & 0x3f );
-				width = 4;
-			}
-			else { ++i; continue; }
-
-			if( ( codePoint >= 0x0590 && codePoint <= 0x08ff ) ||
-				( codePoint >= 0xfb1d && codePoint <= 0xfdff ) ||
-				( codePoint >= 0xfe70 && codePoint <= 0xfeff ) ||
-				( codePoint >= 0x10ec0 && codePoint <= 0x10eff ) ||
-				( codePoint >= 0x1e800 && codePoint <= 0x1e8df ) ||
-				( codePoint >= 0x1ee00 && codePoint <= 0x1eeff ) )
-				return true;
-			i += width;
-		}
-		return false;
-	}
-
-	// Keep English substitutions as an isolated left-to-right run inside RTL text.
-	inline string isolateLtr( const string& value )
-	{
-		string result( "\xE2\x81\xA6", 3 ); // U+2066 LEFT-TO-RIGHT ISOLATE
-		result += value;
-		result += "\xE2\x81\xA9"; // U+2069 POP DIRECTIONAL ISOLATE
-		return result;
-	}
-
-	// Apply paragraph direction only to transcript payload. Timestamps, cue numbers,
-	// WebVTT metadata, BOMs and original line endings are kept byte-for-byte.
-	inline string addRtlParagraphIsolates( const string& file, Format format )
-	{
-		const string rli = "\xE2\x81\xA7"; // U+2067 RIGHT-TO-LEFT ISOLATE
-		const string pdi = "\xE2\x81\xA9"; // U+2069 POP DIRECTIONAL ISOLATE
-		std::vector<std::pair<size_t, size_t>> ranges;
-		payload( file, format, [&]( size_t begin, string line )
-		{
-			if( !containsRtlScript( line ) ) return;
-			const bool alreadyWrapped = line.size() >= 6 &&
-				line.compare( 0, 3, rli ) == 0 && line.compare( line.size() - 3, 3, pdi ) == 0;
-			if( !alreadyWrapped )
-				ranges.emplace_back( begin, begin + line.size() );
 		} );
-		if( ranges.empty() ) return file;
+		if( removals.empty() ) return file;
 
 		string result;
-		result.reserve( file.size() + ranges.size() * 6 );
+		result.reserve( file.size() );
 		size_t position = 0;
-		for( const auto& range : ranges )
+		for( const auto& range : removals )
 		{
 			if( range.first < position || range.second > file.size() ) continue;
 			result.append( file, position, range.first - position );
-			result += rli;
-			result.append( file, range.first, range.second - range.first );
-			result += pdi;
 			position = range.second;
 		}
 		result.append( file, position, string::npos );

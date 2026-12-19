@@ -457,8 +457,8 @@ int main()
 		}
 		CHECK_TRUE( suggest( u8"پریوزشده", Format::Text ).empty() );
 
-		// Mixed Persian/English output keeps the original logical text order while
-		// carrying explicit direction isolates for SRT renderers and text editors.
+		// Mixed Persian/English output stays in logical Unicode order, without
+		// injecting directional controls that subtitle renderers may mishandle.
 		const std::string rli = "\xE2\x81\xA7";
 		const std::string lri = "\xE2\x81\xA6";
 		const std::string pdi = "\xE2\x81\xA9";
@@ -469,17 +469,18 @@ int main()
 		if( mixedEdits.size() == 1 )
 		{
 			mixedOutput.replace( mixedEdits[0].begin, mixedEdits[0].end - mixedEdits[0].begin,
-				isolateLtr( mixedEdits[0].term ) );
-			mixedOutput = addRtlParagraphIsolates( mixedOutput, Format::Srt );
-			CHECK_TRUE( mixedOutput == prefix + rli + lri + "VPN" + pdi +
-				 u8"، فعال است" + pdi + "\r\n\r\n" );
-			CHECK_TRUE( addRtlParagraphIsolates( mixedOutput, Format::Srt ) == mixedOutput );
+				mixedEdits[0].term );
+			mixedOutput = stripBidiIsolates( mixedOutput, Format::Srt );
+			CHECK_TRUE( mixedOutput == prefix + "VPN" + u8"، فعال است\r\n\r\n" );
 			CHECK_TRUE( suggest( mixedOutput, Format::Srt ).empty() );
 		}
+		// Clean up the old faulty output format, preserving ordinary words and timing.
+		const std::string legacyBidi = prefix + rli + lri + "VPN" + pdi +
+			u8"، فعال است" + pdi + "\r\n\r\n";
+		CHECK_TRUE( stripBidiIsolates( legacyBidi, Format::Srt ) ==
+			prefix + "VPN" + u8"، فعال است\r\n\r\n" );
 		const std::string latinOnly = prefix + "VPN and HTTPS\r\n\r\n";
-		CHECK_TRUE( addRtlParagraphIsolates( latinOnly, Format::Srt ) == latinOnly );
-		const std::string wrappedPersian = prefix + rli + u8"وی پی ان" + pdi + "\r\n\r\n";
-		CHECK_TRUE( suggest( wrappedPersian, Format::Srt ).size() == 1 );
+		CHECK_TRUE( stripBidiIsolates( latinOnly, Format::Srt ) == latinOnly );
 
 		// Audio evidence is only available when the transcript carries cue timing.
 		uint64_t cueBegin = 0, cueEnd = 0;
