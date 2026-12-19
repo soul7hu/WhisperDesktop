@@ -496,14 +496,16 @@ int main()
 		const std::string latinOnly = prefix + "VPN and HTTPS\r\n\r\n";
 		CHECK_TRUE( stripBidiIsolates( latinOnly, Format::Srt ) == latinOnly );
 
-		// Saved RTL subtitles carry only zero-width RLM boundaries on RTL text lines.
+		// Saved RTL subtitles carry balanced RTL embeddings on RTL text lines.
 		// Timing and cue-number lines remain byte-for-byte unchanged.
 		const std::string rlm = "\xE2\x80\x8F";
+		const std::string rtlStart = rlm + "\xE2\x80\xAB";
+		const std::string rtlEnd = "\xE2\x80\xAC" + rlm;
 		const std::string mixedPersianCue = prefix +
 			u8"مثلاً یه چیزی مثل Fake URLs و متودز و اند پوینتز بوده.\r\n\r\n";
 		const std::string markedPersianCue = addRtlMarks( mixedPersianCue, Format::Srt );
-		CHECK_TRUE( markedPersianCue == prefix + rlm +
-			u8"مثلاً یه چیزی مثل Fake URLs و متودز و اند پوینتز بوده." + rlm + "\r\n\r\n" );
+		CHECK_TRUE( markedPersianCue == prefix + rtlStart +
+			u8"مثلاً یه چیزی مثل Fake URLs و متودز و اند پوینتز بوده." + rtlEnd + "\r\n\r\n" );
 		CHECK_TRUE( stripRtlMarks( markedPersianCue ) == mixedPersianCue );
 		CHECK_TRUE( addRtlMarks( markedPersianCue, Format::Srt ) == markedPersianCue );
 		CHECK_TRUE( sameSubtitleTiming( mixedPersianCue, markedPersianCue, Format::Srt ) );
@@ -511,17 +513,23 @@ int main()
 		const std::string timedPersianTxt =
 			std::string( "[00:00:01.000 --> 00:00:02.000]  " ) + u8"درود Fake URLs\n";
 		CHECK_TRUE( addRtlMarks( timedPersianTxt, Format::Text ) ==
-			std::string( "[00:00:01.000 --> 00:00:02.000]  " ) + rlm + u8"درود Fake URLs" + rlm + "\n" );
+			std::string( "[00:00:01.000 --> 00:00:02.000]  " ) + rtlStart + u8"درود Fake URLs" + rtlEnd + "\n" );
 
 		const std::string rtlVtt = u8"WEBVTT\n\n00:00.000 --> 00:01.000\nدرود Fake URLs\n\n";
 		CHECK_TRUE( addRtlMarks( rtlVtt, Format::Vtt ) ==
-			u8"WEBVTT\n\n00:00.000 --> 00:01.000\n" + rlm +
-			u8"درود Fake URLs" + rlm + "\n\n" );
+			u8"WEBVTT\n\n00:00.000 --> 00:01.000\n" + rtlStart +
+			u8"درود Fake URLs" + rtlEnd + "\n\n" );
 		const std::string rtlVttWithCueSettings =
 			u8"WEBVTT\n\n00:00.000 --> 00:01.000 align:start\nدرود Fake URLs\n\n";
 		CHECK_TRUE( addRtlMarks( rtlVttWithCueSettings, Format::Vtt ) ==
-			u8"WEBVTT\n\n00:00.000 --> 00:01.000 align:start\n" + rlm +
-			u8"درود Fake URLs" + rlm + "\n\n" );
+			u8"WEBVTT\n\n00:00.000 --> 00:01.000 align:start\n" + rtlStart +
+			u8"درود Fake URLs" + rtlEnd + "\n\n" );
+		const std::string twoLines = prefix + u8"API نسخه 2.1 (REST) است.\r\nEnglish only\r\n\r\n";
+		const auto wrapped = addRtlMarks( twoLines, Format::Srt );
+		CHECK_TRUE( wrapped == prefix + rtlStart + u8"API نسخه 2.1 (REST) است." + rtlEnd + "\r\nEnglish only\r\n\r\n" );
+		CHECK_TRUE( sameSubtitleTiming( twoLines, wrapped, Format::Srt ) );
+		CHECK_TRUE( addRtlMarks( wrapped, Format::Srt ) == wrapped );
+		CHECK_TRUE( stripRtlMarks( wrapped ) == twoLines );
 		CHECK_TRUE( addRtlMarks( latinOnly, Format::Srt ) == latinOnly );
 
 		// Audio evidence is only available when the transcript carries cue timing.

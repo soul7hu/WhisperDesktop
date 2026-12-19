@@ -469,6 +469,7 @@ namespace WhisperDesktop::Refinement
 	// RLM is a zero-width strong RTL character. SRT/VTT do not carry a paragraph
 	// direction field, so add one at both ends of each RTL subtitle text line.
 	// Timing lines and cue numbers are never altered.
+	// Remove our RLM / RLE / PDF controls before editing or re-exporting.
 	inline string stripRtlMarks( const string& file )
 	{
 		const string mark = "\xE2\x80\x8F";
@@ -476,7 +477,10 @@ namespace WhisperDesktop::Refinement
 		result.reserve( file.size() );
 		for( size_t i = 0; i < file.size(); )
 		{
-			if( i + mark.size() <= file.size() && file.compare( i, mark.size(), mark ) == 0 )
+			if( i + mark.size() <= file.size() &&
+				( file.compare( i, mark.size(), mark ) == 0 ||
+				  file.compare( i, 3, "\xE2\x80\xAB" ) == 0 ||
+				  file.compare( i, 3, "\xE2\x80\xAC" ) == 0 ) )
 			{
 				i += mark.size();
 				continue;
@@ -549,7 +553,6 @@ namespace WhisperDesktop::Refinement
 			const bool hadCr = !line.empty() && line.back() == '\r';
 			if( hadCr ) line.pop_back();
 
-			line = stripRtlMarks( line );
 			bool payloadLine = false;
 			size_t contentStart = 0;
 
@@ -597,11 +600,16 @@ namespace WhisperDesktop::Refinement
 				}
 			}
 
-			if( payloadLine && contentStart <= line.size() &&
-				containsRtlScript( line.substr( contentStart ) ) )
+			if( payloadLine )
 			{
-				line.insert( contentStart, mark );
-				line += mark;
+				const string text = stripRtlMarks( stripBidiIsolates( line.substr( contentStart ), format ) );
+				line.resize( contentStart );
+				// RLM hints auto direction; RLE ... PDF sets an odd embedding level
+				// even in LTR hosts. Never override the direction of Latin runs.
+				if( containsRtlScript( text ) )
+					line += mark + "\xE2\x80\xAB" + text + "\xE2\x80\xAC" + mark;
+				else
+					line += text;
 			}
 
 			result += line;

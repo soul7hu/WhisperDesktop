@@ -686,10 +686,11 @@ namespace
 
 		bool finishTranscript()
 		{
-			const int length = ::GetWindowTextLengthW( transcript );
+			const int capacity = ::GetWindowTextLengthW( transcript );
+			if( capacity <= 0 ) return false;
+			std::vector<wchar_t> wide( (size_t)capacity + 1, L'\0' );
+			const int length = ::GetWindowTextW( transcript, wide.data(), capacity + 1 );
 			if( length <= 0 ) return false;
-			std::vector<wchar_t> wide( (size_t)length + 1, L'\0' );
-			if( ::GetWindowTextW( transcript, wide.data(), length + 1 ) <= 0 ) return false;
 			const int byteLength = WideCharToMultiByte( CP_UTF8, WC_ERR_INVALID_CHARS,
 				wide.data(), length, nullptr, 0, nullptr, nullptr );
 			if( byteLength <= 0 ) return false;
