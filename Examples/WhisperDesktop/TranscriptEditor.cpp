@@ -1,6 +1,5 @@
 #include "stdafx.h"
 #include "TranscriptEditor.h"
-#include "Resource.h"
 #include <WebView2.h>
 #include <wrl.h>
 #include <ShlObj.h>
@@ -160,7 +159,7 @@ namespace
                                         PostText(st, WM_TRANSCRIPT_ERROR, L"The embedded browser did not provide a page surface.");
                                         return S_OK;
                                     }
-                                    RECT bounds{}; GetClientRect(st->hwnd, &bounds);
+                                    RECT bounds{}; ::GetClientRect(st->hwnd, &bounds);
                                     ctrl->put_Bounds(bounds); ctrl->put_IsVisible(TRUE);
                                     ComPtr<ICoreWebView2Settings> settings;
                                     if (SUCCEEDED(st->webView->get_Settings(&settings)) && settings)
@@ -231,7 +230,7 @@ namespace
         void ResizeWebView()
         {
             if (!session || !session->controller) return;
-            RECT r{}; GetClientRect(m_hWnd, &r); session->controller->put_Bounds(r);
+            RECT r{}; ::GetClientRect(m_hWnd, &r); session->controller->put_Bounds(r);
         }
 
     public:
@@ -247,7 +246,7 @@ namespace
             MESSAGE_HANDLER(WM_TRANSCRIPT_SAVE, OnSave)
             MESSAGE_HANDLER(WM_TRANSCRIPT_CANCEL, OnCancelHost)
             MESSAGE_HANDLER(WM_TRANSCRIPT_ERROR, OnError)
-            MESSAGE_HANDLER(WM_CLOSE, OnCancel)
+            MESSAGE_HANDLER(WM_CLOSE, OnClose)
             COMMAND_ID_HANDLER(IDCANCEL, OnCancel)
         END_MSG_MAP()
 
@@ -276,6 +275,7 @@ namespace
             }
             EndDialog(IDOK); return 0;
         }
+        LRESULT OnClose(UINT, WPARAM, LPARAM, BOOL&) { EndDialog(IDCANCEL); return 0; }
         LRESULT OnCancelHost(UINT, WPARAM, LPARAM, BOOL&) { EndDialog(IDCANCEL); return 0; }
         LRESULT OnError(UINT, WPARAM, LPARAM payload, BOOL&)
         {
