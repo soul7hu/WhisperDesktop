@@ -14,6 +14,7 @@
 #pragma comment(lib, "mfuuid.lib")
 #include "../../Whisper/Whisper/DtwWordTiming.h"
 #include <atlcom.h>
+#include <richedit.h>
 
 HRESULT TranscribeDlg::show()
 {
@@ -455,6 +456,14 @@ static bool chooseUnusedOutputPath( const CString& requested, CString& result )
 namespace
 {
 
+	static HMODULE loadRefinementRichEdit() noexcept
+	{
+		// RICHEDIT50W is registered by Msftedit.dll. Keep the module loaded for
+		// the lifetime of the process because the review dialog uses that class.
+		static HMODULE module = ::LoadLibraryW( L"Msftedit.dll" );
+		return module;
+	}
+
 	struct RefinementReviewRow
 	{
 		std::string current;
@@ -503,12 +512,134 @@ namespace
 			return result;
 		}
 
-		bool showTranscript( const std::string& source )
+		static bool isRtlWideLine( const std::wstring& line ) noexcept
 		{
-			transcriptBaseline = WhisperDesktop::Refinement::stripBidiIsolates( source, format );
-			originalHadBom = transcriptBaseline.compare( 0, 3, "\xef\xbb\xbf" ) == 0;
-			restoreLfOnly = originalFile.find( "\r\n" ) == std::string::npos &&
-				originalFile.find( '\n' ) != std::string::npos;
+			for( wchar_t ch : line )
+			{
+				const uint32_t c = (uint16_t)ch;
+				if( ( c >= 0x0590 && c <= 0x08ff ) ||
+					( c >= 0xfb1d && c <= 0xfdff ) ||
+					( c >= 0xfe70 && c <= 0xfeff ) )
+					return true;
+			}
+			return false;
+		}
+
+		std::wstring readRichLine( LONG start, LONG length ) const
+		{
+			if( length <= 0 ) return {};
+			std::wstring line( (size_t)length + 1, L'\0' );
+			TEXTRANGEW range{};
+			range.chrg.cpMin = start;
+			range.chrg.cpMax = start + length;
+			range.lpstrText = line.data();
+			::SendMessageW( transcript, EM_GETTEXTRANGE, 0, (LPARAM)&range );
+			line.resize( (size_t)length );
+			return line;
+		}
+
+		void setProtectedRange( LONG begin, LONG end )
+		{
+			if( end <= begin ) return;
+			CHARRANGE range{ begin, end };
+			::SendMessageW( transcript, EM_EXSETSEL, 0, (LPARAM)&range );
+
+			CHARFORMAT2W formatInfo{};
+			formatInfo.cbSize = sizeof( formatInfo );
+			formatInfo.dwMask = CFM_PROTECTED;
+			formatInfo.dwEffects = CFE_PROTECTED;
+			::SendMessageW( transcript, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&formatInfo );
+		}
+
+		void applyTranscriptFormatting()
+		{
+			const LRESULT lineCount = ::SendMessageW( transcript, EM_GETLINECOUNT, 0, 0 );
+			std::vector<LONG> starts( (size_t)std::max<LRESULT>( 0, lineCount ), -1 );
+			std::vector<LONG> lengths( starts.size(), 0 );
+			std::vector<std::wstring> lines( starts.size() );
+
+			for( size_t i = 0; i < starts.size(); ++i )
+			{
+				starts[i] = (LONG)::SendMessageW( transcript, EM_LINEINDEX, (WPARAM)i, 0 );
+				if( starts[i] < 0 ) continue;
+				lengths[i] = (LONG)::SendMessageW( transcript, EM_LINELENGTH, (WPARAM)starts[i], 0 );
+				lines[i] = readRichLine( starts[i], lengths[i] );
+
+				if( lengths[i] > 0 )
+				{
+					CHARRANGE selected{ starts[i], starts[i] + lengths[i] };
+					::SendMessageW( transcript, EM_EXSETSEL, 0, (LPARAM)&selected );
+
+					PARAFORMAT2 paragraph{};
+					paragraph.cbSize = sizeof( paragraph );
+					paragraph.dwMask = PFM_RTLPARA | PFM_ALIGNMENT;
+					const bool rtl = isRtlWideLine( lines[i] );
+					paragraph.wEffects = rtl ? PFE_RTLPARA : 0;
+					paragraph.wAlignment = rtl ? PFA_RIGHT : PFA_LEFT;
+					::SendMessageW( transcript, EM_SETPARAFORMAT, 0, (LPARAM)&paragraph );
+				}
+			}
+
+			// Clear inherited protected effects before marking the structural fields.
+			CHARRANGE allText{ 0, -1 };
+			::SendMessageW( transcript, EM_EXSETSEL, 0, (LPARAM)&allText );
+			CHARFORMAT2W clearProtection{};
+			clearProtection.cbSize = sizeof( clearProtection );
+			clearProtection.dwMask = CFM_PROTECTED;
+			clearProtection.dwEffects = 0;
+			::SendMessageW( transcript, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&clearProtection );
+
+			for( size_t i = 0; i < lines.size(); ++i )
+			{
+				if( starts[i] < 0 || lengths[i] <= 0 ) continue;
+				const std::wstring& line = lines[i];
+				const size_t arrow = line.find( L"-->" );
+
+				if( format == WhisperDesktop::Refinement::Format::Text )
+				{
+					const size_t open = line.find( L'[' );
+					const size_t close = open == std::wstring::npos ? std::wstring::npos : line.find( L']', open + 1 );
+					if( open != std::wstring::npos && close != std::wstring::npos &&
+						arrow != std::wstring::npos && arrow < close )
+					{
+						std::string stamp;
+						for( size_t p = open + 1; p < close; ++p )
+						{
+							if( line[p] > 0x7f ) { stamp.clear(); break; }
+							stamp.push_back( (char)line[p] );
+						}
+						uint64_t begin = 0, end = 0;
+						if( !stamp.empty() && WhisperDesktop::Refinement::parseTimeRange( stamp, begin, end ) )
+							setProtectedRange( starts[i] + (LONG)open, starts[i] + (LONG)close + 1 );
+					}
+				}
+				else if( arrow != std::wstring::npos )
+				{
+					// Protect the entire timecode line and its paragraph break.
+					const LONG end = i + 1 < starts.size() && starts[i + 1] >= 0 ?
+						starts[i + 1] : starts[i] + lengths[i];
+					setProtectedRange( starts[i], end );
+				}
+				else if( format == WhisperDesktop::Refinement::Format::Srt &&
+					i + 1 < lines.size() && lines[i + 1].find( L"-->" ) != std::wstring::npos )
+				{
+					const bool onlyDigits = !line.empty() &&
+						line.find_first_not_of( L"0123456789 \t" ) == std::wstring::npos;
+					if( onlyDigits )
+					{
+						const LONG end = i + 1 < starts.size() && starts[i + 1] >= 0 ?
+							starts[i + 1] : starts[i] + lengths[i];
+						setProtectedRange( starts[i], end );
+					}
+				}
+			}
+
+			CHARRANGE caret{ 0, 0 };
+			::SendMessageW( transcript, EM_EXSETSEL, 0, (LPARAM)&caret );
+		}
+
+		bool loadTranscriptControl()
+		{
 			std::string display = transcriptBaseline;
 			if( originalHadBom ) display.erase( 0, 3 );
 			display = toCrlf( display );
@@ -519,10 +650,15 @@ namespace
 			std::vector<wchar_t> wide( (size_t)wideLength + 1, L'\0' );
 			if( wideLength > 0 && !MultiByteToWideChar( CP_UTF8, MB_ERR_INVALID_CHARS,
 				display.data(), (int)display.size(), wide.data(), wideLength ) ) return false;
-			// Raise the native EDIT control's default 32K text limit before loading
-			// the file; setting it afterwards would already have truncated the text.
-			::SendMessage( transcript, EM_SETLIMITTEXT, 4 * 1024 * 1024, 0 );
+
+			// Rich Edit has a 64K default in older versions; raise the cap before
+			// loading so a long subtitle file is never silently truncated.
+			::SendMessageW( transcript, EM_EXLIMITTEXT, 0, 4 * 1024 * 1024 );
 			if( !::SetWindowTextW( transcript, wide.data() ) ) return false;
+			const LRESULT eventMask = ::SendMessageW( transcript, EM_GETEVENTMASK, 0, 0 );
+			::SendMessageW( transcript, EM_SETEVENTMASK, 0, eventMask | ENM_PROTECTED );
+			applyTranscriptFormatting();
+			::SendMessageW( transcript, EM_EMPTYUNDOBUFFER, 0, 0 );
 
 			transcriptMode = true;
 			::ShowWindow( list, SW_HIDE );
@@ -530,11 +666,22 @@ namespace
 			::ShowWindow( GetDlgItem( IDC_REFINEMENT_SELECT_ALL ), SW_HIDE );
 			::ShowWindow( GetDlgItem( IDC_REFINEMENT_SELECT_NONE ), SW_HIDE );
 			::ShowWindow( GetDlgItem( IDC_REFINEMENT_EDIT_ORIGINAL ), SW_HIDE );
+			::ShowWindow( GetDlgItem( IDC_REFINEMENT_RESET ), SW_SHOW );
 			SetDlgItemText( IDC_REFINEMENT_COUNT,
-				L"Review the complete transcript. You can correct subtitle text; cue timestamps and SRT numbering are protected." );
+				L"Persian paragraphs are displayed right-to-left. Cue numbers and timestamps are locked; edit subtitle text only." );
 			SetDlgItemText( IDOK, L"Save refined copy" );
 			::SetFocus( transcript );
 			return true;
+		}
+
+		bool showTranscript( const std::string& source )
+		{
+			transcriptBaseline = WhisperDesktop::Refinement::stripRtlMarks(
+				WhisperDesktop::Refinement::stripBidiIsolates( source, format ) );
+			originalHadBom = transcriptBaseline.compare( 0, 3, "\xef\xbb\xbf" ) == 0;
+			restoreLfOnly = originalFile.find( "\r\n" ) == std::string::npos &&
+				originalFile.find( '\n' ) != std::string::npos;
+			return loadTranscriptControl();
 		}
 
 		bool finishTranscript()
@@ -570,12 +717,22 @@ namespace
 			}
 			if( !WhisperDesktop::Refinement::sameSubtitleTiming( transcriptBaseline, edited, format ) )
 			{
+				SetDlgItemText( IDC_REFINEMENT_COUNT,
+					L"Timing or cue numbering changed unexpectedly. Use Reset edits to restore the loaded version." );
 				::MessageBox( m_hWnd,
-					L"Subtitle timestamps or SRT cue numbers were changed. Restore the original timing and try again.",
-					L"Subtitle timing changed", MB_OK | MB_ICONWARNING );
+					L"A subtitle cue number, timestamp, or cue boundary differs from the version loaded for editing. These fields are normally locked. Click 'Reset edits' to restore the loaded text and timing; then edit the subtitle wording only.",
+					L"Subtitle structure changed", MB_OK | MB_ICONWARNING );
 				return false;
 			}
-			savedTranscript = std::move( edited );
+
+			std::string marked = WhisperDesktop::Refinement::addRtlMarks( edited, format );
+			if( marked.size() > 4 * 1024 * 1024 )
+			{
+				::MessageBox( m_hWnd, L"The RTL-formatted transcript exceeds the 4 MiB safety limit.",
+					L"Review transcript", MB_OK | MB_ICONWARNING );
+				return false;
+			}
+			savedTranscript = std::move( marked );
 			EndDialog( IDOK );
 			return true;
 		}
@@ -597,6 +754,8 @@ namespace
 			COMMAND_ID_HANDLER( IDC_REFINEMENT_SELECT_ALL, OnSelectAll )
 			COMMAND_ID_HANDLER( IDC_REFINEMENT_SELECT_NONE, OnSelectNone )
 			COMMAND_ID_HANDLER( IDC_REFINEMENT_EDIT_ORIGINAL, OnEditOriginal )
+			COMMAND_ID_HANDLER( IDC_REFINEMENT_RESET, OnReset )
+			MESSAGE_HANDLER( WM_NOTIFY, OnNotify )
 			COMMAND_ID_HANDLER( IDOK, OnApply )
 			COMMAND_ID_HANDLER( IDCANCEL, OnCancel )
 		END_MSG_MAP()
@@ -606,6 +765,7 @@ namespace
 			bHandled = TRUE;
 			list = GetDlgItem( IDC_REFINEMENT_LIST );
 			transcript = GetDlgItem( IDC_REFINEMENT_TRANSCRIPT );
+			::ShowWindow( GetDlgItem( IDC_REFINEMENT_RESET ), SW_HIDE );
 			if( !::IsWindow( list ) || !::IsWindow( transcript ) )
 			{
 				EndDialog( IDCANCEL );
@@ -650,6 +810,7 @@ namespace
 			summary.Format( L"%zu distinct suggestions across %zu occurrences. Review suggestions or open the full transcript.",
 				rows.size(), totalOccurrences );
 			SetDlgItemText( IDC_REFINEMENT_COUNT, summary );
+			::ShowWindow( GetDlgItem( IDC_REFINEMENT_RESET ), SW_HIDE );
 			::ShowWindow( transcript, SW_HIDE );
 			CenterWindow( GetParent() );
 			if( rows.empty() )
@@ -731,6 +892,35 @@ namespace
 			if( !showTranscript( output ) )
 				::MessageBox( m_hWnd, L"Could not load the refined transcript into the editor.",
 					L"Review transcript", MB_OK | MB_ICONERROR );
+			return 0;
+		}
+
+
+		LRESULT OnReset( UINT, INT, HWND, BOOL& )
+		{
+			const int answer = ::MessageBoxW( m_hWnd,
+				L"Discard your manual transcript edits and restore the text and timing exactly as they were loaded into this editor?",
+				L"Reset transcript edits", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 );
+			if( answer != IDYES ) return 0;
+
+			if( !loadTranscriptControl() )
+				::MessageBoxW( m_hWnd, L"Could not restore the transcript. The current text has not been saved.",
+					L"Reset failed", MB_OK | MB_ICONERROR );
+			return 0;
+		}
+
+		LRESULT OnNotify( UINT, WPARAM, LPARAM lParam, BOOL& bHandled )
+		{
+			const NMHDR* header = reinterpret_cast<const NMHDR*>( lParam );
+			if( header && header->hwndFrom == transcript && header->code == EN_PROTECTED )
+			{
+				SetDlgItemText( IDC_REFINEMENT_COUNT,
+					L"That field is locked. Cue numbers and timestamps cannot be edited; change the subtitle wording instead." );
+				::MessageBeep( MB_ICONWARNING );
+				bHandled = TRUE;
+				return 1; // EN_PROTECTED: nonzero prevents the attempted edit.
+			}
+			bHandled = FALSE;
 			return 0;
 		}
 
@@ -1043,6 +1233,9 @@ void TranscribeDlg::onRefineOutput()
 			row.occurrences = group.occurrences.size();
 			reviewRows.push_back( std::move( row ) );
 		}
+
+		if( !loadRefinementRichEdit() )
+			return transcribeError( L"Windows Rich Edit (Msftedit.dll) is unavailable; the protected transcript editor cannot be opened." );
 
 		RefinementReviewDlg reviewDialog( reviewRows, edits.size(), file, groups, format );
 		const INT_PTR reviewResult = reviewDialog.DoModal( m_hWnd );

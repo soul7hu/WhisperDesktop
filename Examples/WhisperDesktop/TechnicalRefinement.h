@@ -90,39 +90,25 @@ namespace WhisperDesktop::Refinement
 		}
 	}
 
-	// Remove directional isolates introduced by the previous refinement build.
-	// SRT has no paragraph-direction metadata; leave ordinary Unicode text in logical
-	// order so the renderer can derive RTL from the first strong character.
-	inline string stripBidiIsolates( const string& file, Format format )
+	// Remove the isolate controls written by the earlier, faulty RTL attempt.
+	// These controls are not retained in editable text; the editor sets paragraph
+	// direction itself and saved RTL lines receive RLM boundary marks.
+	inline string stripBidiIsolates( const string& file, Format )
 	{
-		std::vector<std::pair<size_t, size_t>> removals;
-		payload( file, format, [&]( size_t base, string line )
-		{
-			for( size_t i = 0; i + 2 < line.size(); )
-			{
-				if( (unsigned char)line[i] == 0xe2 &&
-					(unsigned char)line[i + 1] == 0x81 &&
-					(unsigned char)line[i + 2] >= 0xa6 &&
-					(unsigned char)line[i + 2] <= 0xa9 )
-				{
-					removals.emplace_back( base + i, base + i + 3 );
-					i += 3;
-				}
-				else ++i;
-			}
-		} );
-		if( removals.empty() ) return file;
-
 		string result;
 		result.reserve( file.size() );
-		size_t position = 0;
-		for( const auto& range : removals )
+		for( size_t i = 0; i < file.size(); )
 		{
-			if( range.first < position || range.second > file.size() ) continue;
-			result.append( file, position, range.first - position );
-			position = range.second;
+			if( i + 2 < file.size() && (unsigned char)file[i] == 0xe2 &&
+				(unsigned char)file[i + 1] == 0x81 &&
+				(unsigned char)file[i + 2] >= 0xa6 &&
+				(unsigned char)file[i + 2] <= 0xa9 )
+			{
+				i += 3;
+				continue;
+			}
+			result += file[i++];
 		}
-		result.append( file, position, string::npos );
 		return result;
 	}
 
@@ -479,6 +465,149 @@ namespace WhisperDesktop::Refinement
 	{
 		return subtitleTimingStructure( before, format ) == subtitleTimingStructure( after, format );
 	}
+
+	// RLM is a zero-width strong RTL character. SRT/VTT do not carry a paragraph
+	// direction field, so add one at both ends of each RTL subtitle text line.
+	// Timing lines and cue numbers are never altered.
+	inline string stripRtlMarks( const string& file )
+	{
+		const string mark = "\xE2\x80\x8F";
+		string result;
+		result.reserve( file.size() );
+		for( size_t i = 0; i < file.size(); )
+		{
+			if( i + mark.size() <= file.size() && file.compare( i, mark.size(), mark ) == 0 )
+			{
+				i += mark.size();
+				continue;
+			}
+			result += file[i++];
+		}
+		return result;
+	}
+
+	inline bool containsRtlScript( const string& value )
+	{
+		for( size_t i = 0; i < value.size(); )
+		{
+			const unsigned char first = (unsigned char)value[i];
+			uint32_t codepoint = 0;
+			size_t width = 1;
+			if( first < 0x80 ) codepoint = first;
+			else if( ( first & 0xe0 ) == 0xc0 && i + 1 < value.size() )
+			{
+				codepoint = ( first & 0x1f ) << 6 | ( (unsigned char)value[i + 1] & 0x3f );
+				width = 2;
+			}
+			else if( ( first & 0xf0 ) == 0xe0 && i + 2 < value.size() )
+			{
+				codepoint = ( first & 0x0f ) << 12 |
+					( ( (unsigned char)value[i + 1] & 0x3f ) << 6 ) |
+					( (unsigned char)value[i + 2] & 0x3f );
+				width = 3;
+			}
+			else if( ( first & 0xf8 ) == 0xf0 && i + 3 < value.size() )
+			{
+				codepoint = ( first & 0x07 ) << 18 |
+					( ( (unsigned char)value[i + 1] & 0x3f ) << 12 ) |
+					( ( (unsigned char)value[i + 2] & 0x3f ) << 6 ) |
+					( (unsigned char)value[i + 3] & 0x3f );
+				width = 4;
+			}
+			else
+			{
+				++i;
+				continue;
+			}
+
+			if( ( codepoint >= 0x0590 && codepoint <= 0x08ff ) ||
+				( codepoint >= 0xfb1d && codepoint <= 0xfdff ) ||
+				( codepoint >= 0xfe70 && codepoint <= 0xfeff ) ||
+				( codepoint >= 0x1ee00 && codepoint <= 0x1eeff ) )
+				return true;
+			i += width;
+		}
+		return false;
+	}
+
+	inline string addRtlMarks( const string& file, Format format )
+	{
+		const string mark = "\xE2\x80\x8F";
+		string result;
+		result.reserve( file.size() + 64 );
+		bool inCue = false;
+		bool firstVttLine = true;
+		bool vttMetadata = false;
+
+		for( size_t at = 0; at < file.size(); )
+		{
+			const size_t newline = file.find( '\n', at );
+			const size_t lineEnd = newline == string::npos ? file.size() : newline;
+			const size_t newlineSize = newline == string::npos ? 0 : 1;
+			string line = file.substr( at, lineEnd - at );
+			at = lineEnd + newlineSize;
+			const bool hadCr = !line.empty() && line.back() == '\r';
+			if( hadCr ) line.pop_back();
+
+			line = stripRtlMarks( line );
+			bool payloadLine = false;
+			size_t contentStart = 0;
+
+			if( format == Format::Text )
+			{
+				payloadLine = true;
+				if( line.compare( 0, 3, "\xef\xbb\xbf" ) == 0 )
+					contentStart = 3;
+
+				const size_t open = line.find( '[', contentStart );
+				const size_t close = open == string::npos ? string::npos : line.find( ']', open + 1 );
+				if( close != string::npos )
+				{
+					uint64_t begin = 0, end = 0;
+					if( parseTimeRange( line.substr( open + 1, close - open - 1 ), begin, end ) )
+						contentStart = close + 1;
+				}
+			}
+			else
+			{
+				const bool blank = line.find_first_not_of( " \t" ) == string::npos;
+				if( blank )
+				{
+					inCue = false;
+					firstVttLine = true;
+					vttMetadata = false;
+				}
+				else
+				{
+					if( format == Format::Vtt && firstVttLine )
+					{
+						vttMetadata = line.find( "WEBVTT" ) == 0 || line.find( "NOTE" ) == 0 ||
+							line == "STYLE" || line == "REGION";
+					}
+					firstVttLine = false;
+
+					uint64_t begin = 0, end = 0;
+					if( parseTimeRange( line, begin, end ) )
+						inCue = true;
+					else if( !vttMetadata && inCue )
+						payloadLine = true;
+				}
+			}
+
+			if( payloadLine && contentStart <= line.size() &&
+				containsRtlScript( line.substr( contentStart ) ) )
+			{
+				line.insert( contentStart, mark );
+				line += mark;
+			}
+
+			result += line;
+			if( hadCr ) result += '\r';
+			if( newlineSize ) result += '\n';
+		}
+		return result;
+	}
+
 
 	inline std::vector<string> matchingWords( const string& source )
 	{
