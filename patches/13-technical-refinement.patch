@@ -26,12 +26,11 @@ diff --git a/Examples/WhisperDesktop/Resource.h b/Examples/WhisperDesktop/Resour
  #define _APS_NEXT_SYMED_VALUE           110
  #endif
  #endif
-
 diff --git a/Examples/WhisperDesktop/TechnicalRefinement.h b/Examples/WhisperDesktop/TechnicalRefinement.h
 new file mode 100644
 --- /dev/null
 +++ b/Examples/WhisperDesktop/TechnicalRefinement.h
-@@ -0,0 +1,467 @@
+@@ -0,0 +1,559 @@
 +﻿#pragma once
 +#include <algorithm>
 +#include <cstddef>
@@ -124,6 +123,90 @@ new file mode 100644
 +		}
 +	}
 +
++	inline bool containsRtlScript( const string& value )
++	{
++		for( size_t i = 0; i < value.size(); )
++		{
++			const unsigned char first = (unsigned char)value[i];
++			uint32_t codePoint = 0;
++			size_t width = 0;
++			if( first < 0x80 ) { codePoint = first; width = 1; }
++			else if( ( first & 0xe0 ) == 0xc0 && i + 1 < value.size() )
++			{
++				codePoint = ( first & 0x1f ) << 6 | ( (unsigned char)value[i + 1] & 0x3f );
++				width = 2;
++			}
++			else if( ( first & 0xf0 ) == 0xe0 && i + 2 < value.size() )
++			{
++				codePoint = ( first & 0x0f ) << 12 |
++					( (unsigned char)value[i + 1] & 0x3f ) << 6 |
++					( (unsigned char)value[i + 2] & 0x3f );
++				width = 3;
++			}
++			else if( ( first & 0xf8 ) == 0xf0 && i + 3 < value.size() )
++			{
++				codePoint = ( first & 0x07 ) << 18 |
++					( (unsigned char)value[i + 1] & 0x3f ) << 12 |
++					( (unsigned char)value[i + 2] & 0x3f ) << 6 |
++					( (unsigned char)value[i + 3] & 0x3f );
++				width = 4;
++			}
++			else { ++i; continue; }
++
++			if( ( codePoint >= 0x0590 && codePoint <= 0x08ff ) ||
++				( codePoint >= 0xfb1d && codePoint <= 0xfdff ) ||
++				( codePoint >= 0xfe70 && codePoint <= 0xfeff ) ||
++				( codePoint >= 0x10ec0 && codePoint <= 0x10eff ) ||
++				( codePoint >= 0x1e800 && codePoint <= 0x1e8df ) ||
++				( codePoint >= 0x1ee00 && codePoint <= 0x1eeff ) )
++				return true;
++			i += width;
++		}
++		return false;
++	}
++
++	// Keep English substitutions as an isolated left-to-right run inside RTL text.
++	inline string isolateLtr( const string& value )
++	{
++		string result( "\xE2\x81\xA6", 3 ); // U+2066 LEFT-TO-RIGHT ISOLATE
++		result += value;
++		result += "\xE2\x81\xA9"; // U+2069 POP DIRECTIONAL ISOLATE
++		return result;
++	}
++
++	// Apply paragraph direction only to transcript payload. Timestamps, cue numbers,
++	// WebVTT metadata, BOMs and original line endings are kept byte-for-byte.
++	inline string addRtlParagraphIsolates( const string& file, Format format )
++	{
++		const string rli = "\xE2\x81\xA7"; // U+2067 RIGHT-TO-LEFT ISOLATE
++		const string pdi = "\xE2\x81\xA9"; // U+2069 POP DIRECTIONAL ISOLATE
++		std::vector<std::pair<size_t, size_t>> ranges;
++		payload( file, format, [&]( size_t begin, string line )
++		{
++			if( !containsRtlScript( line ) ) return;
++			const bool alreadyWrapped = line.size() >= 6 &&
++				line.compare( 0, 3, rli ) == 0 && line.compare( line.size() - 3, 3, pdi ) == 0;
++			if( !alreadyWrapped )
++				ranges.emplace_back( begin, begin + line.size() );
++		} );
++		if( ranges.empty() ) return file;
++
++		string result;
++		result.reserve( file.size() + ranges.size() * 6 );
++		size_t position = 0;
++		for( const auto& range : ranges )
++		{
++			if( range.first < position || range.second > file.size() ) continue;
++			result.append( file, position, range.first - position );
++			result += rli;
++			result.append( file, range.first, range.second - range.first );
++			result += pdi;
++			position = range.second;
++		}
++		result.append( file, position, string::npos );
++		return result;
++	}
++
 +	inline void normalizeLine( string& line )
 +	{
 +		for( size_t i = 0; i < line.size(); ++i )
@@ -133,16 +216,24 @@ new file mode 100644
 +				( c >= '0' && c <= '9' ) || c == '_' ) )
 +				line[i] = ' ';
 +
-+			if( c == 0xe2 && i + 2 < line.size() &&
-+				(unsigned char)line[i + 1] == 0x80 && (unsigned char)line[i + 2] == 0x8c )
++			if( c == 0xe2 && i + 2 < line.size() )
 +			{
-+				line[i] = line[i + 1] = line[i + 2] = ' ';
-+				i += 2;
-+				continue;
++				const unsigned char second = (unsigned char)line[i + 1];
++				const unsigned char third = (unsigned char)line[i + 2];
++				const bool bidiControl =
++					( second == 0x80 && ( third == 0x8c || third == 0x8e || third == 0x8f ||
++						( third >= 0xaa && third <= 0xae ) ) ) ||
++					( second == 0x81 && third >= 0xa6 && third <= 0xa9 );
++				if( bidiControl )
++				{
++					line[i] = line[i + 1] = line[i + 2] = ' ';
++					i += 2;
++					continue;
++				}
 +			}
 +			if( i + 1 >= line.size() ) continue;
 +			const unsigned char d = (unsigned char)line[i + 1];
-+			if( ( c == 0xd8 && ( d == 0x8c || d == 0x9b || d == 0x9f ) ) ||
++			if( ( c == 0xd8 && ( d == 0x8c || d == 0x9b || d == 0x9c || d == 0x9f ) ) ||
 +				( c == 0xc2 && ( d == 0xab || d == 0xbb ) ) )
 +			{
 +				line[i] = line[i + 1] = ' ';
@@ -499,7 +590,6 @@ new file mode 100644
 +		return anchors >= 2;
 +	}
 +}
-
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
 --- a/Examples/WhisperDesktop/TranscribeDlg.cpp
 +++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
@@ -520,7 +610,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  			transcribeOutputPath, GetDlgItem( IDC_BROWSE_RESULT ),
  			GetDlgItem( IDCANCEL ),
  			GetDlgItem( IDC_BACK ),
-@@ -450,6 +451,497 @@ static bool chooseUnusedOutputPath( const CString& requested, CString& result )
+@@ -450,6 +451,500 @@ static bool chooseUnusedOutputPath( const CString& requested, CString& result )
  	return false;
  }
  
@@ -997,10 +1087,13 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +			if( edit.begin < pos || edit.end < edit.begin || edit.end > file.size() )
 +				return transcribeError( L"An invalid refinement range was detected; no output was written." );
 +			output.append( file, pos, edit.begin - pos );
-+			output += edit.term;
++			output += isolateLtr( edit.term );
 +			pos = edit.end;
 +		}
 +		output.append( file, pos, std::string::npos );
++		// Make Persian payload lines explicitly RTL while isolating each inserted
++		// English term as LTR. These controls affect rendering, not logical text.
++		output = addRtlParagraphIsolates( output, format );
 +
 +		const CString requested = path.Left( path.GetLength() - 4 ) + L".refined" + path.Right( 4 );
 +		CString saved;
@@ -1018,7 +1111,6 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  void TranscribeDlg::updateVulkanControls()
  {
  	CString exePath;
-
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.h b/Examples/WhisperDesktop/TranscribeDlg.h
 --- a/Examples/WhisperDesktop/TranscribeDlg.h
 +++ b/Examples/WhisperDesktop/TranscribeDlg.h
@@ -1038,7 +1130,6 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.h b/Examples/WhisperDesktop/T
  	void onVadChange();
  	void updateVadControls();
  	CButton useInputFolder;
-
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.rc b/Examples/WhisperDesktop/WhisperDesktop.rc
 --- a/Examples/WhisperDesktop/WhisperDesktop.rc
 +++ b/Examples/WhisperDesktop/WhisperDesktop.rc
@@ -1071,7 +1162,6 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.rc b/Examples/WhisperDesktop
  IDD_CAPTURE_DIALOG DIALOGEX 0, 0, 310, 160
  STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
  CAPTION "Capture Audio"
-
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
 --- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
 +++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
@@ -1083,7 +1173,6 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
      <ClInclude Include="SileroVad.h" />
      <ClInclude Include="Utils\miscUtils.h" />
      <ClInclude Include="stdafx.h" />
-
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 --- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 +++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
@@ -1097,7 +1186,6 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
      <ClInclude Include="Utils\LanguageDropdown.h">
        <Filter>Header Files</Filter>
      </ClInclude>
-
 diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
 --- a/Tools/PortableTests/main.cpp
 +++ b/Tools/PortableTests/main.cpp
@@ -1108,7 +1196,7 @@ diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
  #include "../../Whisper/Whisper/DecodeFallback.h"
  #include "../../Whisper/Whisper/CheckedTensorSize.h"
  #include "../../Whisper/Whisper/TranscribeCppGguf.h"
-@@ -409,6 +410,79 @@ int main()
+@@ -409,6 +410,103 @@ int main()
  		CHECK_TRUE( !repeating( v ) );
  		v.resize( 6, b.cues[0] ); CHECK_TRUE( repeating( v ) );
  	}
@@ -1159,6 +1247,30 @@ diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
 +		}
 +		CHECK_TRUE( suggest( u8"پریوزشده", Format::Text ).empty() );
 +
++		// Mixed Persian/English output keeps the original logical text order while
++		// carrying explicit direction isolates for SRT renderers and text editors.
++		const std::string rli = "\xE2\x81\xA7";
++		const std::string lri = "\xE2\x81\xA6";
++		const std::string pdi = "\xE2\x81\xA9";
++		const std::string mixedInput = prefix + u8"وی پی ان، فعال است\r\n\r\n";
++		auto mixedEdits = suggest( mixedInput, Format::Srt );
++		CHECK_TRUE( mixedEdits.size() == 1 );
++		std::string mixedOutput = mixedInput;
++		if( mixedEdits.size() == 1 )
++		{
++			mixedOutput.replace( mixedEdits[0].begin, mixedEdits[0].end - mixedEdits[0].begin,
++				isolateLtr( mixedEdits[0].term ) );
++			mixedOutput = addRtlParagraphIsolates( mixedOutput, Format::Srt );
++			CHECK_TRUE( mixedOutput == prefix + rli + lri + "VPN" + pdi +
++				 u8"، فعال است" + pdi + "\r\n\r\n" );
++			CHECK_TRUE( addRtlParagraphIsolates( mixedOutput, Format::Srt ) == mixedOutput );
++			CHECK_TRUE( suggest( mixedOutput, Format::Srt ).empty() );
++		}
++		const std::string latinOnly = prefix + "VPN and HTTPS\r\n\r\n";
++		CHECK_TRUE( addRtlParagraphIsolates( latinOnly, Format::Srt ) == latinOnly );
++		const std::string wrappedPersian = prefix + rli + u8"وی پی ان" + pdi + "\r\n\r\n";
++		CHECK_TRUE( suggest( wrappedPersian, Format::Srt ).size() == 1 );
++
 +		// Audio evidence is only available when the transcript carries cue timing.
 +		uint64_t cueBegin = 0, cueEnd = 0;
 +		e = suggest( std::string( "\xEF\xBB\xBF" ) + "1\r\n00:00:01,500 --> 00:00:03,250\r\n" + u8"لطفاً وی پی ان را فعال کنید\r\n\r\n", Format::Srt );
@@ -1188,4 +1300,3 @@ diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
  	std::printf( failures ? "%d failures\n" : "All portable tests passed\n", failures );
  	return failures ? 1 : 0;
  }
-
