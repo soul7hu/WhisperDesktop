@@ -87,8 +87,34 @@ html[data-reduce-motion="true"] *,html[data-reduce-motion="true"] *::before,html
 .accessibility-options label:has(input:disabled){opacity:.45;cursor:not-allowed}
 .accessibility-options label:has(select:disabled){opacity:.45;cursor:not-allowed}
 </style>
+<style id="wd-local-css-patch">
+/* Grow each text size relative to its original rule. */
+html[data-text-size="large"] .rows textarea { font-size: 20.4px !important; }
+html[data-text-size="large"] .caption { font-size: 24px !important; }
+html[data-text-size="large"] .workspace:has(.preview.big) .preview.big .caption {
+  font-size: clamp(19.2px, 2.16vw, 33.6px) !important;
+}
+
+/* Keep the switch styling off the duration indicator. */
+.cue-duration-track i { padding: 0; box-sizing: border-box; }
+.cue-duration-track i::after { content: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (min-width: 561px) and (max-width: 820px) {
+  .workspace:has(.preview.big) article .timing { flex-wrap: wrap; }
+  .workspace:has(.preview.big) .sync-hint { white-space: normal; }
+}
+</style>
 </head>
   <body>
     <div id="root"></div>
-  <script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6c90ead2862d358',t:'MTc5NzcxMTA5NQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6c90ead2862d358',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+  <script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6c9c320ea4e1d0c',t:'MTc5NzcxODQ4Nw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6c9c320ea4e1d0c',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
