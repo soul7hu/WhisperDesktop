@@ -775,6 +775,8 @@ void TranscribeDlg::onRefineOutput()
 		// Audio evidence is optional. It is summarized in the review list; raw
 		// second-pass text is intentionally not shown because low-confidence output
 		// can be garbled and is not useful evidence to the reviewer.
+		CComPtr<Whisper::iAudioBuffer> audio;
+		CComPtr<Whisper::iContext> audioVerifier;
 		std::vector<CString> audioStatus( groups.size(), L"Not run" );
 		bool hasTimedCandidate = false;
 		for( const auto& group : groups )
@@ -894,7 +896,7 @@ void TranscribeDlg::onRefineOutput()
 		}
 
 		RefinementReviewDlg reviewDialog( reviewRows, edits.size() );
-		const int reviewResult = reviewDialog.DoModal( m_hWnd );
+		const INT_PTR reviewResult = reviewDialog.DoModal( m_hWnd );
 		if( reviewResult == -1 )
 			return transcribeError( L"Could not open the terminology review window.", HRESULT_FROM_WIN32( GetLastError() ) );
 		if( reviewResult != IDOK ) return;
