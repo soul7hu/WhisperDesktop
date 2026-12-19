@@ -614,12 +614,12 @@ namespace
 
 			ListView_SetExtendedListViewStyle( list,
 				LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER );
-			insertColumn( list, 0, L"Current text", 145 );
-			insertColumn( list, 1, L"Suggested", 115 );
-			insertColumn( list, 2, L"Occurrences", 80 );
-			insertColumn( list, 3, L"Match type", 125 );
-			insertColumn( list, 4, L"Audio check", 145 );
-			insertColumn( list, 5, L"Context", 195 );
+			insertColumn( list, 0, L"Current text", 125 );
+			insertColumn( list, 1, L"Suggested", 105 );
+			insertColumn( list, 2, L"Occurrences", 60 );
+			insertColumn( list, 3, L"Match type", 100 );
+			insertColumn( list, 4, L"Audio check", 115 );
+			insertColumn( list, 5, L"Context", 185 );
 
 			for( size_t i = 0; i < rows.size(); ++i )
 			{
