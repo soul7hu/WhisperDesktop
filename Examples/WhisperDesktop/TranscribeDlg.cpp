@@ -519,6 +519,9 @@ namespace
 			std::vector<wchar_t> wide( (size_t)wideLength + 1, L'\0' );
 			if( wideLength > 0 && !MultiByteToWideChar( CP_UTF8, MB_ERR_INVALID_CHARS,
 				display.data(), (int)display.size(), wide.data(), wideLength ) ) return false;
+			// Raise the native EDIT control's default 32K text limit before loading
+			// the file; setting it afterwards would already have truncated the text.
+			::SendMessage( transcript, EM_SETLIMITTEXT, 4 * 1024 * 1024, 0 );
 			if( !::SetWindowTextW( transcript, wide.data() ) ) return false;
 
 			transcriptMode = true;
@@ -530,7 +533,6 @@ namespace
 			SetDlgItemText( IDC_REFINEMENT_COUNT,
 				L"Review the complete transcript. You can correct subtitle text; cue timestamps and SRT numbering are protected." );
 			SetDlgItemText( IDOK, L"Save refined copy" );
-			::SendMessage( transcript, EM_SETLIMITTEXT, 4 * 1024 * 1024, 0 );
 			::SetFocus( transcript );
 			return true;
 		}
