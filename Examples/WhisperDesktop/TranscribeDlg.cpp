@@ -454,27 +454,6 @@ static bool chooseUnusedOutputPath( const CString& requested, CString& result )
 
 namespace
 {
-	static void refinementTrace( const wchar_t* message ) noexcept
-	{
-		wchar_t path[MAX_PATH]{};
-		const DWORD length = GetTempPathW( (DWORD)_countof( path ), path );
-		if( length == 0 || length >= _countof( path ) ) return;
-		constexpr wchar_t fileName[] = L"WhisperDesktop-refine.log";
-		if( length + _countof( fileName ) > _countof( path ) ) return;
-		wcscpy_s( path + length, _countof( path ) - length, fileName );
-		HANDLE file = CreateFileW( path, FILE_APPEND_DATA,
-			FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-			OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr );
-		if( file == INVALID_HANDLE_VALUE ) return;
-		const DWORD bytes = (DWORD)( wcslen( message ) * sizeof( wchar_t ) );
-		DWORD written = 0;
-		if( bytes ) WriteFile( file, message, bytes, &written, nullptr );
-		WriteFile( file, L"\r\n", 4, &written, nullptr );
-		CloseHandle( file );
-		OutputDebugStringW( message );
-		OutputDebugStringW( L"\r\n" );
-	}
-
 	struct RefinementAudioEvidence
 	{
 		bool hasText = false;
@@ -625,17 +604,11 @@ namespace
 void TranscribeDlg::onRefineOutput()
 {
 	using namespace WhisperDesktop::Refinement;
-	refinementTrace( L"BEGIN" );
 	CString path;
 	transcribeOutputPath.GetWindowText( path );
 	if( !PathFileExists( path ) ) path.Empty();
 	if( !getOpenFileName( m_hWnd, L"Refine Persian transcript - select TXT, segment SRT or VTT",
-		L"WhisperDesktop transcripts\0*.txt;*.srt;*.vtt\0\0", path ) )
-	{
-		refinementTrace( L"FILE_PICKER_CANCELLED" );
-		return;
-	}
-	refinementTrace( L"FILE_PICKER_RETURNED" );
+		L"WhisperDesktop transcripts\0*.txt;*.srt;*.vtt\0\0", path ) ) return;
 
 	CString ext = path.Right( 4 );
 	ext.MakeLower();
@@ -644,49 +617,27 @@ void TranscribeDlg::onRefineOutput()
 
 	try
 	{
-		refinementTrace( L"INPUT_OPEN_START" );
 		CAtlFile input;
 		ULONGLONG length = 0;
-		HRESULT inputHr = input.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING );
-		if( FAILED( inputHr ) || FAILED( input.GetSize( length ) ) || !length || length > 4 * 1024 * 1024 )
-		{
-			refinementTrace( L"INPUT_OPEN_OR_SIZE_FAILED" );
-			return transcribeError( L"Cannot read transcript. Select a nonempty file up to 4 MiB.", inputHr );
-		}
-		refinementTrace( L"INPUT_OPEN_OK" );
+		if( FAILED( input.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING ) ) ||
+			FAILED( input.GetSize( length ) ) || !length || length > 4 * 1024 * 1024 )
+			return transcribeError( L"Cannot read transcript. Select a nonempty file up to 4 MiB." );
 
 		std::string file( (size_t)length, '\0' );
 		DWORD got = 0;
-		if( FAILED( input.Read( file.data(), (DWORD)length, got ) ) || got != length )
-		{
-			refinementTrace( L"INPUT_READ_FAILED" );
-			return transcribeError( L"Could not read the selected transcript." );
-		}
-		refinementTrace( L"INPUT_READ_OK" );
-		if( file.find( '\0' ) != std::string::npos )
-		{
-			refinementTrace( L"INPUT_CONTAINS_NUL" );
-			return transcribeError( L"Transcript contains binary or unsupported text data." );
-		}
-		if( !MultiByteToWideChar( CP_UTF8, MB_ERR_INVALID_CHARS, file.data(), (int)length, nullptr, 0 ) )
-		{
-			refinementTrace( L"INPUT_INVALID_UTF8" );
+		if( FAILED( input.Read( file.data(), (DWORD)length, got ) ) || got != length ||
+			file.find( '\0' ) != std::string::npos ||
+			!MultiByteToWideChar( CP_UTF8, MB_ERR_INVALID_CHARS, file.data(), (int)length, nullptr, 0 ) )
 			return transcribeError( L"Could not read a valid UTF-8 transcript." );
-		}
-		refinementTrace( L"INPUT_UTF8_OK" );
 
 		const Format format = ext == L".txt" ? Format::Text : ext == L".srt" ? Format::Srt : Format::Vtt;
-		refinementTrace( L"SUGGEST_START" );
 		const auto edits = suggest( file, format );
-		refinementTrace( L"SUGGEST_COMPLETE" );
 		if( edits.empty() )
 		{
-			refinementTrace( L"SUGGEST_NO_MATCHES" );
 			MessageBox( L"No matching acronyms or curated terms.", L"Refine output", MB_OK );
 			return;
 		}
 
-		refinementTrace( L"SUGGEST_MATCHES_FOUND" );
 		CComPtr<Whisper::iAudioBuffer> audio;
 		CComPtr<Whisper::iContext> audioVerifier;
 		unsigned audioAttempts = 0;
@@ -800,7 +751,6 @@ void TranscribeDlg::onRefineOutput()
 				(LPCWSTR)CA2W( edit.term.c_str(), CP_UTF8 ), baseEvidence,
 				(LPCWSTR)audioDetails, (LPCWSTR)CA2W( context.c_str(), CP_UTF8 ) );
 
-			refinementTrace( L"REVIEW_PROMPT" );
 			const int choice = MessageBox( prompt, L"Review Persian terminology", MB_YESNOCANCEL | MB_DEFBUTTON2 );
 			if( choice == IDNO ) continue;
 			if( choice != IDYES ) return;
@@ -826,7 +776,6 @@ void TranscribeDlg::onRefineOutput()
 	}
 	catch( ... )
 	{
-		refinementTrace( L"CPP_EXCEPTION_CAUGHT" );
 		transcribeError( L"Unable to review transcript." );
 	}
 }

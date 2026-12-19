@@ -484,3 +484,20 @@ jobs:
           path: test-binaries/WhisperDesktop/
           retention-days: 30
           if-no-files-found: error
+
+  portable-asan:
+    name: Portable tests with AddressSanitizer and UBSan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout test branch
+        uses: actions/checkout@v7
+
+      - name: Compile portable tests with sanitizers
+        run: |
+          g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer Tools/PortableTests/main.cpp -o portable-tests
+
+      - name: Run sanitized portable tests
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ./portable-tests

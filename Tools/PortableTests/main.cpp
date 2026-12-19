@@ -413,6 +413,9 @@ int main()
 
 	{
 		using namespace WhisperDesktop::Refinement;
+		CHECK_TRUE( isSpelledAcronym( "VPN" ) );
+		CHECK_TRUE( !isSpelledAcronym( "MP3" ) );
+		CHECK_TRUE( !isSpelledAcronym( "" ) );
 		const std::string prefix = "\xef\xbb\xbf" "1\r\n00:00:00,000 --> 00:00:02,000\r\n";
 		std::string input = prefix + u8"وی پی ان، فعال است\r\n\r\n";
 		auto e = suggest( input, Format::Srt );

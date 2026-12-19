@@ -107,6 +107,12 @@ namespace WhisperDesktop::Refinement
 		return result;
 	}
 
+	inline bool isSpelledAcronym( const string& term )
+	{
+		return !term.empty() && std::all_of( term.begin(), term.end(),
+			[]( unsigned char c ) { return c >= 'A' && c <= 'Z'; } );
+	}
+
 	inline Edits suggest( const string& file, Format format )
 	{
 		// UTF-8 literals are independent of the MSVC execution code page.
@@ -123,6 +129,7 @@ namespace WhisperDesktop::Refinement
 		std::map<string, Target> index;
 		auto add = [&]( const string& term, bool observed )
 		{
+			if( !isSpelledAcronym( term ) ) return;
 			string key;
 			for( char c : term )
 			{
@@ -138,7 +145,7 @@ namespace WhisperDesktop::Refinement
 			"VPN", "DNS", "HTTP", "HTTPS", "API", "CPU", "GPU", "USB", "TCP", "UDP",
 			"SSH", "SSL", "TLS", "SQL", "HTML", "CSS", "URL", "RAM", "VRAM", "SDK",
 			"CDN", "PDF", "AES", "VAD", "GGUF", "SRT", "VTT", "CLI", "GUI", "JSON",
-			"YAML", "XML", "OCR", "ASR", "RTF", "WAV", "MP3", "FLAC"
+			"YAML", "XML", "OCR", "ASR", "RTF", "WAV", "FLAC"
 		} ) add( term, false );
 
 		auto scan = [&]( auto fn )
