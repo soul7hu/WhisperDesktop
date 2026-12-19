@@ -1,7 +1,7 @@
 diff --git a/Examples/WhisperDesktop/Resource.h b/Examples/WhisperDesktop/Resource.h
 --- a/Examples/WhisperDesktop/Resource.h
 +++ b/Examples/WhisperDesktop/Resource.h
-@@ -57,16 +57,25 @@
+@@ -57,16 +57,28 @@
  #define IDC_VAD_MODEL                   1036
  #define IDC_VAD_BROWSE                  1037
  #define IDC_VULKAN_ENABLE               1044
@@ -22,10 +22,13 @@ diff --git a/Examples/WhisperDesktop/Resource.h b/Examples/WhisperDesktop/Resour
  #ifndef APSTUDIO_READONLY_SYMBOLS
  #define _APS_NO_MFC                     1
 -#define _APS_NEXT_RESOURCE_VALUE        131
-+#define _APS_NEXT_RESOURCE_VALUE        134
++#define IDD_TRANSCRIPT_EDITOR            134
++#define IDR_TRANSCRIPT_EDITOR             135
++#define IDC_TRANSCRIPT_STATUS             1053
++#define _APS_NEXT_RESOURCE_VALUE        136
  #define _APS_NEXT_COMMAND_VALUE         32771
 -#define _APS_NEXT_CONTROL_VALUE        1045
-+#define _APS_NEXT_CONTROL_VALUE        1053
++#define _APS_NEXT_CONTROL_VALUE        1054
  #define _APS_NEXT_SYMED_VALUE           110
  #endif
  #endif
@@ -737,22 +740,15 @@ new file mode 100644
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
 --- a/Examples/WhisperDesktop/TranscribeDlg.cpp
 +++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
-@@ -5,6 +5,7 @@
+@@ -5,6 +5,8 @@
  #include "VadPlan.h"
  #include "GgufCli.h"
  #include "OutputPath.h"
 +#include "TechnicalRefinement.h"
++#include "TranscriptEditor.h"
  #include <deque>
  #include <mfapi.h>
  #include <mfidl.h>
-@@ -13,6 +14,7 @@
- #pragma comment(lib, "mfuuid.lib")
- #include "../../Whisper/Whisper/DtwWordTiming.h"
- #include <atlcom.h>
-+#include <richedit.h>
- 
- HRESULT TranscribeDlg::show()
- {
 @@ -169,7 +171,7 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
  		{
  			languageSelector, GetDlgItem( IDC_TRANSLATE ),
@@ -762,21 +758,13 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  			transcribeOutputPath, GetDlgItem( IDC_BROWSE_RESULT ),
  			GetDlgItem( IDCANCEL ),
  			GetDlgItem( IDC_BACK ),
-@@ -450,6 +452,815 @@ static bool chooseUnusedOutputPath( const CString& requested, CString& result )
+@@ -450,6 +452,535 @@ static bool chooseUnusedOutputPath( const CString& requested, CString& result )
  	return false;
  }
  
 +
 +namespace
 +{
-+
-+	static HMODULE loadRefinementRichEdit() noexcept
-+	{
-+		// RICHEDIT50W is registered by Msftedit.dll. Keep the module loaded for
-+		// the lifetime of the process because the review dialog uses that class.
-+		static HMODULE module = ::LoadLibraryW( L"Msftedit.dll" );
-+		return module;
-+	}
 +
 +	struct RefinementReviewRow
 +	{
@@ -796,12 +784,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +		WhisperDesktop::Refinement::Format format;
 +		size_t totalOccurrences;
 +		HWND list = nullptr;
-+		HWND transcript = nullptr;
-+		bool transcriptMode = false;
-+		bool originalHadBom = false;
-+		bool restoreLfOnly = false;
-+		std::string transcriptBaseline;
-+		std::string savedTranscript;
++		std::string editorInput;
 +
 +		static void insertColumn( HWND listView, int index, LPCTSTR title, int width )
 +		{
@@ -811,245 +794,6 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +			column.cx = width;
 +			column.fmt = LVCFMT_LEFT;
 +			ListView_InsertColumn( listView, index, &column );
-+		}
-+
-+		static std::string toCrlf( const std::string& source )
-+		{
-+			std::string result;
-+			result.reserve( source.size() + 16 );
-+			for( size_t i = 0; i < source.size(); ++i )
-+			{
-+				if( source[i] == '\r' ) continue;
-+				if( source[i] == '\n' ) result += "\r\n";
-+				else result += source[i];
-+			}
-+			return result;
-+		}
-+
-+		static bool isRtlWideLine( const std::wstring& line ) noexcept
-+		{
-+			for( wchar_t ch : line )
-+			{
-+				const uint32_t c = (uint16_t)ch;
-+				if( ( c >= 0x0590 && c <= 0x08ff ) ||
-+					( c >= 0xfb1d && c <= 0xfdff ) ||
-+					( c >= 0xfe70 && c <= 0xfeff ) )
-+					return true;
-+			}
-+			return false;
-+		}
-+
-+		std::wstring readRichLine( LONG start, LONG length ) const
-+		{
-+			if( length <= 0 ) return {};
-+			std::wstring line( (size_t)length + 1, L'\0' );
-+			TEXTRANGEW range{};
-+			range.chrg.cpMin = start;
-+			range.chrg.cpMax = start + length;
-+			range.lpstrText = line.data();
-+			::SendMessageW( transcript, EM_GETTEXTRANGE, 0, (LPARAM)&range );
-+			line.resize( (size_t)length );
-+			return line;
-+		}
-+
-+		void setProtectedRange( LONG begin, LONG end )
-+		{
-+			if( end <= begin ) return;
-+			CHARRANGE range{ begin, end };
-+			::SendMessageW( transcript, EM_EXSETSEL, 0, (LPARAM)&range );
-+
-+			CHARFORMAT2W formatInfo{};
-+			formatInfo.cbSize = sizeof( formatInfo );
-+			formatInfo.dwMask = CFM_PROTECTED;
-+			formatInfo.dwEffects = CFE_PROTECTED;
-+			::SendMessageW( transcript, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&formatInfo );
-+		}
-+
-+		void applyTranscriptFormatting()
-+		{
-+			const LRESULT lineCount = ::SendMessageW( transcript, EM_GETLINECOUNT, 0, 0 );
-+			std::vector<LONG> starts( (size_t)std::max<LRESULT>( 0, lineCount ), -1 );
-+			std::vector<LONG> lengths( starts.size(), 0 );
-+			std::vector<std::wstring> lines( starts.size() );
-+
-+			for( size_t i = 0; i < starts.size(); ++i )
-+			{
-+				starts[i] = (LONG)::SendMessageW( transcript, EM_LINEINDEX, (WPARAM)i, 0 );
-+				if( starts[i] < 0 ) continue;
-+				lengths[i] = (LONG)::SendMessageW( transcript, EM_LINELENGTH, (WPARAM)starts[i], 0 );
-+				lines[i] = readRichLine( starts[i], lengths[i] );
-+
-+				if( lengths[i] > 0 )
-+				{
-+					CHARRANGE selected{ starts[i], starts[i] + lengths[i] };
-+					::SendMessageW( transcript, EM_EXSETSEL, 0, (LPARAM)&selected );
-+
-+					PARAFORMAT2 paragraph{};
-+					paragraph.cbSize = sizeof( paragraph );
-+					paragraph.dwMask = PFM_RTLPARA | PFM_ALIGNMENT;
-+					const bool rtl = isRtlWideLine( lines[i] );
-+					paragraph.wEffects = rtl ? PFE_RTLPARA : 0;
-+					paragraph.wAlignment = rtl ? PFA_RIGHT : PFA_LEFT;
-+					::SendMessageW( transcript, EM_SETPARAFORMAT, 0, (LPARAM)&paragraph );
-+				}
-+			}
-+
-+			// Clear inherited protected effects before marking the structural fields.
-+			CHARRANGE allText{ 0, -1 };
-+			::SendMessageW( transcript, EM_EXSETSEL, 0, (LPARAM)&allText );
-+			CHARFORMAT2W clearProtection{};
-+			clearProtection.cbSize = sizeof( clearProtection );
-+			clearProtection.dwMask = CFM_PROTECTED;
-+			clearProtection.dwEffects = 0;
-+			::SendMessageW( transcript, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&clearProtection );
-+
-+			for( size_t i = 0; i < lines.size(); ++i )
-+			{
-+				if( starts[i] < 0 || lengths[i] <= 0 ) continue;
-+				const std::wstring& line = lines[i];
-+				const size_t arrow = line.find( L"-->" );
-+
-+				if( format == WhisperDesktop::Refinement::Format::Text )
-+				{
-+					const size_t open = line.find( L'[' );
-+					const size_t close = open == std::wstring::npos ? std::wstring::npos : line.find( L']', open + 1 );
-+					if( open != std::wstring::npos && close != std::wstring::npos &&
-+						arrow != std::wstring::npos && arrow < close )
-+					{
-+						std::string stamp;
-+						for( size_t p = open + 1; p < close; ++p )
-+						{
-+							if( line[p] > 0x7f ) { stamp.clear(); break; }
-+							stamp.push_back( (char)line[p] );
-+						}
-+						uint64_t begin = 0, end = 0;
-+						if( !stamp.empty() && WhisperDesktop::Refinement::parseTimeRange( stamp, begin, end ) )
-+							setProtectedRange( starts[i] + (LONG)open, starts[i] + (LONG)close + 1 );
-+					}
-+				}
-+				else if( arrow != std::wstring::npos )
-+				{
-+					// Protect the entire timecode line and its paragraph break.
-+					const LONG end = i + 1 < starts.size() && starts[i + 1] >= 0 ?
-+						starts[i + 1] : starts[i] + lengths[i];
-+					setProtectedRange( starts[i], end );
-+				}
-+				else if( format == WhisperDesktop::Refinement::Format::Srt &&
-+					i + 1 < lines.size() && lines[i + 1].find( L"-->" ) != std::wstring::npos )
-+				{
-+					const bool onlyDigits = !line.empty() &&
-+						line.find_first_not_of( L"0123456789 \t" ) == std::wstring::npos;
-+					if( onlyDigits )
-+					{
-+						const LONG end = i + 1 < starts.size() && starts[i + 1] >= 0 ?
-+							starts[i + 1] : starts[i] + lengths[i];
-+						setProtectedRange( starts[i], end );
-+					}
-+				}
-+			}
-+
-+			CHARRANGE caret{ 0, 0 };
-+			::SendMessageW( transcript, EM_EXSETSEL, 0, (LPARAM)&caret );
-+		}
-+
-+		bool loadTranscriptControl()
-+		{
-+			std::string display = transcriptBaseline;
-+			if( originalHadBom ) display.erase( 0, 3 );
-+			display = toCrlf( display );
-+
-+			const int wideLength = MultiByteToWideChar( CP_UTF8, MB_ERR_INVALID_CHARS,
-+				display.data(), (int)display.size(), nullptr, 0 );
-+			if( wideLength < 0 || ( wideLength == 0 && !display.empty() ) ) return false;
-+			std::vector<wchar_t> wide( (size_t)wideLength + 1, L'\0' );
-+			if( wideLength > 0 && !MultiByteToWideChar( CP_UTF8, MB_ERR_INVALID_CHARS,
-+				display.data(), (int)display.size(), wide.data(), wideLength ) ) return false;
-+
-+			// Rich Edit has a 64K default in older versions; raise the cap before
-+			// loading so a long subtitle file is never silently truncated.
-+			::SendMessageW( transcript, EM_EXLIMITTEXT, 0, 4 * 1024 * 1024 );
-+			if( !::SetWindowTextW( transcript, wide.data() ) ) return false;
-+			const LRESULT eventMask = ::SendMessageW( transcript, EM_GETEVENTMASK, 0, 0 );
-+			::SendMessageW( transcript, EM_SETEVENTMASK, 0, eventMask | ENM_PROTECTED );
-+			applyTranscriptFormatting();
-+			::SendMessageW( transcript, EM_EMPTYUNDOBUFFER, 0, 0 );
-+
-+			transcriptMode = true;
-+			::ShowWindow( list, SW_HIDE );
-+			::ShowWindow( transcript, SW_SHOW );
-+			::ShowWindow( GetDlgItem( IDC_REFINEMENT_SELECT_ALL ), SW_HIDE );
-+			::ShowWindow( GetDlgItem( IDC_REFINEMENT_SELECT_NONE ), SW_HIDE );
-+			::ShowWindow( GetDlgItem( IDC_REFINEMENT_EDIT_ORIGINAL ), SW_HIDE );
-+			::ShowWindow( GetDlgItem( IDC_REFINEMENT_RESET ), SW_SHOW );
-+			SetDlgItemText( IDC_REFINEMENT_COUNT,
-+				L"Persian paragraphs are displayed right-to-left. Cue numbers and timestamps are locked; edit subtitle text only." );
-+			SetDlgItemText( IDOK, L"Save refined copy" );
-+			::SetFocus( transcript );
-+			return true;
-+		}
-+
-+		bool showTranscript( const std::string& source )
-+		{
-+			transcriptBaseline = WhisperDesktop::Refinement::stripRtlMarks(
-+				WhisperDesktop::Refinement::stripBidiIsolates( source, format ) );
-+			originalHadBom = transcriptBaseline.compare( 0, 3, "\xef\xbb\xbf" ) == 0;
-+			restoreLfOnly = originalFile.find( "\r\n" ) == std::string::npos &&
-+				originalFile.find( '\n' ) != std::string::npos;
-+			return loadTranscriptControl();
-+		}
-+
-+		bool finishTranscript()
-+		{
-+			const int capacity = ::GetWindowTextLengthW( transcript );
-+			if( capacity <= 0 ) return false;
-+			std::vector<wchar_t> wide( (size_t)capacity + 1, L'\0' );
-+			const int length = ::GetWindowTextW( transcript, wide.data(), capacity + 1 );
-+			if( length <= 0 ) return false;
-+			const int byteLength = WideCharToMultiByte( CP_UTF8, WC_ERR_INVALID_CHARS,
-+				wide.data(), length, nullptr, 0, nullptr, nullptr );
-+			if( byteLength <= 0 ) return false;
-+			std::string edited( (size_t)byteLength, '\0' );
-+			if( !WideCharToMultiByte( CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(), length,
-+				edited.data(), byteLength, nullptr, nullptr ) ) return false;
-+			if( restoreLfOnly )
-+			{
-+				std::string normalized;
-+				normalized.reserve( edited.size() );
-+				for( size_t i = 0; i < edited.size(); ++i )
-+				{
-+					if( edited[i] == '\r' && i + 1 < edited.size() && edited[i + 1] == '\n' )
-+						continue;
-+					normalized += edited[i];
-+				}
-+				edited.swap( normalized );
-+			}
-+			if( originalHadBom ) edited.insert( 0, "\xef\xbb\xbf" );
-+			if( edited.size() > 4 * 1024 * 1024 )
-+			{
-+				::MessageBox( m_hWnd, L"The edited transcript exceeds the 4 MiB safety limit.",
-+					L"Review transcript", MB_OK | MB_ICONWARNING );
-+				return false;
-+			}
-+			if( !WhisperDesktop::Refinement::sameSubtitleTiming( transcriptBaseline, edited, format ) )
-+			{
-+				SetDlgItemText( IDC_REFINEMENT_COUNT,
-+					L"Timing or cue numbering changed unexpectedly. Use Reset edits to restore the loaded version." );
-+				::MessageBox( m_hWnd,
-+					L"A subtitle cue number, timestamp, or cue boundary differs from the version loaded for editing. These fields are normally locked. Click 'Reset edits' to restore the loaded text and timing; then edit the subtitle wording only.",
-+					L"Subtitle structure changed", MB_OK | MB_ICONWARNING );
-+				return false;
-+			}
-+
-+			std::string marked = WhisperDesktop::Refinement::addRtlMarks( edited, format );
-+			if( marked.size() > 4 * 1024 * 1024 )
-+			{
-+				::MessageBox( m_hWnd, L"The RTL-formatted transcript exceeds the 4 MiB safety limit.",
-+					L"Review transcript", MB_OK | MB_ICONWARNING );
-+				return false;
-+			}
-+			savedTranscript = std::move( marked );
-+			EndDialog( IDOK );
-+			return true;
 +		}
 +
 +	public:
@@ -1062,15 +806,13 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +			rows( reviewRows ), groups( editGroups ), originalFile( source ),
 +			format( sourceFormat ), totalOccurrences( count ) { }
 +
-+		const std::string& editedTranscript() const noexcept { return savedTranscript; }
++		const std::string& transcriptForEditor() const noexcept { return editorInput; }
 +
 +		BEGIN_MSG_MAP( RefinementReviewDlg )
 +			MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
 +			COMMAND_ID_HANDLER( IDC_REFINEMENT_SELECT_ALL, OnSelectAll )
 +			COMMAND_ID_HANDLER( IDC_REFINEMENT_SELECT_NONE, OnSelectNone )
 +			COMMAND_ID_HANDLER( IDC_REFINEMENT_EDIT_ORIGINAL, OnEditOriginal )
-+			COMMAND_ID_HANDLER( IDC_REFINEMENT_RESET, OnReset )
-+			MESSAGE_HANDLER( WM_NOTIFY, OnNotify )
 +			COMMAND_ID_HANDLER( IDOK, OnApply )
 +			COMMAND_ID_HANDLER( IDCANCEL, OnCancel )
 +		END_MSG_MAP()
@@ -1079,11 +821,17 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +		{
 +			bHandled = TRUE;
 +			list = GetDlgItem( IDC_REFINEMENT_LIST );
-+			transcript = GetDlgItem( IDC_REFINEMENT_TRANSCRIPT );
-+			::ShowWindow( GetDlgItem( IDC_REFINEMENT_RESET ), SW_HIDE );
-+			if( !::IsWindow( list ) || !::IsWindow( transcript ) )
++			if( !::IsWindow( list ) )
 +			{
 +				EndDialog( IDCANCEL );
++				return TRUE;
++			}
++
++			// With no terminology suggestions, go straight to the transcript editor.
++			if( rows.empty() )
++			{
++				editorInput = originalFile;
++				EndDialog( IDC_REFINEMENT_EDIT_ORIGINAL );
 +				return TRUE;
 +			}
 +
@@ -1122,17 +870,10 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +			}
 +
 +			CString summary;
-+			summary.Format( L"%zu distinct suggestions across %zu occurrences. Review suggestions or open the full transcript.",
++			summary.Format( L"%zu distinct suggestions across %zu occurrences. Review suggestions or open the complete transcript.",
 +				rows.size(), totalOccurrences );
 +			SetDlgItemText( IDC_REFINEMENT_COUNT, summary );
-+			::ShowWindow( GetDlgItem( IDC_REFINEMENT_RESET ), SW_HIDE );
-+			::ShowWindow( transcript, SW_HIDE );
 +			CenterWindow( GetParent() );
-+			if( rows.empty() )
-+			{
-+				if( !showTranscript( originalFile ) ) EndDialog( IDCANCEL );
-+				return FALSE;
-+			}
 +			return TRUE;
 +		}
 +
@@ -1152,27 +893,22 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +
 +		LRESULT OnEditOriginal( UINT, INT, HWND, BOOL& )
 +		{
-+			if( !showTranscript( originalFile ) )
-+				::MessageBox( m_hWnd, L"Could not load the transcript into the editor.",
-+					L"Review transcript", MB_OK | MB_ICONERROR );
++			editorInput = originalFile;
++			EndDialog( IDC_REFINEMENT_EDIT_ORIGINAL );
 +			return 0;
 +		}
 +
 +		LRESULT OnApply( UINT, INT, HWND, BOOL& )
 +		{
-+			if( transcriptMode )
-+			{
-+				finishTranscript();
-+				return 0;
-+			}
-+
 +			std::vector<size_t> selectedRows;
 +			for( int i = 0; i < ListView_GetItemCount( list ); ++i )
 +				if( ListView_GetCheckState( list, i ) )
 +					selectedRows.push_back( (size_t)i );
++
 +			if( selectedRows.empty() )
 +			{
-+				::MessageBox( m_hWnd, L"Select at least one suggestion, or choose Edit transcript.",
++				::MessageBox( m_hWnd,
++					L"Select at least one suggestion, or choose Edit transcript.",
 +					L"Review Persian terminology", MB_OK | MB_ICONINFORMATION );
 +				return 0;
 +			}
@@ -1203,39 +939,13 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +				pos = edit.end;
 +			}
 +			output.append( originalFile, pos, std::string::npos );
-+			output = WhisperDesktop::Refinement::stripBidiIsolates( output, format );
-+			if( !showTranscript( output ) )
-+				::MessageBox( m_hWnd, L"Could not load the refined transcript into the editor.",
-+					L"Review transcript", MB_OK | MB_ICONERROR );
-+			return 0;
-+		}
 +
-+
-+		LRESULT OnReset( UINT, INT, HWND, BOOL& )
-+		{
-+			const int answer = ::MessageBoxW( m_hWnd,
-+				L"Discard your manual transcript edits and restore the text and timing exactly as they were loaded into this editor?",
-+				L"Reset transcript edits", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 );
-+			if( answer != IDYES ) return 0;
-+
-+			if( !loadTranscriptControl() )
-+				::MessageBoxW( m_hWnd, L"Could not restore the transcript. The current text has not been saved.",
-+					L"Reset failed", MB_OK | MB_ICONERROR );
-+			return 0;
-+		}
-+
-+		LRESULT OnNotify( UINT, WPARAM, LPARAM lParam, BOOL& bHandled )
-+		{
-+			const NMHDR* header = reinterpret_cast<const NMHDR*>( lParam );
-+			if( header && header->hwndFrom == transcript && header->code == EN_PROTECTED )
-+			{
-+				SetDlgItemText( IDC_REFINEMENT_COUNT,
-+					L"That field is locked. Cue numbers and timestamps cannot be edited; change the subtitle wording instead." );
-+				::MessageBeep( MB_ICONWARNING );
-+				bHandled = TRUE;
-+				return 1; // EN_PROTECTED: nonzero prevents the attempted edit.
-+			}
-+			bHandled = FALSE;
++			// Normalize old direction controls before the browser editor applies
++			// its own consistent per-line formatting when the new copy is saved.
++			output = WhisperDesktop::Refinement::stripRtlMarks(
++				WhisperDesktop::Refinement::stripBidiIsolates( output, format ) );
++			editorInput = std::move( output );
++			EndDialog( IDOK );
 +			return 0;
 +		}
 +
@@ -1549,16 +1259,22 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +			reviewRows.push_back( std::move( row ) );
 +		}
 +
-+		if( !loadRefinementRichEdit() )
-+			return transcribeError( L"Windows Rich Edit (Msftedit.dll) is unavailable; the protected transcript editor cannot be opened." );
-+
 +		RefinementReviewDlg reviewDialog( reviewRows, edits.size(), file, groups, format );
 +		const INT_PTR reviewResult = reviewDialog.DoModal( m_hWnd );
 +		if( reviewResult == -1 )
 +			return transcribeError( L"Could not open the terminology review window.", HRESULT_FROM_WIN32( GetLastError() ) );
-+		if( reviewResult != IDOK ) return;
++		if( reviewResult != IDOK && reviewResult != IDC_REFINEMENT_EDIT_ORIGINAL )
++			return;
 +
-+		const std::string& output = reviewDialog.editedTranscript();
++		const std::string& editorInput = reviewDialog.transcriptForEditor();
++		if( editorInput.empty() )
++			return transcribeError( L"The transcript review returned an empty result; no output was written." );
++
++		std::string output;
++		const HRESULT editorHr = showTranscriptEditor( m_hWnd, editorInput, format, output );
++		if( editorHr == S_FALSE ) return;
++		if( FAILED( editorHr ) )
++			return transcribeError( L"Could not open or save the embedded transcript editor.", editorHr );
 +		if( output.empty() )
 +			return transcribeError( L"The transcript editor returned an empty result; no output was written." );
 +
@@ -1597,6 +1313,347 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.h b/Examples/WhisperDesktop/T
  	void onVadChange();
  	void updateVadControls();
  	CButton useInputFolder;
+diff --git a/Examples/WhisperDesktop/TranscriptEditor.cpp b/Examples/WhisperDesktop/TranscriptEditor.cpp
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/TranscriptEditor.cpp
+@@ -0,0 +1,325 @@
++#include "stdafx.h"
++#include "TranscriptEditor.h"
++#include "Resource.h"
++#include <WebView2.h>
++#include <wrl.h>
++#include <ShlObj.h>
++#include <memory>
++#include <thread>
++#include <new>
++#pragma comment(lib, "Shell32.lib")
++using Microsoft::WRL::Callback;
++using Microsoft::WRL::ComPtr;
++
++namespace
++{
++    constexpr UINT WM_TRANSCRIPT_SAVE = WM_APP + 0x51;
++    constexpr UINT WM_TRANSCRIPT_CANCEL = WM_APP + 0x52;
++    constexpr UINT WM_TRANSCRIPT_ERROR = WM_APP + 0x53;
++
++    struct WebViewSession
++    {
++        HWND hwnd = nullptr;
++        bool closing = false;
++        ComPtr<ICoreWebView2Controller> controller;
++        ComPtr<ICoreWebView2> webView;
++        EventRegistrationToken messageToken{};
++        EventRegistrationToken navigationToken{};
++        bool messageRegistered = false;
++        bool navigationRegistered = false;
++        std::wstring html;
++        std::wstring loadMessage;
++    };
++
++    std::wstring ToWide(const std::string& text)
++    {
++        if (text.empty()) return {};
++        const int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
++            (int)text.size(), nullptr, 0);
++        if (n <= 0) return {};
++        std::wstring out((size_t)n, L'\0');
++        if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
++            (int)text.size(), out.data(), n)) return {};
++        return out;
++    }
++
++    std::string ToUtf8(const std::wstring& text)
++    {
++        if (text.empty()) return {};
++        const int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(),
++            (int)text.size(), nullptr, 0, nullptr, nullptr);
++        if (n <= 0) return {};
++        std::string out((size_t)n, '\0');
++        if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(),
++            (int)text.size(), out.data(), n, nullptr, nullptr)) return {};
++        return out;
++    }
++
++    std::wstring FormatName(WhisperDesktop::Refinement::Format format)
++    {
++        using WhisperDesktop::Refinement::Format;
++        return format == Format::Srt ? L"srt" : format == Format::Vtt ? L"vtt" : L"txt";
++    }
++
++    std::wstring LoadHtml()
++    {
++        HINSTANCE instance = GetModuleHandleW(nullptr);
++        HRSRC res = FindResourceW(instance, MAKEINTRESOURCEW(IDR_TRANSCRIPT_EDITOR), RT_RCDATA);
++        if (!res) return {};
++        DWORD size = SizeofResource(instance, res);
++        if (!size || size > 1024 * 1024) return {};
++        HGLOBAL data = LoadResource(instance, res);
++        const char* raw = data ? static_cast<const char*>(LockResource(data)) : nullptr;
++        if (!raw) return {};
++        int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, raw, (int)size, nullptr, 0);
++        if (count <= 0) return {};
++        std::wstring html((size_t)count, L'\0');
++        if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, raw, (int)size, html.data(), count))
++            return {};
++        return html;
++    }
++
++    std::wstring UserDataFolder()
++    {
++        PWSTR local = nullptr;
++        if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &local)) || !local)
++            return {};
++        std::wstring folder(local);
++        CoTaskMemFree(local);
++        folder += L"\\WhisperDesktop\\WebView2";
++        int rc = SHCreateDirectoryExW(nullptr, folder.c_str(), nullptr);
++        if (rc != ERROR_SUCCESS && rc != ERROR_ALREADY_EXISTS && rc != ERROR_FILE_EXISTS)
++            return {};
++        return folder;
++    }
++
++    void PostText(const std::shared_ptr<WebViewSession>& s, UINT msg, std::wstring value)
++    {
++        if (!s || s->closing || !IsWindow(s->hwnd)) return;
++        auto* p = new(std::nothrow) std::wstring(std::move(value));
++        if (p && !PostMessageW(s->hwnd, msg, 0, (LPARAM)p)) delete p;
++    }
++    void PostSimple(const std::shared_ptr<WebViewSession>& s, UINT msg)
++    {
++        if (s && !s->closing && IsWindow(s->hwnd)) PostMessageW(s->hwnd, msg, 0, 0);
++    }
++
++    class TranscriptEditorDlg : public CDialogImpl<TranscriptEditorDlg>
++    {
++        const std::string& baseline;
++        WhisperDesktop::Refinement::Format format;
++        std::string output;
++        std::shared_ptr<WebViewSession> session;
++
++        void StartWebView()
++        {
++            session = std::make_shared<WebViewSession>();
++            session->hwnd = m_hWnd;
++            session->html = LoadHtml();
++            const auto body = ToWide(baseline);
++            if (session->html.empty() || (body.empty() && !baseline.empty()))
++            {
++                MessageBoxW(L"The embedded transcript editor could not be loaded.", L"Transcript editor", MB_OK | MB_ICONERROR);
++                EndDialog(IDCANCEL); return;
++            }
++            session->loadMessage = L"LOAD\n" + FormatName(format) + L"\n" + body;
++            const auto folder = UserDataFolder();
++            if (folder.empty())
++            {
++                MessageBoxW(L"WhisperDesktop could not create its local WebView2 data folder.", L"Transcript editor", MB_OK | MB_ICONERROR);
++                EndDialog(IDCANCEL); return;
++            }
++
++            std::weak_ptr<WebViewSession> weak = session;
++            HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(nullptr, folder.c_str(), nullptr,
++                Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
++                    [weak](HRESULT result, ICoreWebView2Environment* env) -> HRESULT
++                    {
++                        auto s = weak.lock();
++                        if (!s || s->closing) return S_OK;
++                        if (FAILED(result) || !env)
++                        {
++                            PostText(s, WM_TRANSCRIPT_ERROR, L"Microsoft Edge WebView2 Runtime could not be initialized. Install or update the Microsoft Edge WebView2 Runtime, then retry.");
++                            return S_OK;
++                        }
++                        return env->CreateCoreWebView2Controller(s->hwnd,
++                            Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
++                                [weak](HRESULT cr, ICoreWebView2Controller* ctrl) -> HRESULT
++                                {
++                                    auto st = weak.lock();
++                                    if (!st || st->closing) { if (ctrl) ctrl->Close(); return S_OK; }
++                                    if (FAILED(cr) || !ctrl)
++                                    {
++                                        PostText(st, WM_TRANSCRIPT_ERROR, L"The embedded browser control could not be created.");
++                                        return S_OK;
++                                    }
++                                    st->controller = ctrl;
++                                    HRESULT hr = ctrl->get_CoreWebView2(&st->webView);
++                                    if (FAILED(hr) || !st->webView)
++                                    {
++                                        PostText(st, WM_TRANSCRIPT_ERROR, L"The embedded browser did not provide a page surface.");
++                                        return S_OK;
++                                    }
++                                    RECT bounds{}; GetClientRect(st->hwnd, &bounds);
++                                    ctrl->put_Bounds(bounds); ctrl->put_IsVisible(TRUE);
++                                    ComPtr<ICoreWebView2Settings> settings;
++                                    if (SUCCEEDED(st->webView->get_Settings(&settings)) && settings)
++                                    {
++                                        settings->put_AreDefaultContextMenusEnabled(FALSE);
++                                        settings->put_AreDevToolsEnabled(FALSE);
++                                        settings->put_IsZoomControlEnabled(TRUE);
++                                    }
++                                    hr = st->webView->add_WebMessageReceived(
++                                        Callback<ICoreWebView2WebMessageReceivedEventHandler>(
++                                            [weak](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT
++                                            {
++                                                auto cur = weak.lock();
++                                                if (!cur || cur->closing) return S_OK;
++                                                LPWSTR raw = nullptr;
++                                                if (FAILED(args->TryGetWebMessageAsString(&raw)) || !raw) return S_OK;
++                                                std::wstring msg(raw); CoTaskMemFree(raw);
++                                                if (msg.rfind(L"SAVE\n",0)==0) PostText(cur,WM_TRANSCRIPT_SAVE,msg.substr(5));
++                                                else if (msg==L"CANCEL") PostSimple(cur,WM_TRANSCRIPT_CANCEL);
++                                                return S_OK;
++                                            }).Get(), &st->messageToken);
++                                    if (FAILED(hr))
++                                    {
++                                        PostText(st, WM_TRANSCRIPT_ERROR, L"Could not connect the editor buttons to WhisperDesktop.");
++                                        return S_OK;
++                                    }
++                                    st->messageRegistered = true;
++                                    hr = st->webView->add_NavigationCompleted(
++                                        Callback<ICoreWebView2NavigationCompletedEventHandler>(
++                                            [weak](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT
++                                            {
++                                                auto cur = weak.lock();
++                                                if (!cur || cur->closing) return S_OK;
++                                                BOOL ok = FALSE;
++                                                if (FAILED(args->get_IsSuccess(&ok)) || !ok)
++                                                {
++                                                    PostText(cur,WM_TRANSCRIPT_ERROR,L"The embedded transcript editor page failed to load.");
++                                                    return S_OK;
++                                                }
++                                                if (cur->webView) cur->webView->PostWebMessageAsString(cur->loadMessage.c_str());
++                                                return S_OK;
++                                            }).Get(), &st->navigationToken);
++                                    if (FAILED(hr))
++                                    {
++                                        PostText(st, WM_TRANSCRIPT_ERROR, L"Could not initialize the transcript editor page.");
++                                        return S_OK;
++                                    }
++                                    st->navigationRegistered = true;
++                                    return st->webView->NavigateToString(st->html.c_str());
++                                }).Get());
++                    }).Get());
++            if (FAILED(hr)) PostText(session, WM_TRANSCRIPT_ERROR, L"Microsoft Edge WebView2 Runtime is unavailable on this computer.");
++        }
++
++        void CloseWebView()
++        {
++            if (!session) return;
++            session->closing = true;
++            if (session->webView)
++            {
++                if (session->messageRegistered) session->webView->remove_WebMessageReceived(session->messageToken);
++                if (session->navigationRegistered) session->webView->remove_NavigationCompleted(session->navigationToken);
++            }
++            if (session->controller) session->controller->Close();
++            session->webView.Reset(); session->controller.Reset(); session.reset();
++        }
++
++        void ResizeWebView()
++        {
++            if (!session || !session->controller) return;
++            RECT r{}; GetClientRect(m_hWnd, &r); session->controller->put_Bounds(r);
++        }
++
++    public:
++        static constexpr UINT IDD = IDD_TRANSCRIPT_EDITOR;
++        TranscriptEditorDlg(const std::string& text, WhisperDesktop::Refinement::Format f)
++            : baseline(text), format(f) {}
++        ~TranscriptEditorDlg() { CloseWebView(); }
++        const std::string& EditedText() const noexcept { return output; }
++
++        BEGIN_MSG_MAP(TranscriptEditorDlg)
++            MESSAGE_HANDLER(WM_INITDIALOG, OnInitDialog)
++            MESSAGE_HANDLER(WM_SIZE, OnSize)
++            MESSAGE_HANDLER(WM_TRANSCRIPT_SAVE, OnSave)
++            MESSAGE_HANDLER(WM_TRANSCRIPT_CANCEL, OnCancelHost)
++            MESSAGE_HANDLER(WM_TRANSCRIPT_ERROR, OnError)
++            MESSAGE_HANDLER(WM_CLOSE, OnCancel)
++            COMMAND_ID_HANDLER(IDCANCEL, OnCancel)
++        END_MSG_MAP()
++
++        LRESULT OnInitDialog(UINT, WPARAM, LPARAM, BOOL& handled)
++        {
++            handled = TRUE; SetWindowTextW(L"Review and edit transcript");
++            CenterWindow();
++            StartWebView(); return TRUE;
++        }
++        LRESULT OnSize(UINT, WPARAM, LPARAM, BOOL&) { ResizeWebView(); return 0; }
++        LRESULT OnSave(UINT, WPARAM, LPARAM payload, BOOL&)
++        {
++            std::unique_ptr<std::wstring> message(reinterpret_cast<std::wstring*>(payload));
++            if (!message) return 0;
++            output = ToUtf8(*message);
++            if (output.empty() || output.size() > 4 * 1024 * 1024)
++            {
++                MessageBoxW(L"The edited transcript is empty or exceeds the 4 MiB safety limit.", L"Transcript editor", MB_OK | MB_ICONWARNING);
++                return 0;
++            }
++            if (!WhisperDesktop::Refinement::sameSubtitleTiming(baseline, output, format))
++            {
++                output.clear();
++                MessageBoxW(L"Cue numbering or timestamps differ from the loaded file. Reset edits and try again.", L"Subtitle structure changed", MB_OK | MB_ICONWARNING);
++                return 0;
++            }
++            EndDialog(IDOK); return 0;
++        }
++        LRESULT OnCancelHost(UINT, WPARAM, LPARAM, BOOL&) { EndDialog(IDCANCEL); return 0; }
++        LRESULT OnError(UINT, WPARAM, LPARAM payload, BOOL&)
++        {
++            std::unique_ptr<std::wstring> message(reinterpret_cast<std::wstring*>(payload));
++            if (message) MessageBoxW(message->c_str(), L"Transcript editor", MB_OK | MB_ICONERROR);
++            EndDialog(IDCANCEL); return 0;
++        }
++        LRESULT OnCancel(UINT, INT, HWND, BOOL&) { EndDialog(IDCANCEL); return 0; }
++    };
++}
++
++HRESULT showTranscriptEditor(HWND owner, const std::string& initialText,
++    WhisperDesktop::Refinement::Format format, std::string& editedText)
++{
++    editedText.clear();
++    HRESULT result = S_FALSE;
++    std::wstring error;
++    try
++    {
++        std::thread worker([&]()
++        {
++            HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
++            if (FAILED(co))
++            {
++                result = co; error = L"Could not initialize the editor's single-threaded COM apartment."; return;
++            }
++            {
++                // The caller's HWND belongs to the main MTA thread. Avoid a
++                // cross-thread modal owner while that thread is waiting on join.
++                TranscriptEditorDlg dialog(initialText, format);
++                INT_PTR r = dialog.DoModal(nullptr);
++                if (r == -1) { result = HRESULT_FROM_WIN32(GetLastError()); error = L"Could not open the embedded transcript editor."; }
++                else if (r == IDOK) { editedText = dialog.EditedText(); result = editedText.empty() ? E_FAIL : S_OK; }
++                else result = S_FALSE;
++            }
++            CoUninitialize();
++        });
++        worker.join();
++    }
++    catch (const std::exception&)
++    {
++        result = E_FAIL; error = L"Could not start the embedded transcript editor thread.";
++    }
++    if (FAILED(result) && owner && IsWindow(owner))
++        MessageBoxW(owner, error.c_str(), L"Transcript editor", MB_OK | MB_ICONERROR);
++    return result;
++}
+diff --git a/Examples/WhisperDesktop/TranscriptEditor.h b/Examples/WhisperDesktop/TranscriptEditor.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/TranscriptEditor.h
+@@ -0,0 +1,6 @@
++#pragma once
++#include <windows.h>
++#include <string>
++#include "TechnicalRefinement.h"
++HRESULT showTranscriptEditor(HWND owner, const std::string& initialText,
++    WhisperDesktop::Refinement::Format format, std::string& editedText);
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.rc b/Examples/WhisperDesktop/WhisperDesktop.rc
 --- a/Examples/WhisperDesktop/WhisperDesktop.rc
 +++ b/Examples/WhisperDesktop/WhisperDesktop.rc
@@ -1608,7 +1665,7 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.rc b/Examples/WhisperDesktop
      PUSHBUTTON      "Transcribe",IDC_TRANSCRIBE,246,100,50,14
      CONTROL         "",IDC_TRANSCRIBE_PROGRESS,"msctls_progress32",PBS_SMOOTH | NOT WS_VISIBLE | WS_BORDER,14,121,281,6
  
-@@ -95,6 +96,24 @@ BEGIN
+@@ -95,6 +96,32 @@ BEGIN
      PUSHBUTTON      "Close",IDCANCEL,253,236,50,14
  END
  
@@ -1616,19 +1673,27 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.rc b/Examples/WhisperDesktop
 +
 +IDD_REFINE_REVIEW DIALOGEX 0, 0, 720, 360
 +STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
-+CAPTION "Review and edit transcript"
++CAPTION "Review terminology suggestions"
 +FONT 10, "Calibri", 400, 0, 0x0
 +BEGIN
 +    LTEXT           "Select the changes you want to apply, or open the complete transcript.",IDC_REFINEMENT_COUNT,7,7,706,14
 +    PUSHBUTTON      "Select all",IDC_REFINEMENT_SELECT_ALL,7,27,55,22
 +    PUSHBUTTON      "Select none",IDC_REFINEMENT_SELECT_NONE,67,27,62,22
 +    PUSHBUTTON      "Edit transcript",IDC_REFINEMENT_EDIT_ORIGINAL,137,27,94,22
-+    PUSHBUTTON      "Reset edits",IDC_REFINEMENT_RESET,238,27,82,22
 +    DEFPUSHBUTTON   "Apply selected",IDOK,548,27,96,22
 +    PUSHBUTTON      "Cancel",IDCANCEL,650,27,63,22
 +    CONTROL         "",IDC_REFINEMENT_LIST,"SysListView32",LVS_REPORT | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP,7,55,706,295
-+    CONTROL         "",IDC_REFINEMENT_TRANSCRIPT,"RICHEDIT50W",ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | ES_NOHIDESEL | WS_VSCROLL | WS_HSCROLL | WS_BORDER | WS_TABSTOP,7,55,706,295
 +END
++
++IDD_TRANSCRIPT_EDITOR DIALOGEX 0, 0, 900, 620
++STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MAXIMIZEBOX
++CAPTION "Review and edit transcript"
++FONT 9, "Segoe UI", 400, 0, 0x0
++BEGIN
++    LTEXT           "Loading the local transcript editor...",IDC_TRANSCRIPT_STATUS,12,12,300,16
++END
++
++IDR_TRANSCRIPT_EDITOR RCDATA "TranscriptEditor.html"
 +
  IDD_CAPTURE_DIALOG DIALOGEX 0, 0, 310, 160
  STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
@@ -1636,18 +1701,61 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.rc b/Examples/WhisperDesktop
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
 --- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
 +++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
-@@ -110,6 +110,7 @@
+@@ -42,7 +42,9 @@
+   <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+   </ImportGroup>
+-  <PropertyGroup Label="UserMacros" />
++  <PropertyGroup Label="UserMacros">
++    <WebView2LoaderPreference>Static</WebView2LoaderPreference>
++  </PropertyGroup>
+   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+     <IncludePath>$(ProjectDir);$(SolutionDir)Whisper\API\;$(SolutionDir)packages\onnxruntime\include;$(IncludePath)</IncludePath>
+   </PropertyGroup>
+@@ -109,7 +111,9 @@
+     <ClInclude Include="Utils\LanguageDropdown.h" />
      <ClInclude Include="LoadModelDlg.h" />
      <ClInclude Include="TranscribeDlg.h" />
++    <ClInclude Include="TranscriptEditor.h" />
      <ClInclude Include="OutputPath.h" />
 +    <ClInclude Include="TechnicalRefinement.h" />
      <ClInclude Include="SileroVad.h" />
      <ClInclude Include="Utils\miscUtils.h" />
      <ClInclude Include="stdafx.h" />
+@@ -139,6 +143,7 @@
+     <ClCompile Include="Utils\LanguageDropdown.cpp" />
+     <ClCompile Include="LoadModelDlg.cpp" />
+     <ClCompile Include="TranscribeDlg.cpp" />
++    <ClCompile Include="TranscriptEditor.cpp" />
+     <ClCompile Include="SileroVad.cpp" />
+     <ClCompile Include="Utils\miscUtils.cpp" />
+     <ClCompile Include="stdafx.cpp">
+@@ -160,10 +165,16 @@
+       <Project>{701df8c8-e4a5-43ec-9c6b-747bbf4d8e71}</Project>
+     </ProjectReference>
+   </ItemGroup>
++  <ItemGroup>
++    <None Include="packages.config" />
++    <None Include="TranscriptEditor.html" />
++  </ItemGroup>
+   <ItemGroup>
+     <Text Include="Readme.txt" />
+   </ItemGroup>
+   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+   <ImportGroup Label="ExtensionTargets">
++    <Import Project="$(SolutionDir)packages\Microsoft.Web.WebView2.1.0.4402.50\build\native\Microsoft.Web.WebView2.targets"
++             Condition="Exists('$(SolutionDir)packages\Microsoft.Web.WebView2.1.0.4402.50\build\native\Microsoft.Web.WebView2.targets')" />
+   </ImportGroup>
+ </Project>
+\ No newline at end of file
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 --- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 +++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
-@@ -63,6 +63,9 @@
+@@ -60,9 +60,13 @@
+     <ClInclude Include="TranscribeDlg.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
++    <ClInclude Include="TranscriptEditor.h"><Filter>Header Files</Filter></ClInclude>
      <ClInclude Include="OutputPath.h">
        <Filter>Header Files</Filter>
      </ClInclude>
@@ -1657,6 +1765,25 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
      <ClInclude Include="Utils\LanguageDropdown.h">
        <Filter>Header Files</Filter>
      </ClInclude>
+@@ -110,6 +114,7 @@
+     <ClCompile Include="TranscribeDlg.cpp">
+       <Filter>Source Files</Filter>
+     </ClCompile>
++    <ClCompile Include="TranscriptEditor.cpp"><Filter>Source Files</Filter></ClCompile>
+     <ClCompile Include="Utils\LanguageDropdown.cpp">
+       <Filter>Source Files</Filter>
+     </ClCompile>
+@@ -151,6 +156,10 @@
+   <ItemGroup>
+     <Manifest Include="WhisperDesktop.manifest" />
+   </ItemGroup>
++  <ItemGroup>
++    <None Include="packages.config"><Filter>Resource Files</Filter></None>
++    <None Include="TranscriptEditor.html"><Filter>Resource Files</Filter></None>
++  </ItemGroup>
+   <ItemGroup>
+     <Text Include="Readme.txt" />
+   </ItemGroup>
 diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
 --- a/Tools/PortableTests/main.cpp
 +++ b/Tools/PortableTests/main.cpp
