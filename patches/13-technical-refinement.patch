@@ -1,7 +1,7 @@
 diff --git a/Examples/WhisperDesktop/Resource.h b/Examples/WhisperDesktop/Resource.h
 --- a/Examples/WhisperDesktop/Resource.h
 +++ b/Examples/WhisperDesktop/Resource.h
-@@ -57,16 +57,24 @@
+@@ -57,16 +57,25 @@
  #define IDC_VAD_MODEL                   1036
  #define IDC_VAD_BROWSE                  1037
  #define IDC_VULKAN_ENABLE               1044
@@ -13,6 +13,7 @@ diff --git a/Examples/WhisperDesktop/Resource.h b/Examples/WhisperDesktop/Resour
 +#define IDC_REFINEMENT_COUNT             1049
 +#define IDC_REFINEMENT_TRANSCRIPT        1050
 +#define IDC_REFINEMENT_EDIT_ORIGINAL     1051
++#define IDC_REFINEMENT_RESET             1052
  #define IDC_STATIC                      -1
  
  // Next default values for new objects
@@ -24,7 +25,7 @@ diff --git a/Examples/WhisperDesktop/Resource.h b/Examples/WhisperDesktop/Resour
 +#define _APS_NEXT_RESOURCE_VALUE        134
  #define _APS_NEXT_COMMAND_VALUE         32771
 -#define _APS_NEXT_CONTROL_VALUE        1045
-+#define _APS_NEXT_CONTROL_VALUE        1052
++#define _APS_NEXT_CONTROL_VALUE        1053
  #define _APS_NEXT_SYMED_VALUE           110
  #endif
  #endif
@@ -32,7 +33,7 @@ diff --git a/Examples/WhisperDesktop/TechnicalRefinement.h b/Examples/WhisperDes
 new file mode 100644
 --- /dev/null
 +++ b/Examples/WhisperDesktop/TechnicalRefinement.h
-@@ -0,0 +1,560 @@
+@@ -0,0 +1,689 @@
 +﻿#pragma once
 +#include <algorithm>
 +#include <cstddef>
@@ -125,39 +126,25 @@ new file mode 100644
 +		}
 +	}
 +
-+	// Remove directional isolates introduced by the previous refinement build.
-+	// SRT has no paragraph-direction metadata; leave ordinary Unicode text in logical
-+	// order so the renderer can derive RTL from the first strong character.
-+	inline string stripBidiIsolates( const string& file, Format format )
++	// Remove the isolate controls written by the earlier, faulty RTL attempt.
++	// These controls are not retained in editable text; the editor sets paragraph
++	// direction itself and saved RTL lines receive RLM boundary marks.
++	inline string stripBidiIsolates( const string& file, Format )
 +	{
-+		std::vector<std::pair<size_t, size_t>> removals;
-+		payload( file, format, [&]( size_t base, string line )
-+		{
-+			for( size_t i = 0; i + 2 < line.size(); )
-+			{
-+				if( (unsigned char)line[i] == 0xe2 &&
-+					(unsigned char)line[i + 1] == 0x81 &&
-+					(unsigned char)line[i + 2] >= 0xa6 &&
-+					(unsigned char)line[i + 2] <= 0xa9 )
-+				{
-+					removals.emplace_back( base + i, base + i + 3 );
-+					i += 3;
-+				}
-+				else ++i;
-+			}
-+		} );
-+		if( removals.empty() ) return file;
-+
 +		string result;
 +		result.reserve( file.size() );
-+		size_t position = 0;
-+		for( const auto& range : removals )
++		for( size_t i = 0; i < file.size(); )
 +		{
-+			if( range.first < position || range.second > file.size() ) continue;
-+			result.append( file, position, range.first - position );
-+			position = range.second;
++			if( i + 2 < file.size() && (unsigned char)file[i] == 0xe2 &&
++				(unsigned char)file[i + 1] == 0x81 &&
++				(unsigned char)file[i + 2] >= 0xa6 &&
++				(unsigned char)file[i + 2] <= 0xa9 )
++			{
++				i += 3;
++				continue;
++			}
++			result += file[i++];
 +		}
-+		result.append( file, position, string::npos );
 +		return result;
 +	}
 +
@@ -515,6 +502,149 @@ new file mode 100644
 +		return subtitleTimingStructure( before, format ) == subtitleTimingStructure( after, format );
 +	}
 +
++	// RLM is a zero-width strong RTL character. SRT/VTT do not carry a paragraph
++	// direction field, so add one at both ends of each RTL subtitle text line.
++	// Timing lines and cue numbers are never altered.
++	inline string stripRtlMarks( const string& file )
++	{
++		const string mark = "\xE2\x80\x8F";
++		string result;
++		result.reserve( file.size() );
++		for( size_t i = 0; i < file.size(); )
++		{
++			if( i + mark.size() <= file.size() && file.compare( i, mark.size(), mark ) == 0 )
++			{
++				i += mark.size();
++				continue;
++			}
++			result += file[i++];
++		}
++		return result;
++	}
++
++	inline bool containsRtlScript( const string& value )
++	{
++		for( size_t i = 0; i < value.size(); )
++		{
++			const unsigned char first = (unsigned char)value[i];
++			uint32_t codepoint = 0;
++			size_t width = 1;
++			if( first < 0x80 ) codepoint = first;
++			else if( ( first & 0xe0 ) == 0xc0 && i + 1 < value.size() )
++			{
++				codepoint = ( first & 0x1f ) << 6 | ( (unsigned char)value[i + 1] & 0x3f );
++				width = 2;
++			}
++			else if( ( first & 0xf0 ) == 0xe0 && i + 2 < value.size() )
++			{
++				codepoint = ( first & 0x0f ) << 12 |
++					( ( (unsigned char)value[i + 1] & 0x3f ) << 6 ) |
++					( (unsigned char)value[i + 2] & 0x3f );
++				width = 3;
++			}
++			else if( ( first & 0xf8 ) == 0xf0 && i + 3 < value.size() )
++			{
++				codepoint = ( first & 0x07 ) << 18 |
++					( ( (unsigned char)value[i + 1] & 0x3f ) << 12 ) |
++					( ( (unsigned char)value[i + 2] & 0x3f ) << 6 ) |
++					( (unsigned char)value[i + 3] & 0x3f );
++				width = 4;
++			}
++			else
++			{
++				++i;
++				continue;
++			}
++
++			if( ( codepoint >= 0x0590 && codepoint <= 0x08ff ) ||
++				( codepoint >= 0xfb1d && codepoint <= 0xfdff ) ||
++				( codepoint >= 0xfe70 && codepoint <= 0xfeff ) ||
++				( codepoint >= 0x1ee00 && codepoint <= 0x1eeff ) )
++				return true;
++			i += width;
++		}
++		return false;
++	}
++
++	inline string addRtlMarks( const string& file, Format format )
++	{
++		const string mark = "\xE2\x80\x8F";
++		string result;
++		result.reserve( file.size() + 64 );
++		bool inCue = false;
++		bool firstVttLine = true;
++		bool vttMetadata = false;
++
++		for( size_t at = 0; at < file.size(); )
++		{
++			const size_t newline = file.find( '\n', at );
++			const size_t lineEnd = newline == string::npos ? file.size() : newline;
++			const size_t newlineSize = newline == string::npos ? 0 : 1;
++			string line = file.substr( at, lineEnd - at );
++			at = lineEnd + newlineSize;
++			const bool hadCr = !line.empty() && line.back() == '\r';
++			if( hadCr ) line.pop_back();
++
++			line = stripRtlMarks( line );
++			bool payloadLine = false;
++			size_t contentStart = 0;
++
++			if( format == Format::Text )
++			{
++				payloadLine = true;
++				if( line.compare( 0, 3, "\xef\xbb\xbf" ) == 0 )
++					contentStart = 3;
++
++				const size_t open = line.find( '[', contentStart );
++				const size_t close = open == string::npos ? string::npos : line.find( ']', open + 1 );
++				if( close != string::npos )
++				{
++					uint64_t begin = 0, end = 0;
++					if( parseTimeRange( line.substr( open + 1, close - open - 1 ), begin, end ) )
++						contentStart = close + 1;
++				}
++			}
++			else
++			{
++				const bool blank = line.find_first_not_of( " \t" ) == string::npos;
++				if( blank )
++				{
++					inCue = false;
++					firstVttLine = true;
++					vttMetadata = false;
++				}
++				else
++				{
++					if( format == Format::Vtt && firstVttLine )
++					{
++						vttMetadata = line.find( "WEBVTT" ) == 0 || line.find( "NOTE" ) == 0 ||
++							line == "STYLE" || line == "REGION";
++					}
++					firstVttLine = false;
++
++					uint64_t begin = 0, end = 0;
++					if( parseTimeRange( line, begin, end ) )
++						inCue = true;
++					else if( !vttMetadata && inCue )
++						payloadLine = true;
++				}
++			}
++
++			if( payloadLine && contentStart <= line.size() &&
++				containsRtlScript( line.substr( contentStart ) ) )
++			{
++				line.insert( contentStart, mark );
++				line += mark;
++			}
++
++			result += line;
++			if( hadCr ) result += '\r';
++			if( newlineSize ) result += '\n';
++		}
++		return result;
++	}
++
++
 +	inline std::vector<string> matchingWords( const string& source )
 +	{
 +		string normalized = source;
@@ -604,7 +734,15 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  #include <deque>
  #include <mfapi.h>
  #include <mfidl.h>
-@@ -169,7 +170,7 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
+@@ -13,6 +14,7 @@
+ #pragma comment(lib, "mfuuid.lib")
+ #include "../../Whisper/Whisper/DtwWordTiming.h"
+ #include <atlcom.h>
++#include <richedit.h>
+ 
+ HRESULT TranscribeDlg::show()
+ {
+@@ -169,7 +171,7 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
  		{
  			languageSelector, GetDlgItem( IDC_TRANSLATE ),
  			sourceMediaPath, GetDlgItem( IDC_BROWSE_MEDIA ),
@@ -613,13 +751,21 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  			transcribeOutputPath, GetDlgItem( IDC_BROWSE_RESULT ),
  			GetDlgItem( IDCANCEL ),
  			GetDlgItem( IDC_BACK ),
-@@ -450,6 +451,622 @@ static bool chooseUnusedOutputPath( const CString& requested, CString& result )
+@@ -450,6 +452,814 @@ static bool chooseUnusedOutputPath( const CString& requested, CString& result )
  	return false;
  }
  
 +
 +namespace
 +{
++
++	static HMODULE loadRefinementRichEdit() noexcept
++	{
++		// RICHEDIT50W is registered by Msftedit.dll. Keep the module loaded for
++		// the lifetime of the process because the review dialog uses that class.
++		static HMODULE module = ::LoadLibraryW( L"Msftedit.dll" );
++		return module;
++	}
 +
 +	struct RefinementReviewRow
 +	{
@@ -669,12 +815,134 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +			return result;
 +		}
 +
-+		bool showTranscript( const std::string& source )
++		static bool isRtlWideLine( const std::wstring& line ) noexcept
 +		{
-+			transcriptBaseline = WhisperDesktop::Refinement::stripBidiIsolates( source, format );
-+			originalHadBom = transcriptBaseline.compare( 0, 3, "\xef\xbb\xbf" ) == 0;
-+			restoreLfOnly = originalFile.find( "\r\n" ) == std::string::npos &&
-+				originalFile.find( '\n' ) != std::string::npos;
++			for( wchar_t ch : line )
++			{
++				const uint32_t c = (uint16_t)ch;
++				if( ( c >= 0x0590 && c <= 0x08ff ) ||
++					( c >= 0xfb1d && c <= 0xfdff ) ||
++					( c >= 0xfe70 && c <= 0xfeff ) )
++					return true;
++			}
++			return false;
++		}
++
++		std::wstring readRichLine( LONG start, LONG length ) const
++		{
++			if( length <= 0 ) return {};
++			std::wstring line( (size_t)length + 1, L'\0' );
++			TEXTRANGEW range{};
++			range.chrg.cpMin = start;
++			range.chrg.cpMax = start + length;
++			range.lpstrText = line.data();
++			::SendMessageW( transcript, EM_GETTEXTRANGE, 0, (LPARAM)&range );
++			line.resize( (size_t)length );
++			return line;
++		}
++
++		void setProtectedRange( LONG begin, LONG end )
++		{
++			if( end <= begin ) return;
++			CHARRANGE range{ begin, end };
++			::SendMessageW( transcript, EM_EXSETSEL, 0, (LPARAM)&range );
++
++			CHARFORMAT2W formatInfo{};
++			formatInfo.cbSize = sizeof( formatInfo );
++			formatInfo.dwMask = CFM_PROTECTED;
++			formatInfo.dwEffects = CFE_PROTECTED;
++			::SendMessageW( transcript, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&formatInfo );
++		}
++
++		void applyTranscriptFormatting()
++		{
++			const LRESULT lineCount = ::SendMessageW( transcript, EM_GETLINECOUNT, 0, 0 );
++			std::vector<LONG> starts( (size_t)std::max<LRESULT>( 0, lineCount ), -1 );
++			std::vector<LONG> lengths( starts.size(), 0 );
++			std::vector<std::wstring> lines( starts.size() );
++
++			for( size_t i = 0; i < starts.size(); ++i )
++			{
++				starts[i] = (LONG)::SendMessageW( transcript, EM_LINEINDEX, (WPARAM)i, 0 );
++				if( starts[i] < 0 ) continue;
++				lengths[i] = (LONG)::SendMessageW( transcript, EM_LINELENGTH, (WPARAM)starts[i], 0 );
++				lines[i] = readRichLine( starts[i], lengths[i] );
++
++				if( lengths[i] > 0 )
++				{
++					CHARRANGE selected{ starts[i], starts[i] + lengths[i] };
++					::SendMessageW( transcript, EM_EXSETSEL, 0, (LPARAM)&selected );
++
++					PARAFORMAT2 paragraph{};
++					paragraph.cbSize = sizeof( paragraph );
++					paragraph.dwMask = PFM_RTLPARA | PFM_ALIGNMENT;
++					const bool rtl = isRtlWideLine( lines[i] );
++					paragraph.wEffects = rtl ? PFE_RTLPARA : 0;
++					paragraph.wAlignment = rtl ? PFA_RIGHT : PFA_LEFT;
++					::SendMessageW( transcript, EM_SETPARAFORMAT, 0, (LPARAM)&paragraph );
++				}
++			}
++
++			// Clear inherited protected effects before marking the structural fields.
++			CHARRANGE allText{ 0, -1 };
++			::SendMessageW( transcript, EM_EXSETSEL, 0, (LPARAM)&allText );
++			CHARFORMAT2W clearProtection{};
++			clearProtection.cbSize = sizeof( clearProtection );
++			clearProtection.dwMask = CFM_PROTECTED;
++			clearProtection.dwEffects = 0;
++			::SendMessageW( transcript, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&clearProtection );
++
++			for( size_t i = 0; i < lines.size(); ++i )
++			{
++				if( starts[i] < 0 || lengths[i] <= 0 ) continue;
++				const std::wstring& line = lines[i];
++				const size_t arrow = line.find( L"-->" );
++
++				if( format == WhisperDesktop::Refinement::Format::Text )
++				{
++					const size_t open = line.find( L'[' );
++					const size_t close = open == std::wstring::npos ? std::wstring::npos : line.find( L']', open + 1 );
++					if( open != std::wstring::npos && close != std::wstring::npos &&
++						arrow != std::wstring::npos && arrow < close )
++					{
++						std::string stamp;
++						for( size_t p = open + 1; p < close; ++p )
++						{
++							if( line[p] > 0x7f ) { stamp.clear(); break; }
++							stamp.push_back( (char)line[p] );
++						}
++						uint64_t begin = 0, end = 0;
++						if( !stamp.empty() && WhisperDesktop::Refinement::parseTimeRange( stamp, begin, end ) )
++							setProtectedRange( starts[i] + (LONG)open, starts[i] + (LONG)close + 1 );
++					}
++				}
++				else if( arrow != std::wstring::npos )
++				{
++					// Protect the entire timecode line and its paragraph break.
++					const LONG end = i + 1 < starts.size() && starts[i + 1] >= 0 ?
++						starts[i + 1] : starts[i] + lengths[i];
++					setProtectedRange( starts[i], end );
++				}
++				else if( format == WhisperDesktop::Refinement::Format::Srt &&
++					i + 1 < lines.size() && lines[i + 1].find( L"-->" ) != std::wstring::npos )
++				{
++					const bool onlyDigits = !line.empty() &&
++						line.find_first_not_of( L"0123456789 \t" ) == std::wstring::npos;
++					if( onlyDigits )
++					{
++						const LONG end = i + 1 < starts.size() && starts[i + 1] >= 0 ?
++							starts[i + 1] : starts[i] + lengths[i];
++						setProtectedRange( starts[i], end );
++					}
++				}
++			}
++
++			CHARRANGE caret{ 0, 0 };
++			::SendMessageW( transcript, EM_EXSETSEL, 0, (LPARAM)&caret );
++		}
++
++		bool loadTranscriptControl()
++		{
 +			std::string display = transcriptBaseline;
 +			if( originalHadBom ) display.erase( 0, 3 );
 +			display = toCrlf( display );
@@ -685,10 +953,15 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +			std::vector<wchar_t> wide( (size_t)wideLength + 1, L'\0' );
 +			if( wideLength > 0 && !MultiByteToWideChar( CP_UTF8, MB_ERR_INVALID_CHARS,
 +				display.data(), (int)display.size(), wide.data(), wideLength ) ) return false;
-+			// Raise the native EDIT control's default 32K text limit before loading
-+			// the file; setting it afterwards would already have truncated the text.
-+			::SendMessage( transcript, EM_SETLIMITTEXT, 4 * 1024 * 1024, 0 );
++
++			// Rich Edit has a 64K default in older versions; raise the cap before
++			// loading so a long subtitle file is never silently truncated.
++			::SendMessageW( transcript, EM_EXLIMITTEXT, 0, 4 * 1024 * 1024 );
 +			if( !::SetWindowTextW( transcript, wide.data() ) ) return false;
++			const LRESULT eventMask = ::SendMessageW( transcript, EM_GETEVENTMASK, 0, 0 );
++			::SendMessageW( transcript, EM_SETEVENTMASK, 0, eventMask | ENM_PROTECTED );
++			applyTranscriptFormatting();
++			::SendMessageW( transcript, EM_EMPTYUNDOBUFFER, 0, 0 );
 +
 +			transcriptMode = true;
 +			::ShowWindow( list, SW_HIDE );
@@ -696,11 +969,22 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +			::ShowWindow( GetDlgItem( IDC_REFINEMENT_SELECT_ALL ), SW_HIDE );
 +			::ShowWindow( GetDlgItem( IDC_REFINEMENT_SELECT_NONE ), SW_HIDE );
 +			::ShowWindow( GetDlgItem( IDC_REFINEMENT_EDIT_ORIGINAL ), SW_HIDE );
++			::ShowWindow( GetDlgItem( IDC_REFINEMENT_RESET ), SW_SHOW );
 +			SetDlgItemText( IDC_REFINEMENT_COUNT,
-+				L"Review the complete transcript. You can correct subtitle text; cue timestamps and SRT numbering are protected." );
++				L"Persian paragraphs are displayed right-to-left. Cue numbers and timestamps are locked; edit subtitle text only." );
 +			SetDlgItemText( IDOK, L"Save refined copy" );
 +			::SetFocus( transcript );
 +			return true;
++		}
++
++		bool showTranscript( const std::string& source )
++		{
++			transcriptBaseline = WhisperDesktop::Refinement::stripRtlMarks(
++				WhisperDesktop::Refinement::stripBidiIsolates( source, format ) );
++			originalHadBom = transcriptBaseline.compare( 0, 3, "\xef\xbb\xbf" ) == 0;
++			restoreLfOnly = originalFile.find( "\r\n" ) == std::string::npos &&
++				originalFile.find( '\n' ) != std::string::npos;
++			return loadTranscriptControl();
 +		}
 +
 +		bool finishTranscript()
@@ -736,12 +1020,22 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +			}
 +			if( !WhisperDesktop::Refinement::sameSubtitleTiming( transcriptBaseline, edited, format ) )
 +			{
++				SetDlgItemText( IDC_REFINEMENT_COUNT,
++					L"Timing or cue numbering changed unexpectedly. Use Reset edits to restore the loaded version." );
 +				::MessageBox( m_hWnd,
-+					L"Subtitle timestamps or SRT cue numbers were changed. Restore the original timing and try again.",
-+					L"Subtitle timing changed", MB_OK | MB_ICONWARNING );
++					L"A subtitle cue number, timestamp, or cue boundary differs from the version loaded for editing. These fields are normally locked. Click 'Reset edits' to restore the loaded text and timing; then edit the subtitle wording only.",
++					L"Subtitle structure changed", MB_OK | MB_ICONWARNING );
 +				return false;
 +			}
-+			savedTranscript = std::move( edited );
++
++			std::string marked = WhisperDesktop::Refinement::addRtlMarks( edited, format );
++			if( marked.size() > 4 * 1024 * 1024 )
++			{
++				::MessageBox( m_hWnd, L"The RTL-formatted transcript exceeds the 4 MiB safety limit.",
++					L"Review transcript", MB_OK | MB_ICONWARNING );
++				return false;
++			}
++			savedTranscript = std::move( marked );
 +			EndDialog( IDOK );
 +			return true;
 +		}
@@ -763,6 +1057,8 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +			COMMAND_ID_HANDLER( IDC_REFINEMENT_SELECT_ALL, OnSelectAll )
 +			COMMAND_ID_HANDLER( IDC_REFINEMENT_SELECT_NONE, OnSelectNone )
 +			COMMAND_ID_HANDLER( IDC_REFINEMENT_EDIT_ORIGINAL, OnEditOriginal )
++			COMMAND_ID_HANDLER( IDC_REFINEMENT_RESET, OnReset )
++			MESSAGE_HANDLER( WM_NOTIFY, OnNotify )
 +			COMMAND_ID_HANDLER( IDOK, OnApply )
 +			COMMAND_ID_HANDLER( IDCANCEL, OnCancel )
 +		END_MSG_MAP()
@@ -772,6 +1068,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +			bHandled = TRUE;
 +			list = GetDlgItem( IDC_REFINEMENT_LIST );
 +			transcript = GetDlgItem( IDC_REFINEMENT_TRANSCRIPT );
++			::ShowWindow( GetDlgItem( IDC_REFINEMENT_RESET ), SW_HIDE );
 +			if( !::IsWindow( list ) || !::IsWindow( transcript ) )
 +			{
 +				EndDialog( IDCANCEL );
@@ -816,6 +1113,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +			summary.Format( L"%zu distinct suggestions across %zu occurrences. Review suggestions or open the full transcript.",
 +				rows.size(), totalOccurrences );
 +			SetDlgItemText( IDC_REFINEMENT_COUNT, summary );
++			::ShowWindow( GetDlgItem( IDC_REFINEMENT_RESET ), SW_HIDE );
 +			::ShowWindow( transcript, SW_HIDE );
 +			CenterWindow( GetParent() );
 +			if( rows.empty() )
@@ -897,6 +1195,35 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +			if( !showTranscript( output ) )
 +				::MessageBox( m_hWnd, L"Could not load the refined transcript into the editor.",
 +					L"Review transcript", MB_OK | MB_ICONERROR );
++			return 0;
++		}
++
++
++		LRESULT OnReset( UINT, INT, HWND, BOOL& )
++		{
++			const int answer = ::MessageBoxW( m_hWnd,
++				L"Discard your manual transcript edits and restore the text and timing exactly as they were loaded into this editor?",
++				L"Reset transcript edits", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 );
++			if( answer != IDYES ) return 0;
++
++			if( !loadTranscriptControl() )
++				::MessageBoxW( m_hWnd, L"Could not restore the transcript. The current text has not been saved.",
++					L"Reset failed", MB_OK | MB_ICONERROR );
++			return 0;
++		}
++
++		LRESULT OnNotify( UINT, WPARAM, LPARAM lParam, BOOL& bHandled )
++		{
++			const NMHDR* header = reinterpret_cast<const NMHDR*>( lParam );
++			if( header && header->hwndFrom == transcript && header->code == EN_PROTECTED )
++			{
++				SetDlgItemText( IDC_REFINEMENT_COUNT,
++					L"That field is locked. Cue numbers and timestamps cannot be edited; change the subtitle wording instead." );
++				::MessageBeep( MB_ICONWARNING );
++				bHandled = TRUE;
++				return 1; // EN_PROTECTED: nonzero prevents the attempted edit.
++			}
++			bHandled = FALSE;
 +			return 0;
 +		}
 +
@@ -1210,6 +1537,9 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +			reviewRows.push_back( std::move( row ) );
 +		}
 +
++		if( !loadRefinementRichEdit() )
++			return transcribeError( L"Windows Rich Edit (Msftedit.dll) is unavailable; the protected transcript editor cannot be opened." );
++
 +		RefinementReviewDlg reviewDialog( reviewRows, edits.size(), file, groups, format );
 +		const INT_PTR reviewResult = reviewDialog.DoModal( m_hWnd );
 +		if( reviewResult == -1 )
@@ -1266,7 +1596,7 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.rc b/Examples/WhisperDesktop
      PUSHBUTTON      "Transcribe",IDC_TRANSCRIBE,246,100,50,14
      CONTROL         "",IDC_TRANSCRIBE_PROGRESS,"msctls_progress32",PBS_SMOOTH | NOT WS_VISIBLE | WS_BORDER,14,121,281,6
  
-@@ -95,6 +96,23 @@ BEGIN
+@@ -95,6 +96,24 @@ BEGIN
      PUSHBUTTON      "Close",IDCANCEL,253,236,50,14
  END
  
@@ -1281,10 +1611,11 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.rc b/Examples/WhisperDesktop
 +    PUSHBUTTON      "Select all",IDC_REFINEMENT_SELECT_ALL,7,27,55,22
 +    PUSHBUTTON      "Select none",IDC_REFINEMENT_SELECT_NONE,67,27,62,22
 +    PUSHBUTTON      "Edit transcript",IDC_REFINEMENT_EDIT_ORIGINAL,137,27,94,22
++    PUSHBUTTON      "Reset edits",IDC_REFINEMENT_RESET,238,27,82,22
 +    DEFPUSHBUTTON   "Apply selected",IDOK,548,27,96,22
 +    PUSHBUTTON      "Cancel",IDCANCEL,650,27,63,22
 +    CONTROL         "",IDC_REFINEMENT_LIST,"SysListView32",LVS_REPORT | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP,7,55,706,295
-+    EDITTEXT        IDC_REFINEMENT_TRANSCRIPT,7,55,706,295,ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | ES_NOHIDESEL | WS_VSCROLL | WS_HSCROLL | WS_BORDER | WS_TABSTOP
++    CONTROL         "",IDC_REFINEMENT_TRANSCRIPT,"RICHEDIT50W",ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | ES_NOHIDESEL | WS_VSCROLL | WS_HSCROLL | WS_BORDER | WS_TABSTOP,7,55,706,295
 +END
 +
  IDD_CAPTURE_DIALOG DIALOGEX 0, 0, 310, 160
@@ -1324,7 +1655,7 @@ diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
  #include "../../Whisper/Whisper/DecodeFallback.h"
  #include "../../Whisper/Whisper/CheckedTensorSize.h"
  #include "../../Whisper/Whisper/TranscribeCppGguf.h"
-@@ -409,6 +410,118 @@ int main()
+@@ -409,6 +410,141 @@ int main()
  		CHECK_TRUE( !repeating( v ) );
  		v.resize( 6, b.cues[0] ); CHECK_TRUE( repeating( v ) );
  	}
@@ -1413,6 +1744,29 @@ diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
 +			prefix + "VPN" + u8"، فعال است\r\n\r\n" );
 +		const std::string latinOnly = prefix + "VPN and HTTPS\r\n\r\n";
 +		CHECK_TRUE( stripBidiIsolates( latinOnly, Format::Srt ) == latinOnly );
++
++		// Saved RTL subtitles carry only zero-width RLM boundaries on RTL text lines.
++		// Timing and cue-number lines remain byte-for-byte unchanged.
++		const std::string rlm = "\xE2\x80\x8F";
++		const std::string mixedPersianCue = prefix +
++			u8"مثلاً یه چیزی مثل Fake URLs و متودز و اند پوینتز بوده.\r\n\r\n";
++		const std::string markedPersianCue = addRtlMarks( mixedPersianCue, Format::Srt );
++		CHECK_TRUE( markedPersianCue == prefix + rlm +
++			u8"مثلاً یه چیزی مثل Fake URLs و متودز و اند پوینتز بوده." + rlm + "\r\n\r\n" );
++		CHECK_TRUE( stripRtlMarks( markedPersianCue ) == mixedPersianCue );
++		CHECK_TRUE( addRtlMarks( markedPersianCue, Format::Srt ) == markedPersianCue );
++		CHECK_TRUE( sameSubtitleTiming( mixedPersianCue, markedPersianCue, Format::Srt ) );
++
++		const std::string timedPersianTxt =
++			std::string( "[00:00:01.000 --> 00:00:02.000]  " ) + u8"درود Fake URLs\n";
++		CHECK_TRUE( addRtlMarks( timedPersianTxt, Format::Text ) ==
++			std::string( "[00:00:01.000 --> 00:00:02.000]  " ) + rlm + u8"درود Fake URLs" + rlm + "\n" );
++
++		const std::string rtlVtt = u8"WEBVTT\n\n00:00.000 --> 00:01.000\nدرود Fake URLs\n\n";
++		CHECK_TRUE( addRtlMarks( rtlVtt, Format::Vtt ) ==
++			u8"WEBVTT\n\n00:00.000 --> 00:01.000\n" + rlm +
++			u8"درود Fake URLs" + rlm + "\n\n" );
++		CHECK_TRUE( addRtlMarks( latinOnly, Format::Srt ) == latinOnly );
 +
 +		// Audio evidence is only available when the transcript carries cue timing.
 +		uint64_t cueBegin = 0, cueEnd = 0;
