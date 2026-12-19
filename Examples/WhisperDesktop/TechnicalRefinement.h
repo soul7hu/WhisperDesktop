@@ -16,6 +16,42 @@ namespace WhisperDesktop::Refinement
 	struct Edit { size_t begin, end; string term; bool observed; bool dictionary; };
 	using Edits = std::vector<Edit>;
 
+	struct EditGroup
+	{
+		string source;
+		string term;
+		Edits occurrences;
+		bool observed = false;
+		bool dictionary = false;
+	};
+
+	// Combine identical replacements so one review decision covers every
+	// occurrence of the same spoken phrase in the transcript.
+	inline std::vector<EditGroup> groupEdits( const string& file, const Edits& edits )
+	{
+		std::vector<EditGroup> groups;
+		std::map<std::pair<string, string>, size_t> lookup;
+		for( const Edit& edit : edits )
+		{
+			if( edit.begin > edit.end || edit.end > file.size() ) continue;
+			string source = file.substr( edit.begin, edit.end - edit.begin );
+			auto key = std::make_pair( source, edit.term );
+			auto found = lookup.find( key );
+			if( found == lookup.end() )
+			{
+				const size_t index = groups.size();
+				lookup.emplace( key, index );
+				groups.push_back( { source, edit.term, {}, edit.observed, edit.dictionary } );
+				found = lookup.find( key );
+			}
+			EditGroup& group = groups[ found->second ];
+			group.occurrences.push_back( edit );
+			group.observed |= edit.observed;
+			group.dictionary |= edit.dictionary;
+		}
+		return groups;
+	}
+
 	// Visit only transcript payload. Original file bytes, timestamps and line endings
 	// are never reconstructed from parsed subtitle structures.
 	template<class F> void payload( const string& file, Format format, F visit )

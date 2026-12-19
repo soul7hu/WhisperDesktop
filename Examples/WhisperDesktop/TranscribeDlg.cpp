@@ -454,6 +454,139 @@ static bool chooseUnusedOutputPath( const CString& requested, CString& result )
 
 namespace
 {
+
+	struct RefinementReviewRow
+	{
+		std::string current;
+		std::string replacement;
+		std::string context;
+		CString matchType;
+		CString audioStatus;
+		size_t occurrences = 0;
+	};
+
+	class RefinementReviewDlg : public CDialogImpl<RefinementReviewDlg>
+	{
+		const std::vector<RefinementReviewRow>& rows;
+		size_t totalOccurrences;
+		HWND list = nullptr;
+		std::vector<size_t> selectedRows;
+
+		static void insertColumn( HWND listView, int index, LPCTSTR title, int width )
+		{
+			LVCOLUMN column{};
+			column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_FMT;
+			column.pszText = const_cast<LPTSTR>( title );
+			column.cx = width;
+			column.fmt = LVCFMT_LEFT;
+			ListView_InsertColumn( listView, index, &column );
+		}
+
+	public:
+		static constexpr UINT IDD = IDD_REFINE_REVIEW;
+
+		explicit RefinementReviewDlg( const std::vector<RefinementReviewRow>& reviewRows, size_t count ) :
+			rows( reviewRows ), totalOccurrences( count ) { }
+
+		const std::vector<size_t>& acceptedRows() const noexcept { return selectedRows; }
+
+		BEGIN_MSG_MAP( RefinementReviewDlg )
+			MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
+			COMMAND_ID_HANDLER( IDC_REFINEMENT_SELECT_ALL, OnSelectAll )
+			COMMAND_ID_HANDLER( IDC_REFINEMENT_SELECT_NONE, OnSelectNone )
+			COMMAND_ID_HANDLER( IDOK, OnApply )
+			COMMAND_ID_HANDLER( IDCANCEL, OnCancel )
+		END_MSG_MAP()
+
+		LRESULT OnInitDialog( UINT, WPARAM, LPARAM, BOOL& bHandled )
+		{
+			bHandled = TRUE;
+			list = GetDlgItem( IDC_REFINEMENT_LIST );
+			if( !::IsWindow( list ) )
+			{
+				EndDialog( IDCANCEL );
+				return TRUE;
+			}
+
+			ListView_SetExtendedListViewStyle( list,
+				LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER );
+			insertColumn( list, 0, L"Current text", 125 );
+			insertColumn( list, 1, L"Suggested", 90 );
+			insertColumn( list, 2, L"Occurrences", 72 );
+			insertColumn( list, 3, L"Match type", 104 );
+			insertColumn( list, 4, L"Audio check", 125 );
+			insertColumn( list, 5, L"Context", 155 );
+
+			for( size_t i = 0; i < rows.size(); ++i )
+			{
+				const RefinementReviewRow& row = rows[i];
+				CString current( CA2W( row.current.c_str(), CP_UTF8 ) );
+				CString replacement( CA2W( row.replacement.c_str(), CP_UTF8 ) );
+				CString context( CA2W( row.context.c_str(), CP_UTF8 ) );
+				if( context.GetLength() > 180 )
+					context = context.Left( 177 ) + L"...";
+				CString occurrences;
+				occurrences.Format( L"%zu", row.occurrences );
+
+				LVITEM item{};
+				item.mask = LVIF_TEXT;
+				item.iItem = (int)i;
+				item.pszText = const_cast<LPTSTR>( (LPCTSTR)current );
+				const int inserted = ListView_InsertItem( list, &item );
+				if( inserted < 0 ) continue;
+				ListView_SetItemText( list, inserted, 1, const_cast<LPTSTR>( (LPCTSTR)replacement ) );
+				ListView_SetItemText( list, inserted, 2, const_cast<LPTSTR>( (LPCTSTR)occurrences ) );
+				ListView_SetItemText( list, inserted, 3, const_cast<LPTSTR>( (LPCTSTR)row.matchType ) );
+				ListView_SetItemText( list, inserted, 4, const_cast<LPTSTR>( (LPCTSTR)row.audioStatus ) );
+				ListView_SetItemText( list, inserted, 5, const_cast<LPTSTR>( (LPCTSTR)context ) );
+				ListView_SetCheckState( list, inserted, FALSE );
+			}
+
+			CString summary;
+			summary.Format( L"%zu distinct suggestions across %zu occurrences. Check rows to approve; repeated identical phrases are grouped.",
+				rows.size(), totalOccurrences );
+			SetDlgItemText( IDC_REFINEMENT_COUNT, summary );
+			CenterWindow( GetParent() );
+			return TRUE;
+		}
+
+		LRESULT OnSelectAll( UINT, INT, HWND, BOOL& )
+		{
+			for( int i = 0; i < ListView_GetItemCount( list ); ++i )
+				ListView_SetCheckState( list, i, TRUE );
+			return 0;
+		}
+
+		LRESULT OnSelectNone( UINT, INT, HWND, BOOL& )
+		{
+			for( int i = 0; i < ListView_GetItemCount( list ); ++i )
+				ListView_SetCheckState( list, i, FALSE );
+			return 0;
+		}
+
+		LRESULT OnApply( UINT, INT, HWND, BOOL& )
+		{
+			selectedRows.clear();
+			for( int i = 0; i < ListView_GetItemCount( list ); ++i )
+				if( ListView_GetCheckState( list, i ) )
+					selectedRows.push_back( (size_t)i );
+			if( selectedRows.empty() )
+			{
+				::MessageBox( m_hWnd, L"Select at least one suggestion, or choose Cancel.",
+					L"Review Persian terminology", MB_OK | MB_ICONINFORMATION );
+				return 0;
+			}
+			EndDialog( IDOK );
+			return 0;
+		}
+
+		LRESULT OnCancel( UINT, INT, HWND, BOOL& )
+		{
+			EndDialog( IDCANCEL );
+			return 0;
+		}
+	};
+
 	struct RefinementAudioEvidence
 	{
 		bool hasText = false;
@@ -632,31 +765,40 @@ void TranscribeDlg::onRefineOutput()
 
 		const Format format = ext == L".txt" ? Format::Text : ext == L".srt" ? Format::Srt : Format::Vtt;
 		const auto edits = suggest( file, format );
-		if( edits.empty() )
+		const auto groups = groupEdits( file, edits );
+		if( groups.empty() )
 		{
 			MessageBox( L"No matching acronyms or curated terms.", L"Refine output", MB_OK );
 			return;
 		}
 
-		CComPtr<Whisper::iAudioBuffer> audio;
-		CComPtr<Whisper::iContext> audioVerifier;
-		unsigned audioAttempts = 0;
+		// Audio evidence is optional. It is summarized in the review list; raw
+		// second-pass text is intentionally not shown because low-confidence output
+		// can be garbled and is not useful evidence to the reviewer.
+		std::vector<CString> audioStatus( groups.size(), L"Not run" );
 		bool hasTimedCandidate = false;
-		for( const auto& edit : edits )
+		for( const auto& group : groups )
 		{
-			uint64_t begin = 0, finish = 0;
-			if( cueTimeAt( file, format, edit.begin, begin, finish ) && finish > begin &&
-				finish - begin <= 23 * 10'000'000ULL )
+			for( const Edit& edit : group.occurrences )
 			{
-				hasTimedCandidate = true;
-				break;
+				uint64_t begin = 0, finish = 0;
+				if( cueTimeAt( file, format, edit.begin, begin, finish ) && finish > begin &&
+					finish - begin <= 23 * 10'000'000ULL )
+				{
+					hasTimedCandidate = true;
+					break;
+				}
 			}
+			if( hasTimedCandidate ) break;
 		}
-		if( hasTimedCandidate )
+
+		if( !hasTimedCandidate )
+			std::fill( audioStatus.begin(), audioStatus.end(), L"No timestamps" );
+		else
 		{
 			const int choice = MessageBox(
-				L"Would you like an optional second Whisper pass against the original audio?\n\nYes: select the original audio and re-check up to 24 timestamped candidates.\nNo: use transcript-only suggestions.\nCancel: stop.",
-				L"Audio-assisted terminology check", MB_ICONQUESTION | MB_YESNOCANCEL | MB_DEFBUTTON2 );
+				L"Would you like an optional audio check using the already-loaded Whisper model? It may be inconclusive.\n\nYes: select the original audio and check up to 24 suggestions.\nNo: review the transcript only.\nCancel: stop.",
+				L"Optional audio check", MB_ICONQUESTION | MB_YESNOCANCEL | MB_DEFBUTTON2 );
 			if( choice == IDCANCEL ) return;
 			if( choice == IDYES )
 			{
@@ -684,86 +826,104 @@ void TranscribeDlg::onRefineOutput()
 				audioHr = appState.model->createContext( &audioVerifier );
 				if( FAILED( audioHr ) || !audioVerifier )
 					return transcribeError( L"Could not create a fresh Whisper context for audio verification.", audioHr );
+
+				unsigned audioAttempts = 0;
+				for( size_t i = 0; i < groups.size(); ++i )
+				{
+					if( audioAttempts >= 24 )
+					{
+						audioStatus[i] = L"Not checked (24-item limit)";
+						continue;
+					}
+
+					const Edit* sample = nullptr;
+					for( const Edit& edit : groups[i].occurrences )
+					{
+						uint64_t begin = 0, finish = 0;
+						if( cueTimeAt( file, format, edit.begin, begin, finish ) && finish > begin &&
+							finish - begin <= 23 * 10'000'000ULL )
+						{
+							sample = &edit;
+							break;
+						}
+					}
+					if( !sample )
+					{
+						audioStatus[i] = L"No usable timestamp";
+						continue;
+					}
+
+					std::string before, after;
+					refinementContextForEdit( file, *sample, format, before, after );
+					RefinementAudioEvidence checked;
+					++audioAttempts;
+					if( verifyRefinementAudio( file, format, *sample, before, after, audio, audioVerifier, checked ) )
+					{
+						if( checked.supportsCandidate )
+							audioStatus[i] = L"Supports (one sample)";
+						else if( checked.minimumProbability < 0.80f )
+							audioStatus[i] = L"Inconclusive (low confidence)";
+						else
+							audioStatus[i] = L"Not confirmed";
+					}
+					else
+						audioStatus[i] = L"No usable result";
+				}
 			}
 		}
-		else
-			MessageBox( L"This transcript has no usable segment timestamps. Audio verification is unavailable; continuing with transcript-only suggestions.",
-				L"Audio check unavailable", MB_OK | MB_ICONINFORMATION );
+
+		std::vector<RefinementReviewRow> reviewRows;
+		reviewRows.reserve( groups.size() );
+		for( size_t i = 0; i < groups.size(); ++i )
+		{
+			const auto& group = groups[i];
+			const Edit& first = group.occurrences.front();
+			const size_t previousLine = first.begin == 0 ? std::string::npos : file.rfind( '\n', first.begin - 1 );
+			const size_t lineStart = previousLine == std::string::npos ? 0 : previousLine + 1;
+			const size_t lineEnd = file.find_first_of( "\r\n", first.end );
+
+			RefinementReviewRow row;
+			row.current = group.source;
+			row.replacement = group.term;
+			row.context = file.substr( lineStart, lineEnd == std::string::npos ? std::string::npos : lineEnd - lineStart );
+			row.matchType = group.dictionary ? L"Pronunciation alias" :
+				( group.observed ? L"Seen elsewhere" : L"Spelled acronym" );
+			row.audioStatus = audioStatus[i];
+			row.occurrences = group.occurrences.size();
+			reviewRows.push_back( std::move( row ) );
+		}
+
+		RefinementReviewDlg reviewDialog( reviewRows, edits.size() );
+		const int reviewResult = reviewDialog.DoModal( m_hWnd );
+		if( reviewResult == -1 )
+			return transcribeError( L"Could not open the terminology review window.", HRESULT_FROM_WIN32( GetLastError() ) );
+		if( reviewResult != IDOK ) return;
+
+		std::vector<Edit> accepted;
+		for( size_t index : reviewDialog.acceptedRows() )
+		{
+			if( index >= groups.size() ) continue;
+			accepted.insert( accepted.end(), groups[index].occurrences.begin(), groups[index].occurrences.end() );
+		}
+		std::sort( accepted.begin(), accepted.end(), []( const Edit& a, const Edit& b )
+		{
+			return a.begin < b.begin;
+		} );
+		if( accepted.empty() )
+		{
+			MessageBox( L"No changes selected.", L"Refine output", MB_OK );
+			return;
+		}
 
 		std::string output;
-		size_t pos = 0, number = 0;
-		for( const auto& edit : edits )
+		size_t pos = 0;
+		for( const auto& edit : accepted )
 		{
 			if( edit.begin < pos || edit.end < edit.begin || edit.end > file.size() )
 				return transcribeError( L"An invalid refinement range was detected; no output was written." );
-
-			const size_t previousLine = file.rfind( '\n', edit.begin );
-			const size_t line = previousLine == std::string::npos ? 0 : previousLine + 1;
-			const size_t lineEnd = file.find_first_of( "\r\n", edit.end );
-			const std::string context = file.substr( line, lineEnd == std::string::npos ? std::string::npos : lineEnd - line );
-			const std::string original = file.substr( edit.begin, edit.end - edit.begin );
-
-			const wchar_t* baseEvidence = edit.dictionary ?
-				L"Curated Persian pronunciation match; check the context." :
-				( edit.observed ?
-					L"This acronym also appears elsewhere in the transcript; that is supporting context only." :
-					L"Common acronym pattern; this is a candidate, not proof." );
-
-			CString audioNote;
-			if( audio && audioVerifier )
-			{
-				uint64_t cueBegin = 0, cueEnd = 0;
-				if( audioAttempts >= 24 )
-					audioNote = L"Audio check limit reached (24 attempts); manual review only.";
-				else if( !cueTimeAt( file, format, edit.begin, cueBegin, cueEnd ) ||
-					cueEnd <= cueBegin || cueEnd - cueBegin > 23 * 10'000'000ULL )
-					audioNote = L"No usable timestamp for this candidate; manual review only.";
-				else
-				{
-					std::string before, after;
-					refinementContextForEdit( file, edit, format, before, after );
-					RefinementAudioEvidence checked;
-					++audioAttempts;
-					if( verifyRefinementAudio( file, format, edit, before, after, audio, audioVerifier, checked ) )
-					{
-						CString heard( CA2W( checked.heard.c_str(), CP_UTF8 ) );
-						if( checked.supportsCandidate )
-							audioNote.Format( L"Second Whisper pass supports this candidate and its surrounding words (minimum token probability %.0f%%). Still review manually.\nHeard: %s",
-							checked.minimumProbability * 100.0f, (LPCWSTR)heard );
-						else
-							audioNote.Format( L"Second Whisper pass did not confirm the exact candidate and context (minimum token probability %.0f%%). Manual review only.\nHeard: %s",
-							checked.minimumProbability * 100.0f, (LPCWSTR)heard );
-					}
-					else
-						audioNote = L"Second Whisper pass did not produce a usable result; manual review only.";
-				}
-			}
-
-			CString audioDetails;
-			if( !audioNote.IsEmpty() )
-			{
-				audioDetails = L"\n\n";
-				audioDetails += audioNote;
-			}
-			CString prompt;
-			prompt.Format( L"%zu of %zu: Replace %s with %s?\n%s%s\n\n%s\n\nYes: accept this occurrence. No: skip. Cancel: discard all.",
-				++number, edits.size(), (LPCWSTR)CA2W( original.c_str(), CP_UTF8 ),
-				(LPCWSTR)CA2W( edit.term.c_str(), CP_UTF8 ), baseEvidence,
-				(LPCWSTR)audioDetails, (LPCWSTR)CA2W( context.c_str(), CP_UTF8 ) );
-
-			const int choice = MessageBox( prompt, L"Review Persian terminology", MB_YESNOCANCEL | MB_DEFBUTTON2 );
-			if( choice == IDNO ) continue;
-			if( choice != IDYES ) return;
-
 			output.append( file, pos, edit.begin - pos );
 			output += edit.term;
 			pos = edit.end;
-		}
-
-		if( !pos )
-		{
-			MessageBox( L"No changes accepted.", L"Refine output", MB_OK );
-			return;
 		}
 		output.append( file, pos, std::string::npos );
 

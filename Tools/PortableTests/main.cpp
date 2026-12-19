@@ -416,6 +416,17 @@ int main()
 		CHECK_TRUE( isSpelledAcronym( "VPN" ) );
 		CHECK_TRUE( !isSpelledAcronym( "MP3" ) );
 		CHECK_TRUE( !isSpelledAcronym( "" ) );
+		const std::string repeatedAcronym = u8"وی پی ان فعال وی پی ان";
+		const Edits repeatedEdits = suggest( repeatedAcronym, Format::Text );
+		const auto repeatedGroups = groupEdits( repeatedAcronym, repeatedEdits );
+		CHECK_TRUE( repeatedEdits.size() == 2 );
+		CHECK_TRUE( repeatedGroups.size() == 1 );
+		if( repeatedGroups.size() == 1 )
+		{
+			CHECK_TRUE( repeatedGroups[0].source == u8"وی پی ان" );
+			CHECK_TRUE( repeatedGroups[0].term == "VPN" );
+			CHECK_TRUE( repeatedGroups[0].occurrences.size() == 2 );
+		}
 		const std::string prefix = "\xef\xbb\xbf" "1\r\n00:00:00,000 --> 00:00:02,000\r\n";
 		std::string input = prefix + u8"وی پی ان، فعال است\r\n\r\n";
 		auto e = suggest( input, Format::Srt );
