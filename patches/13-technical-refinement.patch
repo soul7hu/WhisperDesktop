@@ -33,7 +33,7 @@ diff --git a/Examples/WhisperDesktop/TechnicalRefinement.h b/Examples/WhisperDes
 new file mode 100644
 --- /dev/null
 +++ b/Examples/WhisperDesktop/TechnicalRefinement.h
-@@ -0,0 +1,692 @@
+@@ -0,0 +1,700 @@
 +﻿#pragma once
 +#include <algorithm>
 +#include <cstddef>
@@ -505,6 +505,7 @@ new file mode 100644
 +	// RLM is a zero-width strong RTL character. SRT/VTT do not carry a paragraph
 +	// direction field, so add one at both ends of each RTL subtitle text line.
 +	// Timing lines and cue numbers are never altered.
++	// Remove our RLM / RLE / PDF controls before editing or re-exporting.
 +	inline string stripRtlMarks( const string& file )
 +	{
 +		const string mark = "\xE2\x80\x8F";
@@ -512,7 +513,10 @@ new file mode 100644
 +		result.reserve( file.size() );
 +		for( size_t i = 0; i < file.size(); )
 +		{
-+			if( i + mark.size() <= file.size() && file.compare( i, mark.size(), mark ) == 0 )
++			if( i + mark.size() <= file.size() &&
++				( file.compare( i, mark.size(), mark ) == 0 ||
++				  file.compare( i, 3, "\xE2\x80\xAB" ) == 0 ||
++				  file.compare( i, 3, "\xE2\x80\xAC" ) == 0 ) )
 +			{
 +				i += mark.size();
 +				continue;
@@ -585,7 +589,6 @@ new file mode 100644
 +			const bool hadCr = !line.empty() && line.back() == '\r';
 +			if( hadCr ) line.pop_back();
 +
-+			line = stripRtlMarks( line );
 +			bool payloadLine = false;
 +			size_t contentStart = 0;
 +
@@ -633,11 +636,16 @@ new file mode 100644
 +				}
 +			}
 +
-+			if( payloadLine && contentStart <= line.size() &&
-+				containsRtlScript( line.substr( contentStart ) ) )
++			if( payloadLine )
 +			{
-+				line.insert( contentStart, mark );
-+				line += mark;
++				const string text = stripRtlMarks( stripBidiIsolates( line.substr( contentStart ), format ) );
++				line.resize( contentStart );
++				// RLM hints auto direction; RLE ... PDF sets an odd embedding level
++				// even in LTR hosts. Never override the direction of Latin runs.
++				if( containsRtlScript( text ) )
++					line += mark + "\xE2\x80\xAB" + text + "\xE2\x80\xAC" + mark;
++				else
++					line += text;
 +			}
 +
 +			result += line;
@@ -754,7 +762,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  			transcribeOutputPath, GetDlgItem( IDC_BROWSE_RESULT ),
  			GetDlgItem( IDCANCEL ),
  			GetDlgItem( IDC_BACK ),
-@@ -450,6 +452,814 @@ static bool chooseUnusedOutputPath( const CString& requested, CString& result )
+@@ -450,6 +452,815 @@ static bool chooseUnusedOutputPath( const CString& requested, CString& result )
  	return false;
  }
  
@@ -992,10 +1000,11 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +
 +		bool finishTranscript()
 +		{
-+			const int length = ::GetWindowTextLengthW( transcript );
++			const int capacity = ::GetWindowTextLengthW( transcript );
++			if( capacity <= 0 ) return false;
++			std::vector<wchar_t> wide( (size_t)capacity + 1, L'\0' );
++			const int length = ::GetWindowTextW( transcript, wide.data(), capacity + 1 );
 +			if( length <= 0 ) return false;
-+			std::vector<wchar_t> wide( (size_t)length + 1, L'\0' );
-+			if( ::GetWindowTextW( transcript, wide.data(), length + 1 ) <= 0 ) return false;
 +			const int byteLength = WideCharToMultiByte( CP_UTF8, WC_ERR_INVALID_CHARS,
 +				wide.data(), length, nullptr, 0, nullptr, nullptr );
 +			if( byteLength <= 0 ) return false;
@@ -1658,7 +1667,7 @@ diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
  #include "../../Whisper/Whisper/DecodeFallback.h"
  #include "../../Whisper/Whisper/CheckedTensorSize.h"
  #include "../../Whisper/Whisper/TranscribeCppGguf.h"
-@@ -409,6 +410,146 @@ int main()
+@@ -409,6 +410,154 @@ int main()
  		CHECK_TRUE( !repeating( v ) );
  		v.resize( 6, b.cues[0] ); CHECK_TRUE( repeating( v ) );
  	}
@@ -1748,14 +1757,16 @@ diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
 +		const std::string latinOnly = prefix + "VPN and HTTPS\r\n\r\n";
 +		CHECK_TRUE( stripBidiIsolates( latinOnly, Format::Srt ) == latinOnly );
 +
-+		// Saved RTL subtitles carry only zero-width RLM boundaries on RTL text lines.
++		// Saved RTL subtitles carry balanced RTL embeddings on RTL text lines.
 +		// Timing and cue-number lines remain byte-for-byte unchanged.
 +		const std::string rlm = "\xE2\x80\x8F";
++		const std::string rtlStart = rlm + "\xE2\x80\xAB";
++		const std::string rtlEnd = "\xE2\x80\xAC" + rlm;
 +		const std::string mixedPersianCue = prefix +
 +			u8"مثلاً یه چیزی مثل Fake URLs و متودز و اند پوینتز بوده.\r\n\r\n";
 +		const std::string markedPersianCue = addRtlMarks( mixedPersianCue, Format::Srt );
-+		CHECK_TRUE( markedPersianCue == prefix + rlm +
-+			u8"مثلاً یه چیزی مثل Fake URLs و متودز و اند پوینتز بوده." + rlm + "\r\n\r\n" );
++		CHECK_TRUE( markedPersianCue == prefix + rtlStart +
++			u8"مثلاً یه چیزی مثل Fake URLs و متودز و اند پوینتز بوده." + rtlEnd + "\r\n\r\n" );
 +		CHECK_TRUE( stripRtlMarks( markedPersianCue ) == mixedPersianCue );
 +		CHECK_TRUE( addRtlMarks( markedPersianCue, Format::Srt ) == markedPersianCue );
 +		CHECK_TRUE( sameSubtitleTiming( mixedPersianCue, markedPersianCue, Format::Srt ) );
@@ -1763,17 +1774,23 @@ diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
 +		const std::string timedPersianTxt =
 +			std::string( "[00:00:01.000 --> 00:00:02.000]  " ) + u8"درود Fake URLs\n";
 +		CHECK_TRUE( addRtlMarks( timedPersianTxt, Format::Text ) ==
-+			std::string( "[00:00:01.000 --> 00:00:02.000]  " ) + rlm + u8"درود Fake URLs" + rlm + "\n" );
++			std::string( "[00:00:01.000 --> 00:00:02.000]  " ) + rtlStart + u8"درود Fake URLs" + rtlEnd + "\n" );
 +
 +		const std::string rtlVtt = u8"WEBVTT\n\n00:00.000 --> 00:01.000\nدرود Fake URLs\n\n";
 +		CHECK_TRUE( addRtlMarks( rtlVtt, Format::Vtt ) ==
-+			u8"WEBVTT\n\n00:00.000 --> 00:01.000\n" + rlm +
-+			u8"درود Fake URLs" + rlm + "\n\n" );
++			u8"WEBVTT\n\n00:00.000 --> 00:01.000\n" + rtlStart +
++			u8"درود Fake URLs" + rtlEnd + "\n\n" );
 +		const std::string rtlVttWithCueSettings =
 +			u8"WEBVTT\n\n00:00.000 --> 00:01.000 align:start\nدرود Fake URLs\n\n";
 +		CHECK_TRUE( addRtlMarks( rtlVttWithCueSettings, Format::Vtt ) ==
-+			u8"WEBVTT\n\n00:00.000 --> 00:01.000 align:start\n" + rlm +
-+			u8"درود Fake URLs" + rlm + "\n\n" );
++			u8"WEBVTT\n\n00:00.000 --> 00:01.000 align:start\n" + rtlStart +
++			u8"درود Fake URLs" + rtlEnd + "\n\n" );
++		const std::string twoLines = prefix + u8"API نسخه 2.1 (REST) است.\r\nEnglish only\r\n\r\n";
++		const auto wrapped = addRtlMarks( twoLines, Format::Srt );
++		CHECK_TRUE( wrapped == prefix + rtlStart + u8"API نسخه 2.1 (REST) است." + rtlEnd + "\r\nEnglish only\r\n\r\n" );
++		CHECK_TRUE( sameSubtitleTiming( twoLines, wrapped, Format::Srt ) );
++		CHECK_TRUE( addRtlMarks( wrapped, Format::Srt ) == wrapped );
++		CHECK_TRUE( stripRtlMarks( wrapped ) == twoLines );
 +		CHECK_TRUE( addRtlMarks( latinOnly, Format::Srt ) == latinOnly );
 +
 +		// Audio evidence is only available when the transcript carries cue timing.
