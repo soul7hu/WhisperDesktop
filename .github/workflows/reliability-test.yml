@@ -355,6 +355,30 @@ jobs:
           node --check $scriptPath
           if ($LASTEXITCODE -ne 0) { throw 'Embedded transcript editor JavaScript failed syntax validation.' }
 
+          $bidiTest = @'
+          const fs = require("node:fs");
+          const assert = require("node:assert/strict");
+          const html = fs.readFileSync(process.argv[2], "utf8");
+          const match = html.match(/function stripMarks\(text\)\{[\s\S]*?\nfunction linesOf/);
+          if (!match) throw new Error("Could not locate the embedded editor's bidi helpers.");
+          const helperSource = match[0].slice(0, -"\nfunction linesOf".length);
+          const rtl = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+          const bidi = new Function("RTL", helperSource + "; return { stripMarks, wrapLine, dir };")(rtl);
+          const mixed = "درود OpenAI نسخه 3";
+          const wrapped = "\u200f\u202b" + mixed + "\u202c\u200f";
+          assert.equal(bidi.dir(mixed), "rtl");
+          assert.equal(bidi.wrapLine(mixed), wrapped);
+          assert.equal(bidi.stripMarks(wrapped), mixed);
+          assert.equal(bidi.wrapLine("OpenAI Whisper"), "OpenAI Whisper");
+          assert.equal((bidi.wrapLine(mixed).match(/\u202b/g) || []).length, 1);
+          assert.equal((bidi.wrapLine(mixed).match(/\u202c/g) || []).length, 1);
+          console.log("Mixed Persian/English transcript direction tests passed.");
+          '@
+          $bidiTestPath = Join-Path $env:RUNNER_TEMP 'transcript-editor-bidi-test.cjs'
+          Set-Content -Path $bidiTestPath -Value $bidiTest -Encoding utf8
+          node $bidiTestPath 'Examples\WhisperDesktop\TranscriptEditor.html'
+          if ($LASTEXITCODE -ne 0) { throw 'Embedded transcript editor bidi behavior tests failed.' }
+
       - name: Build WhisperDesktop and main examples
         shell: pwsh
         run: |
