@@ -42,7 +42,9 @@
   <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
-  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Label="UserMacros">
+    <WebView2LoaderPreference>Static</WebView2LoaderPreference>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <IncludePath>$(ProjectDir);$(SolutionDir)Whisper\API\;$(SolutionDir)packages\onnxruntime\include;$(IncludePath)</IncludePath>
   </PropertyGroup>
@@ -109,6 +111,7 @@
     <ClInclude Include="Utils\LanguageDropdown.h" />
     <ClInclude Include="LoadModelDlg.h" />
     <ClInclude Include="TranscribeDlg.h" />
+    <ClInclude Include="TranscriptEditor.h" />
     <ClInclude Include="OutputPath.h" />
     <ClInclude Include="TechnicalRefinement.h" />
     <ClInclude Include="SileroVad.h" />
@@ -140,6 +143,7 @@
     <ClCompile Include="Utils\LanguageDropdown.cpp" />
     <ClCompile Include="LoadModelDlg.cpp" />
     <ClCompile Include="TranscribeDlg.cpp" />
+    <ClCompile Include="TranscriptEditor.cpp" />
     <ClCompile Include="SileroVad.cpp" />
     <ClCompile Include="Utils\miscUtils.cpp" />
     <ClCompile Include="stdafx.cpp">
@@ -162,9 +166,15 @@
     </ProjectReference>
   </ItemGroup>
   <ItemGroup>
+    <None Include="packages.config" />
+    <None Include="TranscriptEditor.html" />
+  </ItemGroup>
+  <ItemGroup>
     <Text Include="Readme.txt" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
+    <Import Project="$(SolutionDir)packages\Microsoft.Web.WebView2.1.0.4402.50\build\native\Microsoft.Web.WebView2.targets"
+             Condition="Exists('$(SolutionDir)packages\Microsoft.Web.WebView2.1.0.4402.50\build\native\Microsoft.Web.WebView2.targets')" />
   </ImportGroup>
 </Project>

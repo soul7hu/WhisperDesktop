@@ -77,3 +77,7 @@ Whisper/source/ggml.c
 WhisperNet/API/eLanguage.cs
 WhisperNet/Internal/iTranscribeResult.cs
 WhisperPS/Internal/iTranscribeResult.cs
+Examples/WhisperDesktop/TranscriptEditor.cpp
+Examples/WhisperDesktop/TranscriptEditor.h
+Examples/WhisperDesktop/TranscriptEditor.html
+Examples/WhisperDesktop/packages.config

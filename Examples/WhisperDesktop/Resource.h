@@ -73,9 +73,12 @@
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NO_MFC                     1
-#define _APS_NEXT_RESOURCE_VALUE        134
+#define IDD_TRANSCRIPT_EDITOR            134
+#define IDR_TRANSCRIPT_EDITOR             135
+#define IDC_TRANSCRIPT_STATUS             1053
+#define _APS_NEXT_RESOURCE_VALUE        136
 #define _APS_NEXT_COMMAND_VALUE         32771
-#define _APS_NEXT_CONTROL_VALUE        1053
+#define _APS_NEXT_CONTROL_VALUE        1054
 #define _APS_NEXT_SYMED_VALUE           110
 #endif
 #endif
