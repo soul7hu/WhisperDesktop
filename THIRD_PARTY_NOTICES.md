@@ -1,9 +1,9 @@
 # Third-party notices
 
-## Silero VAD v6.2.1
+## Silero VAD (optional speech-activity model)
 
-The optional speech-activity model `silero_vad.onnx` is from the Silero VAD project:
-https://github.com/snakers4/silero-vad/tree/v6.2.1
+The exact model release tag and SHA-256 pin for `silero_vad.onnx` are recorded in
+`.github/upstream-sources.json`. The model is from https://github.com/snakers4/silero-vad.
 
 Copyright (c) 2020-present Silero Team.
 
@@ -27,16 +27,17 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## ONNX Runtime 1.32.0
+## ONNX Runtime (CPU inference runtime)
 
-The CPU inference runtime is the Microsoft ONNX Runtime NuGet package:
-https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.32.0
+The exact Windows x64 SDK release, archive size, and SHA-256 are recorded in
+`.github/upstream-sources.json`. Upstream: https://github.com/microsoft/onnxruntime.
 
 Copyright (c) Microsoft Corporation. Licensed under the MIT License.
 
-## whisper.cpp v1.9.6 (optional Vulkan engine)
+## whisper.cpp (optional Vulkan engine)
 
-The optional `vulkan\whisper-cli.exe` is built from https://github.com/ggml-org/whisper.cpp/tree/v1.9.6 with its Vulkan backend.
+The exact release tag and commit used to build `vulkan\whisper-cli.exe` are recorded
+in `.github/upstream-sources.json`. Upstream: https://github.com/ggml-org/whisper.cpp.
 
 MIT License
 
@@ -62,8 +63,9 @@ SOFTWARE.
 
 ## Optional GGUF engine
 
-https://github.com/handy-computer/transcribe.cpp at fcdf11ce393741db1bf7a84c9d3b6d74c6684866.
-See gguf-vulkan/LICENSE, LICENSE-ggml and THIRD-PARTY-LICENSES.md when packaged.
+https://github.com/handy-computer/transcribe.cpp. The exact commit is recorded in
+`.github/upstream-sources.json`. See gguf-vulkan/LICENSE, LICENSE-ggml and
+THIRD-PARTY-LICENSES.md when packaged.
 
 ## JSON for Modern C++ 3.12.0
 https://github.com/nlohmann/json/tree/v3.12.0

@@ -263,12 +263,18 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $upstream = Get-Content (Join-Path $env:GITHUB_WORKSPACE '.github/upstream-sources.json') -Raw | ConvertFrom-Json
+          $onnxPin = $upstream.buildPins.onnxRuntime
+          $vadPin = $upstream.buildPins.sileroVad
           $packageDir = Join-Path $env:BUILD_DIR 'packages\onnxruntime'
           $extractDir = Join-Path $env:RUNNER_TEMP 'onnxruntime-sdk'
-          $archive = Join-Path $env:RUNNER_TEMP 'onnxruntime-win-x64-1.32.0.zip'
-          Invoke-WebRequest 'https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-x64-1.32.0.zip' -OutFile $archive
-          $expectedSdkHash = 'AAA1D04FCF86BD31E84B90BC0CBDE80E632BD0720DCC5D8BA05C4FE45C09D127'
-          $actualSdkHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+          $archive = Join-Path $env:RUNNER_TEMP ([string]$onnxPin.asset)
+          $onnxUrl = "https://github.com/$($onnxPin.repository)/releases/download/v$($onnxPin.version)/$($onnxPin.asset)"
+          Invoke-WebRequest $onnxUrl -OutFile $archive
+          $archiveSize = (Get-Item -LiteralPath $archive).Length
+          if ($archiveSize -ne [long]$onnxPin.assetSizeBytes) { throw "ONNX Runtime archive size mismatch: $archiveSize" }
+          $expectedSdkHash = ([string]$onnxPin.sha256).ToLowerInvariant()
+          $actualSdkHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actualSdkHash -ne $expectedSdkHash) { throw "ONNX Runtime SDK SHA-256 mismatch: $actualSdkHash" }
           Remove-Item $extractDir -Recurse -Force -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
@@ -298,11 +304,12 @@ jobs:
           }
 
           $vadModel = Join-Path $env:RUNNER_TEMP 'silero_vad.onnx'
-          Invoke-WebRequest 'https://raw.githubusercontent.com/snakers4/silero-vad/v6.2.1/src/silero_vad/data/silero_vad.onnx' -OutFile $vadModel
-          $expectedVadHash = '1A153A22F4509E292A94E67D6F9B85E8DEB25B4988682B7E174C65279D8788E3'
-          $actualVadHash = (Get-FileHash -LiteralPath $vadModel -Algorithm SHA256).Hash
+          $vadUrl = "https://raw.githubusercontent.com/$($vadPin.repository)/$($vadPin.tag)/$($vadPin.modelPath)"
+          Invoke-WebRequest $vadUrl -OutFile $vadModel
+          $expectedVadHash = ([string]$vadPin.sha256).ToLowerInvariant()
+          $actualVadHash = (Get-FileHash -LiteralPath $vadModel -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actualVadHash -ne $expectedVadHash) { throw "Silero model SHA-256 mismatch: $actualVadHash" }
-          Write-Host "Verified ONNX Runtime 1.32.0 SDK and Silero VAD v6.2.1 model."
+          Write-Host "Verified ONNX Runtime $($onnxPin.version) SDK and Silero VAD $($vadPin.tag) model."
 
       - name: Compile DirectCompute shaders
         shell: pwsh
@@ -439,8 +446,11 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $tag = 'v1.9.6'
-          $expectedCommit = '96ec4d9823e9d0211944172da35f9f29134af990'
+          $manifest = Get-Content (Join-Path $env:GITHUB_WORKSPACE '.github/upstream-sources.json') -Raw | ConvertFrom-Json
+          $pin = $manifest.buildPins.whisperCpp
+          $repository = [string]$pin.repository
+          $tag = [string]$pin.tag
+          $expectedCommit = [string]$pin.commit
           $dest = Join-Path $env:RUNNER_TEMP 'vulkan-engine'
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
           choco install vulkan-sdk -y --no-progress
@@ -449,7 +459,7 @@ jobs:
           $env:VULKAN_SDK = $sdk.FullName
           $env:Path = "$($sdk.FullName)\Bin;$env:Path"
           $src = Join-Path $env:RUNNER_TEMP 'whisper.cpp'
-          git clone --depth 1 --branch $tag https://github.com/ggml-org/whisper.cpp $src
+          git clone --depth 1 --branch $tag "https://github.com/$repository.git" $src
           if ($LASTEXITCODE -ne 0) { throw 'Could not clone the pinned whisper.cpp release' }
           Set-Location $src
           $actualCommit = (git rev-parse HEAD).Trim()
@@ -471,7 +481,10 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $pin = 'fcdf11ce393741db1bf7a84c9d3b6d74c6684866'
+          $manifest = Get-Content (Join-Path $env:GITHUB_WORKSPACE '.github/upstream-sources.json') -Raw | ConvertFrom-Json
+          $pin = $manifest.buildPins.transcribeCpp
+          $repository = [string]$pin.repository
+          $commitPin = [string]$pin.commit
           $src = Join-Path $env:RUNNER_TEMP 'transcribe-src'
           $sdk = Get-ChildItem 'C:\VulkanSDK' -Directory | Sort-Object Name -Descending | Select-Object -First 1
           if (!$sdk) { throw 'No Vulkan SDK' }
@@ -479,10 +492,10 @@ jobs:
           $env:Path = "$($sdk.FullName)\Bin;$env:Path"
           git init $src
           Set-Location $src
-          git fetch --depth 1 https://github.com/handy-computer/transcribe.cpp.git $pin
+          git fetch --depth 1 "https://github.com/$repository.git" $commitPin
           if ($LASTEXITCODE) { throw 'transcribe fetch failed' }
           git checkout --detach FETCH_HEAD
-          if ((git rev-parse HEAD).Trim() -ne $pin) { throw 'Unexpected transcribe revision' }
+          if ((git rev-parse HEAD).Trim() -ne $commitPin) { throw 'Unexpected transcribe revision' }
           cmake -S . -B build -A x64 -DTRANSCRIBE_VULKAN=ON -DTRANSCRIBE_BUILD_SHARED=OFF -DTRANSCRIBE_BUILD_EXAMPLES=ON -DTRANSCRIBE_BUILD_TESTS=OFF -DGGML_NATIVE=OFF
           if ($LASTEXITCODE) { throw 'transcribe configure failed' }
           cmake --build build --config Release --target transcribe-cli -j 4

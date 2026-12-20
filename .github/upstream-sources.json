@@ -1,0 +1,159 @@
+{
+  "schemaVersion": 1,
+  "description": "Exact build pins and upstream baselines. Pin updates never merge source code automatically.",
+  "buildPins": {
+    "whisperCpp": {
+      "repository": "ggml-org/whisper.cpp",
+      "tag": "v1.9.6",
+      "commit": "96ec4d9823e9d0211944172da35f9f29134af990",
+      "purpose": "Optional standalone Whisper Vulkan CLI"
+    },
+    "transcribeCpp": {
+      "repository": "handy-computer/transcribe.cpp",
+      "branch": "main",
+      "commit": "fcdf11ce393741db1bf7a84c9d3b6d74c6684866",
+      "purpose": "Optional standalone GGUF Vulkan CLI"
+    },
+    "onnxRuntime": {
+      "repository": "microsoft/onnxruntime",
+      "version": "1.32.0",
+      "asset": "onnxruntime-win-x64-1.32.0.zip",
+      "assetSizeBytes": 96945131,
+      "sha256": "aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127"
+    },
+    "sileroVad": {
+      "repository": "snakers4/silero-vad",
+      "tag": "v6.2.1",
+      "modelPath": "src/silero_vad/data/silero_vad.onnx",
+      "sha256": "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3"
+    }
+  },
+  "sources": [
+    {
+      "id": "const-me-whisper-core",
+      "name": "Original built-in Whisper engine",
+      "repository": "Const-me/Whisper",
+      "check": "compare",
+      "ref": "master",
+      "baselineSha": "b5d1001b6b26f31103a3d6bbd32c9d2f6239dc2a",
+      "codePathPrefixes": [
+        "Whisper/Whisper/",
+        "Whisper/ML/",
+        "Whisper/CPU/",
+        "Whisper/MF/",
+        "Whisper/API/",
+        "ComputeShaders/"
+      ],
+      "policy": "review",
+      "notes": "Last upstream engine-code change in this lineage was July 2023. Later upstream history currently contains README/resource/package metadata changes only. Port selected code; never replace the local engine wholesale."
+    },
+    {
+      "id": "sffxzzp-whisperdesktop",
+      "name": "Intermediate WhisperDesktop fork",
+      "repository": "sffxzzp/WhisperDesktop",
+      "check": "compare",
+      "ref": "master",
+      "baselineSha": "d12fddc9c2b2299182b4f33582055c0e94aef0a5",
+      "codePathPrefixes": [
+        "Whisper/",
+        "ComputeShaders/",
+        "Examples/WhisperDesktop/",
+        "WhisperNet/"
+      ],
+      "policy": "review",
+      "notes": "Intermediate fork in this repository's fork lineage; current recorded baseline includes its GitHub Actions build workflow."
+    },
+    {
+      "id": "whispercpp-release",
+      "name": "whisper.cpp stable release",
+      "repository": "ggml-org/whisper.cpp",
+      "check": "release",
+      "pinnedTag": "v1.9.6",
+      "pinnedSha": "96ec4d9823e9d0211944172da35f9f29134af990",
+      "policy": "review",
+      "notes": "Builds the optional whisper-cli Vulkan executable; separate from the built-in engine."
+    },
+    {
+      "id": "whispercpp-mainline",
+      "name": "whisper.cpp development branch",
+      "repository": "ggml-org/whisper.cpp",
+      "check": "compare",
+      "ref": "master",
+      "baselineSha": "96ec4d9823e9d0211944172da35f9f29134af990",
+      "codePathPrefixes": [
+        "src/",
+        "include/",
+        "ggml/",
+        "examples/"
+      ],
+      "policy": "review",
+      "notes": "Tracks unreleased fixes beyond the pinned stable release; do not build master automatically."
+    },
+    {
+      "id": "ggml",
+      "name": "ggml core library",
+      "repository": "ggml-org/ggml",
+      "check": "release",
+      "pinnedTag": "v1.0.0",
+      "policy": "via-parent",
+      "notes": "Bundled inside whisper.cpp. Track newer ggml releases, but upgrade only through a compatible tested whisper.cpp release."
+    },
+    {
+      "id": "transcribe-cpp",
+      "name": "transcribe.cpp GGUF engine",
+      "repository": "handy-computer/transcribe.cpp",
+      "check": "compare",
+      "ref": "main",
+      "baselineSha": "fcdf11ce393741db1bf7a84c9d3b6d74c6684866",
+      "codePathPrefixes": [
+        "src/",
+        "include/",
+        "ggml/",
+        "CMakeLists.txt"
+      ],
+      "policy": "review",
+      "notes": "Pinned by exact commit for the optional GGUF Vulkan CLI."
+    },
+    {
+      "id": "silero-vad",
+      "name": "Silero VAD model and API",
+      "repository": "snakers4/silero-vad",
+      "check": "release",
+      "pinnedTag": "v6.2.1",
+      "policy": "candidate",
+      "notes": "Model file is pinned by SHA-256 in buildPins. New versions require VAD regression tests."
+    },
+    {
+      "id": "onnx-runtime",
+      "name": "ONNX Runtime",
+      "repository": "microsoft/onnxruntime",
+      "check": "release",
+      "pinnedTag": "v1.32.0",
+      "policy": "candidate",
+      "notes": "Windows x64 CPU SDK used by the Silero VAD integration; archive size and SHA-256 are pinned in buildPins."
+    },
+    {
+      "id": "openai-whisper",
+      "name": "OpenAI Whisper reference implementation",
+      "repository": "openai/whisper",
+      "check": "compare",
+      "ref": "main",
+      "baselineSha": "86098128c0b4f24f0e2aa2994de830614b474227",
+      "codePathPrefixes": [
+        "whisper/"
+      ],
+      "policy": "reference-only",
+      "notes": "Reference for model/tokenizer behavior; not compiled into this app."
+    },
+    {
+      "id": "crispasr",
+      "name": "CrispASR optional engine",
+      "repository": "CrispStrobe/CrispASR",
+      "check": "release",
+      "pinnedTagFile": ".github/crispasr.lock.json",
+      "pinnedTagField": "tag",
+      "policy": "candidate",
+      "notes": "Version, asset size, and SHA-256 are managed by the separate CrispASR lock and updater."
+    }
+  ]
+}

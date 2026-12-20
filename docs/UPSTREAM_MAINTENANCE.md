@@ -1,0 +1,124 @@
+# Upstream maintenance map
+
+This project has several separate ASR paths. They must be watched and updated
+independently; they are not one interchangeable "Whisper version".
+
+## 1. What comes from where
+
+| Component | What this project uses | Update approach |
+|---|---|---|
+| Built-in Whisper engine | Native C++/GPU code in Whisper/, derived from Const-me/Whisper through sffxzzp/WhisperDesktop | Review and port selected engine changes. Never overwrite the local engine wholesale. |
+| whisper.cpp | Optional whisper-cli.exe built with Vulkan | Move to a tested stable tag and exact commit. |
+| ggml | Tensor/backend core bundled inside whisper.cpp | Track separately for visibility, but update through a compatible whisper.cpp release. |
+| transcribe.cpp | Optional GGUF Vulkan CLI | Pin and build an exact upstream commit. |
+| Silero VAD | ONNX model used by our VAD integration | Update model tag and SHA-256 together; run VAD regression tests. |
+| ONNX Runtime | Windows x64 CPU SDK used by the VAD path | Update SDK version, archive size, and SHA-256 together. |
+| CrispASR | Separate optional ASR engine | Uses its own lock file and updater. |
+| OpenAI Whisper | Model/tokenizer behavior reference | Watch for relevant changes; not compiled into this app. |
+
+The exact build-time pins live in .github/upstream-sources.json. CrispASR's separate
+pin lives in .github/crispasr.lock.json. The build workflow reads these files rather
+than keeping version numbers scattered through PowerShell steps.
+
+## 2. Current upstream findings (20 December 2026)
+
+- **Built-in engine source:** the original Const-me repository has a few later
+  README/resource/package metadata commits, but the latest upstream code change in
+  the engine source lineage is from July 2023. The current comparison is filtered to
+  the actual engine directories, so documentation-only changes do not look like
+  engine fixes.
+- **Intermediate fork:** the sffxzzp parent fork currently has no commits beyond the
+  baseline recorded in the source registry.
+- **whisper.cpp:** the pinned stable release is v1.9.6. Its development branch has
+  moved ahead substantially, but those unreleased commits are tracked separately and
+  are not built automatically.
+- **ggml:** the current ggml release is newer than the ggml version bundled with the
+  pinned whisper.cpp. It must not be dropped into whisper.cpp by itself; use the
+  version selected by a tested whisper.cpp release.
+- **transcribe.cpp:** the pinned commit is currently the head of its main branch.
+- **Silero VAD:** v6.3 is available while this project remains pinned to v6.2.1.
+  The v6.3 release notes describe the model as a drop-in replacement, but it should
+  still be tested against our long-audio, pause, music/no-speech, stop/cancel, and
+  segmentation cases before adoption.
+- **ONNX Runtime:** the pinned v1.32.0 release is also the latest stable release
+  observed by the watcher.
+- **OpenAI Whisper:** the reference branch has not moved beyond the recorded SHA.
+- **CrispASR:** remains independently pinned and checked by the CrispASR update path.
+
+These are observations, not automatic upgrade instructions. The watcher refreshes
+them on each run.
+
+## 3. Check for new updates
+
+Run from the repository root using PowerShell 7:
+
+~~~powershell
+pwsh -NoProfile -File .\tools\check-upstreams.ps1
+~~~
+
+It creates upstream-report.md and upstream-report.json.
+
+The Upstream update watch GitHub Actions workflow runs the same check manually
+and is configured for a weekly check. GitHub only starts scheduled workflows from
+the repository's default branch. While this work remains on
+test/reliability-patches, use the workflow's Run workflow button on that branch;
+the weekly schedule becomes active after this workflow is intentionally merged into
+the default branch.
+
+When actionable source or release changes are found, the workflow opens or refreshes
+one "Upstream Whisper / ASR updates to review" issue. It never merges code or changes
+pins by itself.
+
+## 4. Updating a build-time component
+
+Use one command per component:
+
+~~~powershell
+pwsh -NoProfile -File .\tools\update-engine-pins.ps1 -Source whisper.cpp
+pwsh -NoProfile -File .\tools\update-engine-pins.ps1 -Source transcribe.cpp
+pwsh -NoProfile -File .\tools\update-engine-pins.ps1 -Source silero-vad
+pwsh -NoProfile -File .\tools\update-engine-pins.ps1 -Source onnxruntime
+~~~
+
+Each command updates only the relevant pin in .github/upstream-sources.json.
+It does not merge upstream source code, add model weights to the application, or
+make a release. Review the changed JSON, commit it on the test branch, and let the
+reliability workflow rebuild the exact pinned revision.
+
+For CrispASR, use the separate tools/update-crispasr.ps1 helper. Its package size
+and SHA-256 are recorded in .github/crispasr.lock.json.
+
+## 5. Updating the built-in Whisper engine safely
+
+The built-in native engine is the part that needs the most care. It is not a
+submodule that can be pulled forward with one version bump. Our branch contains
+many local reliability, DTW, VAD, timing, Vulkan, GGUF, and UI changes.
+
+The clean-source build starts from the repository's master baseline and applies
+the numbered patches in order. Preserve this separation:
+
+1. Fetch and review the exact upstream compare link reported for Const-me/Whisper.
+2. Select only relevant source-code commits. Do not copy README, branding, or unrelated
+   UI changes just because they are in the same upstream history.
+3. Port the selected change as a new numbered patch after the existing patch stack,
+   or deliberately revise an existing patch if the code change belongs there.
+4. Add the patch to the clean-source workflow and update the patch/source manifest.
+5. Run the full reliability workflow and compare real audio results before adopting it.
+
+For changes from whisper.cpp, the process is a port, not a merge: the built-in
+engine and the optional whisper.cpp CLI are distinct implementations with different
+GPU/runtime code. A fix in whisper.cpp may be useful, but it must be translated into
+our native engine and tested rather than pasted blindly.
+
+Do not upgrade ggml independently of whisper.cpp. Do not update Silero or ONNX
+Runtime without their matching hashes. Do not replace the Vulkan build with CUDA as
+a routine update.
+
+## 6. What the checks protect
+
+- Every compiled external tool stays pinned to an exact tag or commit.
+- Model/runtime downloads are checked against SHA-256 before compilation or packaging.
+- The watcher shows new stable releases and relevant unreleased source commits.
+- Local changes remain in the patch stack and are verified by the clean-source build.
+- The app's Whisper engine, standalone whisper.cpp, GGUF CLI, VAD runtime, and CrispASR
+  remain separate so one upstream update cannot silently change another engine.
