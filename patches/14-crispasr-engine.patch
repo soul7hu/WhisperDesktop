@@ -4920,7 +4920,6 @@ diff --git a/Examples/WhisperDesktop/LoadModelDlg.cpp b/Examples/WhisperDesktop/
 +	appState.dwordStore( L"transcribeEngine", 1u );
 +	EndDialog( IDOK );
 +}
-+
 diff --git a/Examples/WhisperDesktop/LoadModelDlg.h b/Examples/WhisperDesktop/LoadModelDlg.h
 --- a/Examples/WhisperDesktop/LoadModelDlg.h
 +++ b/Examples/WhisperDesktop/LoadModelDlg.h
@@ -5051,7 +5050,6 @@ diff --git a/Examples/WhisperDesktop/LoadModelDlg.h b/Examples/WhisperDesktop/Lo
 +	void onModelAdvanced();
 +	void onUseCrispAsr();
 +};
-+
 diff --git a/Examples/WhisperDesktop/Resource.h b/Examples/WhisperDesktop/Resource.h
 --- a/Examples/WhisperDesktop/Resource.h
 +++ b/Examples/WhisperDesktop/Resource.h
