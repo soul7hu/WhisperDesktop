@@ -61,6 +61,9 @@ namespace
 			CString backend=appState.stringLoad(L"crispAsrBackend"); if(backend.IsEmpty()) backend=L"parakeet";
 			CString quant=appState.stringLoad(L"crispAsrQuant"); if(quant.IsEmpty()) quant=L"default";
 			CString gpu=appState.stringLoad(L"crispAsrGpu"); if(gpu.IsEmpty()) gpu=L"auto";
+			static const wchar_t* languages[] = { L"auto", L"fa", L"en", L"de", L"fr", L"es", L"it", L"tr", L"ar", L"ru", L"ja", L"zh" };
+			CString language=appState.stringLoad(L"crispAsrLanguage"); if(language.IsEmpty()) language=L"auto";
+			crispPopulateCombo(m_hWnd,IDC_CASR_LANGUAGE,languages,_countof(languages),language);
 			crispPopulateCombo(m_hWnd,IDC_CASR_BACKEND,backends,_countof(backends),backend);
 			crispPopulateCombo(m_hWnd,IDC_CASR_QUANT,quants,_countof(quants),quant);
 			crispPopulateCombo(m_hWnd,IDC_CASR_GPU,gpuBackends,_countof(gpuBackends),gpu);
@@ -94,6 +97,7 @@ namespace
 			appState.stringStore(L"crispAsrBackend",crispReadText(m_hWnd,IDC_CASR_BACKEND));
 			appState.stringStore(L"crispAsrModel",crispReadText(m_hWnd,IDC_CASR_MODEL));
 			appState.stringStore(L"crispAsrQuant",crispReadText(m_hWnd,IDC_CASR_QUANT));
+			appState.stringStore(L"crispAsrLanguage",crispReadText(m_hWnd,IDC_CASR_LANGUAGE));
 			appState.stringStore(L"crispAsrThreads",crispReadText(m_hWnd,IDC_CASR_THREADS));
 			appState.stringStore(L"crispAsrGpu",crispReadText(m_hWnd,IDC_CASR_GPU));
 			appState.stringStore(L"crispAsrDevice",crispReadText(m_hWnd,IDC_CASR_DEVICE));
@@ -1154,6 +1158,7 @@ void TranscribeDlg::updateEngineControls()
 {
 	const bool crisp = engineSelector.GetCurSel() == 1;
 	crispAsrOptionsButton.EnableWindow( crisp ? TRUE : FALSE );
+	::EnableWindow( GetDlgItem( IDC_LANGUAGE ), crisp ? FALSE : TRUE );
 	::EnableWindow( GetDlgItem( IDC_TRANSLATE ), crisp ? FALSE : TRUE );
 	::EnableWindow( GetDlgItem( IDC_REFINE_TERMS ), appState.model ? TRUE : FALSE );
 	::EnableWindow( GetDlgItem( IDC_CAPTURE ), appState.model ? TRUE : FALSE );
@@ -2218,8 +2223,8 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 	pair(L"--backend",wide(backend));
 	pair(L"-m",modelArg);
 	pair(L"-f",L"input.wav");
-	std::string lang=WhisperDesktop::VulkanCli::languageCode(transcribeArgs.language);
-	pair(L"-l",std::wstring(lang.begin(),lang.end()));
+	CString language=appState.stringLoad(L"crispAsrLanguage"); if(language.IsEmpty()) language=L"auto";
+	pair(L"-l",wide(language));
 	if(!threads.IsEmpty()) pair(L"-t",wide(threads));
 	if(autoDownload) add(L"--auto-download");
 	if(!quant.IsEmpty()&&quant.CompareNoCase(L"default")!=0) pair(L"--model-quant",wide(quant));

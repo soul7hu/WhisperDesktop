@@ -112,7 +112,10 @@ BEGIN
     EDITTEXT        IDC_CASR_MODEL,271,19,180,13,ES_AUTOHSCROLL
     LTEXT           "Quantization:",IDC_STATIC,14,48,48,10
     COMBOBOX        IDC_CASR_QUANT,65,45,150,65,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Use auto to download the backend default, or enter a local model path.",IDC_STATIC,228,46,224,22
+    LTEXT           "Use auto to download the backend default, or enter a local model path.",IDC_STATIC,228,46,224,18
+    LTEXT           "Language (-l):",IDC_STATIC,14,68,48,10
+    COMBOBOX        IDC_CASR_LANGUAGE,65,64,150,65,CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "auto detects language; or enter a code such as fa or en.",IDC_STATIC,228,68,224,10
     GROUPBOX        "Runtime and GPU",IDC_STATIC,7,88,456,77
     LTEXT           "Threads:",IDC_STATIC,14,104,42,10
     EDITTEXT        IDC_CASR_THREADS,65,101,42,13,ES_AUTOHSCROLL

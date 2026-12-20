@@ -95,6 +95,7 @@
 #define IDC_CASR_VERBOSE                 1082
 #define IDC_CASR_NO_GPU                  1083
 #define IDC_CASR_EXTRA_FLAGS             1084
+#define IDC_CASR_LANGUAGE                1085
 #define IDC_STATIC                      -1
 
 // Next default values for new objects
@@ -104,7 +105,7 @@
 #define _APS_NO_MFC                     1
 #define _APS_NEXT_RESOURCE_VALUE        137
 #define _APS_NEXT_COMMAND_VALUE         32771
-#define _APS_NEXT_CONTROL_VALUE        1085
+#define _APS_NEXT_CONTROL_VALUE        1086
 #define _APS_NEXT_SYMED_VALUE           110
 #endif
 #endif
