@@ -10,7 +10,10 @@ on:
     paths:
       - '.github/upstream-sources.json'
       - '.github/workflows/upstream-watch.yml'
+      - '.github/workflows/reliability-test.yml'
+      - 'docs/UPSTREAM_MAINTENANCE.md'
       - 'tools/check-upstreams.ps1'
+      - 'tools/update-engine-pins.ps1'
 
 permissions:
   contents: read
