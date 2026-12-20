@@ -245,7 +245,6 @@ void TranscribeDlg::printModelDescription()
 		else
 			text += backend;
 		text += L" — ";
-		CString model = appState.stringLoad( L"crispAsrModel" );
 		if( model.IsEmpty() || model.CompareNoCase( L"auto" ) == 0 )
 			text += L"automatic model download";
 		else

@@ -1056,7 +1056,7 @@ diff --git a/Examples/WhisperDesktop/LoadModelDlg.h b/Examples/WhisperDesktop/Lo
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
 --- a/Examples/WhisperDesktop/TranscribeDlg.cpp
 +++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
-@@ -1,2714 +1,2724 @@
+@@ -1,2714 +1,2723 @@
 -#include "stdafx.h"
 -#include "TranscribeDlg.h"
 -#include "Utils/logger.h"
@@ -4018,7 +4018,6 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +		else
 +			text += backend;
 +		text += L" — ";
-+		CString model = appState.stringLoad( L"crispAsrModel" );
 +		if( model.IsEmpty() || model.CompareNoCase( L"auto" ) == 0 )
 +			text += L"automatic model download";
 +		else
