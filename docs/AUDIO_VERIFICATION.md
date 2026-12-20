@@ -35,6 +35,21 @@ Audio verification is enabled by default. Set the DWORD value
 `HKCU\SOFTWARE\const.me\WhisperDesktop\audioVerify` to `0` to disable it and restore the previous
 text-only Vulkan loop fallback.
 
+## Conservative built-in silence fast path
+
+The built-in DirectCompute engine also checks each resident PCM window before decoding.
+It skips a window only when every sample is at or below 1e-7 in normalized float amplitude
+(near digital zero). The checked interval is clipped to the selected transcription range and is
+at most 30 seconds. This is intentionally much stricter than a speech/noise threshold: quiet
+speech, music, and ordinary background audio continue through the decoder. The gate is
+allocation-free, clears the previous text prompt across a confirmed silent gap, and reports the
+skipped duration in the log. It is available for full-buffer runs; streamed runs do not expose
+the PCM window to this check.
+
+This is a performance and hallucination-prevention guard for confirmed digital silence, not a
+general VAD, a CPU reroute, or a watchdog. It does not decide whether a non-zero window contains
+speech.
+
 ## Limits
 
 The acoustic thresholds are provisional and have only been exercised with synthetic speech-like
