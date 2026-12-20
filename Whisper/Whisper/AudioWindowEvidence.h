@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 
 namespace Whisper
 {
@@ -12,6 +13,38 @@ namespace AudioWindowEvidence
 {
 	constexpr size_t sampleRate = 16000;
 	constexpr float digitalSilencePeakThreshold = 1.0e-7f;
+
+	struct WindowRange
+	{
+		size_t sampleStart = 0;
+		size_t sampleCount = 0;
+		int advanceCentiseconds = 0;
+		bool valid = false;
+	};
+
+	// Return a range only when the complete corresponding PCM interval is resident.
+	// A partial or mismatched buffer fails open and is decoded normally.
+	inline WindowRange range( int seekCentiseconds, int seekEndCentiseconds, size_t pcmSamples ) noexcept
+	{
+		WindowRange result;
+		if( seekCentiseconds < 0 || seekEndCentiseconds <= seekCentiseconds || pcmSamples == 0 )
+			return result;
+
+		const int64_t remaining = static_cast<int64_t>( seekEndCentiseconds ) - seekCentiseconds;
+		const int64_t advance = std::min<int64_t>( 100 * 30, remaining );
+		const uint64_t start = static_cast<uint64_t>( seekCentiseconds ) * sampleRate / 100u;
+		const uint64_t count = static_cast<uint64_t>( advance ) * sampleRate / 100u;
+		const uint64_t available = static_cast<uint64_t>( pcmSamples );
+
+		if( advance <= 0 || count == 0 || start > available || count > available - start )
+			return result;
+
+		result.sampleStart = static_cast<size_t>( start );
+		result.sampleCount = static_cast<size_t>( count );
+		result.advanceCentiseconds = static_cast<int>( advance );
+		result.valid = true;
+		return result;
+	}
 
 	struct WindowStats
 	{
