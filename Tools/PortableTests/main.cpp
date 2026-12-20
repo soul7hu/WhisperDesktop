@@ -10,6 +10,8 @@
 #include "../../Examples/WhisperDesktop/OutputPath.h"
 #include "AudioVerifyTests.h"
 #include <cstdio>
+#include <algorithm>
+#include <vector>
 #include <cmath>
 #include <random>
 #include <array>
