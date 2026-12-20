@@ -4,6 +4,7 @@
 #include "SileroVad.h"
 #include "VadPlan.h"
 #include "GgufCli.h"
+#include "AudioVerify.h"
 #include "OutputPath.h"
 #include "TechnicalRefinement.h"
 #include "TranscriptEditor.h"
@@ -44,7 +45,8 @@ enum : WPARAM
 	transcribeStageReleasingModelForCrispAsr,
 	transcribeStageBuiltin,
 	transcribeStageLoadingCrispAsr,
-	transcribeStageRunningCrispAsr
+	transcribeStageRunningCrispAsr,
+	transcribeStageVerifyingAudio
 };
 
 namespace
@@ -1330,6 +1332,7 @@ LRESULT TranscribeDlg::onCallbackStage( UINT, WPARAM stage, LPARAM, BOOL& )
 	case transcribeStageBuiltin: text = L"Transcribing with the built-in Whisper engine..."; break;
 	case transcribeStageLoadingCrispAsr: text = L"Preparing audio for CrispASR..."; break;
 	case transcribeStageRunningCrispAsr: text = L"Transcribing with CrispASR..."; break;
+	case transcribeStageVerifyingAudio: text = L"Checking suspicious subtitles against the audio..."; break;
 	}
 	::SetWindowText( GetDlgItem( IDC_PENDING_TEXT ), text );
 	if( stage == transcribeStageLoadingVulkan )
@@ -1530,6 +1533,168 @@ namespace
 		return S_OK;
 	}
 
+	// The samples of a 16 kHz mono 16-bit WAV file written by writeWavFile()
+	HRESULT readWavSamples( const CString& path, std::vector<float>& samples )
+	{
+		CAtlFile file;
+		CHECK( file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING ) );
+		ULONGLONG size = 0;
+		CHECK( file.GetSize( size ) );
+		if( size <= 44 || size > 4ull * 1024 * 1024 * 1024 )
+			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
+		const size_t count = (size_t)( ( size - 44 ) / 2 );
+		try { samples.resize( count ); }
+		catch( const std::bad_alloc& ) { return E_OUTOFMEMORY; }
+		CHECK( file.Seek( 44, FILE_BEGIN ) );
+		std::vector<int16_t> chunk( 1 << 16 );
+		for( size_t done = 0; done < count; )
+		{
+			const size_t n = std::min( chunk.size(), count - done );
+			DWORD got = 0;
+			CHECK( file.Read( chunk.data(), (DWORD)( n * 2 ), got ) );
+			if( got != n * 2 )
+				return HRESULT_FROM_WIN32( ERROR_HANDLE_EOF );
+			for( size_t i = 0; i < n; i++ )
+				samples[ done + i ] = (float)chunk[ i ] / 32768.0f;
+			done += n;
+		}
+		return S_OK;
+	}
+
+	// Re-decodes clips of the recording for WhisperDesktop::AudioVerify. One context serves all the clips:
+	// NoContext makes every runFull() forget the previous text, so a clip never inherits a loop.
+	class AuditDecoder
+	{
+		Whisper::iModel* const model;
+		const float* const pcm;
+		const size_t samples;
+		const uint32_t language;
+		const bool translate;
+		CComPtr<Whisper::iContext> context;
+
+	public:
+		AuditDecoder( Whisper::iModel* m, const float* p, size_t n, uint32_t lang, bool tr ) :
+			model( m ), pcm( p ), samples( n ), language( lang ), translate( tr ) { }
+
+		bool decode( uint64_t beginTicks, uint64_t endTicks, WhisperDesktop::AudioVerify::Candidate& out )
+		{
+			using namespace Whisper;
+			out = WhisperDesktop::AudioVerify::Candidate{};
+			try
+			{
+				const size_t first = (size_t)std::min<uint64_t>( beginTicks / 625, samples );
+				const size_t last = (size_t)std::min<uint64_t>( endTicks / 625, samples );
+				out.ok = true;
+				// Under half a second there is nothing to recognize
+				if( last <= first + vadAudioSampleRate / 2 )
+					return true;
+
+				CComPtr<iAudioBuffer> clip;
+				if( FAILED( createVadSpeechBuffer( pcm + first, last - first, 0, clip ) ) )
+					return false;
+				if( !context && ( model == nullptr || FAILED( model->createContext( &context ) ) ) )
+					return false;
+
+				sFullParams params{};
+				if( FAILED( context->fullDefaultParams( eSamplingStrategy::Greedy, &params ) ) )
+					return false;
+				params.language = language;
+				params.setFlag( eFullParamsFlags::NoContext );
+				params.setFlag( eFullParamsFlags::Translate, translate );
+				params.resetFlag( eFullParamsFlags::PrintRealtime );
+				if( context->runFull( params, clip ) != S_OK )
+					return false;
+
+				CComPtr<iTranscribeResult> result;
+				sTranscribeLength length{};
+				if( FAILED( context->getResults( eResultFlags::Tokens | eResultFlags::Timestamps, &result ) ) ||
+					FAILED( result->getSize( length ) ) )
+					return false;
+
+				// Times in the result start at the beginning of the clip
+				const uint64_t origin = (uint64_t)first * 625;
+				const sSegment* const segments = result->getSegments();
+				for( uint32_t i = 0; segments != nullptr && i < length.countSegments; i++ )
+				{
+					std::string text = segments[ i ].text ? segments[ i ].text : "";
+					const size_t a = text.find_first_not_of( " \t\r\n" );
+					if( a == std::string::npos )
+						continue;
+					text = text.substr( a, text.find_last_not_of( " \t\r\n" ) - a + 1 );
+					WhisperDesktop::AudioVerify::Cue cue;
+					cue.begin = origin + segments[ i ].time.begin.ticks;
+					cue.end = origin + segments[ i ].time.end.ticks;
+					cue.text = std::move( text );
+					out.cues.push_back( std::move( cue ) );
+				}
+				const sToken* const tokens = result->getTokens();
+				double sum = 0;
+				for( uint32_t i = 0; tokens != nullptr && i < length.countTokens; i++ )
+				{
+					if( ( tokens[ i ].flags & eTokenFlags::Special ) || !( tokens[ i ].probability >= 0.0f && tokens[ i ].probability <= 1.0f ) )
+						continue;
+					sum += tokens[ i ].probability;
+					out.tokens++;
+				}
+				out.meanProbability = out.tokens ? sum / (double)out.tokens : 0.0;
+				return true;
+			}
+			catch( const std::exception& )
+			{
+				return false;
+			}
+		}
+	};
+
+	// Check finished subtitles against the audio; `cues` are repaired in place.
+	// `speech` are the Silero detections when there are any, otherwise the loudness of the audio decides.
+	WhisperDesktop::AudioVerify::Report auditCues( std::vector<WhisperDesktop::VulkanCli::Cue>& cues, const float* pcm, size_t samples,
+		Whisper::iModel* model, uint32_t language, bool translate, const std::atomic<bool>& cancel,
+		const std::vector<WhisperDesktop::SpeechRegion>* speech )
+	{
+		using namespace WhisperDesktop::AudioVerify;
+		Report report;
+		try
+		{
+			// Loudness decides alone when there are no detections (or the recording is too flat for it);
+			// with both, a cue is called silent only if neither one hears speech
+			SpeechMap map = analyseEnergy( pcm, samples );
+			if( speech != nullptr && !speech->empty() )
+			{
+				const SpeechMap detected = fromRegions( *speech, samples );
+				map = map.reliable ? unionOf( map, detected ) : detected;
+			}
+			AuditDecoder decoder( model, pcm, samples, language, translate );
+			report = verify( cues, pcm, samples, map,
+				[ &decoder ]( uint64_t a, uint64_t b, Candidate& out ) { return decoder.decode( a, b, out ); },
+				[ &cancel ]() { return cancel.load( std::memory_order_relaxed ); } );
+		}
+		catch( const std::exception& )
+		{
+			// verify() changes the cues only at its very end
+			report = Report{};
+			report.suspects = 1;
+			report.decodes = report.failedDecodes = 1;
+			report.decoderUnavailable = true;
+		}
+		return report;
+	}
+
+	// Next to the subtitles: every suspicious span with what the audio said about it
+	void writeAuditReport( const CString& outputPath, const WhisperDesktop::AudioVerify::Report& report )
+	{
+		if( report.entries.empty() || outputPath.IsEmpty() )
+			return;
+		try
+		{
+			const std::string text = report.detail();
+			CAtlFile file;
+			if( SUCCEEDED( file.Create( outputPath + L".audit.txt", GENERIC_WRITE, 0, CREATE_ALWAYS ) ) )
+				file.Write( text.data(), (DWORD)text.size() );
+		}
+		catch( const std::exception& ) { }
+	}
+
 	template<class OnProgress>
 	HRESULT writeWavFromReader( const CString& path, Whisper::iAudioReader* audioReader,
 		const std::atomic<bool>& cancel, int64_t durationTicks, OnProgress&& onProgress )
@@ -1716,9 +1881,10 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	const float* wavSamples = pcm;
 	size_t wavCount = sampleCount;
 	CString notes;
+	// Kept after the VAD block: the audio check below reuses the detections
+	std::vector<SpeechRegion> detectedSpeech;
 	if( transcribeArgs.useVad )
 	{
-		std::vector<SpeechRegion> detectedSpeech;
 		std::wstring vadError;
 		const HRESULT vadHr = detectSileroSpeech( transcribeArgs.pathVadModel, pcm, sampleCount, detectedSpeech, vadError, &transcribeArgs.cancelRequested );
 		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) || vadHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) )
@@ -1909,7 +2075,10 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	std::vector<VulkanCli::Cue> cues;
 	if( SUCCEEDED( readHr ) )
 		cues = gguf ? std::move( batch.cues ) : VulkanCli::parseSrt( srt );
-	if( VulkanCli::repeating( cues ) || ( cues.empty() && exitCode == 0 && runHr == S_OK ) )
+	// With the audio check on, repeats are verified against the audio further down, and only what cannot be
+	// repaired goes back to the built-in engine. Registry value audioVerify = 0 restores the text-only rule.
+	const bool verifyAudio = appState.dwordLoad( L"audioVerify", 1u ) != 0;
+	if( ( !verifyAudio && VulkanCli::repeating( cues ) ) || ( cues.empty() && exitCode == 0 && runHr == S_OK ) )
 	{
 		transcribeArgs.vulkanSkipReason = cues.empty() ? L"missing or invalid Vulkan segments" : L"repeating Vulkan subtitles";
 		return S_FALSE;
@@ -1934,6 +2103,49 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	const uint64_t sourceTicks = fullBuffer ? (uint64_t)sampleCount * 10'000'000ULL / vadAudioSampleRate : (uint64_t)durationTicks;
 	if( !plan.empty() )
 		VulkanCli::remapCues( cues, plan, sourceTicks );
+
+	if( verifyAudio )
+	{
+		// Without VAD the temporary WAV file is the recording itself
+		std::vector<float> wavPcm;
+		const float* auditPcm = pcm;
+		size_t auditSamples = sampleCount;
+		if( auditPcm == nullptr && SUCCEEDED( readWavSamples( wavPath, wavPcm ) ) )
+		{
+			auditPcm = wavPcm.data();
+			auditSamples = wavPcm.size();
+		}
+		if( auditPcm != nullptr && auditSamples > 0 )
+		{
+			PostMessage( WM_CALLBACK_STAGE, transcribeStageVerifyingAudio, 0 );
+			const auto report = auditCues( cues, auditPcm, auditSamples, appState.model, transcribeArgs.language,
+				transcribeArgs.translate, transcribeArgs.cancelRequested, &detectedSpeech );
+			if( report.cancelled || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+			{
+				transcribeArgs.vulkanUsed = true;
+				return S_OK;
+			}
+			if( ( report.tooBroken || report.decoderUnavailable || report.unresolved ) && VulkanCli::repeating( cues ) )
+			{
+				// Nothing could be checked, and the text does repeat: the whole file goes to the built-in engine as before
+				transcribeArgs.vulkanSkipReason = report.tooBroken ? L"repeating Vulkan subtitles, too many to repair from the audio" :
+					L"repeating Vulkan subtitles, which could not be re-decoded from the audio";
+				return S_FALSE;
+			}
+			const std::string summary = report.summary();
+			if( !summary.empty() )
+			{
+				notes += L"\n";
+				notes += CString( CA2W( summary.c_str(), CP_UTF8 ) );
+			}
+			writeAuditReport( transcribeArgs.pathOutput, report );
+		}
+		else if( VulkanCli::repeating( cues ) )
+		{
+			transcribeArgs.vulkanSkipReason = L"repeating Vulkan subtitles, and the audio is unavailable to check them";
+			return S_FALSE;
+		}
+	}
 
 	std::vector<sSegment> segments( cues.size() );
 	for( size_t i = 0; i < cues.size(); i++ )
@@ -2305,6 +2517,60 @@ HRESULT TranscribeDlg::transcribe()
 		return S_OK;
 	};
 
+	// Optional audio check of the finished subtitles (registry value audioVerify, on by default). The word
+	// level format keeps its own timing and is not touched. A repaired list replaces `segments` / `length`;
+	// the text lives in auditedCues until the output is written.
+	const bool verifyAudio = format != eOutputFormat::SubRipWords && format != eOutputFormat::None &&
+		appState.dwordLoad( L"audioVerify", 1u ) != 0;
+	std::vector<WhisperDesktop::VulkanCli::Cue> auditedCues;
+	std::vector<sSegment> auditedSegments;
+	auto auditResult = [ & ]( const sSegment*& segments, size_t& length, const float* pcm, size_t samples,
+		const std::vector<WhisperDesktop::SpeechRegion>* speech )
+	{
+		if( !verifyAudio || length == 0 || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+			return;
+		// A streamed run has no PCM in memory, decode the recording once more
+		CComPtr<iAudioBuffer> loaded;
+		if( pcm == nullptr )
+		{
+			if( FAILED( appState.mediaFoundation->loadAudioFile( transcribeArgs.pathMedia, false, &loaded ) ) ||
+				!loaded || !loaded->getPcmMono() || !loaded->countSamples() )
+				return;
+			pcm = loaded->getPcmMono();
+			samples = loaded->countSamples();
+		}
+		std::vector<WhisperDesktop::VulkanCli::Cue> cues( length );
+		for( size_t i = 0; i < length; i++ )
+		{
+			cues[ i ].begin = segments[ i ].time.begin.ticks;
+			cues[ i ].end = segments[ i ].time.end.ticks;
+			cues[ i ].text = segments[ i ].text ? segments[ i ].text : "";
+		}
+		PostMessage( WM_CALLBACK_STAGE, transcribeStageVerifyingAudio, 0 );
+		const auto report = auditCues( cues, pcm, samples, appState.model, transcribeArgs.language,
+			transcribeArgs.translate, transcribeArgs.cancelRequested, speech );
+		const std::string summary = report.summary();
+		if( !summary.empty() )
+		{
+			if( !transcribeArgs.vadNote.IsEmpty() )
+				transcribeArgs.vadNote += L"\n";
+			transcribeArgs.vadNote += CString( CA2W( summary.c_str(), CP_UTF8 ) );
+		}
+		writeAuditReport( transcribeArgs.pathOutput, report );
+		if( report.cancelled || !report.changed() )
+			return;
+		auditedCues = std::move( cues );
+		auditedSegments.assign( auditedCues.size(), sSegment{} );
+		for( size_t i = 0; i < auditedCues.size(); i++ )
+		{
+			auditedSegments[ i ].text = auditedCues[ i ].text.c_str();
+			auditedSegments[ i ].time.begin.ticks = auditedCues[ i ].begin;
+			auditedSegments[ i ].time.end.ticks = auditedCues[ i ].end;
+		}
+		segments = auditedSegments.data();
+		length = auditedSegments.size();
+	};
+
 	if( transcribeArgs.useVad )
 	{
 		const float* const pcm = fullBuffer->getPcmMono();
@@ -2417,13 +2683,17 @@ HRESULT TranscribeDlg::transcribe()
 		if( format == eOutputFormat::None )
 			return S_OK;
 
+		const sSegment* outSegments = allSegments.data();
+		size_t outCount = allSegments.size();
+		auditResult( outSegments, outCount, pcm, sampleCount, &detectedSpeech );
+
 		switch( format )
 		{
-		case eOutputFormat::Text: return writeTextFile( allSegments.data(), allSegments.size(), outputFile, false );
-		case eOutputFormat::TextTimestamps: return writeTextFile( allSegments.data(), allSegments.size(), outputFile, true );
-		case eOutputFormat::SubRip: return writeSubRip( allSegments.data(), allSegments.size(), outputFile );
+		case eOutputFormat::Text: return writeTextFile( outSegments, outCount, outputFile, false );
+		case eOutputFormat::TextTimestamps: return writeTextFile( outSegments, outCount, outputFile, true );
+		case eOutputFormat::SubRip: return writeSubRip( outSegments, outCount, outputFile );
 		case eOutputFormat::SubRipWords: return writeSubRipWords( allSegments.data(), allSegments.size(), allTokens.data(), outputFile );
-		case eOutputFormat::WebVTT: return writeWebVTT( allSegments.data(), allSegments.size(), outputFile );
+		case eOutputFormat::WebVTT: return writeWebVTT( outSegments, outCount, outputFile );
 		default: return E_FAIL;
 		}
 	}
@@ -2464,13 +2734,17 @@ fullFileTranscription:
 	CHECK_EX( result->getSize( len ) );
 	const sSegment* const segments = result->getSegments();
 
+	const sSegment* outSegments = segments;
+	size_t outCount = len.countSegments;
+	auditResult( outSegments, outCount, fullBuffer ? fullBuffer->getPcmMono() : nullptr, fullBuffer ? fullBuffer->countSamples() : 0, nullptr );
+
 	switch( format )
 	{
-	case eOutputFormat::Text: return writeTextFile( segments, len.countSegments, outputFile, false );
-	case eOutputFormat::TextTimestamps: return writeTextFile( segments, len.countSegments, outputFile, true );
-	case eOutputFormat::SubRip: return writeSubRip( segments, len.countSegments, outputFile );
+	case eOutputFormat::Text: return writeTextFile( outSegments, outCount, outputFile, false );
+	case eOutputFormat::TextTimestamps: return writeTextFile( outSegments, outCount, outputFile, true );
+	case eOutputFormat::SubRip: return writeSubRip( outSegments, outCount, outputFile );
 	case eOutputFormat::SubRipWords: return writeSubRipWords( segments, len.countSegments, result->getTokens(), outputFile );
-	case eOutputFormat::WebVTT: return writeWebVTT( segments, len.countSegments, outputFile );
+	case eOutputFormat::WebVTT: return writeWebVTT( outSegments, outCount, outputFile );
 	default: return E_FAIL;
 	}
 }

@@ -120,6 +120,8 @@ jobs:
           Apply-Patch 'patches/15-crispasr-model-selection.patch'
           Apply-Patch 'patches/16-crispasr-backend-detection.patch'
           Apply-Patch 'patches/17-crispasr-thewhisper-backend.patch'
+          Apply-Patch 'patches/18-audio-verified-repair.patch'
+          Apply-Patch 'patches/19-conservative-loop-verification.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8

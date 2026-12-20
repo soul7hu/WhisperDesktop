@@ -7,6 +7,7 @@
 #include "../../Whisper/Whisper/DtwWordTiming.h"
 #include "../../Examples/WhisperDesktop/GgufCli.h"
 #include "../../Examples/WhisperDesktop/OutputPath.h"
+#include "AudioVerifyTests.h"
 #include <cstdio>
 #include <cmath>
 #include <random>
@@ -192,6 +193,11 @@ int main()
 	if( !testTranscribeCppGgufDefaultTimestampLimit() )
 	{
 		std::puts( "transcribe.cpp GGUF default timestamp regression test failed" );
+		return 1;
+	}
+	if( AudioVerifyTests::run() != 0 )
+	{
+		std::puts( "audio-based subtitle verification regression test failed" );
 		return 1;
 	}
 	using namespace WhisperDesktop;
