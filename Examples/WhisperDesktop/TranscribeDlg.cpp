@@ -153,6 +153,7 @@ enum : WPARAM
 	transcribeStageLoadingVulkan,
 	transcribeStageVulkanRunning,
 	transcribeStageRestoringModel,
+	transcribeStageReleasingModelForCrispAsr,
 	transcribeStageBuiltin,
 	transcribeStageLoadingCrispAsr,
 	transcribeStageRunningCrispAsr
@@ -1454,6 +1455,7 @@ LRESULT TranscribeDlg::onCallbackStage( UINT, WPARAM stage, LPARAM, BOOL& )
 	case transcribeStageLoadingVulkan: text = L"Loading the Vulkan model onto the GPU..."; break;
 	case transcribeStageVulkanRunning: text = L"Transcribing with Vulkan..."; break;
 	case transcribeStageRestoringModel: text = L"Finishing transcription and restoring the built-in model..."; break;
+	case transcribeStageReleasingModelForCrispAsr: text = L"Freeing Whisper model memory for CrispASR..."; break;
 	case transcribeStageBuiltin: text = L"Transcribing with the built-in Whisper engine..."; break;
 	case transcribeStageLoadingCrispAsr: text = L"Preparing audio for CrispASR..."; break;
 	case transcribeStageRunningCrispAsr: text = L"Transcribing with CrispASR..."; break;
@@ -2267,13 +2269,35 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 	extra.Trim();
 	if(!extra.IsEmpty()) command+=L" "+std::wstring((LPCWSTR)extra,(size_t)extra.GetLength());
 
-	PostMessage(WM_CALLBACK_STAGE,transcribeStageRunningCrispAsr,0);
-	progressCallback(0.16);
 	DWORD exitCode=0;
 	std::deque<std::string> tail;
 	transcribeArgs.crispAsrUsed=true;
+
+	// Whisper and CrispASR must not keep two large models in GPU memory simultaneously.
+	// Keep the already-loaded Whisper model available to the rest of the app by reloading it after CrispASR exits.
+	const bool restoreWhisperModel = appState.model != nullptr;
+	if( restoreWhisperModel )
+	{
+		PostMessage( WM_CALLBACK_STAGE, transcribeStageReleasingModelForCrispAsr, 0 );
+		appState.model = nullptr;
+	}
+
+	PostMessage(WM_CALLBACK_STAGE,transcribeStageRunningCrispAsr,0);
+	progressCallback(0.16);
 	HRESULT runHr=runHiddenProcess(command,folder.path,transcribeArgs.cancelRequested,exitCode,
 		[&](const std::string& line){if(!line.empty()){tail.push_back(line);if(tail.size()>14)tail.pop_front();}return true;});
+
+	// Restore Whisper on every child-process outcome, including Stop and errors.
+	if( restoreWhisperModel )
+	{
+		PostMessage( WM_CALLBACK_STAGE, transcribeStageRestoringModel, 0 );
+		const HRESULT reloadHr = appState.reloadModel();
+		if( FAILED( reloadHr ) )
+		{
+			getThreadError();
+			return reloadHr;
+		}
+	}
 	if(runHr==S_FALSE||transcribeArgs.cancelRequested.load(std::memory_order_relaxed)) return S_OK;
 	if(FAILED(runHr)){transcribeArgs.errorMessage=L"CrispASR could not be started or stopped cleanly.";return runHr;}
 	if(exitCode!=0)
