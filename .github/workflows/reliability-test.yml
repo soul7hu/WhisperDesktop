@@ -128,7 +128,9 @@ jobs:
           }
           $headerText = [string]::Join([string][char]10, $headerLines)
           # The committed TranscribeDlg.h intentionally has no final newline.
-          $headerText = $headerText.TrimEnd([char]10)
+          if ($headerText.Length -gt 0 -and $headerText[$headerText.Length - 1] -eq [char]10) {
+            $headerText = $headerText.Substring(0, $headerText.Length - 1)
+          }
           [IO.File]::WriteAllText($headerPath, $headerText, [Text.UTF8Encoding]::new($false))
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
