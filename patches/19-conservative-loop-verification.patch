@@ -901,7 +901,7 @@ diff --git a/Tools/PortableTests/AudioVerifyTests.h b/Tools/PortableTests/AudioV
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
 --- a/Examples/WhisperDesktop/TranscribeDlg.cpp
 +++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
-@@ -2123,7 +2123,7 @@
+@@ -2123,8 +2123,8 @@
  			if( report.cancelled || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
  			{
  				transcribeArgs.vulkanUsed = true;
