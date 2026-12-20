@@ -449,9 +449,6 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +	}
  }
  
-diff --git a/Examples/WhisperDesktop/TranscribeDlg.h b/Examples/WhisperDesktop/TranscribeDlg.h
---- a/Examples/WhisperDesktop/TranscribeDlg.h
-+++ b/Examples/WhisperDesktop/TranscribeDlg.h
 diff --git a/Examples/WhisperDesktop/AudioVerify.h b/Examples/WhisperDesktop/AudioVerify.h
 --- a/Examples/WhisperDesktop/AudioVerify.h
 +++ b/Examples/WhisperDesktop/AudioVerify.h
