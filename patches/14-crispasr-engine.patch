@@ -1,7 +1,7 @@
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
 --- a/Examples/WhisperDesktop/TranscribeDlg.cpp
 +++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
-@@ -18,1882 +18,2344 @@
+@@ -18,1882 +18,2347 @@
  
 -HRESULT TranscribeDlg::show()
 -{
@@ -4171,7 +4171,10 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +	{
 +		std::string details;
 +		for(const auto& line:tail){if(!details.empty())details+="\n";details+=line;}
-+		transcribeArgs.errorMessage=details.empty()?L"CrispASR returned a non-zero exit code.":CString(CA2W(details.c_str(),CP_UTF8));
++		if(details.empty())
++			transcribeArgs.errorMessage=L"CrispASR returned a non-zero exit code.";
++		else
++			transcribeArgs.errorMessage=CString(CA2W(details.c_str(),CP_UTF8));
 +		return HRESULT_FROM_WIN32(ERROR_GEN_FAILURE);
 +	}
 +	if(format!=eOutputFormat::None)
@@ -4225,7 +4228,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +
 +	if( transcribeArgs.useCrispAsr )
 +		return transcribeCrispAsr( reader, outputFile, format );
- 
+ 		CHECK( outputFile.Create( transcribeArgs.pathOutput, GENERIC_WRITE, 0, CREATE_ALWAYS ) );
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.h b/Examples/WhisperDesktop/TranscribeDlg.h
 --- a/Examples/WhisperDesktop/TranscribeDlg.h
 +++ b/Examples/WhisperDesktop/TranscribeDlg.h

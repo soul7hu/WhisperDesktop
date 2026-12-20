@@ -2304,7 +2304,10 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 	{
 		std::string details;
 		for(const auto& line:tail){if(!details.empty())details+="\n";details+=line;}
-		transcribeArgs.errorMessage=details.empty()?L"CrispASR returned a non-zero exit code.":CString(CA2W(details.c_str(),CP_UTF8));
+		if(details.empty())
+			transcribeArgs.errorMessage=L"CrispASR returned a non-zero exit code.";
+		else
+			transcribeArgs.errorMessage=CString(CA2W(details.c_str(),CP_UTF8));
 		return HRESULT_FROM_WIN32(ERROR_GEN_FAILURE);
 	}
 	if(format!=eOutputFormat::None)
