@@ -4451,7 +4451,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.h b/Examples/WhisperDesktop/T
 diff --git a/Examples/WhisperDesktop/LoadModelDlg.cpp b/Examples/WhisperDesktop/LoadModelDlg.cpp
 --- a/Examples/WhisperDesktop/LoadModelDlg.cpp
 +++ b/Examples/WhisperDesktop/LoadModelDlg.cpp
-@@ -15,228 +15,242 @@
+@@ -15,228 +15,241 @@
  	{
 -		HRESULT hr = appState.lastScreenLoad();
 -		switch( hr )
@@ -4923,7 +4923,7 @@ diff --git a/Examples/WhisperDesktop/LoadModelDlg.cpp b/Examples/WhisperDesktop/
 diff --git a/Examples/WhisperDesktop/LoadModelDlg.h b/Examples/WhisperDesktop/LoadModelDlg.h
 --- a/Examples/WhisperDesktop/LoadModelDlg.h
 +++ b/Examples/WhisperDesktop/LoadModelDlg.h
-@@ -11,62 +11,66 @@
+@@ -11,62 +11,65 @@
  	AppState& appState;
 -public:
 -	static constexpr UINT IDD = IDD_OPEN_MODEL;
