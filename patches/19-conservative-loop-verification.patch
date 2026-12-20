@@ -317,7 +317,7 @@ diff --git a/Examples/WhisperDesktop/AudioVerify.h b/Examples/WhisperDesktop/Aud
  
  	namespace detail
  	{
-@@ -825,274 +639,75 @@
+@@ -825,273 +639,74 @@
  			return dist[ dist.size() / 2 ];
  		}
  
@@ -646,7 +646,6 @@ diff --git a/Examples/WhisperDesktop/AudioVerify.h b/Examples/WhisperDesktop/Aud
  	}
 +
  } }
- 
 diff --git a/Tools/PortableTests/AudioVerifyTests.h b/Tools/PortableTests/AudioVerifyTests.h
 --- a/Tools/PortableTests/AudioVerifyTests.h
 +++ b/Tools/PortableTests/AudioVerifyTests.h
