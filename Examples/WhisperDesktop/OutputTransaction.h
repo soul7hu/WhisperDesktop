@@ -39,7 +39,7 @@ namespace WhisperDesktop
 			HRESULT hr = file_.GetSize( size );
 			if( FAILED( hr ) ) return hr;
 			if( size == 0 ) return HRESULT_FROM_WIN32( ERROR_NO_DATA );
-			hr = file_.Flush(); if( FAILED( hr ) ) return hr;
+			file_.Flush();
 			hr = file_.Close(); if( FAILED( hr ) ) return hr;
 			const DWORD flags = MOVEFILE_WRITE_THROUGH | ( replaceExisting ? MOVEFILE_REPLACE_EXISTING : 0 );
 			if( !MoveFileExW( stagingPath_.c_str(), finalPath_.c_str(), flags ) ) return HRESULT_FROM_WIN32( GetLastError() );
