@@ -118,7 +118,12 @@ jobs:
           Apply-Patch 'patches/13-technical-refinement.patch'
           Apply-Patch 'patches/14-crispasr-engine.patch'
           Apply-Patch 'patches/15-crispasr-model-selection.patch'
-          git diff --check
+          # git apply --ignore-whitespace intentionally tolerates legacy context
+          # differences; normalize blank-line indentation in the one header where
+          # those differences can otherwise survive as tab-only lines.
+          $headerPath = Join-Path $buildDir 'Examples\WhisperDesktop\TranscribeDlg.h'
+          $headerText = [IO.File]::ReadAllText($headerPath)
+          $blankLinePattern = '(?m)^[ ' + [char]9 + ']+
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8
 
@@ -164,15 +169,12 @@ jobs:
           $missingFromPatches = @($manifest | Where-Object { $touched -notcontains $_ })
           $unexpectedPatchFiles = @($touched | Where-Object { $manifest -notcontains $_ })
 
-          # Ignore UTF-8 BOM, line-ending style, and whitespace on otherwise-empty
-          # lines. All nonblank source text and final-newline presence must match.
+          # Ignore only UTF-8 BOM and line-ending style. All source text, including
+          # final-newline presence, must otherwise match exactly.
           function Read-NormalizedSource([string] $path) {
             $text = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($path))
-            $text = $text.TrimStart([char]0xFEFF).Replace(([string][char]13 + [char]10), [string][char]10).Replace([string][char]13, [string][char]10)
-            $blankLinePattern = '(?m)^[ ' + [char]9 + ']+$'
-            return [regex]::Replace($text, $blankLinePattern, '')
+            return $text.TrimStart([char]0xFEFF).Replace(([string][char]13 + [char]10), [string][char]10).Replace([string][char]13, [string][char]10)
           }
-
           $contentMismatches = @()
           foreach ($relative in $manifest) {
             $prPath = Join-Path $env:GITHUB_WORKSPACE $relative
@@ -653,7 +655,60 @@ jobs:
           ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: ./portable-tests
-, '')
+
+          $headerText = [regex]::Replace($headerText, $blankLinePattern, '')
+          [IO.File]::WriteAllText($headerPath, $headerText, [Text.UTF8Encoding]::new($false))
+          git diff --check
+          if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
+          Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8
+
+      - name: Verify the patch set reproduces the branch
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Compare three independent views: PR source changes, patch-touched files,
+          # and normalized source contents. Filename-only checks are not sufficient.
+          $sourceExtensions = @('.c', '.cpp', '.h', '.hlsl', '.hlsli', '.vcxproj', '.filters', '.rc', '.sln', '.props', '.cs')
+          $generatedPaths = @('Whisper/D3D/shaderNames.cpp', 'Whisper/D3D/shaderNames.h')
+          function Test-BuildSourcePath([string] $path) {
+            if ($path.StartsWith('.scratch/', [StringComparison]::OrdinalIgnoreCase)) { return $false }
+            $extension = [IO.Path]::GetExtension($path).ToLowerInvariant()
+            return ($sourceExtensions -contains $extension) -and ($generatedPaths -notcontains $path)
+          }
+
+          $manifestPath = Join-Path $env:GITHUB_WORKSPACE 'patches\expected-files.txt'
+          if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+            throw "Missing patch manifest in PR checkout: $manifestPath"
+          }
+          $manifest = @(Get-Content -LiteralPath $manifestPath -ErrorAction Stop |
+            Where-Object { $_ -and -not $_.StartsWith('#') } |
+            Sort-Object -Unique)
+
+          # Confirm that the manifest covers every changed source file in this PR.
+          $branchChanged = @(git -C $env:GITHUB_WORKSPACE diff --name-only 080e7e1037a3e5d322adf462a57e1cfe57c4da1f...HEAD)
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to list source changes in the PR checkout.' }
+          $branchSource = @($branchChanged | Where-Object { Test-BuildSourcePath $_ } | Sort-Object -Unique)
+          $missingFromManifest = @($branchSource | Where-Object { $manifest -notcontains $_ })
+          $unexpectedInManifest = @($manifest | Where-Object { $branchSource -notcontains $_ })
+
+          # The build worktree contains temporary patch files and copied docs.
+          # Filter by source extension so those helper files do not count as source edits.
+          Set-Location $env:BUILD_DIR
+          $tracked = @(git diff --name-only)
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to list tracked changes after patch application.' }
+          $untracked = @(git ls-files --others --exclude-standard)
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to list added files after patch application.' }
+          $touched = @(($tracked + $untracked) |
+            Where-Object { $_ -and (Test-BuildSourcePath $_) } |
+            Sort-Object -Unique)
+          $missingFromPatches = @($manifest | Where-Object { $touched -notcontains $_ })
+          $unexpectedPatchFiles = @($touched | Where-Object { $manifest -notcontains $_ })
+
+          # Ignore only UTF-8 BOM and line-ending style. All source text, including
+          # final-newline presence, must otherwise match exactly.
+          function Read-NormalizedSource([string] $path) {
+            $text = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($path))
+            return $text.TrimStart([char]0xFEFF).Replace(([string][char]13 + [char]10), [string][char]10).Replace([string][char]13, [string][char]10)
           }
           $contentMismatches = @()
           foreach ($relative in $manifest) {
