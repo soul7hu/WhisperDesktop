@@ -55,11 +55,18 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $buildDir = Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build'
           Remove-Item $buildDir -Recurse -Force -ErrorAction SilentlyContinue
+          $upstream = Get-Content (Join-Path $env:GITHUB_WORKSPACE '.github/upstream-sources.json') -Raw | ConvertFrom-Json
+          $basePin = $upstream.buildPins.nativeBase
+          if ($basePin.repository -ne 'soul7hu/WhisperDesktop' -or $basePin.ref -ne 'master') { throw 'Unexpected clean-source base repository or ref.' }
+          $baseCommit = [string]$basePin.commit
+          if ($baseCommit.Length -ne 40 -or $baseCommit -match '[^0-9a-f]') { throw 'Clean-source base commit is not a full Git SHA.' }
           git fetch origin master
           if ($LASTEXITCODE -ne 0) { throw 'Could not fetch master' }
+          git cat-file -e "$baseCommit^{commit}"
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned clean-source base commit was not found in the repository.' }
           git config core.autocrlf false
           git config core.whitespace cr-at-eol
-          git worktree add --detach $buildDir 080e7e1037a3e5d322adf462a57e1cfe57c4da1f
+          git worktree add --detach $buildDir $baseCommit
           if ($LASTEXITCODE -ne 0) { throw 'Could not create clean source worktree' }
 
           $patchDir = Join-Path $buildDir 'patches'
