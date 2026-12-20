@@ -515,10 +515,11 @@ namespace WhisperDesktop { namespace AudioVerify
 			std::vector<Entry> entries;
 			size_t suspects=0,kept=0,replaced=0,unchanged=0,decodes=0,failedDecodes=0;
 			double decodedSeconds=0;
-			bool tooBroken=false,decoderUnavailable=false,unresolved=false,cancelled=false;
+			bool tooBroken=false,decoderUnavailable=false,unresolved=false,cancelled=false,verificationFailed=false;
 			bool changed()const{return replaced>0;}
 			std::string summary()const
 			{
+				if(verificationFailed)return "Audio check failed; original subtitles were preserved.";
 				if(!suspects)return "";char b[320];
 				if(tooBroken)std::snprintf(b,sizeof b,"Audio check: %zu repeated spans; too many to repair safely, original subtitles preserved.",suspects);
 				else std::snprintf(b,sizeof b,"Audio check: %zu repeated spans; %zu confirmed, %zu corrected, %zu kept because evidence was inconclusive.",suspects,kept,replaced,unchanged);
@@ -646,6 +647,14 @@ namespace WhisperDesktop { namespace AudioVerify
 			if(ratios.empty())return AudioEvidence::Unknown;std::sort(ratios.begin(),ratios.end());ratio=ratios[ratios.size()/2];
 			if(ratio<=o.sameAudioRatio)return AudioEvidence::Same;if(ratio>=o.differentAudioRatio)return AudioEvidence::Different;return AudioEvidence::Unclear;
 		}
+		template<class Edit>
+		inline void applyTransactionally( std::vector<Cue>& cues, Edit edit )
+		{
+			std::vector<Cue> staged = cues;
+			edit( staged );
+			cues.swap( staged );
+		}
+
 	}
 
 	// A repeated span is replaced only when the audio is clearly different AND a clean, confident
@@ -696,9 +705,28 @@ namespace WhisperDesktop { namespace AudioVerify
 			}
 			rep.entries.push_back(std::move(e));
 		}
-		if(rep.cancelled)return rep;std::sort(replacements.begin(),replacements.end(),[](const Replacement&a,const Replacement&b){return a.span.first>b.span.first;});
-		for(const Replacement& r:replacements){const size_t a=r.span.first,b=r.span.last;if(a>cues.size()||b>cues.size()||a>b)continue;cues.erase(cues.begin()+a,cues.begin()+b);cues.insert(cues.begin()+a,r.cues.begin(),r.cues.end());}
-		rep.decoderUnavailable=rep.decodes>0&&rep.failedDecodes==rep.decodes;return rep;
+		if( rep.cancelled ) return rep;
+		std::sort( replacements.begin(), replacements.end(),
+			[]( const Replacement& a, const Replacement& b ) { return a.span.first > b.span.first; } );
+
+		// Apply all edits to a private copy first. If copying or insertion allocates unsuccessfully,
+		// the caller keeps the complete original cue list rather than a partially repaired one.
+		if( !replacements.empty() )
+		{
+			detail::applyTransactionally( cues, [ & ]( std::vector<Cue>& staged )
+			{
+				for( const Replacement& r : replacements )
+				{
+					const size_t a = r.span.first, b = r.span.last;
+					if( a > staged.size() || b > staged.size() || a > b )
+						continue;
+					staged.erase( staged.begin() + a, staged.begin() + b );
+					staged.insert( staged.begin() + a, r.cues.begin(), r.cues.end() );
+				}
+			} );
+		}
+		rep.decoderUnavailable = rep.decodes > 0 && rep.failedDecodes == rep.decodes;
+		return rep;
 	}
 
 } }

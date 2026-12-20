@@ -111,6 +111,28 @@ namespace AudioVerifyTests
 		};
 #define AV_CHECK( x ) check( ( x ), #x, __LINE__ )
 
+		// ---- transactional cue replacement
+		{
+			std::vector<Cue> cues{ cue( 0, 1, "original subtitle" ) };
+			bool threw = false;
+			try
+			{
+				detail::applyTransactionally( cues, []( std::vector<Cue>& staged )
+				{
+					staged[ 0 ].text = "partially edited";
+					throw 1;
+				} );
+			}
+			catch( ... ) { threw = true; }
+			AV_CHECK( threw && cues.size() == 1 && cues[ 0 ].text == "original subtitle" );
+
+			detail::applyTransactionally( cues, []( std::vector<Cue>& staged )
+			{
+				staged[ 0 ].text = "committed subtitle";
+			} );
+			AV_CHECK( cues.size() == 1 && cues[ 0 ].text == "committed subtitle" );
+		}
+
 		// ---- text
 		AV_CHECK( normalize( "Hello, World!" ) == normalize( "hello   world" ) );
 		AV_CHECK( normalize( u8"\u0643\u062A\u0627\u0628" ) == normalize( u8"\u06A9\u062A\u0627\u0628" ) );

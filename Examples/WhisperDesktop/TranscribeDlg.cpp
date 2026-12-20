@@ -1669,13 +1669,14 @@ namespace
 				[ &decoder ]( uint64_t a, uint64_t b, Candidate& out ) { return decoder.decode( a, b, out ); },
 				[ &cancel ]() { return cancel.load( std::memory_order_relaxed ); } );
 		}
-		catch( const std::exception& )
+		catch( ... )
 		{
-			// verify() changes the cues only at its very end
+			// Any verifier failure must fail closed: keep the original cues and report the problem.
 			report = Report{};
-			report.suspects = 1;
 			report.decodes = report.failedDecodes = 1;
 			report.decoderUnavailable = true;
+			report.unresolved = true;
+			report.verificationFailed = true;
 		}
 		return report;
 	}
@@ -1683,7 +1684,7 @@ namespace
 	// Next to the subtitles: every suspicious span with what the audio said about it
 	void writeAuditReport( const CString& outputPath, const WhisperDesktop::AudioVerify::Report& report )
 	{
-		if( report.entries.empty() || outputPath.IsEmpty() )
+		if( ( report.entries.empty() && !report.verificationFailed ) || outputPath.IsEmpty() )
 			return;
 		try
 		{
