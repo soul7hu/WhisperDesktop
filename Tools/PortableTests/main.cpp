@@ -3,6 +3,7 @@
 #include "../../Examples/WhisperDesktop/TechnicalRefinement.h"
 #include "../../Whisper/Whisper/DecodeFallback.h"
 #include "../../Whisper/Whisper/CheckedTensorSize.h"
+#include "../../Whisper/Whisper/AudioWindowEvidence.h"
 #include "../../Whisper/Whisper/TranscribeCppGguf.h"
 #include "../../Whisper/Whisper/DtwWordTiming.h"
 #include "../../Examples/WhisperDesktop/GgufCli.h"
@@ -168,6 +169,32 @@ static bool testCheckedTensorSizes()
 	return true;
 }
 
+
+static bool testAudioWindowEvidence()
+{
+	using Whisper::AudioWindowEvidence::measure;
+	std::vector<float> silent( 2 * Whisper::AudioWindowEvidence::sampleRate, 0.0f );
+	const auto zero = measure( silent.data(), silent.size() );
+	if( !zero.valid || !zero.nearDigitalSilence() || zero.peak != 0.0f || zero.rms != 0.0 )
+		return false;
+
+	// Tiny dither remains below the deliberately strict digital-silence threshold.
+	silent[ 1000 ] = 5.0e-8f;
+	if( !measure( silent.data(), silent.size() ).nearDigitalSilence() )
+		return false;
+
+	// Even very quiet but non-zero input is preserved for normal decoding.
+	silent[ 1000 ] = 1.0e-6f;
+	if( measure( silent.data(), silent.size() ).nearDigitalSilence() )
+		return false;
+	std::fill( silent.begin(), silent.end(), 1.0e-5f );
+	if( measure( silent.data(), silent.size() ).nearDigitalSilence() )
+		return false;
+
+	const float invalid[] = { 0.0f, std::numeric_limits<float>::quiet_NaN() };
+	return !measure( invalid, 2 ).valid && !measure( nullptr, 0 ).valid;
+}
+
 int main()
 {
 	if( !testGgufGpt2ByteDecoding() )
@@ -178,6 +205,11 @@ int main()
 	if( !testCheckedTensorSizes() )
 	{
 		std::puts( "checked tensor-size regression test failed" );
+		return 1;
+	}
+	if( !testAudioWindowEvidence() )
+	{
+		std::puts( "conservative PCM window-evidence regression test failed" );
 		return 1;
 	}
 	if( !testTranscribeCppGgufTensorAliases() )
