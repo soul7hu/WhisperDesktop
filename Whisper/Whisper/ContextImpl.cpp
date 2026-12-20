@@ -626,17 +626,14 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 					const auto evidence = AudioWindowEvidence::measure( pcm + sampleStart, static_cast<size_t>( sampleEnd - sampleStart ) );
 					if( evidence.nearDigitalSilence() )
 					{
-						if( advance > 0 )
-						{
-							logDebug( u8"%s: near-digital-silence window %s to %s (peak %.3g, RMS %.3g); decode skipped",
-								__func__, to_timestamp( seek ).c_str(), to_timestamp( seek + advance ).c_str(),
-								evidence.peak, evidence.rms );
-							prompt_past.clear();
-							seek += advance;
-							silentWindowsSkipped++;
-							silentCentisecondsSkipped += advance;
-							continue;
-						}
+						logDebug( u8"%s: near-digital-silence window %s to %s (peak %.3g, RMS %.3g); decode skipped",
+							__func__, to_timestamp( seek ).c_str(), to_timestamp( seek + advance ).c_str(),
+							evidence.peak, evidence.rms );
+						prompt_past.clear();
+						seek += advance;
+						silentWindowsSkipped++;
+						silentCentisecondsSkipped += advance;
+						continue;
 					}
 				}
 			}
