@@ -1,0 +1,548 @@
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -6,9 +6,12 @@
+ #include "GgufCli.h"
+ #include "AudioVerify.h"
+ #include "OutputPath.h"
++#include "OutputTransaction.h"
++#include "TranscriptionOutcome.h"
+ #include "TechnicalRefinement.h"
+ #include "TranscriptEditor.h"
+ #include <deque>
++#include <new>
+ #include <mfapi.h>
+ #include <mfidl.h>
+ #include <mfreadwrite.h>
+@@ -46,7 +49,8 @@
+ 	transcribeStageBuiltin,
+ 	transcribeStageLoadingCrispAsr,
+ 	transcribeStageRunningCrispAsr,
+-	transcribeStageVerifyingAudio
++	transcribeStageVerifyingAudio,
++	transcribeStageCommitting
+ };
+ 
+ namespace
+@@ -314,7 +318,8 @@
+ {
+ 	Idle = 0,
+ 	Running = 1,
+-	Stopping = 2
++	Stopping = 2,
++	Committing = 3
+ };
+ 
+ // CBN_SELCHANGE notification for IDC_OUTPUT_FORMAT combobox
+@@ -1078,11 +1083,19 @@
+ 	switch( transcribeArgs.visualState.load( std::memory_order_relaxed ) )
+ 	{
+ 	case eVisualState::Running:
+-		transcribeArgs.visualState.store( eVisualState::Stopping, std::memory_order_relaxed );
+-		transcribeArgs.cancelRequested.store( true, std::memory_order_relaxed );
+-		transcribeButton.EnableWindow( FALSE );
++	{
++		auto expected = eVisualState::Running;
++		if( transcribeArgs.visualState.compare_exchange_strong(
++			expected, eVisualState::Stopping, std::memory_order_acq_rel, std::memory_order_acquire ) )
++		{
++			transcribeArgs.cancelRequested.store( true, std::memory_order_release );
++			transcribeButton.SetWindowText( L"Cancelling..." );
++			transcribeButton.EnableWindow( FALSE );
++		}
+ 		return;
++	}
+ 	case eVisualState::Stopping:
++	case eVisualState::Committing:
+ 		return;
+ 	}
+ 
+@@ -1162,19 +1175,26 @@
+ 	cbTranslate.saveSelection( appState );
+ 	appState.stringStore( regValInput, transcribeArgs.pathMedia );
+ 
+-	transcribeArgs.useVad = !transcribeArgs.useCrispAsr && ( vadEnabled.GetCheck() == BST_CHECKED );
+ 	transcribeArgs.cancelRequested.store( false, std::memory_order_relaxed );
+ 	transcribeArgs.noSpeechDetected.store( false, std::memory_order_relaxed );
+-	vadModelPath.GetWindowText( transcribeArgs.pathVadModel );
+-	if( transcribeArgs.useVad && ( transcribeArgs.pathVadModel.IsEmpty() || !PathFileExists( transcribeArgs.pathVadModel ) ) )
++	transcribeArgs.useVad = false;
++	transcribeArgs.useVulkan = false;
++	// CrispASR has different capabilities. Do not overwrite the user's saved Whisper profile
++	// with the disabled effective values required only for this one CrispASR job.
++	if( !transcribeArgs.useCrispAsr )
+ 	{
+-		transcribeError( L"Silero VAD model not found. Select the silero_vad.onnx model file.", HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND ) );
+-		return;
++		transcribeArgs.useVad = ( vadEnabled.GetCheck() == BST_CHECKED );
++		vadModelPath.GetWindowText( transcribeArgs.pathVadModel );
++		if( transcribeArgs.useVad && ( transcribeArgs.pathVadModel.IsEmpty() || !PathFileExists( transcribeArgs.pathVadModel ) ) )
++		{
++			transcribeError( L"Silero VAD model not found. Select the silero_vad.onnx model file.", HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND ) );
++			return;
++		}
++		appState.stringStore( regValVadModel, transcribeArgs.pathVadModel );
++		appState.dwordStore( regValVadEnabled, transcribeArgs.useVad ? 1u : 0u );
++		transcribeArgs.useVulkan = ( vulkanEnabled.GetCheck() == BST_CHECKED );
++		appState.dwordStore( regValVulkanEnabled, transcribeArgs.useVulkan ? 1u : 0u );
+ 	}
+-	appState.stringStore( regValVadModel, transcribeArgs.pathVadModel );
+-	appState.dwordStore( regValVadEnabled, transcribeArgs.useVad ? 1u : 0u );
+-	transcribeArgs.useVulkan = !transcribeArgs.useCrispAsr && ( vulkanEnabled.GetCheck() == BST_CHECKED );
+-	appState.dwordStore( regValVulkanEnabled, transcribeArgs.useVulkan ? 1u : 0u );
+ 
+ 	setPending( true );
+ 	::SetWindowText( GetDlgItem( IDC_PENDING_TEXT ), L"Starting transcription..." );
+@@ -1186,28 +1206,76 @@
+ 
+ void __stdcall TranscribeDlg::poolCallback() noexcept
+ {
+-	// Write into a temporary file, so a failed or cancelled run can't destroy an existing result
+ 	const CString finalPath = transcribeArgs.pathOutput;
+ 	const bool hasOutput = transcribeArgs.format != eOutputFormat::None;
+-	if( hasOutput )
+-		transcribeArgs.pathOutput = finalPath + L".part";
+-	HRESULT hr = transcribe();
++	WhisperDesktop::OutputTransaction transaction;
++	CAtlFile unusedOutput;
++	HRESULT hr = S_OK;
++
++	try
++	{
++		if( hasOutput )
++		{
++			const std::wstring destination( (LPCWSTR)finalPath, (size_t)finalPath.GetLength() );
++			hr = transaction.begin( destination );
++			if( FAILED( hr ) )
++				transcribeArgs.errorMessage = L"Could not create a unique temporary output file.";
++			else
++				transcribeArgs.pathOutput = CString( transaction.stagingPath().c_str() );
++		}
++		if( SUCCEEDED( hr ) )
++			hr = transcribe( hasOutput ? transaction.file() : unusedOutput );
++	}
++	catch( const std::bad_alloc& )
++	{
++		hr = E_OUTOFMEMORY;
++		transcribeArgs.errorMessage = L"Not enough memory to complete the transcription job.";
++	}
++	catch( ... )
++	{
++		hr = E_FAIL;
++		transcribeArgs.errorMessage = L"An unexpected error interrupted the transcription job.";
++	}
++
++	// This CAS is the cancellation/commit boundary: Stop wins before this point,
++	// otherwise the UI can no longer cancel the final publication.
++	auto expected = eVisualState::Running;
++	const bool commitPermit = transcribeArgs.visualState.compare_exchange_strong(
++		expected, eVisualState::Committing, std::memory_order_acq_rel, std::memory_order_acquire );
++	const auto outcome = WhisperDesktop::classifyTranscriptionOutcome(
++		SUCCEEDED( hr ), !commitPermit || transcribeArgs.cancelRequested.load( std::memory_order_acquire ) );
++	if( commitPermit )
++		PostMessage( WM_CALLBACK_STAGE, transcribeStageCommitting, 0 );
++
+ 	if( hasOutput )
+ 	{
+-		WIN32_FILE_ATTRIBUTE_DATA info{};
+-		// Every writer emits at least the UTF-8 BOM, an empty file means nothing was written
+-		const bool written = GetFileAttributesExW( transcribeArgs.pathOutput, GetFileExInfoStandard, &info ) && info.nFileSizeLow != 0;
+-		if( SUCCEEDED( hr ) && written )
++		const WhisperDesktop::TranscriptionResult result{ outcome, transcribeArgs.outputUnits };
++		if( WhisperDesktop::shouldPublish( result ) )
+ 		{
+-			const DWORD moveFlags = transcribeArgs.replaceOutput ? MOVEFILE_REPLACE_EXISTING : 0;
+-			if( !MoveFileExW( transcribeArgs.pathOutput, finalPath, moveFlags ) )
++			const HRESULT publishHr = transaction.publishTranscript( transcribeArgs.replaceOutput );
++			if( FAILED( publishHr ) )
+ 			{
+-				hr = HRESULT_FROM_WIN32( GetLastError() );
+-				DeleteFileW( transcribeArgs.pathOutput );
++				hr = publishHr;
++				transcribeArgs.errorMessage = L"Transcription finished, but the completed output could not be published.";
+ 			}
++			else
++			{
++				const HRESULT auditHr = transaction.publishAuditReport();
++				if( FAILED( auditHr ) )
++				{
++					if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"\n";
++					transcribeArgs.vadNote += L"Warning: the transcript was saved, but its audio-verification report could not be published.";
++				}
++			}
+ 		}
+-		else
+-			DeleteFileW( transcribeArgs.pathOutput );
++		else if( outcome == WhisperDesktop::TranscriptionOutcome::Completed )
++		{
++			hr = HRESULT_FROM_WIN32( ERROR_NO_DATA );
++			transcribeArgs.errorMessage = L"No transcript cues were produced. No output file was published, and any existing transcript was preserved.";
++		}
++		else if( outcome == WhisperDesktop::TranscriptionOutcome::Stopped )
++			hr = S_OK;
++
+ 		transcribeArgs.pathOutput = finalPath;
+ 	}
+ 	PostMessage( WM_CALLBACK_STATUS, (WPARAM)hr );
+@@ -1271,14 +1339,10 @@
+ 		return 0;
+ 	}
+ 
+-	if( prematurely && transcribeArgs.crispAsrUsed )
+-	{
+-		MessageBox( L"CrispASR transcription was stopped. The incomplete output was discarded.", L"Transcription stopped", MB_OK | MB_ICONINFORMATION );
+-		return 0;
+-	}
+-	if( prematurely && transcribeArgs.vulkanUsed )
++	if( prematurely )
+ 	{
+-		MessageBox( L"Vulkan transcription was stopped before completion. This engine only saves its result at the end, so no output file was saved.", L"Transcription stopped", MB_OK | MB_ICONINFORMATION );
++		MessageBox( L"Transcription was cancelled. No output was published; any existing transcript was preserved.",
++			L"Transcription stopped", MB_OK | MB_ICONINFORMATION );
+ 		return 0;
+ 	}
+ 
+@@ -1333,6 +1397,11 @@
+ 	case transcribeStageLoadingCrispAsr: text = L"Preparing audio for CrispASR..."; break;
+ 	case transcribeStageRunningCrispAsr: text = L"Transcribing with CrispASR..."; break;
+ 	case transcribeStageVerifyingAudio: text = L"Checking suspicious subtitles against the audio..."; break;
++	case transcribeStageCommitting:
++		text = L"Saving the completed transcript...";
++		transcribeButton.SetWindowText( L"Saving..." );
++		transcribeButton.EnableWindow( FALSE );
++		break;
+ 	}
+ 	::SetWindowText( GetDlgItem( IDC_PENDING_TEXT ), text );
+ 	if( stage == transcribeStageLoadingVulkan )
+@@ -2158,6 +2227,7 @@
+ 		segments[ i ].countTokens = 0;
+ 	}
+ 
++	transcribeArgs.outputUnits = segments.size();
+ 	transcribeArgs.mediaDuration = durationTicks;
+ 	transcribeArgs.vulkanUsed = true;
+ 	transcribeArgs.vadNote = notes;
+@@ -2258,7 +2328,7 @@
+ 	CString vadModel=appState.stringLoad(L"crispAsrVadModel");
+ 	CString hotwords=appState.stringLoad(L"crispAsrHotwords");
+ 	CString extra=appState.stringLoad(L"crispAsrExtraFlags");
+-	const bool autoDownload=appState.dwordLoad(L"crispAsrAutoDownload",1u)!=0;
++	const bool autoDownload=appState.dwordLoad( L"crispAsrAutoDownload", 0u )!=0;
+ 	const bool useVad=appState.dwordLoad(L"crispAsrVad",0u)!=0;
+ 	const bool splitPunct=appState.dwordLoad(L"crispAsrSplitPunct",1u)!=0;
+ 	const bool warmup=appState.dwordLoad(L"crispAsrWarmup",0u)!=0;
+@@ -2411,13 +2481,17 @@
+ 		}
+ 		HRESULT copyHr=copyCrispOutput(folder.path+L"out"+ext,outputFile);
+ 		if(FAILED(copyHr)){transcribeArgs.errorMessage=L"CrispASR completed but did not create the requested output file.";return copyHr;}
++		ULONGLONG outputBytes = 0;
++		CHECK( outputFile.GetSize( outputBytes ) );
++		transcribeArgs.outputUnits = outputBytes > 0 ? 1u : 0u;
+ 	}
+ 	progressCallback(0.99);
+ 	return S_OK;
+ }
+ 
+-HRESULT TranscribeDlg::transcribe()
++HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
+ {
++	transcribeArgs.outputUnits = 0;
+ 	transcribeArgs.startTime = GetTickCount64();
+ 	clearLastError();
+ 	transcribeArgs.errorMessage = L"";
+@@ -2444,10 +2518,6 @@
+ 			return S_OK;
+ 	}
+ 
+-	CAtlFile outputFile;
+-	if( format != eOutputFormat::None )
+-		CHECK( outputFile.Create( transcribeArgs.pathOutput, GENERIC_WRITE, 0, CREATE_ALWAYS ) );
+-
+ 	if( transcribeArgs.useCrispAsr )
+ 		return transcribeCrispAsr( reader, outputFile, format );
+ 
+@@ -2687,6 +2757,7 @@
+ 		const sSegment* outSegments = allSegments.data();
+ 		size_t outCount = allSegments.size();
+ 		auditResult( outSegments, outCount, pcm, sampleCount, &detectedSpeech );
++		transcribeArgs.outputUnits = format == eOutputFormat::SubRipWords ? allSegments.size() : outCount;
+ 
+ 		switch( format )
+ 		{
+@@ -2738,6 +2809,7 @@
+ 	const sSegment* outSegments = segments;
+ 	size_t outCount = len.countSegments;
+ 	auditResult( outSegments, outCount, fullBuffer ? fullBuffer->getPcmMono() : nullptr, fullBuffer ? fullBuffer->countSamples() : 0, nullptr );
++	transcribeArgs.outputUnits = format == eOutputFormat::SubRipWords ? len.countSegments : outCount;
+ 
+ 	switch( format )
+ 	{
+@@ -2966,7 +3038,7 @@
+ HRESULT __cdecl TranscribeDlg::encoderBeginCallback( Whisper::iContext* ctx, void* user_data ) noexcept
+ {
+ 	TranscribeDlg* dlg = (TranscribeDlg*)user_data;
+-	const eVisualState visualState = dlg->transcribeArgs.visualState.load( std::memory_order_relaxed );
++	const eVisualState visualState = dlg->transcribeArgs.visualState.load( std::memory_order_acquire );
+ 	switch( visualState )
+ 	{
+ 	case eVisualState::Idle:
+@@ -2975,6 +3047,8 @@
+ 		return S_OK;
+ 	case eVisualState::Stopping:
+ 		return S_FALSE;
++	case eVisualState::Committing:
++		return E_UNEXPECTED;
+ 	default:
+ 		return E_UNEXPECTED;
+ 	}
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.h b/Examples/WhisperDesktop/TranscribeDlg.h
+--- a/Examples/WhisperDesktop/TranscribeDlg.h
++++ b/Examples/WhisperDesktop/TranscribeDlg.h
+@@ -1,5 +1,7 @@
+ #pragma once
+ #include <atomic>
++#include <cstddef>
++#include <atlfile.h>
+ #include "AppState.h"
+ #include "Utils/WTL/atlddx.h"
+ #include "Utils/WTL/atlcrack.h"
+@@ -144,6 +146,7 @@
+ 		bool vulkanUsed = false;
+ 		// The final destination may be replaced only after an explicit Yes response.
+ 		bool replaceOutput = false;
++		std::size_t outputUnits = 0;
+ 		CString vulkanSkipReason;
+ 		CString pathVadModel;
+ 		// Shown after the run: what the speech detection did
+@@ -158,7 +161,7 @@
+ 	LRESULT onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled );
+ 	LRESULT onCallbackStage( UINT, WPARAM stage, LPARAM, BOOL& bHandled );
+ 
+-	HRESULT transcribe();
++	HRESULT transcribe( CAtlFile& outputFile );
+ 	HRESULT transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audioReader, CAtlFile& outputFile, eOutputFormat format );
+ 		// S_OK: done, or stopped. S_FALSE: the engine is not usable here, transcribeArgs.vadNote tells why, the caller continues with the built-in engine
+ 		HRESULT transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format );
+diff --git a/Examples/WhisperDesktop/LoadModelDlg.cpp b/Examples/WhisperDesktop/LoadModelDlg.cpp
+--- a/Examples/WhisperDesktop/LoadModelDlg.cpp
++++ b/Examples/WhisperDesktop/LoadModelDlg.cpp
+@@ -61,7 +61,7 @@
+ 			crispWriteText(m_hWnd,IDC_CASR_VAD_MODEL,appState.stringLoad(L"crispAsrVadModel"));
+ 			crispWriteText(m_hWnd,IDC_CASR_HOTWORDS,appState.stringLoad(L"crispAsrHotwords"));
+ 			crispWriteText(m_hWnd,IDC_CASR_EXTRA_FLAGS,appState.stringLoad(L"crispAsrExtraFlags"));
+-			::CheckDlgButton(m_hWnd,IDC_CASR_AUTO_DOWNLOAD,appState.dwordLoad(L"crispAsrAutoDownload",1u)?BST_CHECKED:BST_UNCHECKED);
++			::CheckDlgButton(m_hWnd,IDC_CASR_AUTO_DOWNLOAD,appState.dwordLoad( L"crispAsrAutoDownload", 0u )?BST_CHECKED:BST_UNCHECKED);
+ 			::CheckDlgButton(m_hWnd,IDC_CASR_VAD,appState.dwordLoad(L"crispAsrVad",0u)?BST_CHECKED:BST_UNCHECKED);
+ 			::CheckDlgButton(m_hWnd,IDC_CASR_SPLIT_PUNCT,appState.dwordLoad(L"crispAsrSplitPunct",1u)?BST_CHECKED:BST_UNCHECKED);
+ 			::CheckDlgButton(m_hWnd,IDC_CASR_WARMUP,appState.dwordLoad(L"crispAsrWarmup",0u)?BST_CHECKED:BST_UNCHECKED);
+@@ -247,7 +247,7 @@
+ 		if( backend.IsEmpty() ) backend = L"parakeet";
+ 		if( path.IsEmpty() || path.CompareNoCase( L"auto" ) == 0 )
+ 		{
+-			if( appState.dwordLoad( L"crispAsrAutoDownload", 1u ) == 0u )
++			if( appState.dwordLoad( L"crispAsrAutoDownload", 0u ) == 0u )
+ 				return validationError( L"Select a local model or enable automatic model downloads in CrispASR options." );
+ 			appState.stringStore( L"crispAsrModel", L"auto" );
+ 		}
+diff --git a/Examples/WhisperDesktop/GgufCli.h b/Examples/WhisperDesktop/GgufCli.h
+--- a/Examples/WhisperDesktop/GgufCli.h
++++ b/Examples/WhisperDesktop/GgufCli.h
+@@ -15,7 +15,7 @@
+ 
+ 	inline std::wstring batchCommand( const Options& o )
+ 	{
+-		std::wstring cmd = quoteArgument( o.executable ) + L" -m " + quoteArgument( o.model );
++		std::wstring cmd = quoteArgument( o.executable ) + L" -q -m " + quoteArgument( o.model );
+ 		cmd += L" --backend vulkan --timestamps segment --batch input.list --batch-jsonl";
+ 		if( o.language != "auto" ) cmd += L" -l " + quoteArgument( std::wstring( o.language.begin(), o.language.end() ) );
+ 		if( o.translate ) cmd += L" --translate";
+diff --git a/Whisper/Whisper/ContextImpl.cpp b/Whisper/Whisper/ContextImpl.cpp
+--- a/Whisper/Whisper/ContextImpl.cpp
++++ b/Whisper/Whisper/ContextImpl.cpp
+@@ -808,6 +808,7 @@
+ 		{
+ 			logError( u8"%s: retries exhausted; skipping [%d,%d) cs", __func__, seek, seek + 100 );
+ 			prompt_past.clear();
++			history = Fallback::History{};
+ 			seek += 100;
+ 			continue;
+ 		}
+diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
+--- a/Tools/PortableTests/main.cpp
++++ b/Tools/PortableTests/main.cpp
+@@ -8,6 +8,7 @@
+ #include "../../Whisper/Whisper/DtwWordTiming.h"
+ #include "../../Examples/WhisperDesktop/GgufCli.h"
+ #include "../../Examples/WhisperDesktop/OutputPath.h"
++#include "../../Examples/WhisperDesktop/TranscriptionOutcome.h"
+ #include "AudioVerifyTests.h"
+ #include <cstdio>
+ #include <algorithm>
+@@ -253,6 +254,14 @@
+ 		return 1;
+ 	}
+ 	using namespace WhisperDesktop;
++	CHECK_TRUE( classifyTranscriptionOutcome( true, false ) == TranscriptionOutcome::Completed );
++	CHECK_TRUE( classifyTranscriptionOutcome( true, true ) == TranscriptionOutcome::Stopped );
++	CHECK_TRUE( classifyTranscriptionOutcome( false, false ) == TranscriptionOutcome::Failed );
++	CHECK_TRUE( shouldPublish( { TranscriptionOutcome::Completed, 1 } ) );
++	CHECK_TRUE( !shouldPublish( { TranscriptionOutcome::Completed, 0 } ) );
++	CHECK_TRUE( !shouldPublish( { TranscriptionOutcome::Stopped, 12 } ) );
++	CHECK_TRUE( !shouldPublish( { TranscriptionOutcome::Failed, 12 } ) );
++
+ 	constexpr size_t s = VadPlan::sampleRate;
+ 	constexpr uint64_t sec = 10'000'000;
+ 
+@@ -454,6 +463,7 @@
+ 		CHECK_TRUE( route( 0x46554747, true ) == Route::Builtin && route( 0, false ) == Route::Builtin );
+ 		Options o; o.language = "fa"; o.model = L"a b.gguf";
+ 		CHECK_TRUE( batchCommand( o ).find( L"\"a b.gguf\"" ) != std::wstring::npos );
++		CHECK_TRUE( batchCommand( o ).find( L" -q -m " ) != std::wstring::npos );
+ 		const char* head = R"({"type":"batch_header","load_ms":12})";
+ 		Batch b;
+ 		CHECK_TRUE( b.parse( head ) && !b.complete() );
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+@@ -113,6 +113,8 @@
+     <ClInclude Include="TranscribeDlg.h" />
+     <ClInclude Include="TranscriptEditor.h" />
+     <ClInclude Include="OutputPath.h" />
++    <ClInclude Include="OutputTransaction.h" />
++    <ClInclude Include="TranscriptionOutcome.h" />
+     <ClInclude Include="TechnicalRefinement.h" />
+     <ClInclude Include="SileroVad.h" />
+     <ClInclude Include="Utils\miscUtils.h" />
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+@@ -64,6 +64,12 @@
+     <ClInclude Include="OutputPath.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
++    <ClInclude Include="OutputTransaction.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="TranscriptionOutcome.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
+     <ClInclude Include="TechnicalRefinement.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
+diff --git a/Examples/WhisperDesktop/OutputTransaction.h b/Examples/WhisperDesktop/OutputTransaction.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/OutputTransaction.h
+@@ -0,0 +1,90 @@
++#pragma once
++#include <windows.h>
++#include <atlfile.h>
++#include <string>
++namespace WhisperDesktop
++{
++	class OutputTransaction
++	{
++	public:
++		OutputTransaction() = default;
++		OutputTransaction( const OutputTransaction& ) = delete;
++		OutputTransaction& operator=( const OutputTransaction& ) = delete;
++		~OutputTransaction() noexcept { cleanup(); }
++		HRESULT begin( const std::wstring& finalPath ) noexcept
++		{
++			if( finalPath.empty() ) return E_INVALIDARG;
++			try { finalPath_ = finalPath; } catch( ... ) { return E_OUTOFMEMORY; }
++			static volatile LONG sequence = 0;
++			for( unsigned attempt = 0; attempt < 32; ++attempt )
++			{
++				std::wstring candidate;
++				try {
++					candidate = finalPath_ + L".part." + std::to_wstring( GetCurrentProcessId() ) + L"." +
++						std::to_wstring( GetTickCount64() ) + L"." +
++						std::to_wstring( static_cast<unsigned long>( InterlockedIncrement( &sequence ) ) );
++				} catch( ... ) { return E_OUTOFMEMORY; }
++				const HRESULT hr = file_.Create( candidate.c_str(), GENERIC_WRITE, 0, CREATE_NEW, FILE_ATTRIBUTE_NORMAL );
++				if( SUCCEEDED( hr ) ) { stagingPath_.swap( candidate ); return S_OK; }
++				if( hr != HRESULT_FROM_WIN32( ERROR_FILE_EXISTS ) && hr != HRESULT_FROM_WIN32( ERROR_ALREADY_EXISTS ) ) return hr;
++			}
++			return HRESULT_FROM_WIN32( ERROR_FILE_EXISTS );
++		}
++		CAtlFile& file() noexcept { return file_; }
++		const std::wstring& stagingPath() const noexcept { return stagingPath_; }
++		HRESULT publishTranscript( bool replaceExisting ) noexcept
++		{
++			if( stagingPath_.empty() || finalPath_.empty() ) return E_UNEXPECTED;
++			ULONGLONG size = 0;
++			HRESULT hr = file_.GetSize( size );
++			if( FAILED( hr ) ) return hr;
++			if( size == 0 ) return HRESULT_FROM_WIN32( ERROR_NO_DATA );
++			hr = file_.Flush(); if( FAILED( hr ) ) return hr;
++			hr = file_.Close(); if( FAILED( hr ) ) return hr;
++			const DWORD flags = MOVEFILE_WRITE_THROUGH | ( replaceExisting ? MOVEFILE_REPLACE_EXISTING : 0 );
++			if( !MoveFileExW( stagingPath_.c_str(), finalPath_.c_str(), flags ) ) return HRESULT_FROM_WIN32( GetLastError() );
++			transcriptPublished_ = true; return S_OK;
++		}
++		HRESULT publishAuditReport() noexcept
++		{
++			if( stagingPath_.empty() || finalPath_.empty() ) return E_UNEXPECTED;
++			try
++			{
++				const std::wstring staged = stagingPath_ + L".audit.txt", destination = finalPath_ + L".audit.txt";
++				WIN32_FILE_ATTRIBUTE_DATA info{};
++				if( !GetFileAttributesExW( staged.c_str(), GetFileExInfoStandard, &info ) )
++				{
++					const DWORD e = GetLastError();
++					if( e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND )
++					{
++						if( !DeleteFileW( destination.c_str() ) )
++						{
++							const DWORD de = GetLastError();
++							if( de != ERROR_FILE_NOT_FOUND && de != ERROR_PATH_NOT_FOUND ) return HRESULT_FROM_WIN32( de );
++						}
++						return S_FALSE;
++					}
++					return HRESULT_FROM_WIN32( e );
++				}
++				if( info.nFileSizeHigh == 0 && info.nFileSizeLow == 0 ) return HRESULT_FROM_WIN32( ERROR_NO_DATA );
++				if( !MoveFileExW( staged.c_str(), destination.c_str(), MOVEFILE_WRITE_THROUGH | MOVEFILE_REPLACE_EXISTING ) )
++					return HRESULT_FROM_WIN32( GetLastError() );
++				auditPublished_ = true; return S_OK;
++			}
++			catch( ... ) { return E_OUTOFMEMORY; }
++		}
++	private:
++		void cleanup() noexcept
++		{
++			file_.Close();
++			if( !transcriptPublished_ && !stagingPath_.empty() ) DeleteFileW( stagingPath_.c_str() );
++			if( !auditPublished_ && !stagingPath_.empty() )
++			{
++				try { const std::wstring p = stagingPath_ + L".audit.txt"; DeleteFileW( p.c_str() ); } catch( ... ) { }
++			}
++		}
++		std::wstring finalPath_, stagingPath_;
++		CAtlFile file_;
++		bool transcriptPublished_ = false, auditPublished_ = false;
++	};
++}
+diff --git a/Examples/WhisperDesktop/TranscriptionOutcome.h b/Examples/WhisperDesktop/TranscriptionOutcome.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/TranscriptionOutcome.h
+@@ -0,0 +1,17 @@
++#pragma once
++#include <cstddef>
++#include <cstdint>
++namespace WhisperDesktop
++{
++	enum class TranscriptionOutcome : std::uint8_t { Failed, Stopped, Completed };
++	struct TranscriptionResult { TranscriptionOutcome outcome = TranscriptionOutcome::Failed; std::size_t contentUnits = 0; };
++	constexpr TranscriptionOutcome classifyTranscriptionOutcome( bool succeeded, bool cancellationRequested ) noexcept
++	{
++		if( cancellationRequested ) return TranscriptionOutcome::Stopped;
++		return succeeded ? TranscriptionOutcome::Completed : TranscriptionOutcome::Failed;
++	}
++	constexpr bool shouldPublish( const TranscriptionResult& result ) noexcept
++	{
++		return result.outcome == TranscriptionOutcome::Completed && result.contentUnits > 0;
++	}
++}

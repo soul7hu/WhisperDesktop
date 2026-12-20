@@ -64,6 +64,12 @@
     <ClInclude Include="OutputPath.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="OutputTransaction.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TranscriptionOutcome.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="TechnicalRefinement.h">
       <Filter>Header Files</Filter>
     </ClInclude>

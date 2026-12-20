@@ -113,6 +113,8 @@
     <ClInclude Include="TranscribeDlg.h" />
     <ClInclude Include="TranscriptEditor.h" />
     <ClInclude Include="OutputPath.h" />
+    <ClInclude Include="OutputTransaction.h" />
+    <ClInclude Include="TranscriptionOutcome.h" />
     <ClInclude Include="TechnicalRefinement.h" />
     <ClInclude Include="SileroVad.h" />
     <ClInclude Include="Utils\miscUtils.h" />

@@ -61,7 +61,7 @@ namespace
 			crispWriteText(m_hWnd,IDC_CASR_VAD_MODEL,appState.stringLoad(L"crispAsrVadModel"));
 			crispWriteText(m_hWnd,IDC_CASR_HOTWORDS,appState.stringLoad(L"crispAsrHotwords"));
 			crispWriteText(m_hWnd,IDC_CASR_EXTRA_FLAGS,appState.stringLoad(L"crispAsrExtraFlags"));
-			::CheckDlgButton(m_hWnd,IDC_CASR_AUTO_DOWNLOAD,appState.dwordLoad(L"crispAsrAutoDownload",1u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_AUTO_DOWNLOAD,appState.dwordLoad( L"crispAsrAutoDownload", 0u )?BST_CHECKED:BST_UNCHECKED);
 			::CheckDlgButton(m_hWnd,IDC_CASR_VAD,appState.dwordLoad(L"crispAsrVad",0u)?BST_CHECKED:BST_UNCHECKED);
 			::CheckDlgButton(m_hWnd,IDC_CASR_SPLIT_PUNCT,appState.dwordLoad(L"crispAsrSplitPunct",1u)?BST_CHECKED:BST_UNCHECKED);
 			::CheckDlgButton(m_hWnd,IDC_CASR_WARMUP,appState.dwordLoad(L"crispAsrWarmup",0u)?BST_CHECKED:BST_UNCHECKED);
@@ -247,7 +247,7 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 		if( backend.IsEmpty() ) backend = L"parakeet";
 		if( path.IsEmpty() || path.CompareNoCase( L"auto" ) == 0 )
 		{
-			if( appState.dwordLoad( L"crispAsrAutoDownload", 1u ) == 0u )
+			if( appState.dwordLoad( L"crispAsrAutoDownload", 0u ) == 0u )
 				return validationError( L"Select a local model or enable automatic model downloads in CrispASR options." );
 			appState.stringStore( L"crispAsrModel", L"auto" );
 		}

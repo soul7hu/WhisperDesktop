@@ -15,7 +15,7 @@ namespace WhisperDesktop::VulkanCli
 
 	inline std::wstring batchCommand( const Options& o )
 	{
-		std::wstring cmd = quoteArgument( o.executable ) + L" -m " + quoteArgument( o.model );
+		std::wstring cmd = quoteArgument( o.executable ) + L" -q -m " + quoteArgument( o.model );
 		cmd += L" --backend vulkan --timestamps segment --batch input.list --batch-jsonl";
 		if( o.language != "auto" ) cmd += L" -l " + quoteArgument( std::wstring( o.language.begin(), o.language.end() ) );
 		if( o.translate ) cmd += L" --translate";

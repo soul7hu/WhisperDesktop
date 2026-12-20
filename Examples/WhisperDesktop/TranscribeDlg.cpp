@@ -6,9 +6,12 @@
 #include "GgufCli.h"
 #include "AudioVerify.h"
 #include "OutputPath.h"
+#include "OutputTransaction.h"
+#include "TranscriptionOutcome.h"
 #include "TechnicalRefinement.h"
 #include "TranscriptEditor.h"
 #include <deque>
+#include <new>
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
@@ -46,7 +49,8 @@ enum : WPARAM
 	transcribeStageBuiltin,
 	transcribeStageLoadingCrispAsr,
 	transcribeStageRunningCrispAsr,
-	transcribeStageVerifyingAudio
+	transcribeStageVerifyingAudio,
+	transcribeStageCommitting
 };
 
 namespace
@@ -314,7 +318,8 @@ enum struct TranscribeDlg::eVisualState : uint8_t
 {
 	Idle = 0,
 	Running = 1,
-	Stopping = 2
+	Stopping = 2,
+	Committing = 3
 };
 
 // CBN_SELCHANGE notification for IDC_OUTPUT_FORMAT combobox
@@ -1078,11 +1083,19 @@ void TranscribeDlg::onTranscribe()
 	switch( transcribeArgs.visualState.load( std::memory_order_relaxed ) )
 	{
 	case eVisualState::Running:
-		transcribeArgs.visualState.store( eVisualState::Stopping, std::memory_order_relaxed );
-		transcribeArgs.cancelRequested.store( true, std::memory_order_relaxed );
-		transcribeButton.EnableWindow( FALSE );
+	{
+		auto expected = eVisualState::Running;
+		if( transcribeArgs.visualState.compare_exchange_strong(
+			expected, eVisualState::Stopping, std::memory_order_acq_rel, std::memory_order_acquire ) )
+		{
+			transcribeArgs.cancelRequested.store( true, std::memory_order_release );
+			transcribeButton.SetWindowText( L"Cancelling..." );
+			transcribeButton.EnableWindow( FALSE );
+		}
 		return;
+	}
 	case eVisualState::Stopping:
+	case eVisualState::Committing:
 		return;
 	}
 
@@ -1162,19 +1175,26 @@ void TranscribeDlg::onTranscribe()
 	cbTranslate.saveSelection( appState );
 	appState.stringStore( regValInput, transcribeArgs.pathMedia );
 
-	transcribeArgs.useVad = !transcribeArgs.useCrispAsr && ( vadEnabled.GetCheck() == BST_CHECKED );
 	transcribeArgs.cancelRequested.store( false, std::memory_order_relaxed );
 	transcribeArgs.noSpeechDetected.store( false, std::memory_order_relaxed );
-	vadModelPath.GetWindowText( transcribeArgs.pathVadModel );
-	if( transcribeArgs.useVad && ( transcribeArgs.pathVadModel.IsEmpty() || !PathFileExists( transcribeArgs.pathVadModel ) ) )
+	transcribeArgs.useVad = false;
+	transcribeArgs.useVulkan = false;
+	// CrispASR has different capabilities. Do not overwrite the user's saved Whisper profile
+	// with the disabled effective values required only for this one CrispASR job.
+	if( !transcribeArgs.useCrispAsr )
 	{
-		transcribeError( L"Silero VAD model not found. Select the silero_vad.onnx model file.", HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND ) );
-		return;
+		transcribeArgs.useVad = ( vadEnabled.GetCheck() == BST_CHECKED );
+		vadModelPath.GetWindowText( transcribeArgs.pathVadModel );
+		if( transcribeArgs.useVad && ( transcribeArgs.pathVadModel.IsEmpty() || !PathFileExists( transcribeArgs.pathVadModel ) ) )
+		{
+			transcribeError( L"Silero VAD model not found. Select the silero_vad.onnx model file.", HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND ) );
+			return;
+		}
+		appState.stringStore( regValVadModel, transcribeArgs.pathVadModel );
+		appState.dwordStore( regValVadEnabled, transcribeArgs.useVad ? 1u : 0u );
+		transcribeArgs.useVulkan = ( vulkanEnabled.GetCheck() == BST_CHECKED );
+		appState.dwordStore( regValVulkanEnabled, transcribeArgs.useVulkan ? 1u : 0u );
 	}
-	appState.stringStore( regValVadModel, transcribeArgs.pathVadModel );
-	appState.dwordStore( regValVadEnabled, transcribeArgs.useVad ? 1u : 0u );
-	transcribeArgs.useVulkan = !transcribeArgs.useCrispAsr && ( vulkanEnabled.GetCheck() == BST_CHECKED );
-	appState.dwordStore( regValVulkanEnabled, transcribeArgs.useVulkan ? 1u : 0u );
 
 	setPending( true );
 	::SetWindowText( GetDlgItem( IDC_PENDING_TEXT ), L"Starting transcription..." );
@@ -1186,28 +1206,76 @@ void TranscribeDlg::onTranscribe()
 
 void __stdcall TranscribeDlg::poolCallback() noexcept
 {
-	// Write into a temporary file, so a failed or cancelled run can't destroy an existing result
 	const CString finalPath = transcribeArgs.pathOutput;
 	const bool hasOutput = transcribeArgs.format != eOutputFormat::None;
-	if( hasOutput )
-		transcribeArgs.pathOutput = finalPath + L".part";
-	HRESULT hr = transcribe();
+	WhisperDesktop::OutputTransaction transaction;
+	CAtlFile unusedOutput;
+	HRESULT hr = S_OK;
+
+	try
+	{
+		if( hasOutput )
+		{
+			const std::wstring destination( (LPCWSTR)finalPath, (size_t)finalPath.GetLength() );
+			hr = transaction.begin( destination );
+			if( FAILED( hr ) )
+				transcribeArgs.errorMessage = L"Could not create a unique temporary output file.";
+			else
+				transcribeArgs.pathOutput = CString( transaction.stagingPath().c_str() );
+		}
+		if( SUCCEEDED( hr ) )
+			hr = transcribe( hasOutput ? transaction.file() : unusedOutput );
+	}
+	catch( const std::bad_alloc& )
+	{
+		hr = E_OUTOFMEMORY;
+		transcribeArgs.errorMessage = L"Not enough memory to complete the transcription job.";
+	}
+	catch( ... )
+	{
+		hr = E_FAIL;
+		transcribeArgs.errorMessage = L"An unexpected error interrupted the transcription job.";
+	}
+
+	// This CAS is the cancellation/commit boundary: Stop wins before this point,
+	// otherwise the UI can no longer cancel the final publication.
+	auto expected = eVisualState::Running;
+	const bool commitPermit = transcribeArgs.visualState.compare_exchange_strong(
+		expected, eVisualState::Committing, std::memory_order_acq_rel, std::memory_order_acquire );
+	const auto outcome = WhisperDesktop::classifyTranscriptionOutcome(
+		SUCCEEDED( hr ), !commitPermit || transcribeArgs.cancelRequested.load( std::memory_order_acquire ) );
+	if( commitPermit )
+		PostMessage( WM_CALLBACK_STAGE, transcribeStageCommitting, 0 );
+
 	if( hasOutput )
 	{
-		WIN32_FILE_ATTRIBUTE_DATA info{};
-		// Every writer emits at least the UTF-8 BOM, an empty file means nothing was written
-		const bool written = GetFileAttributesExW( transcribeArgs.pathOutput, GetFileExInfoStandard, &info ) && info.nFileSizeLow != 0;
-		if( SUCCEEDED( hr ) && written )
+		const WhisperDesktop::TranscriptionResult result{ outcome, transcribeArgs.outputUnits };
+		if( WhisperDesktop::shouldPublish( result ) )
 		{
-			const DWORD moveFlags = transcribeArgs.replaceOutput ? MOVEFILE_REPLACE_EXISTING : 0;
-			if( !MoveFileExW( transcribeArgs.pathOutput, finalPath, moveFlags ) )
+			const HRESULT publishHr = transaction.publishTranscript( transcribeArgs.replaceOutput );
+			if( FAILED( publishHr ) )
 			{
-				hr = HRESULT_FROM_WIN32( GetLastError() );
-				DeleteFileW( transcribeArgs.pathOutput );
+				hr = publishHr;
+				transcribeArgs.errorMessage = L"Transcription finished, but the completed output could not be published.";
+			}
+			else
+			{
+				const HRESULT auditHr = transaction.publishAuditReport();
+				if( FAILED( auditHr ) )
+				{
+					if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"\n";
+					transcribeArgs.vadNote += L"Warning: the transcript was saved, but its audio-verification report could not be published.";
+				}
 			}
 		}
-		else
-			DeleteFileW( transcribeArgs.pathOutput );
+		else if( outcome == WhisperDesktop::TranscriptionOutcome::Completed )
+		{
+			hr = HRESULT_FROM_WIN32( ERROR_NO_DATA );
+			transcribeArgs.errorMessage = L"No transcript cues were produced. No output file was published, and any existing transcript was preserved.";
+		}
+		else if( outcome == WhisperDesktop::TranscriptionOutcome::Stopped )
+			hr = S_OK;
+
 		transcribeArgs.pathOutput = finalPath;
 	}
 	PostMessage( WM_CALLBACK_STATUS, (WPARAM)hr );
@@ -1271,14 +1339,10 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHan
 		return 0;
 	}
 
-	if( prematurely && transcribeArgs.crispAsrUsed )
+	if( prematurely )
 	{
-		MessageBox( L"CrispASR transcription was stopped. The incomplete output was discarded.", L"Transcription stopped", MB_OK | MB_ICONINFORMATION );
-		return 0;
-	}
-	if( prematurely && transcribeArgs.vulkanUsed )
-	{
-		MessageBox( L"Vulkan transcription was stopped before completion. This engine only saves its result at the end, so no output file was saved.", L"Transcription stopped", MB_OK | MB_ICONINFORMATION );
+		MessageBox( L"Transcription was cancelled. No output was published; any existing transcript was preserved.",
+			L"Transcription stopped", MB_OK | MB_ICONINFORMATION );
 		return 0;
 	}
 
@@ -1333,6 +1397,11 @@ LRESULT TranscribeDlg::onCallbackStage( UINT, WPARAM stage, LPARAM, BOOL& )
 	case transcribeStageLoadingCrispAsr: text = L"Preparing audio for CrispASR..."; break;
 	case transcribeStageRunningCrispAsr: text = L"Transcribing with CrispASR..."; break;
 	case transcribeStageVerifyingAudio: text = L"Checking suspicious subtitles against the audio..."; break;
+	case transcribeStageCommitting:
+		text = L"Saving the completed transcript...";
+		transcribeButton.SetWindowText( L"Saving..." );
+		transcribeButton.EnableWindow( FALSE );
+		break;
 	}
 	::SetWindowText( GetDlgItem( IDC_PENDING_TEXT ), text );
 	if( stage == transcribeStageLoadingVulkan )
@@ -2158,6 +2227,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 		segments[ i ].countTokens = 0;
 	}
 
+	transcribeArgs.outputUnits = segments.size();
 	transcribeArgs.mediaDuration = durationTicks;
 	transcribeArgs.vulkanUsed = true;
 	transcribeArgs.vadNote = notes;
@@ -2258,7 +2328,7 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 	CString vadModel=appState.stringLoad(L"crispAsrVadModel");
 	CString hotwords=appState.stringLoad(L"crispAsrHotwords");
 	CString extra=appState.stringLoad(L"crispAsrExtraFlags");
-	const bool autoDownload=appState.dwordLoad(L"crispAsrAutoDownload",1u)!=0;
+	const bool autoDownload=appState.dwordLoad( L"crispAsrAutoDownload", 0u )!=0;
 	const bool useVad=appState.dwordLoad(L"crispAsrVad",0u)!=0;
 	const bool splitPunct=appState.dwordLoad(L"crispAsrSplitPunct",1u)!=0;
 	const bool warmup=appState.dwordLoad(L"crispAsrWarmup",0u)!=0;
@@ -2411,13 +2481,17 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 		}
 		HRESULT copyHr=copyCrispOutput(folder.path+L"out"+ext,outputFile);
 		if(FAILED(copyHr)){transcribeArgs.errorMessage=L"CrispASR completed but did not create the requested output file.";return copyHr;}
+		ULONGLONG outputBytes = 0;
+		CHECK( outputFile.GetSize( outputBytes ) );
+		transcribeArgs.outputUnits = outputBytes > 0 ? 1u : 0u;
 	}
 	progressCallback(0.99);
 	return S_OK;
 }
 
-HRESULT TranscribeDlg::transcribe()
+HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
 {
+	transcribeArgs.outputUnits = 0;
 	transcribeArgs.startTime = GetTickCount64();
 	clearLastError();
 	transcribeArgs.errorMessage = L"";
@@ -2443,10 +2517,6 @@ HRESULT TranscribeDlg::transcribe()
 		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
 			return S_OK;
 	}
-
-	CAtlFile outputFile;
-	if( format != eOutputFormat::None )
-		CHECK( outputFile.Create( transcribeArgs.pathOutput, GENERIC_WRITE, 0, CREATE_ALWAYS ) );
 
 	if( transcribeArgs.useCrispAsr )
 		return transcribeCrispAsr( reader, outputFile, format );
@@ -2687,6 +2757,7 @@ HRESULT TranscribeDlg::transcribe()
 		const sSegment* outSegments = allSegments.data();
 		size_t outCount = allSegments.size();
 		auditResult( outSegments, outCount, pcm, sampleCount, &detectedSpeech );
+		transcribeArgs.outputUnits = format == eOutputFormat::SubRipWords ? allSegments.size() : outCount;
 
 		switch( format )
 		{
@@ -2738,6 +2809,7 @@ fullFileTranscription:
 	const sSegment* outSegments = segments;
 	size_t outCount = len.countSegments;
 	auditResult( outSegments, outCount, fullBuffer ? fullBuffer->getPcmMono() : nullptr, fullBuffer ? fullBuffer->countSamples() : 0, nullptr );
+	transcribeArgs.outputUnits = format == eOutputFormat::SubRipWords ? len.countSegments : outCount;
 
 	switch( format )
 	{
@@ -2966,7 +3038,7 @@ HRESULT __cdecl TranscribeDlg::newSegmentCallbackStatic( Whisper::iContext* ctx,
 HRESULT __cdecl TranscribeDlg::encoderBeginCallback( Whisper::iContext* ctx, void* user_data ) noexcept
 {
 	TranscribeDlg* dlg = (TranscribeDlg*)user_data;
-	const eVisualState visualState = dlg->transcribeArgs.visualState.load( std::memory_order_relaxed );
+	const eVisualState visualState = dlg->transcribeArgs.visualState.load( std::memory_order_acquire );
 	switch( visualState )
 	{
 	case eVisualState::Idle:
@@ -2975,6 +3047,8 @@ HRESULT __cdecl TranscribeDlg::encoderBeginCallback( Whisper::iContext* ctx, voi
 		return S_OK;
 	case eVisualState::Stopping:
 		return S_FALSE;
+	case eVisualState::Committing:
+		return E_UNEXPECTED;
 	default:
 		return E_UNEXPECTED;
 	}

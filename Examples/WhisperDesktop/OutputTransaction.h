@@ -1,0 +1,90 @@
+#pragma once
+#include <windows.h>
+#include <atlfile.h>
+#include <string>
+namespace WhisperDesktop
+{
+	class OutputTransaction
+	{
+	public:
+		OutputTransaction() = default;
+		OutputTransaction( const OutputTransaction& ) = delete;
+		OutputTransaction& operator=( const OutputTransaction& ) = delete;
+		~OutputTransaction() noexcept { cleanup(); }
+		HRESULT begin( const std::wstring& finalPath ) noexcept
+		{
+			if( finalPath.empty() ) return E_INVALIDARG;
+			try { finalPath_ = finalPath; } catch( ... ) { return E_OUTOFMEMORY; }
+			static volatile LONG sequence = 0;
+			for( unsigned attempt = 0; attempt < 32; ++attempt )
+			{
+				std::wstring candidate;
+				try {
+					candidate = finalPath_ + L".part." + std::to_wstring( GetCurrentProcessId() ) + L"." +
+						std::to_wstring( GetTickCount64() ) + L"." +
+						std::to_wstring( static_cast<unsigned long>( InterlockedIncrement( &sequence ) ) );
+				} catch( ... ) { return E_OUTOFMEMORY; }
+				const HRESULT hr = file_.Create( candidate.c_str(), GENERIC_WRITE, 0, CREATE_NEW, FILE_ATTRIBUTE_NORMAL );
+				if( SUCCEEDED( hr ) ) { stagingPath_.swap( candidate ); return S_OK; }
+				if( hr != HRESULT_FROM_WIN32( ERROR_FILE_EXISTS ) && hr != HRESULT_FROM_WIN32( ERROR_ALREADY_EXISTS ) ) return hr;
+			}
+			return HRESULT_FROM_WIN32( ERROR_FILE_EXISTS );
+		}
+		CAtlFile& file() noexcept { return file_; }
+		const std::wstring& stagingPath() const noexcept { return stagingPath_; }
+		HRESULT publishTranscript( bool replaceExisting ) noexcept
+		{
+			if( stagingPath_.empty() || finalPath_.empty() ) return E_UNEXPECTED;
+			ULONGLONG size = 0;
+			HRESULT hr = file_.GetSize( size );
+			if( FAILED( hr ) ) return hr;
+			if( size == 0 ) return HRESULT_FROM_WIN32( ERROR_NO_DATA );
+			hr = file_.Flush(); if( FAILED( hr ) ) return hr;
+			hr = file_.Close(); if( FAILED( hr ) ) return hr;
+			const DWORD flags = MOVEFILE_WRITE_THROUGH | ( replaceExisting ? MOVEFILE_REPLACE_EXISTING : 0 );
+			if( !MoveFileExW( stagingPath_.c_str(), finalPath_.c_str(), flags ) ) return HRESULT_FROM_WIN32( GetLastError() );
+			transcriptPublished_ = true; return S_OK;
+		}
+		HRESULT publishAuditReport() noexcept
+		{
+			if( stagingPath_.empty() || finalPath_.empty() ) return E_UNEXPECTED;
+			try
+			{
+				const std::wstring staged = stagingPath_ + L".audit.txt", destination = finalPath_ + L".audit.txt";
+				WIN32_FILE_ATTRIBUTE_DATA info{};
+				if( !GetFileAttributesExW( staged.c_str(), GetFileExInfoStandard, &info ) )
+				{
+					const DWORD e = GetLastError();
+					if( e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND )
+					{
+						if( !DeleteFileW( destination.c_str() ) )
+						{
+							const DWORD de = GetLastError();
+							if( de != ERROR_FILE_NOT_FOUND && de != ERROR_PATH_NOT_FOUND ) return HRESULT_FROM_WIN32( de );
+						}
+						return S_FALSE;
+					}
+					return HRESULT_FROM_WIN32( e );
+				}
+				if( info.nFileSizeHigh == 0 && info.nFileSizeLow == 0 ) return HRESULT_FROM_WIN32( ERROR_NO_DATA );
+				if( !MoveFileExW( staged.c_str(), destination.c_str(), MOVEFILE_WRITE_THROUGH | MOVEFILE_REPLACE_EXISTING ) )
+					return HRESULT_FROM_WIN32( GetLastError() );
+				auditPublished_ = true; return S_OK;
+			}
+			catch( ... ) { return E_OUTOFMEMORY; }
+		}
+	private:
+		void cleanup() noexcept
+		{
+			file_.Close();
+			if( !transcriptPublished_ && !stagingPath_.empty() ) DeleteFileW( stagingPath_.c_str() );
+			if( !auditPublished_ && !stagingPath_.empty() )
+			{
+				try { const std::wstring p = stagingPath_ + L".audit.txt"; DeleteFileW( p.c_str() ); } catch( ... ) { }
+			}
+		}
+		std::wstring finalPath_, stagingPath_;
+		CAtlFile file_;
+		bool transcriptPublished_ = false, auditPublished_ = false;
+	};
+}

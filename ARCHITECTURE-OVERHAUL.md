@@ -1,0 +1,68 @@
+# WhisperDesktop architecture overhaul
+
+This document combines the two architecture reviews of `test/reliability-patches` at
+`27b96663443e617e4945cb4f0f4ecc05917bcffc`. It is an implementation plan, not a claim that
+unimplemented work has been completed.
+
+## Decisions
+- Keep the application and existing inference engines in C++ for this overhaul.
+- Do not rewrite the DirectCompute engine, Vulkan integrations, audio pipeline or transcript editor.
+- Keep the clean-baseline patch workflow, but generate and validate patch updates consistently.
+- Put orchestration, output ownership, settings and engine planning behind testable interfaces independent of WTL.
+- Preserve saved user preferences when changing engines.
+- A cancelled or failed job must never replace an existing transcript.
+
+## Stage 0 — Protect files and user settings
+- Create a unique sibling staging file exclusively for each output job.
+- Give one output transaction ownership of the staging file and cleanup.
+- Distinguish Completed, Stopped and Failed outcomes.
+- Serialize Stop against the start of publication.
+- Publish only completed jobs with usable transcript content.
+- Publish the audit sidecar under the final transcript name after transcript publication.
+- Preserve Whisper VAD/Vulkan preferences when CrispASR is selected.
+- Make CrispASR automatic model downloads opt-in for fresh settings.
+
+## Stage 1 — Make quality guards effective and economical
+- Detect text-only verification candidates before loading PCM a second time.
+- Add a compact digital-silence map to the streaming audio path; retain the strict near-zero threshold.
+- Improve retry-exhaustion handling and record uncertain intervals.
+- Improve near-repeat text matching without treating a repeated phrase as proof of hallucination.
+- Make verification status explicit: checked, repaired, preserved, inconclusive or not checked.
+
+## Stage 2 — Extract the management layer
+- Introduce a WTL-free JobCoordinator with Preparing, Running, Verifying and Committing states.
+- Add a cancellation token and job-ID-tagged progress events.
+- Add a pure EnginePlanner which reports the selected engine, constraints and fallback reasons.
+- Wrap built-in Whisper, whisper.cpp, transcribe.cpp and CrispASR behind small adapters.
+- Introduce typed, versioned settings with migration from existing registry values.
+- Keep the C++17 baseline; design narrow interfaces so a future non-C++ component remains possible.
+
+## Stage 3 — Validate and operate at scale
+- Chunk external engines with timeline-preserving overlap and de-duplication.
+- Add a job journal, crash recovery and safe resume.
+- Verify external engine manifests and hashes at runtime.
+- Add integration tests for output publication, cancellation, model restoration and CLI parsing.
+- Add Windows software-adapter tests and real-GPU smoke tests.
+
+## Stage 4 — Improve the user experience
+- Show the planned engine and explain why it was chosen.
+- Preview the exact destination and explicit Replace / Save numbered copy choices.
+- Replace completion pop-ups with an in-window result panel.
+- Add a review surface for preserved, repaired and uncertain spans with audio A/B.
+- Extend the existing RTL-aware transcript editor; do not replace working functionality.
+- Add queueing, drag-and-drop, headless jobs and a model manager after the job system is stable.
+
+## Rust decision
+No language migration is planned during this overhaul. Rust would not remove the need for correct
+job states, output transactions, engine contracts or tests, and rewriting the existing Windows,
+COM, DirectCompute and C++ model code would create substantial interoperability work.
+The new management interfaces should remain narrow and ownership-explicit, leaving room for a
+future Rust utility or headless component if a concrete benefit justifies it.
+
+## Work log
+- Initial implementation: exclusive per-job output transaction, typed completion outcome,
+  cancellation-safe publication, audit-sidecar publication, preference preservation and
+  opt-in CrispASR model downloads.
+- Additional initial hardening: quiet transcribe.cpp JSONL invocation, retry-history reset after
+  exhausted decode attempts, and disabled persisted Git checkout credentials.
+- Windows build, native runtime and real GPU behavior remain pending CI and user-device validation.

@@ -1,5 +1,7 @@
 #pragma once
 #include <atomic>
+#include <cstddef>
+#include <atlfile.h>
 #include "AppState.h"
 #include "Utils/WTL/atlddx.h"
 #include "Utils/WTL/atlcrack.h"
@@ -144,6 +146,7 @@ private:
 		bool vulkanUsed = false;
 		// The final destination may be replaced only after an explicit Yes response.
 		bool replaceOutput = false;
+		std::size_t outputUnits = 0;
 		CString vulkanSkipReason;
 		CString pathVadModel;
 		// Shown after the run: what the speech detection did
@@ -158,7 +161,7 @@ private:
 	LRESULT onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled );
 	LRESULT onCallbackStage( UINT, WPARAM stage, LPARAM, BOOL& bHandled );
 
-	HRESULT transcribe();
+	HRESULT transcribe( CAtlFile& outputFile );
 	HRESULT transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audioReader, CAtlFile& outputFile, eOutputFormat format );
 		// S_OK: done, or stopped. S_FALSE: the engine is not usable here, transcribeArgs.vadNote tells why, the caller continues with the built-in engine
 		HRESULT transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format );

@@ -8,6 +8,7 @@
 #include "../../Whisper/Whisper/DtwWordTiming.h"
 #include "../../Examples/WhisperDesktop/GgufCli.h"
 #include "../../Examples/WhisperDesktop/OutputPath.h"
+#include "../../Examples/WhisperDesktop/TranscriptionOutcome.h"
 #include "AudioVerifyTests.h"
 #include <cstdio>
 #include <algorithm>
@@ -253,6 +254,14 @@ int main()
 		return 1;
 	}
 	using namespace WhisperDesktop;
+	CHECK_TRUE( classifyTranscriptionOutcome( true, false ) == TranscriptionOutcome::Completed );
+	CHECK_TRUE( classifyTranscriptionOutcome( true, true ) == TranscriptionOutcome::Stopped );
+	CHECK_TRUE( classifyTranscriptionOutcome( false, false ) == TranscriptionOutcome::Failed );
+	CHECK_TRUE( shouldPublish( { TranscriptionOutcome::Completed, 1 } ) );
+	CHECK_TRUE( !shouldPublish( { TranscriptionOutcome::Completed, 0 } ) );
+	CHECK_TRUE( !shouldPublish( { TranscriptionOutcome::Stopped, 12 } ) );
+	CHECK_TRUE( !shouldPublish( { TranscriptionOutcome::Failed, 12 } ) );
+
 	constexpr size_t s = VadPlan::sampleRate;
 	constexpr uint64_t sec = 10'000'000;
 
@@ -454,6 +463,7 @@ int main()
 		CHECK_TRUE( route( 0x46554747, true ) == Route::Builtin && route( 0, false ) == Route::Builtin );
 		Options o; o.language = "fa"; o.model = L"a b.gguf";
 		CHECK_TRUE( batchCommand( o ).find( L"\"a b.gguf\"" ) != std::wstring::npos );
+		CHECK_TRUE( batchCommand( o ).find( L" -q -m " ) != std::wstring::npos );
 		const char* head = R"({"type":"batch_header","load_ms":12})";
 		Batch b;
 		CHECK_TRUE( b.parse( head ) && !b.complete() );

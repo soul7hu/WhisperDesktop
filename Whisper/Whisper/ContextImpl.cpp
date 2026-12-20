@@ -808,6 +808,7 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 		{
 			logError( u8"%s: retries exhausted; skipping [%d,%d) cs", __func__, seek, seek + 100 );
 			prompt_past.clear();
+			history = Fallback::History{};
 			seek += 100;
 			continue;
 		}
