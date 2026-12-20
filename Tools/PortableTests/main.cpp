@@ -175,7 +175,25 @@ static bool testCheckedTensorSizes()
 static bool testAudioWindowEvidence()
 {
 	using Whisper::AudioWindowEvidence::measure;
-	std::vector<float> silent( 2 * Whisper::AudioWindowEvidence::sampleRate, 0.0f );
+	using Whisper::AudioWindowEvidence::range;
+	std::vector<float> silent( 30 * Whisper::AudioWindowEvidence::sampleRate, 0.0f );
+	const auto fullWindow = range( 0, 3000, silent.size() );
+	if( !fullWindow.valid || fullWindow.sampleStart != 0 ||
+		fullWindow.sampleCount != 30 * Whisper::AudioWindowEvidence::sampleRate ||
+		fullWindow.advanceCentiseconds != 3000 )
+		return false;
+
+	const auto finalWindow = range( 2500, 3000, silent.size() );
+	if( !finalWindow.valid || finalWindow.sampleStart != 25 * Whisper::AudioWindowEvidence::sampleRate ||
+		finalWindow.sampleCount != 5 * Whisper::AudioWindowEvidence::sampleRate ||
+		finalWindow.advanceCentiseconds != 500 )
+		return false;
+
+	// A truncated or inconsistent PCM buffer must never be treated as silence.
+	if( range( 0, 3000, 20 * Whisper::AudioWindowEvidence::sampleRate ).valid ||
+		range( -1, 100, silent.size() ).valid || range( 3000, 3000, silent.size() ).valid )
+		return false;
+
 	const auto zero = measure( silent.data(), silent.size() );
 	if( !zero.valid || !zero.nearDigitalSilence() || zero.peak != 0.0f || zero.rms != 0.0 )
 		return false;
