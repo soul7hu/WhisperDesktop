@@ -1,8 +1,25 @@
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
 --- a/Examples/WhisperDesktop/TranscribeDlg.cpp
 +++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
-@@ -18,1882 +18,2347 @@
- 
+@@ -1,2382 +1,2847 @@
+-#include "stdafx.h"
+-#include "TranscribeDlg.h"
+-#include "Utils/logger.h"
+-#include "SileroVad.h"
+-#include "VadPlan.h"
+-#include "GgufCli.h"
+-#include "OutputPath.h"
+-#include "TechnicalRefinement.h"
+-#include "TranscriptEditor.h"
+-#include <deque>
+-#include <mfapi.h>
+-#include <mfidl.h>
+-#include <mfreadwrite.h>
+-#pragma comment(lib, "Mfplat.lib")
+-#pragma comment(lib, "mfuuid.lib")
+-#include "../../Whisper/Whisper/DtwWordTiming.h"
+-#include <atlcom.h>
+-
 -HRESULT TranscribeDlg::show()
 -{
 -	auto res = DoModal( nullptr );
@@ -1883,6 +1900,509 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 -	CAtlFile outputFile;
 -	if( format != eOutputFormat::None )
 -		CHECK( outputFile.Create( transcribeArgs.pathOutput, GENERIC_WRITE, 0, CREATE_ALWAYS ) );
+-
+-	transcribeArgs.resultFlags = eResultFlags::Timestamps | eResultFlags::Tokens;
+-
+-	// Long recordings can use whisper.cpp with Vulkan. S_FALSE means the built-in engine takes over.
+-	if( transcribeArgs.useVulkan )
+-	{
+-		int64_t durationTicks = 0;
+-		CString vulkanExe;
+-		if( format == eOutputFormat::None )
+-			transcribeArgs.vulkanSkipReason = L"the Vulkan engine needs an output file, and the output format is None";
+-		else if( FAILED( reader->getDuration( durationTicks ) ) )
+-			transcribeArgs.vulkanSkipReason = L"the length of the recording is unknown";
+-		else if( !findVulkanEngine( vulkanExe ) && !findVulkanEngine( vulkanExe, true ) )
+-			transcribeArgs.vulkanSkipReason = L"the Vulkan engine is not installed";
+-		else if( !WhisperDesktop::VulkanCli::shouldUse( true, true, durationTicks ) )
+-			transcribeArgs.vulkanSkipReason = L"the recording is shorter than 5 minutes";
+-		else
+-		{
+-			const HRESULT vulkanHr = transcribeVulkan( durationTicks, reader, fullBuffer, outputFile, format );
+-			if( vulkanHr != S_FALSE )
+-				return vulkanHr;
+-			if( !fullBuffer )
+-			{
+-				// Vulkan preparation consumed the streaming reader; reopen it for built-in fallback.
+-				reader.Release();
+-				CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
+-			}
+-		}
+-	}
+-
+-	PostMessage( WM_CALLBACK_STAGE, transcribeStageBuiltin, 0 );
+-	CHECK_EX( appState.reloadModel() );
+-	CComPtr<iContext> context;
+-	CHECK_EX( appState.model->createContext( &context ) );
+-
+-	sFullParams fullParams;
+-	CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
+-	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+-		return S_OK;
+-	fullParams.language = transcribeArgs.language;
+-	fullParams.setFlag( eFullParamsFlags::Translate, transcribeArgs.translate );
+-	fullParams.resetFlag( eFullParamsFlags::PrintRealtime );
+-	if( format == eOutputFormat::SubRipWords )
+-		fullParams.setFlag( eFullParamsFlags::TokenTimestamps );
+-
+-	fullParams.new_segment_callback = &newSegmentCallbackStatic;
+-	fullParams.new_segment_callback_user_data = this;
+-	fullParams.encoder_begin_callback = &encoderBeginCallback;
+-	fullParams.encoder_begin_callback_user_data = this;
+-
+-	auto resetContext = [ & ]() -> HRESULT
+-	{
+-		// A fresh context forgets the state of the failed attempt
+-		context.Release();
+-		CHECK_EX( appState.model->createContext( &context ) );
+-		CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
+-		fullParams.language = transcribeArgs.language;
+-		fullParams.setFlag( eFullParamsFlags::Translate, transcribeArgs.translate );
+-		fullParams.resetFlag( eFullParamsFlags::PrintRealtime );
+-		if( format == eOutputFormat::SubRipWords )
+-			fullParams.setFlag( eFullParamsFlags::TokenTimestamps );
+-		fullParams.new_segment_callback = &newSegmentCallbackStatic;
+-		fullParams.new_segment_callback_user_data = this;
+-		fullParams.encoder_begin_callback = &encoderBeginCallback;
+-		fullParams.encoder_begin_callback_user_data = this;
+-		return S_OK;
+-	};
+-
+-	if( transcribeArgs.useVad )
+-	{
+-		const float* const pcm = fullBuffer->getPcmMono();
+-		const size_t sampleCount = fullBuffer->countSamples();
+-		if( pcm == nullptr || sampleCount == 0 )
+-		{
+-			transcribeArgs.errorMessage = L"The audio decoder returned an empty PCM buffer.";
+-			return E_FAIL;
+-		}
+-
+-		std::vector<WhisperDesktop::SpeechRegion> detectedSpeech;
+-		std::wstring vadError;
+-		const HRESULT vadHr = WhisperDesktop::detectSileroSpeech(
+-			transcribeArgs.pathVadModel, pcm, sampleCount, detectedSpeech, vadError,
+-			&transcribeArgs.cancelRequested );
+-		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) ||
+-			vadHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) )
+-			return S_OK;
+-		if( FAILED( vadHr ) )
+-		{
+-			// VAD is advisory only: transcribe the original recording, and tell the user
+-			transcribeArgs.vadNote = L"Speech detection failed, the whole recording was transcribed";
+-			if( !vadError.empty() )
+-			{
+-				transcribeArgs.vadNote += L": ";
+-				transcribeArgs.vadNote += vadError.c_str();
+-			}
+-			goto fullFileTranscription;
+-		}
+-
+-		// Cut out only the long silences and transcribe everything else in one pass. A single run
+-		// keeps the context between sentences, fills every 30 second window, and a short word
+-		// the detector missed stays inside the padding around its neighbours.
+-		const std::vector<WhisperDesktop::VadPlan::Chunk> plan = WhisperDesktop::VadPlan::makePlan( detectedSpeech, sampleCount );
+-		if( !WhisperDesktop::VadPlan::worthUsing( plan, sampleCount ) )
+-		{
+-			transcribeArgs.vadNote = detectedSpeech.empty() ?
+-				L"No speech was detected, the whole recording was transcribed" :
+-				L"Silence is under 10% of the recording, it was transcribed whole";
+-			goto fullFileTranscription;
+-		}
+-
+-		const std::vector<float> packed = WhisperDesktop::VadPlan::packAudio( plan, pcm );
+-		CComPtr<iAudioBuffer> speechBuffer;
+-		CHECK_EX( createVadSpeechBuffer( packed.data(), packed.size(), 0, speechBuffer ) );
+-
+-		transcribeArgs.progressTicks = (uint64_t)packed.size() * 10'000'000ULL / vadAudioSampleRate;
+-		const HRESULT runHr = context->runFull( fullParams, speechBuffer );
+-		transcribeArgs.progressTicks = 0;
+-		if( runHr == S_FALSE || FAILED( runHr ) )
+-		{
+-		// After Stop there is nothing worth retrying. A Stop which arrives during a successful run
+-		// is not handled here: runFull() returns S_OK with the partial result, which gets saved below.
+-		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+-		return S_OK;
+-			transcribeArgs.vadNote = L"Transcribing the speech parts failed, the whole recording was transcribed";
+-			CHECK_EX( resetContext() );
+-			goto fullFileTranscription;
+-		}
+-
+-		CComPtr<iTranscribeResult> part;
+-		CHECK_EX( context->getResults( transcribeArgs.resultFlags | eResultFlags::NewObject, &part ) );
+-		sTranscribeLength partLength{};
+-		CHECK_EX( part->getSize( partLength ) );
+-		const bool stopped = transcribeArgs.cancelRequested.load( std::memory_order_relaxed );
+-		if( partLength.countSegments == 0 && !stopped )
+-		{
+-			// Silero may select music or noise but no words
+-			transcribeArgs.vadNote = L"No words were found in the speech parts, the whole recording was transcribed";
+-			CHECK_EX( resetContext() );
+-			goto fullFileTranscription;
+-		}
+-
+-		// The result is on the packed timeline, move the times back to the original one
+-		std::vector<sSegment> allSegments;
+-		std::vector<sToken> allTokens;
+-		if( partLength.countSegments > 0 )
+-			allSegments.assign( part->getSegments(), part->getSegments() + partLength.countSegments );
+-		if( partLength.countTokens > 0 && part->getTokens() != nullptr )
+-			allTokens.assign( part->getTokens(), part->getTokens() + partLength.countTokens );
+-
+-		const uint64_t sourceDurationTicks = (uint64_t)sampleCount * 10'000'000ULL / vadAudioSampleRate;
+-		auto toSource = [ & ]( uint64_t& ticks, bool isEnd )
+-		{
+-			ticks = std::min( WhisperDesktop::VadPlan::toSourceTicks( plan, ticks, isEnd ), sourceDurationTicks );
+-		};
+-		for( sSegment& seg : allSegments )
+-		{
+-			toSource( seg.time.begin.ticks, false );
+-			toSource( seg.time.end.ticks, true );
+-			if( seg.time.end.ticks < seg.time.begin.ticks )
+-				seg.time.end.ticks = seg.time.begin.ticks;
+-		}
+-		for( sToken& tok : allTokens )
+-		{
+-			toSource( tok.time.begin.ticks, false );
+-			toSource( tok.time.end.ticks, true );
+-			if( tok.timeDtw.ticks > 0 )
+-				toSource( tok.timeDtw.ticks, true );
+-			// Zero is a valid DTW start at the beginning of the packed audio.
+-			if( tok.timeDtwStart.ticks != UINT64_MAX )
+-				toSource( tok.timeDtwStart.ticks, false );
+-		}
+-
+-		const size_t removed = sampleCount - std::min( sampleCount, WhisperDesktop::VadPlan::packedLength( plan ) );
+-		transcribeArgs.vadNote.Format( L"Speech detection skipped %.0f%% of the recording (silences over 2 seconds)", 100.0 * (double)removed / (double)sampleCount );
+-
+-		CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
+-		CHECK_EX( context->timingsPrint() );
+-		if( format == eOutputFormat::None )
+-			return S_OK;
+-
+-		switch( format )
+-		{
+-		case eOutputFormat::Text: return writeTextFile( allSegments.data(), allSegments.size(), outputFile, false );
+-		case eOutputFormat::TextTimestamps: return writeTextFile( allSegments.data(), allSegments.size(), outputFile, true );
+-		case eOutputFormat::SubRip: return writeSubRip( allSegments.data(), allSegments.size(), outputFile );
+-		case eOutputFormat::SubRipWords: return writeSubRipWords( allSegments.data(), allSegments.size(), allTokens.data(), outputFile );
+-		case eOutputFormat::WebVTT: return writeWebVTT( allSegments.data(), allSegments.size(), outputFile );
+-		default: return E_FAIL;
+-		}
+-	}
+-
+-fullFileTranscription:
+-	// VAD is only an optional accelerator. This original full-file Whisper path
+-	// remains the authority whenever VAD returns no reliable transcription.
+-	sProgressSink progressSink{ &progressCallbackStatic, this };
+-	HRESULT transcriptionHr = S_OK;
+-	if( format == eOutputFormat::SubRipWords )
+-	{
+-		// runFull() has no progress sink, the segment callback reports the progress instead
+-		transcribeArgs.progressTicks = (uint64_t)fullBuffer->countSamples() * 10'000'000ULL / vadAudioSampleRate;
+-		transcriptionHr = context->runFull( fullParams, fullBuffer );
+-		transcribeArgs.progressTicks = 0;
+-	}
+-	else
+-		transcriptionHr = context->runStreamed( fullParams, progressSink, reader );
+-	if( transcriptionHr == S_FALSE )
+-	{
+-		transcribeArgs.errorMessage = L"Whisper could not process this audio interval because it is shorter than one second.";
+-		return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
+-	}
+-	if( FAILED( transcriptionHr ) )
+-	{
+-		getThreadError();
+-		return transcriptionHr;
+-	}
+-
+-	CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
+-	CHECK_EX( context->timingsPrint() );
+-	if( format == eOutputFormat::None )
+-		return S_OK;
+-
+-	CComPtr<iTranscribeResult> result;
+-	CHECK_EX( context->getResults( transcribeArgs.resultFlags, &result ) );
+-	sTranscribeLength len{};
+-	CHECK_EX( result->getSize( len ) );
+-	const sSegment* const segments = result->getSegments();
+-
+-	switch( format )
+-	{
+-	case eOutputFormat::Text: return writeTextFile( segments, len.countSegments, outputFile, false );
+-	case eOutputFormat::TextTimestamps: return writeTextFile( segments, len.countSegments, outputFile, true );
+-	case eOutputFormat::SubRip: return writeSubRip( segments, len.countSegments, outputFile );
+-	case eOutputFormat::SubRipWords: return writeSubRipWords( segments, len.countSegments, result->getTokens(), outputFile );
+-	case eOutputFormat::WebVTT: return writeWebVTT( segments, len.countSegments, outputFile );
+-	default: return E_FAIL;
+-	}
+-}
+-#undef CHECK_EX
+-
+-inline HRESULT TranscribeDlg::progressCallback( double p ) noexcept
+-{
+-	constexpr double mul = progressMaxInteger;
+-	int pos = lround( mul * p );
+-	progressBar.PostMessage( PBM_SETPOS, pos, 0 );
+-	return S_OK;
+-}
+-
+-HRESULT __cdecl TranscribeDlg::progressCallbackStatic( double p, Whisper::iContext* ctx, void* pv ) noexcept
+-{
+-	TranscribeDlg* dlg = (TranscribeDlg*)pv;
+-	return dlg->progressCallback( p );
+-}
+-
+-namespace
+-{
+-	HRESULT write( CAtlFile& file, const CStringA& line )
+-	{
+-		if( line.GetLength() > 0 )
+-			CHECK( file.Write( cstr( line ), (DWORD)line.GetLength() ) );
+-		return S_OK;
+-	}
+-
+-	const char* skipBlank( const char* rsi )
+-	{
+-		while( true )
+-		{
+-			const char c = *rsi;
+-			if( c == ' ' || c == '\t' )
+-			{
+-				rsi++;
+-				continue;
+-			}
+-			return rsi;
+-		}
+-	}
+-}
+-
+-using Whisper::sSegment;
+-
+-
+-HRESULT TranscribeDlg::writeTextFile( const sSegment* const segments, const size_t length, CAtlFile& file, bool timestamps )
+-{
+-	using namespace Whisper;
+-	CHECK( writeUtf8Bom( file ) );
+-	CStringA line;
+-	for( size_t i = 0; i < length; i++ )
+-	{
+-		const sSegment& seg = segments[ i ];
+-
+-		if( timestamps )
+-		{
+-			line = "[";
+-			printTime( line, seg.time.begin );
+-			line += " --> ";
+-			printTime( line, seg.time.end );
+-			line += "]  ";
+-		}
+-		else
+-			line = "";
+-
+-		line += skipBlank( seg.text );
+-		line += "\r\n";
+-		CHECK( write( file, line ) );
+-	}
+-	return S_OK;
+-}
+-
+-HRESULT TranscribeDlg::writeSubRip( const sSegment* const segments, const size_t length, CAtlFile& file )
+-{
+-	CHECK( writeUtf8Bom( file ) );
+-	CStringA line;
+-	for( size_t i = 0; i < length; i++ )
+-	{
+-		const sSegment& seg = segments[ i ];
+-
+-		line.Format( "%zu\r\n", i + 1 );
+-		printTime( line, seg.time.begin, true );
+-		line += " --> ";
+-		printTime( line, seg.time.end, true );
+-		line += "\r\n";
+-		line += skipBlank( seg.text );
+-		line += "\r\n\r\n";
+-		CHECK( write( file, line ) );
+-	}
+-	return S_OK;
+-}
+-
+-HRESULT TranscribeDlg::writeSubRipWords( const sSegment* const segments, const size_t length, const Whisper::sToken* const tokens, CAtlFile& file )
+-{
+-	using namespace Whisper;
+-	CHECK( writeUtf8Bom( file ) );
+-	uint32_t cue = 0;
+-	for( size_t i = 0; i < length; i++ )
+-	{
+-		const sSegment& seg = segments[ i ];
+-		CStringA wordText;
+-		const sToken* wordFirst = nullptr;
+-		const sToken* wordLast = nullptr;
+-		uint64_t totalFallbackWeight = 0;
+-		for( uint32_t j = 0; j < seg.countTokens; j++ )
+-		{
+-			const sToken& token = tokens[ seg.firstToken + j ];
+-			if( ( token.flags & eTokenFlags::Special ) || nullptr == token.text ) continue;
+-			const uint64_t weight = WhisperDesktop::Dtw::fallbackTokenWeight( token.vlen, token.text );
+-			if( weight > UINT64_MAX - totalFallbackWeight )
+-				totalFallbackWeight = UINT64_MAX;
+-			else
+-				totalFallbackWeight += weight;
+-		}
+-		if( 0 == totalFallbackWeight )
+-			totalFallbackWeight = 1;
+-
+-		uint64_t wordFallbackOffset = 0;
+-		uint64_t wordFallbackWeight = 0;
+-		auto emitWord = [&]() -> HRESULT
+-		{
+-			if( nullptr == wordFirst || nullptr == wordLast || wordText.IsEmpty() ) return S_OK;
+-			const uint64_t weight = wordFallbackWeight ? wordFallbackWeight : 1;
+-			WhisperDesktop::Dtw::WordInterval interval;
+-			if( WhisperDesktop::Dtw::resolveWordIntervalPreservingText(
+-				wordFirst->timeDtwStart.ticks, wordLast->timeDtw.ticks,
+-				wordFirst->time.begin.ticks, wordLast->time.end.ticks,
+-				seg.time.begin.ticks, seg.time.end.ticks,
+-				wordFallbackOffset, weight, totalFallbackWeight, interval ) )
+-			{
+-				CStringA line;
+-				line.Format( "%u\r\n", cue + 1 );
+-				printTime( line, sTimeSpan{ interval.startTicks }, true );
+-				line += " --> ";
+-				printTime( line, sTimeSpan{ interval.endTicks }, true );
+-				line += "\r\n";
+-				line += skipBlank( wordText );
+-				line += "\r\n\r\n";
+-				CHECK( write( file, line ) );
+-				cue++;
+-			}
+-			if( wordFallbackOffset > totalFallbackWeight || weight > totalFallbackWeight - wordFallbackOffset )
+-				wordFallbackOffset = totalFallbackWeight;
+-			else
+-				wordFallbackOffset += weight;
+-			wordFallbackWeight = 0;
+-			wordText.Empty(); wordFirst = nullptr; wordLast = nullptr;
+-			return S_OK;
+-		};
+-		for( uint32_t j = 0; j < seg.countTokens; j++ )
+-		{
+-			const sToken& token = tokens[ seg.firstToken + j ];
+-			if( ( token.flags & eTokenFlags::Special ) || nullptr == token.text ) continue;
+-			const bool startsWord = nullptr == wordFirst || token.text[ 0 ] == ' ' ||
+-				WhisperDesktop::Dtw::startsWithCjkCodePoint( token.text );
+-			if( startsWord && nullptr != wordFirst ) CHECK( emitWord() );
+-			if( nullptr == wordFirst ) wordFirst = &token;
+-			wordLast = &token;
+-			const uint64_t weight = WhisperDesktop::Dtw::fallbackTokenWeight( token.vlen, token.text );
+-			if( weight > UINT64_MAX - wordFallbackWeight )
+-				wordFallbackWeight = UINT64_MAX;
+-			else
+-				wordFallbackWeight += weight;
+-			wordText += token.text;
+-		}
+-		CHECK( emitWord() );
+-	}
+-	return S_OK;
+-}
+-
+-HRESULT TranscribeDlg::writeWebVTT( const sSegment* const segments, const size_t length, CAtlFile& file )
+-{
+-	CHECK( writeUtf8Bom( file ) );
+-	CStringA line;
+-	line = "WEBVTT\r\n\r\n";
+-	CHECK( write( file, line ) );
+-
+-	for( size_t i = 0; i < length; i++ )
+-	{
+-		const sSegment& seg = segments[ i ];
+-		line = "";
+-
+-		printTime( line, seg.time.begin, false );
+-		line += " --> ";
+-		printTime( line, seg.time.end, false );
+-		line += "\r\n";
+-		line += skipBlank( seg.text );
+-		line += "\r\n\r\n";
+-		CHECK( write( file, line ) );
+-	}
+-	return S_OK;
+-}
+-
+-inline HRESULT TranscribeDlg::newSegmentCallback( Whisper::iContext* ctx, uint32_t n_new )
+-{
+-	using namespace Whisper;
+-	CComPtr<iTranscribeResult> result;
+-	CHECK( ctx->getResults( transcribeArgs.resultFlags, &result ) );
+-	if( transcribeArgs.progressTicks > 0 )
+-	{
+-		sTranscribeLength len{};
+-		if( SUCCEEDED( result->getSize( len ) ) && len.countSegments > 0 )
+-		{
+-			const double p = (double)result->getSegments()[ len.countSegments - 1 ].time.end.ticks / (double)transcribeArgs.progressTicks;
+-			progressCallback( std::min( 1.0, p ) );
+-		}
+-	}
+-	return logNewSegments( result, n_new );
+-}
+-
+-HRESULT __cdecl TranscribeDlg::newSegmentCallbackStatic( Whisper::iContext* ctx, uint32_t n_new, void* user_data ) noexcept
+-{
+-	TranscribeDlg* dlg = (TranscribeDlg*)user_data;
+-	return dlg->newSegmentCallback( ctx, n_new );
+-}
+-
+-HRESULT __cdecl TranscribeDlg::encoderBeginCallback( Whisper::iContext* ctx, void* user_data ) noexcept
+-{
+-	TranscribeDlg* dlg = (TranscribeDlg*)user_data;
+-	const eVisualState visualState = dlg->transcribeArgs.visualState.load( std::memory_order_relaxed );
+-	switch( visualState )
+-	{
+-	case eVisualState::Idle:
+-		return E_NOT_VALID_STATE;
+-	case eVisualState::Running:
+-		return S_OK;
+-	case eVisualState::Stopping:
+-		return S_FALSE;
+-	default:
+-		return E_UNEXPECTED;
+-	}
+-}
+-
+-void TranscribeDlg::onWmClose()
+-{
+-	if( GetDlgItem( IDCANCEL ).IsWindowEnabled() )
+-	{
+-		EndDialog( IDCANCEL );
+-		return;
+-	}
+-
+-	constexpr UINT flags = MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2;
+-	const int res = this->MessageBox( L"Transcribe is in progress.\nDo you want to quit anyway?", L"Confirm exit", flags );
+-	if( res != IDYES )
+-		return;
+-
+-	// TODO: instead of ExitProcess(), implement another callback in the DLL API, for proper cancellation of the background task
+-	ExitProcess( 1 );
+-}
+\ No newline at end of file
++#include "stdafx.h"
++#include "TranscribeDlg.h"
++#include "Utils/logger.h"
++#include "SileroVad.h"
++#include "VadPlan.h"
++#include "GgufCli.h"
++#include "OutputPath.h"
++#include "TechnicalRefinement.h"
++#include "TranscriptEditor.h"
++#include <deque>
++#include <mfapi.h>
++#include <mfidl.h>
++#include <mfreadwrite.h>
++#pragma comment(lib, "Mfplat.lib")
++#pragma comment(lib, "mfuuid.lib")
++#include "../../Whisper/Whisper/DtwWordTiming.h"
++#include <atlcom.h>
++
 +
 +namespace
 +{
@@ -4228,7 +4748,491 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +
 +	if( transcribeArgs.useCrispAsr )
 +		return transcribeCrispAsr( reader, outputFile, format );
- 		CHECK( outputFile.Create( transcribeArgs.pathOutput, GENERIC_WRITE, 0, CREATE_ALWAYS ) );
++
++	transcribeArgs.resultFlags = eResultFlags::Timestamps | eResultFlags::Tokens;
++
++	// Long recordings can use whisper.cpp with Vulkan. S_FALSE means the built-in engine takes over.
++	if( transcribeArgs.useVulkan )
++	{
++		int64_t durationTicks = 0;
++		CString vulkanExe;
++		if( format == eOutputFormat::None )
++			transcribeArgs.vulkanSkipReason = L"the Vulkan engine needs an output file, and the output format is None";
++		else if( FAILED( reader->getDuration( durationTicks ) ) )
++			transcribeArgs.vulkanSkipReason = L"the length of the recording is unknown";
++		else if( !findVulkanEngine( vulkanExe ) && !findVulkanEngine( vulkanExe, true ) )
++			transcribeArgs.vulkanSkipReason = L"the Vulkan engine is not installed";
++		else if( !WhisperDesktop::VulkanCli::shouldUse( true, true, durationTicks ) )
++			transcribeArgs.vulkanSkipReason = L"the recording is shorter than 5 minutes";
++		else
++		{
++			const HRESULT vulkanHr = transcribeVulkan( durationTicks, reader, fullBuffer, outputFile, format );
++			if( vulkanHr != S_FALSE )
++				return vulkanHr;
++			if( !fullBuffer )
++			{
++				// Vulkan preparation consumed the streaming reader; reopen it for built-in fallback.
++				reader.Release();
++				CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
++			}
++		}
++	}
++
++	PostMessage( WM_CALLBACK_STAGE, transcribeStageBuiltin, 0 );
++	CHECK_EX( appState.reloadModel() );
++	CComPtr<iContext> context;
++	CHECK_EX( appState.model->createContext( &context ) );
++
++	sFullParams fullParams;
++	CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
++	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
++		return S_OK;
++	fullParams.language = transcribeArgs.language;
++	fullParams.setFlag( eFullParamsFlags::Translate, transcribeArgs.translate );
++	fullParams.resetFlag( eFullParamsFlags::PrintRealtime );
++	if( format == eOutputFormat::SubRipWords )
++		fullParams.setFlag( eFullParamsFlags::TokenTimestamps );
++
++	fullParams.new_segment_callback = &newSegmentCallbackStatic;
++	fullParams.new_segment_callback_user_data = this;
++	fullParams.encoder_begin_callback = &encoderBeginCallback;
++	fullParams.encoder_begin_callback_user_data = this;
++
++	auto resetContext = [ & ]() -> HRESULT
++	{
++		// A fresh context forgets the state of the failed attempt
++		context.Release();
++		CHECK_EX( appState.model->createContext( &context ) );
++		CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
++		fullParams.language = transcribeArgs.language;
++		fullParams.setFlag( eFullParamsFlags::Translate, transcribeArgs.translate );
++		fullParams.resetFlag( eFullParamsFlags::PrintRealtime );
++		if( format == eOutputFormat::SubRipWords )
++			fullParams.setFlag( eFullParamsFlags::TokenTimestamps );
++		fullParams.new_segment_callback = &newSegmentCallbackStatic;
++		fullParams.new_segment_callback_user_data = this;
++		fullParams.encoder_begin_callback = &encoderBeginCallback;
++		fullParams.encoder_begin_callback_user_data = this;
++		return S_OK;
++	};
++
++	if( transcribeArgs.useVad )
++	{
++		const float* const pcm = fullBuffer->getPcmMono();
++		const size_t sampleCount = fullBuffer->countSamples();
++		if( pcm == nullptr || sampleCount == 0 )
++		{
++			transcribeArgs.errorMessage = L"The audio decoder returned an empty PCM buffer.";
++			return E_FAIL;
++		}
++
++		std::vector<WhisperDesktop::SpeechRegion> detectedSpeech;
++		std::wstring vadError;
++		const HRESULT vadHr = WhisperDesktop::detectSileroSpeech(
++			transcribeArgs.pathVadModel, pcm, sampleCount, detectedSpeech, vadError,
++			&transcribeArgs.cancelRequested );
++		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) ||
++			vadHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) )
++			return S_OK;
++		if( FAILED( vadHr ) )
++		{
++			// VAD is advisory only: transcribe the original recording, and tell the user
++			transcribeArgs.vadNote = L"Speech detection failed, the whole recording was transcribed";
++			if( !vadError.empty() )
++			{
++				transcribeArgs.vadNote += L": ";
++				transcribeArgs.vadNote += vadError.c_str();
++			}
++			goto fullFileTranscription;
++		}
++
++		// Cut out only the long silences and transcribe everything else in one pass. A single run
++		// keeps the context between sentences, fills every 30 second window, and a short word
++		// the detector missed stays inside the padding around its neighbours.
++		const std::vector<WhisperDesktop::VadPlan::Chunk> plan = WhisperDesktop::VadPlan::makePlan( detectedSpeech, sampleCount );
++		if( !WhisperDesktop::VadPlan::worthUsing( plan, sampleCount ) )
++		{
++			transcribeArgs.vadNote = detectedSpeech.empty() ?
++				L"No speech was detected, the whole recording was transcribed" :
++				L"Silence is under 10% of the recording, it was transcribed whole";
++			goto fullFileTranscription;
++		}
++
++		const std::vector<float> packed = WhisperDesktop::VadPlan::packAudio( plan, pcm );
++		CComPtr<iAudioBuffer> speechBuffer;
++		CHECK_EX( createVadSpeechBuffer( packed.data(), packed.size(), 0, speechBuffer ) );
++
++		transcribeArgs.progressTicks = (uint64_t)packed.size() * 10'000'000ULL / vadAudioSampleRate;
++		const HRESULT runHr = context->runFull( fullParams, speechBuffer );
++		transcribeArgs.progressTicks = 0;
++		if( runHr == S_FALSE || FAILED( runHr ) )
++		{
++		// After Stop there is nothing worth retrying. A Stop which arrives during a successful run
++		// is not handled here: runFull() returns S_OK with the partial result, which gets saved below.
++		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
++		return S_OK;
++			transcribeArgs.vadNote = L"Transcribing the speech parts failed, the whole recording was transcribed";
++			CHECK_EX( resetContext() );
++			goto fullFileTranscription;
++		}
++
++		CComPtr<iTranscribeResult> part;
++		CHECK_EX( context->getResults( transcribeArgs.resultFlags | eResultFlags::NewObject, &part ) );
++		sTranscribeLength partLength{};
++		CHECK_EX( part->getSize( partLength ) );
++		const bool stopped = transcribeArgs.cancelRequested.load( std::memory_order_relaxed );
++		if( partLength.countSegments == 0 && !stopped )
++		{
++			// Silero may select music or noise but no words
++			transcribeArgs.vadNote = L"No words were found in the speech parts, the whole recording was transcribed";
++			CHECK_EX( resetContext() );
++			goto fullFileTranscription;
++		}
++
++		// The result is on the packed timeline, move the times back to the original one
++		std::vector<sSegment> allSegments;
++		std::vector<sToken> allTokens;
++		if( partLength.countSegments > 0 )
++			allSegments.assign( part->getSegments(), part->getSegments() + partLength.countSegments );
++		if( partLength.countTokens > 0 && part->getTokens() != nullptr )
++			allTokens.assign( part->getTokens(), part->getTokens() + partLength.countTokens );
++
++		const uint64_t sourceDurationTicks = (uint64_t)sampleCount * 10'000'000ULL / vadAudioSampleRate;
++		auto toSource = [ & ]( uint64_t& ticks, bool isEnd )
++		{
++			ticks = std::min( WhisperDesktop::VadPlan::toSourceTicks( plan, ticks, isEnd ), sourceDurationTicks );
++		};
++		for( sSegment& seg : allSegments )
++		{
++			toSource( seg.time.begin.ticks, false );
++			toSource( seg.time.end.ticks, true );
++			if( seg.time.end.ticks < seg.time.begin.ticks )
++				seg.time.end.ticks = seg.time.begin.ticks;
++		}
++		for( sToken& tok : allTokens )
++		{
++			toSource( tok.time.begin.ticks, false );
++			toSource( tok.time.end.ticks, true );
++			if( tok.timeDtw.ticks > 0 )
++				toSource( tok.timeDtw.ticks, true );
++			// Zero is a valid DTW start at the beginning of the packed audio.
++			if( tok.timeDtwStart.ticks != UINT64_MAX )
++				toSource( tok.timeDtwStart.ticks, false );
++		}
++
++		const size_t removed = sampleCount - std::min( sampleCount, WhisperDesktop::VadPlan::packedLength( plan ) );
++		transcribeArgs.vadNote.Format( L"Speech detection skipped %.0f%% of the recording (silences over 2 seconds)", 100.0 * (double)removed / (double)sampleCount );
++
++		CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
++		CHECK_EX( context->timingsPrint() );
++		if( format == eOutputFormat::None )
++			return S_OK;
++
++		switch( format )
++		{
++		case eOutputFormat::Text: return writeTextFile( allSegments.data(), allSegments.size(), outputFile, false );
++		case eOutputFormat::TextTimestamps: return writeTextFile( allSegments.data(), allSegments.size(), outputFile, true );
++		case eOutputFormat::SubRip: return writeSubRip( allSegments.data(), allSegments.size(), outputFile );
++		case eOutputFormat::SubRipWords: return writeSubRipWords( allSegments.data(), allSegments.size(), allTokens.data(), outputFile );
++		case eOutputFormat::WebVTT: return writeWebVTT( allSegments.data(), allSegments.size(), outputFile );
++		default: return E_FAIL;
++		}
++	}
++
++fullFileTranscription:
++	// VAD is only an optional accelerator. This original full-file Whisper path
++	// remains the authority whenever VAD returns no reliable transcription.
++	sProgressSink progressSink{ &progressCallbackStatic, this };
++	HRESULT transcriptionHr = S_OK;
++	if( format == eOutputFormat::SubRipWords )
++	{
++		// runFull() has no progress sink, the segment callback reports the progress instead
++		transcribeArgs.progressTicks = (uint64_t)fullBuffer->countSamples() * 10'000'000ULL / vadAudioSampleRate;
++		transcriptionHr = context->runFull( fullParams, fullBuffer );
++		transcribeArgs.progressTicks = 0;
++	}
++	else
++		transcriptionHr = context->runStreamed( fullParams, progressSink, reader );
++	if( transcriptionHr == S_FALSE )
++	{
++		transcribeArgs.errorMessage = L"Whisper could not process this audio interval because it is shorter than one second.";
++		return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
++	}
++	if( FAILED( transcriptionHr ) )
++	{
++		getThreadError();
++		return transcriptionHr;
++	}
++
++	CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
++	CHECK_EX( context->timingsPrint() );
++	if( format == eOutputFormat::None )
++		return S_OK;
++
++	CComPtr<iTranscribeResult> result;
++	CHECK_EX( context->getResults( transcribeArgs.resultFlags, &result ) );
++	sTranscribeLength len{};
++	CHECK_EX( result->getSize( len ) );
++	const sSegment* const segments = result->getSegments();
++
++	switch( format )
++	{
++	case eOutputFormat::Text: return writeTextFile( segments, len.countSegments, outputFile, false );
++	case eOutputFormat::TextTimestamps: return writeTextFile( segments, len.countSegments, outputFile, true );
++	case eOutputFormat::SubRip: return writeSubRip( segments, len.countSegments, outputFile );
++	case eOutputFormat::SubRipWords: return writeSubRipWords( segments, len.countSegments, result->getTokens(), outputFile );
++	case eOutputFormat::WebVTT: return writeWebVTT( segments, len.countSegments, outputFile );
++	default: return E_FAIL;
++	}
++}
++#undef CHECK_EX
++
++inline HRESULT TranscribeDlg::progressCallback( double p ) noexcept
++{
++	constexpr double mul = progressMaxInteger;
++	int pos = lround( mul * p );
++	progressBar.PostMessage( PBM_SETPOS, pos, 0 );
++	return S_OK;
++}
++
++HRESULT __cdecl TranscribeDlg::progressCallbackStatic( double p, Whisper::iContext* ctx, void* pv ) noexcept
++{
++	TranscribeDlg* dlg = (TranscribeDlg*)pv;
++	return dlg->progressCallback( p );
++}
++
++namespace
++{
++	HRESULT write( CAtlFile& file, const CStringA& line )
++	{
++		if( line.GetLength() > 0 )
++			CHECK( file.Write( cstr( line ), (DWORD)line.GetLength() ) );
++		return S_OK;
++	}
++
++	const char* skipBlank( const char* rsi )
++	{
++		while( true )
++		{
++			const char c = *rsi;
++			if( c == ' ' || c == '\t' )
++			{
++				rsi++;
++				continue;
++			}
++			return rsi;
++		}
++	}
++}
++
++using Whisper::sSegment;
++
++
++HRESULT TranscribeDlg::writeTextFile( const sSegment* const segments, const size_t length, CAtlFile& file, bool timestamps )
++{
++	using namespace Whisper;
++	CHECK( writeUtf8Bom( file ) );
++	CStringA line;
++	for( size_t i = 0; i < length; i++ )
++	{
++		const sSegment& seg = segments[ i ];
++
++		if( timestamps )
++		{
++			line = "[";
++			printTime( line, seg.time.begin );
++			line += " --> ";
++			printTime( line, seg.time.end );
++			line += "]  ";
++		}
++		else
++			line = "";
++
++		line += skipBlank( seg.text );
++		line += "\r\n";
++		CHECK( write( file, line ) );
++	}
++	return S_OK;
++}
++
++HRESULT TranscribeDlg::writeSubRip( const sSegment* const segments, const size_t length, CAtlFile& file )
++{
++	CHECK( writeUtf8Bom( file ) );
++	CStringA line;
++	for( size_t i = 0; i < length; i++ )
++	{
++		const sSegment& seg = segments[ i ];
++
++		line.Format( "%zu\r\n", i + 1 );
++		printTime( line, seg.time.begin, true );
++		line += " --> ";
++		printTime( line, seg.time.end, true );
++		line += "\r\n";
++		line += skipBlank( seg.text );
++		line += "\r\n\r\n";
++		CHECK( write( file, line ) );
++	}
++	return S_OK;
++}
++
++HRESULT TranscribeDlg::writeSubRipWords( const sSegment* const segments, const size_t length, const Whisper::sToken* const tokens, CAtlFile& file )
++{
++	using namespace Whisper;
++	CHECK( writeUtf8Bom( file ) );
++	uint32_t cue = 0;
++	for( size_t i = 0; i < length; i++ )
++	{
++		const sSegment& seg = segments[ i ];
++		CStringA wordText;
++		const sToken* wordFirst = nullptr;
++		const sToken* wordLast = nullptr;
++		uint64_t totalFallbackWeight = 0;
++		for( uint32_t j = 0; j < seg.countTokens; j++ )
++		{
++			const sToken& token = tokens[ seg.firstToken + j ];
++			if( ( token.flags & eTokenFlags::Special ) || nullptr == token.text ) continue;
++			const uint64_t weight = WhisperDesktop::Dtw::fallbackTokenWeight( token.vlen, token.text );
++			if( weight > UINT64_MAX - totalFallbackWeight )
++				totalFallbackWeight = UINT64_MAX;
++			else
++				totalFallbackWeight += weight;
++		}
++		if( 0 == totalFallbackWeight )
++			totalFallbackWeight = 1;
++
++		uint64_t wordFallbackOffset = 0;
++		uint64_t wordFallbackWeight = 0;
++		auto emitWord = [&]() -> HRESULT
++		{
++			if( nullptr == wordFirst || nullptr == wordLast || wordText.IsEmpty() ) return S_OK;
++			const uint64_t weight = wordFallbackWeight ? wordFallbackWeight : 1;
++			WhisperDesktop::Dtw::WordInterval interval;
++			if( WhisperDesktop::Dtw::resolveWordIntervalPreservingText(
++				wordFirst->timeDtwStart.ticks, wordLast->timeDtw.ticks,
++				wordFirst->time.begin.ticks, wordLast->time.end.ticks,
++				seg.time.begin.ticks, seg.time.end.ticks,
++				wordFallbackOffset, weight, totalFallbackWeight, interval ) )
++			{
++				CStringA line;
++				line.Format( "%u\r\n", cue + 1 );
++				printTime( line, sTimeSpan{ interval.startTicks }, true );
++				line += " --> ";
++				printTime( line, sTimeSpan{ interval.endTicks }, true );
++				line += "\r\n";
++				line += skipBlank( wordText );
++				line += "\r\n\r\n";
++				CHECK( write( file, line ) );
++				cue++;
++			}
++			if( wordFallbackOffset > totalFallbackWeight || weight > totalFallbackWeight - wordFallbackOffset )
++				wordFallbackOffset = totalFallbackWeight;
++			else
++				wordFallbackOffset += weight;
++			wordFallbackWeight = 0;
++			wordText.Empty(); wordFirst = nullptr; wordLast = nullptr;
++			return S_OK;
++		};
++		for( uint32_t j = 0; j < seg.countTokens; j++ )
++		{
++			const sToken& token = tokens[ seg.firstToken + j ];
++			if( ( token.flags & eTokenFlags::Special ) || nullptr == token.text ) continue;
++			const bool startsWord = nullptr == wordFirst || token.text[ 0 ] == ' ' ||
++				WhisperDesktop::Dtw::startsWithCjkCodePoint( token.text );
++			if( startsWord && nullptr != wordFirst ) CHECK( emitWord() );
++			if( nullptr == wordFirst ) wordFirst = &token;
++			wordLast = &token;
++			const uint64_t weight = WhisperDesktop::Dtw::fallbackTokenWeight( token.vlen, token.text );
++			if( weight > UINT64_MAX - wordFallbackWeight )
++				wordFallbackWeight = UINT64_MAX;
++			else
++				wordFallbackWeight += weight;
++			wordText += token.text;
++		}
++		CHECK( emitWord() );
++	}
++	return S_OK;
++}
++
++HRESULT TranscribeDlg::writeWebVTT( const sSegment* const segments, const size_t length, CAtlFile& file )
++{
++	CHECK( writeUtf8Bom( file ) );
++	CStringA line;
++	line = "WEBVTT\r\n\r\n";
++	CHECK( write( file, line ) );
++
++	for( size_t i = 0; i < length; i++ )
++	{
++		const sSegment& seg = segments[ i ];
++		line = "";
++
++		printTime( line, seg.time.begin, false );
++		line += " --> ";
++		printTime( line, seg.time.end, false );
++		line += "\r\n";
++		line += skipBlank( seg.text );
++		line += "\r\n\r\n";
++		CHECK( write( file, line ) );
++	}
++	return S_OK;
++}
++
++inline HRESULT TranscribeDlg::newSegmentCallback( Whisper::iContext* ctx, uint32_t n_new )
++{
++	using namespace Whisper;
++	CComPtr<iTranscribeResult> result;
++	CHECK( ctx->getResults( transcribeArgs.resultFlags, &result ) );
++	if( transcribeArgs.progressTicks > 0 )
++	{
++		sTranscribeLength len{};
++		if( SUCCEEDED( result->getSize( len ) ) && len.countSegments > 0 )
++		{
++			const double p = (double)result->getSegments()[ len.countSegments - 1 ].time.end.ticks / (double)transcribeArgs.progressTicks;
++			progressCallback( std::min( 1.0, p ) );
++		}
++	}
++	return logNewSegments( result, n_new );
++}
++
++HRESULT __cdecl TranscribeDlg::newSegmentCallbackStatic( Whisper::iContext* ctx, uint32_t n_new, void* user_data ) noexcept
++{
++	TranscribeDlg* dlg = (TranscribeDlg*)user_data;
++	return dlg->newSegmentCallback( ctx, n_new );
++}
++
++HRESULT __cdecl TranscribeDlg::encoderBeginCallback( Whisper::iContext* ctx, void* user_data ) noexcept
++{
++	TranscribeDlg* dlg = (TranscribeDlg*)user_data;
++	const eVisualState visualState = dlg->transcribeArgs.visualState.load( std::memory_order_relaxed );
++	switch( visualState )
++	{
++	case eVisualState::Idle:
++		return E_NOT_VALID_STATE;
++	case eVisualState::Running:
++		return S_OK;
++	case eVisualState::Stopping:
++		return S_FALSE;
++	default:
++		return E_UNEXPECTED;
++	}
++}
++
++void TranscribeDlg::onWmClose()
++{
++	if( GetDlgItem( IDCANCEL ).IsWindowEnabled() )
++	{
++		EndDialog( IDCANCEL );
++		return;
++	}
++
++	constexpr UINT flags = MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2;
++	const int res = this->MessageBox( L"Transcribe is in progress.\nDo you want to quit anyway?", L"Confirm exit", flags );
++	if( res != IDYES )
++		return;
++
++	// TODO: instead of ExitProcess(), implement another callback in the DLL API, for proper cancellation of the background task
++	ExitProcess( 1 );
++}
+\ No newline at end of file
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.h b/Examples/WhisperDesktop/TranscribeDlg.h
 --- a/Examples/WhisperDesktop/TranscribeDlg.h
 +++ b/Examples/WhisperDesktop/TranscribeDlg.h
