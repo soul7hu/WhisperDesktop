@@ -224,10 +224,11 @@ diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
  #include <random>
  #include <array>
  #include <limits>
-@@ -168,7 +171,50 @@
+@@ -168,7 +171,51 @@
  	return true;
  }
  
++
 +static bool testAudioWindowEvidence()
 +{
 +	using Whisper::AudioWindowEvidence::measure;
@@ -275,7 +276,7 @@ diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
  {
  	if( !testGgufGpt2ByteDecoding() )
  	{
-@@ -180,8 +226,13 @@
+@@ -180,8 +227,13 @@
  	{
  		std::puts( "checked tensor-size regression test failed" );
  		return 1;
