@@ -68,6 +68,33 @@
 #define IDC_REFINEMENT_TRANSCRIPT        1050
 #define IDC_REFINEMENT_EDIT_ORIGINAL     1051
 #define IDC_REFINEMENT_RESET             1052
+#define IDC_USE_CRISPASR                 1054
+#define IDC_ENGINE_SELECTOR              1060
+#define IDC_CRISPASR_OPTIONS             1061
+#define IDD_CRISP_OPTIONS                136
+#define IDC_CASR_BACKEND                 1062
+#define IDC_CASR_MODEL                   1063
+#define IDC_CASR_QUANT                  1064
+#define IDC_CASR_THREADS                 1065
+#define IDC_CASR_GPU                     1066
+#define IDC_CASR_DEVICE                  1067
+#define IDC_CASR_AUTO_DOWNLOAD           1068
+#define IDC_CASR_VAD                     1069
+#define IDC_CASR_SPLIT_PUNCT             1070
+#define IDC_CASR_WARMUP                  1071
+#define IDC_CASR_ALIGNER                 1072
+#define IDC_CASR_FORCE_ALIGNER           1073
+#define IDC_CASR_CHUNK_SECONDS           1074
+#define IDC_CASR_BEAM_SIZE               1075
+#define IDC_CASR_TEMPERATURE             1076
+#define IDC_CASR_VAD_MODEL               1077
+#define IDC_CASR_HOTWORDS                1078
+#define IDC_CASR_NO_FALLBACK             1079
+#define IDC_CASR_FLASH_ATTN              1080
+#define IDC_CASR_STRICT_PIPELINE         1081
+#define IDC_CASR_VERBOSE                 1082
+#define IDC_CASR_NO_GPU                  1083
+#define IDC_CASR_EXTRA_FLAGS             1084
 #define IDC_STATIC                      -1
 
 // Next default values for new objects
@@ -75,9 +102,9 @@
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NO_MFC                     1
-#define _APS_NEXT_RESOURCE_VALUE        136
+#define _APS_NEXT_RESOURCE_VALUE        137
 #define _APS_NEXT_COMMAND_VALUE         32771
-#define _APS_NEXT_CONTROL_VALUE        1054
+#define _APS_NEXT_CONTROL_VALUE        1085
 #define _APS_NEXT_SYMED_VALUE           110
 #endif
 #endif

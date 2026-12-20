@@ -9,6 +9,7 @@ class LoadModelDlg:
 	public iThreadPoolCallback
 {
 	AppState& appState;
+	bool crispAsrOnly = false;
 public:
 	static constexpr UINT IDD = IDD_OPEN_MODEL;
 	static constexpr UINT WM_CALLBACK_STATUS = WM_APP + 1;
@@ -26,6 +27,7 @@ public:
 		MESSAGE_HANDLER( WM_CALLBACK_STATUS, OnCallbackStatus )
 		NOTIFY_ID_HANDLER( IDC_HYPERLINKS, OnHyperlink )
 		ON_BUTTON_CLICK( IDC_MODEL_ADV, onModelAdvanced )
+		ON_BUTTON_CLICK( IDC_USE_CRISPASR, onUseCrispAsr )
 	END_MSG_MAP()
 
 	BEGIN_DDX_MAP( LoadModelDlg )
@@ -33,7 +35,7 @@ public:
 		DDX_CONTROL_HANDLE( IDC_MODEL_TYPE, cbModelType )
 		DDX_CONTROL_HANDLE( IDC_PROGRESS, progressBar );
 	END_DDX_MAP()
-	
+
 private:
 	std::vector<HWND> editorsWindows;
 	std::vector<HWND> pendingWindows;
@@ -69,4 +71,5 @@ private:
 	static HRESULT __stdcall progressCallback( double val, void* pv ) noexcept;
 
 	void onModelAdvanced();
+	void onUseCrispAsr();
 };

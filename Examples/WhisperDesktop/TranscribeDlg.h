@@ -39,6 +39,8 @@ public:
 		ON_BUTTON_CLICK( IDC_VAD_ENABLE, onVadChange )
 		ON_BUTTON_CLICK( IDC_VAD_BROWSE, onBrowseVadModel )
 		ON_BUTTON_CLICK( IDC_CAPTURE, onCapture )
+		ON_BUTTON_CLICK( IDC_CRISPASR_OPTIONS, onCrispAsrOptions )
+		COMMAND_HANDLER( IDC_ENGINE_SELECTOR, CBN_SELCHANGE, onEngineChange )
 		COMMAND_HANDLER( IDC_OUTPUT_FORMAT, CBN_SELCHANGE, onOutFormatChange )
 		COMMAND_HANDLER( IDC_PATH_MEDIA, EN_CHANGE, onInputChange )
 		MESSAGE_HANDLER( WM_CALLBACK_STATUS, onCallbackStatus )
@@ -54,6 +56,8 @@ public:
 		DDX_CONTROL_HANDLE( IDC_PATH_RESULT, transcribeOutputPath )
 		DDX_CONTROL_HANDLE( IDC_BROWSE_RESULT, transcribeOutputBrowse );
 		DDX_CONTROL_HANDLE( IDC_TRANSCRIBE, transcribeButton );
+		DDX_CONTROL_HANDLE( IDC_ENGINE_SELECTOR, engineSelector )
+		DDX_CONTROL_HANDLE( IDC_CRISPASR_OPTIONS, crispAsrOptionsButton )
 		DDX_CONTROL_HANDLE( IDC_VAD_ENABLE, vadEnabled )
 		DDX_CONTROL_HANDLE( IDC_VAD_MODEL, vadModelPath )
 		DDX_CONTROL_HANDLE( IDC_VAD_BROWSE, vadModelBrowse )
@@ -80,6 +84,8 @@ private:
 	void printModelDescription();
 	CStatic modelDesc;
 	ConsoleCheckbox cbConsole;
+	CComboBox engineSelector;
+	CButton crispAsrOptionsButton;
 
 	LanguageDropdown languageSelector;
 	TranslateCheckbox cbTranslate;
@@ -90,6 +96,9 @@ private:
 	CButton vadModelBrowse;
 		CButton vulkanEnabled;
 		void updateVulkanControls();
+	void updateEngineControls();
+	LRESULT onEngineChange( UINT, INT, HWND, BOOL& );
+	void onCrispAsrOptions();
 	void onBrowseVadModel();
 	void onRefineOutput();
 	void onVadChange();
@@ -134,6 +143,9 @@ private:
 		int64_t mediaDuration;
 		CString errorMessage;
 		bool useVad = false;
+		// CrispASR runs out-of-process and does not require a Whisper model.
+		bool useCrispAsr = false;
+		bool crispAsrUsed = false;
 		// Run long recordings with the whisper.cpp command line tool built with Vulkan
 		bool useVulkan = false;
 		// Set when the Vulkan engine produced the result. When it was requested but not used, this says why
@@ -155,6 +167,7 @@ private:
 	LRESULT onCallbackStage( UINT, WPARAM stage, LPARAM, BOOL& bHandled );
 
 	HRESULT transcribe();
+	HRESULT transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audioReader, CAtlFile& outputFile, eOutputFormat format );
 		// S_OK: done, or stopped. S_FALSE: the engine is not usable here, transcribeArgs.vadNote tells why, the caller continues with the built-in engine
 		HRESULT transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format );
 	void getThreadError();

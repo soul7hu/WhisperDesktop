@@ -13,6 +13,8 @@ HRESULT LoadModelDlg::show()
 		return HRESULT_FROM_WIN32( GetLastError() );
 	if( res == IDOK )
 	{
+		if( crispAsrOnly )
+			return SCREEN_TRANSCRIBE;
 		HRESULT hr = appState.lastScreenLoad();
 		switch( hr )
 		{
@@ -44,8 +46,8 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 		return TRUE;
 	}
 
-	editorsWindows.reserve( 6 );
-	editorsWindows = { modelPath, cbModelType, GetDlgItem( IDC_BROWSE ), GetDlgItem( IDC_MODEL_ADV ), GetDlgItem( IDOK ), GetDlgItem( IDCANCEL ) };
+	editorsWindows.reserve( 7 );
+	editorsWindows = { modelPath, cbModelType, GetDlgItem( IDC_BROWSE ), GetDlgItem( IDC_MODEL_ADV ), GetDlgItem( IDC_USE_CRISPASR ), GetDlgItem( IDOK ), GetDlgItem( IDCANCEL ) };
 	pendingWindows.reserve( 2 );
 	pendingWindows = { GetDlgItem( IDC_PENDING_TEXT ), progressBar };
 
@@ -54,6 +56,9 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 
 	appState.setupIcon( this );
 	ATLVERIFY( CenterWindow() );
+	// Preserve the CrispASR-only startup choice instead of immediately loading Whisper.
+	if( appState.dwordLoad( L"transcribeEngine", 0u ) == 1u )
+		return 0;
 	if( !appState.source.found || !appState.automaticallyLoadModel )
 		return 0;
 
@@ -210,6 +215,7 @@ LRESULT LoadModelDlg::OnCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHand
 
 	appState.source.path = path;
 	appState.source.impl = impl;
+	appState.dwordStore( L"transcribeEngine", 0u );
 	appState.saveModelSource();
 
 	EndDialog( IDOK );
@@ -239,4 +245,11 @@ void LoadModelDlg::onModelAdvanced()
 {
 	ModelAdvancedDlg dlg{ appState };
 	dlg.show( m_hWnd );
+}
+ 
+void LoadModelDlg::onUseCrispAsr()
+{
+	crispAsrOnly = true;
+	appState.dwordStore( L"transcribeEngine", 1u );
+	EndDialog( IDOK );
 }

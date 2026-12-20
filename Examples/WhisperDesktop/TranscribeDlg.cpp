@@ -16,6 +16,115 @@
 #include "../../Whisper/Whisper/DtwWordTiming.h"
 #include <atlcom.h>
 
+
+namespace
+{
+	static CString crispReadText( HWND parent, int id )
+	{
+		HWND control = ::GetDlgItem( parent, id );
+		if( !control ) return CString();
+		const int length = ::GetWindowTextLengthW( control );
+		CString value;
+		::GetWindowTextW( control, value.GetBuffer( length + 1 ), length + 1 );
+		value.ReleaseBuffer();
+		return value;
+	}
+	static void crispWriteText( HWND parent, int id, const CString& value )
+	{
+		::SetDlgItemTextW( parent, id, value );
+	}
+	static void crispPopulateCombo( HWND parent, int id, const wchar_t* const* items, size_t count, const CString& selected )
+	{
+		for( size_t i = 0; i < count; ++i )
+			::SendDlgItemMessageW( parent, id, CB_ADDSTRING, 0, (LPARAM)items[i] );
+		int index = (int)::SendDlgItemMessageW( parent, id, CB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)(LPCWSTR)selected );
+		if( index == CB_ERR )
+			index = (int)::SendDlgItemMessageW( parent, id, CB_ADDSTRING, 0, (LPARAM)(LPCWSTR)selected );
+		::SendDlgItemMessageW( parent, id, CB_SETCURSEL, index, 0 );
+	}
+	class CrispAsrOptionsDlg : public CDialogImpl<CrispAsrOptionsDlg>
+	{
+		AppState& appState;
+	public:
+		static constexpr UINT IDD = IDD_CRISP_OPTIONS;
+		explicit CrispAsrOptionsDlg( AppState& state ) : appState( state ) { }
+		BEGIN_MSG_MAP( CrispAsrOptionsDlg )
+			MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
+			COMMAND_ID_HANDLER( IDOK, OnOk )
+			COMMAND_ID_HANDLER( IDCANCEL, OnCancel )
+		END_MSG_MAP()
+		LRESULT OnInitDialog( UINT, WPARAM, LPARAM, BOOL& )
+		{
+			static const wchar_t* backends[] = { L"parakeet", L"whisper", L"quds", L"canary", L"qwen3", L"voxtral", L"cohere", L"granite", L"funasr", L"fun-asr-mlt-nano" };
+			static const wchar_t* quants[] = { L"default", L"q4_k", L"q8_0", L"f16" };
+			static const wchar_t* gpuBackends[] = { L"auto", L"vulkan", L"cpu" };
+			CString backend=appState.stringLoad(L"crispAsrBackend"); if(backend.IsEmpty()) backend=L"parakeet";
+			CString quant=appState.stringLoad(L"crispAsrQuant"); if(quant.IsEmpty()) quant=L"default";
+			CString gpu=appState.stringLoad(L"crispAsrGpu"); if(gpu.IsEmpty()) gpu=L"auto";
+			crispPopulateCombo(m_hWnd,IDC_CASR_BACKEND,backends,_countof(backends),backend);
+			crispPopulateCombo(m_hWnd,IDC_CASR_QUANT,quants,_countof(quants),quant);
+			crispPopulateCombo(m_hWnd,IDC_CASR_GPU,gpuBackends,_countof(gpuBackends),gpu);
+			CString model=appState.stringLoad(L"crispAsrModel"); if(model.IsEmpty()) model=L"auto";
+			CString threads=appState.stringLoad(L"crispAsrThreads"); if(threads.IsEmpty()) threads=L"4";
+			crispWriteText(m_hWnd,IDC_CASR_MODEL,model);
+			crispWriteText(m_hWnd,IDC_CASR_THREADS,threads);
+			crispWriteText(m_hWnd,IDC_CASR_DEVICE,appState.stringLoad(L"crispAsrDevice"));
+			crispWriteText(m_hWnd,IDC_CASR_ALIGNER,appState.stringLoad(L"crispAsrAligner"));
+			crispWriteText(m_hWnd,IDC_CASR_CHUNK_SECONDS,appState.stringLoad(L"crispAsrChunkSeconds"));
+			crispWriteText(m_hWnd,IDC_CASR_BEAM_SIZE,appState.stringLoad(L"crispAsrBeamSize"));
+			crispWriteText(m_hWnd,IDC_CASR_TEMPERATURE,appState.stringLoad(L"crispAsrTemperature"));
+			crispWriteText(m_hWnd,IDC_CASR_VAD_MODEL,appState.stringLoad(L"crispAsrVadModel"));
+			crispWriteText(m_hWnd,IDC_CASR_HOTWORDS,appState.stringLoad(L"crispAsrHotwords"));
+			crispWriteText(m_hWnd,IDC_CASR_EXTRA_FLAGS,appState.stringLoad(L"crispAsrExtraFlags"));
+			::CheckDlgButton(m_hWnd,IDC_CASR_AUTO_DOWNLOAD,appState.dwordLoad(L"crispAsrAutoDownload",1u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_VAD,appState.dwordLoad(L"crispAsrVad",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_SPLIT_PUNCT,appState.dwordLoad(L"crispAsrSplitPunct",1u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_WARMUP,appState.dwordLoad(L"crispAsrWarmup",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_FORCE_ALIGNER,appState.dwordLoad(L"crispAsrForceAligner",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_NO_FALLBACK,appState.dwordLoad(L"crispAsrNoFallback",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_FLASH_ATTN,appState.dwordLoad(L"crispAsrFlashAttention",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_STRICT_PIPELINE,appState.dwordLoad(L"crispAsrStrictPipeline",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_VERBOSE,appState.dwordLoad(L"crispAsrVerbose",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_NO_GPU,appState.dwordLoad(L"crispAsrNoGpu",0u)?BST_CHECKED:BST_UNCHECKED);
+			CenterWindow(GetParent());
+			return TRUE;
+		}
+		LRESULT OnOk( UINT, INT, HWND, BOOL& )
+		{
+			appState.stringStore(L"crispAsrBackend",crispReadText(m_hWnd,IDC_CASR_BACKEND));
+			appState.stringStore(L"crispAsrModel",crispReadText(m_hWnd,IDC_CASR_MODEL));
+			appState.stringStore(L"crispAsrQuant",crispReadText(m_hWnd,IDC_CASR_QUANT));
+			appState.stringStore(L"crispAsrThreads",crispReadText(m_hWnd,IDC_CASR_THREADS));
+			appState.stringStore(L"crispAsrGpu",crispReadText(m_hWnd,IDC_CASR_GPU));
+			appState.stringStore(L"crispAsrDevice",crispReadText(m_hWnd,IDC_CASR_DEVICE));
+			appState.stringStore(L"crispAsrAligner",crispReadText(m_hWnd,IDC_CASR_ALIGNER));
+			appState.stringStore(L"crispAsrChunkSeconds",crispReadText(m_hWnd,IDC_CASR_CHUNK_SECONDS));
+			appState.stringStore(L"crispAsrBeamSize",crispReadText(m_hWnd,IDC_CASR_BEAM_SIZE));
+			appState.stringStore(L"crispAsrTemperature",crispReadText(m_hWnd,IDC_CASR_TEMPERATURE));
+			appState.stringStore(L"crispAsrVadModel",crispReadText(m_hWnd,IDC_CASR_VAD_MODEL));
+			appState.stringStore(L"crispAsrHotwords",crispReadText(m_hWnd,IDC_CASR_HOTWORDS));
+			appState.stringStore(L"crispAsrExtraFlags",crispReadText(m_hWnd,IDC_CASR_EXTRA_FLAGS));
+			appState.dwordStore(L"crispAsrAutoDownload",::IsDlgButtonChecked(m_hWnd,IDC_CASR_AUTO_DOWNLOAD)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrVad",::IsDlgButtonChecked(m_hWnd,IDC_CASR_VAD)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrSplitPunct",::IsDlgButtonChecked(m_hWnd,IDC_CASR_SPLIT_PUNCT)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrWarmup",::IsDlgButtonChecked(m_hWnd,IDC_CASR_WARMUP)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrForceAligner",::IsDlgButtonChecked(m_hWnd,IDC_CASR_FORCE_ALIGNER)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrNoFallback",::IsDlgButtonChecked(m_hWnd,IDC_CASR_NO_FALLBACK)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrFlashAttention",::IsDlgButtonChecked(m_hWnd,IDC_CASR_FLASH_ATTN)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrStrictPipeline",::IsDlgButtonChecked(m_hWnd,IDC_CASR_STRICT_PIPELINE)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrVerbose",::IsDlgButtonChecked(m_hWnd,IDC_CASR_VERBOSE)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrNoGpu",::IsDlgButtonChecked(m_hWnd,IDC_CASR_NO_GPU)==BST_CHECKED?1u:0u);
+			EndDialog(IDOK);
+			return 0;
+		}
+		LRESULT OnCancel( UINT, INT, HWND, BOOL& )
+		{
+			EndDialog(IDCANCEL);
+			return 0;
+		}
+	};
+}
+
 HRESULT TranscribeDlg::show()
 {
 	auto res = DoModal( nullptr );
@@ -40,7 +149,9 @@ enum : WPARAM
 	transcribeStageLoadingVulkan,
 	transcribeStageVulkanRunning,
 	transcribeStageRestoringModel,
-	transcribeStageBuiltin
+	transcribeStageBuiltin,
+	transcribeStageLoadingCrispAsr,
+	transcribeStageRunningCrispAsr
 };
 
 namespace
@@ -165,11 +276,17 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 	languageSelector.initialize( m_hWnd, IDC_LANGUAGE, appState );
 	cbConsole.initialize( m_hWnd, IDC_CONSOLE, appState );
 	cbTranslate.initialize( m_hWnd, IDC_TRANSLATE, appState );
+	engineSelector.AddString( L"WhisperDesktop (built-in)" );
+	engineSelector.AddString( L"CrispASR" );
+	int savedEngine = (int)appState.dwordLoad( L"transcribeEngine", appState.model ? 0u : 1u );
+	if( savedEngine < 0 || savedEngine > 1 || ( savedEngine == 0 && appState.model == nullptr ) )
+		savedEngine = appState.model ? 0 : 1;
+	engineSelector.SetCurSel( savedEngine );
 	populateOutputFormats();
 
 	pendingState.initialize(
 		{
-			languageSelector, GetDlgItem( IDC_TRANSLATE ),
+			languageSelector, GetDlgItem( IDC_TRANSLATE ), engineSelector, crispAsrOptionsButton,
 			sourceMediaPath, GetDlgItem( IDC_BROWSE_MEDIA ),
 			transcribeOutFormat, useInputFolder, vulkanEnabled, GetDlgItem( IDC_REFINE_TERMS ),
 			transcribeOutputPath, GetDlgItem( IDC_BROWSE_RESULT ),
@@ -213,10 +330,9 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 		useInputFolder.SetCheck( BST_CHECKED );
 	BOOL unused;
 	onOutFormatChange( 0, 0, nullptr, unused );
-	updateVadControls();
-		updateVulkanControls();
+	updateEngineControls();
 
-		appState.lastScreenSave( SCREEN_TRANSCRIBE );
+	appState.lastScreenSave( SCREEN_TRANSCRIBE );
 	appState.setupIcon( this );
 	ATLVERIFY( CenterWindow() );
 	return 0;
@@ -224,6 +340,11 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 
 void TranscribeDlg::printModelDescription()
 {
+	if( appState.model == nullptr )
+	{
+		modelDesc.SetWindowText( L"CrispASR mode — no Whisper model loaded" );
+		return;
+	}
 	CString text;
 	if( S_OK == appState.model->isMultilingual() )
 		text = L"Multilingual";
@@ -259,7 +380,7 @@ void TranscribeDlg::populateOutputFormats()
 {
 	transcribeOutFormat.AddString( L"None" );
 	transcribeOutFormat.AddString( L"Text file" );
-	transcribeOutFormat.AddString( L"Text with timestamps" );
+	transcribeOutFormat.AddString( engineSelector.GetCurSel() == 1 ? L"CSV with timestamps" : L"Text with timestamps" );
 	transcribeOutFormat.AddString( L"SubRip subtitles" );
 	transcribeOutFormat.AddString( L"WebVTT subtitles" );
 	transcribeOutFormat.AddString( L"SubRip subtitles, word level" );
@@ -330,13 +451,23 @@ static const std::array<LPCTSTR, 5> outputExtensions =
 {
 	L".txt", L".txt", L".srt", L".vtt", L".srt"
 };
+static LPCTSTR outputExtensionForFormat( int formatIndex, bool crisp )
+{
+	if( formatIndex == 2 && crisp ) return L".csv";
+	if( formatIndex < 1 || formatIndex > (int)outputExtensions.size() ) return L".txt";
+	return outputExtensions[ (size_t)formatIndex - 1 ];
+}
+static const LPCTSTR outputFiltersWhisper =
+	L"Text files (*.txt)\\0*.txt\\0Text with timestamps (*.txt)\\0*.txt\\0SubRip subtitles (*.srt)\\0*.srt\\0WebVTT subtitles (*.vtt)\\0*.vtt\\0SubRip subtitles, word level (*.srt)\\0*.srt\\0\\0";
+static const LPCTSTR outputFiltersCrispAsr =
+	L"Text files (*.txt)\\0*.txt\\0CSV timestamps (*.csv)\\0*.csv\\0SubRip subtitles (*.srt)\\0*.srt\\0WebVTT subtitles (*.vtt)\\0*.vtt\\0SubRip subtitles, word level (*.srt)\\0*.srt\\0\\0";
 
 void TranscribeDlg::setOutputPath( const CString& input )
 {
-	const int format = transcribeOutFormat.GetCurSel() - 1;
-	if( format < 0 || format >= outputExtensions.size() )
+	const int format = transcribeOutFormat.GetCurSel();
+	if( format <= 0 || format > (int)outputExtensions.size() )
 		return;
-	const LPCTSTR ext = outputExtensions[ format ];
+	const LPCTSTR ext = outputExtensionForFormat( format, engineSelector.GetCurSel() == 1 );
 	CString path = input;
 	path.Trim();
 	const bool renamed = PathRenameExtension( path.GetBufferSetLength( path.GetLength() + 4 ), ext );
@@ -372,19 +503,20 @@ void TranscribeDlg::onInputFolderCheck()
 void TranscribeDlg::onBrowseOutput()
 {
 	const DWORD origFilterIndex = (DWORD)transcribeOutFormat.GetCurSel() - 1;
+	const bool crisp = engineSelector.GetCurSel() == 1;
 
 	LPCTSTR title = L"Output Text File";
 	CString path;
 	transcribeOutputPath.GetWindowText( path );
 	DWORD filterIndex = origFilterIndex;
-	if( !getSaveFileName( m_hWnd, title, outputFilters, path, &filterIndex ) )
+	if( !getSaveFileName( m_hWnd, title, crisp ? outputFiltersCrispAsr : outputFiltersWhisper, path, &filterIndex ) )
 		return;
 
 	LPCTSTR ext = PathFindExtension( path );
 	if( 0 == *ext && filterIndex < outputExtensions.size() )
 	{
 		wchar_t* const buffer = path.GetBufferSetLength( path.GetLength() + 5 );
-		PathRenameExtension( buffer, outputExtensions[ filterIndex ] );
+		PathRenameExtension( buffer, outputExtensionForFormat( (int)filterIndex + 1, crisp ) );
 		path.ReleaseBuffer();
 	}
 
@@ -407,6 +539,13 @@ void TranscribeDlg::onBrowseVadModel()
 
 void TranscribeDlg::updateVadControls()
 {
+	if( engineSelector.GetCurSel() == 1 )
+	{
+		vadEnabled.EnableWindow( FALSE );
+		vadModelPath.EnableWindow( FALSE );
+		vadModelBrowse.EnableWindow( FALSE );
+		return;
+	}
 	const bool runtimeAvailable = loadOnnxRuntimeFromApplicationFolder() != nullptr;
 	if( !runtimeAvailable )
 	{
@@ -433,6 +572,17 @@ static bool findVulkanEngine( CString& exePath, bool gguf = false )
 	if( !getApplicationDirectory( directory ) )
 		return false;
 	exePath = directory + ( gguf ? L"gguf-vulkan\\transcribe-cli.exe" : L"vulkan\\whisper-cli.exe" );
+	return PathFileExists( exePath ) != FALSE;
+}
+
+static bool findCrispAsrEngine( CString& exePath )
+{
+	CString directory;
+	if( !getApplicationDirectory( directory ) )
+		return false;
+	exePath = directory + L"CrispASR\\crispasr.exe";
+	if( PathFileExists( exePath ) ) return true;
+	exePath = directory + L"crispasr\\crispasr.exe";
 	return PathFileExists( exePath ) != FALSE;
 }
 
@@ -983,6 +1133,11 @@ void TranscribeDlg::onRefineOutput()
 
 void TranscribeDlg::updateVulkanControls()
 {
+	if( engineSelector.GetCurSel() == 1 || appState.model == nullptr )
+	{
+		vulkanEnabled.EnableWindow( FALSE );
+		return;
+	}
 	CString exePath;
 	const bool found = findVulkanEngine( exePath ) || findVulkanEngine( exePath, true );
 	if( found )
@@ -993,6 +1148,39 @@ void TranscribeDlg::updateVulkanControls()
 		vulkanEnabled.SetWindowText( L"Optional Vulkan engines not installed" );
 	}
 	vulkanEnabled.EnableWindow( found ? TRUE : FALSE );
+}
+
+void TranscribeDlg::updateEngineControls()
+{
+	const bool crisp = engineSelector.GetCurSel() == 1;
+	crispAsrOptionsButton.EnableWindow( crisp ? TRUE : FALSE );
+	::EnableWindow( GetDlgItem( IDC_TRANSLATE ), crisp ? FALSE : TRUE );
+	::EnableWindow( GetDlgItem( IDC_REFINE_TERMS ), appState.model ? TRUE : FALSE );
+	::EnableWindow( GetDlgItem( IDC_CAPTURE ), appState.model ? TRUE : FALSE );
+	updateVadControls();
+	updateVulkanControls();
+}
+
+LRESULT TranscribeDlg::onEngineChange( UINT, INT, HWND, BOOL& )
+{
+	if( engineSelector.GetCurSel() == 0 && appState.model == nullptr )
+	{
+		MessageBox( L"No Whisper model is loaded. Press Back and load a Whisper model first, or select CrispASR.", L"Whisper model required", MB_OK | MB_ICONINFORMATION );
+		engineSelector.SetCurSel( 1 );
+	}
+	const int selected = transcribeOutFormat.GetCurSel();
+	transcribeOutFormat.DeleteString( 2 );
+	transcribeOutFormat.InsertString( 2, engineSelector.GetCurSel() == 1 ? L"CSV with timestamps" : L"Text with timestamps" );
+	transcribeOutFormat.SetCurSel( selected < 0 ? 0 : selected );
+	updateEngineControls();
+	if( isChecked( useInputFolder ) ) setOutputPath();
+	return 0;
+}
+
+void TranscribeDlg::onCrispAsrOptions()
+{
+	CrispAsrOptionsDlg dlg{ appState };
+	dlg.DoModal( m_hWnd );
 }
 
 void TranscribeDlg::setPending( bool nowPending )
@@ -1032,10 +1220,26 @@ void TranscribeDlg::onTranscribe()
 		return;
 	}
 
-	transcribeArgs.language = languageSelector.selectedLanguage();
-	transcribeArgs.translate = cbTranslate.checked();
-	if( isInvalidTranslate( m_hWnd, transcribeArgs.language, transcribeArgs.translate ) )
+	transcribeArgs.useCrispAsr = engineSelector.GetCurSel() == 1;
+	if( !transcribeArgs.useCrispAsr && appState.model == nullptr )
+	{
+		transcribeError( L"No Whisper model is loaded. Press Back to load one, or choose CrispASR." );
 		return;
+	}
+	if( transcribeArgs.useCrispAsr )
+	{
+		CString crispExe;
+		if( !findCrispAsrEngine( crispExe ) )
+		{
+			transcribeError( L"CrispASR is not installed. Its folder must be next to WhisperDesktop.exe." );
+			return;
+		}
+	}
+	transcribeArgs.language = languageSelector.selectedLanguage();
+	transcribeArgs.translate = !transcribeArgs.useCrispAsr && cbTranslate.checked();
+	if( !transcribeArgs.useCrispAsr && isInvalidTranslate( m_hWnd, transcribeArgs.language, transcribeArgs.translate ) )
+		return;
+	appState.dwordStore( L"transcribeEngine", transcribeArgs.useCrispAsr ? 1u : 0u );
 
 	transcribeArgs.format = (eOutputFormat)(uint8_t)transcribeOutFormat.GetCurSel();
 	if( transcribeArgs.format != eOutputFormat::None )
@@ -1079,7 +1283,7 @@ void TranscribeDlg::onTranscribe()
 	cbTranslate.saveSelection( appState );
 	appState.stringStore( regValInput, transcribeArgs.pathMedia );
 
-	transcribeArgs.useVad = ( vadEnabled.GetCheck() == BST_CHECKED );
+	transcribeArgs.useVad = !transcribeArgs.useCrispAsr && ( vadEnabled.GetCheck() == BST_CHECKED );
 	transcribeArgs.cancelRequested.store( false, std::memory_order_relaxed );
 	transcribeArgs.noSpeechDetected.store( false, std::memory_order_relaxed );
 	vadModelPath.GetWindowText( transcribeArgs.pathVadModel );
@@ -1090,7 +1294,7 @@ void TranscribeDlg::onTranscribe()
 	}
 	appState.stringStore( regValVadModel, transcribeArgs.pathVadModel );
 	appState.dwordStore( regValVadEnabled, transcribeArgs.useVad ? 1u : 0u );
-	transcribeArgs.useVulkan = ( vulkanEnabled.GetCheck() == BST_CHECKED );
+	transcribeArgs.useVulkan = !transcribeArgs.useCrispAsr && ( vulkanEnabled.GetCheck() == BST_CHECKED );
 	appState.dwordStore( regValVulkanEnabled, transcribeArgs.useVulkan ? 1u : 0u );
 
 	setPending( true );
@@ -1174,8 +1378,8 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHan
 		transcribeError( failMessage, hr );
 
 		// The Vulkan engine releases the model while it runs. When it can't be loaded again, the model screen can
-		if( nullptr == appState.model )
-		EndDialog( IDC_BACK );
+		if( nullptr == appState.model && !transcribeArgs.useCrispAsr )
+			EndDialog( IDC_BACK );
 		return 0;
 	}
 
@@ -1188,6 +1392,11 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHan
 		return 0;
 	}
 
+	if( prematurely && transcribeArgs.crispAsrUsed )
+	{
+		MessageBox( L"CrispASR transcription was stopped. The incomplete output was discarded.", L"Transcription stopped", MB_OK | MB_ICONINFORMATION );
+		return 0;
+	}
 	if( prematurely && transcribeArgs.vulkanUsed )
 	{
 		MessageBox( L"Vulkan transcription was stopped before completion. This engine only saves its result at the end, so no output file was saved.", L"Transcription stopped", MB_OK | MB_ICONINFORMATION );
@@ -1209,7 +1418,9 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHan
 	double mul = (double)media / (double)elapsed;
 	message.AppendFormat( L"%g", mul );
 	// Which engine did the work. A stop before the engine was chosen leaves the line out
-	if( transcribeArgs.vulkanUsed )
+	if( transcribeArgs.crispAsrUsed )
+		message += L"\n\nEngine: CrispASR";
+	else if( transcribeArgs.vulkanUsed )
 		message += L"\n\nEngine: Vulkan (whisper.cpp)";
 	else if( !transcribeArgs.useVulkan )
 		message += L"\n\nEngine: built-in WhisperDesktop";
@@ -1239,6 +1450,8 @@ LRESULT TranscribeDlg::onCallbackStage( UINT, WPARAM stage, LPARAM, BOOL& )
 	case transcribeStageVulkanRunning: text = L"Transcribing with Vulkan..."; break;
 	case transcribeStageRestoringModel: text = L"Finishing transcription and restoring the built-in model..."; break;
 	case transcribeStageBuiltin: text = L"Transcribing with the built-in Whisper engine..."; break;
+	case transcribeStageLoadingCrispAsr: text = L"Preparing audio for CrispASR..."; break;
+	case transcribeStageRunningCrispAsr: text = L"Transcribing with CrispASR..."; break;
 	}
 	::SetWindowText( GetDlgItem( IDC_PENDING_TEXT ), text );
 	if( stage == transcribeStageLoadingVulkan )
@@ -1397,6 +1610,10 @@ namespace
 			DeleteFileW( path + L"input.list" );
 			DeleteFileW( path + L"model.gguf" );
 			DeleteFileW( path + L"out.srt" );
+			DeleteFileW( path + L"out.txt" );
+			DeleteFileW( path + L"out.csv" );
+			DeleteFileW( path + L"out.vtt" );
+			DeleteFileW( path + L"hotwords.txt" );
 			RemoveDirectoryW( path );
 		}
 	};
@@ -1866,6 +2083,218 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	}
 }
 
+
+namespace
+{
+	static HRESULT writeCrispUtf8File( const CString& path, const CString& text )
+	{
+		const int length = text.GetLength();
+		const int bytesNeeded = length ? WideCharToMultiByte(CP_UTF8,0,text,length,nullptr,0,nullptr,nullptr) : 0;
+		if( length && bytesNeeded <= 0 ) return HRESULT_FROM_WIN32(GetLastError());
+		std::vector<char> bytes((size_t)bytesNeeded);
+		if( bytesNeeded && WideCharToMultiByte(CP_UTF8,0,text,length,bytes.data(),bytesNeeded,nullptr,nullptr)!=bytesNeeded )
+			return HRESULT_FROM_WIN32(GetLastError());
+		CAtlFile file;
+		CHECK(file.Create(path,GENERIC_WRITE,0,CREATE_ALWAYS));
+		return bytes.empty()?S_OK:file.Write(bytes.data(),(DWORD)bytes.size());
+	}
+	static HRESULT copyCrispOutput( const CString& path, CAtlFile& destination )
+	{
+		CAtlFile source;
+		CHECK(source.Create(path,GENERIC_READ,FILE_SHARE_READ,OPEN_EXISTING));
+		ULONGLONG remaining=0;
+		CHECK(source.GetSize(remaining));
+		if(!remaining) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+		std::vector<uint8_t> buffer(1u<<20);
+		while(remaining)
+		{
+			DWORD requested=(DWORD)std::min<ULONGLONG>(remaining,buffer.size()), read=0;
+			CHECK(source.Read(buffer.data(),requested,read));
+			if(!read) return HRESULT_FROM_WIN32(ERROR_HANDLE_EOF);
+			CHECK(destination.Write(buffer.data(),read));
+			remaining-=read;
+		}
+		return S_OK;
+	}
+}
+
+HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audioReader, CAtlFile& outputFile, eOutputFormat format )
+{
+	CString exe;
+	if(!findCrispAsrEngine(exe))
+	{
+		transcribeArgs.errorMessage=L"CrispASR executable not found. Keep the CrispASR folder next to WhisperDesktop.exe.";
+		return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+	}
+	int64_t duration=0;
+	CHECK(audioReader->getDuration(duration));
+	transcribeArgs.mediaDuration=duration;
+	TempFolder folder;
+	if(!folder.create())
+	{
+		transcribeArgs.errorMessage=L"Could not create a temporary folder for CrispASR.";
+		return HRESULT_FROM_WIN32(GetLastError());
+	}
+	CString wav=folder.path+L"input.wav";
+	PostMessage(WM_CALLBACK_STAGE,transcribeStageLoadingCrispAsr,0);
+	HRESULT wavHr=writeWavFromReader(wav,audioReader,transcribeArgs.cancelRequested,duration,
+		[this](double p){progressCallback(0.12*p);});
+	if(transcribeArgs.cancelRequested.load(std::memory_order_relaxed)||wavHr==HRESULT_FROM_WIN32(ERROR_CANCELLED))
+	{
+		transcribeArgs.crispAsrUsed=true;
+		return S_OK;
+	}
+	if(FAILED(wavHr))
+	{
+		transcribeArgs.errorMessage=L"Could not prepare the audio file for CrispASR.";
+		return wavHr;
+	}
+
+	CString model=appState.stringLoad(L"crispAsrModel"); if(model.IsEmpty()) model=L"auto";
+	CString backend=appState.stringLoad(L"crispAsrBackend"); if(backend.IsEmpty()) backend=L"parakeet";
+	CString quant=appState.stringLoad(L"crispAsrQuant");
+	CString threads=appState.stringLoad(L"crispAsrThreads"); if(threads.IsEmpty()) threads=L"4";
+	CString gpu=appState.stringLoad(L"crispAsrGpu"); if(gpu.IsEmpty()) gpu=L"auto";
+	CString device=appState.stringLoad(L"crispAsrDevice");
+	CString aligner=appState.stringLoad(L"crispAsrAligner");
+	CString chunks=appState.stringLoad(L"crispAsrChunkSeconds");
+	CString beam=appState.stringLoad(L"crispAsrBeamSize");
+	CString temperature=appState.stringLoad(L"crispAsrTemperature");
+	CString vadModel=appState.stringLoad(L"crispAsrVadModel");
+	CString hotwords=appState.stringLoad(L"crispAsrHotwords");
+	CString extra=appState.stringLoad(L"crispAsrExtraFlags");
+	const bool autoDownload=appState.dwordLoad(L"crispAsrAutoDownload",1u)!=0;
+	const bool useVad=appState.dwordLoad(L"crispAsrVad",0u)!=0;
+	const bool splitPunct=appState.dwordLoad(L"crispAsrSplitPunct",1u)!=0;
+	const bool warmup=appState.dwordLoad(L"crispAsrWarmup",0u)!=0;
+	const bool forceAligner=appState.dwordLoad(L"crispAsrForceAligner",0u)!=0;
+	const bool noFallback=appState.dwordLoad(L"crispAsrNoFallback",0u)!=0;
+	const bool flashAttention=appState.dwordLoad(L"crispAsrFlashAttention",0u)!=0;
+	const bool strictPipeline=appState.dwordLoad(L"crispAsrStrictPipeline",0u)!=0;
+	const bool verbose=appState.dwordLoad(L"crispAsrVerbose",0u)!=0;
+	const bool noGpu=appState.dwordLoad(L"crispAsrNoGpu",0u)!=0;
+	if(model.CompareNoCase(L"auto")==0&&!autoDownload)
+	{
+		transcribeArgs.errorMessage=L"Model is set to auto, but model downloads are disabled.";
+		return E_INVALIDARG;
+	}
+	std::wstring modelArg((LPCWSTR)model,(size_t)model.GetLength());
+	if(PathFileExists(model)&&!toShortAnsiPath(model,modelArg))
+	{
+		transcribeArgs.errorMessage=L"Model path needs an ASCII short path for CrispASR.";
+		return HRESULT_FROM_WIN32(ERROR_INVALID_NAME);
+	}
+	std::wstring vadArg;
+	if(!vadModel.IsEmpty())
+	{
+		if(PathFileExists(vadModel))
+		{
+			if(!toShortAnsiPath(vadModel,vadArg))
+			{
+				transcribeArgs.errorMessage=L"VAD model path needs an ASCII short path.";
+				return HRESULT_FROM_WIN32(ERROR_INVALID_NAME);
+			}
+		}
+		else vadArg.assign((LPCWSTR)vadModel,(size_t)vadModel.GetLength());
+	}
+	std::wstring alignerArg;
+	if(!aligner.IsEmpty())
+	{
+		if(PathFileExists(aligner))
+		{
+			if(!toShortAnsiPath(aligner,alignerArg))
+			{
+				transcribeArgs.errorMessage=L"Aligner path needs an ASCII short path.";
+				return HRESULT_FROM_WIN32(ERROR_INVALID_NAME);
+			}
+		}
+		else alignerArg.assign((LPCWSTR)aligner,(size_t)aligner.GetLength());
+	}
+	std::wstring command=WhisperDesktop::VulkanCli::quoteArgument(std::wstring((LPCWSTR)exe,(size_t)exe.GetLength()));
+	auto add=[&](const std::wstring& a){command+=L" ";command+=WhisperDesktop::VulkanCli::quoteArgument(a);};
+	auto pair=[&](const wchar_t* flag,const std::wstring& value){add(flag);add(value);};
+	auto wide=[](const CString& v){return std::wstring((LPCWSTR)v,(size_t)v.GetLength());};
+
+	pair(L"--backend",wide(backend));
+	pair(L"-m",modelArg);
+	pair(L"-f",L"input.wav");
+	std::string lang=WhisperDesktop::VulkanCli::languageCode(transcribeArgs.language);
+	pair(L"-l",std::wstring(lang.begin(),lang.end()));
+	if(!threads.IsEmpty()) pair(L"-t",wide(threads));
+	if(autoDownload) add(L"--auto-download");
+	if(!quant.IsEmpty()&&quant.CompareNoCase(L"default")!=0) pair(L"--model-quant",wide(quant));
+	if(noGpu) add(L"--no-gpu");
+	else if(!gpu.IsEmpty()&&gpu.CompareNoCase(L"auto")!=0) pair(L"--gpu-backend",wide(gpu));
+	if(!device.IsEmpty()) pair(L"--device",wide(device));
+	if(useVad)
+	{
+		add(L"--vad");
+		if(!vadArg.empty()) pair(L"--vad-model",vadArg);
+	}
+	if(splitPunct) add(L"--split-on-punct");
+	add(warmup?L"--warmup":L"--no-warmup");
+	if(!alignerArg.empty()) pair(L"-am",alignerArg);
+	if(forceAligner) add(L"--force-aligner");
+	if(!chunks.IsEmpty()) pair(L"--chunk-seconds",wide(chunks));
+	if(!beam.IsEmpty()) pair(L"--beam-size",wide(beam));
+	if(!temperature.IsEmpty()) pair(L"--temperature",wide(temperature));
+	if(noFallback) add(L"--no-fallback");
+	if(flashAttention) add(L"--flash-attn");
+	if(strictPipeline) add(L"--strict-pipeline");
+	if(!hotwords.IsEmpty())
+	{
+		HRESULT hr=writeCrispUtf8File(folder.path+L"hotwords.txt",hotwords);
+		if(FAILED(hr)) {transcribeArgs.errorMessage=L"Could not write UTF-8 hotwords file.";return hr;}
+		pair(L"--hotwords-file",L"hotwords.txt");
+	}
+	switch(format)
+	{
+	case eOutputFormat::SubRip: add(L"-osrt"); break;
+	case eOutputFormat::WebVTT: add(L"-ovtt"); break;
+	case eOutputFormat::SubRipWords: add(L"-osrt");pair(L"-ml",L"1");break;
+	case eOutputFormat::TextTimestamps:add(L"-ocsv");break;
+	default:add(L"-otxt");break;
+	}
+	pair(L"-of",L"out");
+	if(!verbose) add(L"-np");
+	extra.Replace(L'\r',L' ');
+	extra.Replace(L'\n',L' ');
+	extra.Trim();
+	if(!extra.IsEmpty()) command+=L" "+std::wstring((LPCWSTR)extra,(size_t)extra.GetLength());
+
+	PostMessage(WM_CALLBACK_STAGE,transcribeStageRunningCrispAsr,0);
+	progressCallback(0.16);
+	DWORD exitCode=0;
+	std::deque<std::string> tail;
+	transcribeArgs.crispAsrUsed=true;
+	HRESULT runHr=runHiddenProcess(command,folder.path,transcribeArgs.cancelRequested,exitCode,
+		[&](const std::string& line){if(!line.empty()){tail.push_back(line);if(tail.size()>14)tail.pop_front();}return true;});
+	if(runHr==S_FALSE||transcribeArgs.cancelRequested.load(std::memory_order_relaxed)) return S_OK;
+	if(FAILED(runHr)){transcribeArgs.errorMessage=L"CrispASR could not be started or stopped cleanly.";return runHr;}
+	if(exitCode!=0)
+	{
+		std::string details;
+		for(const auto& line:tail){if(!details.empty())details+="\n";details+=line;}
+		transcribeArgs.errorMessage=details.empty()?L"CrispASR returned a non-zero exit code.":CString(CA2W(details.c_str(),CP_UTF8));
+		return HRESULT_FROM_WIN32(ERROR_GEN_FAILURE);
+	}
+	if(format!=eOutputFormat::None)
+	{
+		LPCTSTR ext=L".txt";
+		switch(format)
+		{
+		case eOutputFormat::SubRip:case eOutputFormat::SubRipWords:ext=L".srt";break;
+		case eOutputFormat::WebVTT:ext=L".vtt";break;
+		case eOutputFormat::TextTimestamps:ext=L".csv";break;
+		default:break;
+		}
+		HRESULT copyHr=copyCrispOutput(folder.path+L"out"+ext,outputFile);
+		if(FAILED(copyHr)){transcribeArgs.errorMessage=L"CrispASR completed but did not create the requested output file.";return copyHr;}
+	}
+	progressCallback(0.99);
+	return S_OK;
+}
+
 HRESULT TranscribeDlg::transcribe()
 {
 	transcribeArgs.startTime = GetTickCount64();
@@ -1874,6 +2303,7 @@ HRESULT TranscribeDlg::transcribe()
 	transcribeArgs.mediaDuration = 0;
 	transcribeArgs.vadNote = L"";
 	transcribeArgs.vulkanUsed = false;
+	transcribeArgs.crispAsrUsed = false;
 	transcribeArgs.vulkanSkipReason = L"";
 	transcribeArgs.progressTicks = 0;
 
@@ -1886,7 +2316,7 @@ HRESULT TranscribeDlg::transcribe()
 	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
 		return S_OK;
 
-	if( transcribeArgs.useVad || format == eOutputFormat::SubRipWords )
+	if( !transcribeArgs.useCrispAsr && ( transcribeArgs.useVad || format == eOutputFormat::SubRipWords ) )
 	{
 		CHECK_EX( appState.mediaFoundation->loadAudioFile( transcribeArgs.pathMedia, false, &fullBuffer ) );
 		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
@@ -1896,6 +2326,9 @@ HRESULT TranscribeDlg::transcribe()
 	CAtlFile outputFile;
 	if( format != eOutputFormat::None )
 		CHECK( outputFile.Create( transcribeArgs.pathOutput, GENERIC_WRITE, 0, CREATE_ALWAYS ) );
+
+	if( transcribeArgs.useCrispAsr )
+		return transcribeCrispAsr( reader, outputFile, format );
 
 	transcribeArgs.resultFlags = eResultFlags::Timestamps | eResultFlags::Tokens;
 
