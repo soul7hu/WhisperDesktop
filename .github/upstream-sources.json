@@ -26,31 +26,9 @@
       "tag": "v6.2.1",
       "modelPath": "src/silero_vad/data/silero_vad.onnx",
       "sha256": "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3"
-    },
-    "nativeBase": {
-      "repository": "soul7hu/WhisperDesktop",
-      "ref": "master",
-      "commit": "080e7e1037a3e5d322adf462a57e1cfe57c4da1f",
-      "purpose": "Clean source baseline that the numbered custom patch series is applied to; not an upstream release."
     }
   },
   "sources": [
-    {
-      "id": "local-clean-source-base",
-      "name": "WhisperDesktop clean-source base",
-      "repository": "soul7hu/WhisperDesktop",
-      "check": "compare",
-      "ref": "master",
-      "baselineSha": "080e7e1037a3e5d322adf462a57e1cfe57c4da1f",
-      "codePathPrefixes": [
-        "Whisper/",
-        "ComputeShaders/",
-        "Examples/WhisperDesktop/",
-        "WhisperNet/"
-      ],
-      "policy": "review",
-      "notes": "This is the local master commit used as the clean-source starting point before our numbered patches are applied. Changes here may require patch-stack regeneration; do not move the base pin automatically."
-    },
     {
       "id": "const-me-whisper-core",
       "name": "Original built-in Whisper engine",

@@ -8,6 +8,7 @@ independently; they are not one interchangeable "Whisper version".
 | Component | What this project uses | Update approach |
 |---|---|---|
 | Built-in Whisper engine | Native C++/GPU code in Whisper/, derived from Const-me/Whisper through sffxzzp/WhisperDesktop | Review and port selected engine changes. Never overwrite the local engine wholesale. |
+| Clean-source base | The local master commit used to start the build before the numbered custom patches are applied | Track its exact SHA; changes may require patch-stack regeneration. Never advance it automatically. |
 | whisper.cpp | Optional whisper-cli.exe built with Vulkan | Move to a tested stable tag and exact commit. |
 | ggml | Tensor/backend core bundled inside whisper.cpp | Track separately for visibility, but update through a compatible whisper.cpp release. |
 | transcribe.cpp | Optional GGUF Vulkan CLI | Pin and build an exact upstream commit. |
@@ -16,9 +17,11 @@ independently; they are not one interchangeable "Whisper version".
 | CrispASR | Separate optional ASR engine | Uses its own lock file and updater. |
 | OpenAI Whisper | Model/tokenizer behavior reference | Watch for relevant changes; not compiled into this app. |
 
-The exact build-time pins live in .github/upstream-sources.json. CrispASR's separate
-pin lives in .github/crispasr.lock.json. The build workflow reads these files rather
-than keeping version numbers scattered through PowerShell steps.
+The exact build-time pins live in .github/upstream-sources.json. This includes the
+local master commit used as the clean-source starting point before custom patches
+are applied. CrispASR's separate pin lives in .github/crispasr.lock.json. The build
+workflow reads these files rather than keeping version numbers scattered through
+PowerShell steps.
 
 ## 2. Current upstream findings (20 December 2026)
 
@@ -94,8 +97,11 @@ The built-in native engine is the part that needs the most care. It is not a
 submodule that can be pulled forward with one version bump. Our branch contains
 many local reliability, DTW, VAD, timing, Vulkan, GGUF, and UI changes.
 
-The clean-source build starts from the repository's master baseline and applies
-the numbered patches in order. Preserve this separation:
+The clean-source build starts from the exact local base SHA in
+.github/upstream-sources.json and applies the numbered patches in order. The watcher
+also compares this base with the current master branch. A change to this base is a
+local patch-stack maintenance event, not an upstream release update. Preserve this
+separation:
 
 1. Fetch and review the exact upstream compare link reported for Const-me/Whisper.
 2. Select only relevant source-code commits. Do not copy README, branding, or unrelated
