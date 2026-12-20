@@ -86,27 +86,3 @@ diff --git a/Examples/WhisperDesktop/OutputTransaction.h b/Examples/WhisperDeskt
  			}
  		}
  		std::wstring finalPath_, stagingPath_;
-diff --git a/.github/workflows/reliability-test.yml b/.github/workflows/reliability-test.yml
---- a/.github/workflows/reliability-test.yml
-+++ b/.github/workflows/reliability-test.yml
-@@ -128,6 +128,7 @@
-           Apply-Patch 'patches/23-output-transaction-and-cancellation.patch'
-           Apply-Patch 'patches/24-stage1-graceful-close-and-audio-prescan.patch'
-           Apply-Patch 'patches/25-stage1-worker-and-verifier-tests.patch'
-+          Apply-Patch 'patches/26-atomic-audit-report-staging.patch'
-           git diff --check
-           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
-           Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8
-diff --git a/ARCHITECTURE-OVERHAUL.md b/ARCHITECTURE-OVERHAUL.md
---- a/ARCHITECTURE-OVERHAUL.md
-+++ b/ARCHITECTURE-OVERHAUL.md
-@@ -66,7 +66,7 @@
- - Additional initial hardening: quiet transcribe.cpp JSONL invocation, retry-history reset after
-   exhausted decode attempts, and disabled persisted Git checkout credentials.
- - Stage 1 follow-up: wait for the worker callback before dialog teardown, stop gracefully on close,
--  pre-scan transcript text before any second full-file PCM load, and report audit-file write failures
--  without invalidating the transcript.
-+  pre-scan transcript text before any second full-file PCM load, and publish audit reports only after
-+  a complete staged write. Audit-file errors warn without invalidating the transcript.
- - Windows runtime and real GPU behavior remain pending CI and user-device validation.
- 
