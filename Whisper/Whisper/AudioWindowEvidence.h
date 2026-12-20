@@ -24,17 +24,17 @@ namespace AudioWindowEvidence
 
 	// Return a range only when the complete corresponding PCM interval is resident.
 	// A partial or mismatched buffer fails open and is decoded normally.
-	inline WindowRange range( int seekCentiseconds, int seekEndCentiseconds, size_t pcmSamples ) noexcept
+	inline WindowRange range( int seekCentiseconds, int seekEndCentiseconds, size_t pcmSamples, int maxWindowSeconds = 30 ) noexcept
 	{
 		WindowRange result;
-		if( seekCentiseconds < 0 || seekEndCentiseconds <= seekCentiseconds || pcmSamples == 0 )
+		if( seekCentiseconds < 0 || seekEndCentiseconds <= seekCentiseconds || pcmSamples == 0 || maxWindowSeconds <= 0 )
 			return result;
 
-		const int64_t remaining = static_cast<int64_t>( seekEndCentiseconds ) - seekCentiseconds;
-		const int64_t advance = std::min<int64_t>( 100 * 30, remaining );
-		const uint64_t start = static_cast<uint64_t>( seekCentiseconds ) * sampleRate / 100u;
-		const uint64_t count = static_cast<uint64_t>( advance ) * sampleRate / 100u;
-		const uint64_t available = static_cast<uint64_t>( pcmSamples );
+		const std::int64_t remaining = static_cast<std::int64_t>( seekEndCentiseconds ) - seekCentiseconds;
+		const std::int64_t advance = std::min<std::int64_t>( 100ll * maxWindowSeconds, remaining );
+		const std::uint64_t start = static_cast<std::uint64_t>( seekCentiseconds ) * sampleRate / 100u;
+		const std::uint64_t count = static_cast<std::uint64_t>( advance ) * sampleRate / 100u;
+		const std::uint64_t available = static_cast<std::uint64_t>( pcmSamples );
 
 		if( advance <= 0 || count == 0 || start > available || count > available - start )
 			return result;
