@@ -169,7 +169,8 @@ jobs:
           function Read-NormalizedSource([string] $path) {
             $text = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($path))
             $text = $text.TrimStart([char]0xFEFF).Replace(([string][char]13 + [char]10), [string][char]10).Replace([string][char]13, [string][char]10)
-            return [regex]::Replace($text, '(?m)^[\t ]+$', '')
+            $blankLinePattern = '(?m)^[ ' + [char]9 + ']+$'
+            return [regex]::Replace($text, $blankLinePattern, '')
           }
 
           $contentMismatches = @()
