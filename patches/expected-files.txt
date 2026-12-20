@@ -11,6 +11,7 @@ Examples/WhisperDesktop/AppState.h
 Examples/WhisperDesktop/CaptureDlg.cpp
 Examples/WhisperDesktop/GgufCli.h
 Examples/WhisperDesktop/LoadModelDlg.cpp
+Examples/WhisperDesktop/LoadModelDlg.h
 Examples/WhisperDesktop/OutputPath.h
 Examples/WhisperDesktop/Resource.h
 Examples/WhisperDesktop/SileroVad.cpp
