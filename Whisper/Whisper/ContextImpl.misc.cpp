@@ -393,7 +393,7 @@ HRESULT COMLIGHTCALL ContextImpl::runFull( const sFullParams& params, const iAud
 	try
 	{
 		sProgressSink progressSink{ nullptr, nullptr };
-		return runFullImpl( params, progressSink, spectrogram );
+		return runFullImpl( params, progressSink, spectrogram, buffer->getPcmMono(), buffer->countSamples() );
 	}
 	catch( HRESULT hr )
 	{
