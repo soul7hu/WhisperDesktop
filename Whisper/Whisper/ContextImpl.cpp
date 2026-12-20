@@ -616,8 +616,9 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 		if( pcm != nullptr && pcmSamples > 0 && seek >= 0 )
 		{
 			const uint64_t sampleStart = static_cast<uint64_t>( seek ) * AudioWindowEvidence::sampleRate / 100u;
-			const uint64_t windowSamples = static_cast<uint64_t>( AudioWindowEvidence::sampleRate ) * WHISPER_CHUNK_SIZE;
-			if( sampleStart < pcmSamples )
+			const int advance = std::min( 100 * WHISPER_CHUNK_SIZE, seek_end - seek );
+			const uint64_t windowSamples = static_cast<uint64_t>( std::max( 0, advance ) ) * AudioWindowEvidence::sampleRate / 100u;
+			if( advance > 0 && sampleStart < pcmSamples )
 			{
 				const uint64_t sampleEnd = std::min<uint64_t>( pcmSamples, sampleStart + windowSamples );
 				if( sampleEnd > sampleStart )
@@ -625,7 +626,6 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 					const auto evidence = AudioWindowEvidence::measure( pcm + sampleStart, static_cast<size_t>( sampleEnd - sampleStart ) );
 					if( evidence.nearDigitalSilence() )
 					{
-						const int advance = std::min( 100 * WHISPER_CHUNK_SIZE, seek_end - seek );
 						if( advance > 0 )
 						{
 							logDebug( u8"%s: near-digital-silence window %s to %s (peak %.3g, RMS %.3g); decode skipped",
