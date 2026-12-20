@@ -613,30 +613,25 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 		// When the complete PCM window is effectively digital zero, do not ask Whisper to
 		// invent text for it or spend six decode attempts on it. The threshold is intentionally
 		// far below ordinary quiet speech; streaming runs have no resident PCM and skip this gate.
-		if( pcm != nullptr && pcmSamples > 0 && seek >= 0 )
+		if( pcm != nullptr && pcmSamples > 0 )
 		{
-			const uint64_t sampleStart = static_cast<uint64_t>( seek ) * AudioWindowEvidence::sampleRate / 100u;
-			const int advance = std::min( 100 * WHISPER_CHUNK_SIZE, seek_end - seek );
-			const uint64_t windowSamples = static_cast<uint64_t>( std::max( 0, advance ) ) * AudioWindowEvidence::sampleRate / 100u;
-			if( advance > 0 && sampleStart < pcmSamples )
+			const auto window = AudioWindowEvidence::range( seek, seek_end, pcmSamples );
+			if( window.valid )
 			{
-				const uint64_t sampleEnd = std::min<uint64_t>( pcmSamples, sampleStart + windowSamples );
-				if( sampleEnd > sampleStart )
+				const auto evidence = AudioWindowEvidence::measure( pcm + window.sampleStart, window.sampleCount );
+				if( evidence.nearDigitalSilence() )
 				{
-					const auto evidence = AudioWindowEvidence::measure( pcm + sampleStart, static_cast<size_t>( sampleEnd - sampleStart ) );
-					if( evidence.nearDigitalSilence() )
-					{
-						logDebug( u8"%s: near-digital-silence window %s to %s (peak %.3g, RMS %.3g); decode skipped",
-							__func__, to_timestamp( seek ).c_str(), to_timestamp( seek + advance ).c_str(),
-							evidence.peak, evidence.rms );
-						prompt_past.clear();
-						history.previous.clear();
-						history.repeated = false;
-						seek += advance;
-						silentWindowsSkipped++;
-						silentCentisecondsSkipped += advance;
-						continue;
-					}
+					const int advance = window.advanceCentiseconds;
+					logDebug( u8"%s: near-digital-silence window %s to %s (peak %.3g, RMS %.3g); decode skipped",
+						__func__, to_timestamp( seek ).c_str(), to_timestamp( seek + advance ).c_str(),
+						evidence.peak, evidence.rms );
+					prompt_past.clear();
+					history.previous.clear();
+					history.repeated = false;
+					seek += advance;
+					silentWindowsSkipped++;
+					silentCentisecondsSkipped += advance;
+					continue;
 				}
 			}
 		}
