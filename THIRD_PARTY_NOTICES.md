@@ -89,3 +89,15 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+## CrispASR v0.8.61 (optional engine)
+
+The test package includes the official Windows x86-64 Vulkan distribution from
+https://github.com/CrispStrobe/CrispASR/releases/tag/v0.8.61. CrispASR engine code
+is licensed under MIT; the distribution's LICENSE file is bundled in the
+`CrispASR` application folder.
+
+Models are downloaded separately and retain their own licenses. The engine's MIT
+license does not apply to model weights. In particular, Quds v4 is CC-BY-NC-4.0
+(non-commercial use only); check the selected model card before use.

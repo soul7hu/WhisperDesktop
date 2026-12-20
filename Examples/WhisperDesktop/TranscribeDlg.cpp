@@ -458,9 +458,9 @@ static LPCTSTR outputExtensionForFormat( int formatIndex, bool crisp )
 	return outputExtensions[ (size_t)formatIndex - 1 ];
 }
 static const LPCTSTR outputFiltersWhisper =
-	L"Text files (*.txt)\\0*.txt\\0Text with timestamps (*.txt)\\0*.txt\\0SubRip subtitles (*.srt)\\0*.srt\\0WebVTT subtitles (*.vtt)\\0*.vtt\\0SubRip subtitles, word level (*.srt)\\0*.srt\\0\\0";
+	L"Text files (*.txt)\0*.txt\0Text with timestamps (*.txt)\0*.txt\0SubRip subtitles (*.srt)\0*.srt\0WebVTT subtitles (*.vtt)\0*.vtt\0SubRip subtitles, word level (*.srt)\0*.srt\0\0";
 static const LPCTSTR outputFiltersCrispAsr =
-	L"Text files (*.txt)\\0*.txt\\0CSV timestamps (*.csv)\\0*.csv\\0SubRip subtitles (*.srt)\\0*.srt\\0WebVTT subtitles (*.vtt)\\0*.vtt\\0SubRip subtitles, word level (*.srt)\\0*.srt\\0\\0";
+	L"Text files (*.txt)\0*.txt\0CSV timestamps (*.csv)\0*.csv\0SubRip subtitles (*.srt)\0*.srt\0WebVTT subtitles (*.vtt)\0*.vtt\0SubRip subtitles, word level (*.srt)\0*.srt\0\0";
 
 void TranscribeDlg::setOutputPath( const CString& input )
 {
