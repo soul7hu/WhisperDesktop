@@ -615,7 +615,7 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 		// far below ordinary quiet speech; streaming runs have no resident PCM and skip this gate.
 		if( pcm != nullptr && pcmSamples > 0 )
 		{
-			const auto window = AudioWindowEvidence::range( seek, seek_end, pcmSamples );
+			const auto window = AudioWindowEvidence::range( seek, seek_end, pcmSamples, WHISPER_CHUNK_SIZE );
 			if( window.valid )
 			{
 				const auto evidence = AudioWindowEvidence::measure( pcm + window.sampleStart, window.sampleCount );
