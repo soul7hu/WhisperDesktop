@@ -1781,27 +1781,61 @@ namespace
 	{
 		if( ( report.entries.empty() && !report.verificationFailed && !report.audioNotChecked ) || outputPath.IsEmpty() )
 			return S_FALSE;
+
+		CString reportPath, temporaryPath;
+		CAtlFile file;
+		bool temporaryCreated = false;
 		try
 		{
 			const std::string text = report.detail();
 			if( text.size() > MAXDWORD )
 				return HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
-			CAtlFile file;
-			HRESULT hr = file.Create( outputPath + L".audit.txt", GENERIC_WRITE, 0, CREATE_ALWAYS );
+
+			reportPath = outputPath + L".audit.txt";
+			temporaryPath = reportPath + L".writing";
+			HRESULT hr = file.Create( temporaryPath, GENERIC_WRITE, 0, CREATE_NEW );
 			if( FAILED( hr ) )
 				return hr;
+			temporaryCreated = true;
+
 			DWORD written = 0;
 			hr = file.Write( text.data(), (DWORD)text.size(), &written );
 			if( FAILED( hr ) )
+			{
+				file.Close();
+				DeleteFileW( temporaryPath );
 				return hr;
+			}
 			if( written != text.size() )
+			{
+				file.Close();
+				DeleteFileW( temporaryPath );
 				return HRESULT_FROM_WIN32( ERROR_WRITE_FAULT );
+			}
+
 			file.Flush();
 			file.Close();
+			if( !MoveFileExW( temporaryPath, reportPath, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH ) )
+			{
+				hr = HRESULT_FROM_WIN32( GetLastError() );
+				DeleteFileW( temporaryPath );
+				return hr;
+			}
+			temporaryCreated = false;
 			return S_OK;
 		}
-		catch( const std::bad_alloc& ) { return E_OUTOFMEMORY; }
-		catch( ... ) { return E_FAIL; }
+		catch( const std::bad_alloc& )
+		{
+			file.Close();
+			if( temporaryCreated ) DeleteFileW( temporaryPath );
+			return E_OUTOFMEMORY;
+		}
+		catch( ... )
+		{
+			file.Close();
+			if( temporaryCreated ) DeleteFileW( temporaryPath );
+			return E_FAIL;
+		}
 	}
 
 	void appendAuditWriteWarning( CString& notes, HRESULT hr )

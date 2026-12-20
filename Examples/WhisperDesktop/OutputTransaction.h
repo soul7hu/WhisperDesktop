@@ -80,7 +80,14 @@ namespace WhisperDesktop
 			if( !transcriptPublished_ && !stagingPath_.empty() ) DeleteFileW( stagingPath_.c_str() );
 			if( !auditPublished_ && !stagingPath_.empty() )
 			{
-				try { const std::wstring p = stagingPath_ + L".audit.txt"; DeleteFileW( p.c_str() ); } catch( ... ) { }
+				try
+				{
+					const std::wstring reportPath = stagingPath_ + L".audit.txt";
+					const std::wstring writingPath = reportPath + L".writing";
+					DeleteFileW( reportPath.c_str() );
+					DeleteFileW( writingPath.c_str() );
+				}
+				catch( ... ) { }
 			}
 		}
 		std::wstring finalPath_, stagingPath_;
