@@ -14,7 +14,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 jobs:
   watch:
@@ -45,41 +44,6 @@ jobs:
           retention-days: 30
           if-no-files-found: warn
 
-      - name: Open or refresh upstream review issue
+      - name: Report actionable updates
         if: steps.check.outputs.hasActionableUpdates == 'true'
-        uses: actions/github-script@v8
-        with:
-          script: |
-            const fs = require('fs');
-            const report = JSON.parse(fs.readFileSync('upstream-report.json', 'utf8'));
-            const actionable = report.results.filter(item => item.actionRequired);
-            if (actionable.length === 0) return;
-
-            const title = 'Upstream Whisper / ASR updates to review';
-            const body = [
-              'The upstream watcher found changes that may deserve a controlled review.',
-              '',
-              'This issue is a review reminder only. It does not merge upstream code or change engine pins.',
-              '',
-              fs.readFileSync('upstream-report.md', 'utf8'),
-              '',
-              'Close this issue after the relevant upstream changes have been reviewed, adopted, or explicitly deferred.'
-            ].join('\n');
-
-            const { owner, repo } = context.repo;
-            const { data: issues } = await github.rest.issues.listForRepo({
-              owner, repo, state: 'open', per_page: 100
-            });
-            const existing = issues.find(issue =>
-              issue.title === title && !issue.pull_request
-            );
-
-            if (existing) {
-              await github.rest.issues.update({
-                owner, repo, issue_number: existing.number, body
-              });
-              core.info('Refreshed upstream review issue #' + existing.number + '.');
-            } else {
-              const created = await github.rest.issues.create({ owner, repo, title, body });
-              core.info('Created upstream review issue #' + created.data.number + '.');
-            }
+        run: echo 'Upstream changes need review; see the report in the job summary and uploaded artifact.'
