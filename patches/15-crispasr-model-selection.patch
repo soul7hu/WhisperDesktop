@@ -6767,7 +6767,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.h b/Examples/WhisperDesktop/T
 +		// S_OK: done, or stopped. S_FALSE: the engine is not usable here, transcribeArgs.vadNote tells why, the caller continues with the built-in engine
 +		HRESULT transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format );
 +	void getThreadError();
-+	
++
 +	static HRESULT writeTextFile( const Whisper::sSegment* const segments, const size_t length, CAtlFile& file, bool timestamps );
 +	static HRESULT writeSubRip( const Whisper::sSegment* const segments, const size_t length, CAtlFile& file );
 +	// [EXPERIMENTAL] word-level SubRip subtitles from the DTW token timestamps
