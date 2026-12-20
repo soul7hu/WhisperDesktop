@@ -97,9 +97,19 @@ jobs:
             }
           }
           function Apply-Patch([string] $path) {
-            cmd /c "git apply --ignore-whitespace --check $path"
-            if ($LASTEXITCODE -ne 0) { throw "Patch check failed: $path" }
-            cmd /c "git apply --ignore-whitespace $path"
+            # Patch 15 is generated from the exact post-patch-14 source tree.
+            # Apply it strictly: --ignore-whitespace can preserve stale whitespace-only
+            # lines instead of replacing them, which defeats the byte-for-byte check.
+            if ($path -eq 'patches/15-crispasr-model-selection.patch') {
+              cmd /c "git apply --check $path"
+              if ($LASTEXITCODE -ne 0) { throw "Patch check failed: $path" }
+              cmd /c "git apply $path"
+            }
+            else {
+              cmd /c "git apply --ignore-whitespace --check $path"
+              if ($LASTEXITCODE -ne 0) { throw "Patch check failed: $path" }
+              cmd /c "git apply --ignore-whitespace $path"
+            }
             if ($LASTEXITCODE -ne 0) { throw "Patch application failed: $path" }
             Write-Host "Applied: $path"
           }
