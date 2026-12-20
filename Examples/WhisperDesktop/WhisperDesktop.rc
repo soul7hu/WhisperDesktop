@@ -40,17 +40,17 @@ IDI_WHISPERDESKTOP      ICON                    "sunflower.ico"
 
 IDD_OPEN_MODEL DIALOGEX 0, 0, 310, 160
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
-CAPTION "Load Whisper Model"
+CAPTION "Load Model"
 FONT 11, "Calibri", 400, 0, 0x0
 BEGIN
-    LTEXT           "Please provide a Whisper model in GGML binary format.",IDC_STATIC,7,8,203,8
+    LTEXT           "Please provide a model file.",IDC_MODEL_HINT,7,8,203,8
     CONTROL         "Debug Console",IDC_CONSOLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,237,7,66,10
     CONTROL         "You can download these binary files from <a href=""https://huggingface.co/ggerganov/whisper.cpp/tree/main"">Hugging Face</a>, or <a href=""https://github.com/ggerganov/whisper.cpp/tree/master/models"">generate</a> from OpenAI’s Python models.",IDC_HYPERLINKS,
                     "SysLink",WS_TABSTOP,7,22,296,17
-    LTEXT           "Model Path",IDC_STATIC,7,45,39,8
+    LTEXT           "Model Path",IDC_MODEL_PATH_LABEL,7,45,55,8
     EDITTEXT        IDC_PATH,7,60,280,12,ES_AUTOHSCROLL
     PUSHBUTTON      "...",IDC_BROWSE,288,60,15,12
-    LTEXT           "Model Implementation:",IDC_STATIC,7,81,80,8
+    LTEXT           "Model Implementation:",IDC_MODEL_IMPL_LABEL,7,81,80,8
     COMBOBOX        IDC_MODEL_TYPE,93,80,79,47,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Loading model, please wait…",IDC_PENDING_TEXT,7,103,96,8,NOT WS_VISIBLE | WS_TABSTOP
     CONTROL         "",IDC_PROGRESS,"msctls_progress32",PBS_SMOOTH | NOT WS_VISIBLE | WS_BORDER,7,117,296,6

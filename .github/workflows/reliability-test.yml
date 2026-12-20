@@ -117,6 +117,7 @@ jobs:
           Apply-Patch 'patches/12-vulkan-gguf.patch'
           Apply-Patch 'patches/13-technical-refinement.patch'
           Apply-Patch 'patches/14-crispasr-engine.patch'
+          Apply-Patch 'patches/15-crispasr-model-selection.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8

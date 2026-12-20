@@ -1,0 +1,680 @@
+diff --git a/Examples/WhisperDesktop/LoadModelDlg.cpp b/Examples/WhisperDesktop/LoadModelDlg.cpp
+--- a/Examples/WhisperDesktop/LoadModelDlg.cpp
++++ b/Examples/WhisperDesktop/LoadModelDlg.cpp
+@@ -1,255 +1,296 @@
+-#include "stdafx.h"
+-#include "LoadModelDlg.h"
+-#include "Utils/miscUtils.h"
+-#include "Utils/logger.h"
+-#include "ModelAdvancedDlg.h"
+-
+-constexpr int progressMaxInteger = 1024 * 8;
+-
+-HRESULT LoadModelDlg::show()
+-{
+-	auto res = DoModal( nullptr );
+-	if( res == -1 )
+-		return HRESULT_FROM_WIN32( GetLastError() );
+-	if( res == IDOK )
+-	{
+-		if( crispAsrOnly )
+-			return SCREEN_TRANSCRIBE;
+-		HRESULT hr = appState.lastScreenLoad();
+-		switch( hr )
+-		{
+-		case SCREEN_TRANSCRIBE:
+-		case SCREEN_CAPTURE:
+-			return hr;
+-		default:
+-			return SCREEN_TRANSCRIBE;
+-		}
+-	}
+-	return S_OK;
+-}
+-
+-LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
+-{
+-	// First DDX call, hooks up variables to controls.
+-	DoDataExchange( false );
+-
+-	cbConsole.initialize( m_hWnd, IDC_CONSOLE, appState );
+-	implPopulateCombobox( cbModelType, appState.source.impl );
+-	modelPath.SetWindowTextW( appState.source.path );
+-
+-	HRESULT hr = work.create( this );
+-	if( FAILED( hr ) )
+-	{
+-		CString text = L"CreateThreadpoolWork failed\n";
+-		text += formatErrorMessage( hr );
+-		::MessageBox( m_hWnd, text, L"Unable to load the model", MB_OK | MB_ICONWARNING );
+-		return TRUE;
+-	}
+-
+-	editorsWindows.reserve( 7 );
+-	editorsWindows = { modelPath, cbModelType, GetDlgItem( IDC_BROWSE ), GetDlgItem( IDC_MODEL_ADV ), GetDlgItem( IDC_USE_CRISPASR ), GetDlgItem( IDOK ), GetDlgItem( IDCANCEL ) };
+-	pendingWindows.reserve( 2 );
+-	pendingWindows = { GetDlgItem( IDC_PENDING_TEXT ), progressBar };
+-
+-	progressBar.SetRange32( 0, progressMaxInteger );
+-	progressBar.SetStep( 1 );
+-
+-	appState.setupIcon( this );
+-	ATLVERIFY( CenterWindow() );
+-	// Preserve the CrispASR-only startup choice instead of immediately loading Whisper.
+-	if( appState.dwordLoad( L"transcribeEngine", 0u ) == 1u )
+-		return 0;
+-	if( !appState.source.found || !appState.automaticallyLoadModel )
+-		return 0;
+-
+-	// AppState.findModelSource() method has located model parameters in registry;
+-	// Post a notification identical to the "OK" button click event.
+-	PostMessage( WM_COMMAND, IDOK, (LPARAM)( GetDlgItem( IDOK ).m_hWnd ) );
+-
+-	return 0;
+-}
+-
+-LRESULT LoadModelDlg::OnBrowse( UINT, INT, HWND, BOOL& bHandled )
+-{
+-	bHandled = TRUE;
+-
+-	CString path;
+-	modelPath.GetWindowText( path );
+-	if( !getOpenFileName( m_hWnd, L"Select a Whisper Model File", L"Whisper model files (*.bin;*.gguf)\0*.bin;*.gguf\0GGML binary files (*.bin)\0*.bin\0GGUF files (*.gguf)\0*.gguf\0All files (*.*)\0*.*\0\0", path ) )
+-		return 0;
+-
+-	modelPath.SetWindowText( path );
+-	appState.source.path = path;
+-	return 0;
+-}
+-
+-LRESULT LoadModelDlg::validationError( LPCTSTR message )
+-{
+-	reportError( m_hWnd, message, L"Unable to load the model" );
+-	return 0;
+-}
+-
+-LRESULT LoadModelDlg::validationError( LPCTSTR message, HRESULT hr )
+-{
+-	reportError( m_hWnd, message, L"Unable to load the model", hr );
+-	return 0;
+-}
+-
+-void LoadModelDlg::setPending( bool nowPending )
+-{
+-	const BOOL enable = nowPending ? FALSE : TRUE;
+-	for( HWND w : editorsWindows )
+-		::EnableWindow( w, enable );
+-
+-	const int show = nowPending ? SW_NORMAL : SW_HIDE;
+-	for( HWND w : pendingWindows )
+-		::ShowWindow( w, show );
+-
+-	if( nowPending )
+-		progressBar.SetMarquee( TRUE, 0 );
+-	else
+-		progressBar.SetMarquee( FALSE, 0 );
+-}
+-
+-LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
+-{
+-	modelPath.GetWindowText( path );
+-	if( path.GetLength() <= 0 )
+-		return validationError( L"Please select a model file (.bin or .gguf)" );
+-
+-	{
+-		CAtlFile file;
+-		HRESULT hr = file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING );
+-		if( FAILED( hr ) )
+-			return validationError( L"Unable to open the model file", hr );
+-
+-		ULONGLONG cb = 0;
+-		file.GetSize( cb );
+-		appState.source.sizeInBytes = cb;
+-	}
+-
+-	impl = implGetValue( cbModelType );
+-	if( impl == (Whisper::eModelImplementation)0 )
+-		return validationError( L"Please select a model type" );
+-
+-	setPending( true );
+-	work.post();
+-	return 0;
+-}
+-
+-static HRESULT loadModel( const wchar_t* path, Whisper::sModelSetup setup, const Whisper::sLoadModelCallbacks* callbacks, Whisper::iModel** pp )
+-{
+-	constexpr bool dbgTestClone = false;
+-
+-	if constexpr( dbgTestClone )
+-		setup.flags |= (uint32_t)Whisper::eGpuModelFlags::Cloneable;
+-
+-	CComPtr<Whisper::iModel> res;
+-	CHECK( Whisper::loadModel( path, setup, callbacks, &res ) );
+-
+-	if constexpr( dbgTestClone )
+-	{
+-		CComPtr<Whisper::iModel> clone;
+-		CHECK( res->clone( &clone ) );
+-		*pp = clone.Detach();
+-		return S_OK;
+-	}
+-	else
+-	{
+-		*pp = res.Detach();
+-		return S_OK;
+-	}
+-}
+-
+-void __stdcall LoadModelDlg::poolCallback() noexcept
+-{
+-	CComPtr<Whisper::iModel> model;
+-	clearLastError();
+-	loadError = L"";
+-	Whisper::sLoadModelCallbacks lmcb;
+-	lmcb.cancel = nullptr;
+-	lmcb.progress = &LoadModelDlg::progressCallback;
+-	lmcb.pv = this;
+-	Whisper::sModelSetup setup;
+-	setup.impl = impl;
+-	setup.flags = appState.gpuFlagsLoad();
+-	CString adapter = appState.stringLoad( L"gpu" );
+-	setup.adapter = adapter;
+-	HRESULT hr = ::loadModel( path, setup, &lmcb, &model );
+-	if( SUCCEEDED( hr ) )
+-		appState.model = model;
+-	else
+-		getLastError( loadError );
+-
+-	this->PostMessage( WM_CALLBACK_STATUS, (WPARAM)hr );
+-}
+-
+-HRESULT __stdcall LoadModelDlg::progressCallback( double val, void* pv ) noexcept
+-{
+-	LoadModelDlg& dialog = *(LoadModelDlg*)pv;
+-	constexpr double mul = progressMaxInteger;
+-	int pos = lround( mul * val );
+-	dialog.progressBar.PostMessage( PBM_SETPOS, pos, 0 );
+-	return S_OK;
+-}
+-
+-LRESULT LoadModelDlg::OnCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled )
+-{
+-	setPending( false );
+-
+-	bHandled = TRUE;
+-	const HRESULT hr = (HRESULT)wParam;
+-	if( FAILED( hr ) )
+-	{
+-		LPCTSTR failMessage = L"Error loading the model";
+-		if( loadError.GetLength() > 0 )
+-		{
+-			CString tmp = failMessage;
+-			tmp += L"\n";
+-			tmp += loadError;
+-			return validationError( tmp, hr );
+-		}
+-		else
+-			return validationError( failMessage, hr );
+-	}
+-
+-	appState.source.path = path;
+-	appState.source.impl = impl;
+-	appState.dwordStore( L"transcribeEngine", 0u );
+-	appState.saveModelSource();
+-
+-	EndDialog( IDOK );
+-	return 0;
+-}
+-
+-LRESULT LoadModelDlg::OnHyperlink( int idCtrl, LPNMHDR pnmh, BOOL& bHandled )
+-{
+-	const UINT code = pnmh->code;
+-	switch( code )
+-	{
+-	case NM_CLICK:
+-	case NM_RETURN:
+-		break;
+-	default:
+-		return 0;
+-	}
+-
+-	PNMLINK pNMLink = (PNMLINK)pnmh;
+-	LPCTSTR url = pNMLink->item.szUrl;
+-	ShellExecute( NULL, L"open", url, NULL, NULL, SW_SHOW );
+-	bHandled = TRUE;
+-	return 0;
+-}
+-
+-void LoadModelDlg::onModelAdvanced()
+-{
+-	ModelAdvancedDlg dlg{ appState };
+-	dlg.show( m_hWnd );
+-}
+-
+-void LoadModelDlg::onUseCrispAsr()
+-{
+-	crispAsrOnly = true;
+-	appState.dwordStore( L"transcribeEngine", 1u );
+-	EndDialog( IDOK );
+-}
++#include "stdafx.h"
++#include "LoadModelDlg.h"
++#include "Utils/miscUtils.h"
++#include "Utils/logger.h"
++#include "ModelAdvancedDlg.h"
++
++constexpr int progressMaxInteger = 1024 * 8;
++
++HRESULT LoadModelDlg::show()
++{
++	auto res = DoModal( nullptr );
++	if( res == -1 )
++		return HRESULT_FROM_WIN32( GetLastError() );
++	if( res == IDOK )
++	{
++		if( crispAsrOnly )
++			return SCREEN_TRANSCRIBE;
++		HRESULT hr = appState.lastScreenLoad();
++		switch( hr )
++		{
++		case SCREEN_TRANSCRIBE:
++		case SCREEN_CAPTURE:
++			return hr;
++		default:
++			return SCREEN_TRANSCRIBE;
++		}
++	}
++	return S_OK;
++}
++
++LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
++{
++	// First DDX call, hooks up variables to controls.
++	DoDataExchange( false );
++	crispAsrOnly = appState.dwordLoad( L"transcribeEngine", 0u ) == 1u;
++
++	cbConsole.initialize( m_hWnd, IDC_CONSOLE, appState );
++	implPopulateCombobox( cbModelType, appState.source.impl );
++	if( crispAsrOnly )
++	{
++		::SetWindowTextW( m_hWnd, L"Load CrispASR Model" );
++		::SetDlgItemTextW( m_hWnd, IDC_MODEL_HINT,
++			L"Select a local CrispASR model (Parakeet uses GGUF), or leave blank for auto-download." );
++		::SetDlgItemTextW( m_hWnd, IDC_MODEL_PATH_LABEL, L"CrispASR model:" );
++		::ShowWindow( GetDlgItem( IDC_HYPERLINKS ), SW_HIDE );
++		::ShowWindow( GetDlgItem( IDC_MODEL_IMPL_LABEL ), SW_HIDE );
++		::ShowWindow( GetDlgItem( IDC_MODEL_TYPE ), SW_HIDE );
++		::ShowWindow( GetDlgItem( IDC_MODEL_ADV ), SW_HIDE );
++		::ShowWindow( GetDlgItem( IDC_USE_CRISPASR ), SW_HIDE );
++		CString crispModel = appState.stringLoad( L"crispAsrModel" );
++		if( crispModel.CompareNoCase( L"auto" ) == 0 )
++			crispModel.Empty();
++		modelPath.SetWindowTextW( crispModel );
++	}
++	else
++		modelPath.SetWindowTextW( appState.source.path );
++
++	HRESULT hr = work.create( this );
++	if( FAILED( hr ) )
++	{
++		CString text = L"CreateThreadpoolWork failed\n";
++		text += formatErrorMessage( hr );
++		::MessageBox( m_hWnd, text, L"Unable to load the model", MB_OK | MB_ICONWARNING );
++		return TRUE;
++	}
++
++	editorsWindows.reserve( 7 );
++	editorsWindows = { modelPath, cbModelType, GetDlgItem( IDC_BROWSE ), GetDlgItem( IDC_MODEL_ADV ), GetDlgItem( IDC_USE_CRISPASR ), GetDlgItem( IDOK ), GetDlgItem( IDCANCEL ) };
++	pendingWindows.reserve( 2 );
++	pendingWindows = { GetDlgItem( IDC_PENDING_TEXT ), progressBar };
++
++	progressBar.SetRange32( 0, progressMaxInteger );
++	progressBar.SetStep( 1 );
++
++	appState.setupIcon( this );
++	ATLVERIFY( CenterWindow() );
++	// Preserve the CrispASR-only startup choice instead of immediately loading Whisper.
++	if( crispAsrOnly )
++		return 0;
++	if( !appState.source.found || !appState.automaticallyLoadModel )
++		return 0;
++
++	// AppState.findModelSource() method has located model parameters in registry;
++	// Post a notification identical to the "OK" button click event.
++	PostMessage( WM_COMMAND, IDOK, (LPARAM)( GetDlgItem( IDOK ).m_hWnd ) );
++
++	return 0;
++}
++
++LRESULT LoadModelDlg::OnBrowse( UINT, INT, HWND, BOOL& bHandled )
++{
++	bHandled = TRUE;
++
++	CString path;
++	modelPath.GetWindowText( path );
++	const LPCTSTR filter = crispAsrOnly
++		? L"CrispASR model files (*.gguf;*.bin)\0*.gguf;*.bin\0GGUF files (*.gguf)\0*.gguf\0All files (*.*)\0*.*\0\0"
++		: L"Whisper model files (*.bin;*.gguf)\0*.bin;*.gguf\0GGML binary files (*.bin)\0*.bin\0GGUF files (*.gguf)\0*.gguf\0All files (*.*)\0*.*\0\0";
++	const LPCTSTR title = crispAsrOnly ? L"Select a CrispASR Model File" : L"Select a Whisper Model File";
++	if( !getOpenFileName( m_hWnd, title, filter, path ) )
++		return 0;
++
++	modelPath.SetWindowText( path );
++	return 0;
++}
++
++LRESULT LoadModelDlg::validationError( LPCTSTR message )
++{
++	reportError( m_hWnd, message, L"Unable to load the model" );
++	return 0;
++}
++
++LRESULT LoadModelDlg::validationError( LPCTSTR message, HRESULT hr )
++{
++	reportError( m_hWnd, message, L"Unable to load the model", hr );
++	return 0;
++}
++
++void LoadModelDlg::setPending( bool nowPending )
++{
++	const BOOL enable = nowPending ? FALSE : TRUE;
++	for( HWND w : editorsWindows )
++		::EnableWindow( w, enable );
++
++	const int show = nowPending ? SW_NORMAL : SW_HIDE;
++	for( HWND w : pendingWindows )
++		::ShowWindow( w, show );
++
++	if( nowPending )
++		progressBar.SetMarquee( TRUE, 0 );
++	else
++		progressBar.SetMarquee( FALSE, 0 );
++}
++
++LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
++{
++	modelPath.GetWindowText( path );
++	path.Trim();
++
++	// A CrispASR GGUF must never be passed to Whisper::loadModel().
++	if( crispAsrOnly )
++	{
++		if( path.IsEmpty() || path.CompareNoCase( L"auto" ) == 0 )
++			appState.stringStore( L"crispAsrModel", L"auto" );
++		else
++		{
++			CAtlFile file;
++			HRESULT hr = file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING );
++			if( FAILED( hr ) )
++				return validationError( L"Unable to open the CrispASR model file", hr );
++			appState.stringStore( L"crispAsrModel", path );
++		}
++		appState.dwordStore( L"transcribeEngine", 1u );
++		EndDialog( IDOK );
++		return 0;
++	}
++
++	if( path.GetLength() <= 0 )
++		return validationError( L"Please select a model file (.bin or .gguf)" );
++
++	{
++		CAtlFile file;
++		HRESULT hr = file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING );
++		if( FAILED( hr ) )
++			return validationError( L"Unable to open the model file", hr );
++
++		ULONGLONG cb = 0;
++		file.GetSize( cb );
++		appState.source.sizeInBytes = cb;
++	}
++
++	impl = implGetValue( cbModelType );
++	if( impl == (Whisper::eModelImplementation)0 )
++		return validationError( L"Please select a model type" );
++
++	setPending( true );
++	work.post();
++	return 0;
++}
++
++static HRESULT loadModel( const wchar_t* path, Whisper::sModelSetup setup, const Whisper::sLoadModelCallbacks* callbacks, Whisper::iModel** pp )
++{
++	constexpr bool dbgTestClone = false;
++
++	if constexpr( dbgTestClone )
++		setup.flags |= (uint32_t)Whisper::eGpuModelFlags::Cloneable;
++
++	CComPtr<Whisper::iModel> res;
++	CHECK( Whisper::loadModel( path, setup, callbacks, &res ) );
++
++	if constexpr( dbgTestClone )
++	{
++		CComPtr<Whisper::iModel> clone;
++		CHECK( res->clone( &clone ) );
++		*pp = clone.Detach();
++		return S_OK;
++	}
++	else
++	{
++		*pp = res.Detach();
++		return S_OK;
++	}
++}
++
++void __stdcall LoadModelDlg::poolCallback() noexcept
++{
++	CComPtr<Whisper::iModel> model;
++	clearLastError();
++	loadError = L"";
++	Whisper::sLoadModelCallbacks lmcb;
++	lmcb.cancel = nullptr;
++	lmcb.progress = &LoadModelDlg::progressCallback;
++	lmcb.pv = this;
++	Whisper::sModelSetup setup;
++	setup.impl = impl;
++	setup.flags = appState.gpuFlagsLoad();
++	CString adapter = appState.stringLoad( L"gpu" );
++	setup.adapter = adapter;
++	HRESULT hr = ::loadModel( path, setup, &lmcb, &model );
++	if( SUCCEEDED( hr ) )
++		appState.model = model;
++	else
++		getLastError( loadError );
++
++	this->PostMessage( WM_CALLBACK_STATUS, (WPARAM)hr );
++}
++
++HRESULT __stdcall LoadModelDlg::progressCallback( double val, void* pv ) noexcept
++{
++	LoadModelDlg& dialog = *(LoadModelDlg*)pv;
++	constexpr double mul = progressMaxInteger;
++	int pos = lround( mul * val );
++	dialog.progressBar.PostMessage( PBM_SETPOS, pos, 0 );
++	return S_OK;
++}
++
++LRESULT LoadModelDlg::OnCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled )
++{
++	setPending( false );
++
++	bHandled = TRUE;
++	const HRESULT hr = (HRESULT)wParam;
++	if( FAILED( hr ) )
++	{
++		LPCTSTR failMessage = L"Error loading the model";
++		if( loadError.GetLength() > 0 )
++		{
++			CString tmp = failMessage;
++			tmp += L"\n";
++			tmp += loadError;
++			return validationError( tmp, hr );
++		}
++		else
++			return validationError( failMessage, hr );
++	}
++
++	appState.source.path = path;
++	appState.source.impl = impl;
++	appState.dwordStore( L"transcribeEngine", 0u );
++	appState.saveModelSource();
++
++	EndDialog( IDOK );
++	return 0;
++}
++
++LRESULT LoadModelDlg::OnHyperlink( int idCtrl, LPNMHDR pnmh, BOOL& bHandled )
++{
++	const UINT code = pnmh->code;
++	switch( code )
++	{
++	case NM_CLICK:
++	case NM_RETURN:
++		break;
++	default:
++		return 0;
++	}
++
++	PNMLINK pNMLink = (PNMLINK)pnmh;
++	LPCTSTR url = pNMLink->item.szUrl;
++	ShellExecute( NULL, L"open", url, NULL, NULL, SW_SHOW );
++	bHandled = TRUE;
++	return 0;
++}
++
++void LoadModelDlg::onModelAdvanced()
++{
++	ModelAdvancedDlg dlg{ appState };
++	dlg.show( m_hWnd );
++}
++
++void LoadModelDlg::onUseCrispAsr()
++{
++	crispAsrOnly = true;
++	appState.dwordStore( L"transcribeEngine", 1u );
++	EndDialog( IDOK );
++}
+
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -284,9 +284,10 @@
+ 	engineSelector.AddString( L"WhisperDesktop (built-in)" );
+ 	engineSelector.AddString( L"CrispASR" );
+ 	int savedEngine = (int)appState.dwordLoad( L"transcribeEngine", appState.model ? 0u : 1u );
+-	if( savedEngine < 0 || savedEngine > 1 || ( savedEngine == 0 && appState.model == nullptr ) )
+-		savedEngine = appState.model ? 0 : 1;
+-	engineSelector.SetCurSel( savedEngine );
++	if( savedEngine < 0 || savedEngine > 1 || ( savedEngine == 0 && appState.model == nullptr ) )
++		savedEngine = appState.model ? 0 : 1;
++	appState.dwordStore( L"transcribeEngine", (uint32_t)savedEngine );
++	engineSelector.SetCurSel( savedEngine );
+ 	populateOutputFormats();
+ 
+ 	pendingState.initialize(
+@@ -1169,12 +1169,13 @@
+ 
+ LRESULT TranscribeDlg::onEngineChange( UINT, INT, HWND, BOOL& )
+ {
+-	if( engineSelector.GetCurSel() == 0 && appState.model == nullptr )
+-	{
+-		MessageBox( L"No Whisper model is loaded. Press Back and load a Whisper model first, or select CrispASR.", L"Whisper model required", MB_OK | MB_ICONINFORMATION );
+-		engineSelector.SetCurSel( 1 );
+-	}
+-	const int selected = transcribeOutFormat.GetCurSel();
++	if( engineSelector.GetCurSel() == 0 && appState.model == nullptr )
++	{
++		MessageBox( L"No Whisper model is loaded. Press Back and load a Whisper model first, or select CrispASR.", L"Whisper model required", MB_OK | MB_ICONINFORMATION );
++		engineSelector.SetCurSel( 1 );
++	}
++	appState.dwordStore( L"transcribeEngine", engineSelector.GetCurSel() == 1 ? 1u : 0u );
++	const int selected = transcribeOutFormat.GetCurSel();
+ 	transcribeOutFormat.DeleteString( 2 );
+ 	transcribeOutFormat.InsertString( 2, engineSelector.GetCurSel() == 1 ? L"CSV with timestamps" : L"Text with timestamps" );
+ 	transcribeOutFormat.SetCurSel( selected < 0 ? 0 : selected );
+
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.h b/Examples/WhisperDesktop/TranscribeDlg.h
+--- a/Examples/WhisperDesktop/TranscribeDlg.h
++++ b/Examples/WhisperDesktop/TranscribeDlg.h
+@@ -76,10 +76,11 @@
+ 	{
+ 		ATLVERIFY( EndDialog( IDCANCEL ) );
+ 	}
+-	void onBack()
+-	{
+-		ATLVERIFY( EndDialog( IDC_BACK ) );
+-	}
++	void onBack()
++	{
++		appState.dwordStore( L"transcribeEngine", engineSelector.GetCurSel() == 1 ? 1u : 0u );
++		ATLVERIFY( EndDialog( IDC_BACK ) );
++	}
+ 
+ 	void printModelDescription();
+ 	CStatic modelDesc;
+
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.rc b/Examples/WhisperDesktop/WhisperDesktop.rc
+--- a/Examples/WhisperDesktop/WhisperDesktop.rc
++++ b/Examples/WhisperDesktop/WhisperDesktop.rc
+@@ -40,7 +40,7 @@
+ 
+ IDD_OPEN_MODEL DIALOGEX 0, 0, 310, 160
+ STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
+-CAPTION "Load Whisper Model"
++CAPTION "Load Model"
+ FONT 11, "Calibri", 400, 0, 0x0
+ BEGIN
+     LTEXT           "Please provide a Whisper model in GGML binary format.",IDC_STATIC,7,8,203,8
+@@ -43,7 +43,7 @@
+ CAPTION "Load Whisper Model"
+ FONT 11, "Calibri", 400, 0, 0x0
+ BEGIN
+-    LTEXT           "Please provide a Whisper model in GGML binary format.",IDC_STATIC,7,8,203,8
++    LTEXT           "Please provide a model file.",IDC_MODEL_HINT,7,8,203,8
+     CONTROL         "Debug Console",IDC_CONSOLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,237,7,66,10
+     CONTROL         "You can download these binary files from <a href=""https://huggingface.co/ggerganov/whisper.cpp/tree/main"">Hugging Face</a>, or <a href=""https://github.com/ggerganov/whisper.cpp/tree/master/models"">generate</a> from OpenAI’s Python models.",IDC_HYPERLINKS,
+                     "SysLink",WS_TABSTOP,7,22,296,17
+@@ -47,7 +47,7 @@
+     CONTROL         "Debug Console",IDC_CONSOLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,237,7,66,10
+     CONTROL         "You can download these binary files from <a href=""https://huggingface.co/ggerganov/whisper.cpp/tree/main"">Hugging Face</a>, or <a href=""https://github.com/ggerganov/whisper.cpp/tree/master/models"">generate</a> from OpenAI’s Python models.",IDC_HYPERLINKS,
+                     "SysLink",WS_TABSTOP,7,22,296,17
+-    LTEXT           "Model Path",IDC_STATIC,7,45,39,8
++    LTEXT           "Model Path",IDC_MODEL_PATH_LABEL,7,45,55,8
+     EDITTEXT        IDC_PATH,7,60,280,12,ES_AUTOHSCROLL
+     PUSHBUTTON      "...",IDC_BROWSE,288,60,15,12
+     LTEXT           "Model Implementation:",IDC_STATIC,7,81,80,8
+@@ -50,7 +50,7 @@
+     LTEXT           "Model Path",IDC_STATIC,7,45,39,8
+     EDITTEXT        IDC_PATH,7,60,280,12,ES_AUTOHSCROLL
+     PUSHBUTTON      "...",IDC_BROWSE,288,60,15,12
+-    LTEXT           "Model Implementation:",IDC_STATIC,7,81,80,8
++    LTEXT           "Model Implementation:",IDC_MODEL_IMPL_LABEL,7,81,80,8
+     COMBOBOX        IDC_MODEL_TYPE,93,80,79,47,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+     LTEXT           "Loading model, please wait…",IDC_PENDING_TEXT,7,103,96,8,NOT WS_VISIBLE | WS_TABSTOP
+     CONTROL         "",IDC_PROGRESS,"msctls_progress32",PBS_SMOOTH | NOT WS_VISIBLE | WS_BORDER,7,117,296,6
+
+diff --git a/Examples/WhisperDesktop/Resource.h b/Examples/WhisperDesktop/Resource.h
+--- a/Examples/WhisperDesktop/Resource.h
++++ b/Examples/WhisperDesktop/Resource.h
+@@ -95,8 +95,11 @@
+ #define IDC_CASR_VERBOSE                 1082
+ #define IDC_CASR_NO_GPU                  1083
+ #define IDC_CASR_EXTRA_FLAGS             1084
+-#define IDC_CASR_LANGUAGE                1085
+-#define IDC_STATIC                      -1
++#define IDC_CASR_LANGUAGE                1085
++#define IDC_MODEL_HINT                   1086
++#define IDC_MODEL_PATH_LABEL             1087
++#define IDC_MODEL_IMPL_LABEL             1088
++#define IDC_STATIC                      -1
+ 
+ // Next default values for new objects
+ //
+@@ -105,7 +105,7 @@
+ #define _APS_NO_MFC                     1
+ #define _APS_NEXT_RESOURCE_VALUE        137
+ #define _APS_NEXT_COMMAND_VALUE         32771
+-#define _APS_NEXT_CONTROL_VALUE        1086
++#define _APS_NEXT_CONTROL_VALUE        1089
+ #define _APS_NEXT_SYMED_VALUE           110
+ #endif
+ #endif

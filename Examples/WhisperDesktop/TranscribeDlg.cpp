@@ -286,6 +286,7 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 	int savedEngine = (int)appState.dwordLoad( L"transcribeEngine", appState.model ? 0u : 1u );
 	if( savedEngine < 0 || savedEngine > 1 || ( savedEngine == 0 && appState.model == nullptr ) )
 		savedEngine = appState.model ? 0 : 1;
+	appState.dwordStore( L"transcribeEngine", (uint32_t)savedEngine );
 	engineSelector.SetCurSel( savedEngine );
 	populateOutputFormats();
 
@@ -1174,6 +1175,7 @@ LRESULT TranscribeDlg::onEngineChange( UINT, INT, HWND, BOOL& )
 		MessageBox( L"No Whisper model is loaded. Press Back and load a Whisper model first, or select CrispASR.", L"Whisper model required", MB_OK | MB_ICONINFORMATION );
 		engineSelector.SetCurSel( 1 );
 	}
+	appState.dwordStore( L"transcribeEngine", engineSelector.GetCurSel() == 1 ? 1u : 0u );
 	const int selected = transcribeOutFormat.GetCurSel();
 	transcribeOutFormat.DeleteString( 2 );
 	transcribeOutFormat.InsertString( 2, engineSelector.GetCurSel() == 1 ? L"CSV with timestamps" : L"Text with timestamps" );

@@ -32,10 +32,28 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 {
 	// First DDX call, hooks up variables to controls.
 	DoDataExchange( false );
+	crispAsrOnly = appState.dwordLoad( L"transcribeEngine", 0u ) == 1u;
 
 	cbConsole.initialize( m_hWnd, IDC_CONSOLE, appState );
 	implPopulateCombobox( cbModelType, appState.source.impl );
-	modelPath.SetWindowTextW( appState.source.path );
+	if( crispAsrOnly )
+	{
+		::SetWindowTextW( m_hWnd, L"Load CrispASR Model" );
+		::SetDlgItemTextW( m_hWnd, IDC_MODEL_HINT,
+			L"Select a local CrispASR model (Parakeet uses GGUF), or leave blank for auto-download." );
+		::SetDlgItemTextW( m_hWnd, IDC_MODEL_PATH_LABEL, L"CrispASR model:" );
+		::ShowWindow( GetDlgItem( IDC_HYPERLINKS ), SW_HIDE );
+		::ShowWindow( GetDlgItem( IDC_MODEL_IMPL_LABEL ), SW_HIDE );
+		::ShowWindow( GetDlgItem( IDC_MODEL_TYPE ), SW_HIDE );
+		::ShowWindow( GetDlgItem( IDC_MODEL_ADV ), SW_HIDE );
+		::ShowWindow( GetDlgItem( IDC_USE_CRISPASR ), SW_HIDE );
+		CString crispModel = appState.stringLoad( L"crispAsrModel" );
+		if( crispModel.CompareNoCase( L"auto" ) == 0 )
+			crispModel.Empty();
+		modelPath.SetWindowTextW( crispModel );
+	}
+	else
+		modelPath.SetWindowTextW( appState.source.path );
 
 	HRESULT hr = work.create( this );
 	if( FAILED( hr ) )
@@ -57,7 +75,7 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 	appState.setupIcon( this );
 	ATLVERIFY( CenterWindow() );
 	// Preserve the CrispASR-only startup choice instead of immediately loading Whisper.
-	if( appState.dwordLoad( L"transcribeEngine", 0u ) == 1u )
+	if( crispAsrOnly )
 		return 0;
 	if( !appState.source.found || !appState.automaticallyLoadModel )
 		return 0;
@@ -75,11 +93,14 @@ LRESULT LoadModelDlg::OnBrowse( UINT, INT, HWND, BOOL& bHandled )
 
 	CString path;
 	modelPath.GetWindowText( path );
-	if( !getOpenFileName( m_hWnd, L"Select a Whisper Model File", L"Whisper model files (*.bin;*.gguf)\0*.bin;*.gguf\0GGML binary files (*.bin)\0*.bin\0GGUF files (*.gguf)\0*.gguf\0All files (*.*)\0*.*\0\0", path ) )
+	const LPCTSTR filter = crispAsrOnly
+		? L"CrispASR model files (*.gguf;*.bin)\0*.gguf;*.bin\0GGUF files (*.gguf)\0*.gguf\0All files (*.*)\0*.*\0\0"
+		: L"Whisper model files (*.bin;*.gguf)\0*.bin;*.gguf\0GGML binary files (*.bin)\0*.bin\0GGUF files (*.gguf)\0*.gguf\0All files (*.*)\0*.*\0\0";
+	const LPCTSTR title = crispAsrOnly ? L"Select a CrispASR Model File" : L"Select a Whisper Model File";
+	if( !getOpenFileName( m_hWnd, title, filter, path ) )
 		return 0;
 
 	modelPath.SetWindowText( path );
-	appState.source.path = path;
 	return 0;
 }
 
@@ -114,6 +135,26 @@ void LoadModelDlg::setPending( bool nowPending )
 LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 {
 	modelPath.GetWindowText( path );
+	path.Trim();
+
+	// A CrispASR GGUF must never be passed to Whisper::loadModel().
+	if( crispAsrOnly )
+	{
+		if( path.IsEmpty() || path.CompareNoCase( L"auto" ) == 0 )
+			appState.stringStore( L"crispAsrModel", L"auto" );
+		else
+		{
+			CAtlFile file;
+			HRESULT hr = file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING );
+			if( FAILED( hr ) )
+				return validationError( L"Unable to open the CrispASR model file", hr );
+			appState.stringStore( L"crispAsrModel", path );
+		}
+		appState.dwordStore( L"transcribeEngine", 1u );
+		EndDialog( IDOK );
+		return 0;
+	}
+
 	if( path.GetLength() <= 0 )
 		return validationError( L"Please select a model file (.bin or .gguf)" );
 

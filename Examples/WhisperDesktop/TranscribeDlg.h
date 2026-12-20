@@ -78,6 +78,7 @@ private:
 	}
 	void onBack()
 	{
+		appState.dwordStore( L"transcribeEngine", engineSelector.GetCurSel() == 1 ? 1u : 0u );
 		ATLVERIFY( EndDialog( IDC_BACK ) );
 	}
 
