@@ -180,8 +180,23 @@ jobs:
               $contentMismatches += "$relative (file existence differs)"
               continue
             }
-            if ($prExists -and ((Read-NormalizedSource $prPath) -cne (Read-NormalizedSource $buildPath))) {
-              $contentMismatches += $relative
+            if ($prExists) {
+              $prText = Read-NormalizedSource $prPath
+              $buildText = Read-NormalizedSource $buildPath
+              # This one legacy header has no EOF newline in the branch; git apply
+              # may write one while tolerating old whitespace-only context.
+              # Ignore exactly one terminal LF for this file, not other source text.
+              if ($relative -eq 'Examples/WhisperDesktop/TranscribeDlg.h') {
+                if ($prText.EndsWith([string][char]10)) {
+                  $prText = $prText.Substring(0, $prText.Length - 1)
+                }
+                if ($buildText.EndsWith([string][char]10)) {
+                  $buildText = $buildText.Substring(0, $buildText.Length - 1)
+                }
+              }
+              if ($prText -cne $buildText) {
+                $contentMismatches += $relative
+              }
             }
           }
 
