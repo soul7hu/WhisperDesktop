@@ -502,14 +502,33 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $tag = 'v0.8.61'
-          $asset = 'crispasr-windows-x86_64-vulkan.zip'
+          $lockPath = Join-Path $env:GITHUB_WORKSPACE '.github/crispasr.lock.json'
+          if (!(Test-Path $lockPath)) { throw 'CrispASR lock file is missing.' }
+          $lock = Get-Content -LiteralPath $lockPath -Raw | ConvertFrom-Json
+          $repository = [string]$lock.repository
+          $tag = [string]$lock.tag
+          $version = [string]$lock.version
+          $asset = [string]$lock.asset
+          $expectedSha256 = ([string]$lock.sha256).ToLowerInvariant()
+          if ([int]$lock.schemaVersion -ne 1) { throw 'Unsupported CrispASR lock-file schema.' }
+          if ($repository -ne 'CrispStrobe/CrispASR') { throw 'Unexpected CrispASR upstream repository in lock file.' }
+          if ($tag -ne ('v' + $version)) { throw 'CrispASR version and release tag do not match in the lock file.' }
+          if ($asset -ne 'crispasr-windows-x86_64-vulkan.zip') { throw 'The lock file must select the Windows x86-64 Vulkan package.' }
+          if ($expectedSha256.Length -ne 64 -or $expectedSha256 -match '[^0-9a-f]') { throw 'CrispASR lock file has no valid SHA-256 digest.' }
+          if ([long]$lock.assetSizeBytes -le 1000000) { throw 'CrispASR lock file has an invalid asset size.' }
+
           $archive = Join-Path $env:RUNNER_TEMP $asset
           $extract = Join-Path $env:RUNNER_TEMP 'crispasr-extract'
           $package = Join-Path $env:RUNNER_TEMP 'crispasr-package'
           Remove-Item $extract,$package -Recurse -Force -ErrorAction SilentlyContinue
-          Invoke-WebRequest -Uri "https://github.com/CrispStrobe/CrispASR/releases/download/$tag/$asset" -OutFile $archive
-          if (!(Test-Path $archive) -or (Get-Item $archive).Length -lt 1000000) { throw 'CrispASR Vulkan archive is missing or incomplete.' }
+          $downloadUrl = "https://github.com/$repository/releases/download/$tag/$asset"
+          Invoke-WebRequest -Uri $downloadUrl -OutFile $archive
+          if (!(Test-Path $archive)) { throw 'CrispASR Vulkan archive download is missing.' }
+          $archiveInfo = Get-Item -LiteralPath $archive
+          if ($archiveInfo.Length -ne [long]$lock.assetSizeBytes) { throw "CrispASR archive size mismatch: expected $($lock.assetSizeBytes), received $($archiveInfo.Length)." }
+          $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) { throw "CrispASR SHA-256 mismatch for $tag. Refusing to package this archive." }
+
           Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
           $found = Get-ChildItem -LiteralPath $extract -Filter 'crispasr.exe' -Recurse -File | Select-Object -First 1
           if (!$found) { throw 'crispasr.exe was not found inside the official Windows Vulkan archive.' }
@@ -517,7 +536,7 @@ jobs:
           Copy-Item -Path (Join-Path $found.Directory.FullName '*') -Destination $package -Recurse -Force
           if (!(Test-Path (Join-Path $package 'crispasr.exe'))) { Copy-Item -LiteralPath $found.FullName -Destination (Join-Path $package 'crispasr.exe') -Force }
           if (!(Test-Path (Join-Path $package 'LICENSE'))) {
-            Invoke-WebRequest -Uri "https://raw.githubusercontent.com/CrispStrobe/CrispASR/$tag/LICENSE" -OutFile (Join-Path $package 'LICENSE')
+            Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$repository/$tag/LICENSE" -OutFile (Join-Path $package 'LICENSE')
           }
           & (Join-Path $package 'crispasr.exe') --version
           if ($LASTEXITCODE -ne 0) { throw 'CrispASR --version smoke test failed.' }
@@ -525,6 +544,15 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or !$backends) { throw 'CrispASR backend-list smoke test failed.' }
           $backends | Out-File (Join-Path $package 'backends.json') -Encoding utf8
           if ((Get-Item (Join-Path $package 'backends.json')).Length -lt 20) { throw 'CrispASR backend list was empty.' }
+          @(
+            "Upstream: https://github.com/$repository"
+            "Version: $version"
+            "Release tag: $tag"
+            "Package: $asset"
+            "Asset bytes: $($archiveInfo.Length)"
+            "SHA-256: $actualSha256"
+            'GPU backend: Vulkan'
+          ) | Set-Content -LiteralPath (Join-Path $package 'UPSTREAM_VERSION.txt') -Encoding utf8
           Get-ChildItem -LiteralPath $package -File | Select-Object Name, Length
 
       - name: Collect Windows x64 binaries

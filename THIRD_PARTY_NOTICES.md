@@ -91,12 +91,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-## CrispASR v0.8.61 (optional engine)
+## CrispASR (optional Vulkan engine)
 
-The test package includes the official Windows x86-64 Vulkan distribution from
-https://github.com/CrispStrobe/CrispASR/releases/tag/v0.8.61. CrispASR engine code
-is licensed under MIT; the distribution's LICENSE file is bundled in the
-`CrispASR` application folder.
+The official Windows x86-64 Vulkan distribution is obtained from
+https://github.com/CrispStrobe/CrispASR. Its exact release tag, asset size, and
+SHA-256 digest are pinned in `.github/crispasr.lock.json`. The update helper is
+`tools/update-crispasr.ps1`; the CI workflow verifies the digest before extraction.
+The distribution's LICENSE file is bundled in the `CrispASR` application folder.
+CrispASR engine code is licensed under MIT.
 
 Models are downloaded separately and retain their own licenses. The engine's MIT
 license does not apply to model weights. In particular, Quds v4 is CC-BY-NC-4.0

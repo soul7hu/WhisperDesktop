@@ -23,7 +23,10 @@ The Load Model screen also has a "Use CrispASR only" button. This starts the Cri
 workflow without loading a Whisper model. If a Whisper model is already loaded, both
 engines remain available.
 
-The Windows test package contains the official CrispASR v0.8.61 Vulkan distribution
-in the CrispASR subfolder. Models are downloaded separately on first use and are not
-bundled. Model licenses vary independently of the engine license. In particular,
-Quds v4 is CC-BY-NC-4.0 and is restricted to non-commercial use.
+The Windows test package contains the official CrispASR Windows x86-64 Vulkan
+distribution pinned in `.github/crispasr.lock.json`. Its SHA-256 digest is checked
+before packaging. Models are downloaded separately on first use and are not bundled.
+Model licenses vary independently of the engine license. In particular, Quds v4 is
+CC-BY-NC-4.0 and is restricted to non-commercial use.
+
+See `docs/CRISPASR_UPDATING.md` for the one-command release update procedure.
