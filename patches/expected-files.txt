@@ -51,6 +51,7 @@ Whisper/source/ggml.c
 Whisper/Whisper.vcxproj
 Whisper/Whisper.vcxproj.filters
 Whisper/Whisper/audioConstants.h
+Whisper/Whisper/AudioWindowEvidence.h
 Whisper/Whisper/CheckedTensorSize.h
 Whisper/Whisper/ContextImpl.capture.cpp
 Whisper/Whisper/ContextImpl.cpp
