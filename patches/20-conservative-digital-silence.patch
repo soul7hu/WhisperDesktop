@@ -95,30 +95,57 @@ new file mode 100644
 diff --git a/Whisper/Whisper/ContextImpl.h b/Whisper/Whisper/ContextImpl.h
 --- a/Whisper/Whisper/ContextImpl.h
 +++ b/Whisper/Whisper/ContextImpl.h
-@@ -29,3 +29,3 @@
+@@ -26,9 +26,9 @@
+ 		HRESULT COMLIGHTCALL getModel( iModel** pp ) override final;
+ 		HRESULT COMLIGHTCALL timingsPrint() override final;
+ 		HRESULT COMLIGHTCALL timingsReset() override final;
  		HRESULT COMLIGHTCALL fullDefaultParams( eSamplingStrategy strategy, sFullParams* rdi ) override final;
--		HRESULT COMLIGHTCALL runFullImpl( const sFullParams& params, const sProgressSink& progress, iSpectrogram& mel );
 +		HRESULT COMLIGHTCALL runFullImpl( const sFullParams& params, const sProgressSink& progress, iSpectrogram& mel, const float* pcm = nullptr, size_t pcmSamples = 0 );
+-		HRESULT COMLIGHTCALL runFullImpl( const sFullParams& params, const sProgressSink& progress, iSpectrogram& mel );
  		HRESULT COMLIGHTCALL runFull( const sFullParams& params, const iAudioBuffer* buffer ) override final;
+ 		HRESULT COMLIGHTCALL runStreamed( const sFullParams& params, const sProgressSink& progress, const iAudioReader* reader ) override final;
+ 		HRESULT COMLIGHTCALL runCapture( const sFullParams& params, const sCaptureCallbacks& callbacks, const iAudioCapture* reader ) override final;
+ 
 diff --git a/Whisper/Whisper/ContextImpl.cpp b/Whisper/Whisper/ContextImpl.cpp
 --- a/Whisper/Whisper/ContextImpl.cpp
 +++ b/Whisper/Whisper/ContextImpl.cpp
-@@ -3,5 +3,6 @@
+@@ -3,8 +3,9 @@
  #include "Languages.h"
  #include <limits>
  #include "DecodeFallback.h"
  #include "TranscribeCppGguf.h"
 +#include "AudioWindowEvidence.h"
  #include "../Utils/Trace/tracing.h"
-@@ -487,1 +487,1 @@
--HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const sProgressSink& progress, iSpectrogram& mel )
+ using namespace Whisper;
+ 
+ ContextImpl::ContextImpl( const DirectCompute::Device& dev, const WhisperModel& modelData, iModel* modelPointer ) :
+@@ -483,9 +484,9 @@
+ 		ctx->currentSpectrogram = nullptr;
+ 	}
+ };
+ 
 +HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const sProgressSink& progress, iSpectrogram& mel, const float* pcm, size_t pcmSamples )
-@@ -559,1 +559,3 @@
+-HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const sProgressSink& progress, iSpectrogram& mel )
+ {
+ 	auto ts = device.setForCurrentThread();
+ 	const Whisper::Vocabulary& vocab = model.shared->vocab;
+ 
+@@ -556,8 +557,10 @@
+ 	int seek = seek_start;
+ 	// Start measuring "Run" profiler value, both CPU and GPU time
+ 	auto prof = context.completeProfiler();
  	bool stoppedPrematurely = false;
 +	size_t silentWindowsSkipped = 0;
 +	int64_t silentCentisecondsSkipped = 0;
-@@ -610,1 +610,27 @@
--		// encode audio features starting at offset seek
+ 
+ 	// [EXPERIMENTAL] token-level timestamps with DTW: resolve the alignment heads of
+ 	// the model once, before the first window. An empty list disables the feature.
+ 	bool dtwEnabled = false;
+@@ -606,8 +609,34 @@
+ 				break;
+ 			}
+ 		}
+ 
 +		// When the complete PCM window is effectively digital zero, do not ask Whisper to
 +		// invent text for it or spend six decode attempts on it. The threshold is intentionally
 +		// far below ordinary quiet speech; streaming runs have no resident PCM and skip this gate.
@@ -145,39 +172,62 @@ diff --git a/Whisper/Whisper/ContextImpl.cpp b/Whisper/Whisper/ContextImpl.cpp
 +			}
 +		}
 +
-+		// encode audio features starting at offset seek
-@@ -918,2 +918,5 @@
+ 		// encode audio features starting at offset seek
+ 		CHECK( encode( mel, seek ) );
+ 
+ 		// [EXPERIMENTAL] token-level timestamps with DTW: index of the first segment
+@@ -915,8 +944,12 @@
+ 		}
+ 		seek += seek_delta;
+ 	}
+ 
 +	if( silentWindowsSkipped > 0 )
 +		logInfo( u8"%s: skipped %zu confirmed near-digital-silence window(s), %.2f seconds total",
 +			__func__, silentWindowsSkipped, static_cast<double>( silentCentisecondsSkipped ) / 100.0 );
- 
++
  	if( nullptr != progress.pfn && !stoppedPrematurely )
+ 	{
+ 		auto cb = profiler.cpuBlock( eCpuBlock::Callbacks );
+ 		CHECK( progress.pfn( 1.0, this, progress.pv ) );
 diff --git a/Whisper/Whisper/ContextImpl.misc.cpp b/Whisper/Whisper/ContextImpl.misc.cpp
 --- a/Whisper/Whisper/ContextImpl.misc.cpp
 +++ b/Whisper/Whisper/ContextImpl.misc.cpp
-@@ -396,1 +396,1 @@
--		return runFullImpl( params, progressSink, spectrogram );
+@@ -392,9 +392,9 @@
+ 
+ 	try
+ 	{
+ 		sProgressSink progressSink{ nullptr, nullptr };
 +		return runFullImpl( params, progressSink, spectrogram, buffer->getPcmMono(), buffer->countSamples() );
+-		return runFullImpl( params, progressSink, spectrogram );
+ 	}
+ 	catch( HRESULT hr )
+ 	{
+ 		return hr;
 diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
 --- a/Tools/PortableTests/main.cpp
 +++ b/Tools/PortableTests/main.cpp
-@@ -3,5 +3,6 @@
+@@ -2,14 +2,17 @@
+ #include "../../Examples/WhisperDesktop/VadPlan.h"
  #include "../../Examples/WhisperDesktop/TechnicalRefinement.h"
  #include "../../Whisper/Whisper/DecodeFallback.h"
  #include "../../Whisper/Whisper/CheckedTensorSize.h"
 +#include "../../Whisper/Whisper/AudioWindowEvidence.h"
  #include "../../Whisper/Whisper/TranscribeCppGguf.h"
  #include "../../Whisper/Whisper/DtwWordTiming.h"
-@@ -11,2 +11,4 @@
+ #include "../../Examples/WhisperDesktop/GgufCli.h"
+ #include "../../Examples/WhisperDesktop/OutputPath.h"
+ #include "AudioVerifyTests.h"
  #include <cstdio>
 +#include <algorithm>
 +#include <vector>
  #include <cmath>
-@@ -166,5 +166,47 @@
- 	if( checkedTensorByteCount( std::numeric_limits<size_t>::max(), 1, 2, bytes ) )
- 		return false;
+ #include <random>
+ #include <array>
+ #include <limits>
+@@ -168,8 +171,51 @@
  	return true;
  }
+ 
  
 +static bool testAudioWindowEvidence()
 +{
@@ -221,7 +271,14 @@ diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
 +	const float invalid[] = { 0.0f, std::numeric_limits<float>::quiet_NaN() };
 +	return !measure( invalid, 2 ).valid && !measure( nullptr, 0 ).valid;
 +}
-@@ -181,3 +181,8 @@
++
+ int main()
+ {
+ 	if( !testGgufGpt2ByteDecoding() )
+ 	{
+@@ -180,8 +226,13 @@
+ 	{
+ 		std::puts( "checked tensor-size regression test failed" );
  		return 1;
  	}
 +	if( !testAudioWindowEvidence() )
@@ -230,17 +287,32 @@ diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
 +		return 1;
 +	}
  	if( !testTranscribeCppGgufTensorAliases() )
+ 	{
+ 		std::puts( "transcribe.cpp GGUF tensor-alias regression test failed" );
+ 		return 1;
 diff --git a/Whisper/Whisper.vcxproj b/Whisper/Whisper.vcxproj
 --- a/Whisper/Whisper.vcxproj
 +++ b/Whisper/Whisper.vcxproj
-@@ -305,2 +305,3 @@
+@@ -302,8 +302,9 @@
+     <ClInclude Include="ML\TensorsArena.h" />
+     <ClInclude Include="Utils\GpuProfilerSimple.h" />
+     <ClInclude Include="Whisper\Languages.h" />
      <ClInclude Include="Whisper\ContextImpl.h" />
 +    <ClInclude Include="Whisper\AudioWindowEvidence.h" />
      <ClInclude Include="Whisper\TokenTimestamps.h" />
+     <ClInclude Include="Whisper\ModelImpl.h" />
+     <ClInclude Include="Utils\parallelFor.h" />
+     <ClInclude Include="Whisper\Spectrogram.h" />
 diff --git a/Whisper/Whisper.vcxproj.filters b/Whisper/Whisper.vcxproj.filters
 --- a/Whisper/Whisper.vcxproj.filters
 +++ b/Whisper/Whisper.vcxproj.filters
-@@ -141,2 +141,3 @@
+@@ -138,8 +138,9 @@
+     <ClInclude Include="Whisper\Spectrogram.h" />
+     <ClInclude Include="Utils\parallelFor.h" />
+     <ClInclude Include="Whisper\ModelImpl.h" />
      <ClInclude Include="Whisper\ContextImpl.h" />
 +    <ClInclude Include="Whisper\AudioWindowEvidence.h" />
      <ClInclude Include="Whisper\TokenTimestamps.h" />
+     <ClInclude Include="Whisper\Languages.h" />
+     <ClInclude Include="ML\TensorsArena.h" />
+     <ClInclude Include="Utils\GpuProfiler.h" />
