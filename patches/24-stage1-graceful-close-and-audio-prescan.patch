@@ -408,7 +408,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	if( transcribeArgs.useVad )
  	{
  		const float* const pcm = fullBuffer->getPcmMono();
-@@ -3056,18 +3154,33 @@
+@@ -3056,17 +3154,32 @@
  
  void TranscribeDlg::onWmClose()
  {
@@ -448,7 +448,6 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +		onCallbackStatus( WM_CALLBACK_STATUS, result, 0, handled );
 +	}
  }
- 
 diff --git a/Examples/WhisperDesktop/AudioVerify.h b/Examples/WhisperDesktop/AudioVerify.h
 --- a/Examples/WhisperDesktop/AudioVerify.h
 +++ b/Examples/WhisperDesktop/AudioVerify.h
