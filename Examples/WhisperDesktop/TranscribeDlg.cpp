@@ -238,7 +238,12 @@ void TranscribeDlg::printModelDescription()
 		CString text = L"CrispASR — ";
 		CString backend = appState.stringLoad( L"crispAsrBackend" );
 		if( backend.IsEmpty() ) backend = L"parakeet";
-		text += backend;
+		CString model = appState.stringLoad( L"crispAsrModel" );
+		const bool autoModel = model.IsEmpty() || model.CompareNoCase( L"auto" ) == 0;
+		if( backend.CompareNoCase( L"auto" ) == 0 )
+			text += autoModel ? L"Parakeet default download" : L"automatic backend detection";
+		else
+			text += backend;
 		text += L" — ";
 		CString model = appState.stringLoad( L"crispAsrModel" );
 		if( model.IsEmpty() || model.CompareNoCase( L"auto" ) == 0 )
@@ -2026,6 +2031,10 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 
 	CString model=appState.stringLoad(L"crispAsrModel"); if(model.IsEmpty()) model=L"auto";
 	CString backend=appState.stringLoad(L"crispAsrBackend"); if(backend.IsEmpty()) backend=L"parakeet";
+	const bool automaticBackend = backend.CompareNoCase( L"auto" ) == 0;
+	const bool autoModel = model.CompareNoCase( L"auto" ) == 0;
+	if( automaticBackend && autoModel )
+		backend = L"parakeet"; // CrispASR requires a concrete backend for registry auto-downloads.
 	CString quant=appState.stringLoad(L"crispAsrQuant");
 	CString threads=appState.stringLoad(L"crispAsrThreads"); if(threads.IsEmpty()) threads=L"4";
 	CString gpu=appState.stringLoad(L"crispAsrGpu"); if(gpu.IsEmpty()) gpu=L"auto";
@@ -2089,7 +2098,8 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 	auto pair=[&](const wchar_t* flag,const std::wstring& value){add(flag);add(value);};
 	auto wide=[](const CString& v){return std::wstring((LPCWSTR)v,(size_t)v.GetLength());};
 
-	pair(L"--backend",wide(backend));
+	if( !automaticBackend || autoModel )
+		pair(L"--backend",wide(backend)); // Auto detects local model formats; auto-download needs a concrete backend.
 	pair(L"-m",modelArg);
 	pair(L"-f",L"input.wav");
 	CString language=appState.stringLoad(L"crispAsrLanguage"); if(language.IsEmpty()) language=L"auto";

@@ -29,6 +29,7 @@ public:
 		ON_BUTTON_CLICK( IDC_MODEL_ADV, onModelAdvanced )
 		ON_BUTTON_CLICK( IDC_CRISP_OPTIONS, onCrispAsrOptions )
 		COMMAND_HANDLER( IDC_LOAD_ENGINE, CBN_SELCHANGE, OnEngineChange )
+		COMMAND_HANDLER( IDC_LOAD_BACKEND, CBN_SELCHANGE, OnBackendChange )
 	END_MSG_MAP()
 
 	BEGIN_DDX_MAP( LoadModelDlg )
@@ -79,6 +80,8 @@ private:
 
 	void onModelAdvanced();
 	void updateEngineControls();
+	void updateCrispModelHint();
 	LRESULT OnEngineChange( UINT, INT, HWND, BOOL& );
+	LRESULT OnBackendChange( UINT, INT, HWND, BOOL& );
 	void onCrispAsrOptions();
 };

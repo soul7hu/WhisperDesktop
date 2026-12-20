@@ -143,7 +143,7 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 	crispAsrOnly = appState.dwordLoad( L"transcribeEngine", 0u ) == 1u;
 	engineSelector.SetCurSel( crispAsrOnly ? 1 : 0 );
 	static const wchar_t* backends[] = {
-		L"parakeet", L"whisper", L"quds", L"canary", L"qwen3",
+		L"auto", L"parakeet", L"whisper", L"quds", L"canary", L"qwen3",
 		L"voxtral", L"cohere", L"granite", L"funasr", L"fun-asr-mlt-nano"
 	};
 	CString backend = appState.stringLoad( L"crispAsrBackend" );
@@ -179,10 +179,28 @@ LRESULT LoadModelDlg::OnBrowse( UINT, INT, HWND, BOOL& bHandled )
 	bHandled = TRUE;
 	CString selectedPath;
 	modelPath.GetWindowText( selectedPath );
-	const LPCTSTR filter = crispAsrOnly
-		? L"CrispASR model files (*.gguf;*.bin)\0*.gguf;*.bin\0GGUF files (*.gguf)\0*.gguf\0All files (*.*)\0*.*\0\0"
-		: L"Whisper model files (*.bin;*.gguf)\0*.bin;*.gguf\0GGML binary files (*.bin)\0*.bin\0GGUF files (*.gguf)\0*.gguf\0All files (*.*)\0*.*\0\0";
-	const LPCTSTR title = crispAsrOnly ? L"Select a CrispASR Model File" : L"Select a Whisper Model File";
+	LPCTSTR filter = L"All supported model files (*.gguf;*.bin)\0*.gguf;*.bin\0All files (*.*)\0*.*\0\0";
+	LPCTSTR title = L"Select a CrispASR model file";
+	if( crispAsrOnly )
+	{
+		CString backend;
+		crispBackendSelector.GetWindowText( backend );
+		if( backend.CompareNoCase( L"whisper" ) == 0 )
+		{
+			filter = L"Whisper GGML models (*.bin)\0*.bin\0All files (*.*)\0*.*\0\0";
+			title = L"Select a legacy Whisper GGML model (.bin)";
+		}
+		else if( backend.CompareNoCase( L"auto" ) != 0 )
+		{
+			filter = L"GGUF model files (*.gguf)\0*.gguf\0All files (*.*)\0*.*\0\0";
+			title = L"Select a CrispASR GGUF model";
+		}
+	}
+	else
+	{
+		filter = L"Whisper model files (*.bin;*.gguf)\0*.bin;*.gguf\0All files (*.*)\0*.*\0\0";
+		title = L"Select a Whisper model file";
+	}
 	if( !getOpenFileName( m_hWnd, title, filter, selectedPath ) )
 		return 0;
 	modelPath.SetWindowText( selectedPath );
@@ -224,6 +242,9 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 	crispAsrOnly = engineSelector.GetCurSel() == 1;
 	if( crispAsrOnly )
 	{
+		CString backend;
+		crispBackendSelector.GetWindowText( backend );
+		if( backend.IsEmpty() ) backend = L"parakeet";
 		if( path.IsEmpty() || path.CompareNoCase( L"auto" ) == 0 )
 		{
 			if( appState.dwordLoad( L"crispAsrAutoDownload", 1u ) == 0u )
@@ -232,15 +253,15 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 		}
 		else
 		{
+			const CString extension = ::PathFindExtension( path );
+			if( backend.CompareNoCase( L"whisper" ) == 0 && extension.CompareNoCase( L".gguf" ) == 0 )
+				return validationError( L"The standard Whisper backend expects a legacy Whisper GGML .bin model. This GGUF file cannot be loaded by that backend. Choose Auto or Parakeet if the GGUF metadata matches." );
 			CAtlFile file;
 			HRESULT hr = file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING );
 			if( FAILED( hr ) )
 				return validationError( L"Unable to open the CrispASR model file", hr );
 			appState.stringStore( L"crispAsrModel", path );
 		}
-		CString backend;
-		crispBackendSelector.GetWindowText( backend );
-		if( backend.IsEmpty() ) backend = L"parakeet";
 		appState.stringStore( L"crispAsrBackend", backend );
 		appState.dwordStore( L"transcribeEngine", 1u );
 		EndDialog( IDOK );
@@ -376,6 +397,26 @@ void LoadModelDlg::onModelAdvanced()
 	dlg.show( m_hWnd );
 }
 
+void LoadModelDlg::updateCrispModelHint()
+{
+	CString backend;
+	crispBackendSelector.GetWindowText( backend );
+	LPCTSTR hint = L"Choose a backend-compatible GGUF model, or leave the model blank to download its default.";
+	if( backend.CompareNoCase( L"auto" ) == 0 )
+		hint = L"Auto detects the backend for a local model. With a blank model, CrispASR downloads the default Parakeet model.";
+	else if( backend.CompareNoCase( L"parakeet" ) == 0 )
+		hint = L"Use CrispASR's NeMo-derived Parakeet GGUF. Parakeet files exported by transcribe.cpp use a different, unsupported layout.";
+	else if( backend.CompareNoCase( L"whisper" ) == 0 )
+		hint = L"The standard Whisper backend requires a legacy GGML .bin model, not a GGUF file.";
+	::SetDlgItemTextW( m_hWnd, IDC_MODEL_HINT, hint );
+}
+
+LRESULT LoadModelDlg::OnBackendChange( UINT, INT, HWND, BOOL& )
+{
+	updateCrispModelHint();
+	return 0;
+}
+
 void LoadModelDlg::updateEngineControls()
 {
 	crispAsrOnly = engineSelector.GetCurSel() == 1;
@@ -391,8 +432,7 @@ void LoadModelDlg::updateEngineControls()
 	::SetWindowTextW( m_hWnd, L"Choose Engine and Model" );
 	if( crispAsrOnly )
 	{
-		::SetDlgItemTextW( m_hWnd, IDC_MODEL_HINT,
-			L"Choose a CrispASR backend and local model, or leave the model blank for auto-download." );
+		updateCrispModelHint();
 		::SetDlgItemTextW( m_hWnd, IDC_MODEL_PATH_LABEL, L"CrispASR model:" );
 		CString value = appState.stringLoad( L"crispAsrModel" );
 		if( value.CompareNoCase( L"auto" ) == 0 ) value.Empty();
