@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..42436fe936f502c5e81461be30742f666f5c0440
 --- /dev/null
 +++ b/Examples/WhisperDesktop/AudioVerify.h
-@@ -0,0 +1,1098 @@
+@@ -0,0 +1,1097 @@
 +#pragma once
 +// Audio-based verification of suspicious subtitles.
 +//
