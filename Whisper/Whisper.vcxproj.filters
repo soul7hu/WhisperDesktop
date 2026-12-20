@@ -139,6 +139,7 @@
     <ClInclude Include="Utils\parallelFor.h" />
     <ClInclude Include="Whisper\ModelImpl.h" />
     <ClInclude Include="Whisper\ContextImpl.h" />
+    <ClInclude Include="Whisper\\AudioWindowEvidence.h" />
     <ClInclude Include="Whisper\TokenTimestamps.h" />
     <ClInclude Include="Whisper\Languages.h" />
     <ClInclude Include="ML\TensorsArena.h" />
