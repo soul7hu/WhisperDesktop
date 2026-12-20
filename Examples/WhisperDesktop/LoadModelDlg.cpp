@@ -246,7 +246,7 @@ void LoadModelDlg::onModelAdvanced()
 	ModelAdvancedDlg dlg{ appState };
 	dlg.show( m_hWnd );
 }
- 
+
 void LoadModelDlg::onUseCrispAsr()
 {
 	crispAsrOnly = true;
