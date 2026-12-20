@@ -4,6 +4,7 @@
 #include <limits>
 #include "DecodeFallback.h"
 #include "TranscribeCppGguf.h"
+#include "AudioWindowEvidence.h"
 #include "../Utils/Trace/tracing.h"
 using namespace Whisper;
 
@@ -484,7 +485,7 @@ public:
 	}
 };
 
-HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const sProgressSink& progress, iSpectrogram& mel )
+HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const sProgressSink& progress, iSpectrogram& mel, const float* pcm, size_t pcmSamples )
 {
 	auto ts = device.setForCurrentThread();
 	const Whisper::Vocabulary& vocab = model.shared->vocab;
@@ -557,6 +558,8 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 	// Start measuring "Run" profiler value, both CPU and GPU time
 	auto prof = context.completeProfiler();
 	bool stoppedPrematurely = false;
+	size_t silentWindowsSkipped = 0;
+	int64_t silentCentisecondsSkipped = 0;
 
 	// [EXPERIMENTAL] token-level timestamps with DTW: resolve the alignment heads of
 	// the model once, before the first window. An empty list disables the feature.
@@ -604,6 +607,38 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 			{
 				stoppedPrematurely = true;
 				break;
+			}
+		}
+
+		// When the complete PCM window is effectively digital zero, do not ask Whisper to
+		// invent text for it or spend six decode attempts on it. The threshold is intentionally
+		// far below ordinary quiet speech; streaming runs have no resident PCM and skip this gate.
+		if( pcm != nullptr && pcmSamples > 0 && seek >= 0 )
+		{
+			const uint64_t sampleStart = static_cast<uint64_t>( seek ) * AudioWindowEvidence::sampleRate / 100u;
+			const uint64_t windowSamples = static_cast<uint64_t>( AudioWindowEvidence::sampleRate ) * WHISPER_CHUNK_SIZE;
+			if( sampleStart < pcmSamples )
+			{
+				const uint64_t sampleEnd = std::min<uint64_t>( pcmSamples, sampleStart + windowSamples );
+				if( sampleEnd > sampleStart )
+				{
+					const auto evidence = AudioWindowEvidence::measure( pcm + sampleStart, static_cast<size_t>( sampleEnd - sampleStart ) );
+					if( evidence.nearDigitalSilence() )
+					{
+						const int advance = std::min( 100 * WHISPER_CHUNK_SIZE, seek_end - seek );
+						if( advance > 0 )
+						{
+							logDebug( u8"%s: near-digital-silence window %s to %s (peak %.3g, RMS %.3g); decode skipped",
+								__func__, to_timestamp( seek ).c_str(), to_timestamp( seek + advance ).c_str(),
+								evidence.peak, evidence.rms );
+							prompt_past.clear();
+							seek += advance;
+							silentWindowsSkipped++;
+							silentCentisecondsSkipped += advance;
+							continue;
+						}
+					}
+				}
 			}
 		}
 
@@ -915,6 +950,10 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 		}
 		seek += seek_delta;
 	}
+
+	if( silentWindowsSkipped > 0 )
+		logInfo( u8"%s: skipped %zu confirmed near-digital-silence window(s), %.2f seconds total",
+			__func__, silentWindowsSkipped, static_cast<double>( silentCentisecondsSkipped ) / 100.0 );
 
 	if( nullptr != progress.pfn && !stoppedPrematurely )
 	{
