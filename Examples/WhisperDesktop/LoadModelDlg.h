@@ -27,13 +27,17 @@ public:
 		MESSAGE_HANDLER( WM_CALLBACK_STATUS, OnCallbackStatus )
 		NOTIFY_ID_HANDLER( IDC_HYPERLINKS, OnHyperlink )
 		ON_BUTTON_CLICK( IDC_MODEL_ADV, onModelAdvanced )
-		ON_BUTTON_CLICK( IDC_USE_CRISPASR, onUseCrispAsr )
+		ON_BUTTON_CLICK( IDC_CRISP_OPTIONS, onCrispAsrOptions )
+		COMMAND_HANDLER( IDC_LOAD_ENGINE, CBN_SELCHANGE, OnEngineChange )
 	END_MSG_MAP()
 
 	BEGIN_DDX_MAP( LoadModelDlg )
 		DDX_CONTROL_HANDLE( IDC_PATH, modelPath )
 		DDX_CONTROL_HANDLE( IDC_MODEL_TYPE, cbModelType )
 		DDX_CONTROL_HANDLE( IDC_PROGRESS, progressBar );
+		DDX_CONTROL_HANDLE( IDC_LOAD_ENGINE, engineSelector )
+		DDX_CONTROL_HANDLE( IDC_LOAD_BACKEND, crispBackendSelector )
+		DDX_CONTROL_HANDLE( IDC_CRISP_OPTIONS, crispOptionsButton )
 	END_DDX_MAP()
 
 private:
@@ -53,6 +57,9 @@ private:
 	LRESULT OnOk( UINT, INT, HWND, BOOL& bHandled );
 
 	ConsoleCheckbox cbConsole;
+	CComboBox engineSelector;
+	CComboBox crispBackendSelector;
+	CButton crispOptionsButton;
 	CComboBox cbModelType;
 	CEdit modelPath;
 	CProgressBarCtrl progressBar;
@@ -71,5 +78,7 @@ private:
 	static HRESULT __stdcall progressCallback( double val, void* pv ) noexcept;
 
 	void onModelAdvanced();
-	void onUseCrispAsr();
+	void updateEngineControls();
+	LRESULT OnEngineChange( UINT, INT, HWND, BOOL& );
+	void onCrispAsrOptions();
 };

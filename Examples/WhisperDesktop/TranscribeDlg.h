@@ -39,8 +39,6 @@ public:
 		ON_BUTTON_CLICK( IDC_VAD_ENABLE, onVadChange )
 		ON_BUTTON_CLICK( IDC_VAD_BROWSE, onBrowseVadModel )
 		ON_BUTTON_CLICK( IDC_CAPTURE, onCapture )
-		ON_BUTTON_CLICK( IDC_CRISPASR_OPTIONS, onCrispAsrOptions )
-		COMMAND_HANDLER( IDC_ENGINE_SELECTOR, CBN_SELCHANGE, onEngineChange )
 		COMMAND_HANDLER( IDC_OUTPUT_FORMAT, CBN_SELCHANGE, onOutFormatChange )
 		COMMAND_HANDLER( IDC_PATH_MEDIA, EN_CHANGE, onInputChange )
 		MESSAGE_HANDLER( WM_CALLBACK_STATUS, onCallbackStatus )
@@ -56,8 +54,6 @@ public:
 		DDX_CONTROL_HANDLE( IDC_PATH_RESULT, transcribeOutputPath )
 		DDX_CONTROL_HANDLE( IDC_BROWSE_RESULT, transcribeOutputBrowse );
 		DDX_CONTROL_HANDLE( IDC_TRANSCRIBE, transcribeButton );
-		DDX_CONTROL_HANDLE( IDC_ENGINE_SELECTOR, engineSelector )
-		DDX_CONTROL_HANDLE( IDC_CRISPASR_OPTIONS, crispAsrOptionsButton )
 		DDX_CONTROL_HANDLE( IDC_VAD_ENABLE, vadEnabled )
 		DDX_CONTROL_HANDLE( IDC_VAD_MODEL, vadModelPath )
 		DDX_CONTROL_HANDLE( IDC_VAD_BROWSE, vadModelBrowse )
@@ -78,15 +74,13 @@ private:
 	}
 	void onBack()
 	{
-		appState.dwordStore( L"transcribeEngine", engineSelector.GetCurSel() == 1 ? 1u : 0u );
 		ATLVERIFY( EndDialog( IDC_BACK ) );
 	}
 
 	void printModelDescription();
+	bool isCrispAsr() const { return appState.dwordLoad( L"transcribeEngine", appState.model ? 0u : 1u ) == 1u; }
 	CStatic modelDesc;
 	ConsoleCheckbox cbConsole;
-	CComboBox engineSelector;
-	CButton crispAsrOptionsButton;
 
 	LanguageDropdown languageSelector;
 	TranslateCheckbox cbTranslate;
@@ -97,9 +91,6 @@ private:
 	CButton vadModelBrowse;
 		CButton vulkanEnabled;
 		void updateVulkanControls();
-	void updateEngineControls();
-	LRESULT onEngineChange( UINT, INT, HWND, BOOL& );
-	void onCrispAsrOptions();
 	void onBrowseVadModel();
 	void onRefineOutput();
 	void onVadChange();

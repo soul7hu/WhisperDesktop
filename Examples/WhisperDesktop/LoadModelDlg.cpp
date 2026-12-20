@@ -4,6 +4,111 @@
 #include "Utils/logger.h"
 #include "ModelAdvancedDlg.h"
 
+namespace
+{
+	static CString crispReadText( HWND parent, int id )
+	{
+		HWND control = ::GetDlgItem( parent, id );
+		if( !control ) return CString();
+		const int length = ::GetWindowTextLengthW( control );
+		CString value;
+		::GetWindowTextW( control, value.GetBuffer( length + 1 ), length + 1 );
+		value.ReleaseBuffer();
+		return value;
+	}
+	static void crispWriteText( HWND parent, int id, const CString& value )
+	{
+		::SetDlgItemTextW( parent, id, value );
+	}
+	static void crispPopulateCombo( HWND parent, int id, const wchar_t* const* items, size_t count, const CString& selected )
+	{
+		for( size_t i = 0; i < count; ++i )
+			::SendDlgItemMessageW( parent, id, CB_ADDSTRING, 0, (LPARAM)items[i] );
+		int index = (int)::SendDlgItemMessageW( parent, id, CB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)(LPCWSTR)selected );
+		if( index == CB_ERR )
+			index = (int)::SendDlgItemMessageW( parent, id, CB_ADDSTRING, 0, (LPARAM)(LPCWSTR)selected );
+		::SendDlgItemMessageW( parent, id, CB_SETCURSEL, index, 0 );
+	}
+	class CrispAsrOptionsDlg : public CDialogImpl<CrispAsrOptionsDlg>
+	{
+		AppState& appState;
+	public:
+		static constexpr UINT IDD = IDD_CRISP_OPTIONS;
+		explicit CrispAsrOptionsDlg( AppState& state ) : appState( state ) { }
+		BEGIN_MSG_MAP( CrispAsrOptionsDlg )
+			MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
+			COMMAND_ID_HANDLER( IDOK, OnOk )
+			COMMAND_ID_HANDLER( IDCANCEL, OnCancel )
+		END_MSG_MAP()
+		LRESULT OnInitDialog( UINT, WPARAM, LPARAM, BOOL& )
+		{
+			static const wchar_t* quants[] = { L"default", L"q4_k", L"q8_0", L"f16" };
+			static const wchar_t* gpuBackends[] = { L"auto", L"vulkan", L"cpu" };
+			CString quant=appState.stringLoad(L"crispAsrQuant"); if(quant.IsEmpty()) quant=L"default";
+			CString gpu=appState.stringLoad(L"crispAsrGpu"); if(gpu.IsEmpty()) gpu=L"auto";
+			static const wchar_t* languages[] = { L"auto", L"fa", L"en", L"de", L"fr", L"es", L"it", L"tr", L"ar", L"ru", L"ja", L"zh" };
+			CString language=appState.stringLoad(L"crispAsrLanguage"); if(language.IsEmpty()) language=L"auto";
+			crispPopulateCombo(m_hWnd,IDC_CASR_LANGUAGE,languages,_countof(languages),language);
+			crispPopulateCombo(m_hWnd,IDC_CASR_QUANT,quants,_countof(quants),quant);
+			crispPopulateCombo(m_hWnd,IDC_CASR_GPU,gpuBackends,_countof(gpuBackends),gpu);
+			CString threads=appState.stringLoad(L"crispAsrThreads"); if(threads.IsEmpty()) threads=L"4";
+			crispWriteText(m_hWnd,IDC_CASR_THREADS,threads);
+			crispWriteText(m_hWnd,IDC_CASR_DEVICE,appState.stringLoad(L"crispAsrDevice"));
+			crispWriteText(m_hWnd,IDC_CASR_ALIGNER,appState.stringLoad(L"crispAsrAligner"));
+			crispWriteText(m_hWnd,IDC_CASR_CHUNK_SECONDS,appState.stringLoad(L"crispAsrChunkSeconds"));
+			crispWriteText(m_hWnd,IDC_CASR_BEAM_SIZE,appState.stringLoad(L"crispAsrBeamSize"));
+			crispWriteText(m_hWnd,IDC_CASR_TEMPERATURE,appState.stringLoad(L"crispAsrTemperature"));
+			crispWriteText(m_hWnd,IDC_CASR_VAD_MODEL,appState.stringLoad(L"crispAsrVadModel"));
+			crispWriteText(m_hWnd,IDC_CASR_HOTWORDS,appState.stringLoad(L"crispAsrHotwords"));
+			crispWriteText(m_hWnd,IDC_CASR_EXTRA_FLAGS,appState.stringLoad(L"crispAsrExtraFlags"));
+			::CheckDlgButton(m_hWnd,IDC_CASR_AUTO_DOWNLOAD,appState.dwordLoad(L"crispAsrAutoDownload",1u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_VAD,appState.dwordLoad(L"crispAsrVad",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_SPLIT_PUNCT,appState.dwordLoad(L"crispAsrSplitPunct",1u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_WARMUP,appState.dwordLoad(L"crispAsrWarmup",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_FORCE_ALIGNER,appState.dwordLoad(L"crispAsrForceAligner",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_NO_FALLBACK,appState.dwordLoad(L"crispAsrNoFallback",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_FLASH_ATTN,appState.dwordLoad(L"crispAsrFlashAttention",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_STRICT_PIPELINE,appState.dwordLoad(L"crispAsrStrictPipeline",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_VERBOSE,appState.dwordLoad(L"crispAsrVerbose",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_NO_GPU,appState.dwordLoad(L"crispAsrNoGpu",0u)?BST_CHECKED:BST_UNCHECKED);
+			CenterWindow(GetParent());
+			return TRUE;
+		}
+		LRESULT OnOk( UINT, INT, HWND, BOOL& )
+		{
+			appState.stringStore(L"crispAsrQuant",crispReadText(m_hWnd,IDC_CASR_QUANT));
+			appState.stringStore(L"crispAsrLanguage",crispReadText(m_hWnd,IDC_CASR_LANGUAGE));
+			appState.stringStore(L"crispAsrThreads",crispReadText(m_hWnd,IDC_CASR_THREADS));
+			appState.stringStore(L"crispAsrGpu",crispReadText(m_hWnd,IDC_CASR_GPU));
+			appState.stringStore(L"crispAsrDevice",crispReadText(m_hWnd,IDC_CASR_DEVICE));
+			appState.stringStore(L"crispAsrAligner",crispReadText(m_hWnd,IDC_CASR_ALIGNER));
+			appState.stringStore(L"crispAsrChunkSeconds",crispReadText(m_hWnd,IDC_CASR_CHUNK_SECONDS));
+			appState.stringStore(L"crispAsrBeamSize",crispReadText(m_hWnd,IDC_CASR_BEAM_SIZE));
+			appState.stringStore(L"crispAsrTemperature",crispReadText(m_hWnd,IDC_CASR_TEMPERATURE));
+			appState.stringStore(L"crispAsrVadModel",crispReadText(m_hWnd,IDC_CASR_VAD_MODEL));
+			appState.stringStore(L"crispAsrHotwords",crispReadText(m_hWnd,IDC_CASR_HOTWORDS));
+			appState.stringStore(L"crispAsrExtraFlags",crispReadText(m_hWnd,IDC_CASR_EXTRA_FLAGS));
+			appState.dwordStore(L"crispAsrAutoDownload",::IsDlgButtonChecked(m_hWnd,IDC_CASR_AUTO_DOWNLOAD)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrVad",::IsDlgButtonChecked(m_hWnd,IDC_CASR_VAD)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrSplitPunct",::IsDlgButtonChecked(m_hWnd,IDC_CASR_SPLIT_PUNCT)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrWarmup",::IsDlgButtonChecked(m_hWnd,IDC_CASR_WARMUP)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrForceAligner",::IsDlgButtonChecked(m_hWnd,IDC_CASR_FORCE_ALIGNER)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrNoFallback",::IsDlgButtonChecked(m_hWnd,IDC_CASR_NO_FALLBACK)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrFlashAttention",::IsDlgButtonChecked(m_hWnd,IDC_CASR_FLASH_ATTN)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrStrictPipeline",::IsDlgButtonChecked(m_hWnd,IDC_CASR_STRICT_PIPELINE)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrVerbose",::IsDlgButtonChecked(m_hWnd,IDC_CASR_VERBOSE)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrNoGpu",::IsDlgButtonChecked(m_hWnd,IDC_CASR_NO_GPU)==BST_CHECKED?1u:0u);
+			EndDialog(IDOK);
+			return 0;
+		}
+		LRESULT OnCancel( UINT, INT, HWND, BOOL& )
+		{
+			EndDialog(IDCANCEL);
+			return 0;
+		}
+	};
+}
+
 constexpr int progressMaxInteger = 1024 * 8;
 
 HRESULT LoadModelDlg::show()
@@ -30,31 +135,20 @@ HRESULT LoadModelDlg::show()
 
 LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
-	// First DDX call, hooks up variables to controls.
 	DoDataExchange( false );
-	crispAsrOnly = appState.dwordLoad( L"transcribeEngine", 0u ) == 1u;
-
 	cbConsole.initialize( m_hWnd, IDC_CONSOLE, appState );
 	implPopulateCombobox( cbModelType, appState.source.impl );
-	if( crispAsrOnly )
-	{
-		::SetWindowTextW( m_hWnd, L"Load CrispASR Model" );
-		::SetDlgItemTextW( m_hWnd, IDC_MODEL_HINT,
-			L"Select a local CrispASR model (Parakeet uses GGUF), or leave blank for auto-download." );
-		::SetDlgItemTextW( m_hWnd, IDC_MODEL_PATH_LABEL, L"CrispASR model:" );
-		::ShowWindow( GetDlgItem( IDC_HYPERLINKS ), SW_HIDE );
-		::ShowWindow( GetDlgItem( IDC_MODEL_IMPL_LABEL ), SW_HIDE );
-		::ShowWindow( GetDlgItem( IDC_MODEL_TYPE ), SW_HIDE );
-		::ShowWindow( GetDlgItem( IDC_MODEL_ADV ), SW_HIDE );
-		::ShowWindow( GetDlgItem( IDC_USE_CRISPASR ), SW_HIDE );
-		CString crispModel = appState.stringLoad( L"crispAsrModel" );
-		if( crispModel.CompareNoCase( L"auto" ) == 0 )
-			crispModel.Empty();
-		modelPath.SetWindowTextW( crispModel );
-	}
-	else
-		modelPath.SetWindowTextW( appState.source.path );
-
+	engineSelector.AddString( L"WhisperDesktop (built-in)" );
+	engineSelector.AddString( L"CrispASR" );
+	crispAsrOnly = appState.dwordLoad( L"transcribeEngine", 0u ) == 1u;
+	engineSelector.SetCurSel( crispAsrOnly ? 1 : 0 );
+	static const wchar_t* backends[] = {
+		L"parakeet", L"whisper", L"quds", L"canary", L"qwen3",
+		L"voxtral", L"cohere", L"granite", L"funasr", L"fun-asr-mlt-nano"
+	};
+	CString backend = appState.stringLoad( L"crispAsrBackend" );
+	if( backend.IsEmpty() ) backend = L"parakeet";
+	crispPopulateCombo( m_hWnd, IDC_LOAD_BACKEND, backends, _countof( backends ), backend );
 	HRESULT hr = work.create( this );
 	if( FAILED( hr ) )
 	{
@@ -63,44 +157,35 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 		::MessageBox( m_hWnd, text, L"Unable to load the model", MB_OK | MB_ICONWARNING );
 		return TRUE;
 	}
-
-	editorsWindows.reserve( 7 );
-	editorsWindows = { modelPath, cbModelType, GetDlgItem( IDC_BROWSE ), GetDlgItem( IDC_MODEL_ADV ), GetDlgItem( IDC_USE_CRISPASR ), GetDlgItem( IDOK ), GetDlgItem( IDCANCEL ) };
-	pendingWindows.reserve( 2 );
+	editorsWindows = {
+		engineSelector, modelPath, GetDlgItem( IDC_BROWSE ), cbModelType,
+		GetDlgItem( IDC_MODEL_ADV ), crispBackendSelector, crispOptionsButton,
+		GetDlgItem( IDC_LOAD_BACKEND_LABEL ), GetDlgItem( IDC_MODEL_HINT ),
+		GetDlgItem( IDC_MODEL_PATH_LABEL ), GetDlgItem( IDC_MODEL_IMPL_LABEL ),
+		GetDlgItem( IDC_HYPERLINKS ), GetDlgItem( IDOK ), GetDlgItem( IDCANCEL )
+	};
 	pendingWindows = { GetDlgItem( IDC_PENDING_TEXT ), progressBar };
-
 	progressBar.SetRange32( 0, progressMaxInteger );
 	progressBar.SetStep( 1 );
-
 	appState.setupIcon( this );
+	updateEngineControls();
 	ATLVERIFY( CenterWindow() );
-	// Preserve the CrispASR-only startup choice instead of immediately loading Whisper.
-	if( crispAsrOnly )
-		return 0;
-	if( !appState.source.found || !appState.automaticallyLoadModel )
-		return 0;
-
-	// AppState.findModelSource() method has located model parameters in registry;
-	// Post a notification identical to the "OK" button click event.
-	PostMessage( WM_COMMAND, IDOK, (LPARAM)( GetDlgItem( IDOK ).m_hWnd ) );
-
+	// Always show the engine/model landing page with the last choices preselected.
 	return 0;
 }
 
 LRESULT LoadModelDlg::OnBrowse( UINT, INT, HWND, BOOL& bHandled )
 {
 	bHandled = TRUE;
-
-	CString path;
-	modelPath.GetWindowText( path );
+	CString selectedPath;
+	modelPath.GetWindowText( selectedPath );
 	const LPCTSTR filter = crispAsrOnly
 		? L"CrispASR model files (*.gguf;*.bin)\0*.gguf;*.bin\0GGUF files (*.gguf)\0*.gguf\0All files (*.*)\0*.*\0\0"
 		: L"Whisper model files (*.bin;*.gguf)\0*.bin;*.gguf\0GGML binary files (*.bin)\0*.bin\0GGUF files (*.gguf)\0*.gguf\0All files (*.*)\0*.*\0\0";
 	const LPCTSTR title = crispAsrOnly ? L"Select a CrispASR Model File" : L"Select a Whisper Model File";
-	if( !getOpenFileName( m_hWnd, title, filter, path ) )
+	if( !getOpenFileName( m_hWnd, title, filter, selectedPath ) )
 		return 0;
-
-	modelPath.SetWindowText( path );
+	modelPath.SetWindowText( selectedPath );
 	return 0;
 }
 
@@ -136,12 +221,15 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 {
 	modelPath.GetWindowText( path );
 	path.Trim();
-
-	// A CrispASR GGUF must never be passed to Whisper::loadModel().
+	crispAsrOnly = engineSelector.GetCurSel() == 1;
 	if( crispAsrOnly )
 	{
 		if( path.IsEmpty() || path.CompareNoCase( L"auto" ) == 0 )
+		{
+			if( appState.dwordLoad( L"crispAsrAutoDownload", 1u ) == 0u )
+				return validationError( L"Select a local model or enable automatic model downloads in CrispASR options." );
 			appState.stringStore( L"crispAsrModel", L"auto" );
+		}
 		else
 		{
 			CAtlFile file;
@@ -150,29 +238,29 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 				return validationError( L"Unable to open the CrispASR model file", hr );
 			appState.stringStore( L"crispAsrModel", path );
 		}
+		CString backend;
+		crispBackendSelector.GetWindowText( backend );
+		if( backend.IsEmpty() ) backend = L"parakeet";
+		appState.stringStore( L"crispAsrBackend", backend );
 		appState.dwordStore( L"transcribeEngine", 1u );
 		EndDialog( IDOK );
 		return 0;
 	}
-
 	if( path.GetLength() <= 0 )
-		return validationError( L"Please select a model file (.bin or .gguf)" );
-
+		return validationError( L"Please select a Whisper model file (.bin or .gguf)" );
 	{
 		CAtlFile file;
 		HRESULT hr = file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING );
 		if( FAILED( hr ) )
-			return validationError( L"Unable to open the model file", hr );
-
+			return validationError( L"Unable to open the Whisper model file", hr );
 		ULONGLONG cb = 0;
 		file.GetSize( cb );
 		appState.source.sizeInBytes = cb;
 	}
-
 	impl = implGetValue( cbModelType );
 	if( impl == (Whisper::eModelImplementation)0 )
-		return validationError( L"Please select a model type" );
-
+		return validationError( L"Please select a Whisper model implementation" );
+	appState.dwordStore( L"transcribeEngine", 0u );
 	setPending( true );
 	work.post();
 	return 0;
@@ -288,9 +376,42 @@ void LoadModelDlg::onModelAdvanced()
 	dlg.show( m_hWnd );
 }
 
-void LoadModelDlg::onUseCrispAsr()
+void LoadModelDlg::updateEngineControls()
 {
-	crispAsrOnly = true;
-	appState.dwordStore( L"transcribeEngine", 1u );
-	EndDialog( IDOK );
+	crispAsrOnly = engineSelector.GetCurSel() == 1;
+	const int showCrisp = crispAsrOnly ? SW_SHOW : SW_HIDE;
+	const int showWhisper = crispAsrOnly ? SW_HIDE : SW_SHOW;
+	::ShowWindow( GetDlgItem( IDC_LOAD_BACKEND_LABEL ), showCrisp );
+	crispBackendSelector.ShowWindow( showCrisp );
+	crispOptionsButton.ShowWindow( showCrisp );
+	::ShowWindow( GetDlgItem( IDC_MODEL_IMPL_LABEL ), showWhisper );
+	cbModelType.ShowWindow( showWhisper );
+	::ShowWindow( GetDlgItem( IDC_MODEL_ADV ), showWhisper );
+	::ShowWindow( GetDlgItem( IDC_HYPERLINKS ), showWhisper );
+	::SetWindowTextW( m_hWnd, L"Choose Engine and Model" );
+	if( crispAsrOnly )
+	{
+		::SetDlgItemTextW( m_hWnd, IDC_MODEL_HINT,
+			L"Choose a CrispASR backend and local model, or leave the model blank for auto-download." );
+		::SetDlgItemTextW( m_hWnd, IDC_MODEL_PATH_LABEL, L"CrispASR model:" );
+		CString value = appState.stringLoad( L"crispAsrModel" );
+		if( value.CompareNoCase( L"auto" ) == 0 ) value.Empty();
+		modelPath.SetWindowText( value );
+	}
+	else
+	{
+		::SetDlgItemTextW( m_hWnd, IDC_MODEL_HINT, L"Choose a Whisper model and its implementation." );
+		::SetDlgItemTextW( m_hWnd, IDC_MODEL_PATH_LABEL, L"Whisper model:" );
+		modelPath.SetWindowText( appState.source.path );
+	}
+}
+LRESULT LoadModelDlg::OnEngineChange( UINT, INT, HWND, BOOL& )
+{
+	updateEngineControls();
+	return 0;
+}
+void LoadModelDlg::onCrispAsrOptions()
+{
+	CrispAsrOptionsDlg dlg{ appState };
+	dlg.DoModal( m_hWnd );
 }

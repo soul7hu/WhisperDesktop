@@ -38,26 +38,30 @@ IDI_WHISPERDESKTOP      ICON                    "sunflower.ico"
 // Dialog
 //
 
-IDD_OPEN_MODEL DIALOGEX 0, 0, 310, 160
+IDD_OPEN_MODEL DIALOGEX 0, 0, 400, 205
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
-CAPTION "Load Model"
-FONT 11, "Calibri", 400, 0, 0x0
+CAPTION "Choose Engine and Model"
+FONT 10, "Segoe UI", 400, 0, 0x0
 BEGIN
-    LTEXT           "Please provide a model file.",IDC_MODEL_HINT,7,8,203,8
-    CONTROL         "Debug Console",IDC_CONSOLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,237,7,66,10
-    CONTROL         "You can download these binary files from <a href=""https://huggingface.co/ggerganov/whisper.cpp/tree/main"">Hugging Face</a>, or <a href=""https://github.com/ggerganov/whisper.cpp/tree/master/models"">generate</a> from OpenAI’s Python models.",IDC_HYPERLINKS,
-                    "SysLink",WS_TABSTOP,7,22,296,17
-    LTEXT           "Model Path",IDC_MODEL_PATH_LABEL,7,45,55,8
-    EDITTEXT        IDC_PATH,7,60,280,12,ES_AUTOHSCROLL
-    PUSHBUTTON      "...",IDC_BROWSE,288,60,15,12
-    LTEXT           "Model Implementation:",IDC_MODEL_IMPL_LABEL,7,81,80,8
-    COMBOBOX        IDC_MODEL_TYPE,93,80,79,47,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Loading model, please wait…",IDC_PENDING_TEXT,7,103,96,8,NOT WS_VISIBLE | WS_TABSTOP
-    CONTROL         "",IDC_PROGRESS,"msctls_progress32",PBS_SMOOTH | NOT WS_VISIBLE | WS_BORDER,7,117,296,6
-    DEFPUSHBUTTON   "OK",IDOK,199,139,50,14
-    PUSHBUTTON      "Cancel",IDCANCEL,253,139,50,14
-    PUSHBUTTON      "advanced…",IDC_MODEL_ADV,186,80,55,11
-    PUSHBUTTON      "Use CrispASR only",IDC_USE_CRISPASR,7,139,92,14
+    LTEXT           "Choose your transcription engine and its model.",IDC_MODEL_HINT,7,8,330,10
+    CONTROL         "Debug Console",IDC_CONSOLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,327,7,66,10
+    LTEXT           "Engine:",IDC_STATIC,7,27,42,10
+    COMBOBOX        IDC_LOAD_ENGINE,58,24,155,100,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Backend:",IDC_LOAD_BACKEND_LABEL,225,27,43,10
+    COMBOBOX        IDC_LOAD_BACKEND,270,24,123,100,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON      "CrispASR options...",IDC_CRISP_OPTIONS,270,45,123,15
+    LTEXT           "Model path:",IDC_MODEL_PATH_LABEL,7,75,60,10
+    EDITTEXT        IDC_PATH,7,90,360,14,ES_AUTOHSCROLL
+    PUSHBUTTON      "...",IDC_BROWSE,372,89,21,16
+    CONTROL         "You can download Whisper models from <a href=""https://huggingface.co/ggerganov/whisper.cpp/tree/main"">Hugging Face</a>, or <a href=""https://github.com/ggerganov/whisper.cpp/tree/master/models"">generate</a> them from OpenAI's Python models.",IDC_HYPERLINKS,
+                    "SysLink",WS_TABSTOP,7,111,386,16
+    LTEXT           "Whisper implementation:",IDC_MODEL_IMPL_LABEL,7,137,104,10
+    COMBOBOX        IDC_MODEL_TYPE,116,134,96,65,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON      "Advanced...",IDC_MODEL_ADV,220,133,75,16
+    LTEXT           "Preparing model, please wait...",IDC_PENDING_TEXT,7,158,180,10,NOT WS_VISIBLE | WS_TABSTOP
+    CONTROL         "",IDC_PROGRESS,"msctls_progress32",PBS_SMOOTH | NOT WS_VISIBLE | WS_BORDER,7,172,386,6
+    DEFPUSHBUTTON   "Continue",IDOK,282,184,53,15
+    PUSHBUTTON      "Cancel",IDCANCEL,341,184,52,15
 END
 
 IDD_TRANSCRIBE_DIALOG DIALOGEX 0, 0, 470, 280
@@ -70,9 +74,6 @@ BEGIN
     LTEXT           "Language:",IDC_STATIC,7,22,34,10
     COMBOBOX        IDC_LANGUAGE,49,19,80,120,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     CONTROL         "Translate",IDC_TRANSLATE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,138,20,56,10
-    LTEXT           "Engine:",IDC_STATIC,203,22,34,10
-    COMBOBOX        IDC_ENGINE_SELECTOR,240,18,100,100,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    PUSHBUTTON      "CrispASR options...",IDC_CRISPASR_OPTIONS,347,17,116,15
     GROUPBOX        "Transcribe File",IDC_STATIC,7,39,456,95
     EDITTEXT        IDC_PATH_MEDIA,14,52,430,12,ES_AUTOHSCROLL
     PUSHBUTTON      "...",IDC_BROWSE_MEDIA,448,51,15,12
@@ -105,17 +106,12 @@ STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "CrispASR Engine Options"
 FONT 9, "Segoe UI", 400, 0, 0x0
 BEGIN
-    GROUPBOX        "Backend and model",IDC_STATIC,7,7,456,76
-    LTEXT           "Backend:",IDC_STATIC,14,22,47,10
-    COMBOBOX        IDC_CASR_BACKEND,65,19,150,90,CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Model:",IDC_STATIC,228,22,39,10
-    EDITTEXT        IDC_CASR_MODEL,271,19,180,13,ES_AUTOHSCROLL
-    LTEXT           "Quantization:",IDC_STATIC,14,48,48,10
-    COMBOBOX        IDC_CASR_QUANT,65,45,150,65,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Use auto to download the backend default, or enter a local model path.",IDC_STATIC,228,46,224,18
-    LTEXT           "Language (-l):",IDC_STATIC,14,68,48,10
-    COMBOBOX        IDC_CASR_LANGUAGE,65,64,150,65,CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "auto detects language; or enter a code such as fa or en.",IDC_STATIC,228,68,224,10
+    GROUPBOX        "Recognition options",IDC_STATIC,7,7,456,76
+    LTEXT           "Quantization:",IDC_STATIC,14,25,48,10
+    COMBOBOX        IDC_CASR_QUANT,65,22,150,65,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Language (-l):",IDC_STATIC,14,51,48,10
+    COMBOBOX        IDC_CASR_LANGUAGE,65,48,150,65,CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "auto detects language; or enter a code such as fa or en.",IDC_STATIC,228,50,224,12
     GROUPBOX        "Runtime and GPU",IDC_STATIC,7,88,456,77
     LTEXT           "Threads:",IDC_STATIC,14,104,42,10
     EDITTEXT        IDC_CASR_THREADS,65,101,42,13,ES_AUTOHSCROLL

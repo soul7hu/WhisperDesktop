@@ -68,12 +68,7 @@
 #define IDC_REFINEMENT_TRANSCRIPT        1050
 #define IDC_REFINEMENT_EDIT_ORIGINAL     1051
 #define IDC_REFINEMENT_RESET             1052
-#define IDC_USE_CRISPASR                 1054
-#define IDC_ENGINE_SELECTOR              1060
-#define IDC_CRISPASR_OPTIONS             1061
 #define IDD_CRISP_OPTIONS                136
-#define IDC_CASR_BACKEND                 1062
-#define IDC_CASR_MODEL                   1063
 #define IDC_CASR_QUANT                  1064
 #define IDC_CASR_THREADS                 1065
 #define IDC_CASR_GPU                     1066
@@ -99,6 +94,10 @@
 #define IDC_MODEL_HINT                   1086
 #define IDC_MODEL_PATH_LABEL             1087
 #define IDC_MODEL_IMPL_LABEL             1088
+#define IDC_LOAD_ENGINE                  1089
+#define IDC_LOAD_BACKEND                 1090
+#define IDC_CRISP_OPTIONS                1091
+#define IDC_LOAD_BACKEND_LABEL           1092
 #define IDC_STATIC                      -1
 
 // Next default values for new objects
@@ -108,7 +107,7 @@
 #define _APS_NO_MFC                     1
 #define _APS_NEXT_RESOURCE_VALUE        137
 #define _APS_NEXT_COMMAND_VALUE         32771
-#define _APS_NEXT_CONTROL_VALUE        1089
+#define _APS_NEXT_CONTROL_VALUE        1093
 #define _APS_NEXT_SYMED_VALUE           110
 #endif
 #endif
