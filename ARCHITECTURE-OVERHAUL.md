@@ -65,4 +65,7 @@ future Rust utility or headless component if a concrete benefit justifies it.
   opt-in CrispASR model downloads.
 - Additional initial hardening: quiet transcribe.cpp JSONL invocation, retry-history reset after
   exhausted decode attempts, and disabled persisted Git checkout credentials.
-- Windows build, native runtime and real GPU behavior remain pending CI and user-device validation.
+- Stage 1 follow-up: wait for the worker callback before dialog teardown, stop gracefully on close,
+  pre-scan transcript text before any second full-file PCM load, and report audit-file write failures
+  without invalidating the transcript.
+- Windows runtime and real GPU behavior remain pending CI and user-device validation.

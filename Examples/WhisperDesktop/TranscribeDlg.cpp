@@ -1206,79 +1206,88 @@ void TranscribeDlg::onTranscribe()
 
 void __stdcall TranscribeDlg::poolCallback() noexcept
 {
-	const CString finalPath = transcribeArgs.pathOutput;
-	const bool hasOutput = transcribeArgs.format != eOutputFormat::None;
-	WhisperDesktop::OutputTransaction transaction;
-	CAtlFile unusedOutput;
-	HRESULT hr = S_OK;
-
-	try
+	// Keep every worker-owned resource inside this scope. The UI is notified only after
+	// OutputTransaction has closed and removed any uncommitted staging files.
+	const HRESULT result = [ this ]() noexcept -> HRESULT
 	{
+		const bool hasOutput = transcribeArgs.format != eOutputFormat::None;
+		WhisperDesktop::OutputTransaction transaction;
+		CAtlFile unusedOutput;
+		CString finalPath;
+		HRESULT hr = S_OK;
+
+		try
+		{
+			finalPath = transcribeArgs.pathOutput;
+			if( hasOutput )
+			{
+				const std::wstring destination( (LPCWSTR)finalPath, (size_t)finalPath.GetLength() );
+				hr = transaction.begin( destination );
+				if( FAILED( hr ) )
+					transcribeArgs.errorMessage = L"Could not create a unique temporary output file.";
+				else
+					transcribeArgs.pathOutput = CString( transaction.stagingPath().c_str() );
+			}
+			if( SUCCEEDED( hr ) )
+				hr = transcribe( hasOutput ? transaction.file() : unusedOutput );
+		}
+		catch( const std::bad_alloc& )
+		{
+			hr = E_OUTOFMEMORY;
+			transcribeArgs.errorMessage = L"Not enough memory to complete the transcription job.";
+		}
+		catch( ... )
+		{
+			hr = E_FAIL;
+			transcribeArgs.errorMessage = L"An unexpected error interrupted the transcription job.";
+		}
+
+		// This CAS is the cancellation/commit boundary: Stop wins before this point,
+		// otherwise the UI can no longer cancel the final publication.
+		auto expected = eVisualState::Running;
+		const bool commitPermit = transcribeArgs.visualState.compare_exchange_strong(
+			expected, eVisualState::Committing, std::memory_order_acq_rel, std::memory_order_acquire );
+		const auto outcome = WhisperDesktop::classifyTranscriptionOutcome(
+			SUCCEEDED( hr ), !commitPermit || transcribeArgs.cancelRequested.load( std::memory_order_acquire ) );
+		if( commitPermit )
+			PostMessage( WM_CALLBACK_STAGE, transcribeStageCommitting, 0 );
+
 		if( hasOutput )
 		{
-			const std::wstring destination( (LPCWSTR)finalPath, (size_t)finalPath.GetLength() );
-			hr = transaction.begin( destination );
-			if( FAILED( hr ) )
-				transcribeArgs.errorMessage = L"Could not create a unique temporary output file.";
-			else
-				transcribeArgs.pathOutput = CString( transaction.stagingPath().c_str() );
-		}
-		if( SUCCEEDED( hr ) )
-			hr = transcribe( hasOutput ? transaction.file() : unusedOutput );
-	}
-	catch( const std::bad_alloc& )
-	{
-		hr = E_OUTOFMEMORY;
-		transcribeArgs.errorMessage = L"Not enough memory to complete the transcription job.";
-	}
-	catch( ... )
-	{
-		hr = E_FAIL;
-		transcribeArgs.errorMessage = L"An unexpected error interrupted the transcription job.";
-	}
-
-	// This CAS is the cancellation/commit boundary: Stop wins before this point,
-	// otherwise the UI can no longer cancel the final publication.
-	auto expected = eVisualState::Running;
-	const bool commitPermit = transcribeArgs.visualState.compare_exchange_strong(
-		expected, eVisualState::Committing, std::memory_order_acq_rel, std::memory_order_acquire );
-	const auto outcome = WhisperDesktop::classifyTranscriptionOutcome(
-		SUCCEEDED( hr ), !commitPermit || transcribeArgs.cancelRequested.load( std::memory_order_acquire ) );
-	if( commitPermit )
-		PostMessage( WM_CALLBACK_STAGE, transcribeStageCommitting, 0 );
-
-	if( hasOutput )
-	{
-		const WhisperDesktop::TranscriptionResult result{ outcome, transcribeArgs.outputUnits };
-		if( WhisperDesktop::shouldPublish( result ) )
-		{
-			const HRESULT publishHr = transaction.publishTranscript( transcribeArgs.replaceOutput );
-			if( FAILED( publishHr ) )
+			const WhisperDesktop::TranscriptionResult result{ outcome, transcribeArgs.outputUnits };
+			if( WhisperDesktop::shouldPublish( result ) )
 			{
-				hr = publishHr;
-				transcribeArgs.errorMessage = L"Transcription finished, but the completed output could not be published.";
-			}
-			else
-			{
-				const HRESULT auditHr = transaction.publishAuditReport();
-				if( FAILED( auditHr ) )
+				const HRESULT publishHr = transaction.publishTranscript( transcribeArgs.replaceOutput );
+				if( FAILED( publishHr ) )
 				{
-					if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"\n";
-					transcribeArgs.vadNote += L"Warning: the transcript was saved, but its audio-verification report could not be published.";
+					hr = publishHr;
+					transcribeArgs.errorMessage = L"Transcription finished, but the completed output could not be published.";
+				}
+				else
+				{
+					const HRESULT auditHr = transaction.publishAuditReport();
+					if( FAILED( auditHr ) )
+					{
+						if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"\n";
+						transcribeArgs.vadNote += L"Warning: the transcript was saved, but its audio-verification report could not be published.";
+					}
 				}
 			}
-		}
-		else if( outcome == WhisperDesktop::TranscriptionOutcome::Completed )
-		{
-			hr = HRESULT_FROM_WIN32( ERROR_NO_DATA );
-			transcribeArgs.errorMessage = L"No transcript cues were produced. No output file was published, and any existing transcript was preserved.";
-		}
-		else if( outcome == WhisperDesktop::TranscriptionOutcome::Stopped )
-			hr = S_OK;
+			else if( outcome == WhisperDesktop::TranscriptionOutcome::Completed )
+			{
+				hr = HRESULT_FROM_WIN32( ERROR_NO_DATA );
+				transcribeArgs.errorMessage = L"No transcript cues were produced. No output file was published, and any existing transcript was preserved.";
+			}
+			else if( outcome == WhisperDesktop::TranscriptionOutcome::Stopped )
+				hr = S_OK;
 
-		transcribeArgs.pathOutput = finalPath;
-	}
-	PostMessage( WM_CALLBACK_STATUS, (WPARAM)hr );
+			transcribeArgs.pathOutput = finalPath;
+		}
+		return hr;
+	}();
+
+	// The transaction and file handles have been destroyed before the UI can close the dialog.
+	PostMessage( WM_CALLBACK_STATUS, (WPARAM)result );
 }
 
 static void printTime( CString& rdi, int64_t ticks )
@@ -1301,6 +1310,15 @@ static void printTime( CString& rdi, int64_t ticks )
 
 LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled )
 {
+	// WM_CALLBACK_STATUS is posted by the worker just before its callback returns.
+	// Wait here so closing the dialog cannot destroy ThreadPoolWork while it is active.
+	if( closePromptActive )
+	{
+		deferredCallbackStatus = true;
+		deferredCallbackResult = wParam;
+		return 0;
+	}
+	work.wait();
 	setPending( false );
 	updateVulkanControls();
 	transcribeButton.SetWindowText( L"Transcribe" );
@@ -1308,6 +1326,13 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHan
 	const bool prematurely = ( transcribeArgs.visualState.load( std::memory_order_relaxed ) == eVisualState::Stopping );
 	const bool noSpeech = transcribeArgs.noSpeechDetected.load( std::memory_order_relaxed );
 	transcribeArgs.visualState.store( eVisualState::Idle, std::memory_order_relaxed );
+
+	if( closeWhenDone )
+	{
+		closeWhenDone = false;
+		EndDialog( IDCANCEL );
+		return 0;
+	}
 
 	const HRESULT hr = (HRESULT)wParam;
 	if( FAILED( hr ) )
@@ -1750,19 +1775,42 @@ namespace
 		return report;
 	}
 
-	// Next to the subtitles: every suspicious span with what the audio said about it
-	void writeAuditReport( const CString& outputPath, const WhisperDesktop::AudioVerify::Report& report )
+	// Next to the subtitles: every suspicious span with what the audio said about it.
+	// Report-file errors are warnings; they never invalidate a successfully written transcript.
+	HRESULT writeAuditReport( const CString& outputPath, const WhisperDesktop::AudioVerify::Report& report ) noexcept
 	{
-		if( ( report.entries.empty() && !report.verificationFailed ) || outputPath.IsEmpty() )
-			return;
+		if( ( report.entries.empty() && !report.verificationFailed && !report.audioNotChecked ) || outputPath.IsEmpty() )
+			return S_FALSE;
 		try
 		{
 			const std::string text = report.detail();
+			if( text.size() > MAXDWORD )
+				return HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
 			CAtlFile file;
-			if( SUCCEEDED( file.Create( outputPath + L".audit.txt", GENERIC_WRITE, 0, CREATE_ALWAYS ) ) )
-				file.Write( text.data(), (DWORD)text.size() );
+			HRESULT hr = file.Create( outputPath + L".audit.txt", GENERIC_WRITE, 0, CREATE_ALWAYS );
+			if( FAILED( hr ) )
+				return hr;
+			DWORD written = 0;
+			hr = file.Write( text.data(), (DWORD)text.size(), &written );
+			if( FAILED( hr ) )
+				return hr;
+			if( written != text.size() )
+				return HRESULT_FROM_WIN32( ERROR_WRITE_FAULT );
+			file.Flush();
+			file.Close();
+			return S_OK;
 		}
-		catch( const std::exception& ) { }
+		catch( const std::bad_alloc& ) { return E_OUTOFMEMORY; }
+		catch( ... ) { return E_FAIL; }
+	}
+
+	void appendAuditWriteWarning( CString& notes, HRESULT hr )
+	{
+		if( FAILED( hr ) )
+		{
+			if( !notes.IsEmpty() ) notes += L"\n";
+			notes += L"Warning: audio-verification details could not be written to the report file.";
+		}
 	}
 
 	template<class OnProgress>
@@ -2176,44 +2224,64 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 
 	if( verifyAudio )
 	{
-		// Without VAD the temporary WAV file is the recording itself
-		std::vector<float> wavPcm;
-		const float* auditPcm = pcm;
-		size_t auditSamples = sampleCount;
-		if( auditPcm == nullptr && SUCCEEDED( readWavSamples( wavPath, wavPcm ) ) )
+		using namespace WhisperDesktop::AudioVerify;
+		// The text-only pre-scan must run before reading the temporary WAV into memory.
+		const auto suspects = findSuspects( cues, nullptr, sourceTicks );
+		if( !suspects.empty() )
 		{
-			auditPcm = wavPcm.data();
-			auditSamples = wavPcm.size();
-		}
-		if( auditPcm != nullptr && auditSamples > 0 )
-		{
-			PostMessage( WM_CALLBACK_STAGE, transcribeStageVerifyingAudio, 0 );
-			const auto report = auditCues( cues, auditPcm, auditSamples, appState.model, transcribeArgs.language,
-				transcribeArgs.translate, transcribeArgs.cancelRequested, &detectedSpeech );
-			if( report.cancelled || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+			// Without VAD the temporary WAV file is the recording itself.
+			std::vector<float> wavPcm;
+			const float* auditPcm = pcm;
+			size_t auditSamples = sampleCount;
+			if( auditPcm == nullptr || auditSamples == 0 )
 			{
-				transcribeArgs.vulkanUsed = true;
-				return S_OK;
+				if( SUCCEEDED( readWavSamples( wavPath, wavPcm ) ) && !wavPcm.empty() )
+				{
+					auditPcm = wavPcm.data();
+					auditSamples = wavPcm.size();
+				}
 			}
-			if( ( report.tooBroken || report.decoderUnavailable || report.unresolved ) && VulkanCli::repeating( cues ) )
+
+			if( auditPcm != nullptr && auditSamples > 0 )
 			{
-				// Nothing could be checked, and the text does repeat: the whole file goes to the built-in engine as before
-				transcribeArgs.vulkanSkipReason = report.tooBroken ? L"repeating Vulkan subtitles, too many to repair from the audio" :
-					L"repeating Vulkan subtitles, which could not be re-decoded from the audio";
-				return S_FALSE;
+				PostMessage( WM_CALLBACK_STAGE, transcribeStageVerifyingAudio, 0 );
+				const auto report = auditCues( cues, auditPcm, auditSamples, appState.model, transcribeArgs.language,
+					transcribeArgs.translate, transcribeArgs.cancelRequested, &detectedSpeech );
+				if( report.cancelled || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+				{
+					transcribeArgs.vulkanUsed = true;
+					return S_OK;
+				}
+				if( ( report.tooBroken || report.decoderUnavailable || report.unresolved ) && VulkanCli::repeating( cues ) )
+				{
+					// Nothing could be checked, and the text does repeat: the whole file goes to the built-in engine as before.
+					transcribeArgs.vulkanSkipReason = report.tooBroken ? L"repeating Vulkan subtitles, too many to repair from the audio" :
+						L"repeating Vulkan subtitles, which could not be re-decoded from the audio";
+					return S_FALSE;
+				}
+				const std::string summary = report.summary();
+				if( !summary.empty() )
+				{
+					notes += L"\n";
+					notes += CString( CA2W( summary.c_str(), CP_UTF8 ) );
+				}
+				appendAuditWriteWarning( notes, writeAuditReport( transcribeArgs.pathOutput, report ) );
 			}
-			const std::string summary = report.summary();
-			if( !summary.empty() )
+			else
 			{
-				notes += L"\n";
+				Report skipped;
+				skipped.audioNotChecked = true;
+				skipped.statusReason = "the temporary source audio could not be loaded";
+				const std::string summary = skipped.summary();
+				if( !notes.IsEmpty() ) notes += L"\n";
 				notes += CString( CA2W( summary.c_str(), CP_UTF8 ) );
+				appendAuditWriteWarning( notes, writeAuditReport( transcribeArgs.pathOutput, skipped ) );
+				if( VulkanCli::repeating( cues ) )
+				{
+					transcribeArgs.vulkanSkipReason = L"repeating Vulkan subtitles, and the audio is unavailable to check them";
+					return S_FALSE;
+				}
 			}
-			writeAuditReport( transcribeArgs.pathOutput, report );
-		}
-		else if( VulkanCli::repeating( cues ) )
-		{
-			transcribeArgs.vulkanSkipReason = L"repeating Vulkan subtitles, and the audio is unavailable to check them";
-			return S_FALSE;
 		}
 	}
 
@@ -2598,18 +2666,10 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
 	auto auditResult = [ & ]( const sSegment*& segments, size_t& length, const float* pcm, size_t samples,
 		const std::vector<WhisperDesktop::SpeechRegion>* speech )
 	{
+		using namespace WhisperDesktop::AudioVerify;
 		if( !verifyAudio || length == 0 || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
 			return;
-		// A streamed run has no PCM in memory, decode the recording once more
-		CComPtr<iAudioBuffer> loaded;
-		if( pcm == nullptr )
-		{
-			if( FAILED( appState.mediaFoundation->loadAudioFile( transcribeArgs.pathMedia, false, &loaded ) ) ||
-				!loaded || !loaded->getPcmMono() || !loaded->countSamples() )
-				return;
-			pcm = loaded->getPcmMono();
-			samples = loaded->countSamples();
-		}
+
 		std::vector<WhisperDesktop::VulkanCli::Cue> cues( length );
 		for( size_t i = 0; i < length; i++ )
 		{
@@ -2617,6 +2677,43 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
 			cues[ i ].end = segments[ i ].time.end.ticks;
 			cues[ i ].text = segments[ i ].text ? segments[ i ].text : "";
 		}
+
+		// Most runs contain no suspicious text. Avoid decoding the entire source again
+		// unless the inexpensive text-only scan finds a candidate that needs audio evidence.
+		const uint64_t durationTicks = transcribeArgs.mediaDuration > 0 ? (uint64_t)transcribeArgs.mediaDuration : 0;
+		if( findSuspects( cues, nullptr, durationTicks ).empty() )
+			return;
+
+		CComPtr<iAudioBuffer> loaded;
+		if( pcm == nullptr || samples == 0 )
+		{
+			if( FAILED( appState.mediaFoundation->loadAudioFile( transcribeArgs.pathMedia, false, &loaded ) ) ||
+				!loaded || !loaded->getPcmMono() || !loaded->countSamples() )
+			{
+				Report skipped;
+				skipped.audioNotChecked = true;
+				skipped.statusReason = "the source audio could not be loaded";
+				const std::string summary = skipped.summary();
+				if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"\n";
+				transcribeArgs.vadNote += CString( CA2W( summary.c_str(), CP_UTF8 ) );
+				appendAuditWriteWarning( transcribeArgs.vadNote, writeAuditReport( transcribeArgs.pathOutput, skipped ) );
+				return;
+			}
+			pcm = loaded->getPcmMono();
+			samples = loaded->countSamples();
+		}
+		if( pcm == nullptr || samples == 0 )
+		{
+			Report skipped;
+			skipped.audioNotChecked = true;
+			skipped.statusReason = "the source audio decoder returned no samples";
+			const std::string summary = skipped.summary();
+			if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"\n";
+			transcribeArgs.vadNote += CString( CA2W( summary.c_str(), CP_UTF8 ) );
+			appendAuditWriteWarning( transcribeArgs.vadNote, writeAuditReport( transcribeArgs.pathOutput, skipped ) );
+			return;
+		}
+
 		PostMessage( WM_CALLBACK_STAGE, transcribeStageVerifyingAudio, 0 );
 		const auto report = auditCues( cues, pcm, samples, appState.model, transcribeArgs.language,
 			transcribeArgs.translate, transcribeArgs.cancelRequested, speech );
@@ -2627,7 +2724,7 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
 				transcribeArgs.vadNote += L"\n";
 			transcribeArgs.vadNote += CString( CA2W( summary.c_str(), CP_UTF8 ) );
 		}
-		writeAuditReport( transcribeArgs.pathOutput, report );
+		appendAuditWriteWarning( transcribeArgs.vadNote, writeAuditReport( transcribeArgs.pathOutput, report ) );
 		if( report.cancelled || !report.changed() )
 			return;
 		auditedCues = std::move( cues );
@@ -2641,6 +2738,7 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
 		segments = auditedSegments.data();
 		length = auditedSegments.size();
 	};
+
 
 	if( transcribeArgs.useVad )
 	{
@@ -3056,17 +3154,32 @@ HRESULT __cdecl TranscribeDlg::encoderBeginCallback( Whisper::iContext* ctx, voi
 
 void TranscribeDlg::onWmClose()
 {
-	if( GetDlgItem( IDCANCEL ).IsWindowEnabled() )
+	if( transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Idle )
 	{
 		EndDialog( IDCANCEL );
 		return;
 	}
 
-	constexpr UINT flags = MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2;
-	const int res = this->MessageBox( L"Transcribe is in progress.\nDo you want to quit anyway?", L"Confirm exit", flags );
-	if( res != IDYES )
-		return;
+	// A status message may be dispatched by the modal close-confirmation dialog. Defer it
+	// until the user has chosen whether this close request should be honored.
+	closePromptActive = true;
+	const int res = this->MessageBox(
+		L"A transcription job is still active. Stop it when possible, then close after the worker finishes and temporary files are cleaned up?",
+		L"Close WhisperDesktop", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 );
+	closePromptActive = false;
 
-	// TODO: instead of ExitProcess(), implement another callback in the DLL API, for proper cancellation of the background task
-	ExitProcess( 1 );
+	if( res == IDYES )
+	{
+		closeWhenDone = true;
+		if( transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Running )
+			onTranscribe();
+	}
+
+	if( deferredCallbackStatus )
+	{
+		const WPARAM result = deferredCallbackResult;
+		deferredCallbackStatus = false;
+		BOOL handled = FALSE;
+		onCallbackStatus( WM_CALLBACK_STATUS, result, 0, handled );
+	}
 }

@@ -25,6 +25,7 @@ Examples/WhisperDesktop/TranscriptEditor.cpp
 Examples/WhisperDesktop/TranscriptEditor.h
 Examples/WhisperDesktop/TranscriptionOutcome.h
 Examples/WhisperDesktop/Utils/miscUtils.cpp
+Examples/WhisperDesktop/Utils/miscUtils.h
 Examples/WhisperDesktop/VadPlan.h
 Examples/WhisperDesktop/VulkanCli.h
 Examples/WhisperDesktop/WhisperDesktop.cpp

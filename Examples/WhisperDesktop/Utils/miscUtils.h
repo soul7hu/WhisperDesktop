@@ -31,6 +31,8 @@ public:
 	~ThreadPoolWork();
 	HRESULT create( iThreadPoolCallback* cb );
 	HRESULT post();
+	// Wait until the submitted callback has returned. Call from a different thread.
+	void wait() const;
 };
 
 void makeUtf16( CString& rdi, const char* utf8 );

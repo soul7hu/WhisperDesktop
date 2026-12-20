@@ -126,6 +126,8 @@ jobs:
           Apply-Patch 'patches/21-remove-obsolete-verifier-options.patch'
           Apply-Patch 'patches/22-transactional-audio-verification.patch'
           Apply-Patch 'patches/23-output-transaction-and-cancellation.patch'
+          Apply-Patch 'patches/24-stage1-graceful-close-and-audio-prescan.patch'
+          Apply-Patch 'patches/25-stage1-worker-and-verifier-tests.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8

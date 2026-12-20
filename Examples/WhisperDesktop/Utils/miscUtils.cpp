@@ -138,6 +138,12 @@ HRESULT ThreadPoolWork::post()
 	return S_OK;
 }
 
+void ThreadPoolWork::wait() const
+{
+	if( nullptr != work )
+		WaitForThreadpoolWorkCallbacks( work, FALSE );
+}
+
 void makeUtf16( CString& rdi, const char* utf8 )
 {
 	const size_t length = strlen( utf8 );

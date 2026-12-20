@@ -516,10 +516,13 @@ namespace WhisperDesktop { namespace AudioVerify
 			size_t suspects=0,kept=0,replaced=0,unchanged=0,decodes=0,failedDecodes=0;
 			double decodedSeconds=0;
 			bool tooBroken=false,decoderUnavailable=false,unresolved=false,cancelled=false,verificationFailed=false;
+			bool audioNotChecked=false;
+			std::string statusReason;
 			bool changed()const{return replaced>0;}
 			std::string summary()const
 			{
 				if(verificationFailed)return "Audio check failed; original subtitles were preserved.";
+				if(audioNotChecked)return "Audio check not performed: "+statusReason+". Original subtitles were preserved.";
 				if(!suspects)return "";char b[320];
 				if(tooBroken)std::snprintf(b,sizeof b,"Audio check: %zu repeated spans; too many to repair safely, original subtitles preserved.",suspects);
 				else std::snprintf(b,sizeof b,"Audio check: %zu repeated spans; %zu confirmed, %zu corrected, %zu kept because evidence was inconclusive.",suspects,kept,replaced,unchanged);

@@ -65,6 +65,11 @@ public:
 
 private:
 	PendingState pendingState;
+	// UI-thread close request state. A status message can arrive inside the close confirmation dialog.
+	bool closeWhenDone = false;
+	bool closePromptActive = false;
+	bool deferredCallbackStatus = false;
+	WPARAM deferredCallbackResult = 0;
 	void setPending( bool nowPending );
 	void transcribeError( LPCTSTR text, HRESULT hr = S_FALSE );
 

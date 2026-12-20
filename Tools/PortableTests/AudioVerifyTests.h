@@ -133,6 +133,15 @@ namespace AudioVerifyTests
 			AV_CHECK( cues.size() == 1 && cues[ 0 ].text == "committed subtitle" );
 		}
 
+		// ---- explicit not-checked report state
+		{
+			Report r;
+			r.audioNotChecked = true;
+			r.statusReason = "source audio could not be loaded";
+			AV_CHECK( r.summary().find( "not performed" ) != std::string::npos );
+			AV_CHECK( r.detail().find( "source audio could not be loaded" ) != std::string::npos );
+		}
+
 		// ---- text
 		AV_CHECK( normalize( "Hello, World!" ) == normalize( "hello   world" ) );
 		AV_CHECK( normalize( u8"\u0643\u062A\u0627\u0628" ) == normalize( u8"\u06A9\u062A\u0627\u0628" ) );

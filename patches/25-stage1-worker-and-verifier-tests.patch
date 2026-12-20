@@ -1,0 +1,62 @@
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.h b/Examples/WhisperDesktop/TranscribeDlg.h
+--- a/Examples/WhisperDesktop/TranscribeDlg.h
++++ b/Examples/WhisperDesktop/TranscribeDlg.h
+@@ -65,6 +65,11 @@
+ 
+ private:
+ 	PendingState pendingState;
++	// UI-thread close request state. A status message can arrive inside the close confirmation dialog.
++	bool closeWhenDone = false;
++	bool closePromptActive = false;
++	bool deferredCallbackStatus = false;
++	WPARAM deferredCallbackResult = 0;
+ 	void setPending( bool nowPending );
+ 	void transcribeError( LPCTSTR text, HRESULT hr = S_FALSE );
+ 
+diff --git a/Examples/WhisperDesktop/Utils/miscUtils.h b/Examples/WhisperDesktop/Utils/miscUtils.h
+--- a/Examples/WhisperDesktop/Utils/miscUtils.h
++++ b/Examples/WhisperDesktop/Utils/miscUtils.h
+@@ -31,6 +31,8 @@
+ 	~ThreadPoolWork();
+ 	HRESULT create( iThreadPoolCallback* cb );
+ 	HRESULT post();
++	// Wait until the submitted callback has returned. Call from a different thread.
++	void wait() const;
+ };
+ 
+ void makeUtf16( CString& rdi, const char* utf8 );
+diff --git a/Examples/WhisperDesktop/Utils/miscUtils.cpp b/Examples/WhisperDesktop/Utils/miscUtils.cpp
+--- a/Examples/WhisperDesktop/Utils/miscUtils.cpp
++++ b/Examples/WhisperDesktop/Utils/miscUtils.cpp
+@@ -138,6 +138,12 @@
+ 	return S_OK;
+ }
+ 
++void ThreadPoolWork::wait() const
++{
++	if( nullptr != work )
++		WaitForThreadpoolWorkCallbacks( work, FALSE );
++}
++
+ void makeUtf16( CString& rdi, const char* utf8 )
+ {
+ 	const size_t length = strlen( utf8 );
+diff --git a/Tools/PortableTests/AudioVerifyTests.h b/Tools/PortableTests/AudioVerifyTests.h
+--- a/Tools/PortableTests/AudioVerifyTests.h
++++ b/Tools/PortableTests/AudioVerifyTests.h
+@@ -133,6 +133,15 @@
+ 			AV_CHECK( cues.size() == 1 && cues[ 0 ].text == "committed subtitle" );
+ 		}
+ 
++		// ---- explicit not-checked report state
++		{
++			Report r;
++			r.audioNotChecked = true;
++			r.statusReason = "source audio could not be loaded";
++			AV_CHECK( r.summary().find( "not performed" ) != std::string::npos );
++			AV_CHECK( r.detail().find( "source audio could not be loaded" ) != std::string::npos );
++		}
++
+ 		// ---- text
+ 		AV_CHECK( normalize( "Hello, World!" ) == normalize( "hello   world" ) );
+ 		AV_CHECK( normalize( u8"\u0643\u062A\u0627\u0628" ) == normalize( u8"\u06A9\u062A\u0627\u0628" ) );
