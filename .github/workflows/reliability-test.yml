@@ -118,20 +118,6 @@ jobs:
           Apply-Patch 'patches/13-technical-refinement.patch'
           Apply-Patch 'patches/14-crispasr-engine.patch'
           Apply-Patch 'patches/15-crispasr-model-selection.patch'
-          # --ignore-whitespace can leave indentation on otherwise-empty lines.
-          # Remove only that invisible difference in this legacy header before comparison.
-          $headerPath = Join-Path $buildDir 'Examples\WhisperDesktop\TranscribeDlg.h'
-          $headerText = [IO.File]::ReadAllText($headerPath)
-          $headerLines = $headerText.Split([char]10)
-          for ($i = 0; $i -lt $headerLines.Length; $i++) {
-            if ($headerLines[$i].Trim().Length -eq 0) { $headerLines[$i] = '' }
-          }
-          $headerText = [string]::Join([string][char]10, $headerLines)
-          # The committed TranscribeDlg.h intentionally has no final newline.
-          if ($headerText.Length -gt 0 -and $headerText[$headerText.Length - 1] -eq [char]10) {
-            $headerText = $headerText.Substring(0, $headerText.Length - 1)
-          }
-          [IO.File]::WriteAllText($headerPath, $headerText, [Text.UTF8Encoding]::new($false))
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8
@@ -194,32 +180,8 @@ jobs:
               $contentMismatches += "$relative (file existence differs)"
               continue
             }
-            if ($prExists) {
-              $prText = Read-NormalizedSource $prPath
-              $buildText = Read-NormalizedSource $buildPath
-              if ($prText -cne $buildText) {
-                $contentMismatches += $relative
-                if ($relative -eq 'Examples/WhisperDesktop/TranscribeDlg.h') {
-                  $prLines = $prText.Split([char]10)
-                  $buildLines = $buildText.Split([char]10)
-                  Write-Host "TranscribeDlg.h diagnostic: PR chars=$($prText.Length), clean chars=$($buildText.Length), PR lines=$($prLines.Length), clean lines=$($buildLines.Length)"
-                  $limit = [Math]::Max($prLines.Length, $buildLines.Length)
-                  for ($lineIndex = 0; $lineIndex -lt $limit; $lineIndex++) {
-                    $prLine = if ($lineIndex -lt $prLines.Length) { $prLines[$lineIndex] } else { '<MISSING>' }
-                    $buildLine = if ($lineIndex -lt $buildLines.Length) { $buildLines[$lineIndex] } else { '<MISSING>' }
-                    if ($prLine -cne $buildLine) {
-                      $prShown = $prLine.Replace([string][char]9, '<TAB>')
-                      $buildShown = $buildLine.Replace([string][char]9, '<TAB>')
-                      Write-Host "First differing line $($lineIndex + 1):"
-                      Write-Host "PR   : [$prShown]"
-                      Write-Host "Clean: [$buildShown]"
-                      Write-Host "PR codes   : $([string]::Join(',', @($prLine.ToCharArray() | ForEach-Object { [int]$_ })))"
-                      Write-Host "Clean codes: $([string]::Join(',', @($buildLine.ToCharArray() | ForEach-Object { [int]$_ })))"
-                      break
-                    }
-                  }
-                }
-              }
+            if ($prExists -and ((Read-NormalizedSource $prPath) -cne (Read-NormalizedSource $buildPath))) {
+              $contentMismatches += $relative
             }
           }
 
