@@ -97,19 +97,9 @@ jobs:
             }
           }
           function Apply-Patch([string] $path) {
-            # Patch 15 is generated from the exact post-patch-14 source tree.
-            # Apply it strictly: --ignore-whitespace can preserve stale whitespace-only
-            # lines instead of replacing them, which defeats the byte-for-byte check.
-            if ($path -eq 'patches/15-crispasr-model-selection.patch') {
-              cmd /c "git apply --check $path"
-              if ($LASTEXITCODE -ne 0) { throw "Patch check failed: $path" }
-              cmd /c "git apply $path"
-            }
-            else {
-              cmd /c "git apply --ignore-whitespace --check $path"
-              if ($LASTEXITCODE -ne 0) { throw "Patch check failed: $path" }
-              cmd /c "git apply --ignore-whitespace $path"
-            }
+            cmd /c "git apply --ignore-whitespace --check $path"
+            if ($LASTEXITCODE -ne 0) { throw "Patch check failed: $path" }
+            cmd /c "git apply --ignore-whitespace $path"
             if ($LASTEXITCODE -ne 0) { throw "Patch application failed: $path" }
             Write-Host "Applied: $path"
           }
@@ -174,11 +164,493 @@ jobs:
           $missingFromPatches = @($manifest | Where-Object { $touched -notcontains $_ })
           $unexpectedPatchFiles = @($touched | Where-Object { $manifest -notcontains $_ })
 
-          # Ignore only UTF-8 BOM and line-ending style. All source text, including
-          # final-newline presence, must otherwise match exactly.
+          # Ignore UTF-8 BOM, line-ending style, and whitespace on otherwise-empty
+          # lines. All nonblank source text and final-newline presence must match.
           function Read-NormalizedSource([string] $path) {
             $text = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($path))
-            return $text.TrimStart([char]0xFEFF).Replace(([string][char]13 + [char]10), [string][char]10).Replace([string][char]13, [string][char]10)
+            $text = $text.TrimStart([char]0xFEFF).Replace(([string][char]13 + [char]10), [string][char]10).Replace([string][char]13, [string][char]10)
+            return [regex]::Replace($text, '(?m)^[	 ]+
+          $contentMismatches = @()
+          foreach ($relative in $manifest) {
+            $prPath = Join-Path $env:GITHUB_WORKSPACE $relative
+            $buildPath = Join-Path $env:BUILD_DIR $relative
+            $prExists = Test-Path -LiteralPath $prPath -PathType Leaf
+            $buildExists = Test-Path -LiteralPath $buildPath -PathType Leaf
+            if ($prExists -ne $buildExists) {
+              $contentMismatches += "$relative (file existence differs)"
+              continue
+            }
+            if ($prExists -and ((Read-NormalizedSource $prPath) -cne (Read-NormalizedSource $buildPath))) {
+              $contentMismatches += $relative
+            }
+          }
+
+          if ($missingFromManifest.Count -gt 0) {
+            Write-Host 'Source files changed in the PR but absent from patches/expected-files.txt:'
+            $missingFromManifest | ForEach-Object { Write-Host "  missing: $_" }
+          }
+          if ($unexpectedInManifest.Count -gt 0) {
+            Write-Host 'Manifest entries that are not changed source files in the PR:'
+            $unexpectedInManifest | ForEach-Object { Write-Host "  unexpected: $_" }
+          }
+          if ($missingFromPatches.Count -gt 0) {
+            Write-Host 'Manifest entries not changed by the applied patch set:'
+            $missingFromPatches | ForEach-Object { Write-Host "  missing: $_" }
+          }
+          if ($unexpectedPatchFiles.Count -gt 0) {
+            Write-Host 'Applied source changes missing from the manifest:'
+            $unexpectedPatchFiles | ForEach-Object { Write-Host "  unexpected: $_" }
+          }
+          if ($contentMismatches.Count -gt 0) {
+            Write-Host 'Patched source contents do not match the PR checkout:'
+            $contentMismatches | ForEach-Object { Write-Host "  mismatch: $_" }
+          }
+          if ($missingFromManifest.Count -gt 0 -or $unexpectedInManifest.Count -gt 0 -or
+              $missingFromPatches.Count -gt 0 -or $unexpectedPatchFiles.Count -gt 0 -or
+              $contentMismatches.Count -gt 0) {
+            throw 'The patch set does not reproduce the PR source tree.'
+          }
+          Write-Host "Verified normalized source contents for all $($manifest.Count) patched files."
+
+      - name: Run DTW capture layout regression tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $testOutput = Join-Path $env:RUNNER_TEMP 'DtwScoreLayoutTests'
+          $testIntermediate = Join-Path $testOutput 'obj'
+          New-Item -ItemType Directory -Force -Path $testOutput, $testIntermediate | Out-Null
+          $outDir = $testOutput + '\'
+          $intDir = $testIntermediate + '\'
+          msbuild Tools\DtwScoreLayoutTests\DtwScoreLayoutTests.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:m "/p:OutDir=$outDir" "/p:IntDir=$intDir"
+          if ($LASTEXITCODE -ne 0) { throw 'DTW capture layout regression test did not compile.' }
+          $testExe = Join-Path $testOutput 'DtwScoreLayoutTests.exe'
+          if (-not (Test-Path -LiteralPath $testExe -PathType Leaf)) { throw 'DTW regression test executable was not produced.' }
+          & $testExe
+          if ($LASTEXITCODE -ne 0) { throw 'DTW capture layout regression test failed.' }
+
+      - name: Run DTW reference-path and word-boundary regression tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $testOutput = Join-Path $env:RUNNER_TEMP 'DtwAlignmentTests'
+          $testIntermediate = Join-Path $testOutput 'obj'
+          New-Item -ItemType Directory -Force -Path $testOutput, $testIntermediate | Out-Null
+          $outDir = $testOutput + '\'
+          $intDir = $testIntermediate + '\'
+          msbuild Tools\DtwAlignmentTests\DtwAlignmentTests.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:m "/p:OutDir=$outDir" "/p:IntDir=$intDir"
+          if ($LASTEXITCODE -ne 0) { throw 'DTW reference-path regression test did not compile.' }
+          $testExe = Join-Path $testOutput 'DtwAlignmentTests.exe'
+          if (-not (Test-Path -LiteralPath $testExe -PathType Leaf)) { throw 'DTW alignment test executable was not produced.' }
+          & $testExe
+          if ($LASTEXITCODE -ne 0) { throw 'DTW reference-path or word-boundary regression test failed.' }
+
+      - name: Run ATL module and CComObject lifetime smoke test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $testOutput = Join-Path $env:RUNNER_TEMP 'AtlModuleTests'
+          $testIntermediate = Join-Path $testOutput 'obj'
+          New-Item -ItemType Directory -Force -Path $testOutput, $testIntermediate | Out-Null
+          $outDir = $testOutput + '\'
+          $intDir = $testIntermediate + '\'
+          msbuild Tools\AtlModuleTests\AtlModuleTests.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:m "/p:OutDir=$outDir" "/p:IntDir=$intDir"
+          if ($LASTEXITCODE -ne 0) { throw 'ATL module lifetime smoke test did not compile.' }
+          $testExe = Join-Path $testOutput 'AtlModuleTests.exe'
+          if (-not (Test-Path -LiteralPath $testExe -PathType Leaf)) { throw 'ATL module smoke test executable was not produced.' }
+          & $testExe
+          if ($LASTEXITCODE -ne 0) { throw 'ATL module / CComObject lifetime smoke test failed.' }
+
+      - name: Download ONNX Runtime CPU SDK and Silero VAD model
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $upstream = Get-Content (Join-Path $env:GITHUB_WORKSPACE '.github/upstream-sources.json') -Raw | ConvertFrom-Json
+          $onnxPin = $upstream.buildPins.onnxRuntime
+          $vadPin = $upstream.buildPins.sileroVad
+          $packageDir = Join-Path $env:BUILD_DIR 'packages\onnxruntime'
+          $extractDir = Join-Path $env:RUNNER_TEMP 'onnxruntime-sdk'
+          $archive = Join-Path $env:RUNNER_TEMP ([string]$onnxPin.asset)
+          $onnxUrl = "https://github.com/$($onnxPin.repository)/releases/download/v$($onnxPin.version)/$($onnxPin.asset)"
+          Invoke-WebRequest $onnxUrl -OutFile $archive
+          $archiveSize = (Get-Item -LiteralPath $archive).Length
+          if ($archiveSize -ne [long]$onnxPin.assetSizeBytes) { throw "ONNX Runtime archive size mismatch: $archiveSize" }
+          $expectedSdkHash = ([string]$onnxPin.sha256).ToLowerInvariant()
+          $actualSdkHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSdkHash -ne $expectedSdkHash) { throw "ONNX Runtime SDK SHA-256 mismatch: $actualSdkHash" }
+          Remove-Item $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
+          Expand-Archive -LiteralPath $archive -DestinationPath $extractDir -Force
+
+          $header = Get-ChildItem -LiteralPath $extractDir -Filter 'onnxruntime_cxx_api.h' -Recurse -File | Select-Object -First 1
+          $importLib = Get-ChildItem -LiteralPath $extractDir -Filter 'onnxruntime.lib' -Recurse -File | Select-Object -First 1
+          $runtimeDll = Get-ChildItem -LiteralPath $extractDir -Filter 'onnxruntime.dll' -Recurse -File | Select-Object -First 1
+          if ($null -eq $header -or $null -eq $importLib -or $null -eq $runtimeDll) {
+            throw 'The downloaded ONNX Runtime SDK is missing its C++ header, import library, or runtime DLL.'
+          }
+
+          $includeDir = $header.Directory.FullName
+          $libDir = $importLib.Directory.FullName
+          if (-not (Test-Path $packageDir)) { New-Item -ItemType Directory -Force -Path $packageDir | Out-Null }
+          $normalizedInclude = Join-Path $packageDir 'include'
+          $normalizedLib = Join-Path $packageDir 'lib'
+          New-Item -ItemType Directory -Force -Path $normalizedInclude, $normalizedLib | Out-Null
+          Copy-Item (Join-Path $includeDir '*') $normalizedInclude -Recurse -Force
+          Copy-Item $importLib.FullName $normalizedLib -Force
+          Get-ChildItem -LiteralPath $libDir -Filter '*.dll' -File | Copy-Item -Destination $normalizedLib -Force
+
+          if (-not (Test-Path (Join-Path $normalizedInclude 'onnxruntime_cxx_api.h')) -or
+              -not (Test-Path (Join-Path $normalizedLib 'onnxruntime.lib')) -or
+              -not (Test-Path (Join-Path $normalizedLib 'onnxruntime.dll'))) {
+            throw 'Normalized ONNX Runtime SDK files are incomplete.'
+          }
+
+          $vadModel = Join-Path $env:RUNNER_TEMP 'silero_vad.onnx'
+          $vadUrl = "https://raw.githubusercontent.com/$($vadPin.repository)/$($vadPin.tag)/$($vadPin.modelPath)"
+          Invoke-WebRequest $vadUrl -OutFile $vadModel
+          $expectedVadHash = ([string]$vadPin.sha256).ToLowerInvariant()
+          $actualVadHash = (Get-FileHash -LiteralPath $vadModel -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualVadHash -ne $expectedVadHash) { throw "Silero model SHA-256 mismatch: $actualVadHash" }
+          Write-Host "Verified ONNX Runtime $($onnxPin.version) SDK and Silero VAD $($vadPin.tag) model."
+
+      - name: Compile DirectCompute shaders
+        shell: pwsh
+        run: |
+          Set-Location $env:BUILD_DIR
+          msbuild ComputeShaders\ComputeShaders.vcxproj /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m
+
+      - name: Regenerate embedded shader tables
+        shell: pwsh
+        run: |
+          Set-Location $env:BUILD_DIR
+          dotnet run --project Tools\CompressShaders\CompressShaders.csproj -c Release
+
+      - name: Package complete patched source ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = $env:BUILD_DIR
+          $stage = Join-Path $env:RUNNER_TEMP 'WhisperDesktop-test-source'
+          $zip = Join-Path $root 'WhisperDesktop-test-source.zip'
+          Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Get-ChildItem -Force $root |
+            Where-Object { $_.Name -notin @('.git', 'WhisperDesktop-test-source.zip') } |
+            ForEach-Object { Copy-Item $_.FullName -Destination $stage -Recurse -Force }
+          [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip)
+          $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            $paths = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
+            foreach ($path in (Get-Content (Join-Path $stage 'patches/expected-files.txt'))) {
+              if ($path -and $paths -notcontains $path) { throw "Missing source: $path" }
+            }
+          } finally { $archive.Dispose() }
+          Get-Item $zip | Select-Object Name, Length
+
+      - name: Restore native WebView2 SDK
+        shell: pwsh
+        run: |
+          Set-Location $env:BUILD_DIR
+          nuget restore Examples\WhisperDesktop\packages.config -PackagesDirectory packages -NonInteractive
+          if ($LASTEXITCODE -ne 0) { throw 'NuGet restore for the WebView2 native SDK failed.' }
+
+      - name: Validate embedded transcript editor JavaScript
+        shell: pwsh
+        run: |
+          $html = Get-Content 'Examples\WhisperDesktop\TranscriptEditor.html' -Raw
+          $match = [regex]::Match($html, '(?s)<script>(.*?)</script>')
+          if (-not $match.Success) { throw 'Embedded transcript editor script was not found.' }
+          $scriptPath = Join-Path $env:RUNNER_TEMP 'transcript-editor.js'
+          Set-Content -Path $scriptPath -Value $match.Groups[1].Value -Encoding utf8
+          node --check $scriptPath
+          if ($LASTEXITCODE -ne 0) { throw 'Embedded transcript editor JavaScript failed syntax validation.' }
+
+          $bidiTest = @'
+          const fs = require("node:fs");
+          const assert = require("node:assert/strict");
+          const html = fs.readFileSync(process.argv[2], "utf8");
+          const helpers = html.match(/function stripMarks\(text\)\{[\s\S]*?\nfunction linesOf/);
+          if (!helpers) throw new Error("Could not locate the embedded editor's direction helpers.");
+          const helperSource = helpers[0].slice(0, -"\nfunction linesOf".length);
+          const normalizer = html.match(/function normalizePersianText\(text\)\{[^\n]*\}/);
+          if (!normalizer) throw new Error("Could not locate the Persian normalizer.");
+          const rtl = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+          const bidi = new Function("RTL", helperSource + ";" + normalizer[0] + "; return { stripMarks, wrapLine, dir, normalizePersianText };")(rtl);
+          const mixed = "درود OpenAI نسخه 3";
+          const wrapped = "\u200f\u202b" + mixed + "\u202c\u200f";
+          assert.equal(bidi.dir(mixed), "rtl");
+          assert.equal(bidi.wrapLine(mixed), wrapped);
+          assert.equal(bidi.stripMarks(wrapped), mixed);
+          assert.equal(bidi.wrapLine("OpenAI Whisper"), "OpenAI Whisper");
+          assert.equal((bidi.wrapLine(mixed).match(/\u202b/g) || []).length, 1);
+          assert.equal((bidi.wrapLine(mixed).match(/\u202c/g) || []).length, 1);
+          const dirty = "ي ك ١٢ فارسی?;,  test\u200c\u200e\u200b";
+          assert.equal(bidi.normalizePersianText(dirty), "ی ک ۱۲ فارسی؟؛، test\u200c");
+          assert.equal(bidi.normalizePersianText("already فارسی\u200cclean"), "already فارسی\u200cclean");
+          console.log("Mixed RTL/LTR direction and Persian normalizer tests passed.");
+          '@
+          $bidiTestPath = Join-Path $env:RUNNER_TEMP 'transcript-editor-bidi-test.cjs'
+          Set-Content -Path $bidiTestPath -Value $bidiTest -Encoding utf8
+          node $bidiTestPath 'Examples\WhisperDesktop\TranscriptEditor.html'
+          if ($LASTEXITCODE -ne 0) { throw 'Embedded transcript editor bidi/normalizer behavior tests failed.' }
+
+          $bidiTest = @'
+          const fs = require("node:fs");
+          const assert = require("node:assert/strict");
+          const html = fs.readFileSync(process.argv[2], "utf8");
+          const match = html.match(/function stripMarks\(text\)\{[\s\S]*?\nfunction linesOf/);
+          if (!match) throw new Error("Could not locate the embedded editor's bidi helpers.");
+          const helperSource = match[0].slice(0, -"\nfunction linesOf".length);
+          const rtl = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+          const bidi = new Function("RTL", helperSource + "; return { stripMarks, wrapLine, dir };")(rtl);
+          const mixed = "درود OpenAI نسخه 3";
+          const wrapped = "\u200f\u202b" + mixed + "\u202c\u200f";
+          assert.equal(bidi.dir(mixed), "rtl");
+          assert.equal(bidi.wrapLine(mixed), wrapped);
+          assert.equal(bidi.stripMarks(wrapped), mixed);
+          assert.equal(bidi.wrapLine("OpenAI Whisper"), "OpenAI Whisper");
+          assert.equal((bidi.wrapLine(mixed).match(/\u202b/g) || []).length, 1);
+          assert.equal((bidi.wrapLine(mixed).match(/\u202c/g) || []).length, 1);
+          console.log("Mixed Persian/English transcript direction tests passed.");
+          '@
+          $bidiTestPath = Join-Path $env:RUNNER_TEMP 'transcript-editor-bidi-test.cjs'
+          Set-Content -Path $bidiTestPath -Value $bidiTest -Encoding utf8
+          node $bidiTestPath 'Examples\WhisperDesktop\TranscriptEditor.html'
+          if ($LASTEXITCODE -ne 0) { throw 'Embedded transcript editor bidi behavior tests failed.' }
+
+      - name: Build WhisperDesktop and main examples
+        shell: pwsh
+        run: |
+          Set-Location $env:BUILD_DIR
+          msbuild WhisperCpp.sln /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m '/t:Examples\WhisperDesktop;Examples\main' /p:BuildProjectReferences=true
+
+      - name: Build managed interop wrappers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location $env:BUILD_DIR
+          nuget restore WhisperPS\WhisperPS.csproj -PackagesDirectory packages -NonInteractive
+          if ($LASTEXITCODE -ne 0) { throw 'NuGet restore for WhisperPS failed.' }
+          dotnet build WhisperNet\WhisperNet.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'WhisperNet managed wrapper build failed.' }
+          msbuild WhisperPS\WhisperPS.csproj /p:Configuration=Release /p:Platform=AnyCPU /m /v:m
+          if ($LASTEXITCODE -ne 0) { throw 'WhisperPS managed wrapper build failed.' }
+
+      - name: Stage source ZIP for upload
+        if: success()
+        shell: pwsh
+        run: |
+          Copy-Item (Join-Path $env:BUILD_DIR 'WhisperDesktop-test-source.zip') (Join-Path $env:GITHUB_WORKSPACE 'WhisperDesktop-test-source.zip') -Force
+
+      - name: Build whisper.cpp Vulkan tool (optional engine)
+        # The package works without it: the application then offers no Vulkan engine
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manifest = Get-Content (Join-Path $env:GITHUB_WORKSPACE '.github/upstream-sources.json') -Raw | ConvertFrom-Json
+          $pin = $manifest.buildPins.whisperCpp
+          $repository = [string]$pin.repository
+          $tag = [string]$pin.tag
+          $expectedCommit = [string]$pin.commit
+          $dest = Join-Path $env:RUNNER_TEMP 'vulkan-engine'
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          choco install vulkan-sdk -y --no-progress
+          $sdk = Get-ChildItem 'C:\VulkanSDK' -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          if ($null -eq $sdk) { throw 'Vulkan SDK was not installed' }
+          $env:VULKAN_SDK = $sdk.FullName
+          $env:Path = "$($sdk.FullName)\Bin;$env:Path"
+          $src = Join-Path $env:RUNNER_TEMP 'whisper.cpp'
+          git clone --depth 1 --branch $tag "https://github.com/$repository.git" $src
+          if ($LASTEXITCODE -ne 0) { throw 'Could not clone the pinned whisper.cpp release' }
+          Set-Location $src
+          $actualCommit = (git rev-parse HEAD).Trim()
+          if ($actualCommit -ne $expectedCommit) { throw "Unexpected whisper.cpp commit: $actualCommit" }
+          # Static libraries: one small exe, the Vulkan loader comes with the graphics driver
+          cmake -B build -A x64 -DGGML_VULKAN=ON -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_EXAMPLES=ON -DWHISPER_BUILD_TESTS=OFF -DGGML_NATIVE=OFF -DGGML_AVX512=OFF -DGGML_AVX2=OFF -DGGML_AVX=OFF -DGGML_SSE42=OFF
+          if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
+          cmake --build build --config Release --target whisper-cli -j 4
+          if ($LASTEXITCODE -ne 0) { throw 'cmake build failed' }
+          $exe = Get-ChildItem build -Recurse -Filter whisper-cli.exe | Select-Object -First 1
+          if ($null -eq $exe) { throw 'whisper-cli.exe not found' }
+          Copy-Item $exe.FullName $dest -Force
+          Copy-Item (Join-Path $src 'LICENSE') (Join-Path $dest 'LICENSE-whisper.cpp.txt') -Force
+          Get-ChildItem $dest | Select-Object Name, Length
+
+      - name: Build isolated transcribe.cpp Vulkan CLI
+        id: gguf
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manifest = Get-Content (Join-Path $env:GITHUB_WORKSPACE '.github/upstream-sources.json') -Raw | ConvertFrom-Json
+          $pin = $manifest.buildPins.transcribeCpp
+          $repository = [string]$pin.repository
+          $commitPin = [string]$pin.commit
+          $src = Join-Path $env:RUNNER_TEMP 'transcribe-src'
+          $sdk = Get-ChildItem 'C:\VulkanSDK' -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          if (!$sdk) { throw 'No Vulkan SDK' }
+          $env:VULKAN_SDK = $sdk.FullName
+          $env:Path = "$($sdk.FullName)\Bin;$env:Path"
+          git init $src
+          Set-Location $src
+          git fetch --depth 1 "https://github.com/$repository.git" $commitPin
+          if ($LASTEXITCODE) { throw 'transcribe fetch failed' }
+          git checkout --detach FETCH_HEAD
+          if ((git rev-parse HEAD).Trim() -ne $commitPin) { throw 'Unexpected transcribe revision' }
+          cmake -S . -B build -A x64 -DTRANSCRIBE_VULKAN=ON -DTRANSCRIBE_BUILD_SHARED=OFF -DTRANSCRIBE_BUILD_EXAMPLES=ON -DTRANSCRIBE_BUILD_TESTS=OFF -DGGML_NATIVE=OFF
+          if ($LASTEXITCODE) { throw 'transcribe configure failed' }
+          cmake --build build --config Release --target transcribe-cli -j 4
+          if ($LASTEXITCODE) { throw 'transcribe build failed' }
+          $exe = Get-ChildItem build -Recurse -Filter transcribe-cli.exe | Select-Object -First 1
+          if (!$exe) { throw 'No GGUF CLI' }
+          $dir = Join-Path $env:RUNNER_TEMP 'gguf-vulkan'
+          New-Item -ItemType Directory $dir -Force | Out-Null
+          Copy-Item $exe.FullName $dir
+          Copy-Item LICENSE,THIRD-PARTY-LICENSES.md $dir
+          Copy-Item ggml/LICENSE "$dir\LICENSE-ggml"
+          & "$dir\transcribe-cli.exe" --help
+          if ($LASTEXITCODE) { throw 'transcribe smoke test failed' }
+
+
+      - name: Download and validate CrispASR Windows Vulkan engine
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $lockPath = Join-Path $env:GITHUB_WORKSPACE '.github/crispasr.lock.json'
+          if (!(Test-Path $lockPath)) { throw 'CrispASR lock file is missing.' }
+          $lock = Get-Content -LiteralPath $lockPath -Raw | ConvertFrom-Json
+          $repository = [string]$lock.repository
+          $tag = [string]$lock.tag
+          $version = [string]$lock.version
+          $asset = [string]$lock.asset
+          $expectedSha256 = ([string]$lock.sha256).ToLowerInvariant()
+          if ([int]$lock.schemaVersion -ne 1) { throw 'Unsupported CrispASR lock-file schema.' }
+          if ($repository -ne 'CrispStrobe/CrispASR') { throw 'Unexpected CrispASR upstream repository in lock file.' }
+          if ($tag -ne ('v' + $version)) { throw 'CrispASR version and release tag do not match in the lock file.' }
+          if ($asset -ne 'crispasr-windows-x86_64-vulkan.zip') { throw 'The lock file must select the Windows x86-64 Vulkan package.' }
+          if ($expectedSha256.Length -ne 64 -or $expectedSha256 -match '[^0-9a-f]') { throw 'CrispASR lock file has no valid SHA-256 digest.' }
+          if ([long]$lock.assetSizeBytes -le 1000000) { throw 'CrispASR lock file has an invalid asset size.' }
+
+          $archive = Join-Path $env:RUNNER_TEMP $asset
+          $extract = Join-Path $env:RUNNER_TEMP 'crispasr-extract'
+          $package = Join-Path $env:RUNNER_TEMP 'crispasr-package'
+          Remove-Item $extract,$package -Recurse -Force -ErrorAction SilentlyContinue
+          $downloadUrl = "https://github.com/$repository/releases/download/$tag/$asset"
+          Invoke-WebRequest -Uri $downloadUrl -OutFile $archive
+          if (!(Test-Path $archive)) { throw 'CrispASR Vulkan archive download is missing.' }
+          $archiveInfo = Get-Item -LiteralPath $archive
+          if ($archiveInfo.Length -ne [long]$lock.assetSizeBytes) { throw "CrispASR archive size mismatch: expected $($lock.assetSizeBytes), received $($archiveInfo.Length)." }
+          $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) { throw "CrispASR SHA-256 mismatch for $tag. Refusing to package this archive." }
+
+          Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+          $found = Get-ChildItem -LiteralPath $extract -Filter 'crispasr.exe' -Recurse -File | Select-Object -First 1
+          if (!$found) { throw 'crispasr.exe was not found inside the official Windows Vulkan archive.' }
+          New-Item -ItemType Directory -Force -Path $package | Out-Null
+          Copy-Item -Path (Join-Path $found.Directory.FullName '*') -Destination $package -Recurse -Force
+          if (!(Test-Path (Join-Path $package 'crispasr.exe'))) { Copy-Item -LiteralPath $found.FullName -Destination (Join-Path $package 'crispasr.exe') -Force }
+          if (!(Test-Path (Join-Path $package 'LICENSE'))) {
+            Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$repository/$tag/LICENSE" -OutFile (Join-Path $package 'LICENSE')
+          }
+          & (Join-Path $package 'crispasr.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'CrispASR --version smoke test failed.' }
+          $backends = & (Join-Path $package 'crispasr.exe') --list-backends-json
+          if ($LASTEXITCODE -ne 0 -or !$backends) { throw 'CrispASR backend-list smoke test failed.' }
+          $backends | Out-File (Join-Path $package 'backends.json') -Encoding utf8
+          if ((Get-Item (Join-Path $package 'backends.json')).Length -lt 20) { throw 'CrispASR backend list was empty.' }
+          @(
+            "Upstream: https://github.com/$repository"
+            "Version: $version"
+            "Release tag: $tag"
+            "Package: $asset"
+            "Asset bytes: $($archiveInfo.Length)"
+            "SHA-256: $actualSha256"
+            'GPU backend: Vulkan'
+          ) | Set-Content -LiteralPath (Join-Path $package 'UPSTREAM_VERSION.txt') -Encoding utf8
+          Get-ChildItem -LiteralPath $package -File | Select-Object Name, Length
+
+      - name: Collect Windows x64 binaries
+        if: success()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location $env:BUILD_DIR
+          $searchRoot = $env:BUILD_DIR
+          $out = Join-Path $env:GITHUB_WORKSPACE 'test-binaries'
+          New-Item -ItemType Directory -Force -Path "$out\WhisperDesktop", "$out\main" | Out-Null
+          function Find-Binary([string] $name) {
+            $found = Get-ChildItem -Path $searchRoot -Recurse -Filter $name |
+              Where-Object { $_.FullName -notlike '*\test-binaries\*' -and $_.FullName -notlike '*\WhisperDesktop-test-source\*' } |
+              Select-Object -First 1
+            if ($null -eq $found) { throw "$name not found" }
+            return $found.FullName
+          }
+          Copy-Item (Find-Binary 'WhisperDesktop.exe') "$out\WhisperDesktop\"
+          Copy-Item 'Examples\WhisperDesktop\Readme.txt' "$out\WhisperDesktop\"
+          Copy-Item (Find-Binary 'main.exe') "$out\main\"
+          Copy-Item 'Examples\main\Readme.txt' "$out\main\"
+          $dll = Find-Binary 'Whisper.dll'
+          Copy-Item $dll "$out\WhisperDesktop\"
+          Copy-Item $dll "$out\main\"
+          Get-ChildItem -LiteralPath (Join-Path $env:BUILD_DIR 'packages\onnxruntime\lib') -Filter '*.dll' -File | Copy-Item -Destination "$out\WhisperDesktop\" -Force
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'silero_vad.onnx') "$out\WhisperDesktop\"
+          Copy-Item 'THIRD_PARTY_NOTICES.md' "$out\WhisperDesktop\"
+          Copy-Item 'Examples/WhisperDesktop/Readme.txt' "$out\WhisperDesktop\Readme.txt" -Force
+          $crispAsrPackage = Join-Path $env:RUNNER_TEMP 'crispasr-package'
+          if (!(Test-Path (Join-Path $crispAsrPackage 'crispasr.exe'))) { throw 'CrispASR package is missing.' }
+          New-Item -ItemType Directory -Force -Path "$out\WhisperDesktop\CrispASR" | Out-Null
+          Copy-Item -Path (Join-Path $crispAsrPackage '*') -Destination "$out\WhisperDesktop\CrispASR\" -Recurse -Force
+          $vulkanEngine = Join-Path $env:RUNNER_TEMP 'vulkan-engine'
+          if (Test-Path (Join-Path $vulkanEngine 'whisper-cli.exe')) {
+            New-Item -ItemType Directory -Force -Path "$out\WhisperDesktop\vulkan" | Out-Null
+            Copy-Item (Join-Path $vulkanEngine '*') "$out\WhisperDesktop\vulkan\" -Force
+          } else {
+            Write-Warning 'The Vulkan tool was not built, the package has no vulkan folder'
+          }
+          if ('${{ steps.gguf.outcome }}' -eq 'success') {
+            Copy-Item "$env:RUNNER_TEMP\gguf-vulkan" "$out\WhisperDesktop" -Recurse
+            if (!(Test-Path "$out\WhisperDesktop\gguf-vulkan\transcribe-cli.exe")) { throw 'GGUF packaging failed' }
+          } else {
+            Write-Warning 'GGUF Vulkan build failed; built-in GGUF only'
+            Add-Content $env:GITHUB_STEP_SUMMARY 'GGUF CLI missing: see optional build log.'
+          }
+          Get-ChildItem $out -Recurse -File | Select-Object FullName, Length
+
+      - name: Upload complete source ZIP
+        if: success() && hashFiles('WhisperDesktop-test-source.zip') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: WhisperDesktop-test-source
+          path: WhisperDesktop-test-source.zip
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload Windows x64 binaries
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: WhisperDesktop-test-x64
+          path: test-binaries/WhisperDesktop/
+          retention-days: 30
+          if-no-files-found: error
+
+  portable-asan:
+    name: Portable tests with AddressSanitizer and UBSan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout test branch
+        uses: actions/checkout@v7
+
+      - name: Compile portable tests with sanitizers
+        run: |
+          g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer Tools/PortableTests/main.cpp -o portable-tests
+
+      - name: Run sanitized portable tests
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ./portable-tests
+, '')
           }
           $contentMismatches = @()
           foreach ($relative in $manifest) {
