@@ -143,7 +143,7 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 	crispAsrOnly = appState.dwordLoad( L"transcribeEngine", 0u ) == 1u;
 	engineSelector.SetCurSel( crispAsrOnly ? 1 : 0 );
 	static const wchar_t* backends[] = {
-		L"auto", L"parakeet", L"whisper", L"quds", L"canary", L"qwen3",
+		L"auto", L"parakeet", L"whisper", L"thewhisper", L"quds", L"canary", L"qwen3",
 		L"voxtral", L"cohere", L"granite", L"funasr", L"fun-asr-mlt-nano"
 	};
 	CString backend = appState.stringLoad( L"crispAsrBackend" );
@@ -255,7 +255,9 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 		{
 			const CString extension = ::PathFindExtension( path );
 			if( backend.CompareNoCase( L"whisper" ) == 0 && extension.CompareNoCase( L".gguf" ) == 0 )
-				return validationError( L"The standard Whisper backend expects a legacy Whisper GGML .bin model. This GGUF file cannot be loaded by that backend. Choose Auto or Parakeet if the GGUF metadata matches." );
+				return validationError( L"The standard Whisper backend expects a legacy Whisper GGML .bin model. This GGUF file cannot be loaded by that backend. Choose Auto or a matching GGUF backend if the model family is supported." );
+			if( backend.CompareNoCase( L"thewhisper" ) == 0 && extension.CompareNoCase( L".gguf" ) != 0 )
+				return validationError( L"TheWhisper requires a GGUF model. For auto-download, leave the model path blank; for a local model, choose TheStageAI/thewhisper-large-v3-turbo." );
 			CAtlFile file;
 			HRESULT hr = file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING );
 			if( FAILED( hr ) )
@@ -408,6 +410,8 @@ void LoadModelDlg::updateCrispModelHint()
 		hint = L"Use CrispASR's NeMo-derived Parakeet GGUF. Parakeet files exported by transcribe.cpp use a different, unsupported layout.";
 	else if( backend.CompareNoCase( L"whisper" ) == 0 )
 		hint = L"The standard Whisper backend requires a legacy GGML .bin model, not a GGUF file.";
+	else if( backend.CompareNoCase( L"thewhisper" ) == 0 )
+		hint = L"TheWhisper is specifically for TheStageAI/thewhisper-large-v3-turbo GGUF; it is not a generic Whisper GGUF backend.";
 	::SetDlgItemTextW( m_hWnd, IDC_MODEL_HINT, hint );
 }
 
