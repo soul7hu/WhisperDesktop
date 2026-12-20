@@ -630,6 +630,8 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 							__func__, to_timestamp( seek ).c_str(), to_timestamp( seek + advance ).c_str(),
 							evidence.peak, evidence.rms );
 						prompt_past.clear();
+						history.previous.clear();
+						history.repeated = false;
 						seek += advance;
 						silentWindowsSkipped++;
 						silentCentisecondsSkipped += advance;
