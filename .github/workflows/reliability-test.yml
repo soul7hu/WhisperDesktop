@@ -190,8 +190,32 @@ jobs:
               $contentMismatches += "$relative (file existence differs)"
               continue
             }
-            if ($prExists -and ((Read-NormalizedSource $prPath) -cne (Read-NormalizedSource $buildPath))) {
-              $contentMismatches += $relative
+            if ($prExists) {
+              $prText = Read-NormalizedSource $prPath
+              $buildText = Read-NormalizedSource $buildPath
+              if ($prText -cne $buildText) {
+                $contentMismatches += $relative
+                if ($relative -eq 'Examples/WhisperDesktop/TranscribeDlg.h') {
+                  $prLines = $prText.Split([char]10)
+                  $buildLines = $buildText.Split([char]10)
+                  Write-Host "TranscribeDlg.h diagnostic: PR chars=$($prText.Length), clean chars=$($buildText.Length), PR lines=$($prLines.Length), clean lines=$($buildLines.Length)"
+                  $limit = [Math]::Max($prLines.Length, $buildLines.Length)
+                  for ($lineIndex = 0; $lineIndex -lt $limit; $lineIndex++) {
+                    $prLine = if ($lineIndex -lt $prLines.Length) { $prLines[$lineIndex] } else { '<MISSING>' }
+                    $buildLine = if ($lineIndex -lt $buildLines.Length) { $buildLines[$lineIndex] } else { '<MISSING>' }
+                    if ($prLine -cne $buildLine) {
+                      $prShown = $prLine.Replace([string][char]9, '<TAB>')
+                      $buildShown = $buildLine.Replace([string][char]9, '<TAB>')
+                      Write-Host "First differing line $($lineIndex + 1):"
+                      Write-Host "PR   : [$prShown]"
+                      Write-Host "Clean: [$buildShown]"
+                      Write-Host "PR codes   : $([string]::Join(',', @($prLine.ToCharArray() | ForEach-Object { [int]$_ })))"
+                      Write-Host "Clean codes: $([string]::Join(',', @($buildLine.ToCharArray() | ForEach-Object { [int]$_ })))"
+                      break
+                    }
+                  }
+                }
+              }
             }
           }
 
