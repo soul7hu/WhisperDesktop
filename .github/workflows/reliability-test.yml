@@ -123,6 +123,7 @@ jobs:
           Apply-Patch 'patches/18-audio-verified-repair.patch'
           Apply-Patch 'patches/19-conservative-loop-verification.patch'
           Apply-Patch 'patches/20-conservative-digital-silence.patch'
+          Apply-Patch 'patches/21-remove-obsolete-verifier-options.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8
