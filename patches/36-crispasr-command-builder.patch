@@ -377,15 +377,3 @@ diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/
  	CallbackEngineAdapter callbackDone( EngineKind::BuiltinWhisper, [] { return 0; } );
  	EngineInvocation builtinInvocation{ second.id, second.cancellation, { EngineKind::BuiltinWhisper, EngineFallback::None } };
 
-diff --git a/patches/expected-files.txt b/patches/expected-files.txt
---- a/patches/expected-files.txt
-+++ b/patches/expected-files.txt
-@@ -12,7 +12,8 @@
- Examples/WhisperDesktop/AudioReviewStorage.h
- Examples/WhisperDesktop/AudioVerify.h
- Examples/WhisperDesktop/CaptureDlg.cpp
- Examples/WhisperDesktop/ChunkPlan.h
-+Examples/WhisperDesktop/CrispAsrCommand.h
- Examples/WhisperDesktop/EngineManifest.h
- Examples/WhisperDesktop/GgufCli.h
- Examples/WhisperDesktop/JobJournal.h

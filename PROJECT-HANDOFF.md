@@ -183,3 +183,5 @@ The previous reliability notes list additional unresolved areas, including full 
 - The first patch-36 validation attempt showed that a case-sensitive filename sort reordered unrelated manifest entries. The corrected patch now preserves the existing manifest order and inserts only `Examples/WhisperDesktop/CrispAsrCommand.h`. The helper also keeps the original case-insensitive handling of `default` quantization and `auto` GPU backend values.
 
 - The manifest insertion is placed immediately after `ChunkPlan.h`, preserving the existing path order exactly; no other manifest paths are reordered.
+
+- The clean-build workflow copies `patches/expected-files.txt` from the candidate branch before applying numbered patches. The manifest is build metadata and must not itself be modified by patch 36; the updated 109-file manifest is supplied directly by that copy step.
