@@ -15,6 +15,7 @@
 #include "../../Examples/WhisperDesktop/ChunkPlan.h"
 #include "../../Examples/WhisperDesktop/ExternalProcessRunner.h"
 #include "../../Examples/WhisperDesktop/WindowsShortPath.h"
+#include "../../Examples/WhisperDesktop/CrispAsrEngineLocator.h"
 
 namespace
 {
@@ -330,6 +331,71 @@ namespace
 		WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( changedDirectory );
 	}
 
+	void testCrispAsrEngineLocator( const TempDirectory& temp )
+	{
+		const std::wstring root = temp.path;
+		const std::wstring preferred = root + L"\\CrispASR\\crispasr.exe";
+		const std::wstring alternate = root + L"\\crispasr\\crispasr.exe";
+		std::wstring resolved;
+		std::vector<std::wstring> probes;
+
+		const bool foundAlternate = WhisperDesktop::CrispAsrEngineLocator::findInDirectoryWithProbe(
+			root, resolved, [&]( const std::wstring& path )
+			{
+				probes.push_back( path );
+				return path == alternate;
+			} );
+		CHECK( foundAlternate );
+		CHECK( resolved == alternate );
+		CHECK( probes.size() == 2 );
+		if( probes.size() == 2 )
+		{
+			CHECK( probes[0] == preferred );
+			CHECK( probes[1] == alternate );
+		}
+
+		probes.clear();
+		resolved.clear();
+		const bool preferredWins = WhisperDesktop::CrispAsrEngineLocator::findInDirectoryWithProbe(
+			root, resolved, [&]( const std::wstring& path )
+			{
+				probes.push_back( path );
+				return path == preferred || path == alternate;
+			} );
+		CHECK( preferredWins );
+		CHECK( resolved == preferred );
+		CHECK( probes.size() == 1 );
+
+		probes.clear();
+		resolved = L"stale-path";
+		const bool missing = WhisperDesktop::CrispAsrEngineLocator::findInDirectoryWithProbe(
+			root, resolved, [&]( const std::wstring& path )
+			{
+				probes.push_back( path );
+				return false;
+			} );
+		CHECK( !missing );
+		CHECK( resolved.empty() );
+		CHECK( probes.size() == 2 );
+
+		resolved = L"stale-path";
+		CHECK( !WhisperDesktop::CrispAsrEngineLocator::findInDirectoryWithProbe(
+			L"", resolved, []( const std::wstring& ) { return true; } ) );
+		CHECK( resolved.empty() );
+
+		const std::wstring folder = temp.path + L"\\CrispASR";
+		CHECK( CreateDirectoryW( folder.c_str(), nullptr ) != FALSE );
+		const std::wstring executable = folder + L"\\crispasr.exe";
+		HANDLE file = CreateFileW( executable.c_str(), GENERIC_WRITE, 0, nullptr,
+			CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr );
+		CHECK( file != INVALID_HANDLE_VALUE );
+		if( file != INVALID_HANDLE_VALUE )
+			CloseHandle( file );
+		std::wstring actualPath;
+		CHECK( WhisperDesktop::CrispAsrEngineLocator::findInDirectory( root, actualPath ) );
+		CHECK( actualPath == preferred );
+	}
+
 	void testWindowsShortPath( const TempDirectory& temp )
 	{
 		std::wstring asciiPath;
@@ -479,6 +545,7 @@ int main( int argc, char** argv )
 		testWavChunk( temp );
 		testJobWorkspace( temp );
 		testWindowsShortPath( temp );
+		testCrispAsrEngineLocator( temp );
 		testExternalProcessRunner( temp );
 	}
 

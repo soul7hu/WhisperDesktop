@@ -92,3 +92,8 @@ CrispASR's post-process result mapping has moved into `CrispAsrCommand::classify
 ## Stage 2 shared Windows short-path utility (patch 41)
 
 The old `toShortAnsiPath` body is now in WTL-free `WindowsShortPath.h`; the dialog keeps a small `CString` bridge so both Vulkan and CrispASR call sites remain unchanged. Windows ATL tests cover ASCII paths and a Unicode directory, accepting only a printable ASCII short path or a clean failure if 8.3 names are unavailable. Patch 41 needs the full Windows/sanitizer/Vulkan workflow.
+
+
+## Stage 2 CrispASR executable locator (patch 42)
+
+The two-layout CrispASR install lookup now lives in WTL-free `CrispAsrEngineLocator.h`. It preserves the original search order and keeps the dialog's user-facing missing-install error. ATL Windows tests cover both candidate paths through an injected probe, preferred-path priority, missing installation, empty application directory and a real Win32 file existence check. Patch 42 requires the full workflow, including both Vulkan builds and artifact uploads.

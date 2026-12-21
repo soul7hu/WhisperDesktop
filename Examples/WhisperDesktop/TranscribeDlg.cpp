@@ -7,6 +7,7 @@
 #include "CrispAsrCommand.h"
 #include "ExternalProcessRunner.h"
 #include "WindowsShortPath.h"
+#include "CrispAsrEngineLocator.h"
 #include "WindowsEngineManifest.h"
 #include "JobWorkspace.h"
 #include "WavChunk.h"
@@ -571,10 +572,13 @@ static bool findCrispAsrEngine( CString& exePath )
 	CString directory;
 	if( !getApplicationDirectory( directory ) )
 		return false;
-	exePath = directory + L"CrispASR\\crispasr.exe";
-	if( PathFileExists( exePath ) ) return true;
-	exePath = directory + L"crispasr\\crispasr.exe";
-	return PathFileExists( exePath ) != FALSE;
+	std::wstring resolvedPath;
+	if( !WhisperDesktop::CrispAsrEngineLocator::findInDirectory(
+		std::wstring( (LPCWSTR)directory, static_cast<std::size_t>( directory.GetLength() ) ),
+		resolvedPath ) )
+		return false;
+	exePath = resolvedPath.c_str();
+	return true;
 }
 
 static bool chooseUnusedOutputPath( const CString& requested, CString& result )

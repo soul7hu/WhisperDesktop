@@ -132,3 +132,6 @@ Patch 39 passed full reliability workflow run #312, including both Vulkan CLI bu
 
 
 Patch 40 is fully validated by successful run #313, including both Vulkan CLI builds and artifact uploads. Patch 41 is the next shared Windows path utility extraction; it requires its own full workflow run.
+
+
+Patch 41 passed the current main Windows reliability workflow (run #314) and the separate source/upstream validation. Patch 42 is the next candidate, with search-order and install-presence regression coverage; full CI is pending.

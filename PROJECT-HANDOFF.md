@@ -254,3 +254,11 @@ After run #305 is fully green, continue with the shared external-process runner:
 - The helper fails closed when it cannot produce a printable ASCII path; it never returns the original non-ASCII path as if it were CLI-safe.
 - Windows tests verify conversion of the existing ASCII test directory and exercise a Unicode directory: the helper must either return a printable ASCII short path or reject it with an empty output when 8.3 names are unavailable. Printable-ASCII positive/negative cases are also covered.
 - No engine command, model, GPU selection, output format or transcription path is changed. Patch 41 requires the full reliability workflow before proceeding.
+
+
+## 18. Stage 2 CrispASR executable locator
+
+- Moved CrispASR's executable lookup into WTL-free `CrispAsrEngineLocator.h`. The dialog still obtains its application directory and converts the resolved path to `CString`, but candidate path construction/search is independent of WTL.
+- Preserved search order: `CrispASR\\crispasr.exe` first, then `crispasr\\crispasr.exe`. An empty application directory or missing executable fails cleanly and clears the output path.
+- Tests use an injected existence probe to verify both candidate layouts, exact search order, preferred-path priority, missing-install behavior and empty-root behavior. A Windows filesystem smoke test verifies the real Win32 existence lookup against a temporary executable path.
+- The two existing dialog call sites and the user-facing "CrispASR not installed" message remain unchanged. No engine/GPU or inference behavior is changed. Patch 42 requires full CI before further extraction.
