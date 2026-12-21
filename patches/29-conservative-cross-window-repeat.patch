@@ -1,7 +1,7 @@
 diff --git a/Whisper/Whisper/DecodeFallback.h b/Whisper/Whisper/DecodeFallback.h
 --- a/Whisper/Whisper/DecodeFallback.h
 +++ b/Whisper/Whisper/DecodeFallback.h
-@@ -52,14 +52,17 @@
+@@ -52,14 +52,16 @@
  	struct History
  	{
  		std::vector<int> previous;
@@ -25,7 +25,7 @@ diff --git a/Whisper/Whisper/DecodeFallback.h b/Whisper/Whisper/DecodeFallback.h
 diff --git a/Whisper/Whisper/ContextImpl.cpp b/Whisper/Whisper/ContextImpl.cpp
 --- a/Whisper/Whisper/ContextImpl.cpp
 +++ b/Whisper/Whisper/ContextImpl.cpp
-@@ -674,8 +674,7 @@
+@@ -674,7 +674,6 @@
  				evidence.peak, evidence.rms );
  			prompt_past.clear();
 -			history.previous.clear();
@@ -54,7 +54,7 @@ diff --git a/Whisper/Whisper/ContextImpl.cpp b/Whisper/Whisper/ContextImpl.cpp
 diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
 --- a/Tools/PortableTests/main.cpp
 +++ b/Tools/PortableTests/main.cpp
-@@ -483,11 +483,14 @@
+@@ -483,12 +483,16 @@
  	{
  		Whisper::Fallback::History h;
  		std::vector<int> phrase = { 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16 };
