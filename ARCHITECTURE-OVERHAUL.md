@@ -80,3 +80,11 @@ future Rust utility or headless component if a concrete benefit justifies it.
 
 - Stage 2 adapter dispatch: the selected engine now executes through a registered adapter for all four paths. A callback adapter translates the existing HRESULT-style engine functions into Completed / Cancelled / Unsupported / Failed results; the built-in Whisper body is isolated as its own entry point, while both Vulkan adapters and CrispASR continue using their established implementations. Vulkan Unsupported remains a controlled fallback to built-in Whisper.
 - Optional Vulkan executables in packaged Windows builds now have a UTF-8 SHA-256 manifest. The application verifies a listed engine before using it, rejects tampered/mismatched binaries when a manifest is present, and retains compatibility with manually installed engines when no manifest exists.
+
+## Stage 3 — chunk/resume foundation
+
+- Added a portable timeline-aware chunk planner with overlapping input windows and exclusive core ownership, so boundary cues are emitted by one chunk only.
+- Chunk merge removes only near-identical text at the same timestamp; repeated refrains at distinct times remain intact.
+- Added a strict, versioned job journal. Resume identity includes the source and model fingerprints, output path, engine, language, translation/VAD profile, and exact chunk plan.
+- Windows storage helpers atomically publish checkpoint and journal files, verify checkpoint SHA-256 values before reuse, and hold an exclusive per-job workspace lease. WAV slicing validates 16 kHz mono PCM input and writes flushed, correctly sized chunk WAVs.
+- This is the tested Stage 3 foundation. The next integration slice connects these helpers to the external Vulkan processing path. Short recordings keep their existing single-process route.

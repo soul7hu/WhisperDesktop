@@ -1,0 +1,1292 @@
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -5,6 +5,8 @@
+ #include "VadPlan.h"
+ #include "GgufCli.h"
+ #include "WindowsEngineManifest.h"
++#include "JobWorkspace.h"
++#include "WavChunk.h"
+ #include "AudioVerify.h"
+ #include "OutputPath.h"
+ #include "OutputTransaction.h"
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+@@ -118,6 +118,11 @@
+     <ClInclude Include="EngineManifest.h" />
+     <ClInclude Include="WindowsFileHash.h" />
+     <ClInclude Include="WindowsEngineManifest.h" />
++    <ClInclude Include="ChunkPlan.h" />
++    <ClInclude Include="JobJournal.h" />
++    <ClInclude Include="JobJournalStore.h" />
++    <ClInclude Include="JobWorkspace.h" />
++    <ClInclude Include="WavChunk.h" />
+     <ClInclude Include="TechnicalRefinement.h" />
+     <ClInclude Include="SileroVad.h" />
+     <ClInclude Include="Utils\miscUtils.h" />
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+@@ -70,6 +70,11 @@
+     <ClInclude Include="EngineManifest.h"><Filter>Header Files</Filter></ClInclude>
+     <ClInclude Include="WindowsFileHash.h"><Filter>Header Files</Filter></ClInclude>
+     <ClInclude Include="WindowsEngineManifest.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="ChunkPlan.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="JobJournal.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="JobJournalStore.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="JobWorkspace.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="WavChunk.h"><Filter>Header Files</Filter></ClInclude>
+     <ClInclude Include="TranscriptionOutcome.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
+diff --git a/Examples/WhisperDesktop/ChunkPlan.h b/Examples/WhisperDesktop/ChunkPlan.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/ChunkPlan.h
+@@ -0,0 +1,216 @@
++#pragma once
++#include <algorithm>
++#include <cctype>
++#include <cstdint>
++#include <string>
++#include <vector>
++
++namespace WhisperDesktop::Chunking
++{
++	constexpr std::uint64_t ticksPerSecond = 10'000'000ULL;
++	constexpr std::uint64_t defaultChunkTicks = 45ULL * 60ULL * ticksPerSecond;
++	constexpr std::uint64_t defaultOverlapTicks = 5ULL * ticksPerSecond;
++	constexpr std::size_t maximumChunks = 4096;
++
++	struct Chunk
++	{
++		std::uint64_t inputBeginTicks = 0;
++		std::uint64_t inputEndTicks = 0;
++		std::uint64_t coreBeginTicks = 0;
++		std::uint64_t coreEndTicks = 0;
++	};
++
++	inline std::vector<Chunk> makePlan( std::uint64_t durationTicks,
++		std::uint64_t maximumChunkTicks = defaultChunkTicks,
++		std::uint64_t overlapTicks = defaultOverlapTicks )
++	{
++		std::vector<Chunk> plan;
++		if( durationTicks == 0 || maximumChunkTicks == 0 || overlapTicks >= maximumChunkTicks )
++			return plan;
++
++		const std::uint64_t step = maximumChunkTicks - overlapTicks;
++		const std::uint64_t leftOverlap = overlapTicks / 2;
++		const std::uint64_t rightOverlap = overlapTicks - leftOverlap;
++		std::uint64_t begin = 0;
++
++		for( std::size_t index = 0; index < maximumChunks; ++index )
++		{
++			const std::uint64_t remaining = durationTicks - begin;
++			const std::uint64_t end = maximumChunkTicks >= remaining ? durationTicks : begin + maximumChunkTicks;
++			const bool last = end == durationTicks;
++			const std::uint64_t coreBegin = index == 0 ? 0 : begin + leftOverlap;
++			const std::uint64_t coreEnd = last ? durationTicks : end - rightOverlap;
++
++			if( coreBegin >= coreEnd || ( index != 0 && coreBegin != plan.back().coreEndTicks ) )
++				return {};
++			plan.push_back( { begin, end, coreBegin, coreEnd } );
++			if( last )
++				return plan;
++			if( step >= durationTicks - begin )
++				return {};
++			begin += step;
++		}
++		return {};
++	}
++
++	inline bool validPlan( const std::vector<Chunk>& plan, std::uint64_t durationTicks )
++	{
++		if( plan.empty() || plan.size() > maximumChunks || durationTicks == 0 )
++			return false;
++
++		std::uint64_t previousInputBegin = 0;
++		std::uint64_t previousInputEnd = 0;
++		std::uint64_t previousCoreEnd = 0;
++		for( std::size_t index = 0; index < plan.size(); ++index )
++		{
++			const Chunk& chunk = plan[ index ];
++			if( chunk.inputEndTicks <= chunk.inputBeginTicks ||
++				chunk.inputEndTicks > durationTicks ||
++				chunk.coreEndTicks <= chunk.coreBeginTicks ||
++				chunk.coreBeginTicks < chunk.inputBeginTicks ||
++				chunk.coreEndTicks > chunk.inputEndTicks )
++				return false;
++
++			if( index == 0 )
++			{
++				if( chunk.inputBeginTicks != 0 || chunk.coreBeginTicks != 0 )
++					return false;
++			}
++			else if( chunk.inputBeginTicks <= previousInputBegin ||
++				chunk.inputBeginTicks > previousInputEnd ||
++				chunk.coreBeginTicks != previousCoreEnd )
++				return false;
++
++			if( index + 1 == plan.size() && chunk.coreEndTicks != durationTicks )
++				return false;
++
++			previousInputBegin = chunk.inputBeginTicks;
++			previousInputEnd = chunk.inputEndTicks;
++			previousCoreEnd = chunk.coreEndTicks;
++		}
++		return true;
++	}
++
++	struct Cue
++	{
++		std::uint64_t begin = 0;
++		std::uint64_t end = 0;
++		std::string text;
++	};
++
++	struct ChunkResult
++	{
++		bool successful = false;
++		std::vector<Cue> cues;
++	};
++
++	struct MergeResult
++	{
++		bool complete = false;
++		std::vector<Cue> cues;
++	};
++
++	inline std::string normalizeText( const std::string& value )
++	{
++		std::string normalized;
++		normalized.reserve( value.size() );
++		for( unsigned char c : value )
++		{
++			if( c < 0x80 )
++			{
++				if( std::isspace( c ) || std::ispunct( c ) )
++					continue;
++				normalized.push_back( static_cast<char>( std::tolower( c ) ) );
++			}
++			else
++				normalized.push_back( static_cast<char>( c ) );
++		}
++		return normalized;
++	}
++
++	inline bool duplicateAtSameTime( const Cue& left, const Cue& right )
++	{
++		const std::string leftText = normalizeText( left.text );
++		if( leftText.empty() || leftText != normalizeText( right.text ) )
++			return false;
++
++		const std::uint64_t leftLength = left.end >= left.begin ? left.end - left.begin : 0;
++		const std::uint64_t rightLength = right.end >= right.begin ? right.end - right.begin : 0;
++		const std::uint64_t shorter = std::min( leftLength, rightLength );
++		if( shorter == 0 )
++			return left.begin == right.begin && left.end == right.end;
++
++		const std::uint64_t overlapBegin = std::max( left.begin, right.begin );
++		const std::uint64_t overlapEnd = std::min( left.end, right.end );
++		if( overlapEnd <= overlapBegin )
++			return false;
++		const std::uint64_t intersection = overlapEnd - overlapBegin;
++		return intersection >= shorter - shorter / 10;
++	}
++
++	inline MergeResult merge( const std::vector<Chunk>& plan,
++		const std::vector<ChunkResult>& results, std::uint64_t durationTicks )
++	{
++		MergeResult merged;
++		if( !validPlan( plan, durationTicks ) || plan.size() != results.size() )
++			return merged;
++
++		std::vector<Cue> mapped;
++		for( std::size_t index = 0; index < plan.size(); ++index )
++		{
++			if( !results[ index ].successful )
++				return {};
++			const Chunk& chunk = plan[ index ];
++			const std::uint64_t inputLength = chunk.inputEndTicks - chunk.inputBeginTicks;
++
++			for( const Cue& local : results[ index ].cues )
++			{
++				if( local.end <= local.begin || local.begin >= inputLength ||
++					local.end > inputLength || local.end > durationTicks - chunk.inputBeginTicks )
++					return {};
++
++				const std::uint64_t absoluteBegin = chunk.inputBeginTicks + local.begin;
++				const std::uint64_t absoluteEnd = chunk.inputBeginTicks + local.end;
++				const std::uint64_t midpoint = absoluteBegin + ( absoluteEnd - absoluteBegin ) / 2;
++				const bool owned = midpoint >= chunk.coreBeginTicks &&
++					( midpoint < chunk.coreEndTicks ||
++						( index + 1 == plan.size() && midpoint == chunk.coreEndTicks ) );
++				if( !owned || local.text.find_first_not_of( " \t\r\n" ) == std::string::npos )
++					continue;
++
++				mapped.push_back( { absoluteBegin, absoluteEnd, local.text } );
++			}
++		}
++
++		std::stable_sort( mapped.begin(), mapped.end(), []( const Cue& left, const Cue& right )
++		{
++			return left.begin == right.begin ? left.end < right.end : left.begin < right.begin;
++		} );
++
++		for( const Cue& cue : mapped )
++		{
++			bool duplicate = false;
++			for( auto it = merged.cues.rbegin(); it != merged.cues.rend(); ++it )
++			{
++				if( it->end <= cue.begin )
++					break;
++				if( duplicateAtSameTime( *it, cue ) )
++				{
++					duplicate = true;
++					if( cue.end - cue.begin > it->end - it->begin )
++						*it = cue;
++					break;
++				}
++			}
++			if( !duplicate )
++				merged.cues.push_back( cue );
++		}
++
++		std::stable_sort( merged.cues.begin(), merged.cues.end(), []( const Cue& left, const Cue& right )
++		{
++			return left.begin == right.begin ? left.end < right.end : left.begin < right.begin;
++		} );
++		merged.complete = true;
++		return merged;
++	}
++}
+diff --git a/Examples/WhisperDesktop/JobJournal.h b/Examples/WhisperDesktop/JobJournal.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/JobJournal.h
+@@ -0,0 +1,325 @@
++#pragma once
++#include "ManagementLayer.h"
++#include "ChunkPlan.h"
++#include <charconv>
++#include <cstdint>
++#include <set>
++#include <string>
++#include <utility>
++#include <vector>
++
++namespace WhisperDesktop::Journal
++{
++	constexpr std::uint32_t schemaVersion = 1;
++
++	struct FileFingerprint
++	{
++		std::string path;
++		std::uint64_t sizeBytes = 0;
++		std::uint64_t lastWriteTicks = 0;
++		std::string sha256;
++	};
++
++	struct ChunkCheckpoint
++	{
++		Chunking::Chunk range;
++		bool complete = false;
++		std::string resultFile;
++		std::string resultSha256;
++	};
++
++	struct Record
++	{
++		std::uint32_t schema = schemaVersion;
++		std::uint64_t jobId = 0;
++		EngineKind engine = EngineKind::BuiltinWhisper;
++		FileFingerprint input;
++		FileFingerprint model;
++		std::string outputPath;
++		std::string language = "auto";
++		std::string profile;
++		bool translate = false;
++		std::vector<ChunkCheckpoint> chunks;
++	};
++
++	inline std::string encodeHex( const std::string& input )
++	{
++		static constexpr char digits[] = "0123456789abcdef";
++		std::string output;
++		output.reserve( input.size() * 2 );
++		for( unsigned char c : input )
++		{
++			output.push_back( digits[ c >> 4 ] );
++			output.push_back( digits[ c & 15 ] );
++		}
++		return output;
++	}
++
++	inline bool decodeHex( const std::string& input, std::string& output )
++	{
++		if( input.size() % 2 != 0 )
++			return false;
++		auto nibble = []( char c ) -> int
++		{
++			if( c >= '0' && c <= '9' ) return c - '0';
++			if( c >= 'a' && c <= 'f' ) return c - 'a' + 10;
++			if( c >= 'A' && c <= 'F' ) return c - 'A' + 10;
++			return -1;
++		};
++		output.clear();
++		output.reserve( input.size() / 2 );
++		for( std::size_t index = 0; index < input.size(); index += 2 )
++		{
++			const int high = nibble( input[ index ] );
++			const int low = nibble( input[ index + 1 ] );
++			if( high < 0 || low < 0 )
++				return false;
++			output.push_back( static_cast<char>( ( high << 4 ) | low ) );
++		}
++		return true;
++	}
++
++	inline bool validSha256( const std::string& value )
++	{
++		if( value.empty() )
++			return true;
++		if( value.size() != 64 )
++			return false;
++		for( char c : value )
++			if( !( ( c >= '0' && c <= '9' ) || ( c >= 'a' && c <= 'f' ) ||
++				( c >= 'A' && c <= 'F' ) ) )
++				return false;
++		return true;
++	}
++
++	inline bool safeText( const std::string& value )
++	{
++		for( unsigned char c : value )
++			if( c == 0 || c == '\r' || c == '\n' || c == '\t' )
++				return false;
++		return true;
++	}
++
++	inline bool safeResultName( const std::string& value )
++	{
++		if( value.empty() || value == "." || value == ".." )
++			return false;
++		for( unsigned char c : value )
++			if( !( ( c >= 'a' && c <= 'z' ) || ( c >= 'A' && c <= 'Z' ) ||
++				( c >= '0' && c <= '9' ) || c == '.' || c == '_' || c == '-' ) )
++				return false;
++		return true;
++	}
++
++	inline bool valid( const Record& record )
++	{
++		if( record.schema != schemaVersion || record.jobId == 0 ||
++			static_cast<std::size_t>( record.engine ) >= static_cast<std::size_t>( EngineKind::Count ) ||
++			record.input.path.empty() || record.model.path.empty() || record.outputPath.empty() ||
++			!safeText( record.input.path ) || !safeText( record.model.path ) ||
++			!safeText( record.outputPath ) || !safeText( record.language ) ||
++			!safeText( record.profile ) || !validSha256( record.input.sha256 ) ||
++			!validSha256( record.model.sha256 ) || record.chunks.empty() )
++			return false;
++
++		std::vector<Chunking::Chunk> plan;
++		plan.reserve( record.chunks.size() );
++		std::set<std::string> completedFiles;
++		for( const ChunkCheckpoint& checkpoint : record.chunks )
++		{
++			plan.push_back( checkpoint.range );
++			if( checkpoint.complete )
++			{
++				if( !safeResultName( checkpoint.resultFile ) ||
++					checkpoint.resultSha256.size() != 64 ||
++					!validSha256( checkpoint.resultSha256 ) ||
++					!completedFiles.insert( checkpoint.resultFile ).second )
++					return false;
++			}
++			else if( !checkpoint.resultFile.empty() || !checkpoint.resultSha256.empty() )
++				return false;
++		}
++		return Chunking::validPlan( plan, plan.back().inputEndTicks );
++	}
++
++	inline bool sameFingerprint( const FileFingerprint& left, const FileFingerprint& right )
++	{
++		return left.path == right.path && left.sizeBytes == right.sizeBytes &&
++			left.lastWriteTicks == right.lastWriteTicks &&
++			( left.sha256.empty() == right.sha256.empty() ) &&
++			( left.sha256.empty() || left.sha256 == right.sha256 );
++	}
++
++	inline bool matchesRequest( const Record& stored, const Record& requested )
++	{
++		if( !valid( stored ) || !valid( requested ) || stored.engine != requested.engine ||
++			!sameFingerprint( stored.input, requested.input ) ||
++			!sameFingerprint( stored.model, requested.model ) ||
++			stored.outputPath != requested.outputPath || stored.language != requested.language ||
++			stored.profile != requested.profile || stored.translate != requested.translate ||
++			stored.chunks.size() != requested.chunks.size() )
++			return false;
++
++		for( std::size_t index = 0; index < stored.chunks.size(); ++index )
++		{
++			const auto& left = stored.chunks[ index ].range;
++			const auto& right = requested.chunks[ index ].range;
++			if( left.inputBeginTicks != right.inputBeginTicks || left.inputEndTicks != right.inputEndTicks ||
++				left.coreBeginTicks != right.coreBeginTicks || left.coreEndTicks != right.coreEndTicks )
++				return false;
++		}
++		return true;
++	}
++
++	inline bool parseUnsigned( const std::string& input, std::uint64_t& value )
++	{
++		if( input.empty() )
++			return false;
++		const auto parsed = std::from_chars( input.data(), input.data() + input.size(), value );
++		return parsed.ec == std::errc{} && parsed.ptr == input.data() + input.size();
++	}
++
++	inline std::vector<std::string> splitFields( const std::string& line )
++	{
++		std::vector<std::string> fields;
++		std::size_t begin = 0;
++		for( std::size_t index = 0; index <= line.size(); ++index )
++			if( index == line.size() || line[ index ] == '\t' )
++			{
++				fields.emplace_back( line.substr( begin, index - begin ) );
++				begin = index + 1;
++			}
++		return fields;
++	}
++
++	inline std::string serialize( const Record& record )
++	{
++		if( !valid( record ) )
++			return {};
++		std::string output = "WHDJ\t1\n";
++		output += "job\t" + std::to_string( record.jobId ) + "\n";
++		output += "engine\t" + std::to_string( static_cast<unsigned>( record.engine ) ) + "\n";
++		output += "translate\t" + std::string( record.translate ? "1" : "0" ) + "\n";
++		output += "language\t" + encodeHex( record.language ) + "\n";
++		output += "profile\t" + encodeHex( record.profile ) + "\n";
++		output += "input\t" + encodeHex( record.input.path ) + "\t" +
++			std::to_string( record.input.sizeBytes ) + "\t" +
++			std::to_string( record.input.lastWriteTicks ) + "\t" + record.input.sha256 + "\n";
++		output += "model\t" + encodeHex( record.model.path ) + "\t" +
++			std::to_string( record.model.sizeBytes ) + "\t" +
++			std::to_string( record.model.lastWriteTicks ) + "\t" + record.model.sha256 + "\n";
++		output += "output\t" + encodeHex( record.outputPath ) + "\n";
++		for( const auto& checkpoint : record.chunks )
++			output += "chunk\t" + std::to_string( checkpoint.range.inputBeginTicks ) + "\t" +
++				std::to_string( checkpoint.range.inputEndTicks ) + "\t" +
++				std::to_string( checkpoint.range.coreBeginTicks ) + "\t" +
++				std::to_string( checkpoint.range.coreEndTicks ) + "\t" +
++				( checkpoint.complete ? "1" : "0" ) + "\t" +
++				encodeHex( checkpoint.resultFile ) + "\t" + checkpoint.resultSha256 + "\n";
++		return output;
++	}
++
++	inline bool parse( const std::string& content, Record& record )
++	{
++		Record parsed;
++		bool haveJob = false, haveEngine = false, haveTranslate = false,
++			haveLanguage = false, haveProfile = false, haveInput = false,
++			haveModel = false, haveOutput = false;
++		std::size_t position = 0, lineNumber = 0;
++
++		while( position < content.size() )
++		{
++			const std::size_t end = content.find( '\n', position );
++			const std::size_t length = end == std::string::npos ? content.size() - position : end - position;
++			std::string line = content.substr( position, length );
++			if( !line.empty() && line.back() == '\r' )
++				line.pop_back();
++			position = end == std::string::npos ? content.size() : end + 1;
++			++lineNumber;
++
++			if( lineNumber == 1 )
++			{
++				if( line != "WHDJ\t1" )
++					return false;
++				continue;
++			}
++			if( line.empty() )
++				return false;
++
++			const auto fields = splitFields( line );
++			std::uint64_t number = 0;
++			if( fields[ 0 ] == "job" && fields.size() == 2 && !haveJob )
++			{
++				if( !parseUnsigned( fields[ 1 ], parsed.jobId ) ) return false;
++				haveJob = true;
++			}
++			else if( fields[ 0 ] == "engine" && fields.size() == 2 && !haveEngine )
++			{
++				if( !parseUnsigned( fields[ 1 ], number ) ||
++					number >= static_cast<std::uint64_t>( EngineKind::Count ) ) return false;
++				parsed.engine = static_cast<EngineKind>( number );
++				haveEngine = true;
++			}
++			else if( fields[ 0 ] == "translate" && fields.size() == 2 && !haveTranslate )
++			{
++				if( fields[ 1 ] != "0" && fields[ 1 ] != "1" ) return false;
++				parsed.translate = fields[ 1 ] == "1";
++				haveTranslate = true;
++			}
++			else if( fields[ 0 ] == "language" && fields.size() == 2 && !haveLanguage )
++			{
++				if( !decodeHex( fields[ 1 ], parsed.language ) ) return false;
++				haveLanguage = true;
++			}
++			else if( fields[ 0 ] == "profile" && fields.size() == 2 && !haveProfile )
++			{
++				if( !decodeHex( fields[ 1 ], parsed.profile ) ) return false;
++				haveProfile = true;
++			}
++			else if( ( fields[ 0 ] == "input" || fields[ 0 ] == "model" ) && fields.size() == 5 )
++			{
++				FileFingerprint* file = fields[ 0 ] == "input" ? &parsed.input : &parsed.model;
++				bool& have = fields[ 0 ] == "input" ? haveInput : haveModel;
++				if( have || !decodeHex( fields[ 1 ], file->path ) ||
++					!parseUnsigned( fields[ 2 ], file->sizeBytes ) ||
++					!parseUnsigned( fields[ 3 ], file->lastWriteTicks ) ||
++					!validSha256( fields[ 4 ] ) )
++					return false;
++				file->sha256 = fields[ 4 ];
++				have = true;
++			}
++			else if( fields[ 0 ] == "output" && fields.size() == 2 && !haveOutput )
++			{
++				if( !decodeHex( fields[ 1 ], parsed.outputPath ) ) return false;
++				haveOutput = true;
++			}
++			else if( fields[ 0 ] == "chunk" && fields.size() == 8 )
++			{
++				ChunkCheckpoint checkpoint;
++				std::uint64_t complete = 0;
++				if( !parseUnsigned( fields[ 1 ], checkpoint.range.inputBeginTicks ) ||
++					!parseUnsigned( fields[ 2 ], checkpoint.range.inputEndTicks ) ||
++					!parseUnsigned( fields[ 3 ], checkpoint.range.coreBeginTicks ) ||
++					!parseUnsigned( fields[ 4 ], checkpoint.range.coreEndTicks ) ||
++					!parseUnsigned( fields[ 5 ], complete ) || complete > 1 ||
++					!decodeHex( fields[ 6 ], checkpoint.resultFile ) ||
++					!validSha256( fields[ 7 ] ) )
++					return false;
++				checkpoint.complete = complete == 1;
++				checkpoint.resultSha256 = fields[ 7 ];
++				parsed.chunks.push_back( std::move( checkpoint ) );
++				if( parsed.chunks.size() > Chunking::maximumChunks )
++					return false;
++			}
++			else
++				return false;
++		}
++
++		if( lineNumber == 0 || !haveJob || !haveEngine || !haveTranslate ||
++			!haveLanguage || !haveProfile || !haveInput || !haveModel || !haveOutput ||
++			!valid( parsed ) )
++			return false;
++		record = std::move( parsed );
++		return true;
++	}
++}
+diff --git a/Examples/WhisperDesktop/JobJournalStore.h b/Examples/WhisperDesktop/JobJournalStore.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/JobJournalStore.h
+@@ -0,0 +1,159 @@
++#pragma once
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#include <algorithm>
++#include <limits>
++#include <string>
++#include "JobJournal.h"
++#include "WindowsFileHash.h"
++
++namespace WhisperDesktop::JournalStore
++{
++	constexpr std::uint64_t maximumJournalBytes = 8ULL * 1024ULL * 1024ULL;
++
++	struct FileHandle
++	{
++		HANDLE value = INVALID_HANDLE_VALUE;
++		~FileHandle() { if( value != INVALID_HANDLE_VALUE ) CloseHandle( value ); }
++	};
++
++	inline HRESULT saveAtomic( const std::wstring& path, const Journal::Record& record ) noexcept
++	{
++		try
++		{
++			const std::string content = Journal::serialize( record );
++			if( content.empty() || content.size() > maximumJournalBytes )
++				return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
++
++			static volatile LONG sequence = 0;
++			std::wstring temporary;
++			FileHandle file;
++			for( unsigned attempt = 0; attempt < 32; ++attempt )
++			{
++				temporary = path + L".writing." + std::to_wstring( GetCurrentProcessId() ) + L"." +
++					std::to_wstring( GetTickCount64() ) + L"." +
++					std::to_wstring( static_cast<unsigned long>( InterlockedIncrement( &sequence ) ) );
++				file.value = CreateFileW( temporary.c_str(), GENERIC_WRITE, 0, nullptr,
++					CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, nullptr );
++				if( file.value != INVALID_HANDLE_VALUE )
++					break;
++				const DWORD error = GetLastError();
++				if( error != ERROR_FILE_EXISTS && error != ERROR_ALREADY_EXISTS )
++					return HRESULT_FROM_WIN32( error );
++			}
++			if( file.value == INVALID_HANDLE_VALUE )
++				return HRESULT_FROM_WIN32( ERROR_FILE_EXISTS );
++
++			std::size_t offset = 0;
++			while( offset < content.size() )
++			{
++				const DWORD requested = static_cast<DWORD>( std::min<std::size_t>(
++					content.size() - offset, ( std::numeric_limits<DWORD>::max )() ) );
++				DWORD written = 0;
++				if( !WriteFile( file.value, content.data() + offset, requested, &written, nullptr ) )
++				{
++					const HRESULT hr = HRESULT_FROM_WIN32( GetLastError() );
++					CloseHandle( file.value );
++					file.value = INVALID_HANDLE_VALUE;
++					DeleteFileW( temporary.c_str() );
++					return hr;
++				}
++				if( written == 0 )
++				{
++					CloseHandle( file.value );
++					file.value = INVALID_HANDLE_VALUE;
++					DeleteFileW( temporary.c_str() );
++					return HRESULT_FROM_WIN32( ERROR_WRITE_FAULT );
++				}
++				offset += written;
++			}
++			if( !FlushFileBuffers( file.value ) )
++			{
++				const HRESULT hr = HRESULT_FROM_WIN32( GetLastError() );
++				CloseHandle( file.value );
++				file.value = INVALID_HANDLE_VALUE;
++				DeleteFileW( temporary.c_str() );
++				return hr;
++			}
++
++			CloseHandle( file.value );
++			file.value = INVALID_HANDLE_VALUE;
++			if( !MoveFileExW( temporary.c_str(), path.c_str(),
++				MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH ) )
++			{
++				const HRESULT hr = HRESULT_FROM_WIN32( GetLastError() );
++				DeleteFileW( temporary.c_str() );
++				return hr;
++			}
++			return S_OK;
++		}
++		catch( ... ) { return E_OUTOFMEMORY; }
++	}
++
++	inline HRESULT load( const std::wstring& path, Journal::Record& record ) noexcept
++	{
++		FileHandle file;
++		file.value = CreateFileW( path.c_str(), GENERIC_READ, FILE_SHARE_READ,
++			nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr );
++		if( file.value == INVALID_HANDLE_VALUE )
++			return HRESULT_FROM_WIN32( GetLastError() );
++
++		LARGE_INTEGER size{};
++		if( !GetFileSizeEx( file.value, &size ) )
++			return HRESULT_FROM_WIN32( GetLastError() );
++		if( size.QuadPart <= 0 ||
++			static_cast<std::uint64_t>( size.QuadPart ) > maximumJournalBytes )
++			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
++
++		try
++		{
++			std::string content( static_cast<std::size_t>( size.QuadPart ), '\0' );
++			std::size_t offset = 0;
++			while( offset < content.size() )
++			{
++				const DWORD requested = static_cast<DWORD>( std::min<std::size_t>(
++					content.size() - offset, ( std::numeric_limits<DWORD>::max )() ) );
++				DWORD read = 0;
++				if( !ReadFile( file.value, content.data() + offset, requested, &read, nullptr ) )
++					return HRESULT_FROM_WIN32( GetLastError() );
++				if( read == 0 )
++					return HRESULT_FROM_WIN32( ERROR_HANDLE_EOF );
++				offset += read;
++			}
++			return Journal::parse( content, record ) ? S_OK : HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
++		}
++		catch( ... ) { return E_OUTOFMEMORY; }
++	}
++
++	inline HRESULT verifyCheckpointFiles( const std::wstring& directory,
++		Journal::Record& record, bool& changed ) noexcept
++	{
++		changed = false;
++		try
++		{
++			for( auto& checkpoint : record.chunks )
++			{
++				if( !checkpoint.complete )
++					continue;
++				if( !Journal::safeResultName( checkpoint.resultFile ) )
++					return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
++
++				const std::wstring path = directory + L"\\" +
++					std::wstring( checkpoint.resultFile.begin(), checkpoint.resultFile.end() );
++				std::string actualHash;
++				const HRESULT hr = WindowsFileHash::sha256File( path, actualHash );
++				if( FAILED( hr ) || actualHash != checkpoint.resultSha256 )
++				{
++					checkpoint.complete = false;
++					checkpoint.resultFile.clear();
++					checkpoint.resultSha256.clear();
++					changed = true;
++				}
++			}
++			return S_OK;
++		}
++		catch( ... ) { return E_OUTOFMEMORY; }
++	}
++}
+diff --git a/Examples/WhisperDesktop/JobWorkspace.h b/Examples/WhisperDesktop/JobWorkspace.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/JobWorkspace.h
+@@ -0,0 +1,260 @@
++#pragma once
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#include <shlobj.h>
++#include <knownfolders.h>
++#include <algorithm>
++#include <cstdint>
++#include <cwchar>
++#include <limits>
++#include <string>
++#include <utility>
++#include "JobJournalStore.h"
++#pragma comment(lib, "shell32.lib")
++
++namespace WhisperDesktop::JobWorkspace
++{
++	struct MemoryHandle
++	{
++		HANDLE value = INVALID_HANDLE_VALUE;
++		~MemoryHandle() { if( value != INVALID_HANDLE_VALUE ) CloseHandle( value ); }
++	};
++
++	inline HRESULT fingerprint( const std::wstring& path, Journal::FileFingerprint& output ) noexcept
++	{
++		WIN32_FILE_ATTRIBUTE_DATA data{};
++		if( !GetFileAttributesExW( path.c_str(), GetFileExInfoStandard, &data ) )
++			return HRESULT_FROM_WIN32( GetLastError() );
++		if( ( data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) != 0 )
++			return HRESULT_FROM_WIN32( ERROR_DIRECTORY );
++
++		Journal::FileFingerprint result;
++		HRESULT hr = WindowsFileHash::toUtf8( path, result.path );
++		if( FAILED( hr ) )
++			return hr;
++		result.sizeBytes = ( static_cast<std::uint64_t>( data.nFileSizeHigh ) << 32 ) | data.nFileSizeLow;
++		result.lastWriteTicks =
++			( static_cast<std::uint64_t>( data.ftLastWriteTime.dwHighDateTime ) << 32 ) |
++			data.ftLastWriteTime.dwLowDateTime;
++		output = std::move( result );
++		return S_OK;
++	}
++
++	inline std::uint64_t stableKey( const Journal::Record& record )
++	{
++		std::uint64_t hash = 14695981039346656037ULL;
++		auto add = [&]( const std::string& value )
++		{
++			for( unsigned char c : value )
++			{
++				hash ^= c;
++				hash *= 1099511628211ULL;
++			}
++			hash ^= 0xff;
++			hash *= 1099511628211ULL;
++		};
++		add( record.input.path );
++		add( std::to_string( record.input.sizeBytes ) );
++		add( std::to_string( record.input.lastWriteTicks ) );
++		add( record.model.path );
++		add( std::to_string( record.model.sizeBytes ) );
++		add( std::to_string( record.model.lastWriteTicks ) );
++		add( record.outputPath );
++		add( record.language );
++		add( record.profile );
++		add( std::to_string( static_cast<unsigned>( record.engine ) ) );
++		add( record.translate ? "1" : "0" );
++		for( const auto& checkpoint : record.chunks )
++		{
++			add( std::to_string( checkpoint.range.inputBeginTicks ) );
++			add( std::to_string( checkpoint.range.inputEndTicks ) );
++			add( std::to_string( checkpoint.range.coreBeginTicks ) );
++			add( std::to_string( checkpoint.range.coreEndTicks ) );
++		}
++		return hash;
++	}
++
++	inline void releaseLease( HANDLE& lease ) noexcept
++	{
++		if( lease != INVALID_HANDLE_VALUE )
++		{
++			CloseHandle( lease );
++			lease = INVALID_HANDLE_VALUE;
++		}
++	}
++
++	inline HRESULT prepare( Journal::Record request, std::wstring& directory,
++		std::wstring& journalPath, Journal::Record& active, HANDLE& lease ) noexcept
++	{
++		lease = INVALID_HANDLE_VALUE;
++		try
++		{
++			if( !Journal::valid( request ) )
++				return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
++
++			PWSTR localAppData = nullptr;
++			HRESULT hr = SHGetKnownFolderPath( FOLDERID_LocalAppData, KF_FLAG_CREATE,
++				nullptr, &localAppData );
++			if( FAILED( hr ) )
++				return hr;
++			std::wstring root( localAppData );
++			CoTaskMemFree( localAppData );
++			root += L"\\WhisperDesktop\\Jobs";
++
++			int result = SHCreateDirectoryExW( nullptr, root.c_str(), nullptr );
++			if( result != ERROR_SUCCESS && result != ERROR_ALREADY_EXISTS && result != ERROR_FILE_EXISTS )
++				return HRESULT_FROM_WIN32( result );
++
++			wchar_t key[ 17 ]{};
++			swprintf_s( key, L"%016llx", static_cast<unsigned long long>( stableKey( request ) ) );
++			directory = root + L"\\" + key;
++			result = SHCreateDirectoryExW( nullptr, directory.c_str(), nullptr );
++			if( result != ERROR_SUCCESS && result != ERROR_ALREADY_EXISTS && result != ERROR_FILE_EXISTS )
++				return HRESULT_FROM_WIN32( result );
++
++			lease = CreateFileW( ( directory + L"\\job.lock" ).c_str(),
++				GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
++				FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_WRITE_THROUGH, nullptr );
++			if( lease == INVALID_HANDLE_VALUE )
++				return HRESULT_FROM_WIN32( GetLastError() );
++
++			journalPath = directory + L"\\job.journal";
++			const DWORD attributes = GetFileAttributesW( journalPath.c_str() );
++			if( attributes != INVALID_FILE_ATTRIBUTES )
++			{
++				Journal::Record stored;
++				hr = JournalStore::load( journalPath, stored );
++				bool changed = false;
++				if( SUCCEEDED( hr ) && Journal::matchesRequest( stored, request ) )
++				{
++					hr = JournalStore::verifyCheckpointFiles( directory, stored, changed );
++					if( FAILED( hr ) )
++					{
++						releaseLease( lease );
++						return hr;
++					}
++					stored.jobId = request.jobId;
++					active = std::move( stored );
++					hr = JournalStore::saveAtomic( journalPath, active );
++					if( FAILED( hr ) )
++						releaseLease( lease );
++					return hr;
++				}
++				// A mismatched or invalid journal is never partially reused. A fresh
++				// record is atomically installed below; old result files are ignored.
++			}
++			else
++			{
++				const DWORD error = GetLastError();
++				if( error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND )
++				{
++					releaseLease( lease );
++					return HRESULT_FROM_WIN32( error );
++				}
++			}
++
++			active = std::move( request );
++			hr = JournalStore::saveAtomic( journalPath, active );
++			if( FAILED( hr ) )
++				releaseLease( lease );
++			return hr;
++		}
++		catch( ... )
++		{
++			releaseLease( lease );
++			return E_OUTOFMEMORY;
++		}
++	}
++
++	inline HRESULT writeCheckpointAtomic( const std::wstring& directory,
++		const std::string& fileName, const std::string& content, std::string& sha256 ) noexcept
++	{
++		sha256.clear();
++		if( !Journal::safeResultName( fileName ) || content.size() > 64ULL * 1024ULL * 1024ULL )
++			return E_INVALIDARG;
++		try
++		{
++			const std::wstring destination = directory + L"\\" +
++				std::wstring( fileName.begin(), fileName.end() );
++			static volatile LONG sequence = 0;
++			const std::wstring temporary = destination + L".writing." +
++				std::to_wstring( GetCurrentProcessId() ) + L"." +
++				std::to_wstring( GetTickCount64() ) + L"." +
++				std::to_wstring( InterlockedIncrement( &sequence ) );
++
++			MemoryHandle file;
++			file.value = CreateFileW( temporary.c_str(), GENERIC_WRITE, 0, nullptr,
++				CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, nullptr );
++			if( file.value == INVALID_HANDLE_VALUE )
++				return HRESULT_FROM_WIN32( GetLastError() );
++
++			std::size_t offset = 0;
++			while( offset < content.size() )
++			{
++				const DWORD requested = static_cast<DWORD>( std::min<std::size_t>(
++					content.size() - offset, ( std::numeric_limits<DWORD>::max )() ) );
++				DWORD written = 0;
++				if( !WriteFile( file.value, content.data() + offset, requested, &written, nullptr ) )
++				{
++					const HRESULT hr = HRESULT_FROM_WIN32( GetLastError() );
++					CloseHandle( file.value );
++					file.value = INVALID_HANDLE_VALUE;
++					DeleteFileW( temporary.c_str() );
++					return hr;
++				}
++				if( written == 0 )
++				{
++					CloseHandle( file.value );
++					file.value = INVALID_HANDLE_VALUE;
++					DeleteFileW( temporary.c_str() );
++					return HRESULT_FROM_WIN32( ERROR_WRITE_FAULT );
++				}
++				offset += written;
++			}
++			if( !FlushFileBuffers( file.value ) )
++			{
++				const HRESULT hr = HRESULT_FROM_WIN32( GetLastError() );
++				CloseHandle( file.value );
++				file.value = INVALID_HANDLE_VALUE;
++				DeleteFileW( temporary.c_str() );
++				return hr;
++			}
++			CloseHandle( file.value );
++			file.value = INVALID_HANDLE_VALUE;
++			if( !MoveFileExW( temporary.c_str(), destination.c_str(),
++				MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH ) )
++			{
++				const HRESULT hr = HRESULT_FROM_WIN32( GetLastError() );
++				DeleteFileW( temporary.c_str() );
++				return hr;
++			}
++			return WindowsFileHash::sha256File( destination, sha256 );
++		}
++		catch( ... ) { return E_OUTOFMEMORY; }
++	}
++
++	inline void cleanupCompletedWorkspace( const std::wstring& directory ) noexcept
++	{
++		if( directory.empty() )
++			return;
++		WIN32_FIND_DATAW entry{};
++		const std::wstring pattern = directory + L"\\*";
++		HANDLE find = FindFirstFileW( pattern.c_str(), &entry );
++		if( find == INVALID_HANDLE_VALUE )
++			return;
++		do
++		{
++			if( wcscmp( entry.cFileName, L"." ) == 0 || wcscmp( entry.cFileName, L".." ) == 0 )
++				continue;
++			const std::wstring path = directory + L"\\" + entry.cFileName;
++			if( ( entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) != 0 )
++				RemoveDirectoryW( path.c_str() );
++			else
++				DeleteFileW( path.c_str() );
++		} while( FindNextFileW( find, &entry ) );
++		FindClose( find );
++		RemoveDirectoryW( directory.c_str() );
++	}
++}
+diff --git a/Examples/WhisperDesktop/WavChunk.h b/Examples/WhisperDesktop/WavChunk.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/WavChunk.h
+@@ -0,0 +1,158 @@
++#pragma once
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#include <algorithm>
++#include <cstdint>
++#include <cstring>
++#include <limits>
++#include <vector>
++
++namespace WhisperDesktop::WavChunk
++{
++	constexpr std::uint64_t ticksPerSampleFrame = 625; // One 16 kHz sample frame, in 100 ns units.
++	constexpr DWORD headerBytes = 44;
++
++	struct FileHandle
++	{
++		HANDLE value = INVALID_HANDLE_VALUE;
++		~FileHandle() { if( value != INVALID_HANDLE_VALUE ) CloseHandle( value ); }
++	};
++
++	inline std::uint16_t read16( const unsigned char* value )
++	{
++		return static_cast<std::uint16_t>( value[0] | ( static_cast<std::uint16_t>( value[1] ) << 8 ) );
++	}
++
++	inline std::uint32_t read32( const unsigned char* value )
++	{
++		return static_cast<std::uint32_t>( value[0] ) |
++			( static_cast<std::uint32_t>( value[1] ) << 8 ) |
++			( static_cast<std::uint32_t>( value[2] ) << 16 ) |
++			( static_cast<std::uint32_t>( value[3] ) << 24 );
++	}
++
++	inline void write32( unsigned char* output, std::uint32_t value )
++	{
++		output[0] = static_cast<unsigned char>( value );
++		output[1] = static_cast<unsigned char>( value >> 8 );
++		output[2] = static_cast<unsigned char>( value >> 16 );
++		output[3] = static_cast<unsigned char>( value >> 24 );
++	}
++
++	inline HRESULT inspect( const std::wstring& path, std::uint64_t& sampleFrames,
++		std::uint64_t& durationTicks ) noexcept
++	{
++		sampleFrames = 0;
++		durationTicks = 0;
++		FileHandle file;
++		file.value = CreateFileW( path.c_str(), GENERIC_READ, FILE_SHARE_READ,
++			nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr );
++		if( file.value == INVALID_HANDLE_VALUE )
++			return HRESULT_FROM_WIN32( GetLastError() );
++
++		unsigned char header[ headerBytes ]{};
++		DWORD read = 0;
++		if( !ReadFile( file.value, header, headerBytes, &read, nullptr ) )
++			return HRESULT_FROM_WIN32( GetLastError() );
++		if( read != headerBytes || std::memcmp( header, "RIFF", 4 ) != 0 ||
++			std::memcmp( header + 8, "WAVE", 4 ) != 0 ||
++			std::memcmp( header + 12, "fmt ", 4 ) != 0 ||
++			read32( header + 16 ) != 16 || read16( header + 20 ) != 1 ||
++			read32( header + 24 ) != 16000 || read16( header + 34 ) != 16 ||
++			std::memcmp( header + 36, "data", 4 ) != 0 )
++			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
++
++		const std::uint16_t channels = read16( header + 22 );
++		if( channels != 1 && channels != 2 )
++			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
++		const std::uint16_t blockAlign = static_cast<std::uint16_t>( channels * 2 );
++		if( read16( header + 32 ) != blockAlign || read32( header + 28 ) != 16000u * blockAlign )
++			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
++
++		const std::uint32_t dataBytes = read32( header + 40 );
++		LARGE_INTEGER fileSize{};
++		if( !GetFileSizeEx( file.value, &fileSize ) )
++			return HRESULT_FROM_WIN32( GetLastError() );
++		if( dataBytes == 0 || dataBytes % blockAlign != 0 ||
++			fileSize.QuadPart != static_cast<LONGLONG>( headerBytes ) + dataBytes )
++			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
++
++		sampleFrames = dataBytes / blockAlign;
++		if( sampleFrames > ( std::numeric_limits<std::uint64_t>::max )() / ticksPerSampleFrame )
++			return HRESULT_FROM_WIN32( ERROR_ARITHMETIC_OVERFLOW );
++		durationTicks = sampleFrames * ticksPerSampleFrame;
++		return S_OK;
++	}
++
++	inline HRESULT writeSlice( const std::wstring& sourcePath, const std::wstring& destinationPath,
++		std::uint64_t beginFrame, std::uint64_t endFrame ) noexcept
++	{
++		if( endFrame <= beginFrame )
++			return E_INVALIDARG;
++
++		std::uint64_t totalFrames = 0, duration = 0;
++		HRESULT hr = inspect( sourcePath, totalFrames, duration );
++		if( FAILED( hr ) )
++			return hr;
++		if( beginFrame >= totalFrames || endFrame > totalFrames )
++			return E_INVALIDARG;
++
++		FileHandle source, destination;
++		source.value = CreateFileW( sourcePath.c_str(), GENERIC_READ, FILE_SHARE_READ,
++			nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr );
++		if( source.value == INVALID_HANDLE_VALUE )
++			return HRESULT_FROM_WIN32( GetLastError() );
++		destination.value = CreateFileW( destinationPath.c_str(), GENERIC_WRITE, 0,
++			nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, nullptr );
++		if( destination.value == INVALID_HANDLE_VALUE )
++			return HRESULT_FROM_WIN32( GetLastError() );
++
++		unsigned char header[ headerBytes ]{};
++		DWORD read = 0;
++		if( !ReadFile( source.value, header, headerBytes, &read, nullptr ) )
++			return HRESULT_FROM_WIN32( GetLastError() );
++		if( read != headerBytes )
++			return HRESULT_FROM_WIN32( ERROR_HANDLE_EOF );
++
++		const std::uint32_t blockAlign = read16( header + 32 );
++		const std::uint64_t frameCount = endFrame - beginFrame;
++		if( frameCount > ( ( std::numeric_limits<std::uint32_t>::max )() - 36u ) / blockAlign )
++			return E_INVALIDARG;
++		const std::uint32_t dataBytes = static_cast<std::uint32_t>( frameCount * blockAlign );
++		write32( header + 4, 36u + dataBytes );
++		write32( header + 40, dataBytes );
++
++		DWORD written = 0;
++		if( !WriteFile( destination.value, header, headerBytes, &written, nullptr ) )
++			return HRESULT_FROM_WIN32( GetLastError() );
++		if( written != headerBytes )
++			return HRESULT_FROM_WIN32( ERROR_WRITE_FAULT );
++
++		LARGE_INTEGER offset{};
++		offset.QuadPart = static_cast<LONGLONG>( headerBytes + beginFrame * blockAlign );
++		if( !SetFilePointerEx( source.value, offset, nullptr, FILE_BEGIN ) )
++			return HRESULT_FROM_WIN32( GetLastError() );
++
++		std::vector<unsigned char> buffer( 1u << 20 );
++		std::uint64_t remaining = dataBytes;
++		while( remaining != 0 )
++		{
++			const DWORD requested = static_cast<DWORD>( std::min<std::uint64_t>( remaining, buffer.size() ) );
++			read = written = 0;
++			if( !ReadFile( source.value, buffer.data(), requested, &read, nullptr ) )
++				return HRESULT_FROM_WIN32( GetLastError() );
++			if( read != requested )
++				return HRESULT_FROM_WIN32( ERROR_HANDLE_EOF );
++			if( !WriteFile( destination.value, buffer.data(), read, &written, nullptr ) )
++				return HRESULT_FROM_WIN32( GetLastError() );
++			if( written != read )
++				return HRESULT_FROM_WIN32( ERROR_WRITE_FAULT );
++			remaining -= written;
++		}
++		if( !FlushFileBuffers( destination.value ) )
++			return HRESULT_FROM_WIN32( GetLastError() );
++		return S_OK;
++	}
++}
+diff --git a/Tools/PortableTests/Stage3Tests.cpp b/Tools/PortableTests/Stage3Tests.cpp
+new file mode 100644
+--- /dev/null
++++ b/Tools/PortableTests/Stage3Tests.cpp
+@@ -0,0 +1,102 @@
++#include "../../Examples/WhisperDesktop/ChunkPlan.h"
++#include "../../Examples/WhisperDesktop/JobJournal.h"
++#include <cstdio>
++#include <string>
++#include <vector>
++
++using namespace WhisperDesktop;
++static int failures = 0;
++#define CHECK(x) do { if(!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); ++failures; } } while(0)
++
++int main()
++{
++	const std::uint64_t second = Chunking::ticksPerSecond;
++	const auto plan = Chunking::makePlan( 1000 * second, 600 * second, 10 * second );
++	CHECK( plan.size() == 2 );
++	if( plan.size() == 2 )
++	{
++		CHECK( plan[0].inputBeginTicks == 0 && plan[0].inputEndTicks == 600 * second );
++		CHECK( plan[1].inputBeginTicks == 590 * second && plan[1].inputEndTicks == 1000 * second );
++		CHECK( plan[0].coreEndTicks == 595 * second );
++		CHECK( plan[1].coreBeginTicks == 595 * second );
++	}
++	CHECK( Chunking::validPlan( plan, 1000 * second ) );
++	CHECK( Chunking::makePlan( 0, 600 * second, 10 * second ).empty() );
++	CHECK( Chunking::makePlan( 100 * second, 0, 10 * second ).empty() );
++	CHECK( Chunking::makePlan( 100 * second, 10 * second, 10 * second ).empty() );
++	CHECK( Chunking::makePlan( 5 * second, 600 * second, 10 * second ).size() == 1 );
++
++	const auto oddOverlap = Chunking::makePlan( 100, 50, 5 );
++	CHECK( oddOverlap.size() == 3 );
++	for( std::size_t index = 1; index < oddOverlap.size(); ++index )
++		CHECK( oddOverlap[ index - 1 ].coreEndTicks == oddOverlap[ index ].coreBeginTicks );
++
++	std::vector<Chunking::ChunkResult> results( plan.size() );
++	results[0].successful = true;
++	results[1].successful = true;
++	results[0].cues.push_back( { 100 * second, 102 * second, "opening line" } );
++	results[0].cues.push_back( { 595 * second, 597 * second, "the refrain" } );
++	results[1].cues.push_back( { 5 * second, 7 * second, "the refrain" } );
++	results[1].cues.push_back( { 110 * second, 112 * second, "the refrain" } );
++	const auto merged = Chunking::merge( plan, results, 1000 * second );
++	CHECK( merged.complete );
++	CHECK( merged.cues.size() == 3 );
++	if( merged.cues.size() == 3 )
++	{
++		CHECK( merged.cues[0].begin == 100 * second );
++		CHECK( merged.cues[1].begin == 595 * second );
++		CHECK( merged.cues[2].begin == 700 * second );
++	}
++	results[1].successful = false;
++	CHECK( !Chunking::merge( plan, results, 1000 * second ).complete );
++
++	Journal::Record record;
++	record.jobId = 42;
++	record.engine = EngineKind::WhisperCppVulkan;
++	record.input = { "C:\\audio\\meeting.wav", 123456, 789, "" };
++	record.model = { "models/medium.bin", 987654, 987, "" };
++	record.outputPath = "C:\\audio\\meeting.srt";
++	record.language = "en";
++	record.profile = "vad=1;model=vad-small.onnx;ranges=0-1000,1200-2400";
++	for( const auto& chunk : plan )
++		record.chunks.push_back( { chunk, false, {}, {} } );
++	record.chunks[0].complete = true;
++	record.chunks[0].resultFile = "chunk-0000.srt";
++	record.chunks[0].resultSha256 = std::string( 64, 'b' );
++
++	CHECK( Journal::valid( record ) );
++	const std::string encoded = Journal::serialize( record );
++	CHECK( !encoded.empty() );
++	Journal::Record decoded;
++	CHECK( Journal::parse( encoded, decoded ) );
++	CHECK( Journal::matchesRequest( record, decoded ) );
++	CHECK( decoded.profile == record.profile );
++
++	Journal::Record changed = record;
++	changed.input.sizeBytes++;
++	CHECK( !Journal::matchesRequest( decoded, changed ) );
++	changed = record;
++	changed.profile = "vad=0";
++	CHECK( !Journal::matchesRequest( decoded, changed ) );
++	changed = record;
++	changed.language = "fa";
++	CHECK( !Journal::matchesRequest( decoded, changed ) );
++	changed = record;
++	changed.chunks[0].resultFile = "../outside.srt";
++	CHECK( !Journal::valid( changed ) );
++	changed = record;
++	changed.chunks[0].resultSha256 = "bad";
++	CHECK( !Journal::valid( changed ) );
++	changed = record;
++	changed.input.path.push_back( '\0' );
++	CHECK( !Journal::valid( changed ) );
++
++	std::string corrupted = encoded;
++	corrupted[0] = 'X';
++	CHECK( !Journal::parse( corrupted, decoded ) );
++	corrupted = encoded + "unknown\tfield\n";
++	CHECK( !Journal::parse( corrupted, decoded ) );
++
++	std::printf( failures ? "%d Stage 3 tests failed\n" : "All Stage 3 tests passed\n", failures );
++	return failures ? 1 : 0;
++}

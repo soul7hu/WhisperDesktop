@@ -46,6 +46,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Engine manifest tests did not compile' }
           ./engine-manifest-tests.exe
           if ($LASTEXITCODE -ne 0) { throw 'Engine manifest tests failed' }
+          g++ -std=c++17 -O2 Tools/PortableTests/Stage3Tests.cpp -o stage3-tests.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Stage 3 tests did not compile' }
+          ./stage3-tests.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Stage 3 tests failed' }
 
       - name: Set up .NET SDK
         uses: actions/setup-dotnet@v4
@@ -142,6 +146,7 @@ jobs:
           Apply-Patch 'patches/29-conservative-cross-window-repeat.patch'
           Apply-Patch 'patches/30-management-layer.patch'
           Apply-Patch 'patches/31-engine-adapter-dispatch.patch'
+          Apply-Patch 'patches/32-chunk-resume-foundation.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8
@@ -650,6 +655,15 @@ jobs:
 
       - name: Compile engine manifest tests with sanitizers
         run: g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer Tools/PortableTests/EngineManifestTests.cpp -o engine-manifest-tests
+
+      - name: Compile Stage 3 tests with sanitizers
+        run: g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer Tools/PortableTests/Stage3Tests.cpp -o stage3-tests
+
+      - name: Run sanitized Stage 3 tests
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ./stage3-tests
 
       - name: Run sanitized engine manifest tests
         env:

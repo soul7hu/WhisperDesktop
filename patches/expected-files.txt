@@ -10,8 +10,12 @@ Examples/WhisperDesktop/AppState.cpp
 Examples/WhisperDesktop/AppState.h
 Examples/WhisperDesktop/AudioVerify.h
 Examples/WhisperDesktop/CaptureDlg.cpp
+Examples/WhisperDesktop/ChunkPlan.h
 Examples/WhisperDesktop/EngineManifest.h
 Examples/WhisperDesktop/GgufCli.h
+Examples/WhisperDesktop/JobJournal.h
+Examples/WhisperDesktop/JobJournalStore.h
+Examples/WhisperDesktop/JobWorkspace.h
 Examples/WhisperDesktop/LoadModelDlg.cpp
 Examples/WhisperDesktop/LoadModelDlg.h
 Examples/WhisperDesktop/ManagementLayer.h
@@ -30,6 +34,7 @@ Examples/WhisperDesktop/Utils/miscUtils.cpp
 Examples/WhisperDesktop/Utils/miscUtils.h
 Examples/WhisperDesktop/VadPlan.h
 Examples/WhisperDesktop/VulkanCli.h
+Examples/WhisperDesktop/WavChunk.h
 Examples/WhisperDesktop/WhisperDesktop.cpp
 Examples/WhisperDesktop/WhisperDesktop.rc
 Examples/WhisperDesktop/WhisperDesktop.vcxproj
@@ -46,6 +51,7 @@ Tools/DtwScoreLayoutTests/DtwScoreLayoutTests.vcxproj
 Tools/PortableTests/AudioVerifyTests.h
 Tools/PortableTests/EngineManifestTests.cpp
 Tools/PortableTests/ManagementLayerTests.cpp
+Tools/PortableTests/Stage3Tests.cpp
 Tools/PortableTests/main.cpp
 Whisper/API/TranscribeStructs.h
 Whisper/API/iContext.cl.h
