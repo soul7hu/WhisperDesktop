@@ -2285,7 +2285,7 @@ static HRESULT runVulkanChunks(
 							const std::size_t length = end == std::string::npos ? savedData.size() - position : end - position;
 							const std::string line = savedData.substr( position, length );
 							position = end == std::string::npos ? savedData.size() : end + 1;
-							if( !line.empty() && !savedBatch.parse( line, waveName ) )
+							if( !line.empty() && !savedBatch.parse( line, waveName, true ) )
 							{
 								validRows = false;
 								break;
@@ -2389,7 +2389,7 @@ static HRESULT runVulkanChunks(
 						{
 							if( !line.empty() && line.front() == '{' )
 							{
-								if( !batch.parse( line, waveName ) )
+								if( !batch.parse( line, waveName, true ) )
 									return false;
 								resultData += line;
 								resultData.push_back( '\n' );

@@ -31,7 +31,8 @@ namespace WhisperDesktop::VulkanCli
 		{
 			return header && received && !failed && ( allowEmpty || !cues.empty() );
 		}
-		bool parse( const std::string& line, const std::string& expectedFile = "input.wav" )
+		bool parse( const std::string& line, const std::string& expectedFile = "input.wav",
+			bool allowEmptySegments = false )
 		{
 			if( failed || received ) { failed = true; return false; }
 			failed = true;
@@ -45,7 +46,8 @@ namespace WhisperDesktop::VulkanCli
 			else
 			{
 				if( !row.contains( "file" ) || row["file"] != expectedFile ||
-					!row.contains( "segments" ) || !row["segments"].is_array() ) return false;
+					!row.contains( "segments" ) || !row["segments"].is_array() ||
+					( !allowEmptySegments && row["segments"].empty() ) ) return false;
 				for( const auto& seg : row["segments"] )
 				{
 					if( !seg.contains( "t0_ms" ) || !seg["t0_ms"].is_number_unsigned() ||

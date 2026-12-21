@@ -54,7 +54,8 @@ int main()
 
 	WhisperDesktop::VulkanCli::Batch silentBatch;
 	CHECK( silentBatch.parse( R"({"type":"batch_header"})" ) );
-	CHECK( silentBatch.parse( R"({"file":"chunk-0001.wav","segments":[]})", "chunk-0001.wav" ) );
+	CHECK( !silentBatch.parse( R"({"file":"chunk-0001.wav","segments":[]})", "chunk-0001.wav" ) );
+	CHECK( silentBatch.parse( R"({"file":"chunk-0001.wav","segments":[]})", "chunk-0001.wav", true ) );
 	CHECK( silentBatch.complete( true ) );
 	CHECK( !silentBatch.complete() );
 

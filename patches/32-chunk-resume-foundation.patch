@@ -5698,7 +5698,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +							const std::size_t length = end == std::string::npos ? savedData.size() - position : end - position;
 +							const std::string line = savedData.substr( position, length );
 +							position = end == std::string::npos ? savedData.size() : end + 1;
-+							if( !line.empty() && !savedBatch.parse( line, waveName ) )
++							if( !line.empty() && !savedBatch.parse( line, waveName, true ) )
 +							{
 +								validRows = false;
 +								break;
@@ -5802,7 +5802,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +						{
 +							if( !line.empty() && line.front() == '{' )
 +							{
-+								if( !batch.parse( line, waveName ) )
++								if( !batch.parse( line, waveName, true ) )
 +									return false;
 +								resultData += line;
 +								resultData.push_back( '\n' );
@@ -8484,7 +8484,7 @@ diff --git a/Tools/PortableTests/Stage3Tests.cpp b/Tools/PortableTests/Stage3Tes
 new file mode 100644
 --- /dev/null
 +++ b/Tools/PortableTests/Stage3Tests.cpp
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,120 @@
 +#include "../../Examples/WhisperDesktop/ChunkPlan.h"
 +#include "../../Examples/WhisperDesktop/JobJournal.h"
 +#include "../../Examples/WhisperDesktop/GgufCli.h"
@@ -8541,7 +8541,8 @@ new file mode 100644
 +
 +	WhisperDesktop::VulkanCli::Batch silentBatch;
 +	CHECK( silentBatch.parse( R"({"type":"batch_header"})" ) );
-+	CHECK( silentBatch.parse( R"({"file":"chunk-0001.wav","segments":[]})", "chunk-0001.wav" ) );
++	CHECK( !silentBatch.parse( R"({"file":"chunk-0001.wav","segments":[]})", "chunk-0001.wav" ) );
++	CHECK( silentBatch.parse( R"({"file":"chunk-0001.wav","segments":[]})", "chunk-0001.wav", true ) );
 +	CHECK( silentBatch.complete( true ) );
 +	CHECK( !silentBatch.complete() );
 +
@@ -9845,7 +9846,7 @@ diff --git a/Examples/WhisperDesktop/VulkanCli.h b/Examples/WhisperDesktop/Vulka
 diff --git a/Examples/WhisperDesktop/GgufCli.h b/Examples/WhisperDesktop/GgufCli.h
 --- a/Examples/WhisperDesktop/GgufCli.h
 +++ b/Examples/WhisperDesktop/GgufCli.h
-@@ -1,89 +1,92 @@
+@@ -1,89 +1,94 @@
 -#pragma once
 -#include "VulkanCli.h"
 -#include "vendor/json.h"
@@ -9968,7 +9969,8 @@ diff --git a/Examples/WhisperDesktop/GgufCli.h b/Examples/WhisperDesktop/GgufCli
 +		{
 +			return header && received && !failed && ( allowEmpty || !cues.empty() );
 +		}
-+		bool parse( const std::string& line, const std::string& expectedFile = "input.wav" )
++		bool parse( const std::string& line, const std::string& expectedFile = "input.wav",
++			bool allowEmptySegments = false )
 +		{
 +			if( failed || received ) { failed = true; return false; }
 +			failed = true;
@@ -9982,7 +9984,8 @@ diff --git a/Examples/WhisperDesktop/GgufCli.h b/Examples/WhisperDesktop/GgufCli
 +			else
 +			{
 +				if( !row.contains( "file" ) || row["file"] != expectedFile ||
-+					!row.contains( "segments" ) || !row["segments"].is_array() ) return false;
++					!row.contains( "segments" ) || !row["segments"].is_array() ||
++					( !allowEmptySegments && row["segments"].empty() ) ) return false;
 +				for( const auto& seg : row["segments"] )
 +				{
 +					if( !seg.contains( "t0_ms" ) || !seg["t0_ms"].is_number_unsigned() ||
