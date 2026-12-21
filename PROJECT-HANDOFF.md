@@ -165,3 +165,10 @@ The previous reliability notes list additional unresolved areas, including full 
 - Completed-workspace cleanup now guards dynamic allocations and uses an RAII search handle so an allocation failure cannot terminate a completed transcription or leak the directory-search handle. Cleanup remains best-effort if the system cannot delete a file.
 - Both fixes are folded directly into `patches/32-chunk-resume-foundation.patch`, where the two files are first introduced. This keeps the clean-source reconstruction deterministic and avoids a follow-up patch targeting an intermediate file state.
 - Build #298 exposed the previous patch-layering mistake during clean reconstruction; portable tests passed, but the Windows clean-source stage rejected the extra patch. The follow-up approach removes patch 35 and applies these changes as part of patch 32.
+
+
+## 9. Stage 2 adapter-dispatch consistency
+
+- The direct CrispASR early return has been removed. CrispASR now reaches the same registered callback-adapter dispatch as built-in Whisper and both Vulkan engines; the underlying CrispASR implementation and its model/GPU settings remain unchanged.
+- Added a portable assertion that the CrispASR callback adapter reports completion and invokes its underlying implementation exactly once.
+- The complete Windows workflow is required to validate clean patch replay, application compilation and portable tests before continuing to deeper adapter extraction.

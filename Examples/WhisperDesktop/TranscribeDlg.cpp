@@ -3735,8 +3735,6 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
 		transcribeArgs.vulkanSkipReason = CA2W( WhisperDesktop::engineFallbackReason( enginePlan.fallback ), CP_UTF8 );
 	postJobStage( transcribeStageEnginePlanned );
 
-	if( enginePlan.selected == WhisperDesktop::EngineKind::CrispAsr )
-		return transcribeCrispAsr( reader, outputFile, format );
 
 	// The engine adapter registry invokes the chosen external engine once.
 	WhisperDesktop::CallbackEngineAdapter builtinAdapter( WhisperDesktop::EngineKind::BuiltinWhisper,

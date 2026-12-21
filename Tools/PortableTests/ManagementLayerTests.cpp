@@ -106,6 +106,11 @@ int main()
 	CHECK( registry.find( EngineKind::TranscribeCppVulkan ) == nullptr );
 	EngineInvocation invocation{ second.id, second.cancellation, { EngineKind::CrispAsr, EngineFallback::None } };
 	CHECK( crisp.execute( invocation ).status == EngineRunStatus::Completed );
+	int crispCallbackCalls = 0;
+	CallbackEngineAdapter callbackCrisp( EngineKind::CrispAsr, [&] { ++crispCallbackCalls; return 0; } );
+	EngineInvocation crispCallbackInvocation{ second.id, second.cancellation, { EngineKind::CrispAsr, EngineFallback::None } };
+	CHECK( callbackCrisp.execute( crispCallbackInvocation ).status == EngineRunStatus::Completed );
+	CHECK( crispCallbackCalls == 1 );
 
 
 	CallbackEngineAdapter callbackDone( EngineKind::BuiltinWhisper, [] { return 0; } );
