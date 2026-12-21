@@ -11787,8 +11787,8 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.rc b/Examples/WhisperDesktop
 +//
 +
 +VS_VERSION_INFO VERSIONINFO
-+ FILEVERSION 1,11,0,0
-+ PRODUCTVERSION 1,11,0,0
++ FILEVERSION 1,0,0,0
++ PRODUCTVERSION 1,0,0,0
 + FILEFLAGSMASK 0x3fL
 +#ifdef _DEBUG
 + FILEFLAGS 0x1L
@@ -11805,11 +11805,11 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.rc b/Examples/WhisperDesktop
 +        BEGIN
 +            VALUE "CompanyName", "const.me"
 +            VALUE "FileDescription", "OpenAI's Whisper automatic speech recognition (ASR) model"
-+            VALUE "FileVersion", "1.11.0.0"
++            VALUE "FileVersion", "1.0.0.0"
 +            VALUE "InternalName", "Whisper.dll"
 +            VALUE "LegalCopyright", "Copyright © const.me, 2022-2023"
 +            VALUE "OriginalFilename", "WhisperDesktop.exe"
-+            VALUE "ProductVersion", "1.11.0.0"
++            VALUE "ProductVersion", "1.0.0.0"
 +        END
 +    END
 +    BLOCK "VarFileInfo"
