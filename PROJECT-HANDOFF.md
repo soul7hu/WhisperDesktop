@@ -3,7 +3,7 @@
 Last reviewed: 2026-12-21
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
-Current branch HEAD at review: `dff6c224f408d85b6b6246083c070c4ca9ea838a`
+Current branch HEAD at review: `de1b1a313a53c1330e1f680be4d0b7bfe0e2f44e`
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`
 
 This file is the continuity record for future work sessions. Update it after substantial implementation stages, workflow fixes, and decisions. It complements (does not replace) `ARCHITECTURE-OVERHAUL.md`, `RELIABILITY_NOTES.md`, `TESTING-STATUS.md`, and the numbered patch history.
@@ -111,12 +111,12 @@ Do not replace working RTL logic or the transcript editor during further review.
 
 - Branch: `test/reliability-patches`.
 - Clean-source build starts from `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`.
-- The reliability workflow applies patches `01` through `34` in order. Patch `00` is historical, not an additional applied patch.
+- The reliability workflow applies patches `01` through `36` in order. Patch `00` is historical, not an additional applied patch.
 - `patches/expected-files.txt` verifies that the patch stack reproduces the source files in the candidate branch.
 - `scripts/regenerate_patches.py` documents how to preserve patch history and generate new patch boundaries. Do not regenerate historical patches casually or move the baseline without a deliberate migration.
-- Latest verified reliability run at this handoff: [run #296](https://github.com/soul7hu/WhisperDesktop/actions/runs/50768724048), commit `dff6c224f408d85b6b6246083c070c4ca9ea838a`, **success**.
-- Run #296 passed clean patch application/reconstruction, exact normalized source comparison, portable logic tests, DTW capture and word-boundary tests, ATL lifetime smoke tests, shader compile/regeneration, native WhisperDesktop and main examples, managed wrappers, both optional Vulkan CLI builds, Linux AddressSanitizer/UBSan tests, and both artifact uploads.
-- Artifacts from run #296: `WhisperDesktop-test-x64` (~39.5 MB) and `WhisperDesktop-test-source` (~13.6 MB). These are test artifacts, not a promoted stable release.
+- Last fully successful reliability run at this handoff: [run #299](https://github.com/soul7hu/WhisperDesktop/actions/runs/50781830324), commit `89da63ea48e9afc3b5f801ce1e9568fcf5499dad`, **success**. It passed the full ordered patch stack, exact source comparison, portable ASan/UBSan tests, DTW and ATL/Stage 3 Windows smoke tests, shaders, main app, managed wrappers, both optional Vulkan CLI builds, and artifact uploads.
+- Current candidate commit: `de1b1a313a53c1330e1f680be4d0b7bfe0e2f44e`. Run #305 is validating it. At last review it had passed portable ASan/UBSan, clean patch replay/exact comparison, DTW suites, ATL/Stage 3 file/journal smoke tests, shader regeneration, editor checks, main app and managed wrappers; the whisper.cpp Vulkan tool build was active, with transcribe.cpp Vulkan and artifact upload pending.
+- Artifacts from run #299: `WhisperDesktop-test-x64` (~39.5 MB) and `WhisperDesktop-test-source` (~13.6 MB). They are test artifacts, not a promoted stable release.
 - The upstream-watch workflow is read-only and its successful runs do not mean upstream changes were merged.
 
 ### Version-only correction (December 21, 2026)
@@ -187,3 +187,22 @@ The previous reliability notes list additional unresolved areas, including full 
 - The clean-build workflow copies `patches/expected-files.txt` from the candidate branch before applying numbered patches. The manifest is build metadata and must not itself be modified by patch 36; the updated 109-file manifest is supplied directly by that copy step.
 
 - The first Windows compile of patch 36 caught that `crispAsrLanguage` had been declared inside the old inline command builder. Its registry read is now explicitly retained before filling `CrispAsrCommand::Options`; the selected language and auto fallback remain unchanged.
+
+
+## 11. Reviews and audit reconciliation
+
+See [REVIEWS-AND-AUDITS.md](REVIEWS-AND-AUDITS.md) for the review/document map, numbered-patch history, and current status of F1–F6 and withdrawn findings. The original `AUDIT-FINDINGS.md` is preserved as a historical report at `4897149`, with a new current-candidate reconciliation appended to §10.
+
+Important reconciliations:
+- The separate arena branch Phase 2 commit `e09c1bf` is not a commit merged into this branch; equivalent architecture work was independently implemented in patches 30–36.
+- F1–F4 are resolved in the current patch/build workflow; F5 is fixed in current MEL source; F6 is partially unresolved.
+- The current close handler asks whether to stop and waits for the worker completion callback. The old forced-`ExitProcess` audit warning is stale.
+- The current workflow runs portable and Windows regression suites and is source-read-only; the old “CI runs zero tests and pushes its own source fixes” warning is historical.
+
+## 12. Next Stage 2 extraction
+
+After run #305 is fully green, continue with the shared external-process runner:
+- move the Win32 child-process/job-object/pipe/cancellation code out of the WTL/ATL dialog into a WTL-free helper;
+- retain child job-object containment, hidden output capture, callback line parsing, exit-code reporting and cancellation semantics;
+- add Windows smoke tests for successful output, nonzero exit, and cancellation;
+- then extract the CrispASR/Vulkan adapter implementations incrementally. Do not alter engine command lines, backend/GPU selection, model restore behavior, or chunk/resume while moving this shared runner.

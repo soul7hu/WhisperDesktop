@@ -485,3 +485,50 @@ compiled tree as `WhisperDesktop-test-source.zip`.
 * **F6** — broader BOM/CRLF normalisation. The `WhisperContext.h` instance is fixed; the rest
   is untouched to keep this change reviewable.
 
+
+
+## 10. Reconciliation against the current candidate (2026-12-21)
+
+The findings above are a historical snapshot at commit `4897149`, not a live list of bugs.
+The Phase 2 commit `e09c1bf` described in §9 belongs to the separate
+`arena/d7df97dd-whisperdesktop` branch. It was not itself merged into the current
+`test/reliability-patches` branch. Related management/architecture work was later implemented
+independently in the current numbered patches 30–36.
+
+Current-candidate reconciliation:
+
+- **F1 resolved:** the current workflow applies the ordered 01–36 patch stack to the pinned
+  master baseline and compares the reconstructed source tree against the candidate manifest.
+  Runs #299 and #305 passed both clean replay and exact source comparison.
+- **F2 resolved:** the current workflow no longer runs `fix-test-source.ps1`, commits build
+  output, or pushes generated source to the candidate branch.
+- **F3 resolved as a CI-process gap:** portable logic/management/engine-manifest/Stage 3 tests,
+  ASan/UBSan, DTW suites, ATL/CComObject and Windows file/journal smoke tests now execute.
+  Real audio and GPU coverage remain separate open gates.
+- **F4 resolved in current source/patches:** the DTW allocation path is guarded; the current
+  Stage 3 patch additionally makes WAV-slice allocation failures return `E_OUTOFMEMORY` and
+  makes completed workspace cleanup exception-safe with an RAII search handle.
+- **F5 resolved in current source:** the MEL final-window zero-fill now multiplies by
+  `sizeof(StereoSample)`. The old report-only recommendation is stale for this candidate.
+  Repeated start/stop, EOF and error stress testing remains open.
+- **F6 partially unresolved:** the workflow still contains a limited number of BOM/EOF
+  normalization steps. Broad normalization remains a low-priority cleanup, not a blocker for
+  current behavior.
+- **CrispASR dispatch bypass resolved:** patch 35 routes CrispASR through the common registered
+  callback adapter. Patch 36 extracts deterministic command serialization into
+  `CrispAsrCommand.h`; process lifecycle/model restore remain in the dialog.
+- **ATL module crash path addressed:** startup now initializes and retains the ATL module,
+  and the Windows ATL/CComObject smoke test passes. Confirmation with VAD on the user's own
+  Windows installation remains necessary.
+- **Old forced-exit warning superseded:** current `onWmClose` prompts the user, requests stop,
+  and closes only after the worker's completion callback. This is distinct from terminating an
+  external child CLI as part of cancellation/process containment.
+
+The audit's earlier withdrawals remain valid: the D3D11_BOX width/matcher claims in the
+CI-built tree, VAD calibration defect, token OOB claim, quantized embedding garbage-logit
+claim, Silero overlap/run-loss claim, `state.i` skipped-audio claim, dialog/worker lifetime
+claim and hybrid-DTW-loss claim were withdrawn after reinspection or faithful reproduction.
+Do not reintroduce them as current defects without new evidence.
+
+The dedicated [REVIEWS-AND-AUDITS.md](REVIEWS-AND-AUDITS.md) index maps the senior review,
+reliability notes and Stage 0–4 patch history to this current status.

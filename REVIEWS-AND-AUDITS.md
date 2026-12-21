@@ -1,0 +1,109 @@
+# WhisperDesktop — reviews and audit register
+
+Last reconciled: 2026-12-21  
+Candidate branch: `test/reliability-patches`  
+Candidate commit at reconciliation: `de1b1a313a53c1330e1f680be4d0b7bfe0e2f44e`  
+Release baseline: `master` at `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`
+
+This index records the review/audit work already represented in the repository. It distinguishes (a) historical review snapshots, (b) changes actually present in the current candidate patch stack, and (c) validation that still requires real audio or the user's hardware. A finding from an old report is not automatically a current bug.
+
+## 1. Review documents and what they cover
+
+| Document | Scope | How to use it |
+| --- | --- | --- |
+| [AUDIT-FINDINGS.md](AUDIT-FINDINGS.md) | Detailed senior audit, reproductions, withdrawn findings, and the historical Phase 2 review | Read the historical snapshot with the reconciliation in §2 below. |
+| [RELIABILITY_NOTES.md](RELIABILITY_NOTES.md) | Earlier failure hypotheses and reliability design notes | Historical engineering context; check later patches before carrying a concern forward. |
+| [ARCHITECTURE-OVERHAUL.md](ARCHITECTURE-OVERHAUL.md) | Decisions and the Stage 0–4 architecture plan | Current sequencing guide; keep C++ and the known GPU inference paths. |
+| [TESTING-STATUS.md](TESTING-STATUS.md) | Current CI evidence and real-world validation still outstanding | Current test/validation status; update after each verified run. |
+| [TECHNICAL_REFINEMENT.md](TECHNICAL_REFINEMENT.md) | Standalone offline Persian transcript refinement tool | Separate feature/review track; it does not replace the core Whisper engine. |
+| [PROJECT-HANDOFF.md](PROJECT-HANDOFF.md) | Cross-session project state and next actions | Update this after significant code, patch-stack, or audit changes. |
+
+## 2. Important provenance and historical caveats
+
+### The senior audit snapshot
+
+`AUDIT-FINDINGS.md` is headed **`test/reliability-patches @ 4897149`** and records the then-current master baseline `080e7e1`. Its Phase 2 subsection describes commit `e09c1bf` on `arena/d7df97dd-whisperdesktop`. That specific commit belongs to the separate arena branch; it must not be described as a commit merged into the current `test/reliability-patches` branch.
+
+The architecture work from that review was subsequently implemented or independently reintroduced on the current candidate through patches 30–36. The fact that the same ideas exist here does not change the provenance of the arena commit.
+
+The audit is unusually valuable because it records its own corrections. Keep the corrections: the original headline alleging a self-modifying CI/build mismatch was withdrawn after the workflow's fix-up step was examined; several supposed P0s/P1s were withdrawn after faithful source reproductions. Do not copy the report's earliest headline into a new bug list.
+
+### Current clean-build evidence
+
+The current workflow:
+- starts from the pinned master baseline;
+- applies numbered patches 01–36 in order;
+- compares the reconstructed source tree with the branch's expected source manifest;
+- executes portable, sanitizer, DTW, ATL, Stage 3 file/journal, shader, application, and optional Vulkan build steps;
+- does not commit or push source changes from CI.
+
+The manifest is copied from the candidate before applying the numbered patches. It is build metadata and must not be patched by patch 36.
+
+## 3. Findings reconciled against the current candidate
+
+| Historic item | Current status | Current evidence / caveat |
+| --- | --- | --- |
+| F1 — early patches did not faithfully reproduce the branch | **Resolved** | The present 01–36 patch stack is applied from the pinned clean baseline and compared against the candidate source manifest. Runs #299 and #305 passed clean reconstruction and exact source comparison. |
+| F2 — CI rewrote and pushed its own build output | **Resolved** | The current workflow contains no `fix-test-source.ps1`, source `git commit`, or source `git push` step. |
+| F3 — no tests were executed | **Resolved as a CI gap** | Portable tests, ASan/UBSan, DTW layout/reference tests, ATL/CComObject and Windows filesystem/journal smoke tests now execute. These still do not replace real audio/GPU tests. |
+| F4 — DTW allocation exception could escape | **Resolved in the source/patch stack** | The current DTW code has allocation exception handling; the current Stage 3 additions also harden no-throw WAV slicing and workspace cleanup. |
+| F5 — MEL final-window zero tail under-filled | **Resolved in current source** | Current `MelStreamer.cpp` zero-fills with `sizeof(StereoSample)`. The old audit's report-only status is historical. Repeated start/stop, EOF and error stress testing remains open. |
+| F6 — BOM/CRLF churn | **Partially unresolved / low priority** | The workflow retains limited normalization/EOF handling. Do not perform a broad source-format rewrite without reviewing all remaining paths. |
+| Reported ATL module crash in VAD buffer construction | **Code-level cause addressed; device confirmation outstanding** | ATL module initialization and lifetime are now tested; Windows smoke test covers CComObject construction/destruction. Confirm VAD on the user's actual Windows installation. |
+| Forced process exit when closing during transcription | **Historical warning superseded** | Current `onWmClose` asks whether to stop, requests stop, and closes after the worker status callback. Child CLI termination during cancellation is a separate, intentional process-containment action. |
+| CrispASR bypassed the common engine adapter | **Resolved in patch 35** | CrispASR now dispatches through the same callback adapter registry; the underlying backend/transcription implementation remains unchanged. |
+| CrispASR command builder lived inside WTL/ATL dialog code | **Deterministic command construction extracted in patch 36** | `CrispAsrCommand.h` is WTL-free and portable-tested. Process lifetime, settings lookup, model restore and file I/O remain application responsibilities. |
+
+### Findings explicitly withdrawn by the historic audit
+
+The senior audit withdrew its earlier claims about:
+- the DTW `D3D11_BOX.right` width bug and shipped-model matcher being broken in the CI-built program;
+- a VAD calibration-gate defect caused by an earlier inaccurate harness;
+- `tokens[j+1]` being out of bounds;
+- quantized `token_embedding` producing garbage logits;
+- Silero padding overlap and speech-run loss;
+- `state.i` skipping audio;
+- dialog destruction while a worker remained active;
+- hybrid decode dropping DTW.
+
+Those withdrawals are part of the audit record. Do not revive these as current defects without new evidence at the current commit.
+
+## 4. Numbered patch and review map
+
+The numbered patches capture several review and implementation streams. They are the current build/promotion input; master remains unchanged.
+
+| Patch range | Review / implementation stream |
+| --- | --- |
+| 01–04 | Reviewed performance/loader hardening, explicit math include, attention-dimension cast, and initial DTW/model-layout fixes. |
+| 05–07 | DTW capture-layout tests, reference-path and word-boundary behavior, follow-up code-review fixes. |
+| 08–12 | whisper.cpp Vulkan, GGUF/transcribe.cpp Vulkan, startup/output paths, window recovery, CLI compatibility and model routing. |
+| 13 | Technical refinement / standalone Persian text refinement support. |
+| 14–17 | CrispASR engine integration, model selection, backend detection and TheWhisper/backend compatibility. |
+| 18–22 | Audio verification/repair, conservative retry/repetition controls, digital-silence handling, and transactional verification. |
+| 23–29 | Stage 0/1 output transaction and cancellation, graceful close/worker lifetime, verifier tests, atomic audit-report staging, streaming silence map, uncertainty intervals, and conservative cross-window repetition. |
+| 30–31 | WTL-free management/job coordination, engine planning, adapter contracts and engine dispatch. |
+| 32 | Stage 3 chunk planning, journal, checkpoint, workspace lease, WAV slicing and resume. Includes the no-throw WAV allocation and cleanup hardening. |
+| 33–34 | Stage 4 result panel/output choices and native audio-review surface. |
+| 35 | CrispASR routed through the common registered engine adapter. |
+| 36 | CrispASR command-line serialization extracted to a portable helper and covered by tests. |
+
+## 5. Open validation and engineering gates
+
+These remain valid concerns despite green CI:
+
+1. **Real target GPU validation:** built-in DirectCompute, classic whisper.cpp Vulkan, GGUF/transcribe.cpp Vulkan, and CrispASR backend behavior on the RTX 3050 Ti, including speed, peak VRAM, accuracy and fallback selection. Do not infer this from CI.
+2. **Real audio parity:** English/Persian speech, songs and genuine refrains, silence, low-volume/noisy audio, word-level SRT, and VAD on representative material. Silero remains experimental and defaults off; songs should use the normal full-file Whisper path unless a real test proves parity.
+3. **Long recordings/resume:** a real prepared WAV over 45 minutes, stop after multiple checkpoints, restart and resume, corrupt/missing checkpoints, changed source/model/output/language/VAD profile, cancellation during a child process, and preservation of existing output.
+4. **Media/input coverage:** valid and truncated `.bin` and `.gguf`, FLAC/WAV/MP3 and Media Foundation decode, Unicode/spaced paths, live capture device loss and repeated start/stop.
+5. **Security/robustness:** hostile model/GGUF metadata fuzzing, tensor-offset/dimension overflow, UTF-8 byte sequences split across tokens, broad cross-thread synchronization/atomic review, and MEL shutdown stress.
+6. **GPU/algorithm edges:** quantized embedding/shader variants and logits, K-quants Q2_K–Q6_K FP16 expansion trade-off, `reshapedMatMul` scratch reuse, hybrid CPU build path, and NoContext prompt semantics.
+7. **Chunk performance:** current Vulkan chunking launches a separate CLI process for each chunk, reloading the model each time. Measure before considering a resident child process.
+
+## 6. Promotion rule
+
+Keep `master` as the release baseline. The candidate must pass the complete ordered-patch workflow and be reviewed as the exact branch source. Separate three kinds of evidence in every future status update:
+- **CI evidence** — clean reconstruction, tests, compilation and packaged artifacts.
+- **Source-review evidence** — code paths and logic inspected, with exact commit context.
+- **Device/audio evidence** — actual Windows/GPU runs and transcript comparisons.
+
+A green build is necessary, but it does not certify real-audio accuracy or GPU behavior.
