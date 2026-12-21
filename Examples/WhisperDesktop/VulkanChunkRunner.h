@@ -353,7 +353,7 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 						{
 							return processOutput.consumeLine(
 								line, settings.gguf, waveName, index, plan.size(), attempt, selectedDevice,
-								[&] { stage(); },
+								[&] { stage( 1 ); },
 								[&]( double value ) { progress( value ); } );
 						} );
 					if( runHr == S_FALSE && processOutput.betterDevice >= 0 &&

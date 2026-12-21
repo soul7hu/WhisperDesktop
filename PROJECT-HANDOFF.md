@@ -499,3 +499,10 @@ The production chunk loop was traced through WAV validation/slicing, request fin
 3. Complete Stage 4 manual engine selection plus independent per-engine settings UI, with tests for persistence and unavailable/incompatible engines.
 4. Keep a separate acceptance gate for a real >45-minute recording on the Windows RTX 3050 Ti: let a chunk checkpoint, Stop, close/reopen, Resume, verify saved-chunk reuse and final transcript. Do not mark this done based on CI.
 
+
+### Patch 50 first CI failure and correction — December 22, 2026
+
+- Workflow #333 / run ID `50929758947` failed in the Windows ATL test compile; Linux ASan/UBSan completed successfully.
+- Exact compiler diagnostic: `VulkanChunkRunner.h(356): error C2064`, because the extracted helper invoked the original stage callback with zero arguments while the existing callback contract and test supplied a `WPARAM`.
+- Correction: restore the original one-argument stage callback contract. The runner reports stage value `1`; the production dialog maps it to `transcribeStageVulkanRunning`, preserving the pre-extraction semantics. The Windows test callback remains compatible with its original signature.
+- This is a genuine compile integration issue, not a test assertion failure. The coverage is retained. Patch 50 validation remains pending a corrected full workflow run.

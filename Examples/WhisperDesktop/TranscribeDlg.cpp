@@ -2668,7 +2668,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 		chunkHr = VulkanChunkRunner::run( chunkRequest, transcribeArgs.cancelRequested,
 			resumeWorkspaceLease, resumeWorkspaceDirectory, chunkedCues, chunkNotes,
 			chunkSkipReason, chunkStopped, runChunkProcess,
-			[ this ]( ) { postJobStage( transcribeStageVulkanRunning ); },
+			[ this ]( WPARAM stage ) { postJobStage( stage == 1 ? transcribeStageVulkanRunning : stage ); },
 			[ this ]( double value ) { progressCallback( value ); } );
 		if( !chunkNotes.empty() )
 		{

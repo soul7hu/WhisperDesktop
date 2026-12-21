@@ -435,7 +435,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +		chunkHr = VulkanChunkRunner::run( chunkRequest, transcribeArgs.cancelRequested,
 +			resumeWorkspaceLease, resumeWorkspaceDirectory, chunkedCues, chunkNotes,
 +			chunkSkipReason, chunkStopped, runChunkProcess,
-+			[ this ]( ) { postJobStage( transcribeStageVulkanRunning ); },
++			[ this ]( WPARAM stage ) { postJobStage( stage == 1 ? transcribeStageVulkanRunning : stage ); },
  			[ this ]( double value ) { progressCallback( value ); } );
 +		if( !chunkNotes.empty() )
 +		{
@@ -806,7 +806,7 @@ new file mode 100644
 +						{
 +							return processOutput.consumeLine(
 +								line, settings.gguf, waveName, index, plan.size(), attempt, selectedDevice,
-+								[&] { stage(); },
++								[&] { stage( 1 ); },
 +								[&]( double value ) { progress( value ); } );
 +						} );
 +					if( runHr == S_FALSE && processOutput.betterDevice >= 0 &&
