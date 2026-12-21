@@ -47,6 +47,10 @@ transcription engine on demand.
 - Add Windows software-adapter tests and real-GPU smoke tests.
 
 ## Stage 4 — Improve the user experience
+- Offer an explicit engine choice at job start: automatic/recommended selection or a user-selected supported engine (built-in Whisper, whisper.cpp Vulkan, transcribe.cpp GGUF Vulkan, or CrispASR).
+- Show each engine's availability, model/input compatibility, relevant GPU/backend requirements, and any fallback reason before transcription; make unsupported or unavailable choices clear rather than silently substituting another engine.
+- Expose each engine's own settings in the UI and persist them independently, so switching engines does not overwrite another engine's saved configuration.
+- Keep all manual engine choices inside the same job coordination, cancellation, verification, and output-transaction path; manual selection must not bypass reliability safeguards.
 - Show the planned engine and explain why it was chosen.
 - Preview the exact destination and explicit Replace / Save numbered copy choices.
 - Replace completion pop-ups with an in-window result panel.
