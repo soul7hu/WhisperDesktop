@@ -67,4 +67,35 @@ namespace WhisperDesktop::WindowsFileHash
 		}
 		catch( ... ) { result.clear(); return E_OUTOFMEMORY; }
 	}
+
+	inline HRESULT toUtf8( const std::wstring& value, std::string& result ) noexcept
+	{
+		result.clear();
+		if( value.empty() )
+			return S_OK;
+		if( value.size() > static_cast<std::size_t>( ( std::numeric_limits<int>::max )() ) )
+			return E_INVALIDARG;
+		const int length = static_cast<int>( value.size() );
+		const int required = WideCharToMultiByte( CP_UTF8, WC_ERR_INVALID_CHARS,
+			value.data(), length, nullptr, 0, nullptr, nullptr );
+		if( required <= 0 )
+			return HRESULT_FROM_WIN32( GetLastError() );
+		try
+		{
+			result.resize( static_cast<std::size_t>( required ) );
+			if( WideCharToMultiByte( CP_UTF8, WC_ERR_INVALID_CHARS,
+				value.data(), length, result.data(), required, nullptr, nullptr ) != required )
+			{
+				result.clear();
+				return HRESULT_FROM_WIN32( GetLastError() );
+			}
+			return S_OK;
+		}
+		catch( ... )
+		{
+			result.clear();
+			return E_OUTOFMEMORY;
+		}
+	}
+
 }
