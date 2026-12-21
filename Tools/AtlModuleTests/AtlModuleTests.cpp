@@ -15,6 +15,7 @@
 #include "../../Examples/WhisperDesktop/ChunkPlan.h"
 #include "../../Examples/WhisperDesktop/ExternalProcessRunner.h"
 #include "../../Examples/WhisperDesktop/WindowsShortPath.h"
+#include "../../Examples/WhisperDesktop/WindowsVulkanEngineLocator.h"
 #include "../../Examples/WhisperDesktop/CrispAsrEngineLocator.h"
 
 namespace
@@ -421,6 +422,72 @@ namespace
 		CHECK( !WhisperDesktop::WindowsShortPath::isPrintableAsciiPath( L"C:\\\\Models\\\\\u4f60\u597d.gguf" ) );
 	}
 
+	void testVulkanEngineLocator( const TempDirectory& temp )
+	{
+		const std::wstring root = temp.path;
+		const std::wstring classicDirectory = root + L"\\vulkan";
+		const std::wstring ggufDirectory = root + L"\\gguf-vulkan";
+		CHECK( CreateDirectoryW( classicDirectory.c_str(), nullptr ) != FALSE );
+		CHECK( CreateDirectoryW( ggufDirectory.c_str(), nullptr ) != FALSE );
+		auto createFile = [&]( const std::wstring& path )
+		{
+			HANDLE file = CreateFileW( path.c_str(), GENERIC_WRITE, 0, nullptr,
+				CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr );
+			CHECK( file != INVALID_HANDLE_VALUE );
+			if( file == INVALID_HANDLE_VALUE ) return;
+			const char contents[] = "test engine";
+			DWORD written = 0;
+			CHECK( WriteFile( file, contents, sizeof( contents ) - 1, &written, nullptr ) != FALSE );
+			CHECK( written == sizeof( contents ) - 1 );
+			CloseHandle( file );
+		};
+		const std::wstring classicExe = classicDirectory + L"\\whisper-cli.exe";
+		const std::wstring ggufExe = ggufDirectory + L"\\transcribe-cli.exe";
+		createFile( classicExe );
+		createFile( ggufExe );
+
+		std::wstring resolved, reason;
+		CHECK( WhisperDesktop::WindowsVulkanEngineLocator::findInDirectory(
+			root, false, resolved, reason ) );
+		CHECK( resolved == classicExe && reason.empty() );
+		resolved.clear();
+		CHECK( WhisperDesktop::WindowsVulkanEngineLocator::findInDirectory(
+			root, true, resolved, reason ) );
+		CHECK( resolved == ggufExe && reason.empty() );
+
+		// An absent optional manifest retains the existing compatibility behavior.
+		const std::wstring manifest = root + L"\\engines.manifest";
+		CHECK( GetFileAttributesW( manifest.c_str() ) == INVALID_FILE_ATTRIBUTES );
+
+		// A present malformed manifest fails closed and exposes the verification reason.
+		HANDLE manifestFile = CreateFileW( manifest.c_str(), GENERIC_WRITE, 0, nullptr,
+			CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr );
+		CHECK( manifestFile != INVALID_HANDLE_VALUE );
+		if( manifestFile != INVALID_HANDLE_VALUE )
+		{
+			const char invalidManifest[] = "not-a-valid-engine-manifest\n";
+			DWORD written = 0;
+			CHECK( WriteFile( manifestFile, invalidManifest, sizeof( invalidManifest ) - 1, &written, nullptr ) != FALSE );
+			CHECK( written == sizeof( invalidManifest ) - 1 );
+			CloseHandle( manifestFile );
+			resolved.clear();
+			CHECK( !WhisperDesktop::WindowsVulkanEngineLocator::findInDirectory(
+				root, false, resolved, reason ) );
+			CHECK( resolved == classicExe );
+			CHECK( reason == L"the engine manifest is invalid" );
+			CHECK( DeleteFileW( manifest.c_str() ) != FALSE );
+		}
+
+		const std::wstring emptyRoot = root + L"\\empty-vulkan";
+		CHECK( CreateDirectoryW( emptyRoot.c_str(), nullptr ) != FALSE );
+		resolved.clear();
+		reason.clear();
+		CHECK( !WhisperDesktop::WindowsVulkanEngineLocator::findInDirectory(
+			emptyRoot, false, resolved, reason ) );
+		CHECK( resolved == emptyRoot + L"\\vulkan\\whisper-cli.exe" );
+		CHECK( reason.empty() );
+	}
+
 	void testExternalProcessRunner( const TempDirectory& temp )
 	{
 		wchar_t executablePath[ 32768 ]{};
@@ -546,6 +613,7 @@ int main( int argc, char** argv )
 		testJobWorkspace( temp );
 		testWindowsShortPath( temp );
 		testCrispAsrEngineLocator( temp );
+		testVulkanEngineLocator( temp );
 		testExternalProcessRunner( temp );
 	}
 

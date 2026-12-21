@@ -1,0 +1,326 @@
+diff --git a/Examples/WhisperDesktop/VulkanEngineLocator.h b/Examples/WhisperDesktop/VulkanEngineLocator.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/VulkanEngineLocator.h
+@@ -0,0 +1,50 @@
++#pragma once
++#include <string>
++
++namespace WhisperDesktop { namespace VulkanEngineLocator
++{
++	struct EngineLocation
++	{
++		const wchar_t* executableRelativePath;
++		const char* manifestRelativePath;
++	};
++
++	inline EngineLocation locationFor( bool gguf ) noexcept
++	{
++		return gguf
++			? EngineLocation{ L"gguf-vulkan\\transcribe-cli.exe", "gguf-vulkan/transcribe-cli.exe" }
++			: EngineLocation{ L"vulkan\\whisper-cli.exe", "vulkan/whisper-cli.exe" };
++	}
++
++	inline std::wstring combineApplicationPath(
++		const std::wstring& applicationDirectory, const wchar_t* relativePath )
++	{
++		std::wstring result = applicationDirectory;
++		if( !result.empty() && result.back() != L'\\' && result.back() != L'/' )
++			result += L'\\';
++		result += relativePath;
++		return result;
++	}
++
++	// Selects an engine path and applies its integrity check in a deterministic order.
++	// Callbacks keep this policy portable; the Windows wrapper supplies file/hash operations.
++	template<class Exists, class Verify>
++	inline bool findInDirectoryWithProbe(
++		const std::wstring& applicationDirectory, bool gguf,
++		std::wstring& executablePath, std::wstring& verificationReason,
++		Exists&& exists, Verify&& verify )
++	{
++		verificationReason.clear();
++		if( applicationDirectory.empty() )
++			return false;
++
++		const EngineLocation location = locationFor( gguf );
++		executablePath = combineApplicationPath( applicationDirectory, location.executableRelativePath );
++		if( !exists( executablePath ) )
++			return false;
++		if( !verify( applicationDirectory, executablePath,
++			std::string( location.manifestRelativePath ), verificationReason ) )
++			return false;
++		return true;
++	}
++} }
+
+diff --git a/Examples/WhisperDesktop/WindowsVulkanEngineLocator.h b/Examples/WhisperDesktop/WindowsVulkanEngineLocator.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/WindowsVulkanEngineLocator.h
+@@ -0,0 +1,29 @@
++#pragma once
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#include <string>
++#include "VulkanEngineLocator.h"
++#include "WindowsEngineManifest.h"
++
++namespace WhisperDesktop { namespace WindowsVulkanEngineLocator
++{
++	inline bool findInDirectory(
++		const std::wstring& applicationDirectory, bool gguf,
++		std::wstring& executablePath, std::wstring& verificationReason )
++	{
++		return VulkanEngineLocator::findInDirectoryWithProbe(
++			applicationDirectory, gguf, executablePath, verificationReason,
++			[]( const std::wstring& path )
++			{
++				return GetFileAttributesW( path.c_str() ) != INVALID_FILE_ATTRIBUTES;
++			},
++			[]( const std::wstring& directory, const std::wstring& executable,
++				const std::string& relativePath, std::wstring& reason )
++			{
++				return WindowsEngineManifest::verifyOptionalEngine(
++					directory, executable, relativePath, reason );
++			} );
++	}
++} }
+
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -7,9 +7,9 @@
+ #include "CrispAsrCommand.h"
+ #include "ExternalProcessRunner.h"
+ #include "WindowsShortPath.h"
+ #include "CrispAsrEngineLocator.h"
+-#include "WindowsEngineManifest.h"
++#include "WindowsVulkanEngineLocator.h"
+ #include "JobWorkspace.h"
+ #include "WavChunk.h"
+ #include "AudioVerify.h"
+ #include "AudioReviewStorage.h"
+@@ -548,24 +548,19 @@
+ 		verificationReason->Empty();
+ 	CString directory;
+ 	if( !getApplicationDirectory( directory ) )
+ 		return false;
+-	exePath = directory + ( gguf ? L"gguf-vulkan\\transcribe-cli.exe" : L"vulkan\\whisper-cli.exe" );
+-	if( !PathFileExists( exePath ) )
+-		return false;
++
++	std::wstring resolvedPath;
+ 	std::wstring reason;
+-	const std::string relativePath = gguf
+-		? "gguf-vulkan/transcribe-cli.exe" : "vulkan/whisper-cli.exe";
+-	if( !WhisperDesktop::WindowsEngineManifest::verifyOptionalEngine(
++	const bool found = WhisperDesktop::WindowsVulkanEngineLocator::findInDirectory(
+ 		std::wstring( directory.GetString(), (size_t)directory.GetLength() ),
+-		std::wstring( exePath.GetString(), (size_t)exePath.GetLength() ),
+-		relativePath, reason ) )
+-	{
+-		if( verificationReason != nullptr )
+-			*verificationReason = reason.c_str();
+-		return false;
+-	}
+-	return true;
++		gguf, resolvedPath, reason );
++	if( !resolvedPath.empty() )
++		exePath = resolvedPath.c_str();
++	if( verificationReason != nullptr && !reason.empty() )
++		*verificationReason = reason.c_str();
++	return found;
+ }
+ 
+ static bool findCrispAsrEngine( CString& exePath )
+ {
+
+diff --git a/Tools/PortableTests/EngineManifestTests.cpp b/Tools/PortableTests/EngineManifestTests.cpp
+--- a/Tools/PortableTests/EngineManifestTests.cpp
++++ b/Tools/PortableTests/EngineManifestTests.cpp
+@@ -1,5 +1,6 @@
+ #include "../../Examples/WhisperDesktop/EngineManifest.h"
++#include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
+ #include <cstdio>
+ #include <string>
+ #include <vector>
+ static int failures = 0;
+@@ -19,8 +20,76 @@
+ 	CHECK(!parse("WHEM\t2\n" + std::string("vulkan/whisper-cli.exe\t") + a, entries));
+ 	CHECK(!parse(std::string("WHEM\t1\n../bad.exe\t") + a + "\n", entries));
+ 	CHECK(!parse(good + "vulkan/whisper-cli.exe\t" + a + "\n", entries));
+ 	CHECK(!parse(std::string("WHEM\t1\nvulkan/whisper-cli.exe\tnot-a-hash\n"), entries));
++	{
++		using namespace WhisperDesktop::VulkanEngineLocator;
++		std::wstring executablePath = L"stale";
++		std::wstring reason = L"stale-reason";
++		std::vector<std::wstring> probes;
++		bool verifyCalled = false;
++		const bool found = findInDirectoryWithProbe(
++			L"C:\\Apps\\WhisperDesktop", false, executablePath, reason,
++			[&]( const std::wstring& path ) { probes.push_back( path ); return true; },
++			[&]( const std::wstring& directory, const std::wstring& executable,
++				const std::string& relativePath, std::wstring& verificationReason )
++			{
++				verifyCalled = true;
++				CHECK( directory == L"C:\\Apps\\WhisperDesktop" );
++				CHECK( executable == L"C:\\Apps\\WhisperDesktop\\vulkan\\whisper-cli.exe" );
++				CHECK( relativePath == "vulkan/whisper-cli.exe" );
++				verificationReason.clear();
++				return true;
++			} );
++		CHECK( found && verifyCalled && reason.empty() );
++		CHECK( probes.size() == 1 );
++		CHECK( executablePath == L"C:\\Apps\\WhisperDesktop\\vulkan\\whisper-cli.exe" );
++
++		verifyCalled = false;
++		probes.clear();
++		const bool ggufFound = findInDirectoryWithProbe(
++			L"C:\\Apps\\WhisperDesktop\\", true, executablePath, reason,
++			[&]( const std::wstring& path ) { probes.push_back( path ); return true; },
++			[&]( const std::wstring& directory, const std::wstring& executable,
++				const std::string& relativePath, std::wstring& verificationReason )
++			{
++				verifyCalled = true;
++				CHECK( directory == L"C:\\Apps\\WhisperDesktop\\" );
++				CHECK( executable == L"C:\\Apps\\WhisperDesktop\\gguf-vulkan\\transcribe-cli.exe" );
++				CHECK( relativePath == "gguf-vulkan/transcribe-cli.exe" );
++				verificationReason.clear();
++				return true;
++			} );
++		CHECK( ggufFound && verifyCalled );
++		CHECK( probes.size() == 1 );
++		CHECK( executablePath == L"C:\\Apps\\WhisperDesktop\\gguf-vulkan\\transcribe-cli.exe" );
++
++		verifyCalled = false;
++		reason = L"old-reason";
++		const bool missing = findInDirectoryWithProbe(
++			L"C:\\Apps\\WhisperDesktop", false, executablePath, reason,
++			[]( const std::wstring& ) { return false; },
++			[&]( const std::wstring&, const std::wstring&, const std::string&, std::wstring& )
++			{ verifyCalled = true; return true; } );
++		CHECK( !missing && !verifyCalled && reason.empty() );
++		CHECK( executablePath == L"C:\\Apps\\WhisperDesktop\\vulkan\\whisper-cli.exe" );
++
++		const bool rejected = findInDirectoryWithProbe(
++			L"C:\\Apps\\WhisperDesktop", false, executablePath, reason,
++			[]( const std::wstring& ) { return true; },
++			[]( const std::wstring&, const std::wstring&, const std::string&, std::wstring& why )
++			{ why = L"manifest rejected"; return false; } );
++		CHECK( !rejected && reason == L"manifest rejected" );
++
++		executablePath = L"keep-on-empty";
++		reason = L"old-reason";
++		const bool emptyRoot = findInDirectoryWithProbe(
++			L"", false, executablePath, reason,
++			[]( const std::wstring& ) { return true; },
++			[]( const std::wstring&, const std::wstring&, const std::string&, std::wstring& ) { return true; } );
++		CHECK( !emptyRoot && executablePath == L"keep-on-empty" && reason.empty() );
++	}
++
+ 	std::printf(failures ? "%d engine manifest tests failed\n" : "All engine manifest tests passed\n", failures);
+ 	return failures ? 1 : 0;
+ }
+ 
+
+diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlModuleTests.cpp
+--- a/Tools/AtlModuleTests/AtlModuleTests.cpp
++++ b/Tools/AtlModuleTests/AtlModuleTests.cpp
+@@ -14,8 +14,9 @@
+ #include "../../Examples/WhisperDesktop/OutputTransaction.h"
+ #include "../../Examples/WhisperDesktop/ChunkPlan.h"
+ #include "../../Examples/WhisperDesktop/ExternalProcessRunner.h"
+ #include "../../Examples/WhisperDesktop/WindowsShortPath.h"
++#include "../../Examples/WhisperDesktop/WindowsVulkanEngineLocator.h"
+ #include "../../Examples/WhisperDesktop/CrispAsrEngineLocator.h"
+ 
+ namespace
+ {
+@@ -420,8 +421,74 @@
+ 		CHECK( WhisperDesktop::WindowsShortPath::isPrintableAsciiPath( L"C:\\\\Models\\\\voice model.gguf" ) );
+ 		CHECK( !WhisperDesktop::WindowsShortPath::isPrintableAsciiPath( L"C:\\\\Models\\\\\u4f60\u597d.gguf" ) );
+ 	}
+ 
++	void testVulkanEngineLocator( const TempDirectory& temp )
++	{
++		const std::wstring root = temp.path;
++		const std::wstring classicDirectory = root + L"\\vulkan";
++		const std::wstring ggufDirectory = root + L"\\gguf-vulkan";
++		CHECK( CreateDirectoryW( classicDirectory.c_str(), nullptr ) != FALSE );
++		CHECK( CreateDirectoryW( ggufDirectory.c_str(), nullptr ) != FALSE );
++		auto createFile = [&]( const std::wstring& path )
++		{
++			HANDLE file = CreateFileW( path.c_str(), GENERIC_WRITE, 0, nullptr,
++				CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr );
++			CHECK( file != INVALID_HANDLE_VALUE );
++			if( file == INVALID_HANDLE_VALUE ) return;
++			const char contents[] = "test engine";
++			DWORD written = 0;
++			CHECK( WriteFile( file, contents, sizeof( contents ) - 1, &written, nullptr ) != FALSE );
++			CHECK( written == sizeof( contents ) - 1 );
++			CloseHandle( file );
++		};
++		const std::wstring classicExe = classicDirectory + L"\\whisper-cli.exe";
++		const std::wstring ggufExe = ggufDirectory + L"\\transcribe-cli.exe";
++		createFile( classicExe );
++		createFile( ggufExe );
++
++		std::wstring resolved, reason;
++		CHECK( WhisperDesktop::WindowsVulkanEngineLocator::findInDirectory(
++			root, false, resolved, reason ) );
++		CHECK( resolved == classicExe && reason.empty() );
++		resolved.clear();
++		CHECK( WhisperDesktop::WindowsVulkanEngineLocator::findInDirectory(
++			root, true, resolved, reason ) );
++		CHECK( resolved == ggufExe && reason.empty() );
++
++		// An absent optional manifest retains the existing compatibility behavior.
++		const std::wstring manifest = root + L"\\engines.manifest";
++		CHECK( GetFileAttributesW( manifest.c_str() ) == INVALID_FILE_ATTRIBUTES );
++
++		// A present malformed manifest fails closed and exposes the verification reason.
++		HANDLE manifestFile = CreateFileW( manifest.c_str(), GENERIC_WRITE, 0, nullptr,
++			CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr );
++		CHECK( manifestFile != INVALID_HANDLE_VALUE );
++		if( manifestFile != INVALID_HANDLE_VALUE )
++		{
++			const char invalidManifest[] = "not-a-valid-engine-manifest\n";
++			DWORD written = 0;
++			CHECK( WriteFile( manifestFile, invalidManifest, sizeof( invalidManifest ) - 1, &written, nullptr ) != FALSE );
++			CHECK( written == sizeof( invalidManifest ) - 1 );
++			CloseHandle( manifestFile );
++			resolved.clear();
++			CHECK( !WhisperDesktop::WindowsVulkanEngineLocator::findInDirectory(
++				root, false, resolved, reason ) );
++			CHECK( resolved == classicExe );
++			CHECK( reason == L"the engine manifest is invalid" );
++			CHECK( DeleteFileW( manifest.c_str() ) != FALSE );
++		}
++
++		const std::wstring emptyRoot = root + L"\\empty-vulkan";
++		CHECK( CreateDirectoryW( emptyRoot.c_str(), nullptr ) != FALSE );
++		resolved.clear();
++		reason.clear();
++		CHECK( !WhisperDesktop::WindowsVulkanEngineLocator::findInDirectory(
++			emptyRoot, false, resolved, reason ) );
++		CHECK( resolved == emptyRoot + L"\\vulkan\\whisper-cli.exe" );
++		CHECK( reason.empty() );
++	}
++
+ 	void testExternalProcessRunner( const TempDirectory& temp )
+ 	{
+ 		wchar_t executablePath[ 32768 ]{};
+ 		const DWORD executableCapacity = static_cast<DWORD>(
+@@ -545,8 +612,9 @@
+ 		testWavChunk( temp );
+ 		testJobWorkspace( temp );
+ 		testWindowsShortPath( temp );
+ 		testCrispAsrEngineLocator( temp );
++		testVulkanEngineLocator( temp );
+ 		testExternalProcessRunner( temp );
+ 	}
+ 
+ 	CComObject<ModuleProbe>* probe = nullptr;

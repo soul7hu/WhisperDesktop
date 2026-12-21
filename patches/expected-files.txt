@@ -40,6 +40,7 @@ Examples/WhisperDesktop/Utils/miscUtils.h
 Examples/WhisperDesktop/VadPlan.h
 Examples/WhisperDesktop/vendor/json.h
 Examples/WhisperDesktop/VulkanCli.h
+Examples/WhisperDesktop/VulkanEngineLocator.h
 Examples/WhisperDesktop/WavChunk.h
 Examples/WhisperDesktop/WhisperDesktop.cpp
 Examples/WhisperDesktop/WhisperDesktop.rc
@@ -48,6 +49,7 @@ Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 Examples/WhisperDesktop/WindowsEngineManifest.h
 Examples/WhisperDesktop/WindowsFileHash.h
 Examples/WhisperDesktop/WindowsShortPath.h
+Examples/WhisperDesktop/WindowsVulkanEngineLocator.h
 Tools/AtlModuleTests/AtlModuleTests.cpp
 Tools/AtlModuleTests/AtlModuleTests.vcxproj
 Tools/DtwAlignmentTests/DtwAlignmentTests.cpp

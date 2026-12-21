@@ -8,7 +8,7 @@
 #include "ExternalProcessRunner.h"
 #include "WindowsShortPath.h"
 #include "CrispAsrEngineLocator.h"
-#include "WindowsEngineManifest.h"
+#include "WindowsVulkanEngineLocator.h"
 #include "JobWorkspace.h"
 #include "WavChunk.h"
 #include "AudioVerify.h"
@@ -549,22 +549,17 @@ static bool findVulkanEngine( CString& exePath, bool gguf = false, CString* veri
 	CString directory;
 	if( !getApplicationDirectory( directory ) )
 		return false;
-	exePath = directory + ( gguf ? L"gguf-vulkan\\transcribe-cli.exe" : L"vulkan\\whisper-cli.exe" );
-	if( !PathFileExists( exePath ) )
-		return false;
+
+	std::wstring resolvedPath;
 	std::wstring reason;
-	const std::string relativePath = gguf
-		? "gguf-vulkan/transcribe-cli.exe" : "vulkan/whisper-cli.exe";
-	if( !WhisperDesktop::WindowsEngineManifest::verifyOptionalEngine(
+	const bool found = WhisperDesktop::WindowsVulkanEngineLocator::findInDirectory(
 		std::wstring( directory.GetString(), (size_t)directory.GetLength() ),
-		std::wstring( exePath.GetString(), (size_t)exePath.GetLength() ),
-		relativePath, reason ) )
-	{
-		if( verificationReason != nullptr )
-			*verificationReason = reason.c_str();
-		return false;
-	}
-	return true;
+		gguf, resolvedPath, reason );
+	if( !resolvedPath.empty() )
+		exePath = resolvedPath.c_str();
+	if( verificationReason != nullptr && !reason.empty() )
+		*verificationReason = reason.c_str();
+	return found;
 }
 
 static bool findCrispAsrEngine( CString& exePath )
