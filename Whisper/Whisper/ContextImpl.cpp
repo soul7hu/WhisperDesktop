@@ -674,8 +674,7 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 				__func__, to_timestamp( seek ).c_str(), to_timestamp( seek + advance ).c_str(),
 				evidence.peak, evidence.rms );
 			prompt_past.clear();
-			history.previous.clear();
-			history.repeated = false;
+			history = Fallback::History{};
 			seek += advance;
 			silentWindowsSkipped++;
 			silentCentisecondsSkipped += advance;
@@ -839,12 +838,14 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 				attempt + 1, temperature, (int)loop, score, Fallback::entropy( textIds ) );
 			continue;
 		}
-		history.accept( textIds );
+		const bool nearRepeat = history.accept( textIds );
+		if( nearRepeat )
+			logDebug( u8"%s: near-repeat across adjacent audio windows; preserving output and clearing prompt history", __func__ );
 		best.tokens = tokens_cur;
 		best.resultLen = result_len;
 		best.seekDelta = seek_delta;
 		best.temperature = temperature;
-		best.fresh = attempt != 0 || textIds.empty() || history.repeated;
+		best.fresh = attempt != 0 || textIds.empty() || nearRepeat;
 		haveBest = true;
 		break;
 		}	// attempts

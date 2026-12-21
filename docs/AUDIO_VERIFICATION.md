@@ -72,3 +72,12 @@ and vocal performance changes can affect the comparison. The fresh decode uses t
 Whisper model, so it is not an independent model opinion. When any evidence is uncertain, the
 original subtitle span is retained. Real recordings, especially Persian speech and music, must be
 tested before considering the thresholds calibrated.
+
+## Built-in decoder repeat guard
+
+The built-in decoder distinguishes repetition inside one audio window from similarity between
+adjacent windows. A long periodic token tail within a single window can still trigger the normal
+retry sequence. Similar or identical text in the preceding accepted window is only written to
+the debug log: it is not grounds for rejecting the current decode, because repeated lyrics and
+genuine refrains are common. The accepted text is retained, while prompt history is cleared
+before the next window so one refrain does not bias the following decode.

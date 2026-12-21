@@ -131,6 +131,7 @@ jobs:
           Apply-Patch 'patches/26-atomic-audit-report-staging.patch'
           Apply-Patch 'patches/27-streaming-digital-silence-map.patch'
           Apply-Patch 'patches/28-uncertain-interval-recording.patch'
+          Apply-Patch 'patches/29-conservative-cross-window-repeat.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8

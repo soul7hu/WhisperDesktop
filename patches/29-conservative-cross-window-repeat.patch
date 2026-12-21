@@ -1,0 +1,77 @@
+diff --git a/Whisper/Whisper/DecodeFallback.h b/Whisper/Whisper/DecodeFallback.h
+--- a/Whisper/Whisper/DecodeFallback.h
++++ b/Whisper/Whisper/DecodeFallback.h
+@@ -52,14 +52,17 @@
+ 	struct History
+ 	{
+ 		std::vector<int> previous;
+-		bool repeated = false;
++		bool nearRepeat = false;
+ 		bool suspect( const std::vector<int>& text ) const
+ 		{
+-			return periodicTail( text ) || ( repeated && similar( previous, text ) );
++			// Cross-window similarity can be a real refrain; only an internal periodic tail retries.
++			return periodicTail( text );
+ 		}
+-		void accept( const std::vector<int>& text )
++		bool accept( const std::vector<int>& text )
+ 		{
+-			repeated = similar( previous, text );
++			nearRepeat = similar( previous, text );
+ 			previous = text;
++			return nearRepeat;
+ 		}
+ 	};
+diff --git a/Whisper/Whisper/ContextImpl.cpp b/Whisper/Whisper/ContextImpl.cpp
+--- a/Whisper/Whisper/ContextImpl.cpp
++++ b/Whisper/Whisper/ContextImpl.cpp
+@@ -674,8 +674,7 @@
+ 				evidence.peak, evidence.rms );
+ 			prompt_past.clear();
+-			history.previous.clear();
+-			history.repeated = false;
++			history = Fallback::History{};
+ 			seek += advance;
+ 			silentWindowsSkipped++;
+ 			silentCentisecondsSkipped += advance;
+@@ -839,12 +838,14 @@
+ 				attempt + 1, temperature, (int)loop, score, Fallback::entropy( textIds ) );
+ 			continue;
+ 		}
+-		history.accept( textIds );
++		const bool nearRepeat = history.accept( textIds );
++		if( nearRepeat )
++			logDebug( u8"%s: near-repeat across adjacent audio windows; preserving output and clearing prompt history", __func__ );
+ 		best.tokens = tokens_cur;
+ 		best.resultLen = result_len;
+ 		best.seekDelta = seek_delta;
+ 		best.temperature = temperature;
+-		best.fresh = attempt != 0 || textIds.empty() || history.repeated;
++		best.fresh = attempt != 0 || textIds.empty() || nearRepeat;
+ 		haveBest = true;
+ 		break;
+ 		}	// attempts
+diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
+--- a/Tools/PortableTests/main.cpp
++++ b/Tools/PortableTests/main.cpp
+@@ -483,11 +483,14 @@
+ 	{
+ 		Whisper::Fallback::History h;
+ 		std::vector<int> phrase = { 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16 };
+-		h.accept( phrase );
+ 		CHECK_TRUE( !h.suspect( phrase ) );
+-		h.accept( phrase );
++		CHECK_TRUE( !h.accept( phrase ) ); // first accepted window has no predecessor
++		CHECK_TRUE( !h.suspect( phrase ) );
++		CHECK_TRUE( h.accept( phrase ) ); // matching next window is diagnostic, not a retry
++		CHECK_TRUE( !h.suspect( phrase ) ); // a genuine refrain remains acceptable
+ 		phrase[6] = 99;
+-		CHECK_TRUE( h.suspect( phrase ) );
+-		h.accept( {} );
++		CHECK_TRUE( !h.suspect( phrase ) );
++		CHECK_TRUE( h.accept( phrase ) ); // near-identical cross-window text is also preserved
++		CHECK_TRUE( !h.suspect( phrase ) );
++		CHECK_TRUE( !h.accept( {} ) ); // an empty window resets the comparison
+ 		CHECK_TRUE( !h.suspect( phrase ) );
+ 		std::vector<int> loop;
+ 		for( int i = 0; i < 4; ++i ) loop.insert( loop.end(), phrase.begin(), phrase.end() );

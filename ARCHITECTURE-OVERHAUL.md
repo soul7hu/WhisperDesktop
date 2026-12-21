@@ -69,3 +69,6 @@ future Rust utility or headless component if a concrete benefit justifies it.
   pre-scan transcript text before any second full-file PCM load, and publish audit reports only after
   a complete staged write. Audit-file errors warn without invalidating the transcript.
 - Windows runtime and real GPU behavior remain pending CI and user-device validation.
+
+- Stage 1 repeat guard: only periodic loops inside one decode window trigger retries; near-identical
+  text across adjacent windows is logged and preserved as potentially genuine repeated speech or lyrics.

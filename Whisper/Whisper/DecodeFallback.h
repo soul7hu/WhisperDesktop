@@ -69,15 +69,17 @@ namespace Whisper { namespace Fallback
 	struct History
 	{
 		std::vector<int> previous;
-		bool repeated = false;
+		bool nearRepeat = false;
 		bool suspect( const std::vector<int>& text ) const
 		{
-			return periodicTail( text ) || ( repeated && similar( previous, text ) );
+			// Cross-window similarity can be a real refrain; only an internal periodic tail retries.
+			return periodicTail( text );
 		}
-		void accept( const std::vector<int>& text )
+		bool accept( const std::vector<int>& text )
 		{
-			repeated = similar( previous, text );
+			nearRepeat = similar( previous, text );
 			previous = text;
+			return nearRepeat;
 		}
 	};
 

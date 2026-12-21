@@ -483,12 +483,16 @@ int main()
 	{
 		Whisper::Fallback::History h;
 		std::vector<int> phrase = { 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16 };
-		h.accept( phrase );
 		CHECK_TRUE( !h.suspect( phrase ) );
-		h.accept( phrase );
+		CHECK_TRUE( !h.accept( phrase ) ); // first accepted window has no predecessor
+		CHECK_TRUE( !h.suspect( phrase ) );
+		CHECK_TRUE( h.accept( phrase ) ); // matching next window is diagnostic, not a retry
+		CHECK_TRUE( !h.suspect( phrase ) ); // a genuine refrain remains acceptable
 		phrase[6] = 99;
-		CHECK_TRUE( h.suspect( phrase ) );
-		h.accept( {} );
+		CHECK_TRUE( !h.suspect( phrase ) );
+		CHECK_TRUE( h.accept( phrase ) ); // near-identical cross-window text is also preserved
+		CHECK_TRUE( !h.suspect( phrase ) );
+		CHECK_TRUE( !h.accept( {} ) ); // an empty window resets the comparison
 		CHECK_TRUE( !h.suspect( phrase ) );
 		std::vector<int> loop;
 		for( int i = 0; i < 4; ++i ) loop.insert( loop.end(), phrase.begin(), phrase.end() );
