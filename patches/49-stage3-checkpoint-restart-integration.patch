@@ -1,0 +1,208 @@
+diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlModuleTests.cpp
+--- a/Tools/AtlModuleTests/AtlModuleTests.cpp
++++ b/Tools/AtlModuleTests/AtlModuleTests.cpp
+@@ -17,6 +17,7 @@
+ #include "../../Examples/WhisperDesktop/WindowsShortPath.h"
+ #include "../../Examples/WhisperDesktop/WindowsVulkanEngineLocator.h"
+ #include "../../Examples/WhisperDesktop/CrispAsrEngineLocator.h"
++#include "../../Examples/WhisperDesktop/VulkanChunkResult.h"
+ 
+ namespace
+ {
+@@ -349,6 +350,163 @@
+ 		WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( changedDirectory );
+ 	}
+ 
++
++	void testChunkRestartLifecycle( const TempDirectory& temp )
++	{
++		using namespace WhisperDesktop;
++		const std::wstring sourcePath = temp.file( L"restart-source.wav" );
++		const std::wstring modelPath = temp.file( L"restart-model.bin" );
++		const std::wstring outputPath = temp.file( L"restart-output.srt" );
++		CHECK( writeFile( sourcePath, "restart integration source" ) );
++		CHECK( writeFile( modelPath, "restart integration model" ) );
++		CHECK( writeFile( outputPath, "previous transcript" ) );
++
++		Journal::Record request;
++		request.jobId = 2001;
++		request.engine = EngineKind::WhisperCppVulkan;
++		CHECK( buildFingerprint( sourcePath, request.input ) );
++		CHECK( buildFingerprint( modelPath, request.model ) );
++		CHECK( SUCCEEDED( WindowsFileHash::toUtf8( outputPath, request.outputPath ) ) );
++		request.language = "en";
++		request.profile = "stage3-restart-integration=v1";
++		const std::uint64_t second = Chunking::ticksPerSecond;
++		const auto plan = Chunking::makePlan( 100 * second, 60 * second, 10 * second );
++		CHECK( plan.size() == 2 );
++		for( const auto& chunk : plan )
++			request.chunks.push_back( { chunk, false, {}, {} } );
++		CHECK( Journal::valid( request ) );
++
++		wchar_t executableBuffer[ 32768 ]{};
++		const DWORD executableLength = GetModuleFileNameW( nullptr, executableBuffer, 32768 );
++		CHECK( executableLength > 0 && executableLength < 32768 );
++		if( executableLength == 0 || executableLength >= 32768 )
++			return;
++		const std::wstring executable( executableBuffer, executableLength );
++		auto widenAscii = []( const std::string& value ) { return std::wstring( value.begin(), value.end() ); };
++		std::atomic<bool> cancel{ false };
++		auto runMockChunk = [&]( const std::string& resultName, const std::string& markerName,
++			const char* mode, int childExit, DWORD& processExit ) -> HRESULT
++		{
++			const std::wstring command = L"\"" + executable + L"\" --mock-chunk-child \"" +
++				widenAscii( resultName ) + L"\" \"" + widenAscii( markerName ) + L"\" " +
++				widenAscii( mode ) + L" " + std::to_wstring( childExit );
++			return ExternalProcess::runHiddenProcess( command, temp.path.c_str(), cancel, processExit,
++				[]( const std::string& ) { return true; } );
++		};
++
++		std::wstring directory, journalPath;
++		Journal::Record active;
++		HANDLE lease = INVALID_HANDLE_VALUE;
++		CHECK( SUCCEEDED( JobWorkspace::prepare( request, directory, journalPath, active, lease ) ) );
++		if( lease == INVALID_HANDLE_VALUE )
++			return;
++
++		DWORD childExit = 0xffffffffu;
++		CHECK( runMockChunk( "chunk-0000.srt", "chunk-0000.count", "first", 0, childExit ) == S_OK );
++		CHECK( childExit == 0 );
++		std::string firstData;
++		CHECK( readFile( temp.file( L"chunk-0000.srt" ), firstData ) );
++		std::vector<VulkanCli::Cue> firstCues;
++		CHECK( VulkanChunkResult::parseSrtResult( firstData, firstCues ) && firstCues.size() == 1 );
++
++		std::string firstHash;
++		CHECK( SUCCEEDED( JobWorkspace::writeCheckpointAtomic( directory, "chunk-0000.srt", firstData, firstHash ) ) );
++		active.chunks[0].complete = true;
++		active.chunks[0].resultFile = "chunk-0000.srt";
++		active.chunks[0].resultSha256 = firstHash;
++		CHECK( SUCCEEDED( JournalStore::saveAtomic( journalPath, active ) ) );
++
++		// A stop after chunk 0 discards the staged transcript but retains the checkpoint.
++		{
++			OutputTransaction interrupted;
++			CHECK( SUCCEEDED( interrupted.begin( outputPath ) ) );
++			CHECK( SUCCEEDED( interrupted.file().Write( "unpublished partial result", 27 ) ) );
++		}
++		std::string outputData;
++		CHECK( readFile( outputPath, outputData ) && outputData == "previous transcript" );
++		std::string firstCount;
++		CHECK( readFile( temp.file( L"chunk-0000.count" ), firstCount ) && firstCount == "1" );
++		JobWorkspace::releaseLease( lease );
++
++		// Resume as a new job: only the unfinished second chunk may execute.
++		Journal::Record resumedRequest = request;
++		resumedRequest.jobId = 2002;
++		std::wstring resumedDirectory, resumedJournal;
++		Journal::Record resumed;
++		HANDLE resumedLease = INVALID_HANDLE_VALUE;
++		CHECK( SUCCEEDED( JobWorkspace::prepare( resumedRequest, resumedDirectory, resumedJournal, resumed, resumedLease ) ) );
++		CHECK( resumedLease != INVALID_HANDLE_VALUE && resumedDirectory == directory );
++		if( resumedLease == INVALID_HANDLE_VALUE )
++		{
++			JobWorkspace::cleanupCompletedWorkspace( directory );
++			return;
++		}
++		CHECK( resumed.jobId == 2002 && resumed.chunks.size() == 2 );
++		CHECK( resumed.chunks[0].complete && !resumed.chunks[1].complete );
++		std::string resumedFirstData;
++		CHECK( readFile( directory + L"\\chunk-0000.srt", resumedFirstData ) );
++		std::vector<VulkanCli::Cue> resumedFirstCues;
++		CHECK( VulkanChunkResult::parseSrtResult( resumedFirstData, resumedFirstCues ) && resumedFirstCues.size() == 1 );
++		CHECK( readFile( temp.file( L"chunk-0000.count" ), firstCount ) && firstCount == "1" );
++
++		// A nonzero child exit and malformed output must not complete chunk 1.
++		childExit = 0xffffffffu;
++		CHECK( runMockChunk( "chunk-0001.srt", "chunk-0001.count", "second", 7, childExit ) == S_OK );
++		CHECK( childExit == 7 && !resumed.chunks[1].complete );
++		childExit = 0xffffffffu;
++		CHECK( runMockChunk( "chunk-0001.srt", "chunk-0001.count", "invalid", 0, childExit ) == S_OK );
++		CHECK( childExit == 0 );
++		std::string invalidData;
++		CHECK( readFile( temp.file( L"chunk-0001.srt" ), invalidData ) );
++		std::vector<VulkanCli::Cue> invalidCues;
++		CHECK( !VulkanChunkResult::parseSrtResult( invalidData, invalidCues ) );
++		CHECK( !resumed.chunks[1].complete );
++
++		// Only a clean exit plus valid SRT is allowed to create the second checkpoint.
++		childExit = 0xffffffffu;
++		CHECK( runMockChunk( "chunk-0001.srt", "chunk-0001.count", "second", 0, childExit ) == S_OK );
++		CHECK( childExit == 0 );
++		std::string secondData;
++		CHECK( readFile( temp.file( L"chunk-0001.srt" ), secondData ) );
++		std::vector<VulkanCli::Cue> secondCues;
++		CHECK( VulkanChunkResult::parseSrtResult( secondData, secondCues ) && secondCues.size() == 1 );
++		std::string secondHash;
++		CHECK( SUCCEEDED( JobWorkspace::writeCheckpointAtomic( directory, "chunk-0001.srt", secondData, secondHash ) ) );
++		resumed.chunks[1].complete = true;
++		resumed.chunks[1].resultFile = "chunk-0001.srt";
++		resumed.chunks[1].resultSha256 = secondHash;
++		CHECK( SUCCEEDED( JournalStore::saveAtomic( resumedJournal, resumed ) ) );
++		std::string secondCount;
++		CHECK( readFile( temp.file( L"chunk-0001.count" ), secondCount ) && secondCount == "3" );
++		CHECK( readFile( temp.file( L"chunk-0000.count" ), firstCount ) && firstCount == "1" );
++
++		std::vector<Chunking::ChunkResult> results( 2 );
++		results[0].successful = results[1].successful = true;
++		for( const auto& cue : resumedFirstCues )
++			results[0].cues.push_back( { cue.begin, cue.end, cue.text } );
++		for( const auto& cue : secondCues )
++			results[1].cues.push_back( { cue.begin, cue.end, cue.text } );
++		const auto merged = Chunking::merge( plan, results, 100 * second );
++		CHECK( merged.complete && merged.cues.size() == 2 );
++		if( merged.cues.size() == 2 )
++		{
++			CHECK( merged.cues[0].begin == 10 * second );
++			CHECK( merged.cues[1].begin == 60 * second );
++		}
++
++		// The original destination changes only after both chunks are valid and merged.
++		OutputTransaction completed;
++		CHECK( SUCCEEDED( completed.begin( outputPath ) ) );
++		const std::string published = "1\n00:00:10,000 --> 00:00:12,000\nfirst chunk\n\n" +
++			"2\n00:01:00,000 --> 00:01:02,000\nsecond chunk\n";
++		CHECK( SUCCEEDED( completed.file().Write( published.data(), static_cast<DWORD>( published.size() ) ) ) );
++		CHECK( SUCCEEDED( completed.publishTranscript( true ) ) );
++		CHECK( readFile( outputPath, outputData ) && outputData == published );
++
++		JobWorkspace::releaseLease( resumedLease );
++		JobWorkspace::cleanupCompletedWorkspace( directory );
++	}
++
+ 	void testCrispAsrEngineLocator( const TempDirectory& temp )
+ 	{
+ 		const std::wstring root = temp.path;
+@@ -607,6 +765,24 @@
+ 		}
+ 		return 0;
+ 	}
++
++	if( argc == 6 && std::strcmp( argv[1], "--mock-chunk-child" ) == 0 )
++	{
++		const std::wstring resultPath( argv[2], argv[2] + std::strlen( argv[2] ) );
++		const std::wstring markerPath( argv[3], argv[3] + std::strlen( argv[3] ) );
++		const std::string mode( argv[4] );
++		const std::string content = mode == "first" ?
++			"1\n00:00:10,000 --> 00:00:12,000\nfirst chunk\n\n" :
++			( mode == "second" ? "1\n00:00:10,000 --> 00:00:12,000\nsecond chunk\n\n" : "not a valid SRT result\n" );
++		if( !writeFile( resultPath, content ) ) return 8;
++		std::string previous;
++		int count = readFile( markerPath, previous ) ? std::atoi( previous.c_str() ) : 0;
++		++count;
++		if( !writeFile( markerPath, std::to_string( count ) ) ) return 9;
++		std::puts( "mock-chunk-process-finished" );
++		std::fflush( stdout );
++		return std::atoi( argv[5] );
++	}
+ 	CAppModule module;
+ 	HRESULT hr = module.Init( nullptr, GetModuleHandleW( nullptr ) );
+ 	if( FAILED( hr ) )
+@@ -628,6 +804,7 @@
+ 		testOutputTransaction( temp );
+ 		testWavChunk( temp );
+ 		testJobWorkspace( temp );
++		testChunkRestartLifecycle( temp );
+ 		testWindowsShortPath( temp );
+ 		testCrispAsrEngineLocator( temp );
+ 		testVulkanEngineLocator( temp );

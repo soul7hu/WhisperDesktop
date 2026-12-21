@@ -422,3 +422,15 @@ Acceptance checks:
 9. Add only the focused test seam needed; avoid changing chunk policy, CLI arguments, inference, or current engine behavior.
 
 After patch 49, run the full workflow and update this handoff. The next external validation gate after the test passes remains a real Windows run with a >45-minute WAV, actual CLI/model/GPU, deliberate stop after at least one saved chunk, application restart, and successful resume.
+
+
+### Patch 49 implementation checkpoint — December 21, 2026
+
+**Status: deterministic Windows restart/process integration test added; full workflow validation pending.**
+
+- Patch: 49-stage3-checkpoint-restart-integration.patch.
+- Added testChunkRestartLifecycle to the Windows ATL test program. It uses an actual child process (the test executable in mock-CLI mode) plus the production ExternalProcessRunner, JobWorkspace, JournalStore, VulkanChunkResult, ChunkPlan, and OutputTransaction helpers.
+- Scenario: first chunk succeeds and is saved; an uncommitted output transaction is discarded; the workspace lease is released; a new job ID resumes the same workspace and reuses chunk 0; chunk 1 first exits nonzero, then returns malformed SRT, and neither attempt is checkpointed; a final valid chunk 1 run is saved; timestamps are merged and the existing output is replaced only after complete success.
+- Marker files verify chunk 0 ran exactly once across restart and chunk 1 ran for the three injected attempts. The pre-existing final transcript remains unchanged after the simulated interruption.
+- No production inference, GPU, CLI argument, chunk policy, or UI code was changed. This is helper-integration test coverage, not a full invocation of the production dialog method and not real-model/GPU validation.
+- Full workflow run, clean reconstruction, Linux sanitizers, and Windows ATL test result are pending.
