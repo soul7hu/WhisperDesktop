@@ -3286,7 +3286,8 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
 	if( enginePlan.selected == WhisperDesktop::EngineKind::CrispAsr )
 		return transcribeCrispAsr( reader, outputFile, format );
 
-	// The engine adapter registry invokes the chosen external engine once.	WhisperDesktop::CallbackEngineAdapter builtinAdapter( WhisperDesktop::EngineKind::BuiltinWhisper,
+	// The engine adapter registry invokes the chosen external engine once.
+	WhisperDesktop::CallbackEngineAdapter builtinAdapter( WhisperDesktop::EngineKind::BuiltinWhisper,
 		[ & ]() -> std::int32_t { return static_cast<std::int32_t>( transcribeBuiltin( reader, fullBuffer, outputFile, format ) ); } );
 	WhisperDesktop::CallbackEngineAdapter classicAdapter( WhisperDesktop::EngineKind::WhisperCppVulkan,
 		[ & ]() -> std::int32_t { return static_cast<std::int32_t>( transcribeVulkan( durationTicks, reader, fullBuffer, outputFile, format ) ); } );
