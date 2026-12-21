@@ -14,6 +14,7 @@
 #include "../../Examples/WhisperDesktop/OutputTransaction.h"
 #include "../../Examples/WhisperDesktop/ChunkPlan.h"
 #include "../../Examples/WhisperDesktop/ExternalProcessRunner.h"
+#include "../../Examples/WhisperDesktop/WindowsShortPath.h"
 
 namespace
 {
@@ -329,6 +330,31 @@ namespace
 		WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( changedDirectory );
 	}
 
+	void testWindowsShortPath( const TempDirectory& temp )
+	{
+		std::wstring asciiPath;
+		CHECK( WhisperDesktop::WindowsShortPath::toShortAnsiPath( temp.path, asciiPath ) );
+		CHECK( !asciiPath.empty() );
+		CHECK( WhisperDesktop::WindowsShortPath::isPrintableAsciiPath( asciiPath ) );
+
+		const std::wstring unicodeFolder = temp.path + L"short-path-\u4f60\u597d";
+		CHECK( CreateDirectoryW( unicodeFolder.c_str(), nullptr ) != FALSE );
+		if( GetFileAttributesW( unicodeFolder.c_str() ) != INVALID_FILE_ATTRIBUTES )
+		{
+			std::wstring converted;
+			const bool hasAsciiShortName =
+				WhisperDesktop::WindowsShortPath::toShortAnsiPath( unicodeFolder, converted );
+			if( hasAsciiShortName )
+				CHECK( WhisperDesktop::WindowsShortPath::isPrintableAsciiPath( converted ) );
+			else
+				CHECK( converted.empty() ); // Fail closed if 8.3 names are unavailable.
+			CHECK( RemoveDirectoryW( unicodeFolder.c_str() ) != FALSE );
+		}
+
+		CHECK( WhisperDesktop::WindowsShortPath::isPrintableAsciiPath( L"C:\\\\Models\\\\voice model.gguf" ) );
+		CHECK( !WhisperDesktop::WindowsShortPath::isPrintableAsciiPath( L"C:\\\\Models\\\\\u4f60\u597d.gguf" ) );
+	}
+
 	void testExternalProcessRunner( const TempDirectory& temp )
 	{
 		wchar_t executablePath[ 32768 ]{};
@@ -452,6 +478,7 @@ int main( int argc, char** argv )
 		testOutputTransaction( temp );
 		testWavChunk( temp );
 		testJobWorkspace( temp );
+		testWindowsShortPath( temp );
 		testExternalProcessRunner( temp );
 	}
 

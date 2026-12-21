@@ -129,3 +129,6 @@ Patch 38's first run (#308) exposed a test-only missing `auto` declaration. The 
 
 
 Patch 39 passed full reliability workflow run #312, including both Vulkan CLI builds and artifact uploads. Patch 40 is the current process-result extraction candidate and requires its own full validation run.
+
+
+Patch 40 is fully validated by successful run #313, including both Vulkan CLI builds and artifact uploads. Patch 41 is the next shared Windows path utility extraction; it requires its own full workflow run.

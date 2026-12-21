@@ -87,3 +87,8 @@ Patch 39 adds the `ScopeExit`-based CrispASR model restoration guard plus portab
 ## Stage 2 process-result classification (patch 40)
 
 CrispASR's post-process result mapping has moved into `CrispAsrCommand::classifyProcessResult`, a portable helper that distinguishes stop/cancel, launch failure, nonzero exit and success, and joins diagnostic lines for a nonzero exit. The dialog retains Win32 process execution, HRESULT mapping, error display, output file handling and model restoration. Portable tests cover all result classes. The full reliability workflow must validate patch 40 before further extraction.
+
+
+## Stage 2 shared Windows short-path utility (patch 41)
+
+The old `toShortAnsiPath` body is now in WTL-free `WindowsShortPath.h`; the dialog keeps a small `CString` bridge so both Vulkan and CrispASR call sites remain unchanged. Windows ATL tests cover ASCII paths and a Unicode directory, accepting only a printable ASCII short path or a clean failure if 8.3 names are unavailable. Patch 41 needs the full Windows/sanitizer/Vulkan workflow.

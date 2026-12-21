@@ -246,3 +246,11 @@ After run #305 is fully green, continue with the shared external-process runner:
 - The helper classifies stopped/cancelled, launch failure, nonzero exit, and successful completion, and joins captured diagnostic lines only for the nonzero-exit case.
 - The dialog still owns Win32 process invocation, cancellation atomics, HRESULT/error-message mapping, UTF-8-to-CString conversion, output copying, and Whisper-model restoration. This keeps the process/GPU implementation untouched while making the decision logic independently testable.
 - Portable tests cover successful exit, stopped priority, launch failure, nonzero exit with diagnostics and nonzero exit without output. Patch 40 requires a full sanitizer/Windows/Vulkan run before continuing adapter extraction.
+
+
+## 17. Stage 2 shared Windows short-path helper
+
+- Moved Win32 `GetShortPathNameW` and printable-ASCII validation into WTL-free `WindowsShortPath.h`. Both Vulkan and CrispASR continue using the same conversion behavior through a small `CString` bridge in the dialog.
+- The helper fails closed when it cannot produce a printable ASCII path; it never returns the original non-ASCII path as if it were CLI-safe.
+- Windows tests verify conversion of the existing ASCII test directory and exercise a Unicode directory: the helper must either return a printable ASCII short path or reject it with an empty output when 8.3 names are unavailable. Printable-ASCII positive/negative cases are also covered.
+- No engine command, model, GPU selection, output format or transcription path is changed. Patch 41 requires the full reliability workflow before proceeding.

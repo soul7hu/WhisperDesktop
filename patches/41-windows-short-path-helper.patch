@@ -1,0 +1,142 @@
+diff --git a/Examples/WhisperDesktop/WindowsShortPath.h b/Examples/WhisperDesktop/WindowsShortPath.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/WindowsShortPath.h
+@@ -0,0 +1,43 @@
++#pragma once
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#include <algorithm>
++#include <string>
++#include <vector>
++
++namespace WhisperDesktop { namespace WindowsShortPath
++{
++	inline bool isPrintableAsciiPath( const std::wstring& path ) noexcept
++	{
++		return std::all_of( path.begin(), path.end(), []( wchar_t character )
++		{
++			return character >= 0x20 && character <= 0x7E;
++		} );
++	}
++
++	// The external Vulkan/CrispASR command-line tools require ASCII paths.
++	// Use the filesystem's real 8.3 name when available; never pass an
++	// unrepresentable Unicode path through unchanged.
++	inline bool toShortAnsiPath( const std::wstring& path, std::wstring& result )
++	{
++		result.clear();
++		if( path.empty() )
++			return false;
++
++		std::vector<wchar_t> buffer( 32768 );
++		const DWORD length = GetShortPathNameW(
++			path.c_str(), buffer.data(), static_cast<DWORD>( buffer.size() ) );
++		if( length == 0 || length >= buffer.size() )
++			return false;
++
++		result.assign( buffer.data(), length );
++		if( !isPrintableAsciiPath( result ) )
++		{
++			result.clear();
++			return false;
++		}
++		return true;
++	}
++} }
+
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -5,8 +5,9 @@
+ #include "VadPlan.h"
+ #include "GgufCli.h"
+ #include "CrispAsrCommand.h"
+ #include "ExternalProcessRunner.h"
++#include "WindowsShortPath.h"
+ #include "WindowsEngineManifest.h"
+ #include "JobWorkspace.h"
+ #include "WavChunk.h"
+ #include "AudioVerify.h"
+@@ -1857,18 +1858,13 @@
+ #define CHECK_EX( hr ) do { const HRESULT __hr = ( hr ); if( FAILED( __hr ) ) { getThreadError(); return __hr; } } while( 0 )
+ 
+ namespace
+ {
+-	// whisper.cpp's Windows CLI uses narrow file paths. Use a real ASCII short path
+-	// or decline the optional engine; never pass an unrepresentable Unicode path.
++	// WTL bridge: keep the shared path conversion utility independent of CString.
+ 	bool toShortAnsiPath( const CString& path, std::wstring& result )
+ 	{
+-		std::vector<wchar_t> buffer( 32768 );
+-		const DWORD len = GetShortPathNameW( path, buffer.data(), (DWORD)buffer.size() );
+-		if( len == 0 || len >= buffer.size() )
+-			return false;
+-		result.assign( buffer.data(), len );
+-		return std::all_of( result.begin(), result.end(), []( wchar_t c ) { return c >= 0x20 && c <= 0x7E; } );
++		return WhisperDesktop::WindowsShortPath::toShortAnsiPath(
++			std::wstring( (LPCWSTR)path, static_cast<std::size_t>( path.GetLength() ) ), result );
+ 	}
+ 
+ 	// A folder for the files of one run, deleted with all of them
+ 	struct TempFolder
+
+diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlModuleTests.cpp
+--- a/Tools/AtlModuleTests/AtlModuleTests.cpp
++++ b/Tools/AtlModuleTests/AtlModuleTests.cpp
+@@ -13,8 +13,9 @@
+ #include "../../Examples/WhisperDesktop/WavChunk.h"
+ #include "../../Examples/WhisperDesktop/OutputTransaction.h"
+ #include "../../Examples/WhisperDesktop/ChunkPlan.h"
+ #include "../../Examples/WhisperDesktop/ExternalProcessRunner.h"
++#include "../../Examples/WhisperDesktop/WindowsShortPath.h"
+ 
+ namespace
+ {
+ 	// CComObject's constructor/destructor take the ATL module lock. This probe
+@@ -328,8 +329,33 @@
+ 		WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( directory );
+ 		WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( changedDirectory );
+ 	}
+ 
++	void testWindowsShortPath( const TempDirectory& temp )
++	{
++		std::wstring asciiPath;
++		CHECK( WhisperDesktop::WindowsShortPath::toShortAnsiPath( temp.path, asciiPath ) );
++		CHECK( !asciiPath.empty() );
++		CHECK( WhisperDesktop::WindowsShortPath::isPrintableAsciiPath( asciiPath ) );
++
++		const std::wstring unicodeFolder = temp.path + L"short-path-\u4f60\u597d";
++		CHECK( CreateDirectoryW( unicodeFolder.c_str(), nullptr ) != FALSE );
++		if( GetFileAttributesW( unicodeFolder.c_str() ) != INVALID_FILE_ATTRIBUTES )
++		{
++			std::wstring converted;
++			const bool hasAsciiShortName =
++				WhisperDesktop::WindowsShortPath::toShortAnsiPath( unicodeFolder, converted );
++			if( hasAsciiShortName )
++				CHECK( WhisperDesktop::WindowsShortPath::isPrintableAsciiPath( converted ) );
++			else
++				CHECK( converted.empty() ); // Fail closed if 8.3 names are unavailable.
++			CHECK( RemoveDirectoryW( unicodeFolder.c_str() ) != FALSE );
++		}
++
++		CHECK( WhisperDesktop::WindowsShortPath::isPrintableAsciiPath( L"C:\\\\Models\\\\voice model.gguf" ) );
++		CHECK( !WhisperDesktop::WindowsShortPath::isPrintableAsciiPath( L"C:\\\\Models\\\\\u4f60\u597d.gguf" ) );
++	}
++
+ 	void testExternalProcessRunner( const TempDirectory& temp )
+ 	{
+ 		wchar_t executablePath[ 32768 ]{};
+ 		const DWORD executableCapacity = static_cast<DWORD>(
+@@ -451,8 +477,9 @@
+ 	{
+ 		testOutputTransaction( temp );
+ 		testWavChunk( temp );
+ 		testJobWorkspace( temp );
++		testWindowsShortPath( temp );
+ 		testExternalProcessRunner( temp );
+ 	}
+ 
+ 	CComObject<ModuleProbe>* probe = nullptr;

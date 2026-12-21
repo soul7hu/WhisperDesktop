@@ -6,6 +6,7 @@
 #include "GgufCli.h"
 #include "CrispAsrCommand.h"
 #include "ExternalProcessRunner.h"
+#include "WindowsShortPath.h"
 #include "WindowsEngineManifest.h"
 #include "JobWorkspace.h"
 #include "WavChunk.h"
@@ -1858,16 +1859,11 @@ void TranscribeDlg::getThreadError()
 
 namespace
 {
-	// whisper.cpp's Windows CLI uses narrow file paths. Use a real ASCII short path
-	// or decline the optional engine; never pass an unrepresentable Unicode path.
+	// WTL bridge: keep the shared path conversion utility independent of CString.
 	bool toShortAnsiPath( const CString& path, std::wstring& result )
 	{
-		std::vector<wchar_t> buffer( 32768 );
-		const DWORD len = GetShortPathNameW( path, buffer.data(), (DWORD)buffer.size() );
-		if( len == 0 || len >= buffer.size() )
-			return false;
-		result.assign( buffer.data(), len );
-		return std::all_of( result.begin(), result.end(), []( wchar_t c ) { return c >= 0x20 && c <= 0x7E; } );
+		return WhisperDesktop::WindowsShortPath::toShortAnsiPath(
+			std::wstring( (LPCWSTR)path, static_cast<std::size_t>( path.GetLength() ) ), result );
 	}
 
 	// A folder for the files of one run, deleted with all of them

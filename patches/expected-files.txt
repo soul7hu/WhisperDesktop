@@ -46,6 +46,7 @@ Examples/WhisperDesktop/WhisperDesktop.vcxproj
 Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 Examples/WhisperDesktop/WindowsEngineManifest.h
 Examples/WhisperDesktop/WindowsFileHash.h
+Examples/WhisperDesktop/WindowsShortPath.h
 Tools/AtlModuleTests/AtlModuleTests.cpp
 Tools/AtlModuleTests/AtlModuleTests.vcxproj
 Tools/DtwAlignmentTests/DtwAlignmentTests.cpp
