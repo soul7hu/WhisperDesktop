@@ -172,3 +172,10 @@ The previous reliability notes list additional unresolved areas, including full 
 - The direct CrispASR early return has been removed. CrispASR now reaches the same registered callback-adapter dispatch as built-in Whisper and both Vulkan engines; the underlying CrispASR implementation and its model/GPU settings remain unchanged.
 - Added a portable assertion that the CrispASR callback adapter reports completion and invokes its underlying implementation exactly once.
 - The complete Windows workflow is required to validate clean patch replay, application compilation and portable tests before continuing to deeper adapter extraction.
+
+
+## 10. Stage 2 CrispASR command isolation
+
+- Extracted CrispASR CLI argument construction into the WTL-free `CrispAsrCommand.h` helper. Its inputs are a plain C++17 options structure; it shares the tested Windows argument quoting routine from `VulkanCli.h`.
+- The dialog remains responsible for reading registry settings, preparing short/ASCII-compatible model paths, writing the optional UTF-8 hotwords file, launching/terminating the child process, restoring the Whisper model, and copying output. This deliberately isolates only deterministic command serialization in this step.
+- Portable management tests cover executable/model paths with spaces, backend selection, GPU/VAD/aligner options, word-level SRT, extra flags, and output-extension mapping. The complete CI build is required before proceeding to process-runner extraction.

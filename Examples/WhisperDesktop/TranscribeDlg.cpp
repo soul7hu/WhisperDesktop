@@ -4,6 +4,7 @@
 #include "SileroVad.h"
 #include "VadPlan.h"
 #include "GgufCli.h"
+#include "CrispAsrCommand.h"
 #include "WindowsEngineManifest.h"
 #include "JobWorkspace.h"
 #include "WavChunk.h"
@@ -3562,58 +3563,53 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 		}
 		else alignerArg.assign((LPCWSTR)aligner,(size_t)aligner.GetLength());
 	}
-	std::wstring command=WhisperDesktop::VulkanCli::quoteArgument(std::wstring((LPCWSTR)exe,(size_t)exe.GetLength()));
-	auto add=[&](const std::wstring& a){command+=L" ";command+=WhisperDesktop::VulkanCli::quoteArgument(a);};
-	auto pair=[&](const wchar_t* flag,const std::wstring& value){add(flag);add(value);};
-	auto wide=[](const CString& v){return std::wstring((LPCWSTR)v,(size_t)v.GetLength());};
+	extra.Replace(L'\r',L' ');
+	extra.Replace(L'\n',L' ');
+	extra.Trim();
 
-	if( !automaticBackend || autoModel )
-		pair(L"--backend",wide(backend)); // Auto detects local model formats; auto-download needs a concrete backend.
-	pair(L"-m",modelArg);
-	pair(L"-f",L"input.wav");
-	CString language=appState.stringLoad(L"crispAsrLanguage"); if(language.IsEmpty()) language=L"auto";
-	pair(L"-l",wide(language));
-	if(!threads.IsEmpty()) pair(L"-t",wide(threads));
-	if(autoDownload) add(L"--auto-download");
-	if(!quant.IsEmpty()&&quant.CompareNoCase(L"default")!=0) pair(L"--model-quant",wide(quant));
-	if(noGpu) add(L"--no-gpu");
-	else if(!gpu.IsEmpty()&&gpu.CompareNoCase(L"auto")!=0) pair(L"--gpu-backend",wide(gpu));
-	if(!device.IsEmpty()) pair(L"--device",wide(device));
-	if(useVad)
-	{
-		add(L"--vad");
-		if(!vadArg.empty()) pair(L"--vad-model",vadArg);
-	}
-	if(splitPunct) add(L"--split-on-punct");
-	add(warmup?L"--warmup":L"--no-warmup");
-	if(!alignerArg.empty()) pair(L"-am",alignerArg);
-	if(forceAligner) add(L"--force-aligner");
-	if(!chunks.IsEmpty()) pair(L"--chunk-seconds",wide(chunks));
-	if(!beam.IsEmpty()) pair(L"--beam-size",wide(beam));
-	if(!temperature.IsEmpty()) pair(L"--temperature",wide(temperature));
-	if(noFallback) add(L"--no-fallback");
-	if(flashAttention) add(L"--flash-attn");
-	if(strictPipeline) add(L"--strict-pipeline");
+	WhisperDesktop::CrispAsrCommand::Options commandOptions;
+	commandOptions.executable = std::wstring((LPCWSTR)exe,(size_t)exe.GetLength());
+	commandOptions.includeBackend = !automaticBackend || autoModel;
+	commandOptions.backend = std::wstring((LPCWSTR)backend,(size_t)backend.GetLength());
+	commandOptions.model = modelArg;
+	commandOptions.input = L"input.wav";
+	commandOptions.language = std::wstring((LPCWSTR)language,(size_t)language.GetLength());
+	commandOptions.threads = std::wstring((LPCWSTR)threads,(size_t)threads.GetLength());
+	commandOptions.autoDownload = autoDownload;
+	commandOptions.quantization = std::wstring((LPCWSTR)quant,(size_t)quant.GetLength());
+	commandOptions.noGpu = noGpu;
+	commandOptions.gpuBackend = std::wstring((LPCWSTR)gpu,(size_t)gpu.GetLength());
+	commandOptions.device = std::wstring((LPCWSTR)device,(size_t)device.GetLength());
+	commandOptions.useVad = useVad;
+	commandOptions.vadModel = vadArg;
+	commandOptions.splitPunct = splitPunct;
+	commandOptions.warmup = warmup;
+	commandOptions.aligner = alignerArg;
+	commandOptions.forceAligner = forceAligner;
+	commandOptions.chunkSeconds = std::wstring((LPCWSTR)chunks,(size_t)chunks.GetLength());
+	commandOptions.beamSize = std::wstring((LPCWSTR)beam,(size_t)beam.GetLength());
+	commandOptions.temperature = std::wstring((LPCWSTR)temperature,(size_t)temperature.GetLength());
+	commandOptions.noFallback = noFallback;
+	commandOptions.flashAttention = flashAttention;
+	commandOptions.strictPipeline = strictPipeline;
+	commandOptions.outputPrefix = L"out";
+	commandOptions.verbose = verbose;
+	commandOptions.extraFlags = std::wstring((LPCWSTR)extra,(size_t)extra.GetLength());
 	if(!hotwords.IsEmpty())
 	{
 		HRESULT hr=writeCrispUtf8File(folder.path+L"hotwords.txt",hotwords);
 		if(FAILED(hr)) {transcribeArgs.errorMessage=L"Could not write UTF-8 hotwords file.";return hr;}
-		pair(L"--hotwords-file",L"hotwords.txt");
+		commandOptions.hotwordsFile=L"hotwords.txt";
 	}
 	switch(format)
 	{
-	case eOutputFormat::SubRip: add(L"-osrt"); break;
-	case eOutputFormat::WebVTT: add(L"-ovtt"); break;
-	case eOutputFormat::SubRipWords: add(L"-osrt");pair(L"-ml",L"1");break;
-	case eOutputFormat::TextTimestamps:add(L"-ocsv");break;
-	default:add(L"-otxt");break;
+	case eOutputFormat::SubRip: commandOptions.outputFormat=WhisperDesktop::CrispAsrCommand::OutputFormat::SubRip; break;
+	case eOutputFormat::WebVTT: commandOptions.outputFormat=WhisperDesktop::CrispAsrCommand::OutputFormat::WebVTT; break;
+	case eOutputFormat::SubRipWords: commandOptions.outputFormat=WhisperDesktop::CrispAsrCommand::OutputFormat::SubRipWords; break;
+	case eOutputFormat::TextTimestamps: commandOptions.outputFormat=WhisperDesktop::CrispAsrCommand::OutputFormat::TextTimestamps; break;
+	default: commandOptions.outputFormat=WhisperDesktop::CrispAsrCommand::OutputFormat::Text; break;
 	}
-	pair(L"-of",L"out");
-	if(!verbose) add(L"-np");
-	extra.Replace(L'\r',L' ');
-	extra.Replace(L'\n',L' ');
-	extra.Trim();
-	if(!extra.IsEmpty()) command+=L" "+std::wstring((LPCWSTR)extra,(size_t)extra.GetLength());
+	std::wstring command=WhisperDesktop::CrispAsrCommand::buildCommandLine(commandOptions);
 
 	DWORD exitCode=0;
 	std::deque<std::string> tail;
@@ -3658,14 +3654,7 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 	}
 	if(format!=eOutputFormat::None)
 	{
-		LPCTSTR ext=L".txt";
-		switch(format)
-		{
-		case eOutputFormat::SubRip:case eOutputFormat::SubRipWords:ext=L".srt";break;
-		case eOutputFormat::WebVTT:ext=L".vtt";break;
-		case eOutputFormat::TextTimestamps:ext=L".csv";break;
-		default:break;
-		}
+		const wchar_t* ext=WhisperDesktop::CrispAsrCommand::outputExtension(commandOptions.outputFormat);
 		HRESULT copyHr=copyCrispOutput(folder.path+L"out"+ext,outputFile);
 		if(FAILED(copyHr)){transcribeArgs.errorMessage=L"CrispASR completed but did not create the requested output file.";return copyHr;}
 		ULONGLONG outputBytes = 0;

@@ -1,4 +1,5 @@
 #include "../../Examples/WhisperDesktop/ManagementLayer.h"
+#include "../../Examples/WhisperDesktop/CrispAsrCommand.h"
 #include <atomic>
 #include <cstdio>
 #include <string>
@@ -111,6 +112,50 @@ int main()
 	EngineInvocation crispCallbackInvocation{ second.id, second.cancellation, { EngineKind::CrispAsr, EngineFallback::None } };
 	CHECK( callbackCrisp.execute( crispCallbackInvocation ).status == EngineRunStatus::Completed );
 	CHECK( crispCallbackCalls == 1 );
+	WhisperDesktop::CrispAsrCommand::Options crispOptions;
+	crispOptions.executable = L"C:\\Program Files\\Crisp ASR\\crisp-asr.exe";
+	crispOptions.model = L"C:\\Models\\voice model.gguf";
+	crispOptions.language = L"fa";
+	crispOptions.threads = L"4";
+	crispOptions.autoDownload = true;
+	crispOptions.quantization = L"int8";
+	crispOptions.gpuBackend = L"vulkan";
+	crispOptions.device = L"0";
+	crispOptions.useVad = true;
+	crispOptions.vadModel = L"C:\\Models\\vad.onnx";
+	crispOptions.splitPunct = true;
+	crispOptions.warmup = false;
+	crispOptions.aligner = L"C:\\Models\\aligner.onnx";
+	crispOptions.forceAligner = true;
+	crispOptions.chunkSeconds = L"30";
+	crispOptions.beamSize = L"5";
+	crispOptions.temperature = L"0.0";
+	crispOptions.noFallback = true;
+	crispOptions.flashAttention = true;
+	crispOptions.strictPipeline = true;
+	crispOptions.hotwordsFile = L"hotwords.txt";
+	crispOptions.outputFormat = WhisperDesktop::CrispAsrCommand::OutputFormat::SubRipWords;
+	crispOptions.verbose = true;
+	crispOptions.extraFlags = L"--custom-option";
+	const std::wstring crispCommand = WhisperDesktop::CrispAsrCommand::buildCommandLine( crispOptions );
+	CHECK( crispCommand.find( L"\"C:\\Program Files\\Crisp ASR\\crisp-asr.exe\"" ) == 0 );
+	CHECK( crispCommand.find( L"--backend \"parakeet\"" ) != std::wstring::npos );
+	CHECK( crispCommand.find( L"-m \"C:\\Models\\voice model.gguf\"" ) != std::wstring::npos );
+	CHECK( crispCommand.find( L"--gpu-backend \"vulkan\"" ) != std::wstring::npos );
+	CHECK( crispCommand.find( L"--vad-model \"C:\\Models\\vad.onnx\"" ) != std::wstring::npos );
+	CHECK( crispCommand.find( L"--no-warmup" ) != std::wstring::npos );
+	CHECK( crispCommand.find( L"-ml \"1\"" ) != std::wstring::npos );
+	CHECK( crispCommand.find( L"--hotwords-file \"hotwords.txt\"" ) != std::wstring::npos );
+	CHECK( crispCommand.find( L"--custom-option" ) != std::wstring::npos );
+	CHECK( std::wstring( WhisperDesktop::CrispAsrCommand::outputExtension( crispOptions.outputFormat ) ) == L".srt" );
+	crispOptions.includeBackend = false;
+	crispOptions.noGpu = true;
+	const std::wstring noGpuCommand = WhisperDesktop::CrispAsrCommand::buildCommandLine( crispOptions );
+	CHECK( noGpuCommand.find( L"--backend" ) == std::wstring::npos );
+	CHECK( noGpuCommand.find( L"--no-gpu" ) != std::wstring::npos );
+	CHECK( noGpuCommand.find( L"--gpu-backend" ) == std::wstring::npos );
+	CHECK( std::wstring( WhisperDesktop::CrispAsrCommand::outputExtension( WhisperDesktop::CrispAsrCommand::OutputFormat::WebVTT ) ) == L".vtt" );
+	CHECK( std::wstring( WhisperDesktop::CrispAsrCommand::outputExtension( WhisperDesktop::CrispAsrCommand::OutputFormat::TextTimestamps ) ) == L".csv" );
 
 
 	CallbackEngineAdapter callbackDone( EngineKind::BuiltinWhisper, [] { return 0; } );

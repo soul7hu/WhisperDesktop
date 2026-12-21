@@ -150,6 +150,7 @@ jobs:
           Apply-Patch 'patches/33-result-panel-and-explicit-output-preview.patch'
           Apply-Patch 'patches/34-audio-review-surface.patch'
           Apply-Patch 'patches/35-crispasr-adapter-dispatch.patch'
+          Apply-Patch 'patches/36-crispasr-command-builder.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           $versionResourcePath = Join-Path $buildDir 'Examples/WhisperDesktop/WhisperDesktop.rc'
