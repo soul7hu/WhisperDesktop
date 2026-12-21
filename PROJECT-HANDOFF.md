@@ -1,0 +1,159 @@
+# WhisperDesktop project handoff
+
+Last reviewed: 2026-12-21
+Active work branch: `test/reliability-patches`
+Default branch: `master` (do not modify as part of this test-stage work)
+Current branch HEAD at review: `dff6c224f408d85b6b6246083c070c4ca9ea838a`
+Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`
+
+This file is the continuity record for future work sessions. Update it after substantial implementation stages, workflow fixes, and decisions. It complements (does not replace) `ARCHITECTURE-OVERHAUL.md`, `RELIABILITY_NOTES.md`, `TESTING-STATUS.md`, and the numbered patch history.
+
+## 1. Project intent and non-negotiable decisions
+
+The current effort is a controlled refactor and reliability overhaul, not a rewrite.
+
+- Keep the existing application and inference paths in C++17 for this overhaul. Do not start a Rust migration without a new, concrete reason and a separate decision.
+- Preserve the built-in Whisper DirectCompute/GPU path. Do not silently move work to CPU or replace the known working GPU implementation.
+- Keep the built-in Whisper, whisper.cpp Vulkan, transcribe.cpp GGUF Vulkan, and CrispASR engines distinct. A fix or upgrade in one engine does not automatically apply to another.
+- Introduce management boundaries around the existing engines before considering deeper rewrites.
+- Keep the existing RTL-aware transcript editor; extend it rather than replacing it.
+- A stopped or failed job must not replace an existing transcript. Resume must verify source/model identity and every reused checkpoint.
+- Do not change `master` while implementing or validating this candidate. The workflow reconstructs the candidate from a pinned clean baseline plus ordered patches.
+- Prefer small, reviewable commits and run the complete reliability workflow after source/patch-stack changes. Do not claim real-audio or GPU validation from CI compilation alone.
+
+## 2. History and implementation progression
+
+The work has proceeded in several connected tracks, not only the four architecture stages below:
+
+1. Re-established the original English WhisperDesktop interface and preserved the FLAC-capable v1.0.0 baseline.
+2. Audited the old built-in engine and identified reliability problems in decode fallback, VAD/audio handling, model loading, MEL shutdown, token timing, and output publication.
+3. Added a reproducible clean-source build: a pinned `master` base, ordered numbered patches, an expected-source manifest, and CI verification that applying the patches recreates the source branch.
+4. Preserved distinct inference routes: built-in Whisper, optional classic whisper.cpp Vulkan, optional transcribe.cpp GGUF Vulkan, and optional CrispASR.
+5. Added/updated the reliability, DTW, word timing, Vulkan, GGUF, VAD, audio verification, management, chunk/resume, result-panel, and audio-review work described below.
+6. Added upstream tracking and exact external build pins. Upstream updates are review-only; they must not silently overwrite the local built-in engine.
+
+The user's longer-term goal is dependable personal transcription, particularly Persian/English and long recordings, with GPU acceleration retained and no regressions in the working paths.
+
+## 3. Architecture-stage status
+
+### Stage 0 — Output safety and settings protection
+
+**Core implementation is in place.**
+
+- Per-job output staging/transaction and a single owner for publication/cleanup.
+- Explicit Completed / Stopped / Failed outcomes.
+- Cancellation serialized against the publication boundary.
+- Only completed jobs with usable output are published.
+- Audit sidecar publication follows transcript publication.
+- Existing engine preferences are preserved when another engine is selected.
+- New CrispASR model downloads are opt-in for fresh settings.
+
+Continue to test file collisions, cancellation immediately before commit, empty output, and preservation of an existing transcript.
+
+### Stage 1 — Quality guards and reliability
+
+**Core implementation is in place; real-audio coverage remains necessary.**
+
+- Retry exhaustion no longer promotes a rejected best candidate as if it were valid.
+- Repetition checks are conservative: periodic loops inside a decode window can trigger retry, while near-identical text across adjacent windows is preserved as potentially genuine repeated speech/lyrics.
+- Digital-silence map and uncertain-interval recording are integrated.
+- Audio verification is transactional and distinguishes checked/repaired/preserved/inconclusive/not-checked outcomes.
+- Text-only suspect pre-scan happens before loading full PCM for audio verification.
+- Audit report writes are staged atomically; an audit-write warning does not invalidate a successfully published transcript.
+- Stop/close handling was hardened so worker completion is awaited before dialog teardown.
+
+Do not turn every repeated phrase into a hallucination. Genuine refrains and repeated speech must remain possible.
+
+### Stage 2 — Management layer and engine integration
+
+**Foundation and dispatch integration are in place; a deeper extraction follow-up remains.**
+
+- WTL-free job coordination with job IDs, Preparing/Running/Verifying/Committing states, cancellation, progress events, and a serialized commit boundary.
+- Pure engine planning for built-in Whisper, whisper.cpp Vulkan, transcribe.cpp Vulkan, and CrispASR, including fallback reasons.
+- Typed version-1 settings snapshot and non-destructive migration marker; old registry values remain preserved.
+- Adapter interface/registry and portable tests.
+- Selected engines dispatch through registered adapters. The callback adapter maps legacy HRESULT-style entry points to Completed / Cancelled / Unsupported / Failed. Vulkan Unsupported remains a controlled fallback to built-in Whisper.
+- Packaged optional Vulkan executables have a SHA-256 manifest and runtime verification. Manual installs without a manifest remain supported for compatibility.
+
+**Remaining refinement:** concrete extraction of the four legacy engine implementations into fully independent adapter classes. Do this incrementally; do not make a broad rewrite merely to satisfy the abstraction.
+
+### Stage 3 — Long-recording chunking and crash-safe resume
+
+**Chunk/resume foundation is integrated and the current CI build is green. Real long-recording validation remains.**
+
+- Portable timeline-aware chunk planning with overlap and exclusive core ownership.
+- Merge removes only near-identical text at the same timestamp; real repeated refrains at distinct times are retained.
+- Versioned job journal records full resume identity: source/model fingerprints, output, engine, language, translation/VAD profile, and exact chunk plan.
+- Windows workspace lease, atomic journal/checkpoint publication, SHA-256 checkpoint validation, WAV inspection/slicing, and recovery helpers.
+- The Vulkan path uses journaled chunk processing for prepared WAV recordings longer than 45 minutes. Short recordings remain on the existing one-shot path.
+- A successful run publishes the transcript and removes the workspace. Stop/interruption retains completed chunks. Corrupt or mismatched checkpoints are recomputed, not trusted.
+- VAD packed-time mapping is applied after chunk merge to restore original source timestamps.
+- Windows smoke tests cover publication, WAV slicing, exclusive workspace locking, checkpoint hashes, resume with a refreshed job ID, and invalidation after corruption.
+- RAII/scope-exit restoration attempts Vulkan model restoration across exceptional exits.
+
+**Known performance trade-off:** the current runner launches a separate CLI process for each chunk, so the CLI reloads its model for each chunk. Checkpointing avoids repeating completed chunks, but a resident CLI/model process may be a later optimization. Measure this before changing it.
+
+### Stage 4 — Results, output choices, and audio review
+
+**Implementation is in place and reconstructed/compiled by current CI. User-device behavior still needs validation.**
+
+- Persistent in-window result panel for initial, running, failed, stopped/no-speech, and successful states.
+- Successful results expose selected engine, duration, processing time/speed, verification/VAD notes, and final output path.
+- Open-transcript action is enabled only after successful publication.
+- Existing-output prompt offers Replace, numbered copy, or Cancel with the exact destination shown.
+- Native audio-review surface presents preserved/repaired repeated spans and uncertain built-in Whisper intervals, with reasons and A/B preview clips generated from PCM already in memory.
+- Preview files are temporary and cleaned on the next job or when the transcription window closes.
+- The existing RTL-aware editor remains the editing surface.
+
+Do not replace working RTL logic or the transcript editor during further review.
+
+## 4. Current branch, patch-stack, and CI state
+
+- Branch: `test/reliability-patches`.
+- Clean-source build starts from `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`.
+- The reliability workflow applies patches `01` through `34` in order. Patch `00` is historical, not an additional applied patch.
+- `patches/expected-files.txt` verifies that the patch stack reproduces the source files in the candidate branch.
+- `scripts/regenerate_patches.py` documents how to preserve patch history and generate new patch boundaries. Do not regenerate historical patches casually or move the baseline without a deliberate migration.
+- Latest verified reliability run at this handoff: [run #296](https://github.com/soul7hu/WhisperDesktop/actions/runs/50768724048), commit `dff6c224f408d85b6b6246083c070c4ca9ea838a`, **success**.
+- Run #296 passed clean patch application/reconstruction, exact normalized source comparison, portable logic tests, DTW capture and word-boundary tests, ATL lifetime smoke tests, shader compile/regeneration, native WhisperDesktop and main examples, managed wrappers, both optional Vulkan CLI builds, Linux AddressSanitizer/UBSan tests, and both artifact uploads.
+- Artifacts from run #296: `WhisperDesktop-test-x64` (~39.5 MB) and `WhisperDesktop-test-source` (~13.6 MB). These are test artifacts, not a promoted stable release.
+- The upstream-watch workflow is read-only and its successful runs do not mean upstream changes were merged.
+
+### Version-only correction (December 21, 2026)
+
+The master resource file and test candidate now both report 1.0.0. The clean-build result had been inheriting 1.11.0 from the full resource-file replacement inside patch 34. The correction was folded directly into the four added version-resource lines in patch 34, and the workflow now asserts that all four resource values are 1.0.0 and rejects the old 1.11.0 values.
+
+The verified diff from the previously green run #293 to #296 contains only:
+- `Examples/WhisperDesktop/WhisperDesktop.rc`: four version-resource values changed from 1.11.0 to 1.0.0.
+- `patches/34-audio-review-surface.patch`: the same four added resource lines corrected so clean reconstruction retains 1.0.0.
+- `.github/workflows/reliability-test.yml`: a 16-line version assertion.
+
+No transcription engine, audio pipeline, VAD, UI behavior, model selection, chunking, or other application logic was changed for this version correction. Temporary patch 35 was removed; do not reintroduce it.
+
+## 5. Immediate handoff from the previous chat
+
+The previous chat ended while investigating a Windows compile failure described as unqualified `VulkanCli` and `VadPlan` types in the `runVulkanChunks` helper signature.
+
+**Repository verification at current HEAD:** this exact failure is already absent from the checked-in source. The helper signature in `Examples/WhisperDesktop/TranscribeDlg.cpp` uses:
+- `WhisperDesktop::VulkanCli::Options`
+- `std::vector<WhisperDesktop::VadPlan::Chunk>`
+- `std::vector<WhisperDesktop::VulkanCli::Cue>`
+
+Run #296 compiled `WhisperDesktop.exe` and `main.exe` successfully, and its Windows job passed. Do not make a duplicate namespace-qualification patch on top of this green HEAD. If a later, newer commit reproduces the diagnostic, first inspect that exact commit's code and job log; do not assume the previous source state is still current.
+
+## 6. Next work — safest order
+
+1. **Resume from the green Stage 3/4 candidate, not from a stale failure log.** Confirm the checked-out branch and HEAD before every implementation change.
+2. **Review the Stage 3 runtime path** in `TranscribeDlg.cpp`, `WavChunk.h`, `JobWorkspace.h`, `JobJournal.h`, `ChunkPlan.h`, and `VulkanCli.h`. Focus on interruption, lease lifetime, atomic checkpoint writes, invalid/missing chunk results, output publication, timeline mapping, and fallback behavior.
+3. **Run targeted Windows tests** for >45-minute WAV chunking, interruption after several chunks, restart/resume, corrupt checkpoint, changed source/model/output/language/VAD profile, cancellation during a child process, and no replacement of an existing transcript.
+4. **Measure performance on the user's actual GPU** before changing chunk duration, overlap, engine selection, or the per-chunk CLI process model. Record wall time, model-load overhead, peak VRAM/RAM, and subtitle parity.
+5. **Validate actual recordings and models:** Persian tuned GGUF Q8_0 and a known supported classic `.bin`, English and Persian, silence, speech, songs/genuine refrains, Unicode/spaced paths, FLAC/WAV/MP3/Media Foundation inputs, word/segment SRT, and cancellation/restoration. Preserve DirectCompute acceleration for the built-in engine.
+6. **Complete Stage 2 adapter extraction** only after Stage 3 behavior is stable; migrate one engine at a time behind the existing tested adapter interface.
+7. **Revisit Stage 4 usability** only for concrete issues found in real use. Queueing, drag-and-drop, headless jobs, and a model manager are later additions, after the job system and current workflows are stable.
+8. Update this document and `TESTING-STATUS.md` with what was actually tested, the exact commit/build, and any remaining failures. Keep source/CI evidence separate from user-device evidence.
+
+## 7. Validation caveats — do not overclaim
+
+A green CI run proves that the clean patch stack reconstructs, portable/regression tests pass, and the tested Windows/Linux build steps pass. It does not by itself prove transcription accuracy, stable performance, correct GPU behavior on every device, no long-run memory leaks, or exact Persian/music output quality.
+
+The previous reliability notes list additional unresolved areas, including full model-loader hostile-input/fuzz testing, comprehensive UTF-8 token-boundary handling, broad cross-thread synchronization review, stress testing MEL shutdown, actual GPU measurements, and complete real-audio parity testing. Reconcile those notes against later commits/tests before marking any item complete.
