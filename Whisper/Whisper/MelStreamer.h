@@ -41,6 +41,7 @@ namespace Whisper
 		// Copy mono PCM chunks from the queue (starting at the specified element index) into the continuous tempPcm vector
 		// Returns count of chunks copied there.
 		size_t serializePcm( size_t startOffset );
+		HRESULT measureQueuedPcm( size_t relativeOffset, size_t length, AudioWindowEvidence::WindowStats& stats ) const noexcept;
 
 		size_t lastBufferEnd = ~(size_t)0;
 		float lastBufferMax = 0.0f;
@@ -59,6 +60,7 @@ namespace Whisper
 	class MelStreamerSimple : public MelStreamer
 	{
 		HRESULT makeBuffer( size_t offset, size_t length, const float** buffer, size_t& stride ) noexcept override final;
+		HRESULT measurePcmWindow( size_t offset, size_t length, AudioWindowEvidence::WindowStats& stats ) override final;
 
 	public:
 		MelStreamerSimple( const Filters& filters, ProfileCollection& profiler, const iAudioReader* reader ) :
@@ -73,6 +75,7 @@ namespace Whisper
 		ThreadPoolWork
 	{
 		HRESULT makeBuffer( size_t offset, size_t length, const float** buffer, size_t& stride ) noexcept override final;
+		HRESULT measurePcmWindow( size_t offset, size_t length, AudioWindowEvidence::WindowStats& stats ) override final;
 
 		static DWORD __stdcall threadProcStatic( void* lpParameter );
 		HRESULT run() noexcept;

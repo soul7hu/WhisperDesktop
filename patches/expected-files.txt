@@ -64,8 +64,10 @@ Whisper/Whisper/DtwStaging.cpp
 Whisper/Whisper/DtwStaging.h
 Whisper/Whisper/DtwWordTiming.h
 Whisper/Whisper/MelStreamer.cpp
+Whisper/Whisper/MelStreamer.h
 Whisper/Whisper/ModelImpl.cpp
 Whisper/Whisper/ModelImpl.h
+Whisper/Whisper/Spectrogram.h
 Whisper/Whisper/TokenTimestamps.cpp
 Whisper/Whisper/TokenTimestamps.dtw.cpp
 Whisper/Whisper/TokenTimestamps.h
@@ -78,6 +80,7 @@ Whisper/Whisper/WhisperModel.cpp
 Whisper/Whisper/WhisperModel.h
 Whisper/Whisper/audioConstants.h
 Whisper/Whisper/ggmlQuants.h
+Whisper/Whisper/iSpectrogram.h
 Whisper/Whisper/melSpectrogram.cpp
 Whisper/Whisper/sTokenData.h
 Whisper/Whisper/voiceActivityDetection.cpp

@@ -15,9 +15,12 @@ void MelStreamer::dropOldChunks( size_t off )
 	const bool stereo = reader.outputsStereo();
 	for( size_t i = streamStartOffset; i < off; i++ )
 	{
-		queuePcmMono.pop_front();
-		queueMel.pop_front();
-		if( stereo )
+		if( !queuePcmMono.empty() )
+			queuePcmMono.pop_front();
+		// A silence-only pre-scan may have read PCM before any MEL chunks were requested.
+		if( !queueMel.empty() )
+			queueMel.pop_front();
+		if( stereo && !queuePcmStereo.empty() )
 			queuePcmStereo.pop_front();
 	}
 	streamStartOffset = off;
@@ -70,6 +73,19 @@ size_t MelStreamer::serializePcm( size_t startOffset )
 		rdi += FFT_STEP;
 	}
 	return chunks;
+}
+
+HRESULT MelStreamer::measureQueuedPcm( size_t relativeOffset, size_t length, AudioWindowEvidence::WindowStats& stats ) const noexcept
+{
+	stats = {};
+	if( length == 0 || relativeOffset > queuePcmMono.size() || length > queuePcmMono.size() - relativeOffset )
+		return S_FALSE;
+
+	AudioWindowEvidence::WindowAccumulator accumulator;
+	for( size_t i = 0; i < length; i++ )
+		accumulator.add( queuePcmMono[ relativeOffset + i ].mono.data(), FFT_STEP );
+	stats = accumulator.finish();
+	return stats.valid ? S_OK : S_FALSE;
 }
 
 namespace
@@ -232,6 +248,47 @@ HRESULT MelStreamerSimple::makeBuffer( size_t off, size_t len, const float** buf
 	return S_OK;
 }
 
+HRESULT MelStreamerSimple::measurePcmWindow( size_t offset, size_t length, AudioWindowEvidence::WindowStats& stats )
+{
+	stats = {};
+	if( length == 0 )
+		return E_INVALIDARG;
+	if( offset < streamStartOffset )
+		return E_UNEXPECTED;
+
+	const size_t relative = offset - streamStartOffset;
+	if( relative > static_cast<size_t>( -1 ) - length )
+		return E_BOUNDS;
+	const size_t required = relative + length;
+
+	try
+	{
+		const HRESULT hr = ensurePcmChunks( required );
+		if( FAILED( hr ) )
+			return hr;
+		if( queuePcmMono.size() < required )
+			return S_FALSE;
+
+		// Do not generate MEL just to inspect audio. makeBuffer() will consume the
+		// same cached PCM later if this window turns out not to be silent.
+		if( offset > streamStartOffset )
+			dropOldChunks( offset );
+		return measureQueuedPcm( 0, length, stats );
+	}
+	catch( const std::bad_alloc& )
+	{
+		return E_OUTOFMEMORY;
+	}
+	catch( HRESULT hr )
+	{
+		return hr;
+	}
+	catch( ... )
+	{
+		return E_FAIL;
+	}
+}
+
 MelStreamerThread::MelStreamerThread( const Filters& filters, ProfileCollection& profiler, const iAudioReader* iar, int countThreads ) :
 	MelStreamer( filters, profiler, iar ),
 	workerThreads( countThreads )
@@ -258,6 +315,55 @@ using Lock = CComCritSecLock<CComAutoCriticalSection>;
 constexpr ptrdiff_t prebufferChunks = 3000 * 2;
 constexpr ptrdiff_t chunksPerWakeup = 512;
 constexpr ptrdiff_t minChunksPerThread = 64;
+
+HRESULT MelStreamerThread::measurePcmWindow( size_t offset, size_t length, AudioWindowEvidence::WindowStats& stats )
+{
+	stats = {};
+	if( length == 0 )
+		return E_INVALIDARG;
+
+	Lock lock( m_cs );
+	if( offset < streamStartOffset )
+		return E_UNEXPECTED;
+
+	const size_t relative = offset - streamStartOffset;
+	if( relative > static_cast<size_t>( -1 ) - length )
+		return E_BOUNDS;
+	const size_t required = relative + length;
+
+	// The background worker fills PCM and MEL in batches. Wait for the complete
+	// requested interval, not merely a partial buffer, before classifying silence.
+	while( queueMel.size() < required || queuePcmMono.size() < required )
+	{
+		if( shuttingDown )
+			return HRESULT_FROM_WIN32( ERROR_OPERATION_ABORTED );
+
+		if( threadStatus == eThreadStatus::Failed )
+		{
+			DWORD code = 0;
+			if( GetExitCodeThread( threadHandle, &code ) && code != STILL_ACTIVE )
+				return (HRESULT)code;
+			return E_FAIL;
+		}
+		if( threadStatus == eThreadStatus::Completed )
+			break;
+
+		WakeAllConditionVariable( &wakeBackground );
+		if( !SleepConditionVariableCS( &wakeMain, &m_cs.m_sec, INFINITE ) )
+			return HRESULT_FROM_WIN32( GetLastError() );
+	}
+
+	if( queueMel.size() < required || queuePcmMono.size() < required )
+		return S_FALSE;
+
+	// The discarded prefix now has matching PCM and MEL entries.
+	if( offset > streamStartOffset )
+	{
+		dropOldChunks( offset );
+		WakeAllConditionVariable( &wakeBackground );
+	}
+	return measureQueuedPcm( 0, length, stats );
+}
 
 HRESULT MelStreamerThread::threadMain()
 {

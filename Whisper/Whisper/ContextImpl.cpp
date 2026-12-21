@@ -610,30 +610,48 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 			}
 		}
 
-		// When the complete PCM window is effectively digital zero, do not ask Whisper to
-		// invent text for it or spend six decode attempts on it. The threshold is intentionally
-		// far below ordinary quiet speech; streaming runs have no resident PCM and skip this gate.
+		// Measure only a complete PCM window. Resident buffers are checked directly;
+		// streamers provide the same evidence from their cached 10 ms PCM chunks.
+		// Any unavailable or incomplete range fails open and is decoded normally.
+		AudioWindowEvidence::WindowStats evidence;
+		int evidenceAdvance = 0;
 		if( pcm != nullptr && pcmSamples > 0 )
 		{
 			const auto window = AudioWindowEvidence::range( seek, seek_end, pcmSamples, WHISPER_CHUNK_SIZE );
 			if( window.valid )
 			{
-				const auto evidence = AudioWindowEvidence::measure( pcm + window.sampleStart, window.sampleCount );
-				if( evidence.nearDigitalSilence() )
-				{
-					const int advance = window.advanceCentiseconds;
-					logDebug( u8"%s: near-digital-silence window %s to %s (peak %.3g, RMS %.3g); decode skipped",
-						__func__, to_timestamp( seek ).c_str(), to_timestamp( seek + advance ).c_str(),
-						evidence.peak, evidence.rms );
-					prompt_past.clear();
-					history.previous.clear();
-					history.repeated = false;
-					seek += advance;
-					silentWindowsSkipped++;
-					silentCentisecondsSkipped += advance;
-					continue;
-				}
+				evidence = AudioWindowEvidence::measure( pcm + window.sampleStart, window.sampleCount );
+				if( evidence.valid )
+					evidenceAdvance = window.advanceCentiseconds;
 			}
+		}
+		else if( seek >= 0 && seek_end > seek )
+		{
+			const int advance = std::min( 100 * WHISPER_CHUNK_SIZE, seek_end - seek );
+			if( advance > 0 )
+			{
+				const HRESULT evidenceHr = mel.measurePcmWindow( static_cast<size_t>( seek ),
+					static_cast<size_t>( advance ), evidence );
+				if( SUCCEEDED( evidenceHr ) && evidence.valid )
+					evidenceAdvance = advance;
+				else if( FAILED( evidenceHr ) )
+					logWarningHr( evidenceHr, u8"measure streamed PCM window" );
+			}
+		}
+
+		if( evidenceAdvance > 0 && evidence.nearDigitalSilence() )
+		{
+			const int advance = evidenceAdvance;
+			logDebug( u8"%s: confirmed near-digital-silence window %s to %s (peak %.3g, RMS %.3g); decode skipped",
+				__func__, to_timestamp( seek ).c_str(), to_timestamp( seek + advance ).c_str(),
+				evidence.peak, evidence.rms );
+			prompt_past.clear();
+			history.previous.clear();
+			history.repeated = false;
+			seek += advance;
+			silentWindowsSkipped++;
+			silentCentisecondsSkipped += advance;
+			continue;
 		}
 
 		// encode audio features starting at offset seek

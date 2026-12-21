@@ -28,6 +28,13 @@ namespace Whisper
 
 		class MelContext;
 
+		HRESULT measurePcmWindow( size_t, size_t, AudioWindowEvidence::WindowStats& stats ) override final
+		{
+			// runFullImpl receives this spectrogram's resident PCM pointer directly.
+			stats = {};
+			return S_FALSE;
+		}
+
 		HRESULT copyStereoPcm( size_t offset, size_t length, std::vector<StereoSample>& buffer ) const override final;
 
 	public:

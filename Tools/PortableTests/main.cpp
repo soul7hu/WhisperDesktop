@@ -199,7 +199,26 @@ static bool testAudioWindowEvidence()
 	if( !zero.valid || !zero.nearDigitalSilence() || zero.peak != 0.0f || zero.rms != 0.0 )
 		return false;
 
-	// Tiny dither remains below the deliberately strict digital-silence threshold.
+	// Streaming mode measures the same PCM in independent 10 ms blocks without
+	// allocating or joining a second copy of the complete recording.
+	Whisper::AudioWindowEvidence::WindowAccumulator streamed;
+	for( size_t offset = 0; offset < silent.size(); offset += 160 )
+		streamed.add( silent.data() + offset, std::min<size_t>( 160, silent.size() - offset ) );
+	const auto streamedStats = streamed.finish();
+	if( !streamedStats.valid || !streamedStats.nearDigitalSilence() ||
+		streamedStats.samples != zero.samples || streamedStats.peak != zero.peak ||
+		std::fabs( streamedStats.rms - zero.rms ) > 1e-12 )
+		return false;
+
+	// A non-finite sample inside any streamed block invalidates the complete window.
+	Whisper::AudioWindowEvidence::WindowAccumulator invalidStream;
+	invalidStream.add( silent.data(), 160 );
+	const float invalidSample = std::numeric_limits<float>::quiet_NaN();
+	invalidStream.add( &invalidSample, 1 );
+	if( invalidStream.finish().valid )
+		return false;
+
+	// Tiny dither remains below the deliberately strict digital-silence threshold;
 	silent[ 1000 ] = 5.0e-8f;
 	if( !measure( silent.data(), silent.size() ).nearDigitalSilence() )
 		return false;

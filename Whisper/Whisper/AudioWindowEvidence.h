@@ -59,31 +59,59 @@ namespace AudioWindowEvidence
 		}
 	};
 
-	inline WindowStats measure( const float* pcm, size_t samples ) noexcept
+	class WindowAccumulator
 	{
-		WindowStats result;
-		if( pcm == nullptr || samples == 0 )
-			return result;
+		WindowStats stats_;
+		double sumSquares_ = 0.0;
+		bool valid_ = true;
 
-		double sumSquares = 0.0;
-		float peak = 0.0f;
-		for( size_t i = 0; i < samples; i++ )
+	public:
+		// Add consecutive PCM blocks without joining or copying them.
+		// A missing block or non-finite sample invalidates the complete window.
+		void add( const float* pcm, size_t samples ) noexcept
 		{
-			const float value = pcm[ i ];
-			// Invalid samples are not silence. Fail open so corrupted audio is still decoded.
-			if( !std::isfinite( value ) )
-				return result;
+			if( !valid_ )
+				return;
+			if( pcm == nullptr || samples == 0 )
+			{
+				valid_ = false;
+				return;
+			}
 
-			const float magnitude = std::fabs( value );
-			peak = std::max( peak, magnitude );
-			sumSquares += static_cast<double>( value ) * value;
+			for( size_t i = 0; i < samples; i++ )
+			{
+				const float value = pcm[ i ];
+				if( !std::isfinite( value ) )
+				{
+					valid_ = false;
+					return;
+				}
+
+				stats_.peak = std::max( stats_.peak, std::fabs( value ) );
+				sumSquares_ += static_cast<double>( value ) * value;
+			}
+			stats_.samples += samples;
 		}
 
-		result.peak = peak;
-		result.rms = std::sqrt( sumSquares / static_cast<double>( samples ) );
-		result.samples = samples;
-		result.valid = std::isfinite( result.rms );
-		return result;
+		WindowStats finish() const noexcept
+		{
+			WindowStats result;
+			if( !valid_ || stats_.samples == 0 )
+				return result;
+
+			result.peak = stats_.peak;
+			result.rms = std::sqrt( sumSquares_ / static_cast<double>( stats_.samples ) );
+			result.samples = stats_.samples;
+			result.valid = std::isfinite( result.rms );
+			return result;
+		}
+	};
+
+	inline WindowStats measure( const float* pcm, size_t samples ) noexcept
+	{
+		WindowAccumulator accumulator;
+		accumulator.add( pcm, samples );
+		return accumulator.finish();
 	}
 }
 }

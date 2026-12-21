@@ -46,6 +46,12 @@ allocation-free, clears the previous text prompt across a confirmed silent gap, 
 skipped duration in the log. It is available for full-buffer runs; streamed runs do not expose
 the PCM window to this check.
 
+The same strict measurement now applies to streamed audio. The MEL streamer measures the exact
+10 ms PCM chunks belonging to a complete window before the decoder runs. The single-threaded
+streamer loads only the required PCM chunks and reuses them if decoding is needed; the
+multi-threaded streamer waits for the corresponding queued chunks under its existing lock. A
+partial, unavailable or non-finite window fails open and is decoded normally.
+
 This is a performance and hallucination-prevention guard for confirmed digital silence, not a
 general VAD, a CPU reroute, or a watchdog. It does not decide whether a non-zero window contains
 speech.

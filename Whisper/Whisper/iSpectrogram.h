@@ -1,5 +1,6 @@
 #pragma once
 #include "audioConstants.h"
+#include "AudioWindowEvidence.h"
 
 namespace Whisper
 {
@@ -16,6 +17,10 @@ namespace Whisper
 
 		// Apparently, the length unit is 160 input samples = 10 milliseconds of audio
 		size_t getLength() const;
+
+		// Measure a complete 10 ms PCM-chunk-aligned range. Streaming implementations wait for
+		// matching PCM data; unavailable or incomplete ranges must return S_FALSE (fail open).
+		HRESULT measurePcmWindow( size_t offset, size_t length, AudioWindowEvidence::WindowStats& stats );
 
 		// If the source data is stereo, copy the specified slice of the data into the provided vector
 		HRESULT copyStereoPcm( size_t offset, size_t length, std::vector<StereoSample>& buffer ) const;
