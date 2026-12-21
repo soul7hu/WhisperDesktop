@@ -382,5 +382,43 @@ Focused validation gap identified:
 - Windows `AtlModuleTests` now corrupts only the RIFF size field, confirms inspection rejects the file, confirms slicing rejects it, and confirms no destination slice is created.
 - The reliability workflow now applies patch 48 immediately after patch 47. Both modified source files were already present in `patches/expected-files.txt`; the manifest does not need a new entry.
 - No changes were made to chunk duration/overlap, model/engine selection, CLI invocation, inference behavior, fallback, output publication or the existing transcript editor.
-- Validation still required: run the complete workflow from the pinned master baseline; do not mark patch 48 validated until the new patch replays and exact-source comparison, Linux sanitizers, Windows Stage 3 tests, main app and both Vulkan CLI builds pass.
+- **CI validation completed:** [reliability workflow #328](https://github.com/soul7hu/WhisperDesktop/actions/runs/50909309633), commit `f04a0912341b10db9b446b57b8f0915b33b74d43`, **success**. It passed ordered patch replay 01–48, exact source comparison, portable ASan/UBSan tests, DTW suites, Windows ATL/Stage 3 smoke tests (including malformed RIFF rejection), shader compilation/table regeneration, editor JavaScript validation, main app, managed wrappers, whisper.cpp Vulkan CLI, transcribe.cpp Vulkan CLI, binary collection, and both artifact uploads.
+- Artifacts: `WhisperDesktop-test-x64` (39,496,392 bytes; ID `17485598755`; SHA-256 `1fd39fdaaf71217872bd55ed86236c128bd4bca44d1b5a45e70276ccad89f1d2`) and `WhisperDesktop-test-source` (13,686,812 bytes; ID `17484858700`; SHA-256 `3ba0aa37a31e19268fabbc5d506e3890198662e997bfc3319d66a907b5683055`). Both were unexpired at verification; expiration is January 20, 2027.
+- **Validation boundary:** patch 48 is now CI-validated. This still does not prove a real 45+ minute recording interrupted and resumed through the production dialog path, nor GPU/audio behavior on the user's RTX 3050 Ti.
 
+
+
+## 22. Patch 48 CI completion and next Stage 3 task — December 21, 2026
+
+### Verified completion
+- Branch: `test/reliability-patches`.
+- HEAD: `f04a0912341b10db9b446b57b8f0915b33b74d43`.
+- [Reliability workflow #328](https://github.com/soul7hu/WhisperDesktop/actions/runs/50909309633): **success**. Both the Windows build job and Linux ASan/UBSan job completed successfully.
+- Patch 48 was applied from the pinned `master` baseline, compared byte-for-byte after the workflow's documented newline/BOM normalization, and passed the ATL malformed-RIFF regression.
+- Both x64 and source artifacts uploaded successfully; exact artifact IDs, sizes, digests and expiry date are recorded in section 21 above.
+- This confirms CI-level correctness for the patch stack. It does not claim real long-recording/resume or physical GPU/audio validation.
+
+### Stage 3 review refinement
+The production chunk loop in `TranscribeDlg.cpp::runVulkanChunks` is currently covered by separate tests of its component primitives:
+- `JobWorkspace` / `JournalStore`: lease exclusion, journal persistence, hash verification, tamper invalidation and request-profile invalidation.
+- `WavChunk`: valid WAV inspection/slicing, out-of-range rejection and malformed RIFF rejection.
+- `ExternalProcessRunner`: process success, nonzero exit, callback stop and explicit cancellation.
+- `ChunkPlan`: overlap/core planning, timeline merge and same-time duplicate suppression.
+
+The current ATL tests do not yet exercise a single deterministic scenario that joins those pieces in sequence: complete one chunk, stop before the next, release the lease, open a new job, reuse the verified checkpoint, run only the remaining chunk, merge the result and publish atomically. This is a test-coverage gap, not a confirmed production defect.
+
+### Next checkpoint — planned patch 49
+**Objective:** add a deterministic Windows checkpoint/process/restart integration scenario using the existing production helpers and a controlled child-process test mode. Do not require a large real WAV or model in CI.
+
+Acceptance checks:
+1. Prepare a two-chunk job and acquire its workspace lease.
+2. Execute a controlled child process for the first chunk and persist a checkpoint only after clean process exit and valid output parsing.
+3. Simulate interruption before the second chunk; verify no final transcript was published and an existing destination remains unchanged.
+4. Release the lease and prepare the same request under a new job ID.
+5. Verify the first checkpoint is revalidated and reused, and the controlled child process runs only for the unfinished chunk.
+6. Verify a nonzero child exit, explicit cancellation, malformed result, or checkpoint hash mismatch cannot mark the affected chunk complete.
+7. Merge both chunks back to the original timeline and publish through `OutputTransaction` only after complete success.
+8. Keep this clearly labeled as deterministic helper-integration coverage, not as a substitute for the eventual real >45-minute production-dialog/GPU test.
+9. Add only the focused test seam needed; avoid changing chunk policy, CLI arguments, inference, or current engine behavior.
+
+After patch 49, run the full workflow and update this handoff. The next external validation gate after the test passes remains a real Windows run with a >45-minute WAV, actual CLI/model/GPU, deliberate stop after at least one saved chunk, application restart, and successful resume.
