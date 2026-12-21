@@ -116,3 +116,6 @@ Patch 37 is the latest Stage 2 source extraction. Its complete CI run is pending
 
 
 Patch 37 passed full reliability workflow run #307. Patch 38 is the current candidate and requires full CI validation.
+
+
+Patch 38's first run (#308) exposed a test-only missing `auto` declaration. The correction is folded into the same patch 38 before the next validation run.

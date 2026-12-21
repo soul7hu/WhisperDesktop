@@ -223,3 +223,5 @@ After run #305 is fully green, continue with the shared external-process runner:
 - Preserved special `auto` rules: both automatic model/backend resolve to concrete backend `parakeet`; automatic backend with a custom model suppresses `--backend`; model `auto` without download opt-in still returns `E_INVALIDARG`.
 - Extra flags retain CR/LF replacement and outer whitespace trimming. Windows-specific model/VAD/aligner short-path conversion, UTF-8 hotwords file I/O, process execution and model release/restore remain in the dialog.
 - Portable tests cover empty defaults, case-insensitive auto handling, download opt-in, auto backend selection, custom-model backend omission, Persian hotwords and extra-flag normalization. Full Windows and sanitizer CI validation is required before the next execution-layer extraction.
+
+- First patch-38 CI run (#308) caught a test-only compile error: `autoResolution` lacked its local `auto` declaration. The settings helper itself compiled; the declaration is corrected in both the test source and patch 38 before rerunning.

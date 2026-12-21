@@ -70,3 +70,6 @@ For the review provenance and withdrawn findings, see [REVIEWS-AND-AUDITS.md](RE
 ## Stage 2 settings resolution (patch 38)
 
 Registry settings/defaults and the special automatic-model/backend rules are now handled by the WTL-free `CrispAsrCommand::resolveSettings` helper. Portable tests cover default values, auto/download combinations, backend omission for a custom model, Persian hotwords and extra-flag cleanup. The next full reliability run must validate this patch before further extraction.
+
+
+- **Patch 38 first attempt:** run #308 stopped at portable management-test compilation because a newly introduced local `autoResolution` variable was missing its `auto` declaration. The helper header and other portable test target compiled. The test and patch hunk are corrected in the follow-up commit; the new workflow run is the validation gate.

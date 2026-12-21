@@ -131,7 +131,7 @@ int main()
 	autoSettings.language = L"fa";
 	autoSettings.extraFlags = L"  --alpha\r\n--beta \t";
 	autoSettings.hotwords = L"\u0633\u0644\u0627\u0645";
-	autoResolution = WhisperDesktop::CrispAsrCommand::resolveSettings( autoSettings );
+	auto autoResolution = WhisperDesktop::CrispAsrCommand::resolveSettings( autoSettings );
 	CHECK( autoResolution.error == WhisperDesktop::CrispAsrCommand::SettingsError::None );
 	CHECK( autoResolution.options.model == L"AUTO" );
 	CHECK( autoResolution.options.backend == L"parakeet" );
