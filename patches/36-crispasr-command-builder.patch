@@ -189,7 +189,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  #include "JobWorkspace.h"
  #include "WavChunk.h"
  #include "AudioVerify.h"
-@@ -3561,60 +3562,55 @@
+@@ -3561,60 +3562,56 @@
  			}
  		}
  		else alignerArg.assign((LPCWSTR)aligner,(size_t)aligner.GetLength());
@@ -206,7 +206,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 -		pair(L"--backend",wide(backend)); // Auto detects local model formats; auto-download needs a concrete backend.
 -	pair(L"-m",modelArg);
 -	pair(L"-f",L"input.wav");
--	CString language=appState.stringLoad(L"crispAsrLanguage"); if(language.IsEmpty()) language=L"auto";
+ 	CString language=appState.stringLoad(L"crispAsrLanguage"); if(language.IsEmpty()) language=L"auto";
 -	pair(L"-l",wide(language));
 -	if(!threads.IsEmpty()) pair(L"-t",wide(threads));
 -	if(autoDownload) add(L"--auto-download");
@@ -288,7 +288,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	DWORD exitCode=0;
  	std::deque<std::string> tail;
  	transcribeArgs.crispAsrUsed=true;
-@@ -3657,16 +3653,9 @@
+@@ -3657,16 +3654,9 @@
  		return HRESULT_FROM_WIN32(ERROR_GEN_FAILURE);
  	}
  	if(format!=eOutputFormat::None)
@@ -376,4 +376,3 @@ diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/
  
  	CallbackEngineAdapter callbackDone( EngineKind::BuiltinWhisper, [] { return 0; } );
  	EngineInvocation builtinInvocation{ second.id, second.cancellation, { EngineKind::BuiltinWhisper, EngineFallback::None } };
-

@@ -185,3 +185,5 @@ The previous reliability notes list additional unresolved areas, including full 
 - The manifest insertion is placed immediately after `ChunkPlan.h`, preserving the existing path order exactly; no other manifest paths are reordered.
 
 - The clean-build workflow copies `patches/expected-files.txt` from the candidate branch before applying numbered patches. The manifest is build metadata and must not itself be modified by patch 36; the updated 109-file manifest is supplied directly by that copy step.
+
+- The first Windows compile of patch 36 caught that `crispAsrLanguage` had been declared inside the old inline command builder. Its registry read is now explicitly retained before filling `CrispAsrCommand::Options`; the selected language and auto fallback remain unchanged.

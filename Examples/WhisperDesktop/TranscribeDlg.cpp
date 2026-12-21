@@ -3567,6 +3567,7 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 	extra.Replace(L'\n',L' ');
 	extra.Trim();
 
+	CString language=appState.stringLoad(L"crispAsrLanguage"); if(language.IsEmpty()) language=L"auto";
 	WhisperDesktop::CrispAsrCommand::Options commandOptions;
 	commandOptions.executable = std::wstring((LPCWSTR)exe,(size_t)exe.GetLength());
 	commandOptions.includeBackend = !automaticBackend || autoModel;
