@@ -2,7 +2,7 @@ diff --git a/Examples/WhisperDesktop/CrispAsrCommand.h b/Examples/WhisperDesktop
 new file mode 100644
 --- /dev/null
 +++ b/Examples/WhisperDesktop/CrispAsrCommand.h
-@@ -0,0 +1,153 @@
+@@ -0,0 +1,172 @@
 +#pragma once
 +// WTL-free CrispASR command construction shared by the Windows application and
 +// portable tests. Process lifetime, model release/restore, and file I/O remain
@@ -54,6 +54,25 @@ new file mode 100644
 +		std::wstring extraFlags;
 +	};
 +
++	// The application historically treats these two registry values as
++	// case-insensitive ASCII keywords (CString::CompareNoCase semantics).
++	inline bool equalsAsciiNoCase( const std::wstring& value, const wchar_t* expected ) noexcept
++	{
++		if( expected == nullptr )
++			return false;
++		size_t index = 0;
++		for( ; index < value.size() && expected[ index ] != L'\0'; ++index )
++		{
++			wchar_t left = value[ index ];
++			wchar_t right = expected[ index ];
++			if( left >= L'A' && left <= L'Z' ) left += L'a' - L'A';
++			if( right >= L'A' && right <= L'Z' ) right += L'a' - L'A';
++			if( left != right )
++				return false;
++		}
++		return index == value.size() && expected[ index ] == L'\0';
++	}
++
 +	inline std::wstring buildCommandLine( const Options& options )
 +	{
 +		std::wstring command = VulkanCli::quoteArgument( options.executable );
@@ -78,11 +97,11 @@ new file mode 100644
 +			addPair( L"-t", options.threads );
 +		if( options.autoDownload )
 +			addFlag( L"--auto-download" );
-+		if( !options.quantization.empty() && options.quantization.compare( L"default" ) != 0 )
++		if( !options.quantization.empty() && !equalsAsciiNoCase( options.quantization, L"default" ) )
 +			addPair( L"--model-quant", options.quantization );
 +		if( options.noGpu )
 +			addFlag( L"--no-gpu" );
-+		else if( !options.gpuBackend.empty() && options.gpuBackend.compare( L"auto" ) != 0 )
++		else if( !options.gpuBackend.empty() && !equalsAsciiNoCase( options.gpuBackend, L"auto" ) )
 +			addPair( L"--gpu-backend", options.gpuBackend );
 +		if( !options.device.empty() )
 +			addPair( L"--device", options.device );
@@ -298,7 +317,7 @@ diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/
  #include <cstdio>
  #include <string>
  
-@@ -110,8 +111,52 @@
+@@ -110,8 +111,58 @@
  	CallbackEngineAdapter callbackCrisp( EngineKind::CrispAsr, [&] { ++crispCallbackCalls; return 0; } );
  	EngineInvocation crispCallbackInvocation{ second.id, second.cancellation, { EngineKind::CrispAsr, EngineFallback::None } };
  	CHECK( callbackCrisp.execute( crispCallbackInvocation ).status == EngineRunStatus::Completed );
@@ -345,6 +364,12 @@ diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/
 +	CHECK( noGpuCommand.find( L"--backend" ) == std::wstring::npos );
 +	CHECK( noGpuCommand.find( L"--no-gpu" ) != std::wstring::npos );
 +	CHECK( noGpuCommand.find( L"--gpu-backend" ) == std::wstring::npos );
++	crispOptions.noGpu = false;
++	crispOptions.quantization = L"DeFaUlT";
++	crispOptions.gpuBackend = L"AuTo";
++	const std::wstring autoSettingsCommand = WhisperDesktop::CrispAsrCommand::buildCommandLine( crispOptions );
++	CHECK( autoSettingsCommand.find( L"--model-quant" ) == std::wstring::npos );
++	CHECK( autoSettingsCommand.find( L"--gpu-backend" ) == std::wstring::npos );
 +	CHECK( std::wstring( WhisperDesktop::CrispAsrCommand::outputExtension( WhisperDesktop::CrispAsrCommand::OutputFormat::WebVTT ) ) == L".vtt" );
 +	CHECK( std::wstring( WhisperDesktop::CrispAsrCommand::outputExtension( WhisperDesktop::CrispAsrCommand::OutputFormat::TextTimestamps ) ) == L".csv" );
  
@@ -355,112 +380,12 @@ diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/
 diff --git a/patches/expected-files.txt b/patches/expected-files.txt
 --- a/patches/expected-files.txt
 +++ b/patches/expected-files.txt
-@@ -1,19 +1,20 @@
-+ComputeShaders/ComputeShaders.vcxproj
-+ComputeShaders/ComputeShaders.vcxproj.filters
- ComputeShaders/addRowsQ40.hlsl
- ComputeShaders/addRowsQ41.hlsl
- ComputeShaders/addRowsQ5.hlsl
- ComputeShaders/addRowsQ51.hlsl
- ComputeShaders/addRowsQ8.hlsl
- ComputeShaders/addRowsQuant.hlsli
--ComputeShaders/ComputeShaders.vcxproj
--ComputeShaders/ComputeShaders.vcxproj.filters
- Examples/WhisperDesktop/AppState.cpp
- Examples/WhisperDesktop/AppState.h
- Examples/WhisperDesktop/AudioReview.h
+@@ -12,7 +12,8 @@
  Examples/WhisperDesktop/AudioReviewStorage.h
  Examples/WhisperDesktop/AudioVerify.h
  Examples/WhisperDesktop/CaptureDlg.cpp
  Examples/WhisperDesktop/ChunkPlan.h
-+Examples/WhisperDesktop/CrispAsrCommand.h
  Examples/WhisperDesktop/EngineManifest.h
  Examples/WhisperDesktop/GgufCli.h
  Examples/WhisperDesktop/JobJournal.h
- Examples/WhisperDesktop/JobJournalStore.h
-@@ -34,43 +35,41 @@
- Examples/WhisperDesktop/TranscriptionOutcome.h
- Examples/WhisperDesktop/Utils/miscUtils.cpp
- Examples/WhisperDesktop/Utils/miscUtils.h
- Examples/WhisperDesktop/VadPlan.h
--Examples/WhisperDesktop/vendor/json.h
- Examples/WhisperDesktop/VulkanCli.h
- Examples/WhisperDesktop/WavChunk.h
- Examples/WhisperDesktop/WhisperDesktop.cpp
- Examples/WhisperDesktop/WhisperDesktop.rc
- Examples/WhisperDesktop/WhisperDesktop.vcxproj
- Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
- Examples/WhisperDesktop/WindowsEngineManifest.h
- Examples/WhisperDesktop/WindowsFileHash.h
-+Examples/WhisperDesktop/vendor/json.h
- Tools/AtlModuleTests/AtlModuleTests.cpp
- Tools/AtlModuleTests/AtlModuleTests.vcxproj
- Tools/DtwAlignmentTests/DtwAlignmentTests.cpp
- Tools/DtwAlignmentTests/DtwAlignmentTests.vcxproj
- Tools/DtwScoreLayoutTests/DtwScoreLayoutTests.cpp
- Tools/DtwScoreLayoutTests/DtwScoreLayoutTests.vcxproj
- Tools/PortableTests/AudioVerifyTests.h
- Tools/PortableTests/EngineManifestTests.cpp
--Tools/PortableTests/main.cpp
- Tools/PortableTests/ManagementLayerTests.cpp
- Tools/PortableTests/Stage3Tests.cpp
-+Tools/PortableTests/main.cpp
-+Whisper/API/TranscribeStructs.h
- Whisper/API/iContext.cl.h
- Whisper/API/iContext.h
- Whisper/API/iTranscribeResult.cl.h
- Whisper/API/iTranscribeResult.h
--Whisper/API/TranscribeStructs.h
- Whisper/CPU/HybridLoader.cpp
- Whisper/CPU/HybridLoader.h
- Whisper/MF/PcmReader.cpp
- Whisper/ML/Context.ops.cpp
- Whisper/ML/MlContext.cpp
- Whisper/ML/MlContext.h
--Whisper/source/ggml.c
- Whisper/Whisper.vcxproj
- Whisper/Whisper.vcxproj.filters
--Whisper/Whisper/audioConstants.h
- Whisper/Whisper/AudioWindowEvidence.h
- Whisper/Whisper/CheckedTensorSize.h
- Whisper/Whisper/ContextImpl.capture.cpp
- Whisper/Whisper/ContextImpl.cpp
-@@ -80,30 +79,32 @@
- Whisper/Whisper/DtwAlignment.h
- Whisper/Whisper/DtwStaging.cpp
- Whisper/Whisper/DtwStaging.h
- Whisper/Whisper/DtwWordTiming.h
--Whisper/Whisper/ggmlQuants.h
--Whisper/Whisper/iSpectrogram.h
--Whisper/Whisper/melSpectrogram.cpp
- Whisper/Whisper/MelStreamer.cpp
- Whisper/Whisper/MelStreamer.h
- Whisper/Whisper/ModelImpl.cpp
- Whisper/Whisper/ModelImpl.h
- Whisper/Whisper/Spectrogram.h
--Whisper/Whisper/sTokenData.h
- Whisper/Whisper/TokenTimestamps.cpp
- Whisper/Whisper/TokenTimestamps.dtw.cpp
- Whisper/Whisper/TokenTimestamps.h
- Whisper/Whisper/TranscribeCppGguf.h
- Whisper/Whisper/UncertainIntervals.h
- Whisper/Whisper/Vocabulary.cpp
- Whisper/Whisper/Vocabulary.h
--Whisper/Whisper/voiceActivityDetection.cpp
--Whisper/Whisper/voiceActivityDetection.h
- Whisper/Whisper/WhisperContext.cpp
- Whisper/Whisper/WhisperContext.h
- Whisper/Whisper/WhisperModel.cpp
- Whisper/Whisper/WhisperModel.h
-+Whisper/Whisper/audioConstants.h
-+Whisper/Whisper/ggmlQuants.h
-+Whisper/Whisper/iSpectrogram.h
-+Whisper/Whisper/melSpectrogram.cpp
-+Whisper/Whisper/sTokenData.h
-+Whisper/Whisper/voiceActivityDetection.cpp
-+Whisper/Whisper/voiceActivityDetection.h
-+Whisper/source/ggml.c
- WhisperNet/API/eLanguage.cs
- WhisperNet/Internal/iTranscribeResult.cs
- WhisperPS/Internal/iTranscribeResult.cs
- 
++Examples/WhisperDesktop/CrispAsrCommand.h

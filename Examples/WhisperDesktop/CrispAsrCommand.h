@@ -49,6 +49,25 @@ namespace WhisperDesktop { namespace CrispAsrCommand
 		std::wstring extraFlags;
 	};
 
+	// The application historically treats these two registry values as
+	// case-insensitive ASCII keywords (CString::CompareNoCase semantics).
+	inline bool equalsAsciiNoCase( const std::wstring& value, const wchar_t* expected ) noexcept
+	{
+		if( expected == nullptr )
+			return false;
+		size_t index = 0;
+		for( ; index < value.size() && expected[ index ] != L'\0'; ++index )
+		{
+			wchar_t left = value[ index ];
+			wchar_t right = expected[ index ];
+			if( left >= L'A' && left <= L'Z' ) left += L'a' - L'A';
+			if( right >= L'A' && right <= L'Z' ) right += L'a' - L'A';
+			if( left != right )
+				return false;
+		}
+		return index == value.size() && expected[ index ] == L'\0';
+	}
+
 	inline std::wstring buildCommandLine( const Options& options )
 	{
 		std::wstring command = VulkanCli::quoteArgument( options.executable );
@@ -73,11 +92,11 @@ namespace WhisperDesktop { namespace CrispAsrCommand
 			addPair( L"-t", options.threads );
 		if( options.autoDownload )
 			addFlag( L"--auto-download" );
-		if( !options.quantization.empty() && options.quantization.compare( L"default" ) != 0 )
+		if( !options.quantization.empty() && !equalsAsciiNoCase( options.quantization, L"default" ) )
 			addPair( L"--model-quant", options.quantization );
 		if( options.noGpu )
 			addFlag( L"--no-gpu" );
-		else if( !options.gpuBackend.empty() && options.gpuBackend.compare( L"auto" ) != 0 )
+		else if( !options.gpuBackend.empty() && !equalsAsciiNoCase( options.gpuBackend, L"auto" ) )
 			addPair( L"--gpu-backend", options.gpuBackend );
 		if( !options.device.empty() )
 			addPair( L"--device", options.device );

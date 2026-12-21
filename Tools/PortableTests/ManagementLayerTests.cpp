@@ -154,6 +154,12 @@ int main()
 	CHECK( noGpuCommand.find( L"--backend" ) == std::wstring::npos );
 	CHECK( noGpuCommand.find( L"--no-gpu" ) != std::wstring::npos );
 	CHECK( noGpuCommand.find( L"--gpu-backend" ) == std::wstring::npos );
+	crispOptions.noGpu = false;
+	crispOptions.quantization = L"DeFaUlT";
+	crispOptions.gpuBackend = L"AuTo";
+	const std::wstring autoSettingsCommand = WhisperDesktop::CrispAsrCommand::buildCommandLine( crispOptions );
+	CHECK( autoSettingsCommand.find( L"--model-quant" ) == std::wstring::npos );
+	CHECK( autoSettingsCommand.find( L"--gpu-backend" ) == std::wstring::npos );
 	CHECK( std::wstring( WhisperDesktop::CrispAsrCommand::outputExtension( WhisperDesktop::CrispAsrCommand::OutputFormat::WebVTT ) ) == L".vtt" );
 	CHECK( std::wstring( WhisperDesktop::CrispAsrCommand::outputExtension( WhisperDesktop::CrispAsrCommand::OutputFormat::TextTimestamps ) ) == L".csv" );
 
