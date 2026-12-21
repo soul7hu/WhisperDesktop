@@ -1,0 +1,14 @@
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.rc b/Examples/WhisperDesktop/WhisperDesktop.rc
+--- a/Examples/WhisperDesktop/WhisperDesktop.rc
++++ b/Examples/WhisperDesktop/WhisperDesktop.rc
+@@ -322,2 +322,2 @@
+- FILEVERSION 1,11,0,0
+- PRODUCTVERSION 1,11,0,0
++ FILEVERSION 1,0,0,0
++ PRODUCTVERSION 1,0,0,0
+@@ -340,1 +340,1 @@
+-            VALUE "FileVersion", "1.11.0.0"
++            VALUE "FileVersion", "1.0.0.0"
+@@ -344,1 +344,1 @@
+-            VALUE "ProductVersion", "1.11.0.0"
++            VALUE "ProductVersion", "1.0.0.0"

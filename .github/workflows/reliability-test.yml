@@ -149,8 +149,25 @@ jobs:
           Apply-Patch 'patches/32-chunk-resume-foundation.patch'
           Apply-Patch 'patches/33-result-panel-and-explicit-output-preview.patch'
           Apply-Patch 'patches/34-audio-review-surface.patch'
+          Apply-Patch 'patches/35-application-version-1.0.0.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
+          $versionResourcePath = Join-Path $buildDir 'Examples/WhisperDesktop/WhisperDesktop.rc'
+          $versionResource = Get-Content -LiteralPath $versionResourcePath -Raw
+          $requiredVersionStrings = @(
+            ' FILEVERSION 1,0,0,0',
+            ' PRODUCTVERSION 1,0,0,0',
+            'VALUE "FileVersion", "1.0.0.0"',
+            'VALUE "ProductVersion", "1.0.0.0"'
+          )
+          foreach ($expectedVersion in $requiredVersionStrings) {
+            if (-not $versionResource.Contains($expectedVersion)) {
+              throw "Expected application version metadata was not found: $expectedVersion"
+            }
+          }
+          if ($versionResource.Contains('1,11,0,0') -or $versionResource.Contains('1.11.0.0')) {
+            throw 'Legacy 1.11.0 version metadata remains in WhisperDesktop.rc.'
+          }
           Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8
 
       - name: Verify the patch set reproduces the branch
