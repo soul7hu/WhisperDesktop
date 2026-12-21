@@ -485,6 +485,32 @@ public:
 	}
 };
 
+HRESULT COMLIGHTCALL ContextImpl::getUncertainIntervals( const sTimeInterval*& intervals, uint32_t& count ) const noexcept
+{
+	intervals = nullptr;
+	count = 0;
+	if( uncertainIntervals.size() > UINT32_MAX )
+		return HRESULT_FROM_WIN32( ERROR_ARITHMETIC_OVERFLOW );
+
+	try
+	{
+		uncertainIntervalResults.resize( uncertainIntervals.size() );
+		for( size_t i = 0; i < uncertainIntervals.size(); ++i )
+		{
+			uncertainIntervalResults[ i ].begin.ticks = uncertainIntervals[ i ].beginTicks;
+			uncertainIntervalResults[ i ].end.ticks = uncertainIntervals[ i ].endTicks;
+		}
+	}
+	catch( const std::bad_alloc& )
+	{
+		return E_OUTOFMEMORY;
+	}
+
+	count = static_cast<uint32_t>( uncertainIntervalResults.size() );
+	intervals = uncertainIntervalResults.empty() ? nullptr : uncertainIntervalResults.data();
+	return S_OK;
+}
+
 HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const sProgressSink& progress, iSpectrogram& mel, const float* pcm, size_t pcmSamples )
 {
 	auto ts = device.setForCurrentThread();
@@ -492,6 +518,8 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 
 	// Ported from whisper_full() function
 	result_all.clear();
+	uncertainIntervals.clear();
+	uncertainIntervalResults.clear();
 	if( params.flag( eFullParamsFlags::SpeedupAudio ) )
 	{
 		logError( u8"GPU model doesn't implement the SpeedupAudio flag" );
@@ -824,10 +852,23 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 
 		if( !haveBest )
 		{
-			logError( u8"%s: retries exhausted; skipping [%d,%d) cs", __func__, seek, seek + 100 );
+			const int uncertainEnd = static_cast<int>( std::min<int64_t>(
+				static_cast<int64_t>( seek ) + 100, seek_end ) );
+			if( uncertainEnd > seek )
+			{
+				const int64_t beginTicks = static_cast<int64_t>( seek ) * 100'000 + mediaTimeOffset;
+				const int64_t endTicks = static_cast<int64_t>( uncertainEnd ) * 100'000 + mediaTimeOffset;
+				if( beginTicks >= 0 && endTicks > beginTicks )
+				{
+					UncertainIntervals::record( uncertainIntervals,
+						static_cast<uint64_t>( beginTicks ), static_cast<uint64_t>( endTicks ) );
+					logWarning( u8"%s: retries exhausted; marked uncertain audio interval %s to %s",
+						__func__, to_timestamp( seek ).c_str(), to_timestamp( uncertainEnd ).c_str() );
+				}
+			}
 			prompt_past.clear();
 			history = Fallback::History{};
-			seek += 100;
+			seek = uncertainEnd;
 			continue;
 		}
 		tokens_cur = best.tokens;

@@ -52,6 +52,14 @@ streamer loads only the required PCM chunks and reuses them if decoding is neede
 multi-threaded streamer waits for the corresponding queued chunks under its existing lock. A
 partial, unavailable or non-finite window fails open and is decoded normally.
 
+## Uncertain decode intervals
+
+When all six built-in decode attempts fail, the one-second interval that is skipped is retained
+as a diagnostic time range. Adjacent or overlapping skips are combined, and the context exposes
+the ranges through a read-only native diagnostics method. The Windows app includes the exact
+ranges in its completion note. These intervals are not inserted into subtitles or treated as
+proven silence; they mean the decoder could not produce a trustworthy result for that part.
+
 This is a performance and hallucination-prevention guard for confirmed digital silence, not a
 general VAD, a CPU reroute, or a watchdog. It does not decide whether a non-zero window contains
 speech.

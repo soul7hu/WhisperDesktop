@@ -38,6 +38,10 @@ namespace Whisper
 		// Performance information
 		HRESULT __stdcall timingsPrint();
 		HRESULT __stdcall timingsReset();
+
+		// Read-only diagnostics from the most recent built-in transcription. The returned array
+		// remains owned by the context and is valid until the next transcription.
+		HRESULT __stdcall getUncertainIntervals( const sTimeInterval*& intervals, uint32_t& count ) const;
 	};
 
 	__interface __declspec( novtable, uuid( "abefb4c9-e8d8-46a3-8747-5afbadef1adb" ) ) iModel : public IUnknown

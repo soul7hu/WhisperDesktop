@@ -130,6 +130,23 @@ namespace
 }
 
 
+static void appendUncertainIntervalsNote( CString& notes, const Whisper::sTimeInterval* intervals, uint32_t count )
+{
+	if( intervals == nullptr || count == 0 )
+		return;
+
+	if( !notes.IsEmpty() )
+		notes += L"\n";
+	notes.AppendFormat( L"Whisper could not confidently decode %u short interval(s): ", count );
+	for( uint32_t i = 0; i < count; ++i )
+	{
+		if( i ) notes += L", ";
+		notes.AppendFormat( L"%.2f-%.2f s",
+			static_cast<double>( intervals[ i ].begin.ticks ) / 10'000'000.0,
+			static_cast<double>( intervals[ i ].end.ticks ) / 10'000'000.0 );
+	}
+}
+
 static const LPCTSTR regValInput = L"sourceMedia";
 static const LPCTSTR regValOutFormat = L"resultFormat";
 static const LPCTSTR regValOutPath = L"resultPath";
@@ -2881,6 +2898,23 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
 		const size_t removed = sampleCount - std::min( sampleCount, WhisperDesktop::VadPlan::packedLength( plan ) );
 		transcribeArgs.vadNote.Format( L"Speech detection skipped %.0f%% of the recording (silences over 2 seconds)", 100.0 * (double)removed / (double)sampleCount );
 
+		const sTimeInterval* packedUncertain = nullptr;
+		uint32_t packedUncertainCount = 0;
+		CHECK_EX( context->getUncertainIntervals( packedUncertain, packedUncertainCount ) );
+		std::vector<sTimeInterval> sourceUncertain;
+		sourceUncertain.resize( packedUncertainCount );
+		for( uint32_t i = 0; i < packedUncertainCount; ++i )
+		{
+			sourceUncertain[ i ] = packedUncertain[ i ];
+			toSource( sourceUncertain[ i ].begin.ticks, false );
+			toSource( sourceUncertain[ i ].end.ticks, true );
+			if( sourceUncertain[ i ].end.ticks < sourceUncertain[ i ].begin.ticks )
+				sourceUncertain[ i ].end.ticks = sourceUncertain[ i ].begin.ticks;
+		}
+		appendUncertainIntervalsNote( transcribeArgs.vadNote,
+			sourceUncertain.empty() ? nullptr : sourceUncertain.data(),
+			static_cast<uint32_t>( sourceUncertain.size() ) );
+
 		CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
 		CHECK_EX( context->timingsPrint() );
 		if( format == eOutputFormat::None )
@@ -2926,6 +2960,11 @@ fullFileTranscription:
 		getThreadError();
 		return transcriptionHr;
 	}
+
+	const sTimeInterval* uncertainIntervals = nullptr;
+	uint32_t uncertainCount = 0;
+	CHECK_EX( context->getUncertainIntervals( uncertainIntervals, uncertainCount ) );
+	appendUncertainIntervalsNote( transcribeArgs.vadNote, uncertainIntervals, uncertainCount );
 
 	CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
 	CHECK_EX( context->timingsPrint() );

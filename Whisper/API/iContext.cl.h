@@ -41,6 +41,10 @@ namespace Whisper
 		// Performance information
 		virtual HRESULT COMLIGHTCALL timingsPrint() = 0;
 		virtual HRESULT COMLIGHTCALL timingsReset() = 0;
+
+		// Read-only diagnostics from the most recent built-in transcription. The returned array
+		// remains owned by the context and is valid until the next transcription.
+		virtual HRESULT COMLIGHTCALL getUncertainIntervals( const sTimeInterval*& intervals, uint32_t& count ) const = 0;
 	};
 
 	struct DECLSPEC_NOVTABLE iModel : public ComLight::IUnknown

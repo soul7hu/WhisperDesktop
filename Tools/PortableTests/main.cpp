@@ -4,6 +4,7 @@
 #include "../../Whisper/Whisper/DecodeFallback.h"
 #include "../../Whisper/Whisper/CheckedTensorSize.h"
 #include "../../Whisper/Whisper/AudioWindowEvidence.h"
+#include "../../Whisper/Whisper/UncertainIntervals.h"
 #include "../../Whisper/Whisper/TranscribeCppGguf.h"
 #include "../../Whisper/Whisper/DtwWordTiming.h"
 #include "../../Examples/WhisperDesktop/GgufCli.h"
@@ -173,6 +174,21 @@ static bool testCheckedTensorSizes()
 }
 
 
+static bool testUncertainIntervals()
+{
+	using namespace Whisper::UncertainIntervals;
+	std::vector<Interval> intervals;
+	record( intervals, 100, 200 );
+	record( intervals, 200, 300 ); // adjacent skips merge
+	record( intervals, 250, 400 ); // overlapping retry windows merge
+	record( intervals, 500, 600 ); // real gap remains separate
+	record( intervals, 700, 700 ); // empty interval is ignored
+	if( intervals.size() != 2 )
+		return false;
+	return intervals[ 0 ].beginTicks == 100 && intervals[ 0 ].endTicks == 400 &&
+		intervals[ 1 ].beginTicks == 500 && intervals[ 1 ].endTicks == 600;
+}
+
 static bool testAudioWindowEvidence()
 {
 	using Whisper::AudioWindowEvidence::measure;
@@ -250,6 +266,11 @@ int main()
 	if( !testAudioWindowEvidence() )
 	{
 		std::puts( "conservative PCM window-evidence regression test failed" );
+		return 1;
+	}
+	if( !testUncertainIntervals() )
+	{
+		std::puts( "uncertain-interval coalescing regression test failed" );
 		return 1;
 	}
 	if( !testTranscribeCppGgufTensorAliases() )

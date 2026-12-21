@@ -130,6 +130,7 @@ jobs:
           Apply-Patch 'patches/25-stage1-worker-and-verifier-tests.patch'
           Apply-Patch 'patches/26-atomic-audit-report-staging.patch'
           Apply-Patch 'patches/27-streaming-digital-silence-map.patch'
+          Apply-Patch 'patches/28-uncertain-interval-recording.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8

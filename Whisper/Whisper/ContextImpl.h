@@ -7,6 +7,7 @@
 #include "TranscribeResult.h"
 #include "sTokenData.h"
 #include "TokenTimestamps.h"
+#include "UncertainIntervals.h"
 #include "../ML/Device.h"
 
 namespace Whisper
@@ -41,6 +42,8 @@ namespace Whisper
 			size_t memoryUsage() const;
 		};
 		std::vector<Segment> result_all;
+		std::vector<UncertainIntervals::Interval> uncertainIntervals;
+		mutable std::vector<sTimeInterval> uncertainIntervalResults;
 
 		std::vector<whisper_token> prompt_past;
 
@@ -83,6 +86,7 @@ namespace Whisper
 		HRESULT COMLIGHTCALL makeResults( eResultFlags flags, TranscribeResult& res, bool moveStrings ) const noexcept;
 
 		HRESULT COMLIGHTCALL getResults( eResultFlags flags, iTranscribeResult** pp ) const noexcept override final;
+		HRESULT COMLIGHTCALL getUncertainIntervals( const sTimeInterval*& intervals, uint32_t& count ) const noexcept override final;
 		HRESULT COMLIGHTCALL detectSpeaker( const sTimeInterval& time, eSpeakerChannel& result ) const noexcept override final;
 
 		int defaultThreadsCount() const;
