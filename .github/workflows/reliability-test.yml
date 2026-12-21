@@ -147,6 +147,7 @@ jobs:
           Apply-Patch 'patches/30-management-layer.patch'
           Apply-Patch 'patches/31-engine-adapter-dispatch.patch'
           Apply-Patch 'patches/32-chunk-resume-foundation.patch'
+          Apply-Patch 'patches/33-result-panel-and-explicit-output-preview.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8
