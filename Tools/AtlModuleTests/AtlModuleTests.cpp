@@ -1,7 +1,16 @@
 #include "../../Examples/WhisperDesktop/framework.h"
 #include "../../Examples/WhisperDesktop/Utils/WTL/atlapp.h"
 #include <atlcom.h>
+#include <algorithm>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+#include "../../Examples/WhisperDesktop/JobWorkspace.h"
+#include "../../Examples/WhisperDesktop/WavChunk.h"
+#include "../../Examples/WhisperDesktop/OutputTransaction.h"
+#include "../../Examples/WhisperDesktop/ChunkPlan.h"
 
 namespace
 {
@@ -12,6 +21,310 @@ namespace
 		BEGIN_COM_MAP( ModuleProbe )
 		END_COM_MAP()
 	};
+}
+
+
+static int failures = 0;
+#define CHECK( expression ) do { if( !( expression ) ) { std::printf( "FAIL line %d: %s\n", __LINE__, #expression ); ++failures; } } while( 0 )
+
+namespace
+{
+	struct TempDirectory
+	{
+		std::wstring path;
+		bool create()
+		{
+			wchar_t root[MAX_PATH + 1]{};
+			const DWORD length = GetTempPathW( MAX_PATH, root );
+			if( length == 0 || length > MAX_PATH )
+				return false;
+			wchar_t candidate[MAX_PATH + 1]{};
+			if( GetTempFileNameW( root, L"WHD", 0, candidate ) == 0 )
+				return false;
+			if( !DeleteFileW( candidate ) || !CreateDirectoryW( candidate, nullptr ) )
+				return false;
+			path = candidate;
+			return true;
+		}
+		~TempDirectory()
+		{
+			if( path.empty() )
+				return;
+			WIN32_FIND_DATAW entry{};
+			const std::wstring pattern = path + L"\\*";
+			HANDLE search = FindFirstFileW( pattern.c_str(), &entry );
+			if( search != INVALID_HANDLE_VALUE )
+			{
+				do
+				{
+					if( wcscmp( entry.cFileName, L"." ) == 0 ||
+						wcscmp( entry.cFileName, L".." ) == 0 )
+						continue;
+					const std::wstring child = path + L"\\" + entry.cFileName;
+					if( ( entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) != 0 )
+						RemoveDirectoryW( child.c_str() );
+					else
+						DeleteFileW( child.c_str() );
+				} while( FindNextFileW( search, &entry ) );
+				FindClose( search );
+			}
+			RemoveDirectoryW( path.c_str() );
+		}
+		std::wstring file( const wchar_t* name ) const { return path + L"\\" + name; }
+	};
+
+	bool writeFile( const std::wstring& path, const std::string& content )
+	{
+		HANDLE file = CreateFileW( path.c_str(), GENERIC_WRITE, 0, nullptr,
+			CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr );
+		if( file == INVALID_HANDLE_VALUE )
+			return false;
+		std::size_t offset = 0;
+		bool ok = true;
+		while( offset < content.size() )
+		{
+			const DWORD requested = static_cast<DWORD>( std::min<std::size_t>(
+				content.size() - offset, MAXDWORD ) );
+			DWORD written = 0;
+			if( !WriteFile( file, content.data() + offset, requested, &written, nullptr ) ||
+				written == 0 )
+			{
+				ok = false;
+				break;
+			}
+			offset += written;
+		}
+		CloseHandle( file );
+		return ok;
+	}
+
+	bool readFile( const std::wstring& path, std::string& content )
+	{
+		content.clear();
+		HANDLE file = CreateFileW( path.c_str(), GENERIC_READ, FILE_SHARE_READ,
+			nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr );
+		if( file == INVALID_HANDLE_VALUE )
+			return false;
+		LARGE_INTEGER size{};
+		if( !GetFileSizeEx( file, &size ) || size.QuadPart < 0 ||
+			size.QuadPart > 16 * 1024 * 1024 )
+		{
+			CloseHandle( file );
+			return false;
+		}
+		try { content.resize( static_cast<std::size_t>( size.QuadPart ) ); }
+		catch( ... ) { CloseHandle( file ); return false; }
+		std::size_t offset = 0;
+		bool ok = true;
+		while( offset < content.size() )
+		{
+			const DWORD requested = static_cast<DWORD>( std::min<std::size_t>(
+				content.size() - offset, MAXDWORD ) );
+			DWORD read = 0;
+			if( !ReadFile( file, content.data() + offset, requested, &read, nullptr ) || read == 0 )
+			{
+				ok = false;
+				break;
+			}
+			offset += read;
+		}
+		CloseHandle( file );
+		if( !ok ) content.clear();
+		return ok;
+	}
+
+	void put16( std::vector<unsigned char>& bytes, std::size_t at, std::uint16_t value )
+	{
+		bytes[at] = static_cast<unsigned char>( value );
+		bytes[at + 1] = static_cast<unsigned char>( value >> 8 );
+	}
+	void put32( std::vector<unsigned char>& bytes, std::size_t at, std::uint32_t value )
+	{
+		for( unsigned i = 0; i < 4; ++i )
+			bytes[at + i] = static_cast<unsigned char>( value >> ( i * 8 ) );
+	}
+
+	bool createTestWav( const std::wstring& path )
+	{
+		const std::uint32_t dataBytes = 16 * 2;
+		std::vector<unsigned char> wav( 44 + dataBytes, 0 );
+		std::memcpy( wav.data(), "RIFF", 4 );
+		put32( wav, 4, 36 + dataBytes );
+		std::memcpy( wav.data() + 8, "WAVEfmt ", 8 );
+		put32( wav, 16, 16 );
+		put16( wav, 20, 1 );
+		put16( wav, 22, 1 );
+		put32( wav, 24, 16000 );
+		put32( wav, 28, 32000 );
+		put16( wav, 32, 2 );
+		put16( wav, 34, 16 );
+		std::memcpy( wav.data() + 36, "data", 4 );
+		put32( wav, 40, dataBytes );
+		for( std::size_t i = 44; i < wav.size(); ++i )
+			wav[i] = static_cast<unsigned char>( i );
+		return writeFile( path, std::string(
+			reinterpret_cast<const char*>( wav.data() ), wav.size() ) );
+	}
+
+	void testOutputTransaction( const TempDirectory& temp )
+	{
+		const std::wstring finalPath = temp.file( L"transaction.srt" );
+		const std::wstring auditPath = finalPath + L".audit.txt";
+		CHECK( writeFile( finalPath, "old transcript" ) );
+		{
+			WhisperDesktop::OutputTransaction transaction;
+			CHECK( SUCCEEDED( transaction.begin( finalPath ) ) );
+			CHECK( SUCCEEDED( transaction.file().Write( "uncommitted", 11 ) ) );
+			CHECK( FAILED( transaction.publishTranscript( false ) ) );
+		}
+		std::string content;
+		CHECK( readFile( finalPath, content ) && content == "old transcript" );
+
+		{
+			WhisperDesktop::OutputTransaction transaction;
+			CHECK( SUCCEEDED( transaction.begin( finalPath ) ) );
+			CHECK( SUCCEEDED( transaction.file().Write( "new transcript", 14 ) ) );
+			CHECK( writeFile( transaction.stagingPath() + L".audit.txt", "checked: 1" ) );
+			CHECK( SUCCEEDED( transaction.publishTranscript( true ) ) );
+			CHECK( SUCCEEDED( transaction.publishAuditReport() ) );
+		}
+		CHECK( readFile( finalPath, content ) && content == "new transcript" );
+		CHECK( readFile( auditPath, content ) && content == "checked: 1" );
+
+		{
+			WhisperDesktop::OutputTransaction empty;
+			CHECK( SUCCEEDED( empty.begin( finalPath ) ) );
+			CHECK( FAILED( empty.publishTranscript( true ) ) );
+		}
+		CHECK( readFile( finalPath, content ) && content == "new transcript" );
+	}
+
+	void testWavChunk( const TempDirectory& temp )
+	{
+		const std::wstring source = temp.file( L"source.wav" );
+		const std::wstring slice = temp.file( L"slice.wav" );
+		const std::wstring invalidSlice = temp.file( L"invalid.wav" );
+		CHECK( createTestWav( source ) );
+		std::uint64_t frames = 0, duration = 0;
+		CHECK( SUCCEEDED( WhisperDesktop::WavChunk::inspect( source, frames, duration ) ) );
+		CHECK( frames == 16 && duration == 16 * WhisperDesktop::WavChunk::ticksPerSampleFrame );
+		CHECK( SUCCEEDED( WhisperDesktop::WavChunk::writeSlice( source, slice, 4, 12 ) ) );
+		std::uint64_t sliceFrames = 0, sliceDuration = 0;
+		CHECK( SUCCEEDED( WhisperDesktop::WavChunk::inspect( slice, sliceFrames, sliceDuration ) ) );
+		CHECK( sliceFrames == 8 );
+		std::string original, sliced;
+		CHECK( readFile( source, original ) && readFile( slice, sliced ) );
+		if( original.size() >= 44 + 24 && sliced.size() == 44 + 16 )
+			CHECK( sliced.substr( 44 ) == original.substr( 44 + 8, 16 ) );
+		else
+			CHECK( false );
+		CHECK( FAILED( WhisperDesktop::WavChunk::writeSlice( source, invalidSlice, 15, 17 ) ) );
+		CHECK( GetFileAttributesW( invalidSlice.c_str() ) == INVALID_FILE_ATTRIBUTES );
+	}
+
+	bool buildFingerprint( const std::wstring& path, WhisperDesktop::Journal::FileFingerprint& result )
+	{
+		HRESULT hr = WhisperDesktop::JobWorkspace::fingerprint( path, result );
+		if( FAILED( hr ) ) return false;
+		return SUCCEEDED( WhisperDesktop::WindowsFileHash::sha256File( path, result.sha256 ) );
+	}
+
+	void testJobWorkspace( const TempDirectory& temp )
+	{
+		const std::wstring sourcePath = temp.file( L"job-source.wav" );
+		const std::wstring modelPath = temp.file( L"job-model.bin" );
+		const std::wstring outputPath = temp.file( L"job-output.srt" );
+		CHECK( writeFile( sourcePath, "source audio fingerprint payload" ) );
+		CHECK( writeFile( modelPath, "model fingerprint payload" ) );
+
+		WhisperDesktop::Journal::Record request;
+		request.jobId = 1001;
+		request.engine = WhisperDesktop::EngineKind::WhisperCppVulkan;
+		CHECK( buildFingerprint( sourcePath, request.input ) );
+		CHECK( buildFingerprint( modelPath, request.model ) );
+		CHECK( SUCCEEDED( WhisperDesktop::WindowsFileHash::toUtf8( outputPath, request.outputPath ) ) );
+		request.language = "en";
+		request.profile = "windows-stage3-smoke=v1";
+		const auto plan = WhisperDesktop::Chunking::makePlan(
+			100 * WhisperDesktop::Chunking::ticksPerSecond,
+			60 * WhisperDesktop::Chunking::ticksPerSecond,
+			10 * WhisperDesktop::Chunking::ticksPerSecond );
+		CHECK( plan.size() == 2 );
+		for( const auto& chunk : plan )
+			request.chunks.push_back( { chunk, false, {}, {} } );
+		CHECK( WhisperDesktop::Journal::valid( request ) );
+
+		std::wstring directory, journalPath;
+		WhisperDesktop::Journal::Record active;
+		HANDLE lease = INVALID_HANDLE_VALUE;
+		const HRESULT prepareHr = WhisperDesktop::JobWorkspace::prepare(
+			request, directory, journalPath, active, lease );
+		CHECK( SUCCEEDED( prepareHr ) && lease != INVALID_HANDLE_VALUE );
+		if( FAILED( prepareHr ) || lease == INVALID_HANDLE_VALUE )
+		{
+			if( lease != INVALID_HANDLE_VALUE )
+				WhisperDesktop::JobWorkspace::releaseLease( lease );
+			WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( directory );
+			return;
+		}
+
+		HANDLE competingLease = INVALID_HANDLE_VALUE;
+		std::wstring competingDirectory, competingJournal;
+		WhisperDesktop::Journal::Record competingRecord;
+		CHECK( FAILED( WhisperDesktop::JobWorkspace::prepare(
+			request, competingDirectory, competingJournal, competingRecord, competingLease ) ) );
+		CHECK( competingLease == INVALID_HANDLE_VALUE );
+		WhisperDesktop::JobWorkspace::releaseLease( competingLease );
+
+		std::string checkpointHash;
+		CHECK( SUCCEEDED( WhisperDesktop::JobWorkspace::writeCheckpointAtomic(
+			directory, "chunk-0000.srt", "saved first chunk\n", checkpointHash ) ) );
+		active.chunks[0].complete = true;
+		active.chunks[0].resultFile = "chunk-0000.srt";
+		active.chunks[0].resultSha256 = checkpointHash;
+		CHECK( SUCCEEDED( WhisperDesktop::JournalStore::saveAtomic( journalPath, active ) ) );
+		WhisperDesktop::JobWorkspace::releaseLease( lease );
+
+		WhisperDesktop::Journal::Record resumedRequest = request;
+		resumedRequest.jobId = 1002;
+		std::wstring resumedDirectory, resumedJournal;
+		WhisperDesktop::Journal::Record resumedRecord;
+		HANDLE resumedLease = INVALID_HANDLE_VALUE;
+		CHECK( SUCCEEDED( WhisperDesktop::JobWorkspace::prepare(
+			resumedRequest, resumedDirectory, resumedJournal, resumedRecord, resumedLease ) ) );
+		CHECK( resumedDirectory == directory );
+		CHECK( resumedRecord.jobId == 1002 );
+		CHECK( SUCCEEDED( WhisperDesktop::JournalStore::load( resumedJournal, resumedRecord ) ) );
+		CHECK( resumedRecord.chunks.size() == 2 && resumedRecord.chunks[0].complete );
+		WhisperDesktop::JobWorkspace::releaseLease( resumedLease );
+
+		CHECK( writeFile( directory + L"\\chunk-0000.srt", "other first chunk\n" ) );
+		WhisperDesktop::Journal::Record repairRequest = request;
+		repairRequest.jobId = 1003;
+		std::wstring repairDirectory, repairJournal;
+		WhisperDesktop::Journal::Record repairRecord;
+		HANDLE repairLease = INVALID_HANDLE_VALUE;
+		CHECK( SUCCEEDED( WhisperDesktop::JobWorkspace::prepare(
+			repairRequest, repairDirectory, repairJournal, repairRecord, repairLease ) ) );
+		CHECK( repairDirectory == directory );
+		CHECK( repairRecord.chunks.size() == 2 && !repairRecord.chunks[0].complete );
+		WhisperDesktop::JobWorkspace::releaseLease( repairLease );
+
+		WhisperDesktop::Journal::Record changedRequest = request;
+		changedRequest.jobId = 1004;
+		changedRequest.profile += ";changed";
+		std::wstring changedDirectory, changedJournal;
+		WhisperDesktop::Journal::Record changedRecord;
+		HANDLE changedLease = INVALID_HANDLE_VALUE;
+		CHECK( SUCCEEDED( WhisperDesktop::JobWorkspace::prepare(
+			changedRequest, changedDirectory, changedJournal, changedRecord, changedLease ) ) );
+		CHECK( changedDirectory != directory );
+		CHECK( changedRecord.chunks.size() == 2 && !changedRecord.chunks[0].complete );
+		WhisperDesktop::JobWorkspace::releaseLease( changedLease );
+
+		WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( directory );
+		WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( changedDirectory );
+	}
 }
 
 int main()
@@ -30,6 +343,15 @@ int main()
 		~ModuleLifetime() { module.Term(); }
 	} lifetime{ module };
 
+	TempDirectory temp;
+	CHECK( temp.create() );
+	if( !temp.path.empty() )
+	{
+		testOutputTransaction( temp );
+		testWavChunk( temp );
+		testJobWorkspace( temp );
+	}
+
 	CComObject<ModuleProbe>* probe = nullptr;
 	hr = CComObject<ModuleProbe>::CreateInstance( &probe );
 	if( FAILED( hr ) || nullptr == probe )
@@ -40,6 +362,9 @@ int main()
 
 	probe->AddRef();
 	probe->Release();
-	std::puts( "ATL module / CComObject lifetime smoke test passed." );
-	return 0;
+	if( failures == 0 )
+		std::puts( "ATL module and Stage 3 Windows file/journal tests passed." );
+	else
+		std::printf( "%d Windows test assertion(s) failed.\n", failures );
+	return failures == 0 ? 0 : 1;
 }

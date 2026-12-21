@@ -2721,6 +2721,21 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	// The two engines should not hold the model in the video memory at the same time
 	postJobStage( transcribeStageLoadingVulkan );
 	appState.model = nullptr;
+	bool vulkanModelRestoreAttempted = false;
+	HRESULT vulkanModelRestoreResult = E_PENDING;
+	auto restoreVulkanModel = [&]() -> HRESULT
+	{
+		if( vulkanModelRestoreAttempted )
+			return vulkanModelRestoreResult;
+		vulkanModelRestoreAttempted = true;
+		postJobStage( transcribeStageRestoringModel );
+		vulkanModelRestoreResult = appState.reloadModel();
+		if( FAILED( vulkanModelRestoreResult ) )
+			getThreadError();
+		return vulkanModelRestoreResult;
+	};
+	auto restoreVulkanModelOnExit = WhisperDesktop::makeScopeExit(
+		[&] { (void)restoreVulkanModel(); } );
 
 	std::uint64_t preparedFrames = 0, preparedDurationTicks = 0;
 	const std::wstring preparedWavPath( (LPCWSTR)wavPath, (size_t)wavPath.GetLength() );
@@ -2841,13 +2856,10 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	}
 
 	// Restore the model before audio verification or the built-in fallback.
-	postJobStage( transcribeStageRestoringModel );
-	const HRESULT reloadHr = appState.reloadModel();
+	const HRESULT reloadHr = restoreVulkanModel();
+	restoreVulkanModelOnExit.dismiss();
 	if( FAILED( reloadHr ) )
-	{
-		getThreadError();
 		return reloadHr;
-	}
 
 	if( chunkStopped || stopped || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
 	{

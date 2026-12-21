@@ -7,10 +7,51 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 namespace WhisperDesktop
 {
+	template<class Function>
+	class ScopeExit final
+	{
+		Function function_;
+		bool active_ = true;
+	public:
+		explicit ScopeExit( Function function )
+			noexcept( std::is_nothrow_move_constructible<Function>::value )
+			: function_( std::move( function ) ) { }
+
+		ScopeExit( const ScopeExit& ) = delete;
+		ScopeExit& operator=( const ScopeExit& ) = delete;
+		ScopeExit& operator=( ScopeExit&& ) = delete;
+
+		ScopeExit( ScopeExit&& other )
+			noexcept( std::is_nothrow_move_constructible<Function>::value )
+			: function_( std::move( other.function_ ) ), active_( other.active_ )
+		{
+			other.active_ = false;
+		}
+
+		~ScopeExit() noexcept
+		{
+			if( active_ )
+			{
+				try { function_(); }
+				catch( ... ) { }
+			}
+		}
+
+		void dismiss() noexcept { active_ = false; }
+	};
+
+	template<class Function>
+	auto makeScopeExit( Function&& function )
+	{
+		using StoredFunction = typename std::decay<Function>::type;
+		return ScopeExit<StoredFunction>( std::forward<Function>( function ) );
+	}
+
 	enum class JobState : std::uint8_t
 	{
 		Idle, Preparing, Running, Verifying, Committing, Completed, Stopped, Failed

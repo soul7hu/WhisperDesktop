@@ -21,6 +21,34 @@ public:
 
 int main()
 {
+	int scopeExitCalls = 0;
+	{
+		auto cleanup = makeScopeExit( [&] { ++scopeExitCalls; } );
+	}
+	CHECK( scopeExitCalls == 1 );
+	{
+		auto cleanup = makeScopeExit( [&] { ++scopeExitCalls; } );
+		cleanup.dismiss();
+	}
+	CHECK( scopeExitCalls == 1 );
+	{
+		auto callback = [&] { ++scopeExitCalls; };
+		auto cleanup = makeScopeExit( callback );
+	}
+	CHECK( scopeExitCalls == 2 );
+	{
+		auto cleanup = makeScopeExit( [&] { ++scopeExitCalls; } );
+		auto moved = std::move( cleanup );
+	}
+	CHECK( scopeExitCalls == 3 );
+	try
+	{
+		auto cleanup = makeScopeExit( [&] { ++scopeExitCalls; } );
+		throw 7;
+	}
+	catch( ... ) { }
+	CHECK( scopeExitCalls == 4 );
+
 	JobCoordinator jobs;
 	std::atomic<bool> cancel{ true };
 	const JobHandle first = jobs.beginJob( cancel );
