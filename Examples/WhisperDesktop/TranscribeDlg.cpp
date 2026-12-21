@@ -2604,26 +2604,16 @@ static HRESULT runVulkanChunks(
 				{
 					if( gguf )
 					{
-						VulkanCli::Batch savedBatch;
-						std::size_t position = 0;
-						bool validRows = true;
-						while( position < savedData.size() )
+						VulkanChunkResult::GgufJsonlBatch savedBatch;
+						if( savedBatch.parseData( savedData, waveName ) )
 						{
-							const std::size_t end = savedData.find( '\n', position );
-							const std::size_t length = end == std::string::npos ? savedData.size() - position : end - position;
-							const std::string line = savedData.substr( position, length );
-							position = end == std::string::npos ? savedData.size() : end + 1;
-							if( !line.empty() && !savedBatch.parse( line, waveName, true ) )
-							{
-								validRows = false;
-								break;
-							}
-						}
-						if( validRows && savedBatch.complete( true ) )
-						{
-							localCues = std::move( savedBatch.cues );
+							localCues = savedBatch.takeCues();
 							loadedSaved = true;
 						}
+					}
+					else
+					{
+						loadedSaved = VulkanChunkResult::parseSrtResult( savedData, localCues );
 					}
 					else
 					{
@@ -2749,7 +2739,24 @@ static HRESULT runVulkanChunks(
 						static_cast<unsigned>( index + 1 ) );
 					return S_FALSE;
 				}
-				localCues = std::move( processOutput.batch.cues );
+				localCues = processOutput.batch.takeCues();
+			}
+			else
+			{
+				const std::wstring resultPath = workingDirectory + options.outputPrefix + L".srt";
+				const HRESULT resultHr = readWholeFile( CString( resultPath.c_str() ), processOutput.resultData );
+				if( FAILED( resultHr ) )
+				{
+					skipReason.Format( L"The SRT result for Vulkan chunk %u is missing.",
+						static_cast<unsigned>( index + 1 ) );
+					return S_FALSE;
+				}
+				if( !VulkanChunkResult::parseSrtResult( processOutput.resultData, localCues ) )
+				{
+					skipReason.Format( L"The SRT result for Vulkan chunk %u was invalid.",
+						static_cast<unsigned>( index + 1 ) );
+					return S_FALSE;
+				}
 			}
 			else
 			{

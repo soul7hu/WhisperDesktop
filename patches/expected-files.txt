@@ -39,6 +39,7 @@ Examples/WhisperDesktop/Utils/miscUtils.cpp
 Examples/WhisperDesktop/Utils/miscUtils.h
 Examples/WhisperDesktop/VadPlan.h
 Examples/WhisperDesktop/vendor/json.h
+Examples/WhisperDesktop/VulkanChunkResult.h
 Examples/WhisperDesktop/VulkanCli.h
 Examples/WhisperDesktop/VulkanEngineLocator.h
 Examples/WhisperDesktop/VulkanProcessOutput.h

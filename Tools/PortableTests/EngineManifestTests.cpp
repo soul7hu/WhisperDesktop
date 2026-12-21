@@ -155,12 +155,12 @@ int main()
 			"{\"file\":\"chunk.wav\",\"segments\":[{\"t0_ms\":0,\"t1_ms\":1000,\"text\":\"Hello\"}]}",
 			true, "chunk.wav", 0, 2, 0, -1, ggufOnRunning, ggufOnProgress ) );
 		CHECK( gguf.batch.complete( true ) );
-		CHECK( gguf.batch.cues.size() == 1 );
-		if( gguf.batch.cues.size() == 1 )
+		CHECK( gguf.batch.cues().size() == 1 );
+		if( gguf.batch.cues().size() == 1 )
 		{
-			CHECK( gguf.batch.cues[0].begin == 0 );
-			CHECK( gguf.batch.cues[0].end == 10'000'000 );
-			CHECK( gguf.batch.cues[0].text == "Hello" );
+			CHECK( gguf.batch.cues()[0].begin == 0 );
+			CHECK( gguf.batch.cues()[0].end == 10'000'000 );
+			CHECK( gguf.batch.cues()[0].text == "Hello" );
 		}
 		CHECK( ggufRunningCalls == 2 );
 		CHECK( ggufProgress.size() == 2 );
@@ -174,7 +174,34 @@ int main()
 		CHECK( !invalidGguf.consumeLine(
 			"{\"file\":\"wrong.wav\",\"segments\":[]}", true, "chunk.wav", 0, 1, 0, -1,
 			[] {}, []( double ) {} ) );
-		CHECK( invalidGguf.batch.failed && !invalidGguf.batch.complete( true ) );
+		CHECK( !invalidGguf.batch.complete( true ) );
+		using namespace WhisperDesktop::VulkanChunkResult;
+		GgufJsonlBatch restored;
+		CHECK( restored.parseData( gguf.resultData, "chunk.wav" ) );
+		CHECK( restored.complete( true ) );
+		CHECK( restored.cues().size() == 1 );
+		if( restored.cues().size() == 1 )
+			CHECK( restored.cues()[0].text == "Hello" );
+
+		GgufJsonlBatch wrongFile;
+		CHECK( !wrongFile.parseData( gguf.resultData, "other.wav" ) );
+		GgufJsonlBatch headerOnly;
+		CHECK( !headerOnly.parseData( "{\"type\":\"batch_header\"}\n", "chunk.wav" ) );
+		GgufJsonlBatch duplicateRows;
+		CHECK( !duplicateRows.parseData( gguf.resultData + "{\"file\":\"chunk.wav\",\"segments\":[]}\n", "chunk.wav" ) );
+
+		GgufJsonlBatch emptySegments;
+		CHECK( emptySegments.parseData(
+			"{\"type\":\"batch_header\"}\n"
+			"{\"file\":\"chunk.wav\",\"segments\":[]}\n", "chunk.wav" ) );
+		CHECK( emptySegments.cues().empty() );
+
+		std::vector<VulkanCli::Cue> srtCues;
+		CHECK( parseSrtResult( "", srtCues ) && srtCues.empty() );
+		CHECK( parseSrtResult( " \t\r\n", srtCues ) && srtCues.empty() );
+		CHECK( !parseSrtResult( "not an SRT result", srtCues ) && srtCues.empty() );
+		CHECK( parseSrtResult( "1\n00:00:00,000 --> 00:00:01,000\nHello\n", srtCues ) );
+		CHECK( srtCues.size() == 1 && srtCues[0].text == "Hello" );
 	}
 
 	std::printf(failures ? "%d engine manifest tests failed\n" : "All engine manifest tests passed\n", failures);

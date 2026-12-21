@@ -3,7 +3,7 @@
 #include <deque>
 #include <string>
 #include <vector>
-#include "GgufCli.h"
+#include "VulkanChunkResult.h"
 
 namespace WhisperDesktop { namespace VulkanProcessOutput
 {
@@ -13,7 +13,7 @@ namespace WhisperDesktop { namespace VulkanProcessOutput
 	{
 		std::deque<std::string> tail;
 		std::string resultData;
-		VulkanCli::Batch batch;
+		VulkanChunkResult::GgufJsonlBatch batch;
 		std::vector<VulkanCli::Device> devices;
 		int declaredDeviceCount = 0;
 		int betterDevice = -1;
@@ -23,7 +23,7 @@ namespace WhisperDesktop { namespace VulkanProcessOutput
 		{
 			tail.clear();
 			resultData.clear();
-			batch = VulkanCli::Batch{};
+			batch.reset();
 			devices.clear();
 			declaredDeviceCount = 0;
 			betterDevice = -1;
@@ -42,13 +42,13 @@ namespace WhisperDesktop { namespace VulkanProcessOutput
 			{
 				if( !line.empty() && line.front() == '{' )
 				{
-					if( !batch.parse( line, inputFile, true ) )
+					if( !batch.consumeLine( line, inputFile ) )
 						return false;
 					resultData += line;
 					resultData.push_back( '\n' );
 					onRunning();
 					onProgress( 0.1 + 0.9 *
-						( static_cast<double>( chunkIndex ) + ( batch.received ? 0.95 : 0.15 ) ) /
+						( static_cast<double>( chunkIndex ) + ( batch.received() ? 0.95 : 0.15 ) ) /
 						static_cast<double>( chunkCount ) );
 				}
 				return true;
