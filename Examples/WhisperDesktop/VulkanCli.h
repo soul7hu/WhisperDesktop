@@ -71,6 +71,7 @@ namespace WhisperDesktop { namespace VulkanCli
 	struct Options
 	{
 		std::wstring executable, model, input, outputPrefix;
+		std::wstring batchList = L"input.list";
 		std::string language = "auto";
 		bool translate = false;
 		// One word per subtitle cue

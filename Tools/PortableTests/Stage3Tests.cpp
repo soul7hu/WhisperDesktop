@@ -1,5 +1,6 @@
 #include "../../Examples/WhisperDesktop/ChunkPlan.h"
 #include "../../Examples/WhisperDesktop/JobJournal.h"
+#include "../../Examples/WhisperDesktop/GgufCli.h"
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -49,6 +50,22 @@ int main()
 	}
 	results[1].successful = false;
 	CHECK( !Chunking::merge( plan, results, 1000 * second ).complete );
+
+
+	WhisperDesktop::VulkanCli::Batch silentBatch;
+	CHECK( silentBatch.parse( R"({"type":"batch_header"})" ) );
+	CHECK( silentBatch.parse( R"({"file":"chunk-0001.wav","segments":[]})", "chunk-0001.wav" ) );
+	CHECK( silentBatch.complete( true ) );
+	CHECK( !silentBatch.complete() );
+
+	WhisperDesktop::VulkanCli::Batch wrongFileBatch;
+	CHECK( wrongFileBatch.parse( R"({"type":"batch_header"})" ) );
+	CHECK( !wrongFileBatch.parse( R"({"file":"input.wav","segments":[]})", "chunk-0002.wav" ) );
+
+	WhisperDesktop::VulkanCli::Batch populatedBatch;
+	CHECK( populatedBatch.parse( R"({"type":"batch_header"})" ) );
+	CHECK( populatedBatch.parse( R"({"file":"chunk-0003.wav","segments":[{"t0_ms":10,"t1_ms":900,"text":"hello"}]})", "chunk-0003.wav" ) );
+	CHECK( populatedBatch.complete() && populatedBatch.cues.size() == 1 );
 
 	Journal::Record record;
 	record.jobId = 42;

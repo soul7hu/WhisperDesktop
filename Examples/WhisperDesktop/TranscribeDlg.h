@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include <cstddef>
+#include <string>
 #include <atlfile.h>
 #include "AppState.h"
 #include "Utils/WTL/atlddx.h"
@@ -24,7 +25,7 @@ public:
 	static constexpr UINT WM_CALLBACK_STAGE = WM_APP + 2;
 
 	TranscribeDlg( AppState& app ) : appState( app ) { }
-	~TranscribeDlg() = default;
+	~TranscribeDlg();
 
 	// Show this dialog modally, without parent.
 	HRESULT show();
@@ -67,6 +68,8 @@ public:
 private:
 	WhisperDesktop::JobCoordinator jobCoordinator;
 	PendingState pendingState;
+	HANDLE resumeWorkspaceLease = INVALID_HANDLE_VALUE;
+	std::wstring resumeWorkspaceDirectory;
 	// UI-thread close request state. A status message can arrive inside the close confirmation dialog.
 	bool closeWhenDone = false;
 	bool closePromptActive = false;
@@ -133,6 +136,7 @@ private:
 	{
 		CString pathMedia;
 		CString pathOutput;
+		CString pathFinalOutput;
 		uint32_t language;
 		bool translate;
 		eOutputFormat format;

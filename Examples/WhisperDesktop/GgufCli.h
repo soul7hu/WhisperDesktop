@@ -16,7 +16,7 @@ namespace WhisperDesktop::VulkanCli
 	inline std::wstring batchCommand( const Options& o )
 	{
 		std::wstring cmd = quoteArgument( o.executable ) + L" -q -m " + quoteArgument( o.model );
-		cmd += L" --backend vulkan --timestamps segment --batch input.list --batch-jsonl";
+		cmd += L" --backend vulkan --timestamps segment --batch " + quoteArgument( o.batchList ) + L" --batch-jsonl";
 		if( o.language != "auto" ) cmd += L" -l " + quoteArgument( std::wstring( o.language.begin(), o.language.end() ) );
 		if( o.translate ) cmd += L" --translate";
 		return cmd;
@@ -27,8 +27,11 @@ namespace WhisperDesktop::VulkanCli
 	{
 		bool header = false, failed = false, received = false;
 		std::vector<Cue> cues;
-		bool complete() const { return header && received && !failed && !cues.empty(); }
-		bool parse( const std::string& line )
+		bool complete( bool allowEmpty = false ) const
+		{
+			return header && received && !failed && ( allowEmpty || !cues.empty() );
+		}
+		bool parse( const std::string& line, const std::string& expectedFile = "input.wav" )
 		{
 			if( failed || received ) { failed = true; return false; }
 			failed = true;
@@ -41,8 +44,8 @@ namespace WhisperDesktop::VulkanCli
 			}
 			else
 			{
-				if( !row.contains( "file" ) || row["file"] != "input.wav" ||
-					!row.contains( "segments" ) || !row["segments"].is_array() || row["segments"].empty() ) return false;
+				if( !row.contains( "file" ) || row["file"] != expectedFile ||
+					!row.contains( "segments" ) || !row["segments"].is_array() ) return false;
 				for( const auto& seg : row["segments"] )
 				{
 					if( !seg.contains( "t0_ms" ) || !seg["t0_ms"].is_number_unsigned() ||

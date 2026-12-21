@@ -1,7 +1,7 @@
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
 --- a/Examples/WhisperDesktop/TranscribeDlg.cpp
 +++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
-@@ -1,3409 +1,3411 @@
+@@ -1,3409 +1,3926 @@
 -#include "stdafx.h"
 -#include "TranscribeDlg.h"
 -#include "Utils/logger.h"
@@ -3428,6 +3428,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +#include "TranscriptEditor.h"
 +#include <deque>
 +#include <new>
++#include <cstdio>
 +#include <mfapi.h>
 +#include <mfidl.h>
 +#include <mfreadwrite.h>
@@ -3450,6 +3451,12 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +		return SCREEN_CAPTURE;
 +	}
 +	return S_OK;
++}
++
++TranscribeDlg::~TranscribeDlg()
++{
++	if( resumeWorkspaceLease != INVALID_HANDLE_VALUE )
++		WhisperDesktop::JobWorkspace::releaseLease( resumeWorkspaceLease );
 +}
 +
 +constexpr int progressMaxInteger = 1024 * 8;
@@ -4692,6 +4699,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +	const HRESULT result = [ this ]() noexcept -> HRESULT
 +	{
 +		const bool hasOutput = transcribeArgs.format != eOutputFormat::None;
++		bool transcriptPublished = false;
 +		WhisperDesktop::OutputTransaction transaction;
 +		CAtlFile unusedOutput;
 +		CString finalPath;
@@ -4700,6 +4708,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +		try
 +		{
 +			finalPath = transcribeArgs.pathOutput;
++			transcribeArgs.pathFinalOutput = finalPath;
 +			if( hasOutput )
 +			{
 +				const std::wstring destination( (LPCWSTR)finalPath, (size_t)finalPath.GetLength() );
@@ -4750,6 +4759,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +				}
 +				else
 +				{
++					transcriptPublished = true;
 +					const HRESULT auditHr = transaction.publishAuditReport();
 +					if( FAILED( auditHr ) )
 +					{
@@ -4767,6 +4777,13 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +				hr = S_OK;
 +
 +			transcribeArgs.pathOutput = finalPath;
++		}
++		if( resumeWorkspaceLease != INVALID_HANDLE_VALUE )
++		{
++			WhisperDesktop::JobWorkspace::releaseLease( resumeWorkspaceLease );
++			if( transcriptPublished && !resumeWorkspaceDirectory.empty() )
++				WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( resumeWorkspaceDirectory );
++			resumeWorkspaceDirectory.clear();
 +		}
 +		const WhisperDesktop::JobState terminal = outcome == WhisperDesktop::TranscriptionOutcome::Completed
 +			? WhisperDesktop::JobState::Completed :
@@ -5096,15 +5113,25 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +		{
 +			if( path.IsEmpty() )
 +				return;
-+			DeleteFileW( path + L"input.wav" );
-+			DeleteFileW( path + L"input.list" );
-+			DeleteFileW( path + L"model.gguf" );
-+			DeleteFileW( path + L"out.srt" );
-+			DeleteFileW( path + L"out.txt" );
-+			DeleteFileW( path + L"out.csv" );
-+			DeleteFileW( path + L"out.vtt" );
-+			DeleteFileW( path + L"hotwords.txt" );
-+			RemoveDirectoryW( path );
++			const std::wstring directory( (LPCWSTR)path, (size_t)path.GetLength() );
++			WIN32_FIND_DATAW entry{};
++			const std::wstring pattern = directory + L"*";
++			HANDLE search = FindFirstFileW( pattern.c_str(), &entry );
++			if( search != INVALID_HANDLE_VALUE )
++			{
++				do
++				{
++					if( wcscmp( entry.cFileName, L"." ) == 0 || wcscmp( entry.cFileName, L".." ) == 0 )
++						continue;
++					const std::wstring child = directory + entry.cFileName;
++					if( ( entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) != 0 )
++						RemoveDirectoryW( child.c_str() );
++					else
++						DeleteFileW( child.c_str() );
++				} while( FindNextFileW( search, &entry ) );
++				FindClose( search );
++			}
++			RemoveDirectoryW( directory.c_str() );
 +		}
 +	};
 +
@@ -5499,6 +5526,459 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +	}
 +}
 +
++template<class StageCallback, class ProgressCallback>
++static HRESULT runVulkanChunks(
++	bool gguf,
++	const std::wstring& wavPath,
++	const std::wstring& sourcePath,
++	const std::wstring& modelPath,
++	const std::wstring& finalOutputPath,
++	const std::wstring& vadModelPath,
++	const std::wstring& executablePath,
++	const std::wstring& workingDirectory,
++	const VulkanCli::Options& baseOptions,
++	const std::vector<VadPlan::Chunk>& vadPlan,
++	bool vadEnabled,
++	int outputFormat,
++	std::uint64_t jobId,
++	const std::atomic<bool>& cancel,
++	HANDLE& retainedLease,
++	std::wstring& retainedWorkspace,
++	std::vector<VulkanCli::Cue>& mergedCues,
++	CString& notes,
++	CString& skipReason,
++	bool& stopped,
++	StageCallback&& stage,
++	ProgressCallback&& progress )
++{
++	using namespace WhisperDesktop;
++	stopped = false;
++	skipReason.Empty();
++	try
++	{
++		std::uint64_t totalFrames = 0, durationTicks = 0;
++		HRESULT hr = WavChunk::inspect( wavPath, totalFrames, durationTicks );
++		if( FAILED( hr ) || durationTicks <= Chunking::defaultChunkTicks )
++		{
++			skipReason = L"The prepared audio is not suitable for safe chunk processing.";
++			return S_FALSE;
++		}
++
++		const auto plan = Chunking::makePlan( durationTicks );
++		if( plan.size() < 2 || !Chunking::validPlan( plan, durationTicks ) )
++		{
++			skipReason = L"A safe long-recording chunk plan could not be created.";
++			return S_FALSE;
++		}
++
++		auto fingerprint = []( const std::wstring& path, Journal::FileFingerprint& result ) -> HRESULT
++		{
++			HRESULT local = JobWorkspace::fingerprint( path, result );
++			if( FAILED( local ) )
++				return local;
++			return WindowsFileHash::sha256File( path, result.sha256 );
++		};
++
++		Journal::Record request;
++		request.jobId = jobId;
++		request.engine = gguf ? EngineKind::TranscribeCppVulkan : EngineKind::WhisperCppVulkan;
++		hr = fingerprint( sourcePath, request.input );
++		if( FAILED( hr ) )
++		{
++			skipReason = L"The source recording could not be fingerprinted for safe resume.";
++			return S_FALSE;
++		}
++		hr = fingerprint( modelPath, request.model );
++		if( FAILED( hr ) )
++		{
++			skipReason = L"The recognition model could not be fingerprinted for safe resume.";
++			return S_FALSE;
++		}
++		hr = WindowsFileHash::toUtf8( finalOutputPath, request.outputPath );
++		if( FAILED( hr ) || request.outputPath.empty() )
++		{
++			skipReason = L"The final transcript path is unavailable for safe resume.";
++			return S_FALSE;
++		}
++		request.language = baseOptions.language;
++		request.translate = baseOptions.translate;
++
++		std::string engineHash;
++		hr = WindowsFileHash::sha256File( executablePath, engineHash );
++		if( FAILED( hr ) )
++		{
++			skipReason = L"The Vulkan executable could not be fingerprinted for safe resume.";
++			return S_FALSE;
++		}
++		request.profile = "chunk-policy=45m-5m-v1;wav=16k-pcm16-v1;format=" +
++			std::to_string( outputFormat ) + ";engine-sha256=" + engineHash +
++			";threads=" + std::to_string( baseOptions.threads ) +
++			";vad=" + ( vadEnabled ? "1" : "0" );
++
++		if( vadEnabled )
++		{
++			Journal::FileFingerprint vadFingerprint;
++			hr = fingerprint( vadModelPath, vadFingerprint );
++			if( FAILED( hr ) )
++			{
++				skipReason = L"The Silero VAD model could not be fingerprinted for safe resume.";
++				return S_FALSE;
++			}
++			request.profile += ";vad-model=" + vadFingerprint.path +
++				";vad-sha256=" + vadFingerprint.sha256;
++		}
++		for( const auto& item : vadPlan )
++		{
++			request.profile += ";vad-range=" + std::to_string( item.source ) + "," +
++				std::to_string( item.packed ) + "," + std::to_string( item.length );
++			if( request.profile.size() > 2u * 1024u * 1024u )
++			{
++				skipReason = L"The VAD timeline is too large to record safely for resume.";
++				return S_FALSE;
++			}
++		}
++		for( const auto& chunk : plan )
++			request.chunks.push_back( { chunk, false, {}, {} } );
++
++		std::wstring workspacePath, journalPath;
++		Journal::Record active;
++		HANDLE lease = INVALID_HANDLE_VALUE;
++		hr = JobWorkspace::prepare( std::move( request ), workspacePath, journalPath, active, lease );
++		if( FAILED( hr ) )
++		{
++			skipReason = L"A persistent resume workspace could not be prepared.";
++			return S_FALSE;
++		}
++		if( retainedLease != INVALID_HANDLE_VALUE )
++			JobWorkspace::releaseLease( retainedLease );
++		retainedLease = lease;
++		retainedWorkspace = workspacePath;
++
++		std::vector<Chunking::ChunkResult> results( plan.size() );
++		std::size_t reused = 0, completed = 0;
++		int selectedDevice = baseOptions.device;
++
++		for( std::size_t index = 0; index < plan.size(); ++index )
++		{
++			if( cancel.load( std::memory_order_acquire ) )
++			{
++				stopped = true;
++				break;
++			}
++
++			char stemBuffer[ 32 ]{};
++			if( std::snprintf( stemBuffer, sizeof( stemBuffer ), "chunk-%04zu", index ) <= 0 )
++			{
++				skipReason = L"A temporary chunk filename could not be created.";
++				return S_FALSE;
++			}
++			const std::string stem( stemBuffer );
++			const std::string waveName = stem + ".wav";
++			const std::wstring waveNameWide( waveName.begin(), waveName.end() );
++			const std::wstring chunkWavePath = workingDirectory + waveNameWide;
++
++			auto& checkpoint = active.chunks[ index ];
++			std::vector<VulkanCli::Cue> localCues;
++			bool loadedSaved = false;
++			if( checkpoint.complete )
++			{
++				const std::wstring savedPath = workspacePath + L"\\" +
++					std::wstring( checkpoint.resultFile.begin(), checkpoint.resultFile.end() );
++				std::string savedData;
++				if( SUCCEEDED( readWholeFile( CString( savedPath.c_str() ), savedData ) ) )
++				{
++					if( gguf )
++					{
++						VulkanCli::Batch savedBatch;
++						std::size_t position = 0;
++						bool validRows = true;
++						while( position < savedData.size() )
++						{
++							const std::size_t end = savedData.find( '\n', position );
++							const std::size_t length = end == std::string::npos ? savedData.size() - position : end - position;
++							const std::string line = savedData.substr( position, length );
++							position = end == std::string::npos ? savedData.size() : end + 1;
++							if( !line.empty() && !savedBatch.parse( line, waveName ) )
++							{
++								validRows = false;
++								break;
++							}
++						}
++						if( validRows && savedBatch.complete( true ) )
++						{
++							localCues = std::move( savedBatch.cues );
++							loadedSaved = true;
++						}
++					}
++					else
++					{
++						localCues = VulkanCli::parseSrt( savedData );
++						loadedSaved = savedData.find_first_not_of( " \t\r\n" ) == std::string::npos ||
++							!localCues.empty();
++					}
++				}
++				if( !loadedSaved )
++				{
++					checkpoint.complete = false;
++					checkpoint.resultFile.clear();
++					checkpoint.resultSha256.clear();
++					hr = JournalStore::saveAtomic( journalPath, active );
++					if( FAILED( hr ) )
++					{
++						skipReason = L"A damaged checkpoint could not be reset.";
++						return S_FALSE;
++					}
++				}
++			}
++
++			if( loadedSaved )
++			{
++				results[ index ].successful = true;
++				for( const auto& cue : localCues )
++					results[ index ].cues.push_back( { cue.begin, cue.end, cue.text } );
++				++reused;
++				++completed;
++				progress( 0.1 + 0.9 * static_cast<double>( index + 1 ) / plan.size() );
++				continue;
++			}
++
++			const auto& range = plan[ index ];
++			hr = WavChunk::writeSlice( wavPath, chunkWavePath,
++				range.inputBeginTicks / WavChunk::ticksPerSampleFrame,
++				range.inputEndTicks / WavChunk::ticksPerSampleFrame );
++			if( FAILED( hr ) )
++			{
++				skipReason.Format( L"The WAV slice for chunk %u could not be created (0x%08X).",
++					static_cast<unsigned>( index + 1 ), static_cast<unsigned>( hr ) );
++				return S_FALSE;
++			}
++
++			VulkanCli::Options options = baseOptions;
++			options.input = waveNameWide;
++			options.outputPrefix = std::wstring( stem.begin(), stem.end() );
++			options.device = selectedDevice;
++			if( gguf )
++			{
++				options.batchList = options.outputPrefix + L".list";
++				CAtlFile list;
++				hr = list.Create( ( workingDirectory + options.batchList ).c_str(),
++					GENERIC_WRITE, 0, CREATE_NEW );
++				if( FAILED( hr ) )
++				{
++					skipReason = L"The GGUF chunk input list could not be created.";
++					return S_FALSE;
++				}
++				const std::string line = waveName + "\n";
++				hr = list.Write( line.data(), static_cast<DWORD>( line.size() ) );
++				if( FAILED( hr ) )
++				{
++					skipReason = L"The GGUF chunk input list could not be written.";
++					return S_FALSE;
++				}
++			}
++
++			DWORD exitCode = 0;
++			HRESULT runHr = S_OK;
++			std::deque<std::string> tail;
++			std::string resultData;
++			VulkanCli::Batch batch;
++			bool reportedTranscribing = false;
++
++			for( int attempt = 0; attempt < 2; ++attempt )
++			{
++				std::vector<VulkanCli::Device> devices;
++				int declared = 0, betterDevice = -1;
++				tail.clear();
++				resultData.clear();
++				batch = VulkanCli::Batch{};
++				exitCode = 0;
++
++				const std::wstring command = gguf
++					? VulkanCli::batchCommand( options ) : VulkanCli::buildCommandLine( options );
++				runHr = runHiddenProcess( command, workingDirectory.c_str(), cancel, exitCode,
++					[&]( const std::string& line )
++					{
++						if( gguf )
++						{
++							if( !line.empty() && line.front() == '{' )
++							{
++								if( !batch.parse( line, waveName ) )
++									return false;
++								resultData += line;
++								resultData.push_back( '\n' );
++								stage( transcribeStageVulkanRunning );
++								progress( 0.1 + 0.9 *
++									( static_cast<double>( index ) + ( batch.received ? 0.95 : 0.15 ) ) /
++									plan.size() );
++							}
++							return true;
++						}
++
++						int percent = 0;
++						if( VulkanCli::parseProgress( line, percent ) )
++						{
++							if( !reportedTranscribing )
++							{
++								stage( transcribeStageVulkanRunning );
++								reportedTranscribing = true;
++							}
++							progress( 0.1 + 0.9 *
++								( static_cast<double>( index ) + static_cast<double>( percent ) / 100.0 ) /
++								plan.size() );
++							return true;
++						}
++						tail.push_back( line );
++						if( tail.size() > 12 )
++							tail.pop_front();
++						int count = 0;
++						VulkanCli::Device device;
++						if( VulkanCli::parseDeviceCount( line, count ) )
++							declared = count;
++						else if( VulkanCli::parseDevice( line, device ) )
++						{
++							devices.push_back( device );
++							if( attempt == 0 && selectedDevice < 0 && declared > 0 &&
++								static_cast<int>( devices.size() ) == declared )
++							{
++								betterDevice = VulkanCli::betterDevice( devices, 0 );
++								if( betterDevice >= 0 )
++									return false;
++							}
++						}
++						return true;
++					} );
++				if( runHr == S_FALSE && betterDevice >= 0 && !cancel.load( std::memory_order_relaxed ) )
++				{
++					selectedDevice = betterDevice;
++					options.device = selectedDevice;
++					continue;
++				}
++				break;
++			}
++
++			if( cancel.load( std::memory_order_acquire ) )
++			{
++				stopped = true;
++				break;
++			}
++			if( FAILED( runHr ) || runHr == S_FALSE || exitCode != 0 )
++			{
++				CString lastLine;
++				if( !tail.empty() )
++					lastLine = CString( CA2W( tail.back().c_str(), CP_UTF8 ) );
++				skipReason.Format( L"Vulkan chunk %u failed (process result 0x%08X, exit code %u).",
++					static_cast<unsigned>( index + 1 ), static_cast<unsigned>( runHr ),
++					static_cast<unsigned>( exitCode ) );
++				if( !lastLine.IsEmpty() )
++				{
++					skipReason += L": ";
++					skipReason += lastLine;
++				}
++				return S_FALSE;
++			}
++
++			if( gguf )
++			{
++				if( !batch.complete( true ) )
++				{
++					skipReason.Format( L"Vulkan chunk %u returned incomplete GGUF batch data.",
++						static_cast<unsigned>( index + 1 ) );
++					return S_FALSE;
++				}
++				localCues = std::move( batch.cues );
++			}
++			else
++			{
++				const std::wstring resultPath = workingDirectory + options.outputPrefix + L".srt";
++				const HRESULT resultHr = readWholeFile( CString( resultPath.c_str() ), resultData );
++				if( FAILED( resultHr ) )
++				{
++					skipReason.Format( L"The SRT result for Vulkan chunk %u is missing.",
++						static_cast<unsigned>( index + 1 ) );
++					return S_FALSE;
++				}
++				localCues = VulkanCli::parseSrt( resultData );
++				if( !resultData.empty() &&
++					resultData.find_first_not_of( " \t\r\n" ) != std::string::npos &&
++					localCues.empty() )
++				{
++					skipReason.Format( L"The SRT result for Vulkan chunk %u was invalid.",
++						static_cast<unsigned>( index + 1 ) );
++					return S_FALSE;
++				}
++			}
++
++			const std::string checkpointName = stem + ( gguf ? ".jsonl" : ".srt" );
++			std::string checkpointHash;
++			hr = JobWorkspace::writeCheckpointAtomic( workspacePath, checkpointName,
++				resultData, checkpointHash );
++			if( FAILED( hr ) )
++			{
++				skipReason = L"A completed Vulkan chunk could not be saved to the resume workspace.";
++				return S_FALSE;
++			}
++			checkpoint.complete = true;
++			checkpoint.resultFile = checkpointName;
++			checkpoint.resultSha256 = std::move( checkpointHash );
++			hr = JournalStore::saveAtomic( journalPath, active );
++			if( FAILED( hr ) )
++			{
++				skipReason = L"The resume journal could not be updated after a completed chunk.";
++				return S_FALSE;
++			}
++
++			results[ index ].successful = true;
++			for( const auto& cue : localCues )
++				results[ index ].cues.push_back( { cue.begin, cue.end, cue.text } );
++			++completed;
++			progress( 0.1 + 0.9 * static_cast<double>( index + 1 ) / plan.size() );
++		}
++
++		if( stopped )
++		{
++			CString chunkNote;
++			chunkNote.Format( L"Stopped after %u of %u chunks; %u completed chunk(s) are saved for resume.",
++				static_cast<unsigned>( completed ), static_cast<unsigned>( plan.size() ),
++				static_cast<unsigned>( completed ) );
++			if( !notes.IsEmpty() )
++				notes += L"\n";
++			notes += chunkNote;
++			return S_OK;
++		}
++
++		const auto merged = Chunking::merge( plan, results, durationTicks );
++		if( !merged.complete )
++		{
++			skipReason = L"The saved Vulkan chunks could not be merged safely.";
++			return S_FALSE;
++		}
++		mergedCues.clear();
++		mergedCues.reserve( merged.cues.size() );
++		for( const auto& cue : merged.cues )
++			mergedCues.push_back( { cue.begin, cue.end, cue.text } );
++
++		CString chunkNote;
++		chunkNote.Format( L"Long recording processed in %u chunks (%u reused from the resume journal).",
++			static_cast<unsigned>( plan.size() ), static_cast<unsigned>( reused ) );
++		if( !notes.IsEmpty() )
++			notes += L"\n";
++		notes += chunkNote;
++		progress( 0.99 );
++		return S_OK;
++	}
++	catch( const std::bad_alloc& )
++	{
++		skipReason = L"Not enough memory to process and save long-recording chunks.";
++		return S_FALSE;
++	}
++	catch( ... )
++	{
++		skipReason = L"An unexpected error interrupted long-recording chunk processing.";
++		return S_FALSE;
++	}
++}
++
++
 +HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format )
 +{
 +	using namespace Whisper;
@@ -5655,76 +6135,125 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +	postJobStage( transcribeStageLoadingVulkan );
 +	appState.model = nullptr;
 +
++	std::uint64_t preparedFrames = 0, preparedDurationTicks = 0;
++	const std::wstring preparedWavPath( (LPCWSTR)wavPath, (size_t)wavPath.GetLength() );
++	const bool chunkedInput =
++		SUCCEEDED( WavChunk::inspect( preparedWavPath, preparedFrames, preparedDurationTicks ) ) &&
++		preparedDurationTicks > Chunking::defaultChunkTicks;
++
 +	DWORD exitCode = 0;
 +	HRESULT runHr = S_OK;
 +	std::deque<std::string> tail;
-+	VulkanCli::Batch batch;
-+	bool reportedTranscribing = false;
-+	for( int attempt = 0; attempt < 2; attempt++ )
-+	{
-+		std::vector<VulkanCli::Device> devices;
-+		int declared = 0;
-+		int betterDevice = -1;
-+		tail.clear();
-+		runHr = runHiddenProcess( gguf ? VulkanCli::batchCommand( options ) : VulkanCli::buildCommandLine( options ), folder.path, transcribeArgs.cancelRequested, exitCode,
-+			[ & ]( const std::string& line )
-+			{
-+				if( gguf )
-+				{
-+					if( !line.empty() && line.front() == '{' )
-+					{
-+						if( !batch.parse( line ) ) return false;
-+						postJobStage( transcribeStageVulkanRunning );
-+						progressCallback( batch.received ? 0.99 : 0.15 );
-+					}
-+					return true;
-+				}
-+				int percent = 0;
-+				if( VulkanCli::parseProgress( line, percent ) )
-+				{
-+					if( !reportedTranscribing )
-+					{
-+						postJobStage( transcribeStageVulkanRunning );
-+						reportedTranscribing = true;
-+					}
-+					progressCallback( 0.1 + 0.9 * (double)percent / 100.0 );
-+					return true;
-+				}
-+				tail.push_back( line );
-+				if( tail.size() > 12 )
-+					tail.pop_front();
-+				int count = 0;
-+				VulkanCli::Device device;
-+				if( VulkanCli::parseDeviceCount( line, count ) )
-+					declared = count;
-+				else if( VulkanCli::parseDevice( line, device ) )
-+				{
-+					devices.push_back( device );
-+					// The tool starts on the first device. When that is an integrated GPU, restart on the discrete one
-+					if( attempt == 0 && options.device < 0 && declared > 0 && (int)devices.size() == declared )
-+					{
-+						betterDevice = VulkanCli::betterDevice( devices, 0 );
-+						if( betterDevice >= 0 )
-+							return false;
-+					}
-+				}
-+				return true;
-+			} );
-+		if( runHr == S_FALSE && betterDevice >= 0 && !transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
-+		{
-+			options.device = betterDevice;
-+			continue;
-+		}
-+		break;
-+	}
-+
-+	const bool stopped = transcribeArgs.cancelRequested.load( std::memory_order_relaxed );
 +	std::string srt;
 +	HRESULT readHr = E_FAIL;
-+	if( !stopped && SUCCEEDED( runHr ) && runHr != S_FALSE && exitCode == 0 )
-+		readHr = gguf ? ( batch.complete() ? S_OK : E_FAIL ) : readWholeFile( folder.path + L"out.srt", srt );
++	VulkanCli::Batch batch;
++	bool reportedTranscribing = false;
++	bool stopped = false;
++	bool chunkStopped = false;
++	HRESULT chunkHr = S_OK;
++	std::vector<VulkanCli::Cue> cues;
 +
-+	// Put the model back before anything else, the next steps need it
++	if( chunkedInput )
++	{
++		CString chunkSkipReason;
++		std::vector<VulkanCli::Cue> chunkedCues;
++		const std::wstring originalSource( (LPCWSTR)transcribeArgs.pathMedia, (size_t)transcribeArgs.pathMedia.GetLength() );
++		const std::wstring originalModel( (LPCWSTR)appState.source.path, (size_t)appState.source.path.GetLength() );
++		const std::wstring finalOutput( (LPCWSTR)transcribeArgs.pathFinalOutput, (size_t)transcribeArgs.pathFinalOutput.GetLength() );
++		const std::wstring vadModel( (LPCWSTR)transcribeArgs.pathVadModel, (size_t)transcribeArgs.pathVadModel.GetLength() );
++		const std::wstring executable( (LPCWSTR)exePath, (size_t)exePath.GetLength() );
++		const std::wstring temporaryDirectory( (LPCWSTR)folder.path, (size_t)folder.path.GetLength() );
++
++		chunkHr = runVulkanChunks( gguf, preparedWavPath, originalSource, originalModel,
++			finalOutput, vadModel, executable, temporaryDirectory, options, plan,
++			transcribeArgs.useVad, static_cast<int>( format ), transcribeArgs.jobId,
++			transcribeArgs.cancelRequested, resumeWorkspaceLease, resumeWorkspaceDirectory,
++			chunkedCues, notes, chunkSkipReason, chunkStopped,
++			[ this ]( WPARAM stage ) { postJobStage( stage ); },
++			[ this ]( double value ) { progressCallback( value ); } );
++
++		if( chunkHr == S_OK && !chunkStopped )
++		{
++			cues = std::move( chunkedCues );
++			readHr = S_OK;
++			runHr = S_OK;
++			exitCode = 0;
++		}
++		else if( chunkHr == S_FALSE )
++			transcribeArgs.vulkanSkipReason = chunkSkipReason;
++	}
++	else
++	{
++		for( int attempt = 0; attempt < 2; attempt++ )
++		{
++			std::vector<VulkanCli::Device> devices;
++			int declared = 0;
++			int betterDevice = -1;
++			tail.clear();
++			runHr = runHiddenProcess( gguf ? VulkanCli::batchCommand( options ) : VulkanCli::buildCommandLine( options ),
++				folder.path, transcribeArgs.cancelRequested, exitCode,
++				[ & ]( const std::string& line )
++				{
++					if( gguf )
++					{
++						if( !line.empty() && line.front() == '{' )
++						{
++							if( !batch.parse( line ) )
++								return false;
++							postJobStage( transcribeStageVulkanRunning );
++							progressCallback( batch.received ? 0.99 : 0.15 );
++						}
++						return true;
++					}
++
++					int percent = 0;
++					if( VulkanCli::parseProgress( line, percent ) )
++					{
++						if( !reportedTranscribing )
++						{
++							postJobStage( transcribeStageVulkanRunning );
++							reportedTranscribing = true;
++						}
++						progressCallback( 0.1 + 0.9 * static_cast<double>( percent ) / 100.0 );
++						return true;
++					}
++
++					tail.push_back( line );
++					if( tail.size() > 12 )
++						tail.pop_front();
++					int count = 0;
++					VulkanCli::Device device;
++					if( VulkanCli::parseDeviceCount( line, count ) )
++						declared = count;
++					else if( VulkanCli::parseDevice( line, device ) )
++					{
++						devices.push_back( device );
++						if( attempt == 0 && options.device < 0 && declared > 0 &&
++							static_cast<int>( devices.size() ) == declared )
++						{
++							betterDevice = VulkanCli::betterDevice( devices, 0 );
++							if( betterDevice >= 0 )
++								return false;
++						}
++					}
++					return true;
++				} );
++
++			if( runHr == S_FALSE && betterDevice >= 0 &&
++				!transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
++			{
++				options.device = betterDevice;
++				continue;
++			}
++			break;
++		}
++
++		stopped = transcribeArgs.cancelRequested.load( std::memory_order_relaxed );
++		if( !stopped && SUCCEEDED( runHr ) && runHr != S_FALSE && exitCode == 0 )
++			readHr = gguf ? ( batch.complete() ? S_OK : E_FAIL ) : readWholeFile( folder.path + L"out.srt", srt );
++	}
++
++	// Restore the model before audio verification or the built-in fallback.
 +	postJobStage( transcribeStageRestoringModel );
 +	const HRESULT reloadHr = appState.reloadModel();
 +	if( FAILED( reloadHr ) )
@@ -5733,14 +6262,16 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +		return reloadHr;
 +	}
 +
-+	if( stopped || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
++	if( chunkStopped || stopped || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
 +	{
 +		transcribeArgs.vulkanUsed = true;
++		transcribeArgs.vadNote = notes;
++		transcribeArgs.vadNote.Trim();
 +		return S_OK;
 +	}
-+
-+	std::vector<VulkanCli::Cue> cues;
-+	if( SUCCEEDED( readHr ) )
++	if( chunkedInput && chunkHr != S_OK )
++		return chunkHr;
++	if( !chunkedInput && SUCCEEDED( readHr ) )
 +		cues = gguf ? std::move( batch.cues ) : VulkanCli::parseSrt( srt );
 +	// With the audio check on, repeats are verified against the audio further down, and only what cannot be
 +	// repaired goes back to the built-in engine. Registry value audioVerify = 0 restores the text-only rule.
@@ -6168,23 +6699,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +	if( enginePlan.selected == WhisperDesktop::EngineKind::CrispAsr )
 +		return transcribeCrispAsr( reader, outputFile, format );
 +
-+	// The planner selects the exact external engine. S_FALSE still means the built-in
-+	// engine takes over after a recoverable CLI preparation or result-validation issue.
-+	if( enginePlan.selected == WhisperDesktop::EngineKind::WhisperCppVulkan ||
-+		enginePlan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan )
-+	{
-+		const HRESULT vulkanHr = transcribeVulkan( durationTicks, reader, fullBuffer, outputFile, format );
-+		if( vulkanHr != S_FALSE )
-+			return vulkanHr;
-+		if( !fullBuffer )
-+		{
-+			// Vulkan preparation consumed the streaming reader; reopen it for built-in fallback.
-+			reader.Release();
-+			CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
-+		}
-+	}
-+
-+	WhisperDesktop::CallbackEngineAdapter builtinAdapter( WhisperDesktop::EngineKind::BuiltinWhisper,
++	// The engine adapter registry invokes the chosen external engine once.	WhisperDesktop::CallbackEngineAdapter builtinAdapter( WhisperDesktop::EngineKind::BuiltinWhisper,
 +		[ & ]() -> std::int32_t { return static_cast<std::int32_t>( transcribeBuiltin( reader, fullBuffer, outputFile, format ) ); } );
 +	WhisperDesktop::CallbackEngineAdapter classicAdapter( WhisperDesktop::EngineKind::WhisperCppVulkan,
 +		[ & ]() -> std::int32_t { return static_cast<std::int32_t>( transcribeVulkan( durationTicks, reader, fullBuffer, outputFile, format ) ); } );
@@ -7969,9 +8484,10 @@ diff --git a/Tools/PortableTests/Stage3Tests.cpp b/Tools/PortableTests/Stage3Tes
 new file mode 100644
 --- /dev/null
 +++ b/Tools/PortableTests/Stage3Tests.cpp
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,119 @@
 +#include "../../Examples/WhisperDesktop/ChunkPlan.h"
 +#include "../../Examples/WhisperDesktop/JobJournal.h"
++#include "../../Examples/WhisperDesktop/GgufCli.h"
 +#include <cstdio>
 +#include <string>
 +#include <vector>
@@ -8021,6 +8537,22 @@ new file mode 100644
 +	}
 +	results[1].successful = false;
 +	CHECK( !Chunking::merge( plan, results, 1000 * second ).complete );
++
++
++	WhisperDesktop::VulkanCli::Batch silentBatch;
++	CHECK( silentBatch.parse( R"({"type":"batch_header"})" ) );
++	CHECK( silentBatch.parse( R"({"file":"chunk-0001.wav","segments":[]})", "chunk-0001.wav" ) );
++	CHECK( silentBatch.complete( true ) );
++	CHECK( !silentBatch.complete() );
++
++	WhisperDesktop::VulkanCli::Batch wrongFileBatch;
++	CHECK( wrongFileBatch.parse( R"({"type":"batch_header"})" ) );
++	CHECK( !wrongFileBatch.parse( R"({"file":"input.wav","segments":[]})", "chunk-0002.wav" ) );
++
++	WhisperDesktop::VulkanCli::Batch populatedBatch;
++	CHECK( populatedBatch.parse( R"({"type":"batch_header"})" ) );
++	CHECK( populatedBatch.parse( R"({"file":"chunk-0003.wav","segments":[{"t0_ms":10,"t1_ms":900,"text":"hello"}]})", "chunk-0003.wav" ) );
++	CHECK( populatedBatch.complete() && populatedBatch.cues.size() == 1 );
 +
 +	Journal::Record record;
 +	record.jobId = 42;
@@ -8246,4 +8778,1252 @@ diff --git a/Examples/WhisperDesktop/WindowsFileHash.h b/Examples/WhisperDesktop
 +		}
 +	}
 +
++}
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.h b/Examples/WhisperDesktop/TranscribeDlg.h
+--- a/Examples/WhisperDesktop/TranscribeDlg.h
++++ b/Examples/WhisperDesktop/TranscribeDlg.h
+@@ -1,199 +1,203 @@
+-#pragma once
+-#include <atomic>
+-#include <cstddef>
+-#include <atlfile.h>
+-#include "AppState.h"
+-#include "Utils/WTL/atlddx.h"
+-#include "Utils/WTL/atlcrack.h"
+-#include "Utils/miscUtils.h"
+-#include "Utils/LanguageDropdown.h"
+-#include "Utils/TranslateCheckbox.h"
+-#include "Utils/PendingState.h"
+-#include "ManagementLayer.h"
+-
+-class TranscribeDlg :
+-	public CDialogImpl<TranscribeDlg>,
+-	public CWinDataExchange<TranscribeDlg>,
+-	public iThreadPoolCallback
+-{
+-	AppState& appState;
+-
+-public:
+-	static constexpr UINT IDD = IDD_TRANSCRIBE_DIALOG;
+-	static constexpr UINT WM_CALLBACK_STATUS = WM_APP + 1;
+-	static constexpr UINT WM_CALLBACK_STAGE = WM_APP + 2;
+-
+-	TranscribeDlg( AppState& app ) : appState( app ) { }
+-	~TranscribeDlg() = default;
+-
+-	// Show this dialog modally, without parent.
+-	HRESULT show();
+-
+-	BEGIN_MSG_MAP( LoadModelDlg )
+-		MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
+-		ON_BUTTON_CLICK( IDC_CONSOLE, cbConsole.click )
+-		ON_BUTTON_CLICK( IDCANCEL, onClose )
+-		ON_BUTTON_CLICK( IDC_BACK, onBack )
+-		ON_BUTTON_CLICK( IDC_USE_INPUT_FOLDER, onInputFolderCheck )
+-		ON_BUTTON_CLICK( IDC_BROWSE_MEDIA, onBrowseMedia )
+-		ON_BUTTON_CLICK( IDC_BROWSE_RESULT, onBrowseOutput )
+-		ON_BUTTON_CLICK( IDC_TRANSCRIBE, onTranscribe )
+-		ON_BUTTON_CLICK( IDC_REFINE_TERMS, onRefineOutput )
+-		ON_BUTTON_CLICK( IDC_VAD_ENABLE, onVadChange )
+-		ON_BUTTON_CLICK( IDC_VAD_BROWSE, onBrowseVadModel )
+-		ON_BUTTON_CLICK( IDC_CAPTURE, onCapture )
+-		COMMAND_HANDLER( IDC_OUTPUT_FORMAT, CBN_SELCHANGE, onOutFormatChange )
+-		COMMAND_HANDLER( IDC_PATH_MEDIA, EN_CHANGE, onInputChange )
+-		MESSAGE_HANDLER( WM_CALLBACK_STATUS, onCallbackStatus )
+-		MESSAGE_HANDLER( WM_CALLBACK_STAGE, onCallbackStage )
+-		MSG_WM_CLOSE( onWmClose )
+-	END_MSG_MAP()
+-
+-	BEGIN_DDX_MAP( LoadModelDlg )
+-		DDX_CONTROL_HANDLE( IDC_MODEL_DESC, modelDesc )
+-		DDX_CONTROL_HANDLE( IDC_PATH_MEDIA, sourceMediaPath )
+-		DDX_CONTROL_HANDLE( IDC_OUTPUT_FORMAT, transcribeOutFormat )
+-		DDX_CONTROL_HANDLE( IDC_USE_INPUT_FOLDER, useInputFolder )
+-		DDX_CONTROL_HANDLE( IDC_PATH_RESULT, transcribeOutputPath )
+-		DDX_CONTROL_HANDLE( IDC_BROWSE_RESULT, transcribeOutputBrowse );
+-		DDX_CONTROL_HANDLE( IDC_TRANSCRIBE, transcribeButton );
+-		DDX_CONTROL_HANDLE( IDC_VAD_ENABLE, vadEnabled )
+-		DDX_CONTROL_HANDLE( IDC_VAD_MODEL, vadModelPath )
+-		DDX_CONTROL_HANDLE( IDC_VAD_BROWSE, vadModelBrowse )
+-				DDX_CONTROL_HANDLE( IDC_VULKAN_ENABLE, vulkanEnabled )
+-		DDX_CONTROL_HANDLE( IDC_TRANSCRIBE_PROGRESS, progressBar );
+-	END_DDX_MAP()
+-
+-private:
+-	WhisperDesktop::JobCoordinator jobCoordinator;
+-	PendingState pendingState;
+-	// UI-thread close request state. A status message can arrive inside the close confirmation dialog.
+-	bool closeWhenDone = false;
+-	bool closePromptActive = false;
+-	bool deferredCallbackStatus = false;
+-	WPARAM deferredCallbackResult = 0;
+-	void setPending( bool nowPending );
+-	void transcribeError( LPCTSTR text, HRESULT hr = S_FALSE );
+-
+-	LRESULT OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
+-
+-	void onClose()
+-	{
+-		ATLVERIFY( EndDialog( IDCANCEL ) );
+-	}
+-	void onBack()
+-	{
+-		ATLVERIFY( EndDialog( IDC_BACK ) );
+-	}
+-
+-	void printModelDescription();
+-		bool isCrispAsr() const { return appState.loadSettings( appState.model == nullptr ).preferredEngine == WhisperDesktop::PreferredEngine::CrispAsr; }
+-	CStatic modelDesc;
+-	ConsoleCheckbox cbConsole;
+-
+-	LanguageDropdown languageSelector;
+-	TranslateCheckbox cbTranslate;
+-
+-	CEdit sourceMediaPath;
+-		CButton vadEnabled;
+-	CEdit vadModelPath;
+-	CButton vadModelBrowse;
+-		CButton vulkanEnabled;
+-		void updateVulkanControls();
+-	void onBrowseVadModel();
+-	void onRefineOutput();
+-	void onVadChange();
+-	void updateVadControls();
+-	CButton useInputFolder;
+-	CEdit transcribeOutputPath;
+-	CButton transcribeOutputBrowse;
+-	CComboBox transcribeOutFormat;
+-	CButton transcribeButton;
+-	CProgressBarCtrl progressBar;
+-	void populateOutputFormats();
+-
+-	LRESULT onOutFormatChange( UINT, INT, HWND, BOOL& bHandled );
+-	LRESULT onInputChange( UINT, INT, HWND, BOOL& );
+-	void onInputFolderCheck();
+-	void onBrowseMedia();
+-	void onBrowseOutput();
+-	// Despite the name, the method also handles the "Stop" button
+-	void onTranscribe();
+-	void onCapture()
+-	{
+-		EndDialog( IDC_CAPTURE );
+-	}
+-
+-	ThreadPoolWork work;
+-
+-	enum struct eOutputFormat : uint8_t;
+-	enum struct eVisualState : uint8_t;
+-
+-	struct TranscribeArgs
+-	{
+-		CString pathMedia;
+-		CString pathOutput;
+-		uint32_t language;
+-		bool translate;
+-		eOutputFormat format;
+-		Whisper::eResultFlags resultFlags;
+-		std::atomic<eVisualState> visualState{ (eVisualState)0 };
+-		std::atomic<bool> cancelRequested{ false };
+-		std::atomic<bool> noSpeechDetected{ false };
+-		uint64_t startTime;
+-		int64_t mediaDuration;
+-		uint64_t jobId = 0;
+-		CString plannedEngine;
+-		CString errorMessage;
+-		bool useVad = false;
+-		// CrispASR runs out-of-process and does not require a Whisper model.
+-		bool useCrispAsr = false;
+-		bool crispAsrUsed = false;
+-		// Run long recordings with the whisper.cpp command line tool built with Vulkan
+-		bool useVulkan = false;
+-		// Set when the Vulkan engine produced the result. When it was requested but not used, this says why
+-		bool vulkanUsed = false;
+-		// The final destination may be replaced only after an explicit Yes response.
+-		bool replaceOutput = false;
+-		std::size_t outputUnits = 0;
+-		CString vulkanSkipReason;
+-		CString pathVadModel;
+-		// Shown after the run: what the speech detection did
+-		CString vadNote;
+-		// Length of the audio of a runFull() call, in ticks, to report progress from the segment callback
+-		uint64_t progressTicks = 0;
+-	};
+-	TranscribeArgs transcribeArgs;
+-
+-	void __stdcall poolCallback() noexcept override final;
+-
+-	LRESULT onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled );
+-	LRESULT onCallbackStage( UINT, WPARAM stage, LPARAM, BOOL& bHandled );
+-
+-	HRESULT transcribe( CAtlFile& outputFile );
+-	HRESULT transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format );
+-	HRESULT transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audioReader, CAtlFile& outputFile, eOutputFormat format );
+-		// S_OK: done, or stopped. S_FALSE: the engine is not usable here, transcribeArgs.vadNote tells why, the caller continues with the built-in engine
+-		HRESULT transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format );
+-	void getThreadError();
+-	void postJobStage( WPARAM stage ) noexcept;
+-
+-	static HRESULT writeTextFile( const Whisper::sSegment* const segments, const size_t length, CAtlFile& file, bool timestamps );
+-	static HRESULT writeSubRip( const Whisper::sSegment* const segments, const size_t length, CAtlFile& file );
+-	// [EXPERIMENTAL] word-level SubRip subtitles from the DTW token timestamps
+-	static HRESULT writeSubRipWords( const Whisper::sSegment* const segments, const size_t length, const Whisper::sToken* const tokens, CAtlFile& file );
+-	static HRESULT writeWebVTT( const Whisper::sSegment* const segments, const size_t length, CAtlFile& file );
+-
+-	static HRESULT __cdecl newSegmentCallbackStatic( Whisper::iContext* ctx, uint32_t n_new, void* user_data ) noexcept;
+-	static HRESULT __cdecl encoderBeginCallback( Whisper::iContext* ctx, void* user_data ) noexcept;
+-	HRESULT newSegmentCallback( Whisper::iContext* ctx, uint32_t n_new );
+-
+-	static HRESULT __cdecl progressCallbackStatic( double p, Whisper::iContext* ctx, void* pv ) noexcept;
+-	HRESULT progressCallback( double p ) noexcept;
+-
+-	void onWmClose();
+-	// Populate output path based on the provided input media path
+-	void setOutputPath( const CString& input );
+-	// Populate output path based on the input media path in the edit box
+-	void setOutputPath();
+-};
+\ No newline at end of file
++#pragma once
++#include <atomic>
++#include <cstddef>
++#include <string>
++#include <atlfile.h>
++#include "AppState.h"
++#include "Utils/WTL/atlddx.h"
++#include "Utils/WTL/atlcrack.h"
++#include "Utils/miscUtils.h"
++#include "Utils/LanguageDropdown.h"
++#include "Utils/TranslateCheckbox.h"
++#include "Utils/PendingState.h"
++#include "ManagementLayer.h"
++
++class TranscribeDlg :
++	public CDialogImpl<TranscribeDlg>,
++	public CWinDataExchange<TranscribeDlg>,
++	public iThreadPoolCallback
++{
++	AppState& appState;
++
++public:
++	static constexpr UINT IDD = IDD_TRANSCRIBE_DIALOG;
++	static constexpr UINT WM_CALLBACK_STATUS = WM_APP + 1;
++	static constexpr UINT WM_CALLBACK_STAGE = WM_APP + 2;
++
++	TranscribeDlg( AppState& app ) : appState( app ) { }
++	~TranscribeDlg();
++
++	// Show this dialog modally, without parent.
++	HRESULT show();
++
++	BEGIN_MSG_MAP( LoadModelDlg )
++		MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
++		ON_BUTTON_CLICK( IDC_CONSOLE, cbConsole.click )
++		ON_BUTTON_CLICK( IDCANCEL, onClose )
++		ON_BUTTON_CLICK( IDC_BACK, onBack )
++		ON_BUTTON_CLICK( IDC_USE_INPUT_FOLDER, onInputFolderCheck )
++		ON_BUTTON_CLICK( IDC_BROWSE_MEDIA, onBrowseMedia )
++		ON_BUTTON_CLICK( IDC_BROWSE_RESULT, onBrowseOutput )
++		ON_BUTTON_CLICK( IDC_TRANSCRIBE, onTranscribe )
++		ON_BUTTON_CLICK( IDC_REFINE_TERMS, onRefineOutput )
++		ON_BUTTON_CLICK( IDC_VAD_ENABLE, onVadChange )
++		ON_BUTTON_CLICK( IDC_VAD_BROWSE, onBrowseVadModel )
++		ON_BUTTON_CLICK( IDC_CAPTURE, onCapture )
++		COMMAND_HANDLER( IDC_OUTPUT_FORMAT, CBN_SELCHANGE, onOutFormatChange )
++		COMMAND_HANDLER( IDC_PATH_MEDIA, EN_CHANGE, onInputChange )
++		MESSAGE_HANDLER( WM_CALLBACK_STATUS, onCallbackStatus )
++		MESSAGE_HANDLER( WM_CALLBACK_STAGE, onCallbackStage )
++		MSG_WM_CLOSE( onWmClose )
++	END_MSG_MAP()
++
++	BEGIN_DDX_MAP( LoadModelDlg )
++		DDX_CONTROL_HANDLE( IDC_MODEL_DESC, modelDesc )
++		DDX_CONTROL_HANDLE( IDC_PATH_MEDIA, sourceMediaPath )
++		DDX_CONTROL_HANDLE( IDC_OUTPUT_FORMAT, transcribeOutFormat )
++		DDX_CONTROL_HANDLE( IDC_USE_INPUT_FOLDER, useInputFolder )
++		DDX_CONTROL_HANDLE( IDC_PATH_RESULT, transcribeOutputPath )
++		DDX_CONTROL_HANDLE( IDC_BROWSE_RESULT, transcribeOutputBrowse );
++		DDX_CONTROL_HANDLE( IDC_TRANSCRIBE, transcribeButton );
++		DDX_CONTROL_HANDLE( IDC_VAD_ENABLE, vadEnabled )
++		DDX_CONTROL_HANDLE( IDC_VAD_MODEL, vadModelPath )
++		DDX_CONTROL_HANDLE( IDC_VAD_BROWSE, vadModelBrowse )
++				DDX_CONTROL_HANDLE( IDC_VULKAN_ENABLE, vulkanEnabled )
++		DDX_CONTROL_HANDLE( IDC_TRANSCRIBE_PROGRESS, progressBar );
++	END_DDX_MAP()
++
++private:
++	WhisperDesktop::JobCoordinator jobCoordinator;
++	PendingState pendingState;
++	HANDLE resumeWorkspaceLease = INVALID_HANDLE_VALUE;
++	std::wstring resumeWorkspaceDirectory;
++	// UI-thread close request state. A status message can arrive inside the close confirmation dialog.
++	bool closeWhenDone = false;
++	bool closePromptActive = false;
++	bool deferredCallbackStatus = false;
++	WPARAM deferredCallbackResult = 0;
++	void setPending( bool nowPending );
++	void transcribeError( LPCTSTR text, HRESULT hr = S_FALSE );
++
++	LRESULT OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
++
++	void onClose()
++	{
++		ATLVERIFY( EndDialog( IDCANCEL ) );
++	}
++	void onBack()
++	{
++		ATLVERIFY( EndDialog( IDC_BACK ) );
++	}
++
++	void printModelDescription();
++		bool isCrispAsr() const { return appState.loadSettings( appState.model == nullptr ).preferredEngine == WhisperDesktop::PreferredEngine::CrispAsr; }
++	CStatic modelDesc;
++	ConsoleCheckbox cbConsole;
++
++	LanguageDropdown languageSelector;
++	TranslateCheckbox cbTranslate;
++
++	CEdit sourceMediaPath;
++		CButton vadEnabled;
++	CEdit vadModelPath;
++	CButton vadModelBrowse;
++		CButton vulkanEnabled;
++		void updateVulkanControls();
++	void onBrowseVadModel();
++	void onRefineOutput();
++	void onVadChange();
++	void updateVadControls();
++	CButton useInputFolder;
++	CEdit transcribeOutputPath;
++	CButton transcribeOutputBrowse;
++	CComboBox transcribeOutFormat;
++	CButton transcribeButton;
++	CProgressBarCtrl progressBar;
++	void populateOutputFormats();
++
++	LRESULT onOutFormatChange( UINT, INT, HWND, BOOL& bHandled );
++	LRESULT onInputChange( UINT, INT, HWND, BOOL& );
++	void onInputFolderCheck();
++	void onBrowseMedia();
++	void onBrowseOutput();
++	// Despite the name, the method also handles the "Stop" button
++	void onTranscribe();
++	void onCapture()
++	{
++		EndDialog( IDC_CAPTURE );
++	}
++
++	ThreadPoolWork work;
++
++	enum struct eOutputFormat : uint8_t;
++	enum struct eVisualState : uint8_t;
++
++	struct TranscribeArgs
++	{
++		CString pathMedia;
++		CString pathOutput;
++		CString pathFinalOutput;
++		uint32_t language;
++		bool translate;
++		eOutputFormat format;
++		Whisper::eResultFlags resultFlags;
++		std::atomic<eVisualState> visualState{ (eVisualState)0 };
++		std::atomic<bool> cancelRequested{ false };
++		std::atomic<bool> noSpeechDetected{ false };
++		uint64_t startTime;
++		int64_t mediaDuration;
++		uint64_t jobId = 0;
++		CString plannedEngine;
++		CString errorMessage;
++		bool useVad = false;
++		// CrispASR runs out-of-process and does not require a Whisper model.
++		bool useCrispAsr = false;
++		bool crispAsrUsed = false;
++		// Run long recordings with the whisper.cpp command line tool built with Vulkan
++		bool useVulkan = false;
++		// Set when the Vulkan engine produced the result. When it was requested but not used, this says why
++		bool vulkanUsed = false;
++		// The final destination may be replaced only after an explicit Yes response.
++		bool replaceOutput = false;
++		std::size_t outputUnits = 0;
++		CString vulkanSkipReason;
++		CString pathVadModel;
++		// Shown after the run: what the speech detection did
++		CString vadNote;
++		// Length of the audio of a runFull() call, in ticks, to report progress from the segment callback
++		uint64_t progressTicks = 0;
++	};
++	TranscribeArgs transcribeArgs;
++
++	void __stdcall poolCallback() noexcept override final;
++
++	LRESULT onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled );
++	LRESULT onCallbackStage( UINT, WPARAM stage, LPARAM, BOOL& bHandled );
++
++	HRESULT transcribe( CAtlFile& outputFile );
++	HRESULT transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format );
++	HRESULT transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audioReader, CAtlFile& outputFile, eOutputFormat format );
++		// S_OK: done, or stopped. S_FALSE: the engine is not usable here, transcribeArgs.vadNote tells why, the caller continues with the built-in engine
++		HRESULT transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format );
++	void getThreadError();
++	void postJobStage( WPARAM stage ) noexcept;
++
++	static HRESULT writeTextFile( const Whisper::sSegment* const segments, const size_t length, CAtlFile& file, bool timestamps );
++	static HRESULT writeSubRip( const Whisper::sSegment* const segments, const size_t length, CAtlFile& file );
++	// [EXPERIMENTAL] word-level SubRip subtitles from the DTW token timestamps
++	static HRESULT writeSubRipWords( const Whisper::sSegment* const segments, const size_t length, const Whisper::sToken* const tokens, CAtlFile& file );
++	static HRESULT writeWebVTT( const Whisper::sSegment* const segments, const size_t length, CAtlFile& file );
++
++	static HRESULT __cdecl newSegmentCallbackStatic( Whisper::iContext* ctx, uint32_t n_new, void* user_data ) noexcept;
++	static HRESULT __cdecl encoderBeginCallback( Whisper::iContext* ctx, void* user_data ) noexcept;
++	HRESULT newSegmentCallback( Whisper::iContext* ctx, uint32_t n_new );
++
++	static HRESULT __cdecl progressCallbackStatic( double p, Whisper::iContext* ctx, void* pv ) noexcept;
++	HRESULT progressCallback( double p ) noexcept;
++
++	void onWmClose();
++	// Populate output path based on the provided input media path
++	void setOutputPath( const CString& input );
++	// Populate output path based on the input media path in the edit box
++	void setOutputPath();
++};
+\ No newline at end of file
+diff --git a/Examples/WhisperDesktop/VulkanCli.h b/Examples/WhisperDesktop/VulkanCli.h
+--- a/Examples/WhisperDesktop/VulkanCli.h
++++ b/Examples/WhisperDesktop/VulkanCli.h
+@@ -1,325 +1,326 @@
+-#pragma once
+-// The optional Vulkan engine: whisper.cpp's command line tool, built with its Vulkan backend, runs
+-// long recordings on the GPU without CUDA. This header has the parts which don't touch Windows:
+-// the command line, parsing of the tool's output, conversion of its subtitles, mapping of times.
+-// Portable C++17, tested by Tools/PortableTests
+-#include <cstdint>
+-#include <cstddef>
+-#include <string>
+-#include <vector>
+-#include <algorithm>
+-#include <cctype>
+-#include "VadPlan.h"
+-
+-namespace WhisperDesktop { namespace VulkanCli
+-{
+-	// Short recordings don't pay for loading the model a second time
+-	constexpr int64_t minimumTicks = 5ll * 60 * 10'000'000;
+-
+-	inline bool shouldUse( bool enabled, bool engineFound, int64_t durationTicks )
+-	{
+-		return enabled && engineFound && durationTicks >= minimumTicks;
+-	}
+-
+-	// The application stores the language as up to 4 characters packed in a 32-bit integer, first character in the low byte
+-	inline std::string languageCode( uint32_t key )
+-	{
+-		if( key == UINT32_MAX )
+-			return "auto";
+-		std::string res;
+-		for( int i = 0; i < 4; i++ )
+-		{
+-			const char c = (char)( ( key >> ( 8 * i ) ) & 0xFF );
+-			if( c == '\0' )
+-				break;
+-			res.push_back( c );
+-		}
+-		if( res.empty() )
+-			res = "auto";
+-		return res;
+-	}
+-
+-	// Quote one argument for CreateProcess: backslashes only matter in front of a quote
+-	inline std::wstring quoteArgument( const std::wstring& arg )
+-	{
+-		std::wstring res = L"\"";
+-		size_t backslashes = 0;
+-		for( wchar_t c : arg )
+-		{
+-			if( c == L'\\' )
+-			{
+-				backslashes++;
+-				continue;
+-			}
+-			if( c == L'"' )
+-			{
+-				res.append( backslashes * 2 + 1, L'\\' );
+-				res.push_back( L'"' );
+-			}
+-			else
+-			{
+-				res.append( backslashes, L'\\' );
+-				res.push_back( c );
+-			}
+-			backslashes = 0;
+-		}
+-		res.append( backslashes * 2, L'\\' );
+-		res.push_back( L'"' );
+-		return res;
+-	}
+-
+-	struct Options
+-	{
+-		std::wstring executable, model, input, outputPrefix;
+-		std::string language = "auto";
+-		bool translate = false;
+-		// One word per subtitle cue
+-		bool wordLevel = false;
+-		int device = -1;
+-		int threads = 0;
+-	};
+-
+-	inline std::wstring buildCommandLine( const Options& o )
+-	{
+-		std::wstring cmd = quoteArgument( o.executable );
+-		cmd += L" -m " + quoteArgument( o.model );
+-		cmd += L" -f " + quoteArgument( o.input );
+-		cmd += L" -of " + quoteArgument( o.outputPrefix );
+-		cmd += L" -osrt -pp";
+-		cmd += L" -l " + std::wstring( o.language.begin(), o.language.end() );
+-		if( o.translate )
+-			cmd += L" -tr";
+-		if( o.wordLevel )
+-			cmd += L" -ml 1 -sow";
+-		if( o.threads > 0 )
+-			cmd += L" -t " + std::to_wstring( o.threads );
+-		if( o.device >= 0 )
+-			cmd += L" -dev " + std::to_wstring( o.device );
+-		return cmd;
+-	}
+-
+-	// "whisper_print_progress_callback: progress =  42%"
+-	inline bool parseProgress( const std::string& line, int& percent )
+-	{
+-		const size_t p = line.find( "progress =" );
+-		if( p == std::string::npos )
+-			return false;
+-		size_t i = p + 10;
+-		while( i < line.size() && line[ i ] == ' ' )
+-			i++;
+-		int value = 0;
+-		size_t digits = 0;
+-		while( i < line.size() && std::isdigit( (unsigned char)line[ i ] ) && digits < 4 )
+-		{
+-			value = value * 10 + ( line[ i ] - '0' );
+-			i++;
+-			digits++;
+-		}
+-		if( digits == 0 || i >= line.size() || line[ i ] != '%' )
+-			return false;
+-		percent = std::min( value, 100 );
+-		return true;
+-	}
+-
+-	struct Device
+-	{
+-		int index = -1;
+-		std::string name;
+-		// Integrated GPUs share the system memory
+-		bool unified = false;
+-	};
+-
+-	// "ggml_vulkan: 0 = NVIDIA GeForce RTX 3050 Ti Laptop GPU (NVIDIA) | uma: 0 | fp16: 1 | ..."
+-	inline bool parseDevice( const std::string& line, Device& device )
+-	{
+-		static const char key[] = "ggml_vulkan: ";
+-		const size_t p = line.find( key );
+-		if( p == std::string::npos )
+-			return false;
+-		size_t i = p + sizeof( key ) - 1;
+-		int index = 0;
+-		size_t digits = 0;
+-		while( i < line.size() && std::isdigit( (unsigned char)line[ i ] ) && digits < 3 )
+-		{
+-			index = index * 10 + ( line[ i ] - '0' );
+-			i++;
+-			digits++;
+-		}
+-		if( digits == 0 || line.compare( i, 3, " = " ) != 0 )
+-			return false;
+-		i += 3;
+-		const size_t end = line.find( " | ", i );
+-		if( end == std::string::npos )
+-			return false;
+-		device.index = index;
+-		device.name = line.substr( i, end - i );
+-		device.unified = line.find( "uma: 1" ) != std::string::npos;
+-		return true;
+-	}
+-
+-	// "ggml_vulkan: Found 2 Vulkan devices:"
+-	inline bool parseDeviceCount( const std::string& line, int& count )
+-	{
+-		static const char key[] = "ggml_vulkan: Found ";
+-		const size_t p = line.find( key );
+-		if( p == std::string::npos )
+-			return false;
+-		size_t i = p + sizeof( key ) - 1;
+-		int value = 0;
+-		size_t digits = 0;
+-		while( i < line.size() && std::isdigit( (unsigned char)line[ i ] ) && digits < 3 )
+-		{
+-			value = value * 10 + ( line[ i ] - '0' );
+-			i++;
+-			digits++;
+-		}
+-		if( digits == 0 )
+-			return false;
+-		count = value;
+-		return true;
+-	}
+-
+-	// The device to run on when the tool's default is an integrated GPU, -1 to keep the default
+-	inline int betterDevice( const std::vector<Device>& devices, int current )
+-	{
+-		for( const Device& d : devices )
+-			if( d.index == current && !d.unified )
+-				return -1;
+-		for( const Device& d : devices )
+-			if( !d.unified && d.index != current )
+-				return d.index;
+-		return -1;
+-	}
+-
+-	struct Cue
+-	{
+-		uint64_t begin = 0, end = 0;
+-		std::string text;
+-	};
+-
+-	inline bool parseTimestamp( const std::string& s, size_t& pos, uint64_t& ticks )
+-	{
+-		auto number = [ & ]( uint64_t& v, size_t maxDigits ) -> bool
+-		{
+-			size_t digits = 0;
+-			v = 0;
+-			while( pos < s.size() && std::isdigit( (unsigned char)s[ pos ] ) && digits < maxDigits )
+-			{
+-				v = v * 10 + (uint64_t)( s[ pos ] - '0' );
+-				pos++;
+-				digits++;
+-			}
+-			return digits > 0;
+-		};
+-		uint64_t h, m, sec, ms;
+-		if( !number( h, 6 ) || pos >= s.size() || s[ pos ] != ':' ) return false;
+-		pos++;
+-		if( !number( m, 2 ) || pos >= s.size() || s[ pos ] != ':' ) return false;
+-		pos++;
+-		if( !number( sec, 2 ) || pos >= s.size() || ( s[ pos ] != ',' && s[ pos ] != '.' ) ) return false;
+-		pos++;
+-		if( !number( ms, 3 ) ) return false;
+-		ticks = ( ( h * 3600 + m * 60 + sec ) * 1000 + ms ) * 10'000;
+-		return true;
+-	}
+-
+-	// SubRip text as written by whisper.cpp, UTF-8, with or without a BOM
+-	inline std::vector<Cue> parseSrt( const std::string& srt )
+-	{
+-		std::vector<Cue> res;
+-		size_t pos = 0;
+-		if( srt.compare( 0, 3, "\xEF\xBB\xBF" ) == 0 )
+-			pos = 3;
+-		bool inText = false;
+-		while( pos < srt.size() )
+-		{
+-			size_t eol = srt.find( '\n', pos );
+-			if( eol == std::string::npos )
+-				eol = srt.size();
+-			std::string line = srt.substr( pos, eol - pos );
+-			pos = eol + 1;
+-			while( !line.empty() && ( line.back() == '\r' || line.back() == ' ' ) )
+-				line.pop_back();
+-
+-			const size_t arrow = line.find( " --> " );
+-			if( arrow != std::string::npos )
+-			{
+-				Cue cue;
+-				size_t p = 0;
+-				const std::string left = line.substr( 0, arrow );
+-				const std::string right = line.substr( arrow + 5 );
+-				if( parseTimestamp( left, p, cue.begin ) )
+-				{
+-					p = 0;
+-					if( parseTimestamp( right, p, cue.end ) )
+-					{
+-						res.push_back( std::move( cue ) );
+-						inText = true;
+-						continue;
+-					}
+-				}
+-			}
+-			if( line.empty() )
+-			{
+-				inText = false;
+-				continue;
+-			}
+-			if( inText && !res.empty() )
+-			{
+-				std::string& text = res.back().text;
+-				size_t start = 0;
+-				while( start < line.size() && line[ start ] == ' ' )
+-					start++;
+-				if( !text.empty() )
+-					text.push_back( ' ' );
+-				text.append( line, start, std::string::npos );
+-			}
+-		}
+-		return res;
+-	}
+-
+-	// Move the times of the recognized cues from the packed audio to the original recording
+-	inline void remapCues( std::vector<Cue>& cues, const std::vector<VadPlan::Chunk>& plan, uint64_t sourceDurationTicks )
+-	{
+-		for( Cue& c : cues )
+-		{
+-			c.begin = std::min( VadPlan::toSourceTicks( plan, c.begin, false ), sourceDurationTicks );
+-			c.end = std::min( VadPlan::toSourceTicks( plan, c.end, true ), sourceDurationTicks );
+-			if( c.end < c.begin )
+-				c.end = c.begin;
+-		}
+-	}
+-
+-	// 44 bytes of the header of a 16 kHz mono 16-bit WAV file
+-	inline std::vector<uint8_t> wavHeader( uint32_t dataBytes )
+-	{
+-		std::vector<uint8_t> h( 44 );
+-		auto put32 = [ & ]( size_t at, uint32_t v ) { for( int i = 0; i < 4; i++ ) h[ at + i ] = (uint8_t)( v >> ( 8 * i ) ); };
+-		auto put16 = [ & ]( size_t at, uint16_t v ) { h[ at ] = (uint8_t)v; h[ at + 1 ] = (uint8_t)( v >> 8 ); };
+-		std::copy_n( "RIFF", 4, h.begin() );
+-		put32( 4, 36 + dataBytes );
+-		std::copy_n( "WAVEfmt ", 8, h.begin() + 8 );
+-		put32( 16, 16 );
+-		put16( 20, 1 );
+-		put16( 22, 1 );
+-		put32( 24, 16000 );
+-		put32( 28, 32000 );
+-		put16( 32, 2 );
+-		put16( 34, 16 );
+-		std::copy_n( "data", 4, h.begin() + 36 );
+-		put32( 40, dataBytes );
+-		return h;
+-	}
+-
+-	inline void floatToPcm16( const float* in, size_t count, int16_t* out )
+-	{
+-		for( size_t i = 0; i < count; i++ )
+-		{
+-			float v = in[ i ];
+-			if( !( v == v ) )
+-				v = 0;
+-			v = std::max( -1.0f, std::min( 1.0f, v ) );
+-			out[ i ] = (int16_t)( v * 32767.0f + ( v >= 0 ? 0.5f : -0.5f ) );
+-		}
+-	}
+-} }
++#pragma once
++// The optional Vulkan engine: whisper.cpp's command line tool, built with its Vulkan backend, runs
++// long recordings on the GPU without CUDA. This header has the parts which don't touch Windows:
++// the command line, parsing of the tool's output, conversion of its subtitles, mapping of times.
++// Portable C++17, tested by Tools/PortableTests
++#include <cstdint>
++#include <cstddef>
++#include <string>
++#include <vector>
++#include <algorithm>
++#include <cctype>
++#include "VadPlan.h"
++
++namespace WhisperDesktop { namespace VulkanCli
++{
++	// Short recordings don't pay for loading the model a second time
++	constexpr int64_t minimumTicks = 5ll * 60 * 10'000'000;
++
++	inline bool shouldUse( bool enabled, bool engineFound, int64_t durationTicks )
++	{
++		return enabled && engineFound && durationTicks >= minimumTicks;
++	}
++
++	// The application stores the language as up to 4 characters packed in a 32-bit integer, first character in the low byte
++	inline std::string languageCode( uint32_t key )
++	{
++		if( key == UINT32_MAX )
++			return "auto";
++		std::string res;
++		for( int i = 0; i < 4; i++ )
++		{
++			const char c = (char)( ( key >> ( 8 * i ) ) & 0xFF );
++			if( c == '\0' )
++				break;
++			res.push_back( c );
++		}
++		if( res.empty() )
++			res = "auto";
++		return res;
++	}
++
++	// Quote one argument for CreateProcess: backslashes only matter in front of a quote
++	inline std::wstring quoteArgument( const std::wstring& arg )
++	{
++		std::wstring res = L"\"";
++		size_t backslashes = 0;
++		for( wchar_t c : arg )
++		{
++			if( c == L'\\' )
++			{
++				backslashes++;
++				continue;
++			}
++			if( c == L'"' )
++			{
++				res.append( backslashes * 2 + 1, L'\\' );
++				res.push_back( L'"' );
++			}
++			else
++			{
++				res.append( backslashes, L'\\' );
++				res.push_back( c );
++			}
++			backslashes = 0;
++		}
++		res.append( backslashes * 2, L'\\' );
++		res.push_back( L'"' );
++		return res;
++	}
++
++	struct Options
++	{
++		std::wstring executable, model, input, outputPrefix;
++		std::wstring batchList = L"input.list";
++		std::string language = "auto";
++		bool translate = false;
++		// One word per subtitle cue
++		bool wordLevel = false;
++		int device = -1;
++		int threads = 0;
++	};
++
++	inline std::wstring buildCommandLine( const Options& o )
++	{
++		std::wstring cmd = quoteArgument( o.executable );
++		cmd += L" -m " + quoteArgument( o.model );
++		cmd += L" -f " + quoteArgument( o.input );
++		cmd += L" -of " + quoteArgument( o.outputPrefix );
++		cmd += L" -osrt -pp";
++		cmd += L" -l " + std::wstring( o.language.begin(), o.language.end() );
++		if( o.translate )
++			cmd += L" -tr";
++		if( o.wordLevel )
++			cmd += L" -ml 1 -sow";
++		if( o.threads > 0 )
++			cmd += L" -t " + std::to_wstring( o.threads );
++		if( o.device >= 0 )
++			cmd += L" -dev " + std::to_wstring( o.device );
++		return cmd;
++	}
++
++	// "whisper_print_progress_callback: progress =  42%"
++	inline bool parseProgress( const std::string& line, int& percent )
++	{
++		const size_t p = line.find( "progress =" );
++		if( p == std::string::npos )
++			return false;
++		size_t i = p + 10;
++		while( i < line.size() && line[ i ] == ' ' )
++			i++;
++		int value = 0;
++		size_t digits = 0;
++		while( i < line.size() && std::isdigit( (unsigned char)line[ i ] ) && digits < 4 )
++		{
++			value = value * 10 + ( line[ i ] - '0' );
++			i++;
++			digits++;
++		}
++		if( digits == 0 || i >= line.size() || line[ i ] != '%' )
++			return false;
++		percent = std::min( value, 100 );
++		return true;
++	}
++
++	struct Device
++	{
++		int index = -1;
++		std::string name;
++		// Integrated GPUs share the system memory
++		bool unified = false;
++	};
++
++	// "ggml_vulkan: 0 = NVIDIA GeForce RTX 3050 Ti Laptop GPU (NVIDIA) | uma: 0 | fp16: 1 | ..."
++	inline bool parseDevice( const std::string& line, Device& device )
++	{
++		static const char key[] = "ggml_vulkan: ";
++		const size_t p = line.find( key );
++		if( p == std::string::npos )
++			return false;
++		size_t i = p + sizeof( key ) - 1;
++		int index = 0;
++		size_t digits = 0;
++		while( i < line.size() && std::isdigit( (unsigned char)line[ i ] ) && digits < 3 )
++		{
++			index = index * 10 + ( line[ i ] - '0' );
++			i++;
++			digits++;
++		}
++		if( digits == 0 || line.compare( i, 3, " = " ) != 0 )
++			return false;
++		i += 3;
++		const size_t end = line.find( " | ", i );
++		if( end == std::string::npos )
++			return false;
++		device.index = index;
++		device.name = line.substr( i, end - i );
++		device.unified = line.find( "uma: 1" ) != std::string::npos;
++		return true;
++	}
++
++	// "ggml_vulkan: Found 2 Vulkan devices:"
++	inline bool parseDeviceCount( const std::string& line, int& count )
++	{
++		static const char key[] = "ggml_vulkan: Found ";
++		const size_t p = line.find( key );
++		if( p == std::string::npos )
++			return false;
++		size_t i = p + sizeof( key ) - 1;
++		int value = 0;
++		size_t digits = 0;
++		while( i < line.size() && std::isdigit( (unsigned char)line[ i ] ) && digits < 3 )
++		{
++			value = value * 10 + ( line[ i ] - '0' );
++			i++;
++			digits++;
++		}
++		if( digits == 0 )
++			return false;
++		count = value;
++		return true;
++	}
++
++	// The device to run on when the tool's default is an integrated GPU, -1 to keep the default
++	inline int betterDevice( const std::vector<Device>& devices, int current )
++	{
++		for( const Device& d : devices )
++			if( d.index == current && !d.unified )
++				return -1;
++		for( const Device& d : devices )
++			if( !d.unified && d.index != current )
++				return d.index;
++		return -1;
++	}
++
++	struct Cue
++	{
++		uint64_t begin = 0, end = 0;
++		std::string text;
++	};
++
++	inline bool parseTimestamp( const std::string& s, size_t& pos, uint64_t& ticks )
++	{
++		auto number = [ & ]( uint64_t& v, size_t maxDigits ) -> bool
++		{
++			size_t digits = 0;
++			v = 0;
++			while( pos < s.size() && std::isdigit( (unsigned char)s[ pos ] ) && digits < maxDigits )
++			{
++				v = v * 10 + (uint64_t)( s[ pos ] - '0' );
++				pos++;
++				digits++;
++			}
++			return digits > 0;
++		};
++		uint64_t h, m, sec, ms;
++		if( !number( h, 6 ) || pos >= s.size() || s[ pos ] != ':' ) return false;
++		pos++;
++		if( !number( m, 2 ) || pos >= s.size() || s[ pos ] != ':' ) return false;
++		pos++;
++		if( !number( sec, 2 ) || pos >= s.size() || ( s[ pos ] != ',' && s[ pos ] != '.' ) ) return false;
++		pos++;
++		if( !number( ms, 3 ) ) return false;
++		ticks = ( ( h * 3600 + m * 60 + sec ) * 1000 + ms ) * 10'000;
++		return true;
++	}
++
++	// SubRip text as written by whisper.cpp, UTF-8, with or without a BOM
++	inline std::vector<Cue> parseSrt( const std::string& srt )
++	{
++		std::vector<Cue> res;
++		size_t pos = 0;
++		if( srt.compare( 0, 3, "\xEF\xBB\xBF" ) == 0 )
++			pos = 3;
++		bool inText = false;
++		while( pos < srt.size() )
++		{
++			size_t eol = srt.find( '\n', pos );
++			if( eol == std::string::npos )
++				eol = srt.size();
++			std::string line = srt.substr( pos, eol - pos );
++			pos = eol + 1;
++			while( !line.empty() && ( line.back() == '\r' || line.back() == ' ' ) )
++				line.pop_back();
++
++			const size_t arrow = line.find( " --> " );
++			if( arrow != std::string::npos )
++			{
++				Cue cue;
++				size_t p = 0;
++				const std::string left = line.substr( 0, arrow );
++				const std::string right = line.substr( arrow + 5 );
++				if( parseTimestamp( left, p, cue.begin ) )
++				{
++					p = 0;
++					if( parseTimestamp( right, p, cue.end ) )
++					{
++						res.push_back( std::move( cue ) );
++						inText = true;
++						continue;
++					}
++				}
++			}
++			if( line.empty() )
++			{
++				inText = false;
++				continue;
++			}
++			if( inText && !res.empty() )
++			{
++				std::string& text = res.back().text;
++				size_t start = 0;
++				while( start < line.size() && line[ start ] == ' ' )
++					start++;
++				if( !text.empty() )
++					text.push_back( ' ' );
++				text.append( line, start, std::string::npos );
++			}
++		}
++		return res;
++	}
++
++	// Move the times of the recognized cues from the packed audio to the original recording
++	inline void remapCues( std::vector<Cue>& cues, const std::vector<VadPlan::Chunk>& plan, uint64_t sourceDurationTicks )
++	{
++		for( Cue& c : cues )
++		{
++			c.begin = std::min( VadPlan::toSourceTicks( plan, c.begin, false ), sourceDurationTicks );
++			c.end = std::min( VadPlan::toSourceTicks( plan, c.end, true ), sourceDurationTicks );
++			if( c.end < c.begin )
++				c.end = c.begin;
++		}
++	}
++
++	// 44 bytes of the header of a 16 kHz mono 16-bit WAV file
++	inline std::vector<uint8_t> wavHeader( uint32_t dataBytes )
++	{
++		std::vector<uint8_t> h( 44 );
++		auto put32 = [ & ]( size_t at, uint32_t v ) { for( int i = 0; i < 4; i++ ) h[ at + i ] = (uint8_t)( v >> ( 8 * i ) ); };
++		auto put16 = [ & ]( size_t at, uint16_t v ) { h[ at ] = (uint8_t)v; h[ at + 1 ] = (uint8_t)( v >> 8 ); };
++		std::copy_n( "RIFF", 4, h.begin() );
++		put32( 4, 36 + dataBytes );
++		std::copy_n( "WAVEfmt ", 8, h.begin() + 8 );
++		put32( 16, 16 );
++		put16( 20, 1 );
++		put16( 22, 1 );
++		put32( 24, 16000 );
++		put32( 28, 32000 );
++		put16( 32, 2 );
++		put16( 34, 16 );
++		std::copy_n( "data", 4, h.begin() + 36 );
++		put32( 40, dataBytes );
++		return h;
++	}
++
++	inline void floatToPcm16( const float* in, size_t count, int16_t* out )
++	{
++		for( size_t i = 0; i < count; i++ )
++		{
++			float v = in[ i ];
++			if( !( v == v ) )
++				v = 0;
++			v = std::max( -1.0f, std::min( 1.0f, v ) );
++			out[ i ] = (int16_t)( v * 32767.0f + ( v >= 0 ? 0.5f : -0.5f ) );
++		}
++	}
++} }
+diff --git a/Examples/WhisperDesktop/GgufCli.h b/Examples/WhisperDesktop/GgufCli.h
+--- a/Examples/WhisperDesktop/GgufCli.h
++++ b/Examples/WhisperDesktop/GgufCli.h
+@@ -1,89 +1,92 @@
+-#pragma once
+-#include "VulkanCli.h"
+-#include "vendor/json.h"
+-
+-namespace WhisperDesktop::VulkanCli
+-{
+-	enum class Route { Builtin, Classic, Gguf };
+-	inline Route route( uint32_t magic, bool wordLevel )
+-	{
+-		if( wordLevel ) return Route::Builtin; // use DTW rather than splitting text
+-		if( magic == 0x67676d6c ) return Route::Classic;
+-		if( magic == 0x46554747 ) return Route::Gguf;
+-		return Route::Builtin;
+-	}
+-
+-	inline std::wstring batchCommand( const Options& o )
+-	{
+-		std::wstring cmd = quoteArgument( o.executable ) + L" -q -m " + quoteArgument( o.model );
+-		cmd += L" --backend vulkan --timestamps segment --batch input.list --batch-jsonl";
+-		if( o.language != "auto" ) cmd += L" -l " + quoteArgument( std::wstring( o.language.begin(), o.language.end() ) );
+-		if( o.translate ) cmd += L" --translate";
+-		return cmd;
+-	}
+-
+-	// One header and exactly one WAV result. Never substitute the joined transcript.
+-	struct Batch
+-	{
+-		bool header = false, failed = false, received = false;
+-		std::vector<Cue> cues;
+-		bool complete() const { return header && received && !failed && !cues.empty(); }
+-		bool parse( const std::string& line )
+-		{
+-			if( failed || received ) { failed = true; return false; }
+-			failed = true;
+-			const auto row = nlohmann::json::parse( line, nullptr, false );
+-			if( !row.is_object() || row.contains( "error" ) ) return false;
+-			if( !header )
+-			{
+-				if( !row.contains( "type" ) || row["type"] != "batch_header" ) return false;
+-				header = true;
+-			}
+-			else
+-			{
+-				if( !row.contains( "file" ) || row["file"] != "input.wav" ||
+-					!row.contains( "segments" ) || !row["segments"].is_array() || row["segments"].empty() ) return false;
+-				for( const auto& seg : row["segments"] )
+-				{
+-					if( !seg.contains( "t0_ms" ) || !seg["t0_ms"].is_number_unsigned() ||
+-						!seg.contains( "t1_ms" ) || !seg["t1_ms"].is_number_unsigned() ||
+-						!seg.contains( "text" ) || !seg["text"].is_string() ) return false;
+-					const auto a = seg["t0_ms"].get<uint64_t>(), b = seg["t1_ms"].get<uint64_t>();
+-					const auto text = seg["text"].get<std::string>();
+-					if( b <= a || b > INT64_MAX / 10000 || text.find_first_not_of( " \t\r\n" ) == std::string::npos ||
+-						text.find( '\0' ) != std::string::npos || ( !cues.empty() && a * 10000 < cues.back().begin ) ) return false;
+-					cues.push_back( { a * 10000, b * 10000, text } );
+-				}
+-				received = true;
+-			}
+-			failed = false;
+-			return true;
+-		}
+-	};
+-
+-	// With no token probabilities, prefer a new built-in pass to deleting any subtitles.
+-	inline bool repeating( const std::vector<Cue>& cues )
+-	{
+-		size_t run = 1;
+-		for( size_t i = 1; i < cues.size(); ++i )
+-		{
+-			const auto& a = cues[i-1].text;
+-			const auto& b = cues[i].text;
+-			size_t diff = 0;
+-			if( a.size() == b.size() && a.size() >= 12 )
+-			{
+-				for( size_t j = 0; j < a.size(); ++j ) if( a[j] != b[j] ) ++diff;
+-			}
+-			else diff = b.size() + 1;
+-			run = diff <= b.size() / 16 ? run + 1 : 1;
+-			if( run >= 4 ) return true;
+-			for( size_t period = 1; period <= 6 && period * 5 <= i + 1; ++period )
+-			{
+-				size_t j = 0;
+-				while( j < period * 4 && cues[i-j].text == cues[i-j-period].text ) ++j;
+-				if( j == period * 4 ) return true;
+-			}
+-		}
+-		return false;
+-	}
+-}
++#pragma once
++#include "VulkanCli.h"
++#include "vendor/json.h"
++
++namespace WhisperDesktop::VulkanCli
++{
++	enum class Route { Builtin, Classic, Gguf };
++	inline Route route( uint32_t magic, bool wordLevel )
++	{
++		if( wordLevel ) return Route::Builtin; // use DTW rather than splitting text
++		if( magic == 0x67676d6c ) return Route::Classic;
++		if( magic == 0x46554747 ) return Route::Gguf;
++		return Route::Builtin;
++	}
++
++	inline std::wstring batchCommand( const Options& o )
++	{
++		std::wstring cmd = quoteArgument( o.executable ) + L" -q -m " + quoteArgument( o.model );
++		cmd += L" --backend vulkan --timestamps segment --batch " + quoteArgument( o.batchList ) + L" --batch-jsonl";
++		if( o.language != "auto" ) cmd += L" -l " + quoteArgument( std::wstring( o.language.begin(), o.language.end() ) );
++		if( o.translate ) cmd += L" --translate";
++		return cmd;
++	}
++
++	// One header and exactly one WAV result. Never substitute the joined transcript.
++	struct Batch
++	{
++		bool header = false, failed = false, received = false;
++		std::vector<Cue> cues;
++		bool complete( bool allowEmpty = false ) const
++		{
++			return header && received && !failed && ( allowEmpty || !cues.empty() );
++		}
++		bool parse( const std::string& line, const std::string& expectedFile = "input.wav" )
++		{
++			if( failed || received ) { failed = true; return false; }
++			failed = true;
++			const auto row = nlohmann::json::parse( line, nullptr, false );
++			if( !row.is_object() || row.contains( "error" ) ) return false;
++			if( !header )
++			{
++				if( !row.contains( "type" ) || row["type"] != "batch_header" ) return false;
++				header = true;
++			}
++			else
++			{
++				if( !row.contains( "file" ) || row["file"] != expectedFile ||
++					!row.contains( "segments" ) || !row["segments"].is_array() ) return false;
++				for( const auto& seg : row["segments"] )
++				{
++					if( !seg.contains( "t0_ms" ) || !seg["t0_ms"].is_number_unsigned() ||
++						!seg.contains( "t1_ms" ) || !seg["t1_ms"].is_number_unsigned() ||
++						!seg.contains( "text" ) || !seg["text"].is_string() ) return false;
++					const auto a = seg["t0_ms"].get<uint64_t>(), b = seg["t1_ms"].get<uint64_t>();
++					const auto text = seg["text"].get<std::string>();
++					if( b <= a || b > INT64_MAX / 10000 || text.find_first_not_of( " \t\r\n" ) == std::string::npos ||
++						text.find( '\0' ) != std::string::npos || ( !cues.empty() && a * 10000 < cues.back().begin ) ) return false;
++					cues.push_back( { a * 10000, b * 10000, text } );
++				}
++				received = true;
++			}
++			failed = false;
++			return true;
++		}
++	};
++
++	// With no token probabilities, prefer a new built-in pass to deleting any subtitles.
++	inline bool repeating( const std::vector<Cue>& cues )
++	{
++		size_t run = 1;
++		for( size_t i = 1; i < cues.size(); ++i )
++		{
++			const auto& a = cues[i-1].text;
++			const auto& b = cues[i].text;
++			size_t diff = 0;
++			if( a.size() == b.size() && a.size() >= 12 )
++			{
++				for( size_t j = 0; j < a.size(); ++j ) if( a[j] != b[j] ) ++diff;
++			}
++			else diff = b.size() + 1;
++			run = diff <= b.size() / 16 ? run + 1 : 1;
++			if( run >= 4 ) return true;
++			for( size_t period = 1; period <= 6 && period * 5 <= i + 1; ++period )
++			{
++				size_t j = 0;
++				while( j < period * 4 && cues[i-j].text == cues[i-j-period].text ) ++j;
++				if( j == period * 4 ) return true;
++			}
++		}
++		return false;
++	}
 +}
