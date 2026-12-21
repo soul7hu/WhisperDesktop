@@ -312,3 +312,35 @@ This section is the current authoritative continuation point and supersedes olde
 6. If a step fails, record the failure and the fix before moving on; do not erase the failure history.
 7. Keep this file aligned with the actual branch. Do not claim a commit or run is current until it has been checked against GitHub.
 
+
+
+## 20. Next planned checkpoint — Stage 3 runtime reliability review
+
+**Status: planned; source review not yet completed. No application source changes are authorized by this checkpoint alone.**
+
+### Objective
+Trace the complete long-recording chunk/resume execution path and establish whether the current implementation safely handles interruptions, invalid results, cancellation and restart. Keep the existing chunk policy and engine commands unchanged unless a concrete defect is demonstrated.
+
+### Review scope
+- `Examples/WhisperDesktop/TranscribeDlg.cpp`: chunk orchestration, checkpoint loop, timestamp mapping, cancellation and final publication.
+- `WavChunk.h`: WAV validation, chunk slicing, file creation and partial-write/error behavior.
+- `JobWorkspace.h`, `JobJournal.h`, `JobJournalStore.h`: workspace lease lifetime, request identity, atomic journal writes and checkpoint revalidation.
+- `ChunkPlan.h`: overlap/core boundaries, timestamp translation, merge/deduplication and edge intervals.
+- `VulkanCli.h`, `ExternalProcessRunner.h`: executable invocation, output parsing, process lifetime, exit classification and cancellation.
+- Relevant portable, sanitizer and Windows Stage 3 tests.
+
+### Acceptance checks
+1. Only supported/validated WAV inputs enter the chunked path; invalid/truncated inputs fail safely.
+2. The workspace lease prevents concurrent jobs from sharing a workspace and is released on every exit path.
+3. Resume checks the complete source/model/engine/settings/output/chunk-plan identity before reusing data.
+4. Every completed checkpoint is revalidated by safe path/name and SHA-256; missing, truncated, malformed or mismatched results are recomputed, not trusted.
+5. CLI launch failure, nonzero exit, malformed output, valid no-speech output and cancellation are classified distinctly and consistently between live output and resume.
+6. Stop/cancel terminates the child process, does not mark a partial chunk complete, and never publishes or replaces the final transcript.
+7. Chunk-local timestamps map correctly to the source timeline; overlap deduplication does not delete genuine repeated refrains at distinct times.
+8. Final publication happens only after every required core interval is complete and verified; existing output remains intact on all failure paths.
+9. Model unload/restore and workspace cleanup are attempted safely on success, failure, cancellation and exceptional exits.
+10. Add or adjust focused tests only for demonstrated gaps; then run the full ordered-patch workflow and record exact results.
+
+### Reporting rule
+For each finding, label it **confirmed defect**, **covered by existing code/tests**, **risk requiring a test**, or **not demonstrated**. Do not turn a theoretical concern into a code change. After review, update this handoff with inspected functions/lines, evidence, decisions, changed files (if any), validation and the next concrete action.
+
