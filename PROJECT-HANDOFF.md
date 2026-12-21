@@ -1,9 +1,9 @@
 # WhisperDesktop project handoff
 
-Last reviewed: 2026-12-21
+Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
-Last verified implementation checkpoint: `44184958316af5eac64c854420af415cf8a31916` (patches 01–47; documentation-only commits are recorded below)
+Last verified implementation checkpoint: `7627dddbc37db5dcaef420eea30f1dcbdc972bd1` (patches 01–49; documentation-only commits are recorded below)
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`
 
 This is the living continuity record for every future work session. `ARCHITECTURE-OVERHAUL.md` is the governing implementation blueprint; this file records what was actually done, exact commits/patches, test evidence, failures, open risks, and the next action. Update this handoff at every completed logical step and before ending a work session. It complements `TESTING-STATUS.md`, `REVIEWS-AND-AUDITS.md`, `RELIABILITY_NOTES.md`, and the numbered patch history. When resuming in a new conversation, read this file first, verify the live branch tip, then continue from its latest checkpoint.
@@ -442,3 +442,42 @@ After patch 49, run the full workflow and update this handoff. The next external
 - The interrupted staging-write test now uses sizeof(literal) - 1 instead of a manually counted byte length.
 - The numbered patch 49 was regenerated from the original pre-patch-49 source so the clean patch replay remains the source of truth.
 - This is a pre-build source correction, not a workflow failure. Full validation remains pending on the corrected commit.
+
+
+## 23. Patch 49 CI completion and next Stage 3 review — December 22, 2026
+
+### Verified completion
+- Branch: `test/reliability-patches`.
+- HEAD: `7627dddbc37db5dcaef420eea30f1dcbdc972bd1`.
+- [Reliability workflow #331](https://github.com/soul7hu/WhisperDesktop/actions/runs/50924101346): **success**. Both the Windows x64 build/test job and Linux AddressSanitizer/UBSan job completed successfully.
+- The Windows job cleanly reconstructed the candidate from the pinned `master` baseline and applied patches 01–49; exact patch/source comparison passed.
+- The Windows test job passed portable logic tests, both DTW regression suites, the ATL/CComObject test suite including `testChunkRestartLifecycle`, shader compilation/table regeneration, editor JavaScript validation, the main application build, managed wrappers, the classic whisper.cpp Vulkan tool build, and the isolated transcribe.cpp Vulkan CLI build.
+- The Linux job passed portable tests and sanitizer builds/runs for management, engine manifest, Stage 3 and general portable suites.
+- Artifacts uploaded:
+  - `WhisperDesktop-test-x64`: 39,496,390 bytes; ID `17492745450`; SHA-256 `fd121af3b1d387718b8f4ebd4d12cf65868626e7354281976989c1f7f046508d`.
+  - `WhisperDesktop-test-source`: 13,691,606 bytes; ID `17491782236`; SHA-256 `2da36b85aabe6ac4e91553f45b6d1eaf8e9648ccb1ed288802abc9087193c71f`.
+  - Both artifacts were unexpired at verification and have a GitHub expiry date of January 20, 2027.
+- Patch 49 is now **CI-validated**. The cancelled run #330 used the superseded pre-correction commit and is not a test failure.
+- Validation boundary: CI exercised production helper integration with a deterministic mock child process. It did not execute the complete production dialog loop with a real >45-minute recording, actual CLI/model/GPU, application restart, or resumed output.
+
+### Current stage position
+- Stage 0 output transaction/settings protection: implemented and covered by targeted CI tests.
+- Stage 1 audio-quality verification/repetition guards: implemented; real speech/music/Persian audio calibration remains outstanding.
+- Stage 2 management, engine planning, typed settings, adapter registry and dispatch: foundation is integrated for all four engine paths. Legacy callback adapters still require deeper extraction into independently owned engine adapters.
+- Stage 3 chunk/resume: implementation foundation and deterministic helper-integration test are CI-validated. The actual production-dialog restart path and real-device GPU/audio behavior remain unvalidated.
+- Stage 4 result panel/audio review: implementation is compiled and covered by CI. The explicit automatic/manual engine chooser and independent settings pages for every engine remain target work.
+
+### Next checkpoint — complete Stage 3 production-path source review
+**Objective:** inspect the current production `runVulkanChunks` path and every boundary it depends on, then make only a narrowly scoped change if a reproducible defect or testable correctness gap is demonstrated.
+
+Acceptance checks:
+1. Trace the full production loop from WAV eligibility and workspace preparation through process launch, result parsing, checkpoint persistence, resume, merge, model restoration and final publication.
+2. Confirm every failure/stop/exception path releases the workspace lease and does not checkpoint incomplete output or replace the destination.
+3. Confirm child-process stop reaches the process runner and cannot race successful checkpoint persistence.
+4. Confirm journal identity and checkpoint revalidation cover every input that can change chunk output.
+5. Confirm live output and resumed output use identical result validation semantics, including no-speech cases.
+6. Confirm timestamp translation, overlap ownership and genuine repeated phrases behave consistently.
+7. For each issue, record whether it is a confirmed defect, covered behavior, risk requiring a test, or not demonstrated. Do not change inference policy, chunk size, overlap, engine CLI arguments or GPU paths without evidence.
+8. Add focused regression tests only for demonstrated gaps; then run the full workflow and record the exact commit, run, artifacts and validation limits.
+
+After this source review, continue with concrete runtime/test gaps if found. If the code and tests support no further safe change, proceed to extracting the remaining legacy engine callback bodies behind the existing adapter interface, while preserving all four engines and their GPU/backend behavior. Keep the final real-device >45-minute stop/restart/resume test clearly listed as an external acceptance gate.
