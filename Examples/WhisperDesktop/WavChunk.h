@@ -135,7 +135,9 @@ namespace WhisperDesktop::WavChunk
 		if( !SetFilePointerEx( source.value, offset, nullptr, FILE_BEGIN ) )
 			return HRESULT_FROM_WIN32( GetLastError() );
 
-		std::vector<unsigned char> buffer( 1u << 20 );
+		std::vector<unsigned char> buffer;
+		try { buffer.resize( 1u << 20 ); }
+		catch( ... ) { return E_OUTOFMEMORY; }
 		std::uint64_t remaining = dataBytes;
 		while( remaining != 0 )
 		{

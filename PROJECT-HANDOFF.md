@@ -157,3 +157,9 @@ Run #296 compiled `WhisperDesktop.exe` and `main.exe` successfully, and its Wind
 A green CI run proves that the clean patch stack reconstructs, portable/regression tests pass, and the tested Windows/Linux build steps pass. It does not by itself prove transcription accuracy, stable performance, correct GPU behavior on every device, no long-run memory leaks, or exact Persian/music output quality.
 
 The previous reliability notes list additional unresolved areas, including full model-loader hostile-input/fuzz testing, comprehensive UTF-8 token-boundary handling, broad cross-thread synchronization review, stress testing MEL shutdown, actual GPU measurements, and complete real-audio parity testing. Reconcile those notes against later commits/tests before marking any item complete.
+
+
+## 8. Stage 3 reliability hardening
+
+- WAV chunk slicing now handles allocation failure explicitly, returning `E_OUTOFMEMORY` rather than allowing an exception to escape a `noexcept` function and terminate the application.
+- Completed-workspace cleanup now guards dynamic allocations and uses an RAII search handle so an allocation failure cannot terminate a completed transcription or leak the directory-search handle. Cleanup remains best-effort if the system cannot delete a file.

@@ -21,6 +21,11 @@ namespace WhisperDesktop::JobWorkspace
 		HANDLE value = INVALID_HANDLE_VALUE;
 		~MemoryHandle() { if( value != INVALID_HANDLE_VALUE ) CloseHandle( value ); }
 	};
+	struct FindHandle
+	{
+		HANDLE value = INVALID_HANDLE_VALUE;
+		~FindHandle() { if( value != INVALID_HANDLE_VALUE ) FindClose( value ); }
+	};
 
 	inline HRESULT fingerprint( const std::wstring& path, Journal::FileFingerprint& output ) noexcept
 	{
@@ -239,22 +244,31 @@ namespace WhisperDesktop::JobWorkspace
 	{
 		if( directory.empty() )
 			return;
-		WIN32_FIND_DATAW entry{};
-		const std::wstring pattern = directory + L"\\*";
-		HANDLE find = FindFirstFileW( pattern.c_str(), &entry );
-		if( find == INVALID_HANDLE_VALUE )
-			return;
-		do
+		try
 		{
-			if( wcscmp( entry.cFileName, L"." ) == 0 || wcscmp( entry.cFileName, L".." ) == 0 )
-				continue;
-			const std::wstring path = directory + L"\\" + entry.cFileName;
-			if( ( entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) != 0 )
-				RemoveDirectoryW( path.c_str() );
-			else
-				DeleteFileW( path.c_str() );
-		} while( FindNextFileW( find, &entry ) );
-		FindClose( find );
-		RemoveDirectoryW( directory.c_str() );
+			WIN32_FIND_DATAW entry{};
+			const std::wstring pattern = directory + L"\\*";
+			FindHandle find;
+			find.value = FindFirstFileW( pattern.c_str(), &entry );
+			if( find.value == INVALID_HANDLE_VALUE )
+				return;
+			do
+			{
+				if( wcscmp( entry.cFileName, L"." ) == 0 || wcscmp( entry.cFileName, L".." ) == 0 )
+					continue;
+				const std::wstring path = directory + L"\\" + entry.cFileName;
+				if( ( entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) != 0 )
+					RemoveDirectoryW( path.c_str() );
+				else
+					DeleteFileW( path.c_str() );
+			} while( FindNextFileW( find.value, &entry ) );
+			FindClose( find.value );
+			find.value = INVALID_HANDLE_VALUE;
+			RemoveDirectoryW( directory.c_str() );
+		}
+		catch( ... )
+		{
+			// Cleanup is best-effort; never let allocation failure terminate a completed job.
+		}
 	}
 }
