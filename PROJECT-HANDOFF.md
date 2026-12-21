@@ -467,17 +467,35 @@ After patch 49, run the full workflow and update this handoff. The next external
 - Stage 3 chunk/resume: implementation foundation and deterministic helper-integration test are CI-validated. The actual production-dialog restart path and real-device GPU/audio behavior remain unvalidated.
 - Stage 4 result panel/audio review: implementation is compiled and covered by CI. The explicit automatic/manual engine chooser and independent settings pages for every engine remain target work.
 
-### Next checkpoint — complete Stage 3 production-path source review
-**Objective:** inspect the current production `runVulkanChunks` path and every boundary it depends on, then make only a narrowly scoped change if a reproducible defect or testable correctness gap is demonstrated.
 
-Acceptance checks:
-1. Trace the full production loop from WAV eligibility and workspace preparation through process launch, result parsing, checkpoint persistence, resume, merge, model restoration and final publication.
-2. Confirm every failure/stop/exception path releases the workspace lease and does not checkpoint incomplete output or replace the destination.
-3. Confirm child-process stop reaches the process runner and cannot race successful checkpoint persistence.
-4. Confirm journal identity and checkpoint revalidation cover every input that can change chunk output.
-5. Confirm live output and resumed output use identical result validation semantics, including no-speech cases.
-6. Confirm timestamp translation, overlap ownership and genuine repeated phrases behave consistently.
-7. For each issue, record whether it is a confirmed defect, covered behavior, risk requiring a test, or not demonstrated. Do not change inference policy, chunk size, overlap, engine CLI arguments or GPU paths without evidence.
-8. Add focused regression tests only for demonstrated gaps; then run the full workflow and record the exact commit, run, artifacts and validation limits.
+### Source-review conclusion and Patch 50 — December 22, 2026
 
-After this source review, continue with concrete runtime/test gaps if found. If the code and tests support no further safe change, proceed to extracting the remaining legacy engine callback bodies behind the existing adapter interface, while preserving all four engines and their GPU/backend behavior. Keep the final real-device >45-minute stop/restart/resume test clearly listed as an external acceptance gate.
+The production chunk loop was traced through WAV validation/slicing, request fingerprinting, workspace leasing, process launch, live result validation, atomic checkpoint/journal writes, restart reuse, merge, model restoration and shared output publication.
+
+**Review classification**
+- Confirmed/covered: source and model content are SHA-256 fingerprinted; engine binary hash, language, translation, output format, threads, VAD model/ranges and exact chunk plan are included in resume identity. Checkpoint hashes are revalidated before reuse.
+- Confirmed/covered: process cancellation is connected to the kill-on-close child Job Object; nonzero exit, incomplete JSONL, missing SRT and malformed SRT do not become completed checkpoints.
+- Confirmed/covered: live SRT and saved SRT use the same parser; live GGUF and saved GGUF use the same batch parser. Empty/no-speech outputs remain accepted under the existing explicit policy.
+- Confirmed/covered: merge applies absolute timeline offsets and exclusive core ownership, and only suppresses near-identical cues at the same time. The final output remains staged through the shared output transaction and is not published by the chunk helper.
+- Risk / not demonstrated: real-world model/Vulkan behavior, GPU changes between process invocations, extremely long audio and actual application close/reopen remain runtime gates. CI cannot prove audio transcription quality.
+- Test gap identified: the former Windows restart integration test assembled helper operations itself. It did not invoke the same orchestration function that the application called.
+
+### Patch 50 implementation checkpoint — December 22, 2026
+
+**Objective:** close that test seam without changing engine policy or GPU behavior.
+
+- Extracted the application’s existing chunk orchestration into Examples/WhisperDesktop/VulkanChunkRunner.h, a WTL-free component.
+- TranscribeDlg now calls this component and injects its existing ExternalProcess::runHiddenProcess function. It still uses the same production executables, commands, chunk thresholds, overlap, device selection/fallback, parser, checkpoint format, and shared output transaction.
+- Added deterministic Windows integration coverage that calls this same production VulkanChunkRunner::run function on a synthetic 100-second 16 kHz WAV with a mock process runner.
+- Classic whisper.cpp SRT test covers Stop after the first checkpoint, fresh-job resume/reuse, nonzero process exit, malformed output, final success, timestamp mapping, and preserving the old destination until publication.
+- transcribe.cpp GGUF test covers the same production orchestration using its JSONL batch header/segment protocol and verifies both merged cues/timestamps.
+- Existing standalone helper-level testChunkRestartLifecycle remains in place as lower-level coverage.
+- No changes to engine selection policy, CLI arguments, inference behavior, model format support, chunk length/overlap defaults, GPU paths, or master.
+- Validation is **pending** the full patch replay, Windows build/test, Linux sanitizer run, and artifact upload. The synthetic/mock tests do not replace the real-device test.
+
+### Next stages after Patch 50
+1. Validate Patch 50 end-to-end in CI; correct compiler/test issues, then record exact artifacts and hashes here.
+2. Continue Stage 2 by tracing and separating concrete engine implementations behind the existing registered adapter interface, one engine at a time, keeping each backend’s model/runtime/GPU options intact.
+3. Complete Stage 4 manual engine selection plus independent per-engine settings UI, with tests for persistence and unavailable/incompatible engines.
+4. Keep a separate acceptance gate for a real >45-minute recording on the Windows RTX 3050 Ti: let a chunk checkpoint, Stop, close/reopen, Resume, verify saved-chunk reuse and final transcript. Do not mark this done based on CI.
+

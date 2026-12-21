@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 #include "../../Examples/WhisperDesktop/JobWorkspace.h"
@@ -18,6 +19,7 @@
 #include "../../Examples/WhisperDesktop/WindowsVulkanEngineLocator.h"
 #include "../../Examples/WhisperDesktop/CrispAsrEngineLocator.h"
 #include "../../Examples/WhisperDesktop/VulkanChunkResult.h"
+#include "../../Examples/WhisperDesktop/VulkanChunkRunner.h"
 
 namespace
 {
@@ -507,6 +509,206 @@ namespace
 		JobWorkspace::cleanupCompletedWorkspace( directory );
 	}
 
+
+	void testVulkanChunkRunnerLifecycle( const TempDirectory& temp )
+	{
+		using namespace WhisperDesktop;
+		const std::wstring sourcePath = temp.file( L"runner-source.wav" );
+		const std::wstring modelPath = temp.file( L"runner-model.bin" );
+		const std::wstring outputPath = temp.file( L"runner-output.srt" );
+		const std::uint32_t seconds = 100;
+		const std::uint32_t dataBytes = seconds * 16000u * 2u;
+		const auto header = VulkanCli::wavHeader( dataBytes );
+		HANDLE wav = CreateFileW( sourcePath.c_str(), GENERIC_WRITE, 0, nullptr,
+			CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr );
+		CHECK( wav != INVALID_HANDLE_VALUE );
+		if( wav != INVALID_HANDLE_VALUE )
+		{
+			DWORD written = 0;
+			CHECK( WriteFile( wav, header.data(), static_cast<DWORD>( header.size() ), &written, nullptr ) != FALSE );
+			CHECK( written == header.size() );
+			std::vector<unsigned char> silence( 1u << 20, 0 );
+			std::uint32_t remaining = dataBytes;
+			while( remaining != 0 )
+			{
+				const DWORD amount = static_cast<DWORD>( std::min<std::uint32_t>(
+					remaining, static_cast<std::uint32_t>( silence.size() ) ) );
+				written = 0;
+				CHECK( WriteFile( wav, silence.data(), amount, &written, nullptr ) != FALSE );
+				CHECK( written == amount );
+				if( written != amount ) break;
+				remaining -= written;
+			}
+			CHECK( FlushFileBuffers( wav ) != FALSE );
+			CloseHandle( wav );
+		}
+		CHECK( writeFile( modelPath, "mock model fingerprint" ) );
+		CHECK( writeFile( outputPath, "previous transcript" ) );
+
+		wchar_t executableBuffer[32768]{};
+		const DWORD executableLength = GetModuleFileNameW( nullptr, executableBuffer, 32768 );
+		CHECK( executableLength > 0 && executableLength < 32768 );
+		if( executableLength == 0 || executableLength >= 32768 )
+			return;
+		const std::wstring executable( executableBuffer, executableLength );
+
+		VulkanChunkRunner::Request request;
+		request.wavPath = sourcePath;
+		request.sourcePath = sourcePath;
+		request.modelPath = modelPath;
+		request.finalOutputPath = outputPath;
+		request.executablePath = executable;
+		request.workingDirectory = temp.path + L"\\";
+		request.jobId = 3001;
+		request.maximumChunkTicks = 60 * Chunking::ticksPerSecond;
+		request.overlapTicks = 10 * Chunking::ticksPerSecond;
+		request.baseOptions.executable = executable;
+		request.baseOptions.model = L"mock-model.bin";
+		request.baseOptions.language = "en";
+
+		std::map<std::string, unsigned> processCounts;
+		std::string chunkOneMode = "valid";
+		auto mockProcess = [&]( const std::wstring&, const std::wstring& directory,
+			const VulkanCli::Options& invocation, bool gguf,
+			const std::atomic<bool>& cancel, DWORD& exitCode, auto&& onLine ) -> HRESULT
+		{
+			CHECK( !gguf );
+			CHECK( !cancel.load( std::memory_order_acquire ) );
+			const std::string stem( invocation.outputPrefix.begin(), invocation.outputPrefix.end() );
+			++processCounts[ stem ];
+			const std::string content = stem == "chunk-0000" ?
+				"1\n00:00:10,000 --> 00:00:12,000\nfirst chunk\n\n" :
+				( chunkOneMode == "invalid" ? "not a valid SRT result\n" :
+					"1\n00:00:10,000 --> 00:00:12,000\nsecond chunk\n\n" );
+			CHECK( writeFile( directory + invocation.outputPrefix + L".srt", content ) );
+			exitCode = stem == "chunk-0001" && chunkOneMode == "nonzero" ? 7u : 0u;
+			CHECK( onLine( "mock-process-finished" ) );
+			return S_OK;
+		};
+		auto clearChunkFiles = [&]
+		{
+			for( const wchar_t* stem : { L"chunk-0000", L"chunk-0001" } )
+			{
+				DeleteFileW( ( request.workingDirectory + stem + L".wav" ).c_str() );
+				DeleteFileW( ( request.workingDirectory + stem + L".list" ).c_str() );
+			}
+		};
+
+		std::atomic<bool> cancel{ false };
+		HANDLE lease = INVALID_HANDLE_VALUE;
+		std::wstring workspace;
+		std::vector<VulkanCli::Cue> merged;
+		std::wstring notes, skipReason;
+		bool stopped = false;
+		HRESULT hr = VulkanChunkRunner::run( request, cancel, lease, workspace, merged,
+			notes, skipReason, stopped, mockProcess, []( WPARAM ) {},
+			[&]( double value ) { if( value > 0.5 ) cancel.store( true, std::memory_order_release ); } );
+		CHECK( hr == S_OK && stopped );
+		CHECK( processCounts["chunk-0000"] == 1 && processCounts["chunk-0001"] == 0 );
+		std::string outputData;
+		CHECK( readFile( outputPath, outputData ) && outputData == "previous transcript" );
+		const std::wstring savedWorkspace = workspace;
+		JobWorkspace::releaseLease( lease );
+		clearChunkFiles();
+
+		request.jobId = 3002;
+		cancel.store( false, std::memory_order_release );
+		chunkOneMode = "nonzero";
+		notes.clear(); skipReason.clear(); stopped = false;
+		hr = VulkanChunkRunner::run( request, cancel, lease, workspace, merged,
+			notes, skipReason, stopped, mockProcess, []( WPARAM ) {}, []( double ) {} );
+		CHECK( hr == S_FALSE && !stopped && !skipReason.empty() );
+		CHECK( processCounts["chunk-0000"] == 1 && processCounts["chunk-0001"] == 1 );
+		CHECK( readFile( outputPath, outputData ) && outputData == "previous transcript" );
+		JobWorkspace::releaseLease( lease );
+		clearChunkFiles();
+
+		request.jobId = 3003;
+		chunkOneMode = "invalid";
+		notes.clear(); skipReason.clear(); stopped = false;
+		hr = VulkanChunkRunner::run( request, cancel, lease, workspace, merged,
+			notes, skipReason, stopped, mockProcess, []( WPARAM ) {}, []( double ) {} );
+		CHECK( hr == S_FALSE && !stopped && !skipReason.empty() );
+		CHECK( processCounts["chunk-0000"] == 1 && processCounts["chunk-0001"] == 2 );
+		CHECK( readFile( outputPath, outputData ) && outputData == "previous transcript" );
+		JobWorkspace::releaseLease( lease );
+		clearChunkFiles();
+
+		request.jobId = 3004;
+		chunkOneMode = "valid";
+		notes.clear(); skipReason.clear(); stopped = false;
+		hr = VulkanChunkRunner::run( request, cancel, lease, workspace, merged,
+			notes, skipReason, stopped, mockProcess, []( WPARAM ) {}, []( double ) {} );
+		CHECK( hr == S_OK && !stopped && skipReason.empty() );
+		CHECK( workspace == savedWorkspace );
+		CHECK( merged.size() == 2 );
+		if( merged.size() == 2 )
+		{
+			CHECK( merged[0].begin == 10 * Chunking::ticksPerSecond );
+			CHECK( merged[1].begin == 60 * Chunking::ticksPerSecond );
+		}
+		CHECK( processCounts["chunk-0000"] == 1 && processCounts["chunk-0001"] == 3 );
+		CHECK( readFile( outputPath, outputData ) && outputData == "previous transcript" );
+
+		OutputTransaction transaction;
+		CHECK( SUCCEEDED( transaction.begin( outputPath ) ) );
+		const std::string published =
+			"1\n00:00:10,000 --> 00:00:12,000\nfirst chunk\n\n"
+			"2\n00:01:00,000 --> 00:01:02,000\nsecond chunk\n";
+		CHECK( SUCCEEDED( transaction.file().Write(
+			published.data(), static_cast<DWORD>( published.size() ) ) ) );
+		CHECK( SUCCEEDED( transaction.publishTranscript( true ) ) );
+		CHECK( readFile( outputPath, outputData ) && outputData == published );
+
+		JobWorkspace::releaseLease( lease );
+		JobWorkspace::cleanupCompletedWorkspace( workspace );
+		clearChunkFiles();
+
+		// Exercise the same orchestration using transcribe.cpp's JSONL batch protocol.
+		const std::wstring ggufOutputPath = temp.file( L"runner-gguf-output.srt" );
+		CHECK( writeFile( ggufOutputPath, "previous GGUF transcript" ) );
+		request.gguf = true;
+		request.jobId = 3005;
+		request.finalOutputPath = ggufOutputPath;
+		request.baseOptions.model = L"mock-model.gguf";
+		std::map<std::string, unsigned> ggufProcessCounts;
+		auto mockGgufProcess = [&]( const std::wstring&, const std::wstring&,
+			const VulkanCli::Options& invocation, bool gguf,
+			const std::atomic<bool>& cancel, DWORD& exitCode, auto&& onLine ) -> HRESULT
+		{
+			CHECK( gguf );
+			CHECK( !cancel.load( std::memory_order_acquire ) );
+			const std::string stem( invocation.outputPrefix.begin(), invocation.outputPrefix.end() );
+			const std::string waveName( invocation.input.begin(), invocation.input.end() );
+			++ggufProcessCounts[ stem ];
+			const std::string text = stem == "chunk-0000" ? "first GGUF chunk" : "second GGUF chunk";
+			const std::string row = "{\"file\":\"" + waveName +
+				"\",\"segments\":[{\"t0_ms\":10000,\"t1_ms\":12000,\"text\":\"" +
+				text + "\"}]}";
+			CHECK( onLine( R"({"type":"batch_header"})" ) );
+			CHECK( onLine( row ) );
+			exitCode = 0;
+			return S_OK;
+		};
+		notes.clear(); skipReason.clear(); stopped = false;
+		hr = VulkanChunkRunner::run( request, cancel, lease, workspace, merged,
+			notes, skipReason, stopped, mockGgufProcess, []( WPARAM ) {}, []( double ) {} );
+		CHECK( hr == S_OK && !stopped && skipReason.empty() );
+		CHECK( ggufProcessCounts["chunk-0000"] == 1 && ggufProcessCounts["chunk-0001"] == 1 );
+		CHECK( merged.size() == 2 );
+		if( merged.size() == 2 )
+		{
+			CHECK( merged[0].begin == 10 * Chunking::ticksPerSecond );
+			CHECK( merged[1].begin == 60 * Chunking::ticksPerSecond );
+			CHECK( merged[0].text == "first GGUF chunk" );
+			CHECK( merged[1].text == "second GGUF chunk" );
+		}
+		CHECK( readFile( ggufOutputPath, outputData ) && outputData == "previous GGUF transcript" );
+		JobWorkspace::releaseLease( lease );
+		JobWorkspace::cleanupCompletedWorkspace( workspace );
+		clearChunkFiles();
+	}
+
 	void testCrispAsrEngineLocator( const TempDirectory& temp )
 	{
 		const std::wstring root = temp.path;
@@ -805,6 +1007,7 @@ int main( int argc, char** argv )
 		testWavChunk( temp );
 		testJobWorkspace( temp );
 		testChunkRestartLifecycle( temp );
+		testVulkanChunkRunnerLifecycle( temp );
 		testWindowsShortPath( temp );
 		testCrispAsrEngineLocator( temp );
 		testVulkanEngineLocator( temp );

@@ -10,6 +10,7 @@
 #include "CrispAsrEngineLocator.h"
 #include "WindowsVulkanEngineLocator.h"
 #include "VulkanProcessOutput.h"
+#include "VulkanChunkRunner.h"
 #include "JobWorkspace.h"
 #include "WavChunk.h"
 #include "AudioVerify.h"
@@ -2441,389 +2442,6 @@ namespace
 	}
 }
 
-template<class StageCallback, class ProgressCallback>
-static HRESULT runVulkanChunks(
-	bool gguf,
-	const std::wstring& wavPath,
-	const std::wstring& sourcePath,
-	const std::wstring& modelPath,
-	const std::wstring& finalOutputPath,
-	const std::wstring& vadModelPath,
-	const std::wstring& executablePath,
-	const std::wstring& workingDirectory,
-	const WhisperDesktop::VulkanCli::Options& baseOptions,
-	const std::vector<WhisperDesktop::VadPlan::Chunk>& vadPlan,
-	bool vadEnabled,
-	int outputFormat,
-	std::uint64_t jobId,
-	const std::atomic<bool>& cancel,
-	HANDLE& retainedLease,
-	std::wstring& retainedWorkspace,
-	std::vector<WhisperDesktop::VulkanCli::Cue>& mergedCues,
-	CString& notes,
-	CString& skipReason,
-	bool& stopped,
-	StageCallback&& stage,
-	ProgressCallback&& progress )
-{
-	using namespace WhisperDesktop;
-	stopped = false;
-	skipReason.Empty();
-	try
-	{
-		std::uint64_t totalFrames = 0, durationTicks = 0;
-		HRESULT hr = WavChunk::inspect( wavPath, totalFrames, durationTicks );
-		if( FAILED( hr ) || durationTicks <= Chunking::defaultChunkTicks )
-		{
-			skipReason = L"The prepared audio is not suitable for safe chunk processing.";
-			return S_FALSE;
-		}
-
-		const auto plan = Chunking::makePlan( durationTicks );
-		if( plan.size() < 2 || !Chunking::validPlan( plan, durationTicks ) )
-		{
-			skipReason = L"A safe long-recording chunk plan could not be created.";
-			return S_FALSE;
-		}
-
-		auto fingerprint = []( const std::wstring& path, Journal::FileFingerprint& result ) -> HRESULT
-		{
-			HRESULT local = JobWorkspace::fingerprint( path, result );
-			if( FAILED( local ) )
-				return local;
-			return WindowsFileHash::sha256File( path, result.sha256 );
-		};
-
-		Journal::Record request;
-		request.jobId = jobId;
-		request.engine = gguf ? EngineKind::TranscribeCppVulkan : EngineKind::WhisperCppVulkan;
-		hr = fingerprint( sourcePath, request.input );
-		if( FAILED( hr ) )
-		{
-			skipReason = L"The source recording could not be fingerprinted for safe resume.";
-			return S_FALSE;
-		}
-		hr = fingerprint( modelPath, request.model );
-		if( FAILED( hr ) )
-		{
-			skipReason = L"The recognition model could not be fingerprinted for safe resume.";
-			return S_FALSE;
-		}
-		hr = WindowsFileHash::toUtf8( finalOutputPath, request.outputPath );
-		if( FAILED( hr ) || request.outputPath.empty() )
-		{
-			skipReason = L"The final transcript path is unavailable for safe resume.";
-			return S_FALSE;
-		}
-		request.language = baseOptions.language;
-		request.translate = baseOptions.translate;
-
-		std::string engineHash;
-		hr = WindowsFileHash::sha256File( executablePath, engineHash );
-		if( FAILED( hr ) )
-		{
-			skipReason = L"The Vulkan executable could not be fingerprinted for safe resume.";
-			return S_FALSE;
-		}
-		request.profile = "chunk-policy=45m-5m-v1;wav=16k-pcm16-v1;format=" +
-			std::to_string( outputFormat ) + ";engine-sha256=" + engineHash +
-			";threads=" + std::to_string( baseOptions.threads ) +
-			";vad=" + ( vadEnabled ? "1" : "0" );
-
-		if( vadEnabled )
-		{
-			Journal::FileFingerprint vadFingerprint;
-			hr = fingerprint( vadModelPath, vadFingerprint );
-			if( FAILED( hr ) )
-			{
-				skipReason = L"The Silero VAD model could not be fingerprinted for safe resume.";
-				return S_FALSE;
-			}
-			request.profile += ";vad-model=" + vadFingerprint.path +
-				";vad-sha256=" + vadFingerprint.sha256;
-		}
-		for( const auto& item : vadPlan )
-		{
-			request.profile += ";vad-range=" + std::to_string( item.source ) + "," +
-				std::to_string( item.packed ) + "," + std::to_string( item.length );
-			if( request.profile.size() > 2u * 1024u * 1024u )
-			{
-				skipReason = L"The VAD timeline is too large to record safely for resume.";
-				return S_FALSE;
-			}
-		}
-		for( const auto& chunk : plan )
-			request.chunks.push_back( { chunk, false, {}, {} } );
-
-		std::wstring workspacePath, journalPath;
-		Journal::Record active;
-		HANDLE lease = INVALID_HANDLE_VALUE;
-		hr = JobWorkspace::prepare( std::move( request ), workspacePath, journalPath, active, lease );
-		if( FAILED( hr ) )
-		{
-			skipReason = L"A persistent resume workspace could not be prepared.";
-			return S_FALSE;
-		}
-		if( retainedLease != INVALID_HANDLE_VALUE )
-			JobWorkspace::releaseLease( retainedLease );
-		retainedLease = lease;
-		retainedWorkspace = workspacePath;
-
-		std::vector<Chunking::ChunkResult> results( plan.size() );
-		std::size_t reused = 0, completed = 0;
-		int selectedDevice = baseOptions.device;
-
-		for( std::size_t index = 0; index < plan.size(); ++index )
-		{
-			if( cancel.load( std::memory_order_acquire ) )
-			{
-				stopped = true;
-				break;
-			}
-
-			char stemBuffer[ 32 ]{};
-			if( std::snprintf( stemBuffer, sizeof( stemBuffer ), "chunk-%04zu", index ) <= 0 )
-			{
-				skipReason = L"A temporary chunk filename could not be created.";
-				return S_FALSE;
-			}
-			const std::string stem( stemBuffer );
-			const std::string waveName = stem + ".wav";
-			const std::wstring waveNameWide( waveName.begin(), waveName.end() );
-			const std::wstring chunkWavePath = workingDirectory + waveNameWide;
-
-			auto& checkpoint = active.chunks[ index ];
-			std::vector<VulkanCli::Cue> localCues;
-			bool loadedSaved = false;
-			if( checkpoint.complete )
-			{
-				const std::wstring savedPath = workspacePath + L"\\" +
-					std::wstring( checkpoint.resultFile.begin(), checkpoint.resultFile.end() );
-				std::string savedData;
-				if( SUCCEEDED( readWholeFile( CString( savedPath.c_str() ), savedData ) ) )
-				{
-					if( gguf )
-					{
-						VulkanChunkResult::GgufJsonlBatch savedBatch;
-						if( savedBatch.parseData( savedData, waveName ) )
-						{
-							localCues = savedBatch.takeCues();
-							loadedSaved = true;
-						}
-					}
-					else
-					{
-						loadedSaved = VulkanChunkResult::parseSrtResult( savedData, localCues );
-					}
-				}
-				if( !loadedSaved )
-				{
-					checkpoint.complete = false;
-					checkpoint.resultFile.clear();
-					checkpoint.resultSha256.clear();
-					hr = JournalStore::saveAtomic( journalPath, active );
-					if( FAILED( hr ) )
-					{
-						skipReason = L"A damaged checkpoint could not be reset.";
-						return S_FALSE;
-					}
-				}
-			}
-
-			if( loadedSaved )
-			{
-				results[ index ].successful = true;
-				for( const auto& cue : localCues )
-					results[ index ].cues.push_back( { cue.begin, cue.end, cue.text } );
-				++reused;
-				++completed;
-				progress( 0.1 + 0.9 * static_cast<double>( index + 1 ) / plan.size() );
-				continue;
-			}
-
-			const auto& range = plan[ index ];
-			hr = WavChunk::writeSlice( wavPath, chunkWavePath,
-				range.inputBeginTicks / WavChunk::ticksPerSampleFrame,
-				range.inputEndTicks / WavChunk::ticksPerSampleFrame );
-			if( FAILED( hr ) )
-			{
-				skipReason.Format( L"The WAV slice for chunk %u could not be created (0x%08X).",
-					static_cast<unsigned>( index + 1 ), static_cast<unsigned>( hr ) );
-				return S_FALSE;
-			}
-
-			VulkanCli::Options options = baseOptions;
-			options.input = waveNameWide;
-			options.outputPrefix = std::wstring( stem.begin(), stem.end() );
-			options.device = selectedDevice;
-			if( gguf )
-			{
-				options.batchList = options.outputPrefix + L".list";
-				CAtlFile list;
-				hr = list.Create( ( workingDirectory + options.batchList ).c_str(),
-					GENERIC_WRITE, 0, CREATE_NEW );
-				if( FAILED( hr ) )
-				{
-					skipReason = L"The GGUF chunk input list could not be created.";
-					return S_FALSE;
-				}
-				const std::string line = waveName + "\n";
-				hr = list.Write( line.data(), static_cast<DWORD>( line.size() ) );
-				if( FAILED( hr ) )
-				{
-					skipReason = L"The GGUF chunk input list could not be written.";
-					return S_FALSE;
-				}
-			}
-
-			DWORD exitCode = 0;
-			HRESULT runHr = S_OK;
-			WhisperDesktop::VulkanProcessOutput::ProcessOutput processOutput;
-
-			for( int attempt = 0; attempt < 2; ++attempt )
-			{
-				processOutput.resetAttempt();
-				exitCode = 0;
-
-				const std::wstring command = gguf
-					? VulkanCli::batchCommand( options ) : VulkanCli::buildCommandLine( options );
-				runHr = WhisperDesktop::ExternalProcess::runHiddenProcess( command, workingDirectory.c_str(), cancel, exitCode,
-					[&]( const std::string& line )
-					{
-						return processOutput.consumeLine(
-							line, gguf, waveName, index, plan.size(), attempt, selectedDevice,
-							[&] { stage( transcribeStageVulkanRunning ); },
-							[&]( double value ) { progress( value ); } );
-					} );
-				if( runHr == S_FALSE && processOutput.betterDevice >= 0 && !cancel.load( std::memory_order_relaxed ) )
-				{
-					selectedDevice = processOutput.betterDevice;
-					options.device = selectedDevice;
-					continue;
-				}
-				break;
-			}
-
-			if( cancel.load( std::memory_order_acquire ) )
-			{
-				stopped = true;
-				break;
-			}
-			if( FAILED( runHr ) || runHr == S_FALSE || exitCode != 0 )
-			{
-				CString lastLine;
-				if( !processOutput.tail.empty() )
-					lastLine = CString( CA2W( processOutput.tail.back().c_str(), CP_UTF8 ) );
-				skipReason.Format( L"Vulkan chunk %u failed (process result 0x%08X, exit code %u).",
-					static_cast<unsigned>( index + 1 ), static_cast<unsigned>( runHr ),
-					static_cast<unsigned>( exitCode ) );
-				if( !lastLine.IsEmpty() )
-				{
-					skipReason += L": ";
-					skipReason += lastLine;
-				}
-				return S_FALSE;
-			}
-
-			if( gguf )
-			{
-				if( !processOutput.batch.complete( true ) )
-				{
-					skipReason.Format( L"Vulkan chunk %u returned incomplete GGUF batch data.",
-						static_cast<unsigned>( index + 1 ) );
-					return S_FALSE;
-				}
-				localCues = processOutput.batch.takeCues();
-			}
-			else
-			{
-				const std::wstring resultPath = workingDirectory + options.outputPrefix + L".srt";
-				const HRESULT resultHr = readWholeFile( CString( resultPath.c_str() ), processOutput.resultData );
-				if( FAILED( resultHr ) )
-				{
-					skipReason.Format( L"The SRT result for Vulkan chunk %u is missing.",
-						static_cast<unsigned>( index + 1 ) );
-					return S_FALSE;
-				}
-				if( !VulkanChunkResult::parseSrtResult( processOutput.resultData, localCues ) )
-				{
-					skipReason.Format( L"The SRT result for Vulkan chunk %u was invalid.",
-						static_cast<unsigned>( index + 1 ) );
-					return S_FALSE;
-				}
-			}
-
-			const std::string checkpointName = stem + ( gguf ? ".jsonl" : ".srt" );
-			std::string checkpointHash;
-			hr = JobWorkspace::writeCheckpointAtomic( workspacePath, checkpointName,
-				processOutput.resultData, checkpointHash );
-			if( FAILED( hr ) )
-			{
-				skipReason = L"A completed Vulkan chunk could not be saved to the resume workspace.";
-				return S_FALSE;
-			}
-			checkpoint.complete = true;
-			checkpoint.resultFile = checkpointName;
-			checkpoint.resultSha256 = std::move( checkpointHash );
-			hr = JournalStore::saveAtomic( journalPath, active );
-			if( FAILED( hr ) )
-			{
-				skipReason = L"The resume journal could not be updated after a completed chunk.";
-				return S_FALSE;
-			}
-
-			results[ index ].successful = true;
-			for( const auto& cue : localCues )
-				results[ index ].cues.push_back( { cue.begin, cue.end, cue.text } );
-			++completed;
-			progress( 0.1 + 0.9 * static_cast<double>( index + 1 ) / plan.size() );
-		}
-
-		if( stopped )
-		{
-			CString chunkNote;
-			chunkNote.Format( L"Stopped after %u of %u chunks; %u completed chunk(s) are saved for resume.",
-				static_cast<unsigned>( completed ), static_cast<unsigned>( plan.size() ),
-				static_cast<unsigned>( completed ) );
-			if( !notes.IsEmpty() )
-				notes += L"\n";
-			notes += chunkNote;
-			return S_OK;
-		}
-
-		const auto merged = Chunking::merge( plan, results, durationTicks );
-		if( !merged.complete )
-		{
-			skipReason = L"The saved Vulkan chunks could not be merged safely.";
-			return S_FALSE;
-		}
-		mergedCues.clear();
-		mergedCues.reserve( merged.cues.size() );
-		for( const auto& cue : merged.cues )
-			mergedCues.push_back( { cue.begin, cue.end, cue.text } );
-
-		CString chunkNote;
-		chunkNote.Format( L"Long recording processed in %u chunks (%u reused from the resume journal).",
-			static_cast<unsigned>( plan.size() ), static_cast<unsigned>( reused ) );
-		if( !notes.IsEmpty() )
-			notes += L"\n";
-		notes += chunkNote;
-		progress( 0.99 );
-		return S_OK;
-	}
-	catch( const std::bad_alloc& )
-	{
-		skipReason = L"Not enough memory to process and save long-recording chunks.";
-		return S_FALSE;
-	}
-	catch( ... )
-	{
-		skipReason = L"An unexpected error interrupted long-recording chunk processing.";
-		return S_FALSE;
-	}
-}
-
-
 HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format )
 {
 	using namespace Whisper;
@@ -3024,13 +2642,40 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 		const std::wstring executable( (LPCWSTR)exePath, (size_t)exePath.GetLength() );
 		const std::wstring temporaryDirectory( (LPCWSTR)folder.path, (size_t)folder.path.GetLength() );
 
-		chunkHr = runVulkanChunks( gguf, preparedWavPath, originalSource, originalModel,
-			finalOutput, vadModel, executable, temporaryDirectory, options, plan,
-			transcribeArgs.useVad, static_cast<int>( format ), transcribeArgs.jobId,
-			transcribeArgs.cancelRequested, resumeWorkspaceLease, resumeWorkspaceDirectory,
-			chunkedCues, notes, chunkSkipReason, chunkStopped,
-			[ this ]( WPARAM stage ) { postJobStage( stage ); },
+		VulkanChunkRunner::Request chunkRequest;
+		chunkRequest.gguf = gguf;
+		chunkRequest.wavPath = preparedWavPath;
+		chunkRequest.sourcePath = originalSource;
+		chunkRequest.modelPath = originalModel;
+		chunkRequest.finalOutputPath = finalOutput;
+		chunkRequest.vadModelPath = vadModel;
+		chunkRequest.executablePath = executable;
+		chunkRequest.workingDirectory = temporaryDirectory;
+		chunkRequest.baseOptions = options;
+		chunkRequest.vadPlan = plan;
+		chunkRequest.vadEnabled = transcribeArgs.useVad;
+		chunkRequest.outputFormat = static_cast<int>( format );
+		chunkRequest.jobId = transcribeArgs.jobId;
+
+		std::wstring chunkNotes, chunkSkipReason;
+		auto runChunkProcess = []( const std::wstring& command, const std::wstring& directory,
+			const VulkanCli::Options&, bool, const std::atomic<bool>& cancel, DWORD& childExitCode,
+			auto&& onLine ) -> HRESULT
+		{
+			return ExternalProcess::runHiddenProcess( command, directory.c_str(), cancel,
+				childExitCode, std::forward<decltype( onLine )>( onLine ) );
+		};
+		chunkHr = VulkanChunkRunner::run( chunkRequest, transcribeArgs.cancelRequested,
+			resumeWorkspaceLease, resumeWorkspaceDirectory, chunkedCues, chunkNotes,
+			chunkSkipReason, chunkStopped, runChunkProcess,
+			[ this ]( ) { postJobStage( transcribeStageVulkanRunning ); },
 			[ this ]( double value ) { progressCallback( value ); } );
+		if( !chunkNotes.empty() )
+		{
+			if( !notes.IsEmpty() )
+				notes += L"\n";
+			notes += CString( chunkNotes.c_str() );
+		}
 
 		if( chunkHr == S_OK && !chunkStopped )
 		{
