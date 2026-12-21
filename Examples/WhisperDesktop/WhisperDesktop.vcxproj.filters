@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <Filter Include="Source Files">
@@ -70,6 +70,11 @@
     <ClInclude Include="EngineManifest.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="WindowsFileHash.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="WindowsEngineManifest.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="ChunkPlan.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="JobJournal.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="JobJournalStore.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="JobWorkspace.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="WavChunk.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="TranscriptionOutcome.h">
       <Filter>Header Files</Filter>
     </ClInclude>

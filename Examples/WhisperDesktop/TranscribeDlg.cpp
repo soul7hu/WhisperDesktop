@@ -5,6 +5,8 @@
 #include "VadPlan.h"
 #include "GgufCli.h"
 #include "WindowsEngineManifest.h"
+#include "JobWorkspace.h"
+#include "WavChunk.h"
 #include "AudioVerify.h"
 #include "OutputPath.h"
 #include "OutputTransaction.h"

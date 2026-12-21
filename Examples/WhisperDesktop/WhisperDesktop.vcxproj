@@ -118,6 +118,11 @@
     <ClInclude Include="EngineManifest.h" />
     <ClInclude Include="WindowsFileHash.h" />
     <ClInclude Include="WindowsEngineManifest.h" />
+    <ClInclude Include="ChunkPlan.h" />
+    <ClInclude Include="JobJournal.h" />
+    <ClInclude Include="JobJournalStore.h" />
+    <ClInclude Include="JobWorkspace.h" />
+    <ClInclude Include="WavChunk.h" />
     <ClInclude Include="TechnicalRefinement.h" />
     <ClInclude Include="SileroVad.h" />
     <ClInclude Include="Utils\miscUtils.h" />
