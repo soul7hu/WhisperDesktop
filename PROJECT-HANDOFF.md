@@ -3,16 +3,16 @@
 Last reviewed: 2026-12-21
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
-Current branch HEAD at review: `de1b1a313a53c1330e1f680be4d0b7bfe0e2f44e`
+Last verified implementation checkpoint: `44184958316af5eac64c854420af415cf8a31916` (patches 01–47; documentation-only commits are recorded below)
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`
 
-This file is the continuity record for future work sessions. Update it after substantial implementation stages, workflow fixes, and decisions. It complements (does not replace) `ARCHITECTURE-OVERHAUL.md`, `RELIABILITY_NOTES.md`, `TESTING-STATUS.md`, and the numbered patch history.
+This is the living continuity record for every future work session. `ARCHITECTURE-OVERHAUL.md` is the governing implementation blueprint; this file records what was actually done, exact commits/patches, test evidence, failures, open risks, and the next action. Update this handoff at every completed logical step and before ending a work session. It complements `TESTING-STATUS.md`, `REVIEWS-AND-AUDITS.md`, `RELIABILITY_NOTES.md`, and the numbered patch history. When resuming in a new conversation, read this file first, verify the live branch tip, then continue from its latest checkpoint.
 
 ## 1. Project intent and non-negotiable decisions
 
 The current effort is a controlled refactor and reliability overhaul, not a rewrite.
 
-- Keep the existing application and inference paths in C++17 for this overhaul. Do not start a Rust migration without a new, concrete reason and a separate decision.
+- Keep the existing application and inference paths on the current C++17 foundation for this overhaul; keep new management boundaries narrow, explicit, and independently testable.
 - Preserve the built-in Whisper DirectCompute/GPU path. Do not silently move work to CPU or replace the known working GPU implementation.
 - Keep the built-in Whisper, whisper.cpp Vulkan, transcribe.cpp GGUF Vulkan, and CrispASR engines distinct. A fix or upgrade in one engine does not automatically apply to another.
 - Introduce management boundaries around the existing engines before considering deeper rewrites.
@@ -32,7 +32,7 @@ The work has proceeded in several connected tracks, not only the four architectu
 5. Added/updated the reliability, DTW, word timing, Vulkan, GGUF, VAD, audio verification, management, chunk/resume, result-panel, and audio-review work described below.
 6. Added upstream tracking and exact external build pins. Upstream updates are review-only; they must not silently overwrite the local built-in engine.
 
-The user's longer-term goal is dependable personal transcription, particularly Persian/English and long recordings, with GPU acceleration retained and no regressions in the working paths.
+The product goal is one modular WhisperDesktop with layered management and a UI that lets the user select, configure, and control any supported engine on demand. The supported engine paths remain distinct: built-in Whisper DirectCompute, classic whisper.cpp Vulkan, transcribe.cpp GGUF/Vulkan, and CrispASR. Shared job, settings, verification, cancellation, and output layers should govern them consistently. Persian/English accuracy, long recordings, GPU acceleration, and preservation of the working RTL-aware editor remain key quality constraints.
 
 ## 3. Architecture-stage status
 
@@ -111,12 +111,12 @@ Do not replace working RTL logic or the transcript editor during further review.
 
 - Branch: `test/reliability-patches`.
 - Clean-source build starts from `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`.
-- The reliability workflow applies patches `01` through `36` in order. Patch `00` is historical, not an additional applied patch.
+- The reliability workflow applies patches `01` through `47` in order. Patch `00` is historical, not an additional applied patch.
 - `patches/expected-files.txt` verifies that the patch stack reproduces the source files in the candidate branch.
 - `scripts/regenerate_patches.py` documents how to preserve patch history and generate new patch boundaries. Do not regenerate historical patches casually or move the baseline without a deliberate migration.
-- Last fully successful reliability run at this handoff: [run #299](https://github.com/soul7hu/WhisperDesktop/actions/runs/50781830324), commit `89da63ea48e9afc3b5f801ce1e9568fcf5499dad`, **success**. It passed the full ordered patch stack, exact source comparison, portable ASan/UBSan tests, DTW and ATL/Stage 3 Windows smoke tests, shaders, main app, managed wrappers, both optional Vulkan CLI builds, and artifact uploads.
-- Current candidate commit: `de1b1a313a53c1330e1f680be4d0b7bfe0e2f44e`. Run #305 is validating it. At last review it had passed portable ASan/UBSan, clean patch replay/exact comparison, DTW suites, ATL/Stage 3 file/journal smoke tests, shader regeneration, editor checks, main app and managed wrappers; the whisper.cpp Vulkan tool build was active, with transcribe.cpp Vulkan and artifact upload pending.
-- Artifacts from run #299: `WhisperDesktop-test-x64` (~39.5 MB) and `WhisperDesktop-test-source` (~13.6 MB). They are test artifacts, not a promoted stable release.
+- **Latest fully successful reliability run:** [run #322](https://github.com/soul7hu/WhisperDesktop/actions/runs/50904684760), commit `44184958316af5eac64c854420af415cf8a31916`, **success**. Both jobs completed successfully: Linux portable tests with ASan/UBSan (including management, engine-manifest, and Stage 3 suites); Windows clean-source reconstruction and exact source comparison; DTW capture/reference and word-boundary tests; ATL/CComObject lifetime smoke test; DirectCompute shader compilation/table regeneration; transcript-editor JavaScript validation; main application and managed interop builds; whisper.cpp Vulkan CLI build; transcribe.cpp Vulkan CLI build; and both artifact uploads.
+- **Run #322 artifacts:** `WhisperDesktop-test-x64` (39,496,396 bytes; artifact ID `17483521899`) and `WhisperDesktop-test-source` (13,685,680 bytes; artifact ID `17482318913`). Both were uploaded successfully and were unexpired at verification. These are test artifacts, not a promoted stable release.
+- **Implementation checkpoint:** `44184958316af5eac64c854420af415cf8a31916` contains the validated patches 01–47. Later commits `b63cc0f58a78ab895bb2528a9d40c066cdc59464` and `a7ae26748f8f185374850a54e93b3101b57da6df` update only the architecture documentation: they clarify the consolidated Dec 20–21 blueprint and specify on-demand engine selection/settings UI. Verify the current branch tip before changing source.
 - The upstream-watch workflow is read-only and its successful runs do not mean upstream changes were merged.
 
 ### Version-only correction (December 21, 2026)
@@ -148,9 +148,10 @@ Run #296 compiled `WhisperDesktop.exe` and `main.exe` successfully, and its Wind
 3. **Run targeted Windows tests** for >45-minute WAV chunking, interruption after several chunks, restart/resume, corrupt checkpoint, changed source/model/output/language/VAD profile, cancellation during a child process, and no replacement of an existing transcript.
 4. **Measure performance on the user's actual GPU** before changing chunk duration, overlap, engine selection, or the per-chunk CLI process model. Record wall time, model-load overhead, peak VRAM/RAM, and subtitle parity.
 5. **Validate actual recordings and models:** Persian tuned GGUF Q8_0 and a known supported classic `.bin`, English and Persian, silence, speech, songs/genuine refrains, Unicode/spaced paths, FLAC/WAV/MP3/Media Foundation inputs, word/segment SRT, and cancellation/restoration. Preserve DirectCompute acceleration for the built-in engine.
-6. **Complete Stage 2 adapter extraction** only after Stage 3 behavior is stable; migrate one engine at a time behind the existing tested adapter interface.
-7. **Revisit Stage 4 usability** only for concrete issues found in real use. Queueing, drag-and-drop, headless jobs, and a model manager are later additions, after the job system and current workflows are stable.
-8. Update this document and `TESTING-STATUS.md` with what was actually tested, the exact commit/build, and any remaining failures. Keep source/CI evidence separate from user-device evidence.
+6. **Return to Stage 2 after Stage 3 is stable:** deepen the callback adapters into genuinely independent engine adapters one engine at a time. Preserve existing CLI arguments, model restore behavior, GPU selection, and saved engine-specific settings.
+7. **Complete the user-controlled engine UI:** add explicit Auto/Recommended and manual engine selection; expose availability, compatibility, backend/GPU requirements and fallback reasons; provide per-engine settings that persist independently. Route every choice through the same job, cancellation, verification and output-safety layers.
+8. Queueing, drag-and-drop, headless jobs, and a full model manager remain later additions, after the current job and engine-management paths are stable.
+9. Update this handoff after every logical implementation step and update `TESTING-STATUS.md` whenever validation status changes. Record the exact commit, patch number, changed files, tests, workflow run, artifacts, failure/correction history, remaining risks, and next step. Keep CI, source-review, and real-device/audio evidence separate.
 
 ## 7. Validation caveats — do not overclaim
 
@@ -262,3 +263,52 @@ After run #305 is fully green, continue with the shared external-process runner:
 - Preserved search order: `CrispASR\\crispasr.exe` first, then `crispasr\\crispasr.exe`. An empty application directory or missing executable fails cleanly and clears the output path.
 - Tests use an injected existence probe to verify both candidate layouts, exact search order, preferred-path priority, missing-install behavior and empty-root behavior. A Windows filesystem smoke test verifies the real Win32 existence lookup against a temporary executable path.
 - The two existing dialog call sites and the user-facing "CrispASR not installed" message remain unchanged. No engine/GPU or inference behavior is changed. Patch 42 requires full CI before further extraction.
+
+
+## 19. Consolidated overhaul checkpoint — December 21, 2026
+
+This section is the current authoritative continuation point and supersedes older branch/run/patch references in earlier historical sections of this file.
+
+### Governing plan and end state
+- Governing blueprint: [`ARCHITECTURE-OVERHAUL.md`](ARCHITECTURE-OVERHAUL.md), now explicitly consolidated around the December 20–21 audit/architecture work.
+- Target product: a modular WhisperDesktop with layered management and a user-facing UI to choose, configure, and control each supported engine on demand.
+- Engine paths remain independent: built-in Whisper DirectCompute; classic whisper.cpp Vulkan; transcribe.cpp GGUF/Vulkan; CrispASR.
+- Shared layers own job lifecycle, settings, planning/dispatch, cancellation, verification, output publication, progress and result review. Manual engine selection must not bypass these safeguards.
+- The existing RTL-aware transcript editor and native built-in GPU path remain protected.
+- `master` remains the release baseline at `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`; no source changes from this overhaul are to be made there during candidate work.
+
+### Patches 43–47
+- **Patch 43 — Vulkan executable locator:** extracted deterministic Vulkan CLI lookup into a WTL-free helper.
+- **Patch 44 — Vulkan child-process output/progress helper:** extracted shared Vulkan output/progress parsing and callback handling.
+- **Patch 45 — Vulkan chunk result validation:** introduced shared live-output/checkpoint parsing so both paths use the same result validation.
+- **Patch 46 — duplicate-branch correction:** removed old duplicated SRT-result branches left behind during patch 45 integration.
+- **Patch 47 — Cue type qualification:** corrected the test vector to use `WhisperDesktop::VulkanCli::Cue`; its patch hunk count was also corrected after the first Windows application attempt rejected it.
+- Earlier attempts: run #320 failed on an unqualified Cue type; run #321 passed Linux sanitizers but Windows patch application rejected the malformed patch-47 hunk. Both issues were corrected before the validated run #322. Do not replay those stale failures against the current source.
+
+### Run #322 — verified result
+- Run: [GitHub Actions #322](https://github.com/soul7hu/WhisperDesktop/actions/runs/50904684760).
+- Source commit: `44184958316af5eac64c854420af415cf8a31916`.
+- Result: **success** for both jobs.
+- Linux job: portable tests and ASan/UBSan passed, including management-layer, engine-manifest and Stage 3 suites.
+- Windows job: clean master-based reconstruction, ordered patch replay 01–47 and exact source comparison passed; DTW regression suites, ATL/CComObject lifetime test, shader generation, embedded editor JS validation, main app, managed wrappers, whisper.cpp Vulkan and transcribe.cpp Vulkan builds all passed.
+- Artifacts uploaded: `WhisperDesktop-test-x64` (39,496,396 bytes; ID `17483521899`) and `WhisperDesktop-test-source` (13,685,680 bytes; ID `17482318913`). Artifact digests: x64 `sha256:3ff7c9678dc03c1965bdf72b0bdab6d07915095d67ca8cbbda90d9deadc0d124`; source `sha256:4a7800f35583071be7d50dec50747114b40097c1659e939f404490cbfcfba9d9`.
+- This proves the CI build/tests and optional CLI builds at that commit. It does **not** prove real recording accuracy, 45+ minute end-to-end resume, or actual RTX 3050 Ti GPU behavior.
+
+### Current stage position and next action
+- Stage 0 output transaction/settings protection: implemented; retain targeted regression coverage.
+- Stage 1 audio-quality verification/repetition guards: implemented; real speech/music/Persian audio calibration still outstanding.
+- Stage 2 management, engine planning, typed settings, adapter registry and dispatch: foundation is integrated for all four engine paths. Some underlying execution bodies still use callback adapters around legacy dialog methods; deeper independent adapter extraction remains.
+- Stage 3 chunk/resume: foundation is integrated. Real long-recording interruption/resume and process-cancellation behavior remain to be demonstrated end-to-end.
+- Stage 4 result panel/audio review: implemented in source and compiled by CI. The full user-controlled engine selector and independent per-engine settings UI are explicit target work, not to be misreported as complete.
+- **Next implementation stage:** Stage 3 runtime reliability. Review the actual chunk execution path and test interruption, checkpoint reuse/invalidation, lease lifetime, child-process cancellation, timeline restoration, and preservation of an existing output. Do not continue extracting small helpers without a concrete reliability or modularity benefit.
+- After Stage 3 real runtime behavior is stable, resume deeper Stage 2 adapter isolation, then complete the Stage 4 engine chooser/settings experience.
+
+### Session continuity protocol — required for every future step
+1. At the start of a new conversation, read `PROJECT-HANDOFF.md` and `ARCHITECTURE-OVERHAUL.md`, then verify the live branch tip and relevant workflow run. The live repository state overrides stale chat recollection.
+2. Before a logical implementation step, write its planned objective and acceptance checks into this handoff.
+3. After the step, record exact commit SHA, patch number, changed components, behavior preserved, tests run, workflow URL/result, artifacts, and any failure/correction.
+4. Keep separate labels for **implemented**, **CI-validated**, **source-reviewed**, and **real-device/audio-validated**. Never promote one category into another.
+5. Update the “Current stage position and next action” after each completed stage. Leave one concrete next action so another conversation can continue without reconstructing the plan.
+6. If a step fails, record the failure and the fix before moving on; do not erase the failure history.
+7. Keep this file aligned with the actual branch. Do not claim a commit or run is current until it has been checked against GitHub.
+
