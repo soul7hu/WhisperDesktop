@@ -344,3 +344,30 @@ Trace the complete long-recording chunk/resume execution path and establish whet
 ### Reporting rule
 For each finding, label it **confirmed defect**, **covered by existing code/tests**, **risk requiring a test**, or **not demonstrated**. Do not turn a theoretical concern into a code change. After review, update this handoff with inspected functions/lines, evidence, decisions, changed files (if any), validation and the next concrete action.
 
+
+
+### Stage 3 initial source-review results — December 21, 2026
+
+**Review status: initial source pass completed; one focused input-validation hardening patch is planned. No real long-recording/device validation has been performed.**
+
+Confirmed present in the current source:
+- The chunked path inspects the prepared WAV and only takes the 45-minute-plus route when the canonical 16 kHz PCM WAV is accepted.
+- The resume identity includes original input and model fingerprints with SHA-256, output path, engine kind, executable SHA-256, language, translation, output format, thread count, VAD flag/model SHA and VAD source/packed ranges, plus every chunk boundary.
+- The workspace uses an exclusive `job.lock` handle. The retained lease lives through the worker and is released at terminal completion; incomplete workspaces are retained, successful published jobs clean up their workspace.
+- Completed checkpoint files are checked against SHA-256 before reuse. Reused SRT/JSONL is parsed again; invalid parsed data is reset and recomputed.
+- Live GGUF JSONL and saved GGUF checkpoint data share `VulkanChunkResult::GgufJsonlBatch`. SRT accepts empty/whitespace output as a legitimate no-speech result, while non-empty output without parsed cues is rejected.
+- Child processes are created suspended and assigned to a kill-on-close Job Object before resume. Cancellation or a stop callback terminates the child. The chunk loop does not mark a cancelled/failed attempt as complete.
+- Chunk merge validates the plan/result set, remaps cue times to the original recording timeline, uses exclusive core ownership, and only suppresses near-identical cues at the same time. Repeated refrains at distinct times remain.
+- The outer engine adapter maps `S_FALSE` to Unsupported and routes unsupported Vulkan attempts to the built-in Whisper fallback after reopening a consumed streaming reader. A cancellation flag takes priority and the output transaction prevents publication.
+- The worker's final publication is gated on successful completion and usable output. The original destination is not replaced on stop, failed engine run, or empty result.
+
+Current test coverage:
+- Portable Stage3 tests exercise chunk planning/merge, same-time duplicate behavior, GGUF valid/no-speech/mismatched-file parsing, journal serialization/identity and malformed journal rejection.
+- Windows ATL tests exercise canonical WAV inspection/slicing, out-of-range slice rejection, output transaction behavior, exclusive workspace leasing, persisted checkpoint resume, checkpoint hash-tamper invalidation, changed-profile invalidation, engine locators, and external-process success/nonzero-exit/callback-stop/explicit-cancel.
+- These tests are valuable primitive/integration smoke tests, but **do not** execute a full real 45+ minute recording through an actual Vulkan CLI/model/GPU, stop it after multiple completed chunks, restart the application, and complete resume. Do not describe that end-to-end behavior as validated.
+
+Focused validation gap identified:
+- `WavChunk::inspect` validates the canonical PCM format, block alignment, data size, and exact physical file length, but it currently does not compare the RIFF header's declared container size (`header + 4`) with `36 + dataBytes`. This is a confirmed input-validation omission, not evidence that an existing real recording was mistranscribed.
+- Planned patch 48: reject a mismatched RIFF container-size field and add Windows regression coverage proving both inspection and slicing reject it before creating a destination file. Keep the change limited to WAV validation; do not alter chunk policy, audio decoding, CLI options, or fallback behavior.
+- After patch 48, run the complete workflow. If it passes, the next remaining Stage 3 gate is an actual >45-minute WAV interruption/resume test with the real CLI and model on Windows, followed by user GPU/audio validation.
+
