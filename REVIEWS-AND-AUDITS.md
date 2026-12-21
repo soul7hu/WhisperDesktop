@@ -121,3 +121,5 @@ Patch 37 passed full reliability workflow run #307. Patch 38 is the current cand
 Patch 38's first run (#308) exposed a test-only missing `auto` declaration. The correction is folded into the same patch 38 before the next validation run.
 
 - Patch 38 test follow-up: preserve the exact legacy CRLF-to-two-spaces command-line behavior; only the portable test expectation was wrong.
+
+- Patch 38 follow-up after run #310: regenerated against patch 37 to remove the stale `modelArg` declaration inherited from the prior code; the Windows short-path conversion remains unchanged.

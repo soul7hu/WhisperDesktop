@@ -3437,7 +3437,6 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 	std::wstring modelArg = resolvedSettings.options.model;
 	std::wstring vadArg;
 	std::wstring alignerArg;
-	std::wstring modelArg((LPCWSTR)model,(size_t)model.GetLength());
 	if(PathFileExists(model)&&!toShortAnsiPath(model,modelArg))
 	{
 		transcribeArgs.errorMessage=L"Model path needs an ASCII short path for CrispASR.";

@@ -120,7 +120,7 @@ diff --git a/Examples/WhisperDesktop/CrispAsrCommand.h b/Examples/WhisperDesktop
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
 --- a/Examples/WhisperDesktop/TranscribeDlg.cpp
 +++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
-@@ -3393,47 +3393,57 @@
+@@ -3393,47 +3393,56 @@
  		transcribeArgs.errorMessage=L"Could not prepare the audio file for CrispASR.";
  		return wavHr;
  	}
@@ -191,13 +191,13 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +		transcribeArgs.errorMessage = L"Model is set to auto, but model downloads are disabled.";
  		return E_INVALIDARG;
  	}
+-	std::wstring modelArg((LPCWSTR)model,(size_t)model.GetLength());
 +	CString model( resolvedSettings.options.model.c_str() );
 +	CString vadModel( resolvedSettings.vadModelPath.c_str() );
 +	CString aligner( resolvedSettings.alignerPath.c_str() );
 +	std::wstring modelArg = resolvedSettings.options.model;
 +	std::wstring vadArg;
 +	std::wstring alignerArg;
- 	std::wstring modelArg((LPCWSTR)model,(size_t)model.GetLength());
  	if(PathFileExists(model)&&!toShortAnsiPath(model,modelArg))
  	{
  		transcribeArgs.errorMessage=L"Model path needs an ASCII short path for CrispASR.";
@@ -208,7 +208,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	{
  		if(PathFileExists(vadModel))
  		{
-@@ -3444,9 +3454,8 @@
+@@ -3444,9 +3453,8 @@
  			}
  		}
  		else vadArg.assign((LPCWSTR)vadModel,(size_t)vadModel.GetLength());
@@ -218,7 +218,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	{
  		if(PathFileExists(aligner))
  		{
-@@ -3457,54 +3466,27 @@
+@@ -3457,54 +3465,27 @@
  			}
  		}
  		else alignerArg.assign((LPCWSTR)aligner,(size_t)aligner.GetLength());

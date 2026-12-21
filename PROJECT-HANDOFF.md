@@ -227,3 +227,5 @@ After run #305 is fully green, continue with the shared external-process runner:
 - First patch-38 CI run (#308) caught a test-only compile error: `autoResolution` lacked its local `auto` declaration. The settings helper itself compiled; the declaration is corrected in both the test source and patch 38 before rerunning.
 
 - The second patch-38 test run (#309) showed the old CR/LF cleanup deliberately creates two spaces when a CRLF pair is replaced one character at a time. The helper preserves this exact legacy behavior; the test now expects `--alpha  --beta` rather than normalizing it to one space.
+
+- The initial patch-38 hunk left the old `modelArg` declaration as context after introducing the resolver-owned value. The patch has been regenerated against patch 37 so the inherited declaration is a true deletion, keeping only the resolver-initialized `modelArg` for the unchanged short-path conversion.
