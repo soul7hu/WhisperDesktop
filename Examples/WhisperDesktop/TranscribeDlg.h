@@ -171,6 +171,7 @@ private:
 	LRESULT onCallbackStage( UINT, WPARAM stage, LPARAM, BOOL& bHandled );
 
 	HRESULT transcribe( CAtlFile& outputFile );
+	HRESULT transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format );
 	HRESULT transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audioReader, CAtlFile& outputFile, eOutputFormat format );
 		// S_OK: done, or stopped. S_FALSE: the engine is not usable here, transcribeArgs.vadNote tells why, the caller continues with the built-in engine
 		HRESULT transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format );

@@ -42,6 +42,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Management-layer tests did not compile' }
           ./management-tests.exe
           if ($LASTEXITCODE -ne 0) { throw 'Management-layer tests failed' }
+          g++ -std=c++17 -O2 Tools/PortableTests/EngineManifestTests.cpp -o engine-manifest-tests.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Engine manifest tests did not compile' }
+          ./engine-manifest-tests.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Engine manifest tests failed' }
 
       - name: Set up .NET SDK
         uses: actions/setup-dotnet@v4
@@ -137,6 +141,7 @@ jobs:
           Apply-Patch 'patches/28-uncertain-interval-recording.patch'
           Apply-Patch 'patches/29-conservative-cross-window-repeat.patch'
           Apply-Patch 'patches/30-management-layer.patch'
+          Apply-Patch 'patches/31-engine-adapter-dispatch.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8
@@ -589,6 +594,20 @@ jobs:
             Write-Warning 'GGUF Vulkan build failed; built-in GGUF only'
             Add-Content $env:GITHUB_STEP_SUMMARY 'GGUF CLI missing: see optional build log.'
           }
+          # Record the exact optional engine binaries shipped with this build.
+          $tab = [char]9
+          $newline = [char]10
+          $manifestLines = @("WHEM" + $tab + "1")
+          foreach ($relative in @('vulkan/whisper-cli.exe', 'gguf-vulkan/transcribe-cli.exe')) {
+            $candidate = Join-Path "$out\WhisperDesktop" ($relative -replace '/', '\')
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+              $sha = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
+              $manifestLines += ($relative + $tab + $sha)
+            }
+          }
+          $manifestText = ($manifestLines -join $newline) + $newline
+          [System.IO.File]::WriteAllText((Join-Path "$out\WhisperDesktop" 'engines.manifest'),
+            $manifestText, [System.Text.UTF8Encoding]::new($false))
           Get-ChildItem $out -Recurse -File | Select-Object FullName, Length
 
       - name: Upload complete source ZIP
@@ -628,6 +647,15 @@ jobs:
           ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: ./management-tests
+
+      - name: Compile engine manifest tests with sanitizers
+        run: g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer Tools/PortableTests/EngineManifestTests.cpp -o engine-manifest-tests
+
+      - name: Run sanitized engine manifest tests
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ./engine-manifest-tests
 
       - name: Run sanitized portable tests
         env:

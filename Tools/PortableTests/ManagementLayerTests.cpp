@@ -79,6 +79,22 @@ int main()
 	EngineInvocation invocation{ second.id, second.cancellation, { EngineKind::CrispAsr, EngineFallback::None } };
 	CHECK( crisp.execute( invocation ).status == EngineRunStatus::Completed );
 
+
+	CallbackEngineAdapter callbackDone( EngineKind::BuiltinWhisper, [] { return 0; } );
+	EngineInvocation builtinInvocation{ second.id, second.cancellation, { EngineKind::BuiltinWhisper, EngineFallback::None } };
+	CHECK( callbackDone.execute( builtinInvocation ).status == EngineRunStatus::Completed );
+	CallbackEngineAdapter callbackUnsupported( EngineKind::WhisperCppVulkan, [] { return 1; } );
+	EngineInvocation classicInvocation{ second.id, second.cancellation, { EngineKind::WhisperCppVulkan, EngineFallback::None } };
+	const EngineResult unsupported = callbackUnsupported.execute( classicInvocation );
+	CHECK( unsupported.status == EngineRunStatus::Unsupported && unsupported.nativeCode == 1 );
+	CallbackEngineAdapter callbackFailed( EngineKind::TranscribeCppVulkan, [] { return -1; } );
+	EngineInvocation ggufInvocation{ second.id, second.cancellation, { EngineKind::TranscribeCppVulkan, EngineFallback::None } };
+	CHECK( callbackFailed.execute( ggufInvocation ).status == EngineRunStatus::Failed );
+	CallbackEngineAdapter callbackCancelled( EngineKind::CrispAsr, [] { return 0; } );
+	std::atomic<bool> cancellationFlag{ true };
+	EngineInvocation cancelledInvocation{ second.id, CancellationToken( cancellationFlag ), { EngineKind::CrispAsr, EngineFallback::None } };
+	CHECK( callbackCancelled.execute( cancelledInvocation ).status == EngineRunStatus::Cancelled );
+
 	LegacySettings legacy;
 	legacy.transcribeEngine = 1;
 	legacy.vadEnabled = true;

@@ -67,6 +67,9 @@
     <ClInclude Include="OutputTransaction.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="EngineManifest.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="WindowsFileHash.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="WindowsEngineManifest.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="TranscriptionOutcome.h">
       <Filter>Header Files</Filter>
     </ClInclude>

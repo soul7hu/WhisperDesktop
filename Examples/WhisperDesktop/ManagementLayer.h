@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -282,6 +283,7 @@ namespace WhisperDesktop
 		EngineKind engine = EngineKind::BuiltinWhisper;
 		EngineRunStatus status = EngineRunStatus::Failed;
 		std::string diagnostic;
+		std::int32_t nativeCode = 0;
 	};
 
 	class IEngineAdapter
@@ -290,6 +292,44 @@ namespace WhisperDesktop
 		virtual ~IEngineAdapter() = default;
 		virtual EngineKind kind() const noexcept = 0;
 		virtual EngineResult execute( const EngineInvocation& invocation ) noexcept = 0;
+	};
+
+	// Wraps the existing HRESULT-returning implementations without leaking ATL/WTL
+	// types into the management contract. S_FALSE means that an engine declines this input.
+	class CallbackEngineAdapter final : public IEngineAdapter
+	{
+		EngineKind kind_;
+		std::function<std::int32_t()> callback_;
+	public:
+		CallbackEngineAdapter( EngineKind kind, std::function<std::int32_t()> callback )
+			: kind_( kind ), callback_( std::move( callback ) ) { }
+
+		EngineKind kind() const noexcept override { return kind_; }
+
+		EngineResult execute( const EngineInvocation& invocation ) noexcept override
+		{
+			if( invocation.plan.selected != kind_ )
+				return { kind_, EngineRunStatus::Unsupported, "engine plan does not match adapter", 1 };
+			if( invocation.cancellation.requested() )
+				return { kind_, EngineRunStatus::Cancelled, "cancellation requested before engine start", 0 };
+			if( !callback_ )
+				return { kind_, EngineRunStatus::Failed, "engine callback is not configured", -1 };
+			try
+			{
+				const std::int32_t code = callback_();
+				if( invocation.cancellation.requested() )
+					return { kind_, EngineRunStatus::Cancelled, "cancellation requested", 0 };
+				if( code == 1 )
+					return { kind_, EngineRunStatus::Unsupported, "engine declined this input", code };
+				if( code < 0 )
+					return { kind_, EngineRunStatus::Failed, "engine returned a failure code", code };
+				return { kind_, EngineRunStatus::Completed, {}, code };
+			}
+			catch( ... )
+			{
+				return { kind_, EngineRunStatus::Failed, "engine callback threw an exception", -1 };
+			}
+		}
 	};
 
 	class EngineAdapterRegistry

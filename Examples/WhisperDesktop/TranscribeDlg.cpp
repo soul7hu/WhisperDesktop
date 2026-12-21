@@ -4,6 +4,7 @@
 #include "SileroVad.h"
 #include "VadPlan.h"
 #include "GgufCli.h"
+#include "WindowsEngineManifest.h"
 #include "AudioVerify.h"
 #include "OutputPath.h"
 #include "OutputTransaction.h"
@@ -517,13 +518,29 @@ void TranscribeDlg::onVadChange()
 	updateVadControls();
 }
 
-static bool findVulkanEngine( CString& exePath, bool gguf = false )
+static bool findVulkanEngine( CString& exePath, bool gguf = false, CString* verificationReason = nullptr )
 {
+	if( verificationReason != nullptr )
+		verificationReason->Empty();
 	CString directory;
 	if( !getApplicationDirectory( directory ) )
 		return false;
 	exePath = directory + ( gguf ? L"gguf-vulkan\\transcribe-cli.exe" : L"vulkan\\whisper-cli.exe" );
-	return PathFileExists( exePath ) != FALSE;
+	if( !PathFileExists( exePath ) )
+		return false;
+	std::wstring reason;
+	const std::string relativePath = gguf
+		? "gguf-vulkan/transcribe-cli.exe" : "vulkan/whisper-cli.exe";
+	if( !WhisperDesktop::WindowsEngineManifest::verifyOptionalEngine(
+		std::wstring( directory.GetString(), (size_t)directory.GetLength() ),
+		std::wstring( exePath.GetString(), (size_t)exePath.GetLength() ),
+		relativePath, reason ) )
+	{
+		if( verificationReason != nullptr )
+			*verificationReason = reason.c_str();
+		return false;
+	}
+	return true;
 }
 
 static bool findCrispAsrEngine( CString& exePath )
@@ -2719,13 +2736,17 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
 	if( engineRequest.useVulkan )
 	{
 		engineRequest.modelFormat = inspectWhisperModelFormat( appState.source.path );
-		CString classicVulkanExe, ggufVulkanExe;
-		engineRequest.hasClassicVulkan = findVulkanEngine( classicVulkanExe );
-		engineRequest.hasGgufVulkan = findVulkanEngine( ggufVulkanExe, true );
+		CString classicVulkanExe, ggufVulkanExe, classicReason, ggufReason;
+		engineRequest.hasClassicVulkan = findVulkanEngine( classicVulkanExe, false, &classicReason );
+		engineRequest.hasGgufVulkan = findVulkanEngine( ggufVulkanExe, true, &ggufReason );
+		if( engineRequest.modelFormat == WhisperDesktop::ModelFormat::Gguf && !ggufReason.IsEmpty() )
+			transcribeArgs.vulkanSkipReason = ggufReason;
+		else if( engineRequest.modelFormat == WhisperDesktop::ModelFormat::ClassicGgml && !classicReason.IsEmpty() )
+			transcribeArgs.vulkanSkipReason = classicReason;
 	}
 	const WhisperDesktop::EnginePlan enginePlan = WhisperDesktop::planEngine( engineRequest );
 	transcribeArgs.plannedEngine = CA2W( WhisperDesktop::engineName( enginePlan.selected ), CP_UTF8 );
-	if( enginePlan.fallback != WhisperDesktop::EngineFallback::None )
+	if( enginePlan.fallback != WhisperDesktop::EngineFallback::None && transcribeArgs.vulkanSkipReason.IsEmpty() )
 		transcribeArgs.vulkanSkipReason = CA2W( WhisperDesktop::engineFallbackReason( enginePlan.fallback ), CP_UTF8 );
 	postJobStage( transcribeStageEnginePlanned );
 
@@ -2748,6 +2769,57 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
 		}
 	}
 
+	WhisperDesktop::CallbackEngineAdapter builtinAdapter( WhisperDesktop::EngineKind::BuiltinWhisper,
+		[ & ]() -> std::int32_t { return static_cast<std::int32_t>( transcribeBuiltin( reader, fullBuffer, outputFile, format ) ); } );
+	WhisperDesktop::CallbackEngineAdapter classicAdapter( WhisperDesktop::EngineKind::WhisperCppVulkan,
+		[ & ]() -> std::int32_t { return static_cast<std::int32_t>( transcribeVulkan( durationTicks, reader, fullBuffer, outputFile, format ) ); } );
+	WhisperDesktop::CallbackEngineAdapter ggufAdapter( WhisperDesktop::EngineKind::TranscribeCppVulkan,
+		[ & ]() -> std::int32_t { return static_cast<std::int32_t>( transcribeVulkan( durationTicks, reader, fullBuffer, outputFile, format ) ); } );
+	WhisperDesktop::CallbackEngineAdapter crispAdapter( WhisperDesktop::EngineKind::CrispAsr,
+		[ & ]() -> std::int32_t { return static_cast<std::int32_t>( transcribeCrispAsr( reader, outputFile, format ) ); } );
+
+	WhisperDesktop::EngineAdapterRegistry adapters;
+	if( !adapters.add( builtinAdapter ) || !adapters.add( classicAdapter ) ||
+		!adapters.add( ggufAdapter ) || !adapters.add( crispAdapter ) )
+		return E_UNEXPECTED;
+	const WhisperDesktop::EngineInvocation invocation{ transcribeArgs.jobId,
+		WhisperDesktop::CancellationToken( transcribeArgs.cancelRequested ), enginePlan };
+	auto* selectedAdapter = adapters.find( enginePlan.selected );
+	if( selectedAdapter == nullptr )
+		return E_UNEXPECTED;
+	WhisperDesktop::EngineResult engineResult = selectedAdapter->execute( invocation );
+
+	// Vulkan Unsupported is the one recoverable engine result: reopen a consumed
+	// streaming reader, then execute the existing built-in implementation.
+	if( engineResult.status == WhisperDesktop::EngineRunStatus::Unsupported &&
+		( enginePlan.selected == WhisperDesktop::EngineKind::WhisperCppVulkan ||
+		  enginePlan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan ) )
+	{
+		if( !fullBuffer )
+		{
+			reader.Release();
+			CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
+		}
+		selectedAdapter = adapters.find( WhisperDesktop::EngineKind::BuiltinWhisper );
+		if( selectedAdapter == nullptr )
+			return E_UNEXPECTED;
+		const WhisperDesktop::EnginePlan builtinPlan{
+			WhisperDesktop::EngineKind::BuiltinWhisper, enginePlan.fallback };
+		const WhisperDesktop::EngineInvocation builtinInvocation{
+			invocation.jobId, invocation.cancellation, builtinPlan };
+		engineResult = selectedAdapter->execute( builtinInvocation );
+	}
+
+	if( engineResult.status == WhisperDesktop::EngineRunStatus::Cancelled )
+		return S_OK;
+	return static_cast<HRESULT>( engineResult.nativeCode );
+
+}
+
+HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader,
+	CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format )
+{
+	using namespace Whisper;
 	postJobStage( transcribeStageBuiltin );
 	CHECK_EX( appState.reloadModel() );
 	CComPtr<iContext> context;

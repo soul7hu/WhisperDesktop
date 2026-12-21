@@ -10,6 +10,7 @@ Examples/WhisperDesktop/AppState.cpp
 Examples/WhisperDesktop/AppState.h
 Examples/WhisperDesktop/AudioVerify.h
 Examples/WhisperDesktop/CaptureDlg.cpp
+Examples/WhisperDesktop/EngineManifest.h
 Examples/WhisperDesktop/GgufCli.h
 Examples/WhisperDesktop/LoadModelDlg.cpp
 Examples/WhisperDesktop/LoadModelDlg.h
@@ -33,6 +34,8 @@ Examples/WhisperDesktop/WhisperDesktop.cpp
 Examples/WhisperDesktop/WhisperDesktop.rc
 Examples/WhisperDesktop/WhisperDesktop.vcxproj
 Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+Examples/WhisperDesktop/WindowsEngineManifest.h
+Examples/WhisperDesktop/WindowsFileHash.h
 Examples/WhisperDesktop/vendor/json.h
 Tools/AtlModuleTests/AtlModuleTests.cpp
 Tools/AtlModuleTests/AtlModuleTests.vcxproj
@@ -41,6 +44,7 @@ Tools/DtwAlignmentTests/DtwAlignmentTests.vcxproj
 Tools/DtwScoreLayoutTests/DtwScoreLayoutTests.cpp
 Tools/DtwScoreLayoutTests/DtwScoreLayoutTests.vcxproj
 Tools/PortableTests/AudioVerifyTests.h
+Tools/PortableTests/EngineManifestTests.cpp
 Tools/PortableTests/ManagementLayerTests.cpp
 Tools/PortableTests/main.cpp
 Whisper/API/TranscribeStructs.h
