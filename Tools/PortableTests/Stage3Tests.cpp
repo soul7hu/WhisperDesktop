@@ -52,9 +52,13 @@ int main()
 	CHECK( !Chunking::merge( plan, results, 1000 * second ).complete );
 
 
+	WhisperDesktop::VulkanCli::Batch strictEmptyBatch;
+	CHECK( strictEmptyBatch.parse( R"({"type":"batch_header"})" ) );
+	CHECK( !strictEmptyBatch.parse( R"({"file":"chunk-0001.wav","segments":[]})", "chunk-0001.wav" ) );
+	CHECK( !strictEmptyBatch.complete() );
+
 	WhisperDesktop::VulkanCli::Batch silentBatch;
 	CHECK( silentBatch.parse( R"({"type":"batch_header"})" ) );
-	CHECK( !silentBatch.parse( R"({"file":"chunk-0001.wav","segments":[]})", "chunk-0001.wav" ) );
 	CHECK( silentBatch.parse( R"({"file":"chunk-0001.wav","segments":[]})", "chunk-0001.wav", true ) );
 	CHECK( silentBatch.complete( true ) );
 	CHECK( !silentBatch.complete() );

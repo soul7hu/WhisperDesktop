@@ -8484,7 +8484,7 @@ diff --git a/Tools/PortableTests/Stage3Tests.cpp b/Tools/PortableTests/Stage3Tes
 new file mode 100644
 --- /dev/null
 +++ b/Tools/PortableTests/Stage3Tests.cpp
-@@ -0,0 +1,120 @@
+@@ -0,0 +1,124 @@
 +#include "../../Examples/WhisperDesktop/ChunkPlan.h"
 +#include "../../Examples/WhisperDesktop/JobJournal.h"
 +#include "../../Examples/WhisperDesktop/GgufCli.h"
@@ -8539,9 +8539,13 @@ new file mode 100644
 +	CHECK( !Chunking::merge( plan, results, 1000 * second ).complete );
 +
 +
++	WhisperDesktop::VulkanCli::Batch strictEmptyBatch;
++	CHECK( strictEmptyBatch.parse( R"({"type":"batch_header"})" ) );
++	CHECK( !strictEmptyBatch.parse( R"({"file":"chunk-0001.wav","segments":[]})", "chunk-0001.wav" ) );
++	CHECK( !strictEmptyBatch.complete() );
++
 +	WhisperDesktop::VulkanCli::Batch silentBatch;
 +	CHECK( silentBatch.parse( R"({"type":"batch_header"})" ) );
-+	CHECK( !silentBatch.parse( R"({"file":"chunk-0001.wav","segments":[]})", "chunk-0001.wav" ) );
 +	CHECK( silentBatch.parse( R"({"file":"chunk-0001.wav","segments":[]})", "chunk-0001.wav", true ) );
 +	CHECK( silentBatch.complete( true ) );
 +	CHECK( !silentBatch.complete() );
