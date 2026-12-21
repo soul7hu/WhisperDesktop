@@ -13,6 +13,7 @@ Examples/WhisperDesktop/CaptureDlg.cpp
 Examples/WhisperDesktop/GgufCli.h
 Examples/WhisperDesktop/LoadModelDlg.cpp
 Examples/WhisperDesktop/LoadModelDlg.h
+Examples/WhisperDesktop/ManagementLayer.h
 Examples/WhisperDesktop/OutputPath.h
 Examples/WhisperDesktop/OutputTransaction.h
 Examples/WhisperDesktop/Resource.h
@@ -40,6 +41,7 @@ Tools/DtwAlignmentTests/DtwAlignmentTests.vcxproj
 Tools/DtwScoreLayoutTests/DtwScoreLayoutTests.cpp
 Tools/DtwScoreLayoutTests/DtwScoreLayoutTests.vcxproj
 Tools/PortableTests/AudioVerifyTests.h
+Tools/PortableTests/ManagementLayerTests.cpp
 Tools/PortableTests/main.cpp
 Whisper/API/TranscribeStructs.h
 Whisper/API/iContext.cl.h

@@ -9,6 +9,7 @@
 #include "Utils/LanguageDropdown.h"
 #include "Utils/TranslateCheckbox.h"
 #include "Utils/PendingState.h"
+#include "ManagementLayer.h"
 
 class TranscribeDlg :
 	public CDialogImpl<TranscribeDlg>,
@@ -64,6 +65,7 @@ public:
 	END_DDX_MAP()
 
 private:
+	WhisperDesktop::JobCoordinator jobCoordinator;
 	PendingState pendingState;
 	// UI-thread close request state. A status message can arrive inside the close confirmation dialog.
 	bool closeWhenDone = false;
@@ -85,7 +87,7 @@ private:
 	}
 
 	void printModelDescription();
-	bool isCrispAsr() const { return appState.dwordLoad( L"transcribeEngine", appState.model ? 0u : 1u ) == 1u; }
+		bool isCrispAsr() const { return appState.loadSettings( appState.model == nullptr ).preferredEngine == WhisperDesktop::PreferredEngine::CrispAsr; }
 	CStatic modelDesc;
 	ConsoleCheckbox cbConsole;
 
@@ -140,6 +142,8 @@ private:
 		std::atomic<bool> noSpeechDetected{ false };
 		uint64_t startTime;
 		int64_t mediaDuration;
+		uint64_t jobId = 0;
+		CString plannedEngine;
 		CString errorMessage;
 		bool useVad = false;
 		// CrispASR runs out-of-process and does not require a Whisper model.
@@ -171,6 +175,7 @@ private:
 		// S_OK: done, or stopped. S_FALSE: the engine is not usable here, transcribeArgs.vadNote tells why, the caller continues with the built-in engine
 		HRESULT transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format );
 	void getThreadError();
+	void postJobStage( WPARAM stage ) noexcept;
 
 	static HRESULT writeTextFile( const Whisper::sSegment* const segments, const size_t length, CAtlFile& file, bool timestamps );
 	static HRESULT writeSubRip( const Whisper::sSegment* const segments, const size_t length, CAtlFile& file );

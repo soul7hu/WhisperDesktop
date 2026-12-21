@@ -1,0 +1,100 @@
+#include "../../Examples/WhisperDesktop/ManagementLayer.h"
+#include <atomic>
+#include <cstdio>
+#include <string>
+
+using namespace WhisperDesktop;
+static int failures = 0;
+#define CHECK(x) do { if(!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); ++failures; } } while(0)
+
+class TestAdapter final : public IEngineAdapter
+{
+	EngineKind kind_;
+public:
+	explicit TestAdapter( EngineKind kind ) : kind_( kind ) { }
+	EngineKind kind() const noexcept override { return kind_; }
+	EngineResult execute( const EngineInvocation& invocation ) noexcept override
+	{
+		return { kind_, invocation.cancellation.requested() ? EngineRunStatus::Cancelled : EngineRunStatus::Completed, {} };
+	}
+};
+
+int main()
+{
+	JobCoordinator jobs;
+	std::atomic<bool> cancel{ true };
+	const JobHandle first = jobs.beginJob( cancel );
+	CHECK( first && first.id != 0 );
+	CHECK( !cancel.load() );
+	CHECK( jobs.snapshot().state == JobState::Preparing );
+	CHECK( jobs.transition( first.id, JobState::Running ) );
+	JobEvent event = jobs.progressEvent( first.id, 4, 0.45, "transcribing" );
+	CHECK( event.jobId == first.id && event.stage == 4 && event.fraction == 0.45 );
+	CHECK( jobs.requestCancel( first.id ) );
+	CHECK( first.cancellation.requested() );
+	CHECK( !jobs.beginCommit( first.id ) );
+	CHECK( jobs.finishJob( first.id, JobState::Stopped ) );
+	CHECK( jobs.snapshot().state == JobState::Stopped );
+
+	const JobHandle second = jobs.beginJob( cancel );
+	CHECK( second && second.id > first.id );
+	CHECK( jobs.transition( second.id, JobState::Running ) );
+	CHECK( jobs.transition( second.id, JobState::Verifying ) );
+	CHECK( jobs.beginCommit( second.id ) );
+	CHECK( !jobs.requestCancel( second.id ) );
+	CHECK( jobs.finishJob( second.id, JobState::Completed ) );
+	CHECK( jobs.snapshot().state == JobState::Completed );
+	CHECK( !jobs.transition( first.id, JobState::Running ) ); // stale events cannot change a newer job
+
+	EngineRequest request;
+	request.useVulkan = true;
+	request.hasWhisperModel = true;
+	request.hasOutput = true;
+	request.durationKnown = true;
+	request.durationTicks = minimumVulkanDuration;
+	request.modelFormat = ModelFormat::ClassicGgml;
+	request.hasClassicVulkan = true;
+	CHECK( planEngine( request ).selected == EngineKind::WhisperCppVulkan );
+	request.modelFormat = ModelFormat::Gguf;
+	request.hasGgufVulkan = true;
+	CHECK( planEngine( request ).selected == EngineKind::TranscribeCppVulkan );
+	request.wordTimestamps = true;
+	CHECK( planEngine( request ).selected == EngineKind::BuiltinWhisper );
+	CHECK( planEngine( request ).fallback == EngineFallback::WordTimestampsRequireBuiltin );
+	request.wordTimestamps = false;
+	request.durationTicks = minimumVulkanDuration - 1;
+	CHECK( planEngine( request ).fallback == EngineFallback::RecordingTooShort );
+	request.useCrispAsr = true;
+	CHECK( planEngine( request ).selected == EngineKind::CrispAsr );
+
+	TestAdapter builtIn( EngineKind::BuiltinWhisper );
+	TestAdapter crisp( EngineKind::CrispAsr );
+	EngineAdapterRegistry registry;
+	CHECK( registry.add( builtIn ) );
+	CHECK( registry.add( crisp ) );
+	CHECK( !registry.add( crisp ) );
+	CHECK( registry.find( EngineKind::BuiltinWhisper ) == &builtIn );
+	CHECK( registry.find( EngineKind::CrispAsr ) == &crisp );
+	CHECK( registry.find( EngineKind::TranscribeCppVulkan ) == nullptr );
+	EngineInvocation invocation{ second.id, second.cancellation, { EngineKind::CrispAsr, EngineFallback::None } };
+	CHECK( crisp.execute( invocation ).status == EngineRunStatus::Completed );
+
+	LegacySettings legacy;
+	legacy.transcribeEngine = 1;
+	legacy.vadEnabled = true;
+	legacy.vulkanEnabled = true;
+	legacy.audioVerify = false;
+	legacy.crispAsrAutoDownload = false;
+	const SettingsV1 migrated = migrateSettings( legacy );
+	CHECK( migrated.schemaVersion == SettingsV1::version );
+	CHECK( migrated.preferredEngine == PreferredEngine::CrispAsr );
+	CHECK( migrated.vadEnabled && migrated.vulkanEnabled );
+	CHECK( !migrated.audioVerify && !migrated.crispAsrAutoDownload );
+
+	legacy.transcribeEngine = 0;
+	const SettingsV1 whisperDefaults = migrateSettings( legacy );
+	CHECK( whisperDefaults.preferredEngine == PreferredEngine::Whisper );
+
+	std::printf( failures ? "%d management tests failed\n" : "All management-layer tests passed\n", failures );
+	return failures ? 1 : 0;
+}

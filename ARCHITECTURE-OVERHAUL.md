@@ -72,3 +72,8 @@ future Rust utility or headless component if a concrete benefit justifies it.
 
 - Stage 1 repeat guard: only periodic loops inside one decode window trigger retries; near-identical
   text across adjacent windows is logged and preserved as potentially genuine repeated speech or lyrics.
+
+- Stage 2 foundation: added a WTL-free JobCoordinator with job IDs, cancellation tokens, tagged progress events, and a serialized commit boundary; connected it to the dialog's Stop/commit lifecycle and ignored stale worker notifications.
+- Stage 2 engine planning: added a pure engine planner for built-in Whisper, whisper.cpp Vulkan, transcribe.cpp Vulkan and CrispASR; the dialog now selects from model format, duration, output requirements and installed tools, and displays the selected engine/fallback reason.
+- Stage 2 settings: formalized a version-1 typed settings snapshot and a non-destructive migration marker; legacy registry keys remain in place and their values are preserved.
+- A WTL-free adapter interface/registry is in place and covered by portable tests. Concrete extraction of the four legacy engine implementations into separate adapter classes remains a follow-up; they still execute through the existing TranscribeDlg methods at this point.

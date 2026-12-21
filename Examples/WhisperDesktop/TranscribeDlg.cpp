@@ -50,7 +50,8 @@ enum : WPARAM
 	transcribeStageLoadingCrispAsr,
 	transcribeStageRunningCrispAsr,
 	transcribeStageVerifyingAudio,
-	transcribeStageCommitting
+	transcribeStageCommitting,
+	transcribeStageEnginePlanned
 };
 
 namespace
@@ -145,6 +146,21 @@ static void appendUncertainIntervalsNote( CString& notes, const Whisper::sTimeIn
 			static_cast<double>( intervals[ i ].begin.ticks ) / 10'000'000.0,
 			static_cast<double>( intervals[ i ].end.ticks ) / 10'000'000.0 );
 	}
+}
+
+
+static WhisperDesktop::ModelFormat inspectWhisperModelFormat( const CString& path ) noexcept
+{
+	CAtlFile file;
+	DWORD magic = 0, got = 0;
+	if( FAILED( file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING ) ) ||
+		FAILED( file.Read( &magic, sizeof( magic ), got ) ) || got != sizeof( magic ) )
+		return WhisperDesktop::ModelFormat::Unknown;
+	if( magic == 0x67676d6c )
+		return WhisperDesktop::ModelFormat::ClassicGgml;
+	if( magic == 0x46554747 )
+		return WhisperDesktop::ModelFormat::Gguf;
+	return WhisperDesktop::ModelFormat::Unknown;
 }
 
 static const LPCTSTR regValInput = L"sourceMedia";
@@ -1101,13 +1117,15 @@ void TranscribeDlg::onTranscribe()
 	{
 	case eVisualState::Running:
 	{
-		auto expected = eVisualState::Running;
-		if( transcribeArgs.visualState.compare_exchange_strong(
-			expected, eVisualState::Stopping, std::memory_order_acq_rel, std::memory_order_acquire ) )
+		if( jobCoordinator.requestCancel( transcribeArgs.jobId ) )
 		{
-			transcribeArgs.cancelRequested.store( true, std::memory_order_release );
-			transcribeButton.SetWindowText( L"Cancelling..." );
-			transcribeButton.EnableWindow( FALSE );
+			auto expected = eVisualState::Running;
+			if( transcribeArgs.visualState.compare_exchange_strong(
+				expected, eVisualState::Stopping, std::memory_order_acq_rel, std::memory_order_acquire ) )
+			{
+				transcribeButton.SetWindowText( L"Cancelling..." );
+				transcribeButton.EnableWindow( FALSE );
+			}
 		}
 		return;
 	}
@@ -1213,6 +1231,20 @@ void TranscribeDlg::onTranscribe()
 		appState.dwordStore( regValVulkanEnabled, transcribeArgs.useVulkan ? 1u : 0u );
 	}
 
+	const WhisperDesktop::JobHandle job = jobCoordinator.beginJob( transcribeArgs.cancelRequested );
+	if( !job )
+	{
+		transcribeError( L"Another transcription job is still active." );
+		return;
+	}
+	transcribeArgs.jobId = job.id;
+	if( !jobCoordinator.transition( job.id, WhisperDesktop::JobState::Running ) )
+	{
+		jobCoordinator.finishJob( job.id, WhisperDesktop::JobState::Failed );
+		transcribeError( L"Could not start the transcription job controller." );
+		return;
+	}
+
 	setPending( true );
 	::SetWindowText( GetDlgItem( IDC_PENDING_TEXT ), L"Starting transcription..." );
 	progressBar.PostMessage( PBM_SETPOS, 0, 0 );
@@ -1262,12 +1294,16 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 		// This CAS is the cancellation/commit boundary: Stop wins before this point,
 		// otherwise the UI can no longer cancel the final publication.
 		auto expected = eVisualState::Running;
-		const bool commitPermit = transcribeArgs.visualState.compare_exchange_strong(
-			expected, eVisualState::Committing, std::memory_order_acq_rel, std::memory_order_acquire );
-		const auto outcome = WhisperDesktop::classifyTranscriptionOutcome(
-			SUCCEEDED( hr ), !commitPermit || transcribeArgs.cancelRequested.load( std::memory_order_acquire ) );
+		const bool commitPermit = jobCoordinator.beginCommit( transcribeArgs.jobId ) &&
+			transcribeArgs.visualState.compare_exchange_strong(
+				expected, eVisualState::Committing, std::memory_order_acq_rel, std::memory_order_acquire );
+		const bool cancellationWon = transcribeArgs.cancelRequested.load( std::memory_order_acquire );
+		const auto outcome = cancellationWon
+			? WhisperDesktop::TranscriptionOutcome::Stopped
+			: ( commitPermit ? WhisperDesktop::classifyTranscriptionOutcome( SUCCEEDED( hr ), false )
+				: WhisperDesktop::TranscriptionOutcome::Failed );
 		if( commitPermit )
-			PostMessage( WM_CALLBACK_STAGE, transcribeStageCommitting, 0 );
+			PostMessage( WM_CALLBACK_STAGE, transcribeStageCommitting, (LPARAM)transcribeArgs.jobId );
 
 		if( hasOutput )
 		{
@@ -1300,11 +1336,27 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 
 			transcribeArgs.pathOutput = finalPath;
 		}
+		const WhisperDesktop::JobState terminal = outcome == WhisperDesktop::TranscriptionOutcome::Completed
+			? WhisperDesktop::JobState::Completed :
+			( outcome == WhisperDesktop::TranscriptionOutcome::Stopped
+				? WhisperDesktop::JobState::Stopped : WhisperDesktop::JobState::Failed );
+		jobCoordinator.finishJob( transcribeArgs.jobId, terminal );
 		return hr;
 	}();
 
 	// The transaction and file handles have been destroyed before the UI can close the dialog.
-	PostMessage( WM_CALLBACK_STATUS, (WPARAM)result );
+	PostMessage( WM_CALLBACK_STATUS, (WPARAM)result, (LPARAM)transcribeArgs.jobId );
+}
+
+
+void TranscribeDlg::postJobStage( WPARAM stage ) noexcept
+{
+	const std::uint64_t id = transcribeArgs.jobId;
+	if( stage == transcribeStageVerifyingAudio )
+		jobCoordinator.transition( id, WhisperDesktop::JobState::Verifying );
+	else if( stage != transcribeStageCommitting )
+		jobCoordinator.transition( id, WhisperDesktop::JobState::Running );
+	PostMessage( WM_CALLBACK_STAGE, stage, (LPARAM)id );
 }
 
 static void printTime( CString& rdi, int64_t ticks )
@@ -1325,8 +1377,10 @@ static void printTime( CString& rdi, int64_t ticks )
 	rdi.AppendFormat( L"%.3f seconds", (double)ticks / 1E7 );
 }
 
-LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled )
+LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL& bHandled )
 {
+	if( jobId != 0 && static_cast<std::uint64_t>( jobId ) != transcribeArgs.jobId )
+		return 0;
 	// WM_CALLBACK_STATUS is posted by the worker just before its callback returns.
 	// Wait here so closing the dialog cannot destroy ThreadPoolWork while it is active.
 	if( closePromptActive )
@@ -1424,9 +1478,12 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHan
 	return 0;
 }
 
-LRESULT TranscribeDlg::onCallbackStage( UINT, WPARAM stage, LPARAM, BOOL& )
+LRESULT TranscribeDlg::onCallbackStage( UINT, WPARAM stage, LPARAM jobId, BOOL& )
 {
+	if( static_cast<std::uint64_t>( jobId ) != transcribeArgs.jobId )
+		return 0;
 	LPCTSTR text = L"Working...";
+	CString dynamicText;
 	switch( stage )
 	{
 	case transcribeStageStarting: text = L"Starting transcription..."; break;
@@ -1439,6 +1496,15 @@ LRESULT TranscribeDlg::onCallbackStage( UINT, WPARAM stage, LPARAM, BOOL& )
 	case transcribeStageLoadingCrispAsr: text = L"Preparing audio for CrispASR..."; break;
 	case transcribeStageRunningCrispAsr: text = L"Transcribing with CrispASR..."; break;
 	case transcribeStageVerifyingAudio: text = L"Checking suspicious subtitles against the audio..."; break;
+	case transcribeStageEnginePlanned:
+		dynamicText.Format( L"Selected engine: %s", (LPCTSTR)transcribeArgs.plannedEngine );
+		if( !transcribeArgs.vulkanSkipReason.IsEmpty() )
+		{
+			dynamicText += L"\nReason: ";
+			dynamicText += transcribeArgs.vulkanSkipReason;
+		}
+		text = dynamicText;
+		break;
 	case transcribeStageCommitting:
 		text = L"Saving the completed transcript...";
 		transcribeButton.SetWindowText( L"Saving..." );
@@ -2087,7 +2153,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 		return S_FALSE;
 	}
 	const CString wavPath = folder.path + L"input.wav";
-	PostMessage( WM_CALLBACK_STAGE, transcribeStagePreparingAudio, 0 );
+	postJobStage( transcribeStagePreparingAudio );
 	HRESULT wavHr = S_OK;
 	if( fullBuffer )
 	{
@@ -2154,7 +2220,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	transcribeArgs.mediaDuration = durationTicks;
 
 	// The two engines should not hold the model in the video memory at the same time
-	PostMessage( WM_CALLBACK_STAGE, transcribeStageLoadingVulkan, 0 );
+	postJobStage( transcribeStageLoadingVulkan );
 	appState.model = nullptr;
 
 	DWORD exitCode = 0;
@@ -2176,7 +2242,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 					if( !line.empty() && line.front() == '{' )
 					{
 						if( !batch.parse( line ) ) return false;
-						PostMessage( WM_CALLBACK_STAGE, transcribeStageVulkanRunning, 0 );
+						postJobStage( transcribeStageVulkanRunning );
 						progressCallback( batch.received ? 0.99 : 0.15 );
 					}
 					return true;
@@ -2186,7 +2252,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 				{
 					if( !reportedTranscribing )
 					{
-						PostMessage( WM_CALLBACK_STAGE, transcribeStageVulkanRunning, 0 );
+						postJobStage( transcribeStageVulkanRunning );
 						reportedTranscribing = true;
 					}
 					progressCallback( 0.1 + 0.9 * (double)percent / 100.0 );
@@ -2227,7 +2293,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 		readHr = gguf ? ( batch.complete() ? S_OK : E_FAIL ) : readWholeFile( folder.path + L"out.srt", srt );
 
 	// Put the model back before anything else, the next steps need it
-	PostMessage( WM_CALLBACK_STAGE, transcribeStageRestoringModel, 0 );
+	postJobStage( transcribeStageRestoringModel );
 	const HRESULT reloadHr = appState.reloadModel();
 	if( FAILED( reloadHr ) )
 	{
@@ -2295,7 +2361,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 
 			if( auditPcm != nullptr && auditSamples > 0 )
 			{
-				PostMessage( WM_CALLBACK_STAGE, transcribeStageVerifyingAudio, 0 );
+				postJobStage( transcribeStageVerifyingAudio );
 				const auto report = auditCues( cues, auditPcm, auditSamples, appState.model, transcribeArgs.language,
 					transcribeArgs.translate, transcribeArgs.cancelRequested, &detectedSpeech );
 				if( report.cancelled || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
@@ -2416,7 +2482,7 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 		return HRESULT_FROM_WIN32(GetLastError());
 	}
 	CString wav=folder.path+L"input.wav";
-	PostMessage(WM_CALLBACK_STAGE,transcribeStageLoadingCrispAsr,0);
+	postJobStage( transcribeStageLoadingCrispAsr );
 	HRESULT wavHr=writeWavFromReader(wav,audioReader,transcribeArgs.cancelRequested,duration,
 		[this](double p){progressCallback(0.12*p);});
 	if(transcribeArgs.cancelRequested.load(std::memory_order_relaxed)||wavHr==HRESULT_FROM_WIN32(ERROR_CANCELLED))
@@ -2556,11 +2622,11 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 	const bool restoreWhisperModel = appState.model != nullptr;
 	if( restoreWhisperModel )
 	{
-		PostMessage( WM_CALLBACK_STAGE, transcribeStageReleasingModelForCrispAsr, 0 );
+		postJobStage( transcribeStageReleasingModelForCrispAsr );
 		appState.model = nullptr;
 	}
 
-	PostMessage(WM_CALLBACK_STAGE,transcribeStageRunningCrispAsr,0);
+	postJobStage( transcribeStageRunningCrispAsr );
 	progressCallback(0.16);
 	HRESULT runHr=runHiddenProcess(command,folder.path,transcribeArgs.cancelRequested,exitCode,
 		[&](const std::string& line){if(!line.empty()){tail.push_back(line);if(tail.size()>14)tail.pop_front();}return true;});
@@ -2568,7 +2634,7 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 	// Restore Whisper on every child-process outcome, including Stop and errors.
 	if( restoreWhisperModel )
 	{
-		PostMessage( WM_CALLBACK_STAGE, transcribeStageRestoringModel, 0 );
+		postJobStage( transcribeStageRestoringModel );
 		const HRESULT reloadHr = appState.reloadModel();
 		if( FAILED( reloadHr ) )
 		{
@@ -2619,6 +2685,7 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
 	transcribeArgs.vulkanUsed = false;
 	transcribeArgs.crispAsrUsed = false;
 	transcribeArgs.vulkanSkipReason = L"";
+	transcribeArgs.plannedEngine = L"";
 	transcribeArgs.progressTicks = 0;
 
 	using namespace Whisper;
@@ -2637,39 +2704,51 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
 			return S_OK;
 	}
 
-	if( transcribeArgs.useCrispAsr )
-		return transcribeCrispAsr( reader, outputFile, format );
-
 	transcribeArgs.resultFlags = eResultFlags::Timestamps | eResultFlags::Tokens;
 
-	// Long recordings can use whisper.cpp with Vulkan. S_FALSE means the built-in engine takes over.
-	if( transcribeArgs.useVulkan )
+	WhisperDesktop::EngineRequest engineRequest;
+	engineRequest.useCrispAsr = transcribeArgs.useCrispAsr;
+	engineRequest.useVulkan = transcribeArgs.useVulkan;
+	engineRequest.hasWhisperModel = !appState.source.path.IsEmpty();
+	engineRequest.hasOutput = format != eOutputFormat::None;
+	engineRequest.wordTimestamps = format == eOutputFormat::SubRipWords;
+	int64_t durationTicks = 0;
+	const HRESULT durationHr = reader->getDuration( durationTicks );
+	engineRequest.durationKnown = SUCCEEDED( durationHr ) && durationTicks >= 0;
+	engineRequest.durationTicks = engineRequest.durationKnown ? static_cast<std::uint64_t>( durationTicks ) : 0;
+	if( engineRequest.useVulkan )
 	{
-		int64_t durationTicks = 0;
-		CString vulkanExe;
-		if( format == eOutputFormat::None )
-			transcribeArgs.vulkanSkipReason = L"the Vulkan engine needs an output file, and the output format is None";
-		else if( FAILED( reader->getDuration( durationTicks ) ) )
-			transcribeArgs.vulkanSkipReason = L"the length of the recording is unknown";
-		else if( !findVulkanEngine( vulkanExe ) && !findVulkanEngine( vulkanExe, true ) )
-			transcribeArgs.vulkanSkipReason = L"the Vulkan engine is not installed";
-		else if( !WhisperDesktop::VulkanCli::shouldUse( true, true, durationTicks ) )
-			transcribeArgs.vulkanSkipReason = L"the recording is shorter than 5 minutes";
-		else
+		engineRequest.modelFormat = inspectWhisperModelFormat( appState.source.path );
+		CString classicVulkanExe, ggufVulkanExe;
+		engineRequest.hasClassicVulkan = findVulkanEngine( classicVulkanExe );
+		engineRequest.hasGgufVulkan = findVulkanEngine( ggufVulkanExe, true );
+	}
+	const WhisperDesktop::EnginePlan enginePlan = WhisperDesktop::planEngine( engineRequest );
+	transcribeArgs.plannedEngine = CA2W( WhisperDesktop::engineName( enginePlan.selected ), CP_UTF8 );
+	if( enginePlan.fallback != WhisperDesktop::EngineFallback::None )
+		transcribeArgs.vulkanSkipReason = CA2W( WhisperDesktop::engineFallbackReason( enginePlan.fallback ), CP_UTF8 );
+	postJobStage( transcribeStageEnginePlanned );
+
+	if( enginePlan.selected == WhisperDesktop::EngineKind::CrispAsr )
+		return transcribeCrispAsr( reader, outputFile, format );
+
+	// The planner selects the exact external engine. S_FALSE still means the built-in
+	// engine takes over after a recoverable CLI preparation or result-validation issue.
+	if( enginePlan.selected == WhisperDesktop::EngineKind::WhisperCppVulkan ||
+		enginePlan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan )
+	{
+		const HRESULT vulkanHr = transcribeVulkan( durationTicks, reader, fullBuffer, outputFile, format );
+		if( vulkanHr != S_FALSE )
+			return vulkanHr;
+		if( !fullBuffer )
 		{
-			const HRESULT vulkanHr = transcribeVulkan( durationTicks, reader, fullBuffer, outputFile, format );
-			if( vulkanHr != S_FALSE )
-				return vulkanHr;
-			if( !fullBuffer )
-			{
-				// Vulkan preparation consumed the streaming reader; reopen it for built-in fallback.
-				reader.Release();
-				CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
-			}
+			// Vulkan preparation consumed the streaming reader; reopen it for built-in fallback.
+			reader.Release();
+			CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
 		}
 	}
 
-	PostMessage( WM_CALLBACK_STAGE, transcribeStageBuiltin, 0 );
+	postJobStage( transcribeStageBuiltin );
 	CHECK_EX( appState.reloadModel() );
 	CComPtr<iContext> context;
 	CHECK_EX( appState.model->createContext( &context ) );
@@ -2765,7 +2844,7 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
 			return;
 		}
 
-		PostMessage( WM_CALLBACK_STAGE, transcribeStageVerifyingAudio, 0 );
+		postJobStage( transcribeStageVerifyingAudio );
 		const auto report = auditCues( cues, pcm, samples, appState.model, transcribeArgs.language,
 			transcribeArgs.translate, transcribeArgs.cancelRequested, speech );
 		const std::string summary = report.summary();

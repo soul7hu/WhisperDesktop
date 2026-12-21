@@ -56,6 +56,9 @@ HRESULT AppState::startup()
 		return hr;
 	}
 
+	// Record the schema version without rewriting or deleting any existing preference.
+	loadSettings();
+
 	INITCOMMONCONTROLSEX init;
 	init.dwSize = sizeof( init );
 	init.dwICC = ICC_LINK_CLASS | ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES | ICC_TAB_CLASSES;
@@ -141,6 +144,21 @@ uint32_t AppState::languageRead()
 	if( lss == ERROR_SUCCESS )
 		return dw;
 	return UINT_MAX;
+}
+
+WhisperDesktop::SettingsV1 AppState::loadSettings( bool crispAsDefault )
+{
+	WhisperDesktop::LegacySettings legacy;
+	legacy.schemaVersion = dwordLoad( L"settingsSchemaVersion", 0u );
+	legacy.transcribeEngine = dwordLoad( L"transcribeEngine", crispAsDefault ? 1u : 0u );
+	legacy.vadEnabled = dwordLoad( L"sileroVadEnabledV2", 0u ) != 0;
+	legacy.vulkanEnabled = dwordLoad( L"vulkanEngineEnabled", 0u ) != 0;
+	legacy.audioVerify = dwordLoad( L"audioVerify", 1u ) != 0;
+	legacy.crispAsrAutoDownload = dwordLoad( L"crispAsrAutoDownload", 0u ) != 0;
+	const auto result = WhisperDesktop::migrateSettings( legacy );
+	if( legacy.schemaVersion < WhisperDesktop::SettingsV1::version )
+		dwordStore( L"settingsSchemaVersion", WhisperDesktop::SettingsV1::version );
+	return result;
 }
 
 void AppState::languageWrite( uint32_t key )

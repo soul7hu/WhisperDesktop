@@ -1,5 +1,6 @@
 #pragma once
 #include "Utils/DebugConsole.h"
+#include "ManagementLayer.h"
 
 class AppState
 {
@@ -33,6 +34,7 @@ public:
 		// Load the model again with the saved settings, if it was released to free the video memory
 		HRESULT reloadModel();
 
+	WhisperDesktop::SettingsV1 loadSettings( bool crispAsDefault = false );
 	uint32_t languageRead();
 	void languageWrite( uint32_t key );
 

@@ -1,0 +1,347 @@
+#pragma once
+// WTL-free coordination and engine-selection contracts for WhisperDesktop.
+// Kept in C++17 so the same logic is exercised by portable tests and the Windows app.
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <utility>
+
+namespace WhisperDesktop
+{
+	enum class JobState : std::uint8_t
+	{
+		Idle, Preparing, Running, Verifying, Committing, Completed, Stopped, Failed
+	};
+
+	enum class JobEventKind : std::uint8_t { StateChanged, Progress, Diagnostic };
+
+	inline bool isTerminal( JobState state ) noexcept
+	{
+		return state == JobState::Completed || state == JobState::Stopped || state == JobState::Failed;
+	}
+
+	class CancellationToken
+	{
+		std::atomic<bool>* flag_ = nullptr;
+	public:
+		CancellationToken() = default;
+		explicit CancellationToken( std::atomic<bool>& flag ) noexcept : flag_( &flag ) { }
+		bool requested( std::memory_order order = std::memory_order_acquire ) const noexcept
+		{
+			return flag_ != nullptr && flag_->load( order );
+		}
+		void request( std::memory_order order = std::memory_order_release ) const noexcept
+		{
+			if( flag_ != nullptr ) flag_->store( true, order );
+		}
+		std::atomic<bool>* nativeFlag() const noexcept { return flag_; }
+	};
+
+	struct JobHandle
+	{
+		std::uint64_t id = 0;
+		CancellationToken cancellation;
+		explicit operator bool() const noexcept { return id != 0; }
+	};
+
+	struct JobSnapshot
+	{
+		std::uint64_t id = 0;
+		JobState state = JobState::Idle;
+		bool cancellationRequested = false;
+	};
+
+	struct JobEvent
+	{
+		std::uint64_t jobId = 0;
+		JobEventKind kind = JobEventKind::Diagnostic;
+		JobState state = JobState::Idle;
+		std::uint32_t stage = 0;
+		double fraction = 0.0;
+		std::string message;
+	};
+
+	// Serializes cancellation against the transition into Committing. A cancel request
+	// accepted before beginCommit() prevents publication; after it, cancellation is rejected.
+	class JobCoordinator
+	{
+		mutable std::mutex mutex_;
+		std::uint64_t nextId_ = 1;
+		std::uint64_t activeId_ = 0;
+		JobState state_ = JobState::Idle;
+		std::atomic<bool>* cancellation_ = nullptr;
+
+		static bool active( JobState state ) noexcept
+		{
+			return state == JobState::Preparing || state == JobState::Running ||
+				state == JobState::Verifying || state == JobState::Committing;
+		}
+		static bool canTransition( JobState from, JobState to ) noexcept
+		{
+			if( from == to ) return true;
+			switch( from )
+			{
+			case JobState::Preparing:
+				return to == JobState::Running || to == JobState::Stopped || to == JobState::Failed;
+			case JobState::Running:
+				return to == JobState::Verifying || to == JobState::Committing ||
+					to == JobState::Stopped || to == JobState::Failed;
+			case JobState::Verifying:
+				return to == JobState::Running || to == JobState::Committing ||
+					to == JobState::Stopped || to == JobState::Failed;
+			default:
+				return false;
+			}
+		}
+
+	public:
+		JobCoordinator() = default;
+		JobCoordinator( const JobCoordinator& ) = delete;
+		JobCoordinator& operator=( const JobCoordinator& ) = delete;
+
+		JobHandle beginJob( std::atomic<bool>& cancellationFlag )
+		{
+			std::lock_guard<std::mutex> lock( mutex_ );
+			if( active( state_ ) || nextId_ == 0 )
+				return {};
+			const std::uint64_t id = nextId_++;
+			cancellationFlag.store( false, std::memory_order_release );
+			activeId_ = id;
+			state_ = JobState::Preparing;
+			cancellation_ = &cancellationFlag;
+			return { id, CancellationToken( cancellationFlag ) };
+		}
+
+		bool transition( std::uint64_t id, JobState next )
+		{
+			std::lock_guard<std::mutex> lock( mutex_ );
+			if( id == 0 || id != activeId_ || !canTransition( state_, next ) )
+				return false;
+			state_ = next;
+			return true;
+		}
+
+		bool requestCancel( std::uint64_t id ) noexcept
+		{
+			std::lock_guard<std::mutex> lock( mutex_ );
+			if( id == 0 || id != activeId_ || !active( state_ ) ||
+				state_ == JobState::Committing || cancellation_ == nullptr )
+				return false;
+			cancellation_->store( true, std::memory_order_release );
+			return true;
+		}
+
+		bool beginCommit( std::uint64_t id )
+		{
+			std::lock_guard<std::mutex> lock( mutex_ );
+			if( id == 0 || id != activeId_ ||
+				( state_ != JobState::Running && state_ != JobState::Verifying ) ||
+				cancellation_ == nullptr || cancellation_->load( std::memory_order_acquire ) )
+				return false;
+			state_ = JobState::Committing;
+			return true;
+		}
+
+		bool finishJob( std::uint64_t id, JobState terminal )
+		{
+			if( !isTerminal( terminal ) ) return false;
+			std::lock_guard<std::mutex> lock( mutex_ );
+			if( id == 0 || id != activeId_ || !active( state_ ) )
+				return false;
+			if( terminal == JobState::Completed && state_ != JobState::Committing )
+				return false;
+			if( terminal == JobState::Stopped && cancellation_ != nullptr &&
+				!cancellation_->load( std::memory_order_acquire ) )
+				return false;
+			state_ = terminal;
+			cancellation_ = nullptr;
+			return true;
+		}
+
+		JobSnapshot snapshot() const
+		{
+			std::lock_guard<std::mutex> lock( mutex_ );
+			return { activeId_, state_, cancellation_ != nullptr &&
+				cancellation_->load( std::memory_order_acquire ) };
+		}
+
+		JobEvent progressEvent( std::uint64_t id, std::uint32_t stage,
+			double fraction, std::string message = {} ) const
+		{
+			const JobSnapshot current = snapshot();
+			JobEvent event;
+			event.jobId = id;
+			event.kind = JobEventKind::Progress;
+			event.state = current.id == id ? current.state : JobState::Idle;
+			event.stage = stage;
+			event.fraction = fraction < 0.0 ? 0.0 : ( fraction > 1.0 ? 1.0 : fraction );
+			event.message = std::move( message );
+			return event;
+		}
+	};
+
+	enum class EngineKind : std::uint8_t
+	{
+		BuiltinWhisper, WhisperCppVulkan, TranscribeCppVulkan, CrispAsr, Count
+	};
+	enum class ModelFormat : std::uint8_t { Unknown, ClassicGgml, Gguf };
+	enum class EngineFallback : std::uint8_t
+	{
+		None, MissingModel, OutputRequired, WordTimestampsRequireBuiltin,
+		DurationUnknown, RecordingTooShort, UnknownModelFormat, EngineUnavailable
+	};
+
+	struct EngineRequest
+	{
+		bool useCrispAsr = false;
+		bool useVulkan = false;
+		bool hasWhisperModel = true;
+		bool hasOutput = true;
+		bool wordTimestamps = false;
+		bool durationKnown = false;
+		std::uint64_t durationTicks = 0;
+		ModelFormat modelFormat = ModelFormat::Unknown;
+		bool hasClassicVulkan = false;
+		bool hasGgufVulkan = false;
+	};
+
+	struct EnginePlan
+	{
+		EngineKind selected = EngineKind::BuiltinWhisper;
+		EngineFallback fallback = EngineFallback::None;
+	};
+
+	constexpr std::uint64_t ticksPerSecond = 10'000'000ULL;
+	constexpr std::uint64_t minimumVulkanDuration = 5ULL * 60ULL * ticksPerSecond;
+
+	inline EnginePlan planEngine( const EngineRequest& request ) noexcept
+	{
+		if( request.useCrispAsr )
+			return { EngineKind::CrispAsr, EngineFallback::None };
+		if( !request.hasWhisperModel )
+			return { EngineKind::BuiltinWhisper, EngineFallback::MissingModel };
+		if( !request.useVulkan )
+			return { EngineKind::BuiltinWhisper, EngineFallback::None };
+		if( !request.hasOutput )
+			return { EngineKind::BuiltinWhisper, EngineFallback::OutputRequired };
+		if( request.wordTimestamps )
+			return { EngineKind::BuiltinWhisper, EngineFallback::WordTimestampsRequireBuiltin };
+		if( !request.durationKnown )
+			return { EngineKind::BuiltinWhisper, EngineFallback::DurationUnknown };
+		if( request.durationTicks < minimumVulkanDuration )
+			return { EngineKind::BuiltinWhisper, EngineFallback::RecordingTooShort };
+		if( request.modelFormat == ModelFormat::Gguf )
+			return request.hasGgufVulkan
+				? EnginePlan{ EngineKind::TranscribeCppVulkan, EngineFallback::None }
+				: EnginePlan{ EngineKind::BuiltinWhisper, EngineFallback::EngineUnavailable };
+		if( request.modelFormat == ModelFormat::ClassicGgml )
+			return request.hasClassicVulkan
+				? EnginePlan{ EngineKind::WhisperCppVulkan, EngineFallback::None }
+				: EnginePlan{ EngineKind::BuiltinWhisper, EngineFallback::EngineUnavailable };
+		return { EngineKind::BuiltinWhisper, EngineFallback::UnknownModelFormat };
+	}
+
+	inline const char* engineName( EngineKind engine ) noexcept
+	{
+		switch( engine )
+		{
+		case EngineKind::BuiltinWhisper: return "built-in Whisper";
+		case EngineKind::WhisperCppVulkan: return "whisper.cpp Vulkan";
+		case EngineKind::TranscribeCppVulkan: return "transcribe.cpp Vulkan";
+		case EngineKind::CrispAsr: return "CrispASR";
+		default: return "unknown";
+		}
+	}
+
+	inline const char* engineFallbackReason( EngineFallback reason ) noexcept
+	{
+		switch( reason )
+		{
+		case EngineFallback::MissingModel: return "no Whisper model is loaded";
+		case EngineFallback::OutputRequired: return "the Vulkan engine requires a transcript output file";
+		case EngineFallback::WordTimestampsRequireBuiltin: return "word-level timestamps use the built-in engine";
+		case EngineFallback::DurationUnknown: return "the recording duration could not be determined";
+		case EngineFallback::RecordingTooShort: return "the recording is shorter than five minutes";
+		case EngineFallback::UnknownModelFormat: return "the model format is not supported by the Vulkan tools";
+		case EngineFallback::EngineUnavailable: return "the matching Vulkan command-line engine is not installed";
+		default: return "";
+		}
+	}
+
+	enum class EngineRunStatus : std::uint8_t { Completed, Cancelled, Failed, Unsupported };
+	struct EngineInvocation
+	{
+		std::uint64_t jobId = 0;
+		CancellationToken cancellation;
+		EnginePlan plan;
+	};
+	struct EngineResult
+	{
+		EngineKind engine = EngineKind::BuiltinWhisper;
+		EngineRunStatus status = EngineRunStatus::Failed;
+		std::string diagnostic;
+	};
+
+	class IEngineAdapter
+	{
+	public:
+		virtual ~IEngineAdapter() = default;
+		virtual EngineKind kind() const noexcept = 0;
+		virtual EngineResult execute( const EngineInvocation& invocation ) noexcept = 0;
+	};
+
+	class EngineAdapterRegistry
+	{
+		std::array<IEngineAdapter*, static_cast<std::size_t>( EngineKind::Count )> adapters_{};
+	public:
+		bool add( IEngineAdapter& adapter ) noexcept
+		{
+			const auto index = static_cast<std::size_t>( adapter.kind() );
+			if( index >= adapters_.size() || adapters_[ index ] != nullptr )
+				return false;
+			adapters_[ index ] = &adapter;
+			return true;
+		}
+		IEngineAdapter* find( EngineKind kind ) const noexcept
+		{
+			const auto index = static_cast<std::size_t>( kind );
+			return index < adapters_.size() ? adapters_[ index ] : nullptr;
+		}
+	};
+
+	// Version 1 formalizes the existing registry profile without renaming or deleting
+	// legacy values. Migration reads the old values and retains today's safe defaults.
+	enum class PreferredEngine : std::uint8_t { Whisper, CrispAsr };
+	struct LegacySettings
+	{
+		std::uint32_t schemaVersion = 0;
+		std::uint32_t transcribeEngine = 0;
+		bool vadEnabled = false;
+		bool vulkanEnabled = false;
+		bool audioVerify = true;
+		bool crispAsrAutoDownload = false;
+	};
+	struct SettingsV1
+	{
+		static constexpr std::uint32_t version = 1;
+		std::uint32_t schemaVersion = version;
+		PreferredEngine preferredEngine = PreferredEngine::Whisper;
+		bool vadEnabled = false;
+		bool vulkanEnabled = false;
+		bool audioVerify = true;
+		bool crispAsrAutoDownload = false;
+	};
+	inline SettingsV1 migrateSettings( const LegacySettings& legacy ) noexcept
+	{
+		SettingsV1 result;
+		result.preferredEngine = legacy.transcribeEngine == 1
+			? PreferredEngine::CrispAsr : PreferredEngine::Whisper;
+		result.vadEnabled = legacy.vadEnabled;
+		result.vulkanEnabled = legacy.vulkanEnabled;
+		result.audioVerify = legacy.audioVerify;
+		result.crispAsrAutoDownload = legacy.crispAsrAutoDownload;
+		return result;
+	}
+}
