@@ -70,11 +70,6 @@
     <ClInclude Include="EngineManifest.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="WindowsFileHash.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="WindowsEngineManifest.h"><Filter>Header Files</Filter></ClInclude>
-    <ClInclude Include="ChunkPlan.h"><Filter>Header Files</Filter></ClInclude>
-    <ClInclude Include="JobJournal.h"><Filter>Header Files</Filter></ClInclude>
-    <ClInclude Include="JobJournalStore.h"><Filter>Header Files</Filter></ClInclude>
-    <ClInclude Include="JobWorkspace.h"><Filter>Header Files</Filter></ClInclude>
-    <ClInclude Include="WavChunk.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="TranscriptionOutcome.h">
       <Filter>Header Files</Filter>
     </ClInclude>
