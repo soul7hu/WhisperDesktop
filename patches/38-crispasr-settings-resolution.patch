@@ -322,7 +322,7 @@ diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/
 +	CHECK( autoResolution.options.gpuBackend == L"vulkan" );
 +	CHECK( autoResolution.options.quantization == L"Q8_0" );
 +	CHECK( autoResolution.options.language == L"fa" );
-+	CHECK( autoResolution.options.extraFlags == L"--alpha --beta" );
++	CHECK( autoResolution.options.extraFlags == L"--alpha  --beta" );
 +	CHECK( autoResolution.hotwordsText == L"\u0633\u0644\u0627\u0645" );
 +
 +	WhisperDesktop::CrispAsrCommand::StoredSettings explicitModelSettings;

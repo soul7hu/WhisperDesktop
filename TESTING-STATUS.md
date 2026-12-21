@@ -73,3 +73,5 @@ Registry settings/defaults and the special automatic-model/backend rules are now
 
 
 - **Patch 38 first attempt:** run #308 stopped at portable management-test compilation because a newly introduced local `autoResolution` variable was missing its `auto` declaration. The helper header and other portable test target compiled. The test and patch hunk are corrected in the follow-up commit; the new workflow run is the validation gate.
+
+- Run #309 compiled the management tests but one assertion expected one space between the extra-flag lines. The pre-refactor code replaces CR and LF independently, so its exact output has two spaces; that legacy behavior is retained and the test expectation is corrected.

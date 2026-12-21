@@ -225,3 +225,5 @@ After run #305 is fully green, continue with the shared external-process runner:
 - Portable tests cover empty defaults, case-insensitive auto handling, download opt-in, auto backend selection, custom-model backend omission, Persian hotwords and extra-flag normalization. Full Windows and sanitizer CI validation is required before the next execution-layer extraction.
 
 - First patch-38 CI run (#308) caught a test-only compile error: `autoResolution` lacked its local `auto` declaration. The settings helper itself compiled; the declaration is corrected in both the test source and patch 38 before rerunning.
+
+- The second patch-38 test run (#309) showed the old CR/LF cleanup deliberately creates two spaces when a CRLF pair is replaced one character at a time. The helper preserves this exact legacy behavior; the test now expects `--alpha  --beta` rather than normalizing it to one space.
