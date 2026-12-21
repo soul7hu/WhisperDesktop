@@ -385,7 +385,7 @@ diff --git a/patches/expected-files.txt b/patches/expected-files.txt
  Examples/WhisperDesktop/AudioVerify.h
  Examples/WhisperDesktop/CaptureDlg.cpp
  Examples/WhisperDesktop/ChunkPlan.h
++Examples/WhisperDesktop/CrispAsrCommand.h
  Examples/WhisperDesktop/EngineManifest.h
  Examples/WhisperDesktop/GgufCli.h
  Examples/WhisperDesktop/JobJournal.h
-+Examples/WhisperDesktop/CrispAsrCommand.h

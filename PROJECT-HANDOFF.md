@@ -181,3 +181,5 @@ The previous reliability notes list additional unresolved areas, including full 
 - Portable management tests cover executable/model paths with spaces, backend selection, GPU/VAD/aligner options, word-level SRT, extra flags, and output-extension mapping. The complete CI build is required before proceeding to process-runner extraction.
 
 - The first patch-36 validation attempt showed that a case-sensitive filename sort reordered unrelated manifest entries. The corrected patch now preserves the existing manifest order and inserts only `Examples/WhisperDesktop/CrispAsrCommand.h`. The helper also keeps the original case-insensitive handling of `default` quantization and `auto` GPU backend values.
+
+- The manifest insertion is placed immediately after `ChunkPlan.h`, preserving the existing path order exactly; no other manifest paths are reordered.
