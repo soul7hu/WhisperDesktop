@@ -50,6 +50,37 @@ int main()
 	catch( ... ) { }
 	CHECK( scopeExitCalls == 4 );
 
+	// Mirrors CrispASR's model-release guard: exceptions trigger one restore attempt,
+	// while the normal path can restore explicitly and dismiss the guard.
+	int modelRestoreCalls = 0;
+	bool modelReleased = false;
+	bool modelRestoreAttempted = false;
+	auto restoreModelOnce = [&]() noexcept
+	{
+		if( !modelReleased || modelRestoreAttempted )
+			return;
+		modelRestoreAttempted = true;
+		++modelRestoreCalls;
+	};
+	try
+	{
+		auto restoreOnExit = makeScopeExit( [&] { restoreModelOnce(); } );
+		modelReleased = true;
+		throw 9;
+	}
+	catch( ... ) { }
+	CHECK( modelRestoreCalls == 1 );
+	CHECK( modelRestoreAttempted );
+
+	modelRestoreAttempted = false;
+	{
+		auto restoreOnExit = makeScopeExit( [&] { restoreModelOnce(); } );
+		restoreModelOnce();
+		restoreOnExit.dismiss();
+	}
+	CHECK( modelRestoreCalls == 2 );
+
+
 	JobCoordinator jobs;
 	std::atomic<bool> cancel{ true };
 	const JobHandle first = jobs.beginJob( cancel );

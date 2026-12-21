@@ -3494,11 +3494,31 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 
 	// Whisper and CrispASR must not keep two large models in GPU memory simultaneously.
 	// Keep the already-loaded Whisper model available to the rest of the app by reloading it after CrispASR exits.
-	const bool restoreWhisperModel = appState.model != nullptr;
-	if( restoreWhisperModel )
+	const bool shouldRestoreWhisperModel = appState.model != nullptr;
+	bool whisperModelReleased = false;
+	bool whisperModelRestoreAttempted = false;
+	HRESULT whisperModelRestoreResult = S_OK;
+	auto restoreWhisperModel = [&]() -> HRESULT
+	{
+		if( !whisperModelReleased || whisperModelRestoreAttempted )
+			return whisperModelRestoreResult;
+		whisperModelRestoreAttempted = true;
+		postJobStage( transcribeStageRestoringModel );
+		whisperModelRestoreResult = appState.reloadModel();
+		if( FAILED( whisperModelRestoreResult ) )
+			getThreadError();
+		return whisperModelRestoreResult;
+	};
+
+	// If an exception escapes process launch/output handling, do not strand the app
+	// without its Whisper model. The regular path calls the same restore function.
+	auto restoreWhisperModelOnExit = WhisperDesktop::makeScopeExit(
+		[&] { (void)restoreWhisperModel(); } );
+	if( shouldRestoreWhisperModel )
 	{
 		postJobStage( transcribeStageReleasingModelForCrispAsr );
 		appState.model = nullptr;
+		whisperModelReleased = true;
 	}
 
 	postJobStage( transcribeStageRunningCrispAsr );
@@ -3506,17 +3526,11 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 	HRESULT runHr=WhisperDesktop::ExternalProcess::runHiddenProcess(command,folder.path,transcribeArgs.cancelRequested,exitCode,
 		[&](const std::string& line){if(!line.empty()){tail.push_back(line);if(tail.size()>14)tail.pop_front();}return true;});
 
-	// Restore Whisper on every child-process outcome, including Stop and errors.
-	if( restoreWhisperModel )
-	{
-		postJobStage( transcribeStageRestoringModel );
-		const HRESULT reloadHr = appState.reloadModel();
-		if( FAILED( reloadHr ) )
-		{
-			getThreadError();
-			return reloadHr;
-		}
-	}
+	// Restore on normal completion, Stop, launch failure, and non-zero exit.
+	const HRESULT reloadHr = restoreWhisperModel();
+	restoreWhisperModelOnExit.dismiss();
+	if( FAILED( reloadHr ) )
+		return reloadHr;
 	if(runHr==S_FALSE||transcribeArgs.cancelRequested.load(std::memory_order_relaxed)) return S_OK;
 	if(FAILED(runHr)){transcribeArgs.errorMessage=L"CrispASR could not be started or stopped cleanly.";return runHr;}
 	if(exitCode!=0)

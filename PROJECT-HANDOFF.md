@@ -229,3 +229,12 @@ After run #305 is fully green, continue with the shared external-process runner:
 - The second patch-38 test run (#309) showed the old CR/LF cleanup deliberately creates two spaces when a CRLF pair is replaced one character at a time. The helper preserves this exact legacy behavior; the test now expects `--alpha  --beta` rather than normalizing it to one space.
 
 - The initial patch-38 hunk left the old `modelArg` declaration as context after introducing the resolver-owned value. The patch has been regenerated against patch 37 so the inherited declaration is a true deletion, keeping only the resolver-initialized `modelArg` for the unchanged short-path conversion.
+
+
+## 15. Stage 2 CrispASR model-restoration guard
+
+- Patch 38 completed successfully in [reliability run #311](https://github.com/soul7hu/WhisperDesktop/actions/runs/50838087383), including both sanitizer and Windows jobs, both Vulkan CLI builds and the two artifact uploads.
+- Patch 39 wraps CrispASR's Whisper-model release/reload sequence in the existing C++17 `ScopeExit` helper. The regular path still explicitly restores the model and reports a reload failure; the guard is dismissed after that attempt. If process/output handling unwinds unexpectedly after the model was released, the guard makes a best-effort restore attempt instead of leaving Whisper unloaded.
+- The restoration lambda is idempotent and attempts reload at most once. No engine command line, model/backend choice, GPU option, temporary WAV handling or output path behavior is changed.
+- A portable management regression test mirrors exceptional unwinding and the normal explicit-restore/dismiss path.
+- Patch 39 has been added to the ordered clean-build series. Its full workflow run must pass before extracting further CrispASR execution responsibilities.

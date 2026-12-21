@@ -123,3 +123,6 @@ Patch 38's first run (#308) exposed a test-only missing `auto` declaration. The 
 - Patch 38 test follow-up: preserve the exact legacy CRLF-to-two-spaces command-line behavior; only the portable test expectation was wrong.
 
 - Patch 38 follow-up after run #310: regenerated against patch 37 to remove the stale `modelArg` declaration inherited from the prior code; the Windows short-path conversion remains unchanged.
+
+
+- **Patch 38 passed:** run #311 validated settings resolution and the complete Windows/Vulkan pipeline; artifacts uploaded. **Patch 39 is the next candidate:** CrispASR model restoration is now protected by an idempotent `ScopeExit` guard, with portable exception/unwind coverage. It remains pending its own full CI run.

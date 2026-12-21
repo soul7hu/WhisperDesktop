@@ -77,3 +77,8 @@ Registry settings/defaults and the special automatic-model/backend rules are now
 - Run #309 compiled the management tests but one assertion expected one space between the extra-flag lines. The pre-refactor code replaces CR and LF independently, so its exact output has two spaces; that legacy behavior is retained and the test expectation is corrected.
 
 - Run #310 failed at the main MSVC compile with C2374/C2086: duplicate `modelArg`. Patch 38 has been regenerated against the patch-37 baseline to remove the inherited declaration while preserving its `toShortAnsiPath` call; the next run verifies the corrected patch application and full build.
+
+
+## Current patch 39 candidate
+
+Patch 39 adds the `ScopeExit`-based CrispASR model restoration guard plus portable coverage for exception unwinding and explicit restore/dismiss. Run #311 validated patch 38 only; patch 39 requires its own full reliability workflow run. Do not mark it complete until that run succeeds and artifacts are uploaded.
