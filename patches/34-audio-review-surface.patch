@@ -2027,7 +2027,7 @@ diff --git a/Tools/PortableTests/AudioVerifyTests.h b/Tools/PortableTests/AudioV
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
 --- a/Examples/WhisperDesktop/TranscribeDlg.cpp
 +++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
-@@ -1,4014 +1,4391 @@
+@@ -1,4014 +1,4390 @@
 -#include "stdafx.h"
 -#include "TranscribeDlg.h"
 -#include "Utils/logger.h"
@@ -9926,8 +9926,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +			const std::string summary = skipped.summary();
 +			appendAudioReviewReport( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
 +				transcribeArgs.jobId, skipped, nullptr, 0 );
-+			if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"
-+";
++			if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"\n";
 +			transcribeArgs.vadNote += CString( CA2W( summary.c_str(), CP_UTF8 ) );
 +			appendAuditWriteWarning( transcribeArgs.vadNote, writeAuditReport( transcribeArgs.pathOutput, skipped ) );
 +			return;

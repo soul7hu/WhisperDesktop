@@ -3882,8 +3882,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 			const std::string summary = skipped.summary();
 			appendAudioReviewReport( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
 				transcribeArgs.jobId, skipped, nullptr, 0 );
-			if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"
-";
+			if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"\n";
 			transcribeArgs.vadNote += CString( CA2W( summary.c_str(), CP_UTF8 ) );
 			appendAuditWriteWarning( transcribeArgs.vadNote, writeAuditReport( transcribeArgs.pathOutput, skipped ) );
 			return;
