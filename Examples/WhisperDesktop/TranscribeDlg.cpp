@@ -3531,17 +3531,24 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 	restoreWhisperModelOnExit.dismiss();
 	if( FAILED( reloadHr ) )
 		return reloadHr;
-	if(runHr==S_FALSE||transcribeArgs.cancelRequested.load(std::memory_order_relaxed)) return S_OK;
-	if(FAILED(runHr)){transcribeArgs.errorMessage=L"CrispASR could not be started or stopped cleanly.";return runHr;}
-	if(exitCode!=0)
+	const auto processResult = WhisperDesktop::CrispAsrCommand::classifyProcessResult(
+		runHr == S_FALSE || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ),
+		FAILED( runHr ), exitCode, tail );
+	switch( processResult.kind )
 	{
-		std::string details;
-		for(const auto& line:tail){if(!details.empty())details+="\n";details+=line;}
-		if(details.empty())
-			transcribeArgs.errorMessage=L"CrispASR returned a non-zero exit code.";
+	case WhisperDesktop::CrispAsrCommand::ProcessResultKind::Stopped:
+		return S_OK;
+	case WhisperDesktop::CrispAsrCommand::ProcessResultKind::LaunchFailed:
+		transcribeArgs.errorMessage = L"CrispASR could not be started or stopped cleanly.";
+		return runHr;
+	case WhisperDesktop::CrispAsrCommand::ProcessResultKind::NonZeroExitCode:
+		if( processResult.diagnostic.empty() )
+			transcribeArgs.errorMessage = L"CrispASR returned a non-zero exit code.";
 		else
-			transcribeArgs.errorMessage=CString(CA2W(details.c_str(),CP_UTF8));
-		return HRESULT_FROM_WIN32(ERROR_GEN_FAILURE);
+			transcribeArgs.errorMessage = CString( CA2W( processResult.diagnostic.c_str(), CP_UTF8 ) );
+		return HRESULT_FROM_WIN32( ERROR_GEN_FAILURE );
+	case WhisperDesktop::CrispAsrCommand::ProcessResultKind::Completed:
+		break;
 	}
 	if(format!=eOutputFormat::None)
 	{

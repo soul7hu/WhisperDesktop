@@ -82,3 +82,8 @@ Registry settings/defaults and the special automatic-model/backend rules are now
 ## Current patch 39 candidate
 
 Patch 39 adds the `ScopeExit`-based CrispASR model restoration guard plus portable coverage for exception unwinding and explicit restore/dismiss. Run #311 validated patch 38 only; patch 39 requires its own full reliability workflow run. Do not mark it complete until that run succeeds and artifacts are uploaded.
+
+
+## Stage 2 process-result classification (patch 40)
+
+CrispASR's post-process result mapping has moved into `CrispAsrCommand::classifyProcessResult`, a portable helper that distinguishes stop/cancel, launch failure, nonzero exit and success, and joins diagnostic lines for a nonzero exit. The dialog retains Win32 process execution, HRESULT mapping, error display, output file handling and model restoration. Portable tests cover all result classes. The full reliability workflow must validate patch 40 before further extraction.

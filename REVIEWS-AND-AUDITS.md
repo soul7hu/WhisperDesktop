@@ -126,3 +126,6 @@ Patch 38's first run (#308) exposed a test-only missing `auto` declaration. The 
 
 
 - **Patch 38 passed:** run #311 validated settings resolution and the complete Windows/Vulkan pipeline; artifacts uploaded. **Patch 39 is the next candidate:** CrispASR model restoration is now protected by an idempotent `ScopeExit` guard, with portable exception/unwind coverage. It remains pending its own full CI run.
+
+
+Patch 39 passed full reliability workflow run #312, including both Vulkan CLI builds and artifact uploads. Patch 40 is the current process-result extraction candidate and requires its own full validation run.

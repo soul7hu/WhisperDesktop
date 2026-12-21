@@ -154,6 +154,7 @@ jobs:
           Apply-Patch 'patches/37-external-process-runner.patch'
           Apply-Patch 'patches/38-crispasr-settings-resolution.patch'
           Apply-Patch 'patches/39-crispasr-model-restoration-guard.patch'
+          Apply-Patch 'patches/40-crispasr-process-result-classifier.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           $versionResourcePath = Join-Path $buildDir 'Examples/WhisperDesktop/WhisperDesktop.rc'

@@ -2,7 +2,9 @@
 // WTL-free CrispASR command construction shared by the Windows application and
 // portable tests. Process lifetime, model release/restore, and file I/O remain
 // owned by the application adapter.
+#include <cstdint>
 #include <string>
+#include <vector>
 #include "VulkanCli.h"
 
 namespace WhisperDesktop { namespace CrispAsrCommand
@@ -92,6 +94,53 @@ namespace WhisperDesktop { namespace CrispAsrCommand
 		std::wstring vadModelPath;
 		std::wstring hotwordsText;
 	};
+
+	enum class ProcessResultKind : std::uint8_t
+	{
+		Completed,
+		Stopped,
+		LaunchFailed,
+		NonZeroExitCode
+	};
+
+	struct ProcessResult
+	{
+		ProcessResultKind kind = ProcessResultKind::Completed;
+		std::uint32_t exitCode = 0;
+		std::string diagnostic;
+	};
+
+	// Interpret the already-finished child process without depending on Win32,
+	// HRESULT macros, WTL strings or process handles.
+	template<class Lines>
+	inline ProcessResult classifyProcessResult(
+		bool stopped, bool launchFailed, std::uint32_t exitCode, const Lines& tail )
+	{
+		ProcessResult result;
+		result.exitCode = exitCode;
+		if( stopped )
+		{
+			result.kind = ProcessResultKind::Stopped;
+			return result;
+		}
+		if( launchFailed )
+		{
+			result.kind = ProcessResultKind::LaunchFailed;
+			return result;
+		}
+		if( exitCode != 0 )
+		{
+			result.kind = ProcessResultKind::NonZeroExitCode;
+			for( const auto& line : tail )
+			{
+				if( !result.diagnostic.empty() )
+					result.diagnostic += "\n";
+				result.diagnostic += line;
+			}
+		}
+		return result;
+	}
+
 
 	// The application historically treats these two registry values as
 	// case-insensitive ASCII keywords (CString::CompareNoCase semantics).

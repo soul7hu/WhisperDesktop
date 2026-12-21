@@ -238,3 +238,11 @@ After run #305 is fully green, continue with the shared external-process runner:
 - The restoration lambda is idempotent and attempts reload at most once. No engine command line, model/backend choice, GPU option, temporary WAV handling or output path behavior is changed.
 - A portable management regression test mirrors exceptional unwinding and the normal explicit-restore/dismiss path.
 - Patch 39 has been added to the ordered clean-build series. Its full workflow run must pass before extracting further CrispASR execution responsibilities.
+
+
+## 16. Stage 2 CrispASR process-result classification
+
+- Extracted the deterministic interpretation of a finished CrispASR child process into the WTL-free `CrispAsrCommand::classifyProcessResult` helper.
+- The helper classifies stopped/cancelled, launch failure, nonzero exit, and successful completion, and joins captured diagnostic lines only for the nonzero-exit case.
+- The dialog still owns Win32 process invocation, cancellation atomics, HRESULT/error-message mapping, UTF-8-to-CString conversion, output copying, and Whisper-model restoration. This keeps the process/GPU implementation untouched while making the decision logic independently testable.
+- Portable tests cover successful exit, stopped priority, launch failure, nonzero exit with diagnostics and nonzero exit without output. Patch 40 requires a full sanitizer/Windows/Vulkan run before continuing adapter extraction.

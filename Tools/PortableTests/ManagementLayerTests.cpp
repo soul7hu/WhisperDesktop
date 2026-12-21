@@ -183,6 +183,34 @@ int main()
 	CHECK( explicitModelResolution.options.model == L"custom-model.gguf" );
 	CHECK( explicitModelResolution.options.backend == L"AuTo" );
 
+	std::vector<std::string> processTail{ "model diagnostic", "backend diagnostic" };
+	auto successfulProcess = WhisperDesktop::CrispAsrCommand::classifyProcessResult(
+		false, false, 0u, processTail );
+	CHECK( successfulProcess.kind == WhisperDesktop::CrispAsrCommand::ProcessResultKind::Completed );
+	CHECK( successfulProcess.exitCode == 0u );
+	CHECK( successfulProcess.diagnostic.empty() );
+
+	auto stoppedProcess = WhisperDesktop::CrispAsrCommand::classifyProcessResult(
+		true, true, 1u, processTail );
+	CHECK( stoppedProcess.kind == WhisperDesktop::CrispAsrCommand::ProcessResultKind::Stopped );
+
+	auto launchFailure = WhisperDesktop::CrispAsrCommand::classifyProcessResult(
+		false, true, 1u, processTail );
+	CHECK( launchFailure.kind == WhisperDesktop::CrispAsrCommand::ProcessResultKind::LaunchFailed );
+	CHECK( launchFailure.diagnostic.empty() );
+
+	auto nonzeroProcess = WhisperDesktop::CrispAsrCommand::classifyProcessResult(
+		false, false, 7u, processTail );
+	CHECK( nonzeroProcess.kind == WhisperDesktop::CrispAsrCommand::ProcessResultKind::NonZeroExitCode );
+	CHECK( nonzeroProcess.exitCode == 7u );
+	CHECK( nonzeroProcess.diagnostic == "model diagnostic\nbackend diagnostic" );
+
+	const std::vector<std::string> emptyProcessTail;
+	auto nonzeroWithoutOutput = WhisperDesktop::CrispAsrCommand::classifyProcessResult(
+		false, false, 9u, emptyProcessTail );
+	CHECK( nonzeroWithoutOutput.kind == WhisperDesktop::CrispAsrCommand::ProcessResultKind::NonZeroExitCode );
+	CHECK( nonzeroWithoutOutput.diagnostic.empty() );
+
 	WhisperDesktop::CrispAsrCommand::Options crispOptions;
 	crispOptions.executable = L"C:\\Program Files\\Crisp ASR\\crisp-asr.exe";
 	crispOptions.model = L"C:\\Models\\voice model.gguf";
