@@ -1,7 +1,7 @@
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
 --- a/Examples/WhisperDesktop/TranscribeDlg.cpp
 +++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
-@@ -1,3409 +1,3409 @@
+@@ -1,3409 +1,3411 @@
 -#include "stdafx.h"
 -#include "TranscribeDlg.h"
 -#include "Utils/logger.h"
@@ -3418,6 +3418,8 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +#include "VadPlan.h"
 +#include "GgufCli.h"
 +#include "WindowsEngineManifest.h"
++#include "JobWorkspace.h"
++#include "WavChunk.h"
 +#include "AudioVerify.h"
 +#include "OutputPath.h"
 +#include "OutputTransaction.h"
@@ -6823,7 +6825,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
 --- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
 +++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
-@@ -1,185 +1,185 @@
+@@ -1,185 +1,190 @@
 -<?xml version="1.0" encoding="utf-8"?>
 -<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
 -  <ItemGroup Label="ProjectConfigurations">
@@ -7130,6 +7132,11 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
 +    <ClInclude Include="EngineManifest.h" />
 +    <ClInclude Include="WindowsFileHash.h" />
 +    <ClInclude Include="WindowsEngineManifest.h" />
++    <ClInclude Include="ChunkPlan.h" />
++    <ClInclude Include="JobJournal.h" />
++    <ClInclude Include="JobJournalStore.h" />
++    <ClInclude Include="JobWorkspace.h" />
++    <ClInclude Include="WavChunk.h" />
 +    <ClInclude Include="TechnicalRefinement.h" />
 +    <ClInclude Include="SileroVad.h" />
 +    <ClInclude Include="Utils\miscUtils.h" />
@@ -7199,7 +7206,7 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 --- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 +++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
-@@ -1,175 +1,175 @@
+@@ -1,175 +1,180 @@
 -<?xml version="1.0" encoding="utf-8"?>
 -<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
 -  <ItemGroup>
@@ -7448,6 +7455,11 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
 +    <ClInclude Include="EngineManifest.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="WindowsFileHash.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="WindowsEngineManifest.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="ChunkPlan.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="JobJournal.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="JobJournalStore.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="JobWorkspace.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="WavChunk.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="TranscriptionOutcome.h">
 +      <Filter>Header Files</Filter>
 +    </ClInclude>
