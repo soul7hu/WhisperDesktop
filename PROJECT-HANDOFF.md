@@ -163,3 +163,5 @@ The previous reliability notes list additional unresolved areas, including full 
 
 - WAV chunk slicing now handles allocation failure explicitly, returning `E_OUTOFMEMORY` rather than allowing an exception to escape a `noexcept` function and terminate the application.
 - Completed-workspace cleanup now guards dynamic allocations and uses an RAII search handle so an allocation failure cannot terminate a completed transcription or leak the directory-search handle. Cleanup remains best-effort if the system cannot delete a file.
+- Both fixes are folded directly into `patches/32-chunk-resume-foundation.patch`, where the two files are first introduced. This keeps the clean-source reconstruction deterministic and avoids a follow-up patch targeting an intermediate file state.
+- Build #298 exposed the previous patch-layering mistake during clean reconstruction; portable tests passed, but the Windows clean-source stage rejected the extra patch. The follow-up approach removes patch 35 and applies these changes as part of patch 32.
