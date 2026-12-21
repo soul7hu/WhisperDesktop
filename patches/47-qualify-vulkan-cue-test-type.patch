@@ -1,0 +1,9 @@
+diff --git a/Tools/PortableTests/EngineManifestTests.cpp b/Tools/PortableTests/EngineManifestTests.cpp
+--- a/Tools/PortableTests/EngineManifestTests.cpp
++++ b/Tools/PortableTests/EngineManifestTests.cpp
+@@ -196,7 +196,7 @@
+ 		CHECK( emptySegments.cues().empty() );
+ 
+-		std::vector<VulkanCli::Cue> srtCues;
++		std::vector<WhisperDesktop::VulkanCli::Cue> srtCues;
+ 		CHECK( parseSrtResult( "", srtCues ) && srtCues.empty() );

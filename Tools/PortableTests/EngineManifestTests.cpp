@@ -196,7 +196,7 @@ int main()
 			"{\"file\":\"chunk.wav\",\"segments\":[]}\n", "chunk.wav" ) );
 		CHECK( emptySegments.cues().empty() );
 
-		std::vector<VulkanCli::Cue> srtCues;
+		std::vector<WhisperDesktop::VulkanCli::Cue> srtCues;
 		CHECK( parseSrtResult( "", srtCues ) && srtCues.empty() );
 		CHECK( parseSrtResult( " \t\r\n", srtCues ) && srtCues.empty() );
 		CHECK( !parseSrtResult( "not an SRT result", srtCues ) && srtCues.empty() );
