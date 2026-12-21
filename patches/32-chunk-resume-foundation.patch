@@ -7009,6 +7009,7 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
 -             Condition="Exists('$(SolutionDir)packages\Microsoft.Web.WebView2.1.0.4402.50\build\native\Microsoft.Web.WebView2.targets')" />
 -  </ImportGroup>
 -</Project>
+\ No newline at end of file
 +<?xml version="1.0" encoding="utf-8"?>
 +<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
 +  <ItemGroup Label="ProjectConfigurations">
@@ -7194,6 +7195,7 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
 +             Condition="Exists('$(SolutionDir)packages\Microsoft.Web.WebView2.1.0.4402.50\build\native\Microsoft.Web.WebView2.targets')" />
 +  </ImportGroup>
 +</Project>
+\ No newline at end of file
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 --- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 +++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
@@ -7373,6 +7375,7 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
 -    <Text Include="Readme.txt" />
 -  </ItemGroup>
 -</Project>
+\ No newline at end of file
 +<?xml version="1.0" encoding="utf-8"?>
 +<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
 +  <ItemGroup>
@@ -7548,6 +7551,7 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
 +    <Text Include="Readme.txt" />
 +  </ItemGroup>
 +</Project>
+\ No newline at end of file
 diff --git a/Examples/WhisperDesktop/ChunkPlan.h b/Examples/WhisperDesktop/ChunkPlan.h
 new file mode 100644
 --- /dev/null
