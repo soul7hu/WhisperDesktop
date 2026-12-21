@@ -509,7 +509,16 @@ namespace WhisperDesktop { namespace AudioVerify
 
 		enum class Verdict { Kept, Replaced, Skipped };
 		inline const char* verdictName(Verdict v){return v==Verdict::Replaced?"replaced":v==Verdict::Kept?"kept":"left unchanged";}
-		struct Entry{Suspect suspect;Verdict verdict=Verdict::Skipped;double textSimilarity=-1,audioRatio=-1,meanProbability=-1;int attempts=0;std::string reason,before,after;};
+		struct Entry
+		{
+			Suspect suspect;
+			Verdict verdict = Verdict::Skipped;
+			double textSimilarity = -1, audioRatio = -1, meanProbability = -1;
+			int attempts = 0;
+			bool hasAudioPair = false;
+			uint64_t audioABegin = 0, audioAEnd = 0, audioBBegin = 0, audioBEnd = 0;
+			std::string reason, before, after;
+		};
 		struct Report
 		{
 			std::vector<Entry> entries;
@@ -635,20 +644,60 @@ namespace WhisperDesktop { namespace AudioVerify
 			return dist[ dist.size() / 2 ];
 		}
 
-		// Match repeated textual members against each other, not adjacent lines in an A/B refrain.
-		inline AudioEvidence repeatEvidence(const std::vector<Cue>& cues,size_t first,size_t last,double baseline,const float* pcm,size_t samples,const Options& o,double& ratio)
+		struct AudioPair
 		{
-			ratio=-1;if(baseline<=0||last<=first+1)return AudioEvidence::Unknown;
-			std::vector<double> ratios;std::vector<std::u32string> norm(last-first);std::vector<Features> feat(last-first);
-			for(size_t i=first;i<last;i++){norm[i-first]=normalize(cues[i].text);feat[i-first]=cueFeatures(pcm,samples,cues[i]);}
-			for(size_t i=first;i<last&&ratios.size()<12;i++)for(size_t j=i+1;j<last&&ratios.size()<12;j++)
+			std::size_t first = (std::numeric_limits<std::size_t>::max)();
+			std::size_t second = (std::numeric_limits<std::size_t>::max)();
+		};
+
+		// Match repeated textual members against each other, not adjacent lines in an A/B refrain.
+		// Return the pair nearest the median DTW ratio so the review UI can play the evidence used.
+		inline AudioEvidence repeatEvidence( const std::vector<Cue>& cues, size_t first, size_t last,
+			double baseline, const float* pcm, size_t samples, const Options& o,
+			double& ratio, AudioPair& selectedPair )
+		{
+			ratio = -1;
+			selectedPair = {};
+			if( baseline <= 0 || last <= first + 1 )
+				return AudioEvidence::Unknown;
+
+			struct PairDistance { double ratio; size_t first, second; };
+			std::vector<PairDistance> ratios;
+			std::vector<std::u32string> norm( last - first );
+			std::vector<Features> feat( last - first );
+			for( size_t i = first; i < last; i++ )
 			{
-				if(!similarAtLeast(norm[i-first],norm[j-first],o.loopSimilarity))continue;
-				const double a=(double)feat[i-first].count(),b=(double)feat[j-first].count();if(a<30||b<30||std::max(a,b)/std::min(a,b)>1.5)continue;
-				const double d=dtwDistance(feat[i-first],feat[j-first]);if(d>0)ratios.push_back(d/baseline);
+				norm[ i - first ] = normalize( cues[ i ].text );
+				feat[ i - first ] = cueFeatures( pcm, samples, cues[ i ] );
 			}
-			if(ratios.empty())return AudioEvidence::Unknown;std::sort(ratios.begin(),ratios.end());ratio=ratios[ratios.size()/2];
-			if(ratio<=o.sameAudioRatio)return AudioEvidence::Same;if(ratio>=o.differentAudioRatio)return AudioEvidence::Different;return AudioEvidence::Unclear;
+			for( size_t i = first; i < last && ratios.size() < 12; i++ )
+				for( size_t j = i + 1; j < last && ratios.size() < 12; j++ )
+				{
+					if( !similarAtLeast( norm[ i - first ], norm[ j - first ], o.loopSimilarity ) )
+						continue;
+					const double a = static_cast<double>( feat[ i - first ].count() );
+					const double b = static_cast<double>( feat[ j - first ].count() );
+					if( a < 30 || b < 30 || std::max( a, b ) / std::min( a, b ) > 1.5 )
+						continue;
+					const double distance = dtwDistance( feat[ i - first ], feat[ j - first ] );
+					if( distance > 0 )
+						ratios.push_back( { distance / baseline, i, j } );
+				}
+			if( ratios.empty() )
+				return AudioEvidence::Unknown;
+
+			std::sort( ratios.begin(), ratios.end(), []( const PairDistance& a, const PairDistance& b )
+			{
+				return a.ratio < b.ratio;
+			} );
+			const PairDistance& median = ratios[ ratios.size() / 2 ];
+			ratio = median.ratio;
+			selectedPair = { median.first, median.second };
+			if( ratio <= o.sameAudioRatio )
+				return AudioEvidence::Same;
+			if( ratio >= o.differentAudioRatio )
+				return AudioEvidence::Different;
+			return AudioEvidence::Unclear;
 		}
 		template<class Edit>
 		inline void applyTransactionally( std::vector<Cue>& cues, Edit edit )
@@ -675,7 +724,17 @@ namespace WhisperDesktop { namespace AudioVerify
 			if(cancelled&&cancelled()){rep.cancelled=true;return rep;}
 			Entry e;e.suspect=s;e.before=detail::clip(detail::joinText(cues,s.first,s.last));const auto original=detail::joinNorm(cues,s.first,s.last);
 			if(!baselineDone){baseline=detail::baselineDistance(cues,excluded,pcm,samples);baselineDone=true;}
-			const detail::AudioEvidence audio=detail::repeatEvidence(cues,s.first,s.last,baseline,pcm,samples,o,e.audioRatio);
+			detail::AudioPair audioPair;
+			const detail::AudioEvidence audio = detail::repeatEvidence(
+				cues, s.first, s.last, baseline, pcm, samples, o, e.audioRatio, audioPair );
+			if( audioPair.first < cues.size() && audioPair.second < cues.size() )
+			{
+				e.hasAudioPair = true;
+				e.audioABegin = cues[ audioPair.first ].begin;
+				e.audioAEnd = cues[ audioPair.first ].end;
+				e.audioBBegin = cues[ audioPair.second ].begin;
+				e.audioBEnd = cues[ audioPair.second ].end;
+			}
 			if(audio==detail::AudioEvidence::Same){e.verdict=Verdict::Kept;e.reason="matching repeated-text cues have similar audio; original refrain preserved";rep.kept++;rep.entries.push_back(std::move(e));continue;}
 			if(audio!=detail::AudioEvidence::Different){rep.unresolved=true;e.verdict=Verdict::Kept;e.reason=audio==detail::AudioEvidence::Unclear?"audio comparison is inconclusive; original span preserved":"not enough comparable repeated audio or baseline data; original span preserved";rep.unchanged++;rep.entries.push_back(std::move(e));continue;}
 			const double lengths[3]={o.maxClipSeconds,10.0,5.0};Candidate best;bool clean=false;

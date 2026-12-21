@@ -225,7 +225,10 @@ namespace AudioVerifyTests
 			{World g;g.silence(1);for(int i=0;i<12;i++){g.say(sentence(i+40),g.randomSyllables(10));g.silence(0.5);}const std::vector<int>a={2,5,8,1,4,7,0,3,6,9},b={9,6,3,0,7,4,1,8,5,2};
 				for(int i=0;i<3;i++){g.say("we shall overcome someday",a,1.0+0.02*i);g.silence(0.2);g.say("we will keep on moving forward",b,1.0+0.02*i);g.silence(0.5);}for(int i=0;i<12;i++){g.say(sentence(i+70),g.randomSyllables(10));g.silence(0.5);}
 				std::vector<Cue> c;for(const Spoken& s:g.spoken)c.push_back(cue(s.begin,s.end,s.text));const auto before=c;const SpeechMap gm=analyseEnergy(g.data(),g.size());const Report r=verify(c,g.data(),g.size(),gm,truthDecoder(g));
-				AV_CHECK(r.suspects==1&&r.kept==1&&!r.changed()&&c.size()==before.size());AV_CHECK(r.entries[0].audioRatio>=0&&r.entries[0].audioRatio<=0.70);}
+				AV_CHECK(r.suspects==1&&r.kept==1&&!r.changed()&&c.size()==before.size());AV_CHECK(r.entries[0].audioRatio>=0&&r.entries[0].audioRatio<=0.70);
+				AV_CHECK(r.entries[0].hasAudioPair);
+				AV_CHECK(r.entries[0].audioAEnd>r.entries[0].audioABegin&&r.entries[0].audioBEnd>r.entries[0].audioBBegin);
+				AV_CHECK(r.entries[0].audioABegin<r.entries[0].audioBBegin);}
 			// No audio baseline: no decode and no changes.
 			{auto c=truth;for(int i=4;i<10;i++)c[i].text="thank you for watching";const auto before=c;for(size_t i=0;i<c.size();i++)if(i<4||i>=10)c[i].end=c[i].begin+toTicks(1.0);const auto original=c;int calls=0;
 				const Report r=verify(c,w.data(),w.size(),map,truthDecoder(w,&calls));AV_CHECK(r.unchanged==1&&!r.changed()&&c.size()==original.size()&&c[4].text==before[4].text&&c[4].begin==original[4].begin&&calls==0);}

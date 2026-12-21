@@ -48,7 +48,7 @@ unimplemented work has been completed.
 - Show the planned engine and explain why it was chosen.
 - Preview the exact destination and explicit Replace / Save numbered copy choices.
 - Replace completion pop-ups with an in-window result panel.
-- Add a review surface for preserved, repaired and uncertain spans with audio A/B.
+- Add a review surface for preserved, repaired and uncertain spans with audio A/B. The native review window shows timestamped decisions, reasons and before/heard text; it plays the representative A/B clips used by the repeat verifier and separately lists built-in Whisper uncertain intervals. It reuses the existing RTL-aware transcript editor rather than replacing it.
 - Extend the existing RTL-aware transcript editor; do not replace working functionality.
 - Add queueing, drag-and-drop, headless jobs and a model manager after the job system is stable.
 
@@ -102,3 +102,5 @@ future Rust utility or headless component if a concrete benefit justifies it.
 - The “Open transcript” action is available only when the job has successfully published a transcript file. It opens that exact path using the user's default Windows application.
 - When a destination already exists, the prompt shows the exact path and offers Replace, a numbered copy, or Cancel. The existing transactional publish still protects the previous file until the new transcript is complete.
 - The existing RTL-aware transcript editor and terminology review remain the editing surface; this stage extends the surrounding workflow rather than replacing that editor.
+
+- Stage 4 audio review: retain the median repeated-cue comparison pair in each verifier entry; expose preserved/repaired spans and built-in Whisper uncertain intervals in a native review window; generate short temporary PCM previews only from audio already resident in memory. Preview files are removed on the next job or when the transcription window closes.

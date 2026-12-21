@@ -8,6 +8,7 @@
 #include "JobWorkspace.h"
 #include "WavChunk.h"
 #include "AudioVerify.h"
+#include "AudioReviewStorage.h"
 #include "OutputPath.h"
 #include "OutputTransaction.h"
 #include "TranscriptionOutcome.h"
@@ -17,7 +18,9 @@
 #include <new>
 #include <cstdio>
 #include <shellapi.h>
+#include <mmsystem.h>
 #pragma comment(lib, "Shell32.lib")
+#pragma comment(lib, "Winmm.lib")
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
@@ -44,6 +47,7 @@ HRESULT TranscribeDlg::show()
 
 TranscribeDlg::~TranscribeDlg()
 {
+	clearAudioReview();
 	if( resumeWorkspaceLease != INVALID_HANDLE_VALUE )
 		WhisperDesktop::JobWorkspace::releaseLease( resumeWorkspaceLease );
 }
@@ -219,6 +223,8 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 	resultSummary.SetWindowText( L"No transcription has been completed yet. The latest result will appear here." );
 	openResultButton.ShowWindow( SW_HIDE );
 	openResultButton.EnableWindow( FALSE );
+	reviewAudioButton.ShowWindow( SW_HIDE );
+	reviewAudioButton.EnableWindow( FALSE );
 	printModelDescription();
 	languageSelector.initialize( m_hWnd, IDC_LANGUAGE, appState );
 	cbConsole.initialize( m_hWnd, IDC_CONSOLE, appState );
@@ -1161,6 +1167,213 @@ void TranscribeDlg::onOpenResult()
 			HRESULT_FROM_WIN32( ERROR_GEN_FAILURE ) );
 }
 
+
+namespace
+{
+	static std::wstring audioReviewTime( std::uint64_t ticks )
+	{
+		const std::uint64_t ms = ticks / 10000;
+		wchar_t text[ 64 ]{};
+		swprintf_s( text, L"%02llu:%02llu:%02llu.%03llu",
+			static_cast<unsigned long long>( ms / 3600000 ),
+			static_cast<unsigned long long>( ms / 60000 % 60 ),
+			static_cast<unsigned long long>( ms / 1000 % 60 ),
+			static_cast<unsigned long long>( ms % 1000 ) );
+		return text;
+	}
+
+	class AudioReviewDlg :
+		public CDialogImpl<AudioReviewDlg>
+	{
+		const std::vector<WhisperDesktop::AudioReviewItem>& items;
+
+		void updateSelection()
+		{
+			const int selected = static_cast<int>( ::SendDlgItemMessageW(
+				m_hWnd, IDC_AUDIO_REVIEW_LIST, LB_GETCURSEL, 0, 0 ) );
+			if( selected < 0 || static_cast<std::size_t>( selected ) >= items.size() )
+			{
+				::SetDlgItemTextW( m_hWnd, IDC_AUDIO_REVIEW_DETAIL, L"Select a review item." );
+				::EnableWindow( GetDlgItem( IDC_AUDIO_REVIEW_PLAY_A ), FALSE );
+				::EnableWindow( GetDlgItem( IDC_AUDIO_REVIEW_PLAY_B ), FALSE );
+				return;
+			}
+
+			const auto& item = items[ static_cast<std::size_t>( selected ) ];
+			std::wstring detail;
+			detail += item.label;
+			if( item.endTicks > item.beginTicks )
+			{
+				detail += L"\r\nTime range: ";
+				detail += audioReviewTime( item.beginTicks );
+				detail += L" – ";
+				detail += audioReviewTime( item.endTicks );
+			}
+			detail += L"\r\nDecision: ";
+			detail += item.decision;
+			if( !item.reason.empty() )
+			{
+				detail += L"\r\n\r\nEvidence:\r\n";
+				detail += item.reason;
+			}
+			if( !item.before.empty() )
+			{
+				detail += L"\r\n\r\nOriginal text:\r\n";
+				detail += item.before;
+			}
+			if( !item.after.empty() )
+			{
+				detail += L"\r\n\r\nFresh audio decode:\r\n";
+				detail += item.after;
+			}
+			if( item.audioBEndTicks > item.audioBBeginTicks )
+			{
+				detail += L"\r\n\r\nCompared audio A: ";
+				detail += audioReviewTime( item.audioABeginTicks );
+				detail += L" – ";
+				detail += audioReviewTime( item.audioAEndTicks );
+				detail += L"\r\nCompared audio B: ";
+				detail += audioReviewTime( item.audioBBeginTicks );
+				detail += L" – ";
+				detail += audioReviewTime( item.audioBEndTicks );
+			}
+			else if( item.audioAPath.empty() )
+			{
+				detail += L"\r\n\r\nAudio preview is unavailable for this item.";
+			}
+
+			::SetDlgItemTextW( m_hWnd, IDC_AUDIO_REVIEW_DETAIL, detail.c_str() );
+			::EnableWindow( GetDlgItem( IDC_AUDIO_REVIEW_PLAY_A ), !item.audioAPath.empty() );
+			::EnableWindow( GetDlgItem( IDC_AUDIO_REVIEW_PLAY_B ), !item.audioBPath.empty() );
+			::SetDlgItemTextW( m_hWnd, IDC_AUDIO_REVIEW_PLAY_A,
+				item.kind == WhisperDesktop::AudioReviewKind::UncertainInterval
+					? L"Play interval" : L"Play A" );
+		}
+
+		void stopPlayback()
+		{
+			PlaySoundW( nullptr, nullptr, 0 );
+		}
+
+	public:
+		enum { IDD = IDD_AUDIO_REVIEW };
+		explicit AudioReviewDlg( const std::vector<WhisperDesktop::AudioReviewItem>& reviewItems )
+			: items( reviewItems ) { }
+
+		BEGIN_MSG_MAP( AudioReviewDlg )
+			MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
+			COMMAND_HANDLER( IDC_AUDIO_REVIEW_LIST, LBN_SELCHANGE, OnSelection )
+			COMMAND_ID_HANDLER( IDC_AUDIO_REVIEW_PLAY_A, OnPlayA )
+			COMMAND_ID_HANDLER( IDC_AUDIO_REVIEW_PLAY_B, OnPlayB )
+			COMMAND_ID_HANDLER( IDC_AUDIO_REVIEW_STOP, OnStop )
+			COMMAND_ID_HANDLER( IDOK, OnClose )
+			COMMAND_ID_HANDLER( IDCANCEL, OnClose )
+			MSG_WM_CLOSE( OnWmClose )
+		END_MSG_MAP()
+
+		LRESULT OnInitDialog( UINT, WPARAM, LPARAM, BOOL& handled )
+		{
+			handled = TRUE;
+			::SetWindowTextW( m_hWnd, L"Review audio verification" );
+			CenterWindow();
+			for( const auto& item : items )
+			{
+				std::wstring row = item.label;
+				if( !item.decision.empty() )
+				{
+					row += L" — ";
+					row += item.decision;
+				}
+				::SendDlgItemMessageW( m_hWnd, IDC_AUDIO_REVIEW_LIST, LB_ADDSTRING, 0,
+					reinterpret_cast<LPARAM>( row.c_str() ) );
+			}
+			if( !items.empty() )
+				::SendDlgItemMessageW( m_hWnd, IDC_AUDIO_REVIEW_LIST, LB_SETCURSEL, 0, 0 );
+			updateSelection();
+			return TRUE;
+		}
+
+		LRESULT OnSelection( WORD, WORD, HWND, BOOL& )
+		{
+			stopPlayback();
+			updateSelection();
+			return 0;
+		}
+		LRESULT OnPlayA( WORD, WORD, HWND, BOOL& )
+		{
+			const int selected = static_cast<int>( ::SendDlgItemMessageW(
+				m_hWnd, IDC_AUDIO_REVIEW_LIST, LB_GETCURSEL, 0, 0 ) );
+			if( selected >= 0 && static_cast<std::size_t>( selected ) < items.size() &&
+				!items[ static_cast<std::size_t>( selected ) ].audioAPath.empty() )
+			{
+				stopPlayback();
+				PlaySoundW( items[ static_cast<std::size_t>( selected ) ].audioAPath.c_str(),
+					nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT );
+			}
+			return 0;
+		}
+		LRESULT OnPlayB( WORD, WORD, HWND, BOOL& )
+		{
+			const int selected = static_cast<int>( ::SendDlgItemMessageW(
+				m_hWnd, IDC_AUDIO_REVIEW_LIST, LB_GETCURSEL, 0, 0 ) );
+			if( selected >= 0 && static_cast<std::size_t>( selected ) < items.size() &&
+				!items[ static_cast<std::size_t>( selected ) ].audioBPath.empty() )
+			{
+				stopPlayback();
+				PlaySoundW( items[ static_cast<std::size_t>( selected ) ].audioBPath.c_str(),
+					nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT );
+			}
+			return 0;
+		}
+		LRESULT OnStop( WORD, WORD, HWND, BOOL& )
+		{
+			stopPlayback();
+			return 0;
+		}
+		LRESULT OnClose( WORD, WORD, HWND, BOOL& )
+		{
+			stopPlayback();
+			EndDialog( IDOK );
+			return 0;
+		}
+		void OnWmClose()
+		{
+			stopPlayback();
+			EndDialog( IDCANCEL );
+		}
+	};
+}
+
+
+void TranscribeDlg::clearAudioReview() noexcept
+{
+	PlaySoundW( nullptr, nullptr, 0 );
+	if( !transcribeArgs.audioReviewFolder.IsEmpty() )
+	{
+		const std::wstring folder( (LPCWSTR)transcribeArgs.audioReviewFolder,
+			static_cast<std::size_t>( transcribeArgs.audioReviewFolder.GetLength() ) );
+		WhisperDesktop::AudioReviewStorage::removeFolder( folder );
+	}
+	transcribeArgs.audioReviewFolder.Empty();
+	transcribeArgs.audioReviewItems.clear();
+	if( reviewAudioButton.IsWindow() )
+	{
+		reviewAudioButton.EnableWindow( FALSE );
+		reviewAudioButton.ShowWindow( SW_HIDE );
+	}
+}
+
+void TranscribeDlg::onReviewAudio()
+{
+	if( transcribeArgs.audioReviewItems.empty() )
+		return;
+	AudioReviewDlg dialog( transcribeArgs.audioReviewItems );
+	const INT_PTR result = dialog.DoModal( m_hWnd );
+	if( result == -1 )
+		transcribeError( L"Could not open the audio review window.",
+			HRESULT_FROM_WIN32( GetLastError() ) );
+}
+
 void TranscribeDlg::onTranscribe()
 {
 	switch( transcribeArgs.visualState.load( std::memory_order_relaxed ) )
@@ -1291,6 +1504,7 @@ void TranscribeDlg::onTranscribe()
 		return;
 	}
 	transcribeArgs.jobId = job.id;
+	clearAudioReview();
 	if( !jobCoordinator.transition( job.id, WhisperDesktop::JobState::Running ) )
 	{
 		jobCoordinator.finishJob( job.id, WhisperDesktop::JobState::Failed );
@@ -1301,6 +1515,8 @@ void TranscribeDlg::onTranscribe()
 	resultSummary.SetWindowText( L"Transcription is running. The completed result will appear here." );
 	openResultButton.ShowWindow( SW_HIDE );
 	openResultButton.EnableWindow( FALSE );
+	reviewAudioButton.ShowWindow( SW_HIDE );
+	reviewAudioButton.EnableWindow( FALSE );
 	setPending( true );
 	::SetWindowText( GetDlgItem( IDC_PENDING_TEXT ), L"Starting transcription..." );
 	progressBar.PostMessage( PBM_SETPOS, 0, 0 );
@@ -1457,6 +1673,9 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL
 	}
 	work.wait();
 	setPending( false );
+	const bool hasAudioReview = !transcribeArgs.audioReviewItems.empty();
+	reviewAudioButton.EnableWindow( hasAudioReview );
+	reviewAudioButton.ShowWindow( hasAudioReview ? SW_SHOW : SW_HIDE );
 	updateVulkanControls();
 	transcribeButton.SetWindowText( L"Transcribe" );
 	transcribeButton.EnableWindow( TRUE );
@@ -2039,6 +2258,148 @@ namespace
 			file.Close();
 			if( temporaryCreated ) DeleteFileW( temporaryPath );
 			return E_FAIL;
+		}
+	}
+
+
+	static std::wstring audioReviewWide( const std::string& value )
+	{
+		if( value.empty() )
+			return {};
+		const int required = MultiByteToWideChar( CP_UTF8, MB_ERR_INVALID_CHARS,
+			value.data(), static_cast<int>( value.size() ), nullptr, 0 );
+		if( required <= 0 )
+			return {};
+		std::wstring result( static_cast<std::size_t>( required ), L'\0' );
+		if( MultiByteToWideChar( CP_UTF8, MB_ERR_INVALID_CHARS, value.data(),
+			static_cast<int>( value.size() ), result.data(), required ) != required )
+			return {};
+		return result;
+	}
+
+	static bool ensureAudioReviewFolder( CString& folder, std::uint64_t jobId ) noexcept
+	{
+		if( !folder.IsEmpty() )
+			return true;
+		std::wstring path;
+		if( FAILED( WhisperDesktop::AudioReviewStorage::ensureFolder( jobId, path ) ) )
+			return false;
+		folder = path.c_str();
+		return true;
+	}
+
+	static void appendAudioReviewReport(
+		std::vector<WhisperDesktop::AudioReviewItem>& items,
+		CString& folder, std::uint64_t jobId,
+		const WhisperDesktop::AudioVerify::Report& report,
+		const float* pcm, std::size_t sampleCount ) noexcept
+	{
+		using namespace WhisperDesktop;
+		try
+		{
+			if( report.entries.empty() )
+			{
+				if( !report.tooBroken && !report.verificationFailed && !report.audioNotChecked &&
+					!report.unresolved && !report.decoderUnavailable )
+					return;
+				AudioReviewItem item;
+				item.kind = AudioReviewKind::VerificationNotice;
+				item.label = L"Audio verification notice";
+				item.decision = report.audioNotChecked ? L"Not checked" :
+					( report.verificationFailed ? L"Verification failed" :
+						( report.tooBroken ? L"Too many suspicious spans" : L"Unresolved" ) );
+				item.reason = audioReviewWide( report.summary() );
+				if( item.reason.empty() )
+					item.reason = L"Audio verification could not produce a span-level result.";
+				items.push_back( std::move( item ) );
+				return;
+			}
+
+			for( const auto& entry : report.entries )
+			{
+				AudioReviewItem item;
+				item.kind = AudioReviewKind::RepeatedSpan;
+				item.beginTicks = entry.suspect.begin;
+				item.endTicks = entry.suspect.end;
+				item.label = L"Repeated text: ";
+				item.label += audioReviewWide( AudioVerify::Report::clock( entry.suspect.begin ) );
+				item.label += L" – ";
+				item.label += audioReviewWide( AudioVerify::Report::clock( entry.suspect.end ) );
+				item.decision = entry.verdict == AudioVerify::Verdict::Replaced
+					? L"Repaired" : entry.verdict == AudioVerify::Verdict::Kept
+						? L"Preserved" : L"Not checked";
+				item.reason = audioReviewWide( entry.reason );
+				item.before = audioReviewWide( entry.before );
+				item.after = audioReviewWide( entry.after );
+
+				if( pcm != nullptr && sampleCount != 0 && ensureAudioReviewFolder( folder, jobId ) )
+				{
+					const std::wstring directory( (LPCWSTR)folder, static_cast<std::size_t>( folder.GetLength() ) );
+					const std::wstring stem = L"review-" + std::to_wstring( items.size() );
+					if( entry.hasAudioPair )
+					{
+						item.audioABeginTicks = entry.audioABegin;
+						item.audioAEndTicks = entry.audioAEnd;
+						item.audioBBeginTicks = entry.audioBBegin;
+						item.audioBEndTicks = entry.audioBEnd;
+						AudioReviewStorage::writeClip( directory, stem + L"-a.wav", pcm, sampleCount,
+							entry.audioABegin, entry.audioAEnd, item.audioAPath );
+						AudioReviewStorage::writeClip( directory, stem + L"-b.wav", pcm, sampleCount,
+							entry.audioBBegin, entry.audioBEnd, item.audioBPath );
+					}
+					else
+					{
+						AudioReviewStorage::writeClip( directory, stem + L"-span.wav", pcm, sampleCount,
+							entry.suspect.begin, entry.suspect.end, item.audioAPath );
+					}
+				}
+				items.push_back( std::move( item ) );
+			}
+		}
+		catch( ... )
+		{
+			// A review surface is optional. It must never affect transcript creation or publication.
+		}
+	}
+
+	static void appendUncertainReviewIntervals(
+		std::vector<WhisperDesktop::AudioReviewItem>& items,
+		CString& folder, std::uint64_t jobId,
+		const Whisper::sTimeInterval* intervals, std::uint32_t count,
+		const float* pcm, std::size_t sampleCount ) noexcept
+	{
+		using namespace WhisperDesktop;
+		if( intervals == nullptr || count == 0 )
+			return;
+		try
+		{
+			for( std::uint32_t i = 0; i < count; ++i )
+			{
+				if( intervals[ i ].end.ticks <= intervals[ i ].begin.ticks )
+					continue;
+				AudioReviewItem item;
+				item.kind = AudioReviewKind::UncertainInterval;
+				item.beginTicks = intervals[ i ].begin.ticks;
+				item.endTicks = intervals[ i ].end.ticks;
+				item.label = L"Uncertain decoder interval: ";
+				item.label += audioReviewWide( AudioVerify::Report::clock( item.beginTicks ) );
+				item.label += L" – ";
+				item.label += audioReviewWide( AudioVerify::Report::clock( item.endTicks ) );
+				item.decision = L"Needs review";
+				item.reason = L"Whisper exhausted its retry attempts for this interval. It is not assumed to be silence.";
+				if( pcm != nullptr && sampleCount != 0 && ensureAudioReviewFolder( folder, jobId ) )
+				{
+					const std::wstring directory( (LPCWSTR)folder, static_cast<std::size_t>( folder.GetLength() ) );
+					const std::wstring fileName = L"uncertain-" + std::to_wstring( items.size() ) + L".wav";
+					AudioReviewStorage::writeClip( directory, fileName, pcm, sampleCount,
+						item.beginTicks, item.endTicks, item.audioAPath );
+				}
+				items.push_back( std::move( item ) );
+			}
+		}
+		catch( ... )
+		{
+			// Preserve the transcription if optional review metadata cannot be allocated.
 		}
 	}
 
@@ -3006,6 +3367,8 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 					transcribeArgs.vulkanUsed = true;
 					return S_OK;
 				}
+				appendAudioReviewReport( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
+					transcribeArgs.jobId, report, auditPcm, auditSamples );
 				if( ( report.tooBroken || report.decoderUnavailable || report.unresolved ) && VulkanCli::repeating( cues ) )
 				{
 					// Nothing could be checked, and the text does repeat: the whole file goes to the built-in engine as before.
@@ -3027,6 +3390,8 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 				skipped.audioNotChecked = true;
 				skipped.statusReason = "the temporary source audio could not be loaded";
 				const std::string summary = skipped.summary();
+				appendAudioReviewReport( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
+					transcribeArgs.jobId, skipped, nullptr, 0 );
 				if( !notes.IsEmpty() ) notes += L"\n";
 				notes += CString( CA2W( summary.c_str(), CP_UTF8 ) );
 				appendAuditWriteWarning( notes, writeAuditReport( transcribeArgs.pathOutput, skipped ) );
@@ -3515,7 +3880,10 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 			skipped.audioNotChecked = true;
 			skipped.statusReason = "the source audio decoder returned no samples";
 			const std::string summary = skipped.summary();
-			if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"\n";
+			appendAudioReviewReport( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
+				transcribeArgs.jobId, skipped, nullptr, 0 );
+			if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"
+";
 			transcribeArgs.vadNote += CString( CA2W( summary.c_str(), CP_UTF8 ) );
 			appendAuditWriteWarning( transcribeArgs.vadNote, writeAuditReport( transcribeArgs.pathOutput, skipped ) );
 			return;
@@ -3524,6 +3892,8 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 		postJobStage( transcribeStageVerifyingAudio );
 		const auto report = auditCues( cues, pcm, samples, appState.model, transcribeArgs.language,
 			transcribeArgs.translate, transcribeArgs.cancelRequested, speech );
+		appendAudioReviewReport( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
+			transcribeArgs.jobId, report, pcm, samples );
 		const std::string summary = report.summary();
 		if( !summary.empty() )
 		{
@@ -3670,6 +4040,9 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 		appendUncertainIntervalsNote( transcribeArgs.vadNote,
 			sourceUncertain.empty() ? nullptr : sourceUncertain.data(),
 			static_cast<uint32_t>( sourceUncertain.size() ) );
+		appendUncertainReviewIntervals( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
+			transcribeArgs.jobId, sourceUncertain.empty() ? nullptr : sourceUncertain.data(),
+			static_cast<uint32_t>( sourceUncertain.size() ), pcm, sampleCount );
 
 		CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
 		CHECK_EX( context->timingsPrint() );
@@ -3721,6 +4094,10 @@ fullFileTranscription:
 	uint32_t uncertainCount = 0;
 	CHECK_EX( context->getUncertainIntervals( uncertainIntervals, uncertainCount ) );
 	appendUncertainIntervalsNote( transcribeArgs.vadNote, uncertainIntervals, uncertainCount );
+	appendUncertainReviewIntervals( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
+		transcribeArgs.jobId, uncertainIntervals, uncertainCount,
+		fullBuffer ? fullBuffer->getPcmMono() : nullptr,
+		fullBuffer ? fullBuffer->countSamples() : 0 );
 
 	CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
 	CHECK_EX( context->timingsPrint() );

@@ -2,7 +2,9 @@
 #include <atomic>
 #include <cstddef>
 #include <string>
+#include <vector>
 #include <atlfile.h>
+#include "AudioReview.h"
 #include "AppState.h"
 #include "Utils/WTL/atlddx.h"
 #include "Utils/WTL/atlcrack.h"
@@ -41,6 +43,7 @@ public:
 		ON_BUTTON_CLICK( IDC_TRANSCRIBE, onTranscribe )
 		ON_BUTTON_CLICK( IDC_REFINE_TERMS, onRefineOutput )
 		ON_BUTTON_CLICK( IDC_OPEN_RESULT, onOpenResult )
+		ON_BUTTON_CLICK( IDC_REVIEW_AUDIO, onReviewAudio )
 		ON_BUTTON_CLICK( IDC_VAD_ENABLE, onVadChange )
 		ON_BUTTON_CLICK( IDC_VAD_BROWSE, onBrowseVadModel )
 		ON_BUTTON_CLICK( IDC_CAPTURE, onCapture )
@@ -67,6 +70,7 @@ public:
 		DDX_CONTROL_HANDLE( IDC_RESULT_GROUP, resultGroup )
 		DDX_CONTROL_HANDLE( IDC_RESULT_SUMMARY, resultSummary )
 		DDX_CONTROL_HANDLE( IDC_OPEN_RESULT, openResultButton )
+		DDX_CONTROL_HANDLE( IDC_REVIEW_AUDIO, reviewAudioButton )
 	END_DDX_MAP()
 
 private:
@@ -110,6 +114,8 @@ private:
 	void onBrowseVadModel();
 	void onRefineOutput();
 	void onOpenResult();
+	void onReviewAudio();
+	void clearAudioReview() noexcept;
 	void onVadChange();
 	void updateVadControls();
 	CButton useInputFolder;
@@ -121,6 +127,7 @@ private:
 	CStatic resultGroup;
 	CEdit resultSummary;
 	CButton openResultButton;
+	CButton reviewAudioButton;
 	void populateOutputFormats();
 
 	LRESULT onOutFormatChange( UINT, INT, HWND, BOOL& bHandled );
@@ -172,6 +179,9 @@ private:
 		CString pathVadModel;
 		// Shown after the run: what the speech detection did
 		CString vadNote;
+		// Read-only audio verification and uncertain-decode review data from the most recent job.
+		std::vector<WhisperDesktop::AudioReviewItem> audioReviewItems;
+		CString audioReviewFolder;
 		// Length of the audio of a runFull() call, in ticks, to report progress from the segment callback
 		uint64_t progressTicks = 0;
 	};
