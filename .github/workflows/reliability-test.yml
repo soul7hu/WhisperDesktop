@@ -160,6 +160,7 @@ jobs:
           Apply-Patch 'patches/43-vulkan-engine-locator.patch'
           Apply-Patch 'patches/44-vulkan-process-output.patch'
           Apply-Patch 'patches/45-vulkan-chunk-result-validation.patch'
+          Apply-Patch 'patches/46-vulkan-remove-duplicate-result-branches.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           $versionResourcePath = Join-Path $buildDir 'Examples/WhisperDesktop/WhisperDesktop.rc'

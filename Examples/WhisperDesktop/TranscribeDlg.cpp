@@ -2615,12 +2615,6 @@ static HRESULT runVulkanChunks(
 					{
 						loadedSaved = VulkanChunkResult::parseSrtResult( savedData, localCues );
 					}
-					else
-					{
-						localCues = VulkanCli::parseSrt( savedData );
-						loadedSaved = savedData.find_first_not_of( " \t\r\n" ) == std::string::npos ||
-							!localCues.empty();
-					}
 				}
 				if( !loadedSaved )
 				{
@@ -2752,26 +2746,6 @@ static HRESULT runVulkanChunks(
 					return S_FALSE;
 				}
 				if( !VulkanChunkResult::parseSrtResult( processOutput.resultData, localCues ) )
-				{
-					skipReason.Format( L"The SRT result for Vulkan chunk %u was invalid.",
-						static_cast<unsigned>( index + 1 ) );
-					return S_FALSE;
-				}
-			}
-			else
-			{
-				const std::wstring resultPath = workingDirectory + options.outputPrefix + L".srt";
-				const HRESULT resultHr = readWholeFile( CString( resultPath.c_str() ), processOutput.resultData );
-				if( FAILED( resultHr ) )
-				{
-					skipReason.Format( L"The SRT result for Vulkan chunk %u is missing.",
-						static_cast<unsigned>( index + 1 ) );
-					return S_FALSE;
-				}
-				localCues = VulkanCli::parseSrt( processOutput.resultData );
-				if( !processOutput.resultData.empty() &&
-					processOutput.resultData.find_first_not_of( " \t\r\n" ) != std::string::npos &&
-					localCues.empty() )
 				{
 					skipReason.Format( L"The SRT result for Vulkan chunk %u was invalid.",
 						static_cast<unsigned>( index + 1 ) );

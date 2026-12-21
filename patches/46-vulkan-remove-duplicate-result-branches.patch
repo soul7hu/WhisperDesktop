@@ -1,0 +1,46 @@
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -2615,12 +2615,6 @@
+ 					{
+ 						loadedSaved = VulkanChunkResult::parseSrtResult( savedData, localCues );
+ 					}
+-					else
+-					{
+-						localCues = VulkanCli::parseSrt( savedData );
+-						loadedSaved = savedData.find_first_not_of( " \t\r\n" ) == std::string::npos ||
+-							!localCues.empty();
+-					}
+ 				}
+ 				if( !loadedSaved )
+ 				{
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -2752,26 +2752,6 @@
+ 					return S_FALSE;
+ 				}
+ 			}
+-			else
+-			{
+-				const std::wstring resultPath = workingDirectory + options.outputPrefix + L".srt";
+-				const HRESULT resultHr = readWholeFile( CString( resultPath.c_str() ), processOutput.resultData );
+-				if( FAILED( resultHr ) )
+-				{
+-					skipReason.Format( L"The SRT result for Vulkan chunk %u is missing.",
+-						static_cast<unsigned>( index + 1 ) );
+-					return S_FALSE;
+-				}
+-				localCues = VulkanCli::parseSrt( processOutput.resultData );
+-				if( !processOutput.resultData.empty() &&
+-					processOutput.resultData.find_first_not_of( " \t\r\n" ) != std::string::npos &&
+-					localCues.empty() )
+-				{
+-					skipReason.Format( L"The SRT result for Vulkan chunk %u was invalid.",
+-						static_cast<unsigned>( index + 1 ) );
+-					return S_FALSE;
+-				}
+-			}
+ 
+ 			const std::string checkpointName = stem + ( gguf ? ".jsonl" : ".srt" );
+ 			std::string checkpointHash;
