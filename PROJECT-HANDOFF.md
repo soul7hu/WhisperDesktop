@@ -434,3 +434,11 @@ After patch 49, run the full workflow and update this handoff. The next external
 - Marker files verify chunk 0 ran exactly once across restart and chunk 1 ran for the three injected attempts. The pre-existing final transcript remains unchanged after the simulated interruption.
 - No production inference, GPU, CLI argument, chunk policy, or UI code was changed. This is helper-integration test coverage, not a full invocation of the production dialog method and not real-model/GPU validation.
 - Full workflow run, clean reconstruction, Linux sanitizers, and Windows ATL test result are pending.
+
+
+### Patch 49 pre-build review correction — December 21, 2026
+
+- Before the Windows compiler reached the new ATL test, source review caught and corrected the C++ string concatenation in the expected final-output literal (the first literal is now explicitly wrapped in std::string).
+- The interrupted staging-write test now uses sizeof(literal) - 1 instead of a manually counted byte length.
+- The numbered patch 49 was regenerated from the original pre-patch-49 source so the clean patch replay remains the source of truth.
+- This is a pre-build source correction, not a workflow failure. Full validation remains pending on the corrected commit.

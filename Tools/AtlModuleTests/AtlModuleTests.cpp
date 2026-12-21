@@ -420,7 +420,7 @@ namespace
 		{
 			OutputTransaction interrupted;
 			CHECK( SUCCEEDED( interrupted.begin( outputPath ) ) );
-			CHECK( SUCCEEDED( interrupted.file().Write( "unpublished partial result", 27 ) ) );
+			CHECK( SUCCEEDED( interrupted.file().Write( "unpublished partial result", static_cast<DWORD>( sizeof( "unpublished partial result" ) - 1 ) ) ) );
 		}
 		std::string outputData;
 		CHECK( readFile( outputPath, outputData ) && outputData == "previous transcript" );
@@ -497,7 +497,7 @@ namespace
 		// The original destination changes only after both chunks are valid and merged.
 		OutputTransaction completed;
 		CHECK( SUCCEEDED( completed.begin( outputPath ) ) );
-		const std::string published = "1\n00:00:10,000 --> 00:00:12,000\nfirst chunk\n\n" +
+		const std::string published = std::string( "1\n00:00:10,000 --> 00:00:12,000\nfirst chunk\n\n" ) +
 			"2\n00:01:00,000 --> 00:01:02,000\nsecond chunk\n";
 		CHECK( SUCCEEDED( completed.file().Write( published.data(), static_cast<DWORD>( published.size() ) ) ) );
 		CHECK( SUCCEEDED( completed.publishTranscript( true ) ) );
