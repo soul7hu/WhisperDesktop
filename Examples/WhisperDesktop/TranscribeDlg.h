@@ -40,6 +40,7 @@ public:
 		ON_BUTTON_CLICK( IDC_BROWSE_RESULT, onBrowseOutput )
 		ON_BUTTON_CLICK( IDC_TRANSCRIBE, onTranscribe )
 		ON_BUTTON_CLICK( IDC_REFINE_TERMS, onRefineOutput )
+		ON_BUTTON_CLICK( IDC_OPEN_RESULT, onOpenResult )
 		ON_BUTTON_CLICK( IDC_VAD_ENABLE, onVadChange )
 		ON_BUTTON_CLICK( IDC_VAD_BROWSE, onBrowseVadModel )
 		ON_BUTTON_CLICK( IDC_CAPTURE, onCapture )
@@ -63,6 +64,9 @@ public:
 		DDX_CONTROL_HANDLE( IDC_VAD_BROWSE, vadModelBrowse )
 				DDX_CONTROL_HANDLE( IDC_VULKAN_ENABLE, vulkanEnabled )
 		DDX_CONTROL_HANDLE( IDC_TRANSCRIBE_PROGRESS, progressBar );
+		DDX_CONTROL_HANDLE( IDC_RESULT_GROUP, resultGroup )
+		DDX_CONTROL_HANDLE( IDC_RESULT_SUMMARY, resultSummary )
+		DDX_CONTROL_HANDLE( IDC_OPEN_RESULT, openResultButton )
 	END_DDX_MAP()
 
 private:
@@ -105,6 +109,7 @@ private:
 		void updateVulkanControls();
 	void onBrowseVadModel();
 	void onRefineOutput();
+	void onOpenResult();
 	void onVadChange();
 	void updateVadControls();
 	CButton useInputFolder;
@@ -113,6 +118,9 @@ private:
 	CComboBox transcribeOutFormat;
 	CButton transcribeButton;
 	CProgressBarCtrl progressBar;
+	CStatic resultGroup;
+	CEdit resultSummary;
+	CButton openResultButton;
 	void populateOutputFormats();
 
 	LRESULT onOutFormatChange( UINT, INT, HWND, BOOL& bHandled );

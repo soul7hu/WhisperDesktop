@@ -16,6 +16,8 @@
 #include <deque>
 #include <new>
 #include <cstdio>
+#include <shellapi.h>
+#pragma comment(lib, "Shell32.lib")
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
@@ -214,6 +216,9 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 {
 	// First DDX call, hooks up variables to controls.
 	DoDataExchange( false );
+	resultSummary.SetWindowText( L"No transcription has been completed yet. The latest result will appear here." );
+	openResultButton.ShowWindow( SW_HIDE );
+	openResultButton.EnableWindow( FALSE );
 	printModelDescription();
 	languageSelector.initialize( m_hWnd, IDC_LANGUAGE, appState );
 	cbConsole.initialize( m_hWnd, IDC_CONSOLE, appState );
@@ -1137,6 +1142,25 @@ void TranscribeDlg::transcribeError( LPCTSTR text, HRESULT hr )
 	reportError( m_hWnd, text, L"Unable to transcribe audio", hr );
 }
 
+
+void TranscribeDlg::onOpenResult()
+{
+	if( transcribeArgs.format == eOutputFormat::None ||
+		transcribeArgs.pathOutput.IsEmpty() ||
+		!PathFileExists( transcribeArgs.pathOutput ) )
+	{
+		transcribeError( L"The completed transcript file is no longer available.",
+			HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND ) );
+		return;
+	}
+
+	const HINSTANCE result = ShellExecuteW( m_hWnd, L"open",
+		transcribeArgs.pathOutput, nullptr, nullptr, SW_SHOWNORMAL );
+	if( reinterpret_cast<INT_PTR>( result ) <= 32 )
+		transcribeError( L"Windows could not open the transcript with the default application.",
+			HRESULT_FROM_WIN32( ERROR_GEN_FAILURE ) );
+}
+
 void TranscribeDlg::onTranscribe()
 {
 	switch( transcribeArgs.visualState.load( std::memory_order_relaxed ) )
@@ -1206,9 +1230,12 @@ void TranscribeDlg::onTranscribe()
 		transcribeArgs.replaceOutput = false;
 		if( PathFileExists( transcribeArgs.pathOutput ) )
 		{
+			CString prompt;
+			prompt.Format(
+				L"The following output file already exists:\n\n%s\n\nYes: replace it after successful transcription.\nNo: create a numbered copy.\nCancel: keep the current file.",
+				(LPCTSTR)transcribeArgs.pathOutput );
 			const int resp = MessageBox(
-				L"The output file already exists.\n\nYes: replace it after successful transcription.\nNo: create a numbered copy.",
-				L"Output file already exists", MB_ICONQUESTION | MB_YESNO );
+				prompt, L"Output file already exists", MB_ICONQUESTION | MB_YESNOCANCEL );
 			if( resp == IDYES )
 				transcribeArgs.replaceOutput = true;
 			else if( resp == IDNO )
@@ -1271,6 +1298,9 @@ void TranscribeDlg::onTranscribe()
 		return;
 	}
 
+	resultSummary.SetWindowText( L"Transcription is running. The completed result will appear here." );
+	openResultButton.ShowWindow( SW_HIDE );
+	openResultButton.EnableWindow( FALSE );
 	setPending( true );
 	::SetWindowText( GetDlgItem( IDC_PENDING_TEXT ), L"Starting transcription..." );
 	progressBar.PostMessage( PBM_SETPOS, 0, 0 );
@@ -1444,6 +1474,16 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL
 	const HRESULT hr = (HRESULT)wParam;
 	if( FAILED( hr ) )
 	{
+		CString failureSummary = L"Transcription failed.";
+		if( !transcribeArgs.errorMessage.IsEmpty() )
+		{
+			failureSummary += L"
+";
+			failureSummary += transcribeArgs.errorMessage;
+		}
+		resultSummary.SetWindowText( failureSummary );
+		openResultButton.ShowWindow( SW_HIDE );
+		openResultButton.EnableWindow( FALSE );
 		LPCTSTR failMessage = L"Transcribe failed";
 
 		if( transcribeArgs.errorMessage.GetLength() > 0 )
@@ -1464,17 +1504,31 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL
 
 	if( noSpeech && !prematurely )
 	{
-		CString message = L"No speech detected.";
-		if( transcribeArgs.format != eOutputFormat::None )
-			message += L" An empty output file was created.";
-		MessageBox( message, L"Silero VAD", MB_OK | MB_ICONINFORMATION );
+		CString message = L"No speech was detected in the audio.";
+		message += L"\nNo transcript was published; any existing transcript was preserved.";
+		if( !transcribeArgs.vadNote.IsEmpty() )
+		{
+			message += L"\n";
+			message += transcribeArgs.vadNote;
+		}
+		resultSummary.SetWindowText( message );
+		openResultButton.ShowWindow( SW_HIDE );
+		openResultButton.EnableWindow( FALSE );
 		return 0;
 	}
 
 	if( prematurely )
 	{
-		MessageBox( L"Transcription was cancelled. No output was published; any existing transcript was preserved.",
-			L"Transcription stopped", MB_OK | MB_ICONINFORMATION );
+		CString message = L"Transcription was stopped.";
+		message += L"\nNo output was published; any existing transcript was preserved.";
+		if( !transcribeArgs.vadNote.IsEmpty() )
+		{
+			message += L"\n";
+			message += transcribeArgs.vadNote;
+		}
+		resultSummary.SetWindowText( message );
+		openResultButton.ShowWindow( SW_HIDE );
+		openResultButton.EnableWindow( FALSE );
 		return 0;
 	}
 
@@ -1492,17 +1546,27 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL
 	message += L"\nRelative processing speed: ";
 	double mul = (double)media / (double)elapsed;
 	message.AppendFormat( L"%g", mul );
-	// Which engine did the work. A stop before the engine was chosen leaves the line out
+	// Report the engine actually selected by the planner; this distinguishes both Vulkan CLIs.
 	if( transcribeArgs.crispAsrUsed )
 		message += L"\n\nEngine: CrispASR";
-	else if( transcribeArgs.vulkanUsed )
-		message += L"\n\nEngine: Vulkan (whisper.cpp)";
-	else if( !transcribeArgs.useVulkan )
-		message += L"\n\nEngine: built-in WhisperDesktop";
-	else if( !transcribeArgs.vulkanSkipReason.IsEmpty() )
+	else if( !transcribeArgs.plannedEngine.IsEmpty() )
 	{
-		message += L"\n\nEngine: built-in WhisperDesktop, not Vulkan\nReason: ";
-		message += transcribeArgs.vulkanSkipReason;
+		message += L"\n\nEngine: ";
+		message += transcribeArgs.plannedEngine;
+		if( !transcribeArgs.vulkanUsed && !transcribeArgs.vulkanSkipReason.IsEmpty() )
+		{
+			message += L"\nVulkan fallback: ";
+			message += transcribeArgs.vulkanSkipReason;
+		}
+	}
+	else if( transcribeArgs.vulkanUsed )
+		message += L"\n\nEngine: Vulkan";
+	else
+		message += L"\n\nEngine: built-in WhisperDesktop";
+	if( transcribeArgs.format != eOutputFormat::None && !transcribeArgs.pathOutput.IsEmpty() )
+	{
+		message += L"\nOutput: ";
+		message += transcribeArgs.pathOutput;
 	}
 	if( !transcribeArgs.vadNote.IsEmpty() )
 	{
@@ -1510,7 +1574,19 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL
 		message += transcribeArgs.vadNote;
 	}
 
-	MessageBox( message, L"Transcribe Completed", MB_OK | MB_ICONINFORMATION );
+	resultSummary.SetWindowText( message );
+	const bool hasPublishedOutput = transcribeArgs.format != eOutputFormat::None &&
+		!transcribeArgs.pathOutput.IsEmpty() && PathFileExists( transcribeArgs.pathOutput );
+	if( hasPublishedOutput )
+	{
+		openResultButton.EnableWindow( TRUE );
+		openResultButton.ShowWindow( SW_SHOW );
+	}
+	else
+	{
+		openResultButton.EnableWindow( FALSE );
+		openResultButton.ShowWindow( SW_HIDE );
+	}
 	return 0;
 }
 

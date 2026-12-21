@@ -93,3 +93,12 @@ future Rust utility or headless component if a concrete benefit justifies it.
 - The current chunk runner launches a separate CLI process for each window, which means the CLI reloads its model per chunk. This is a startup/performance trade-off for independent checkpointing; keeping the classic CLI resident is a possible later optimization.
 - Windows validation now executes file-system smoke tests for output publication (replace refusal, successful replacement, audit sidecar and empty-output preservation), WAV inspection/slicing, exclusive workspace locking, checkpoint hash verification, automatic resume with a refreshed job ID, and checkpoint invalidation after corruption.
 - Added a no-throw scope-exit guard to the C++17 management layer and used it to attempt Vulkan model restoration on every exit path. The direct successful path still reports restore failures normally; exceptional exits no longer bypass the restoration attempt.
+
+
+## Stage 4 — result and review experience
+
+- The transcription dialog keeps the latest result visible in the window, including an initial placeholder, running state, failure, stopped/no-speech outcome, and successful completion.
+- Successful results show the actual engine selected by the planner, media duration, processing time, speed, verification/VAD notes, and the final published output path.
+- The “Open transcript” action is available only when the job has successfully published a transcript file. It opens that exact path using the user's default Windows application.
+- When a destination already exists, the prompt shows the exact path and offers Replace, a numbered copy, or Cancel. The existing transactional publish still protects the previous file until the new transcript is complete.
+- The existing RTL-aware transcript editor and terminology review remain the editing surface; this stage extends the surrounding workflow rather than replacing that editor.

@@ -98,6 +98,9 @@
 #define IDC_LOAD_BACKEND                 1090
 #define IDC_CRISP_OPTIONS                1091
 #define IDC_LOAD_BACKEND_LABEL           1092
+#define IDC_RESULT_SUMMARY              1093
+#define IDC_OPEN_RESULT                 1094
+#define IDC_RESULT_GROUP                1095
 #define IDC_STATIC                      -1
 
 // Next default values for new objects
