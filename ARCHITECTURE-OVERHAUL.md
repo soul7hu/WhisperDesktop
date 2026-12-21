@@ -1,8 +1,10 @@
 # WhisperDesktop architecture overhaul
 
-This document combines the two architecture reviews of `test/reliability-patches` at
-`27b96663443e617e4945cb4f0f4ecc05917bcffc`. It is an implementation plan, not a claim that
-unimplemented work has been completed.
+This document is the consolidated architecture blueprint for the December 20–21, 2026
+WhisperDesktop audit and overhaul work. It is an implementation plan, not a claim that
+unimplemented work has been completed. The target is a modular application with clear
+management layers and a UI that lets the user select, configure, and control each supported
+transcription engine on demand.
 
 ## Decisions
 - Keep the application and existing inference engines in C++ for this overhaul.
@@ -51,13 +53,6 @@ unimplemented work has been completed.
 - Add a review surface for preserved, repaired and uncertain spans with audio A/B. The native review window shows timestamped decisions, reasons and before/heard text; it plays the representative A/B clips used by the repeat verifier and separately lists built-in Whisper uncertain intervals. It reuses the existing RTL-aware transcript editor rather than replacing it.
 - Extend the existing RTL-aware transcript editor; do not replace working functionality.
 - Add queueing, drag-and-drop, headless jobs and a model manager after the job system is stable.
-
-## Rust decision
-No language migration is planned during this overhaul. Rust would not remove the need for correct
-job states, output transactions, engine contracts or tests, and rewriting the existing Windows,
-COM, DirectCompute and C++ model code would create substantial interoperability work.
-The new management interfaces should remain narrow and ownership-explicit, leaving room for a
-future Rust utility or headless component if a concrete benefit justifies it.
 
 ## Work log
 - Initial implementation: exclusive per-job output transaction, typed completion outcome,
