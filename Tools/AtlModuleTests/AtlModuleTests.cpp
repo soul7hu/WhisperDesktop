@@ -210,6 +210,8 @@ namespace
 		const std::wstring source = temp.file( L"source.wav" );
 		const std::wstring slice = temp.file( L"slice.wav" );
 		const std::wstring invalidSlice = temp.file( L"invalid.wav" );
+		const std::wstring malformedSource = temp.file( L"malformed-riff.wav" );
+		const std::wstring malformedSlice = temp.file( L"malformed-riff-slice.wav" );
 		CHECK( createTestWav( source ) );
 		std::uint64_t frames = 0, duration = 0;
 		CHECK( SUCCEEDED( WhisperDesktop::WavChunk::inspect( source, frames, duration ) ) );
@@ -226,6 +228,21 @@ namespace
 			CHECK( false );
 		CHECK( FAILED( WhisperDesktop::WavChunk::writeSlice( source, invalidSlice, 15, 17 ) ) );
 		CHECK( GetFileAttributesW( invalidSlice.c_str() ) == INVALID_FILE_ATTRIBUTES );
+
+		CHECK( createTestWav( malformedSource ) );
+		std::string malformedBytes;
+		CHECK( readFile( malformedSource, malformedBytes ) );
+		if( malformedBytes.size() >= 44 )
+		{
+			// The RIFF size is bytes 4–7; zero is inconsistent with this valid data chunk.
+			malformedBytes[4] = malformedBytes[5] = malformedBytes[6] = malformedBytes[7] = '\0';
+			CHECK( writeFile( malformedSource, malformedBytes ) );
+		}
+		else
+			CHECK( false );
+		CHECK( FAILED( WhisperDesktop::WavChunk::inspect( malformedSource, frames, duration ) ) );
+		CHECK( FAILED( WhisperDesktop::WavChunk::writeSlice( malformedSource, malformedSlice, 0, 8 ) ) );
+		CHECK( GetFileAttributesW( malformedSlice.c_str() ) == INVALID_FILE_ATTRIBUTES );
 	}
 
 	bool buildFingerprint( const std::wstring& path, WhisperDesktop::Journal::FileFingerprint& result )

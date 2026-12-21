@@ -371,3 +371,16 @@ Focused validation gap identified:
 - Planned patch 48: reject a mismatched RIFF container-size field and add Windows regression coverage proving both inspection and slicing reject it before creating a destination file. Keep the change limited to WAV validation; do not alter chunk policy, audio decoding, CLI options, or fallback behavior.
 - After patch 48, run the complete workflow. If it passes, the next remaining Stage 3 gate is an actual >45-minute WAV interruption/resume test with the real CLI and model on Windows, followed by user GPU/audio validation.
 
+
+
+### Patch 48 implementation checkpoint — December 21, 2026
+
+**Status: source, regression test, ordered-patch entry and handoff updated; full workflow validation pending.**
+
+- Patch: `48-validate-wav-riff-size.patch`.
+- `WavChunk::inspect` now verifies that the RIFF container length equals `36 + dataBytes`, using a widened integer comparison to avoid overflow in the check.
+- Windows `AtlModuleTests` now corrupts only the RIFF size field, confirms inspection rejects the file, confirms slicing rejects it, and confirms no destination slice is created.
+- The reliability workflow now applies patch 48 immediately after patch 47. Both modified source files were already present in `patches/expected-files.txt`; the manifest does not need a new entry.
+- No changes were made to chunk duration/overlap, model/engine selection, CLI invocation, inference behavior, fallback, output publication or the existing transcript editor.
+- Validation still required: run the complete workflow from the pinned master baseline; do not mark patch 48 validated until the new patch replays and exact-source comparison, Linux sanitizers, Windows Stage 3 tests, main app and both Vulkan CLI builds pass.
+

@@ -72,6 +72,9 @@ namespace WhisperDesktop::WavChunk
 			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
 
 		const std::uint32_t dataBytes = read32( header + 40 );
+		if( static_cast<std::uint64_t>( read32( header + 4 ) ) !=
+			static_cast<std::uint64_t>( dataBytes ) + 36ULL )
+			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
 		LARGE_INTEGER fileSize{};
 		if( !GetFileSizeEx( file.value, &fileSize ) )
 			return HRESULT_FROM_WIN32( GetLastError() );
