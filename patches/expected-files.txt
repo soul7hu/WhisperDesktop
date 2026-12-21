@@ -42,6 +42,8 @@ Tools/DtwScoreLayoutTests/DtwScoreLayoutTests.vcxproj
 Tools/PortableTests/AudioVerifyTests.h
 Tools/PortableTests/main.cpp
 Whisper/API/TranscribeStructs.h
+Whisper/API/iContext.cl.h
+Whisper/API/iContext.h
 Whisper/API/iTranscribeResult.cl.h
 Whisper/API/iTranscribeResult.h
 Whisper/CPU/HybridLoader.cpp

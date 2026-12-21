@@ -2,7 +2,7 @@ diff --git a/Whisper/Whisper/UncertainIntervals.h b/Whisper/Whisper/UncertainInt
 new file mode 100644
 --- /dev/null
 +++ b/Whisper/Whisper/UncertainIntervals.h
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,32 @@
 +#pragma once
 +// Compact, ordered record of audio intervals which Whisper could not decode confidently.
 +// Times are expressed in 100-nanosecond media ticks.
@@ -35,7 +35,6 @@ new file mode 100644
 +	}
 +}
 +}
-+
 diff --git a/Whisper/Whisper/ContextImpl.h b/Whisper/Whisper/ContextImpl.h
 --- a/Whisper/Whisper/ContextImpl.h
 +++ b/Whisper/Whisper/ContextImpl.h
