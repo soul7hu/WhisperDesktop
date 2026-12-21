@@ -1,7 +1,7 @@
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
 --- a/Examples/WhisperDesktop/TranscribeDlg.cpp
 +++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
-@@ -1,3939 +1,4015 @@
+@@ -1,3939 +1,4014 @@
 -#include "stdafx.h"
 -#include "TranscribeDlg.h"
 -#include "Utils/logger.h"
@@ -5420,8 +5420,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +		CString failureSummary = L"Transcription failed.";
 +		if( !transcribeArgs.errorMessage.IsEmpty() )
 +		{
-+			failureSummary += L"
-+";
++			failureSummary += L"\n";
 +			failureSummary += transcribeArgs.errorMessage;
 +		}
 +		resultSummary.SetWindowText( failureSummary );

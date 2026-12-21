@@ -1477,8 +1477,7 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL
 		CString failureSummary = L"Transcription failed.";
 		if( !transcribeArgs.errorMessage.IsEmpty() )
 		{
-			failureSummary += L"
-";
+			failureSummary += L"\n";
 			failureSummary += transcribeArgs.errorMessage;
 		}
 		resultSummary.SetWindowText( failureSummary );
