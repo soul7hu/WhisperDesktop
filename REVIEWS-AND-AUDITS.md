@@ -87,6 +87,7 @@ The numbered patches capture several review and implementation streams. They are
 | 35 | CrispASR routed through the common registered engine adapter. |
 | 36 | CrispASR command-line serialization extracted to a portable, WTL-free helper. |
 | 37 | Shared external Win32 process runner extracted into a WTL/ATL-free helper, with Windows child-process output/exit/cancellation tests. |
+| 38 | CrispASR registry settings/defaults and `auto`/auto-download resolution moved to the portable helper with management tests. |
 | 36 | CrispASR command-line serialization extracted to a portable helper and covered by tests. |
 
 ## 5. Open validation and engineering gates
@@ -112,3 +113,6 @@ A green build is necessary, but it does not certify real-audio accuracy or GPU b
 
 
 Patch 37 is the latest Stage 2 source extraction. Its complete CI run is pending; do not mark the process-runner move as validated until the Windows child-process tests and full application/Vulkan builds pass.
+
+
+Patch 37 passed full reliability workflow run #307. Patch 38 is the current candidate and requires full CI validation.

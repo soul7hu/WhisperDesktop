@@ -214,3 +214,12 @@ After run #305 is fully green, continue with the shared external-process runner:
 - Preserved suspended process creation, job-object kill-on-close containment, inherited stdout/stderr pipe capture, line callbacks, the 32 MiB pending-line ceiling, exit-code reporting and atomic cancellation behavior.
 - Windows ATL/Stage 3 smoke tests now also launch the test executable as a child: they verify captured lines, a nonzero exit code, callback-requested stop, and cancellation of a long-running child.
 - This step does not change engine command lines, backend/GPU selection, Whisper model unload/restore or chunk/resume behavior.
+
+
+## 14. Stage 2 CrispASR settings resolution
+
+- Moved CrispASR registry-value defaults and deterministic settings rules into WTL-free `CrispAsrCommand::resolveSettings`.
+- Preserved all existing registry keys and defaults: model `auto`, backend `parakeet`, language `auto`, threads `4`, GPU backend `auto`, plus all existing string and boolean options.
+- Preserved special `auto` rules: both automatic model/backend resolve to concrete backend `parakeet`; automatic backend with a custom model suppresses `--backend`; model `auto` without download opt-in still returns `E_INVALIDARG`.
+- Extra flags retain CR/LF replacement and outer whitespace trimming. Windows-specific model/VAD/aligner short-path conversion, UTF-8 hotwords file I/O, process execution and model release/restore remain in the dialog.
+- Portable tests cover empty defaults, case-insensitive auto handling, download opt-in, auto backend selection, custom-model backend omission, Persian hotwords and extra-flag normalization. Full Windows and sanitizer CI validation is required before the next execution-layer extraction.

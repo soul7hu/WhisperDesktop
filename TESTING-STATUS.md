@@ -65,3 +65,8 @@ For the review provenance and withdrawn findings, see [REVIEWS-AND-AUDITS.md](RE
 
 
 - **Current source-change validation:** patch 37 contains the shared process-runner extraction and Windows tests for captured output, nonzero exit, callback stop and cancellation. Its new workflow run is the required validation; results are not yet available at documentation time.
+
+
+## Stage 2 settings resolution (patch 38)
+
+Registry settings/defaults and the special automatic-model/backend rules are now handled by the WTL-free `CrispAsrCommand::resolveSettings` helper. Portable tests cover default values, auto/download combinations, backend omission for a custom model, Persian hotwords and extra-flag cleanup. The next full reliability run must validate this patch before further extraction.

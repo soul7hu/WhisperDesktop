@@ -112,6 +112,46 @@ int main()
 	EngineInvocation crispCallbackInvocation{ second.id, second.cancellation, { EngineKind::CrispAsr, EngineFallback::None } };
 	CHECK( callbackCrisp.execute( crispCallbackInvocation ).status == EngineRunStatus::Completed );
 	CHECK( crispCallbackCalls == 1 );
+	WhisperDesktop::CrispAsrCommand::StoredSettings defaultSettings;
+	auto defaultResolution = WhisperDesktop::CrispAsrCommand::resolveSettings( defaultSettings );
+	CHECK( defaultResolution.error == WhisperDesktop::CrispAsrCommand::SettingsError::AutomaticModelDownloadDisabled );
+	CHECK( defaultResolution.options.model == L"auto" );
+	CHECK( defaultResolution.options.backend == L"parakeet" );
+	CHECK( defaultResolution.options.language == L"auto" );
+	CHECK( defaultResolution.options.threads == L"4" );
+	CHECK( defaultResolution.options.gpuBackend == L"auto" );
+	CHECK( defaultResolution.options.includeBackend );
+
+	WhisperDesktop::CrispAsrCommand::StoredSettings autoSettings;
+	autoSettings.model = L"AUTO";
+	autoSettings.backend = L"aUtO";
+	autoSettings.autoDownload = true;
+	autoSettings.gpuBackend = L"vulkan";
+	autoSettings.quantization = L"Q8_0";
+	autoSettings.language = L"fa";
+	autoSettings.extraFlags = L"  --alpha\r\n--beta \t";
+	autoSettings.hotwords = L"\u0633\u0644\u0627\u0645";
+	autoResolution = WhisperDesktop::CrispAsrCommand::resolveSettings( autoSettings );
+	CHECK( autoResolution.error == WhisperDesktop::CrispAsrCommand::SettingsError::None );
+	CHECK( autoResolution.options.model == L"AUTO" );
+	CHECK( autoResolution.options.backend == L"parakeet" );
+	CHECK( autoResolution.options.includeBackend );
+	CHECK( autoResolution.options.autoDownload );
+	CHECK( autoResolution.options.gpuBackend == L"vulkan" );
+	CHECK( autoResolution.options.quantization == L"Q8_0" );
+	CHECK( autoResolution.options.language == L"fa" );
+	CHECK( autoResolution.options.extraFlags == L"--alpha --beta" );
+	CHECK( autoResolution.hotwordsText == L"\u0633\u0644\u0627\u0645" );
+
+	WhisperDesktop::CrispAsrCommand::StoredSettings explicitModelSettings;
+	explicitModelSettings.model = L"custom-model.gguf";
+	explicitModelSettings.backend = L"AuTo";
+	auto explicitModelResolution = WhisperDesktop::CrispAsrCommand::resolveSettings( explicitModelSettings );
+	CHECK( explicitModelResolution.error == WhisperDesktop::CrispAsrCommand::SettingsError::None );
+	CHECK( !explicitModelResolution.options.includeBackend );
+	CHECK( explicitModelResolution.options.model == L"custom-model.gguf" );
+	CHECK( explicitModelResolution.options.backend == L"AuTo" );
+
 	WhisperDesktop::CrispAsrCommand::Options crispOptions;
 	crispOptions.executable = L"C:\\Program Files\\Crisp ASR\\crisp-asr.exe";
 	crispOptions.model = L"C:\\Models\\voice model.gguf";

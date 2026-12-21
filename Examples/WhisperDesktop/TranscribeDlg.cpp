@@ -3394,45 +3394,55 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 		return wavHr;
 	}
 
-	CString model=appState.stringLoad(L"crispAsrModel"); if(model.IsEmpty()) model=L"auto";
-	CString backend=appState.stringLoad(L"crispAsrBackend"); if(backend.IsEmpty()) backend=L"parakeet";
-	const bool automaticBackend = backend.CompareNoCase( L"auto" ) == 0;
-	const bool autoModel = model.CompareNoCase( L"auto" ) == 0;
-	if( automaticBackend && autoModel )
-		backend = L"parakeet"; // CrispASR requires a concrete backend for registry auto-downloads.
-	CString quant=appState.stringLoad(L"crispAsrQuant");
-	CString threads=appState.stringLoad(L"crispAsrThreads"); if(threads.IsEmpty()) threads=L"4";
-	CString gpu=appState.stringLoad(L"crispAsrGpu"); if(gpu.IsEmpty()) gpu=L"auto";
-	CString device=appState.stringLoad(L"crispAsrDevice");
-	CString aligner=appState.stringLoad(L"crispAsrAligner");
-	CString chunks=appState.stringLoad(L"crispAsrChunkSeconds");
-	CString beam=appState.stringLoad(L"crispAsrBeamSize");
-	CString temperature=appState.stringLoad(L"crispAsrTemperature");
-	CString vadModel=appState.stringLoad(L"crispAsrVadModel");
-	CString hotwords=appState.stringLoad(L"crispAsrHotwords");
-	CString extra=appState.stringLoad(L"crispAsrExtraFlags");
-	const bool autoDownload=appState.dwordLoad( L"crispAsrAutoDownload", 0u )!=0;
-	const bool useVad=appState.dwordLoad(L"crispAsrVad",0u)!=0;
-	const bool splitPunct=appState.dwordLoad(L"crispAsrSplitPunct",1u)!=0;
-	const bool warmup=appState.dwordLoad(L"crispAsrWarmup",0u)!=0;
-	const bool forceAligner=appState.dwordLoad(L"crispAsrForceAligner",0u)!=0;
-	const bool noFallback=appState.dwordLoad(L"crispAsrNoFallback",0u)!=0;
-	const bool flashAttention=appState.dwordLoad(L"crispAsrFlashAttention",0u)!=0;
-	const bool strictPipeline=appState.dwordLoad(L"crispAsrStrictPipeline",0u)!=0;
-	const bool verbose=appState.dwordLoad(L"crispAsrVerbose",0u)!=0;
-	const bool noGpu=appState.dwordLoad(L"crispAsrNoGpu",0u)!=0;
-	if(model.CompareNoCase(L"auto")==0&&!autoDownload)
+	auto loadTextSetting = [&]( const wchar_t* key )
 	{
-		transcribeArgs.errorMessage=L"Model is set to auto, but model downloads are disabled.";
+		const CString value = appState.stringLoad( key );
+		return std::wstring( (LPCWSTR)value, static_cast<std::size_t>( value.GetLength() ) );
+	};
+	WhisperDesktop::CrispAsrCommand::StoredSettings storedSettings;
+	storedSettings.model = loadTextSetting( L"crispAsrModel" );
+	storedSettings.backend = loadTextSetting( L"crispAsrBackend" );
+	storedSettings.language = loadTextSetting( L"crispAsrLanguage" );
+	storedSettings.threads = loadTextSetting( L"crispAsrThreads" );
+	storedSettings.quantization = loadTextSetting( L"crispAsrQuant" );
+	storedSettings.gpuBackend = loadTextSetting( L"crispAsrGpu" );
+	storedSettings.device = loadTextSetting( L"crispAsrDevice" );
+	storedSettings.aligner = loadTextSetting( L"crispAsrAligner" );
+	storedSettings.chunkSeconds = loadTextSetting( L"crispAsrChunkSeconds" );
+	storedSettings.beamSize = loadTextSetting( L"crispAsrBeamSize" );
+	storedSettings.temperature = loadTextSetting( L"crispAsrTemperature" );
+	storedSettings.vadModel = loadTextSetting( L"crispAsrVadModel" );
+	storedSettings.hotwords = loadTextSetting( L"crispAsrHotwords" );
+	storedSettings.extraFlags = loadTextSetting( L"crispAsrExtraFlags" );
+	storedSettings.autoDownload = appState.dwordLoad( L"crispAsrAutoDownload", 0u ) != 0;
+	storedSettings.useVad = appState.dwordLoad( L"crispAsrVad", 0u ) != 0;
+	storedSettings.splitPunct = appState.dwordLoad( L"crispAsrSplitPunct", 1u ) != 0;
+	storedSettings.warmup = appState.dwordLoad( L"crispAsrWarmup", 0u ) != 0;
+	storedSettings.forceAligner = appState.dwordLoad( L"crispAsrForceAligner", 0u ) != 0;
+	storedSettings.noFallback = appState.dwordLoad( L"crispAsrNoFallback", 0u ) != 0;
+	storedSettings.flashAttention = appState.dwordLoad( L"crispAsrFlashAttention", 0u ) != 0;
+	storedSettings.strictPipeline = appState.dwordLoad( L"crispAsrStrictPipeline", 0u ) != 0;
+	storedSettings.verbose = appState.dwordLoad( L"crispAsrVerbose", 0u ) != 0;
+	storedSettings.noGpu = appState.dwordLoad( L"crispAsrNoGpu", 0u ) != 0;
+
+	auto resolvedSettings = WhisperDesktop::CrispAsrCommand::resolveSettings( storedSettings );
+	if( resolvedSettings.error == WhisperDesktop::CrispAsrCommand::SettingsError::AutomaticModelDownloadDisabled )
+	{
+		transcribeArgs.errorMessage = L"Model is set to auto, but model downloads are disabled.";
 		return E_INVALIDARG;
 	}
+	CString model( resolvedSettings.options.model.c_str() );
+	CString vadModel( resolvedSettings.vadModelPath.c_str() );
+	CString aligner( resolvedSettings.alignerPath.c_str() );
+	std::wstring modelArg = resolvedSettings.options.model;
+	std::wstring vadArg;
+	std::wstring alignerArg;
 	std::wstring modelArg((LPCWSTR)model,(size_t)model.GetLength());
 	if(PathFileExists(model)&&!toShortAnsiPath(model,modelArg))
 	{
 		transcribeArgs.errorMessage=L"Model path needs an ASCII short path for CrispASR.";
 		return HRESULT_FROM_WIN32(ERROR_INVALID_NAME);
 	}
-	std::wstring vadArg;
 	if(!vadModel.IsEmpty())
 	{
 		if(PathFileExists(vadModel))
@@ -3445,7 +3455,6 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 		}
 		else vadArg.assign((LPCWSTR)vadModel,(size_t)vadModel.GetLength());
 	}
-	std::wstring alignerArg;
 	if(!aligner.IsEmpty())
 	{
 		if(PathFileExists(aligner))
@@ -3458,52 +3467,25 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 		}
 		else alignerArg.assign((LPCWSTR)aligner,(size_t)aligner.GetLength());
 	}
-	extra.Replace(L'\r',L' ');
-	extra.Replace(L'\n',L' ');
-	extra.Trim();
 
-	CString language=appState.stringLoad(L"crispAsrLanguage"); if(language.IsEmpty()) language=L"auto";
-	WhisperDesktop::CrispAsrCommand::Options commandOptions;
-	commandOptions.executable = std::wstring((LPCWSTR)exe,(size_t)exe.GetLength());
-	commandOptions.includeBackend = !automaticBackend || autoModel;
-	commandOptions.backend = std::wstring((LPCWSTR)backend,(size_t)backend.GetLength());
+	WhisperDesktop::CrispAsrCommand::Options commandOptions = std::move( resolvedSettings.options );
+	commandOptions.executable = std::wstring( (LPCWSTR)exe, static_cast<std::size_t>( exe.GetLength() ) );
 	commandOptions.model = modelArg;
-	commandOptions.input = L"input.wav";
-	commandOptions.language = std::wstring((LPCWSTR)language,(size_t)language.GetLength());
-	commandOptions.threads = std::wstring((LPCWSTR)threads,(size_t)threads.GetLength());
-	commandOptions.autoDownload = autoDownload;
-	commandOptions.quantization = std::wstring((LPCWSTR)quant,(size_t)quant.GetLength());
-	commandOptions.noGpu = noGpu;
-	commandOptions.gpuBackend = std::wstring((LPCWSTR)gpu,(size_t)gpu.GetLength());
-	commandOptions.device = std::wstring((LPCWSTR)device,(size_t)device.GetLength());
-	commandOptions.useVad = useVad;
 	commandOptions.vadModel = vadArg;
-	commandOptions.splitPunct = splitPunct;
-	commandOptions.warmup = warmup;
 	commandOptions.aligner = alignerArg;
-	commandOptions.forceAligner = forceAligner;
-	commandOptions.chunkSeconds = std::wstring((LPCWSTR)chunks,(size_t)chunks.GetLength());
-	commandOptions.beamSize = std::wstring((LPCWSTR)beam,(size_t)beam.GetLength());
-	commandOptions.temperature = std::wstring((LPCWSTR)temperature,(size_t)temperature.GetLength());
-	commandOptions.noFallback = noFallback;
-	commandOptions.flashAttention = flashAttention;
-	commandOptions.strictPipeline = strictPipeline;
-	commandOptions.outputPrefix = L"out";
-	commandOptions.verbose = verbose;
-	commandOptions.extraFlags = std::wstring((LPCWSTR)extra,(size_t)extra.GetLength());
-	if(!hotwords.IsEmpty())
+	if( !resolvedSettings.hotwordsText.empty() )
 	{
-		HRESULT hr=writeCrispUtf8File(folder.path+L"hotwords.txt",hotwords);
-		if(FAILED(hr)) {transcribeArgs.errorMessage=L"Could not write UTF-8 hotwords file.";return hr;}
-		commandOptions.hotwordsFile=L"hotwords.txt";
+		HRESULT hr = writeCrispUtf8File( folder.path + L"hotwords.txt", CString( resolvedSettings.hotwordsText.c_str() ) );
+		if( FAILED( hr ) ) { transcribeArgs.errorMessage = L"Could not write UTF-8 hotwords file."; return hr; }
+		commandOptions.hotwordsFile = L"hotwords.txt";
 	}
-	switch(format)
+	switch( format )
 	{
-	case eOutputFormat::SubRip: commandOptions.outputFormat=WhisperDesktop::CrispAsrCommand::OutputFormat::SubRip; break;
-	case eOutputFormat::WebVTT: commandOptions.outputFormat=WhisperDesktop::CrispAsrCommand::OutputFormat::WebVTT; break;
-	case eOutputFormat::SubRipWords: commandOptions.outputFormat=WhisperDesktop::CrispAsrCommand::OutputFormat::SubRipWords; break;
-	case eOutputFormat::TextTimestamps: commandOptions.outputFormat=WhisperDesktop::CrispAsrCommand::OutputFormat::TextTimestamps; break;
-	default: commandOptions.outputFormat=WhisperDesktop::CrispAsrCommand::OutputFormat::Text; break;
+	case eOutputFormat::SubRip: commandOptions.outputFormat = WhisperDesktop::CrispAsrCommand::OutputFormat::SubRip; break;
+	case eOutputFormat::WebVTT: commandOptions.outputFormat = WhisperDesktop::CrispAsrCommand::OutputFormat::WebVTT; break;
+	case eOutputFormat::SubRipWords: commandOptions.outputFormat = WhisperDesktop::CrispAsrCommand::OutputFormat::SubRipWords; break;
+	case eOutputFormat::TextTimestamps: commandOptions.outputFormat = WhisperDesktop::CrispAsrCommand::OutputFormat::TextTimestamps; break;
+	default: commandOptions.outputFormat = WhisperDesktop::CrispAsrCommand::OutputFormat::Text; break;
 	}
 	std::wstring command=WhisperDesktop::CrispAsrCommand::buildCommandLine(commandOptions);
 

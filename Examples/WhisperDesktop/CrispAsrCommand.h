@@ -49,6 +49,50 @@ namespace WhisperDesktop { namespace CrispAsrCommand
 		std::wstring extraFlags;
 	};
 
+	
+	enum class SettingsError : std::uint8_t
+	{
+		None,
+		AutomaticModelDownloadDisabled
+	};
+
+	struct StoredSettings
+	{
+		std::wstring model;
+		std::wstring backend;
+		std::wstring language;
+		std::wstring threads;
+		std::wstring quantization;
+		std::wstring gpuBackend;
+		std::wstring device;
+		std::wstring aligner;
+		std::wstring chunkSeconds;
+		std::wstring beamSize;
+		std::wstring temperature;
+		std::wstring vadModel;
+		std::wstring hotwords;
+		std::wstring extraFlags;
+		bool autoDownload = false;
+		bool useVad = false;
+		bool splitPunct = true;
+		bool warmup = false;
+		bool forceAligner = false;
+		bool noFallback = false;
+		bool flashAttention = false;
+		bool strictPipeline = false;
+		bool verbose = false;
+		bool noGpu = false;
+	};
+
+	struct ResolvedSettings
+	{
+		SettingsError error = SettingsError::None;
+		Options options;
+		std::wstring alignerPath;
+		std::wstring vadModelPath;
+		std::wstring hotwordsText;
+	};
+
 	// The application historically treats these two registry values as
 	// case-insensitive ASCII keywords (CString::CompareNoCase semantics).
 	inline bool equalsAsciiNoCase( const std::wstring& value, const wchar_t* expected ) noexcept
@@ -66,6 +110,59 @@ namespace WhisperDesktop { namespace CrispAsrCommand
 				return false;
 		}
 		return index == value.size() && expected[ index ] == L'\0';
+	}
+
+
+	inline std::wstring normalizeExtraFlags( std::wstring value )
+	{
+		for( auto& character : value )
+			if( character == L'\r' || character == L'\n' )
+				character = L' ';
+		const std::size_t first = value.find_first_not_of( L" \t\v\f" );
+		if( first == std::wstring::npos )
+			return {};
+		const std::size_t last = value.find_last_not_of( L" \t\v\f" );
+		return value.substr( first, last - first + 1 );
+	}
+
+	inline ResolvedSettings resolveSettings( const StoredSettings& stored )
+	{
+		ResolvedSettings result;
+		auto& options = result.options;
+		options.model = stored.model.empty() ? L"auto" : stored.model;
+		options.backend = stored.backend.empty() ? L"parakeet" : stored.backend;
+		options.language = stored.language.empty() ? L"auto" : stored.language;
+		options.threads = stored.threads.empty() ? L"4" : stored.threads;
+		options.autoDownload = stored.autoDownload;
+		options.quantization = stored.quantization;
+		options.gpuBackend = stored.gpuBackend.empty() ? L"auto" : stored.gpuBackend;
+		options.device = stored.device;
+		options.useVad = stored.useVad;
+		options.splitPunct = stored.splitPunct;
+		options.warmup = stored.warmup;
+		options.forceAligner = stored.forceAligner;
+		options.chunkSeconds = stored.chunkSeconds;
+		options.beamSize = stored.beamSize;
+		options.temperature = stored.temperature;
+		options.noFallback = stored.noFallback;
+		options.flashAttention = stored.flashAttention;
+		options.strictPipeline = stored.strictPipeline;
+		options.verbose = stored.verbose;
+		options.noGpu = stored.noGpu;
+		options.extraFlags = normalizeExtraFlags( stored.extraFlags );
+
+		const bool automaticBackend = equalsAsciiNoCase( options.backend, L"auto" );
+		const bool automaticModel = equalsAsciiNoCase( options.model, L"auto" );
+		if( automaticBackend && automaticModel )
+			options.backend = L"parakeet"; // Registry auto-download requires a concrete backend.
+		options.includeBackend = !automaticBackend || automaticModel;
+
+		result.alignerPath = stored.aligner;
+		result.vadModelPath = stored.vadModel;
+		result.hotwordsText = stored.hotwords;
+		if( automaticModel && !options.autoDownload )
+			result.error = SettingsError::AutomaticModelDownloadDisabled;
+		return result;
 	}
 
 	inline std::wstring buildCommandLine( const Options& options )
