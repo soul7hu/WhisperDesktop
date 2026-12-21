@@ -5,6 +5,7 @@
 #include "VadPlan.h"
 #include "GgufCli.h"
 #include "CrispAsrCommand.h"
+#include "ExternalProcessRunner.h"
 #include "WindowsEngineManifest.h"
 #include "JobWorkspace.h"
 #include "WavChunk.h"
@@ -1857,112 +1858,6 @@ void TranscribeDlg::getThreadError()
 
 namespace
 {
-	// Runs a console program without a window and gives the lines it prints to the callback.
-	// The callback returns false to stop the program. Returns S_FALSE when the program was stopped, S_OK when it finished.
-	template<class OnLine>
-	HRESULT runHiddenProcess( const std::wstring& commandLine, const wchar_t* directory, const std::atomic<bool>& cancel, DWORD& exitCode, OnLine&& onLine )
-	{
-		exitCode = 0;
-		CHandle job( CreateJobObjectW( nullptr, nullptr ) );
-		if( !job )
-			return HRESULT_FROM_WIN32( GetLastError() );
-		JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
-		info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-		if( !SetInformationJobObject( job, JobObjectExtendedLimitInformation, &info, sizeof( info ) ) )
-			return HRESULT_FROM_WIN32( GetLastError() );
-
-		SECURITY_ATTRIBUTES sa{};
-		sa.nLength = sizeof( sa );
-		sa.bInheritHandle = TRUE;
-		HANDLE readEnd = nullptr, writeEnd = nullptr;
-		if( !CreatePipe( &readEnd, &writeEnd, &sa, 0 ) )
-			return HRESULT_FROM_WIN32( GetLastError() );
-		CHandle pipeRead( readEnd ), pipeWrite( writeEnd );
-		if( !SetHandleInformation( readEnd, HANDLE_FLAG_INHERIT, 0 ) )
-			return HRESULT_FROM_WIN32( GetLastError() );
-
-		CHandle nullInput( CreateFileW( L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr ) );
-		if( !nullInput )
-			return HRESULT_FROM_WIN32( GetLastError() );
-		STARTUPINFOW si{};
-		si.cb = sizeof( si );
-		si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
-		si.wShowWindow = SW_HIDE;
-		si.hStdInput = nullInput;
-		si.hStdOutput = writeEnd;
-		si.hStdError = writeEnd;
-		PROCESS_INFORMATION pi{};
-		std::wstring cmd = commandLine;
-		if( !CreateProcessW( nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, directory, &si, &pi ) )
-			return HRESULT_FROM_WIN32( GetLastError() );
-		CHandle process( pi.hProcess ), mainThread( pi.hThread );
-
-		// Keep the child tied to this process. Fail closed rather than leave an untracked CLI running.
-		if( !AssignProcessToJobObject( job, pi.hProcess ) )
-		{
-			const HRESULT hr = HRESULT_FROM_WIN32( GetLastError() );
-			TerminateProcess( pi.hProcess, 1 );
-			WaitForSingleObject( pi.hProcess, 5000 );
-			return hr;
-		}
-		if( ResumeThread( pi.hThread ) == (DWORD)-1 )
-		{
-			const HRESULT hr = HRESULT_FROM_WIN32( GetLastError() );
-			TerminateProcess( pi.hProcess, 1 );
-			WaitForSingleObject( pi.hProcess, 5000 );
-			return hr;
-		}
-		pipeWrite.Close();
-
-		std::string pending;
-		char buffer[ 4096 ];
-		bool exited = false;
-		bool stopped = false;
-		while( true )
-		{
-			const size_t scanned = pending.size();
-			bool gotData = false;
-			DWORD available = 0;
-			if( PeekNamedPipe( readEnd, nullptr, 0, nullptr, &available, nullptr ) && available > 0 )
-			{
-				DWORD got = 0;
-				if( ReadFile( readEnd, buffer, std::min<DWORD>( available, (DWORD)sizeof( buffer ) ), &got, nullptr ) && got > 0 )
-				{
-					pending.append( buffer, got );
-					gotData = true;
-				}
-			}
-			size_t from = 0;
-			for( size_t i = scanned; i < pending.size(); i++ )
-			{
-				if( pending[ i ] != '\n' && pending[ i ] != '\r' )
-					continue;
-				if( i > from && !onLine( pending.substr( from, i - from ) ) )
-					stopped = true;
-				from = i + 1;
-			}
-			pending.erase( 0, from );
-			if( pending.size() > 32u * 1024 * 1024 )
-				stopped = true;
-
-			if( stopped || cancel.load( std::memory_order_relaxed ) )
-			{
-				TerminateProcess( pi.hProcess, 1 );
-				WaitForSingleObject( pi.hProcess, 5000 );
-				GetExitCodeProcess( pi.hProcess, &exitCode );
-				return S_FALSE;
-			}
-			if( gotData )
-				continue;
-			if( exited )
-				break;
-			exited = ( WaitForSingleObject( pi.hProcess, 50 ) == WAIT_OBJECT_0 );
-		}
-		if( !pending.empty() && !onLine( pending ) ) return S_FALSE;
-		GetExitCodeProcess( pi.hProcess, &exitCode );
-		return S_OK;
-	}
-
 	// whisper.cpp's Windows CLI uses narrow file paths. Use a real ASCII short path
 	// or decline the optional engine; never pass an unrepresentable Unicode path.
 	bool toShortAnsiPath( const CString& path, std::wstring& result )
@@ -2819,7 +2714,7 @@ static HRESULT runVulkanChunks(
 
 				const std::wstring command = gguf
 					? VulkanCli::batchCommand( options ) : VulkanCli::buildCommandLine( options );
-				runHr = runHiddenProcess( command, workingDirectory.c_str(), cancel, exitCode,
+				runHr = WhisperDesktop::ExternalProcess::runHiddenProcess( command, workingDirectory.c_str(), cancel, exitCode,
 					[&]( const std::string& line )
 					{
 						if( gguf )
@@ -3229,7 +3124,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 			int declared = 0;
 			int betterDevice = -1;
 			tail.clear();
-			runHr = runHiddenProcess( gguf ? VulkanCli::batchCommand( options ) : VulkanCli::buildCommandLine( options ),
+			runHr = WhisperDesktop::ExternalProcess::runHiddenProcess( gguf ? VulkanCli::batchCommand( options ) : VulkanCli::buildCommandLine( options ),
 				folder.path, transcribeArgs.cancelRequested, exitCode,
 				[ & ]( const std::string& line )
 				{
@@ -3627,7 +3522,7 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 
 	postJobStage( transcribeStageRunningCrispAsr );
 	progressCallback(0.16);
-	HRESULT runHr=runHiddenProcess(command,folder.path,transcribeArgs.cancelRequested,exitCode,
+	HRESULT runHr=WhisperDesktop::ExternalProcess::runHiddenProcess(command,folder.path,transcribeArgs.cancelRequested,exitCode,
 		[&](const std::string& line){if(!line.empty()){tail.push_back(line);if(tail.size()>14)tail.pop_front();}return true;});
 
 	// Restore Whisper on every child-process outcome, including Stop and errors.

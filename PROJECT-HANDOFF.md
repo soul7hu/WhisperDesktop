@@ -206,3 +206,11 @@ After run #305 is fully green, continue with the shared external-process runner:
 - retain child job-object containment, hidden output capture, callback line parsing, exit-code reporting and cancellation semantics;
 - add Windows smoke tests for successful output, nonzero exit, and cancellation;
 - then extract the CrispASR/Vulkan adapter implementations incrementally. Do not alter engine command lines, backend/GPU selection, model restore behavior, or chunk/resume while moving this shared runner.
+
+
+## 13. Stage 2 shared external-process runner
+
+- Extracted the shared hidden Win32 child-process runner used by CrispASR and both Vulkan engines into WTL/ATL-free `ExternalProcessRunner.h`. The helper owns Win32 handles with a small RAII wrapper.
+- Preserved suspended process creation, job-object kill-on-close containment, inherited stdout/stderr pipe capture, line callbacks, the 32 MiB pending-line ceiling, exit-code reporting and atomic cancellation behavior.
+- Windows ATL/Stage 3 smoke tests now also launch the test executable as a child: they verify captured lines, a nonzero exit code, callback-requested stop, and cancellation of a long-running child.
+- This step does not change engine command lines, backend/GPU selection, Whisper model unload/restore or chunk/resume behavior.

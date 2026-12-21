@@ -85,6 +85,8 @@ The numbered patches capture several review and implementation streams. They are
 | 32 | Stage 3 chunk planning, journal, checkpoint, workspace lease, WAV slicing and resume. Includes the no-throw WAV allocation and cleanup hardening. |
 | 33–34 | Stage 4 result panel/output choices and native audio-review surface. |
 | 35 | CrispASR routed through the common registered engine adapter. |
+| 36 | CrispASR command-line serialization extracted to a portable, WTL-free helper. |
+| 37 | Shared external Win32 process runner extracted into a WTL/ATL-free helper, with Windows child-process output/exit/cancellation tests. |
 | 36 | CrispASR command-line serialization extracted to a portable helper and covered by tests. |
 
 ## 5. Open validation and engineering gates
@@ -107,3 +109,6 @@ Keep `master` as the release baseline. The candidate must pass the complete orde
 - **Device/audio evidence** — actual Windows/GPU runs and transcript comparisons.
 
 A green build is necessary, but it does not certify real-audio accuracy or GPU behavior.
+
+
+Patch 37 is the latest Stage 2 source extraction. Its complete CI run is pending; do not mark the process-runner move as validated until the Windows child-process tests and full application/Vulkan builds pass.

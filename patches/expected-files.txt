@@ -15,6 +15,7 @@ Examples/WhisperDesktop/CaptureDlg.cpp
 Examples/WhisperDesktop/ChunkPlan.h
 Examples/WhisperDesktop/CrispAsrCommand.h
 Examples/WhisperDesktop/EngineManifest.h
+Examples/WhisperDesktop/ExternalProcessRunner.h
 Examples/WhisperDesktop/GgufCli.h
 Examples/WhisperDesktop/JobJournal.h
 Examples/WhisperDesktop/JobJournalStore.h

@@ -2,6 +2,8 @@
 #include "../../Examples/WhisperDesktop/Utils/WTL/atlapp.h"
 #include <atlcom.h>
 #include <algorithm>
+#include <atomic>
+#include <thread>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -11,6 +13,7 @@
 #include "../../Examples/WhisperDesktop/WavChunk.h"
 #include "../../Examples/WhisperDesktop/OutputTransaction.h"
 #include "../../Examples/WhisperDesktop/ChunkPlan.h"
+#include "../../Examples/WhisperDesktop/ExternalProcessRunner.h"
 
 namespace
 {
@@ -325,10 +328,109 @@ namespace
 		WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( directory );
 		WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( changedDirectory );
 	}
+
+	void testExternalProcessRunner( const TempDirectory& temp )
+	{
+		wchar_t executablePath[ 32768 ]{};
+		const DWORD executableCapacity = static_cast<DWORD>(
+			sizeof( executablePath ) / sizeof( executablePath[0] ) );
+		const DWORD executableLength = GetModuleFileNameW(
+			nullptr, executablePath, executableCapacity );
+		CHECK( executableLength > 0 && executableLength < executableCapacity );
+		if( executableLength == 0 || executableLength >= executableCapacity )
+			return;
+		const std::wstring executable( executablePath, executableLength );
+		auto commandFor = [&]( const wchar_t* mode )
+		{
+			return L"\"" + executable + L"\" " + mode;
+		};
+
+		std::atomic<bool> cancel{ false };
+		DWORD exitCode = 0xffffffffu;
+		std::vector<std::string> lines;
+		HRESULT hr = WhisperDesktop::ExternalProcess::runHiddenProcess(
+			commandFor( L"--process-child-output" ), temp.path.c_str(), cancel, exitCode,
+			[&]( const std::string& line )
+			{
+				lines.push_back( line );
+				return true;
+			} );
+		CHECK( hr == S_OK );
+		CHECK( exitCode == 0 );
+		CHECK( lines.size() == 2 );
+		if( lines.size() == 2 )
+		{
+			CHECK( lines[0] == "runner-line-one" );
+			CHECK( lines[1] == "runner-line-two" );
+		}
+
+		lines.clear();
+		exitCode = 0xffffffffu;
+		hr = WhisperDesktop::ExternalProcess::runHiddenProcess(
+			commandFor( L"--process-child-exit" ), temp.path.c_str(), cancel, exitCode,
+			[&]( const std::string& line )
+			{
+				lines.push_back( line );
+				return true;
+			} );
+		CHECK( hr == S_OK );
+		CHECK( exitCode == 7 );
+		CHECK( lines.size() == 1 && lines[0] == "runner-nonzero-exit" );
+
+		bool receivedLine = false;
+		exitCode = 0xffffffffu;
+		hr = WhisperDesktop::ExternalProcess::runHiddenProcess(
+			commandFor( L"--process-child-output" ), temp.path.c_str(), cancel, exitCode,
+			[&]( const std::string& )
+			{
+				receivedLine = true;
+				return false;
+			} );
+		CHECK( hr == S_FALSE );
+		CHECK( receivedLine );
+
+		cancel.store( false, std::memory_order_release );
+		exitCode = 0xffffffffu;
+		std::thread requestCancel( [&]
+		{
+			Sleep( 250 );
+			cancel.store( true, std::memory_order_release );
+		} );
+		hr = WhisperDesktop::ExternalProcess::runHiddenProcess(
+			commandFor( L"--process-child-slow" ), temp.path.c_str(), cancel, exitCode,
+			[]( const std::string& ) { return true; } );
+		requestCancel.join();
+		CHECK( hr == S_FALSE );
+		CHECK( cancel.load( std::memory_order_acquire ) );
+	}
+
 }
 
-int main()
+int main( int argc, char** argv )
 {
+	if( argc == 2 && std::strcmp( argv[1], "--process-child-output" ) == 0 )
+	{
+		std::puts( "runner-line-one" );
+		std::puts( "runner-line-two" );
+		std::fflush( stdout );
+		return 0;
+	}
+	if( argc == 2 && std::strcmp( argv[1], "--process-child-exit" ) == 0 )
+	{
+		std::puts( "runner-nonzero-exit" );
+		std::fflush( stdout );
+		return 7;
+	}
+	if( argc == 2 && std::strcmp( argv[1], "--process-child-slow" ) == 0 )
+	{
+		for( int i = 0; i < 200; ++i )
+		{
+			std::puts( "runner-slow-output" );
+			std::fflush( stdout );
+			Sleep( 50 );
+		}
+		return 0;
+	}
 	CAppModule module;
 	HRESULT hr = module.Init( nullptr, GetModuleHandleW( nullptr ) );
 	if( FAILED( hr ) )
@@ -350,6 +452,7 @@ int main()
 		testOutputTransaction( temp );
 		testWavChunk( temp );
 		testJobWorkspace( temp );
+		testExternalProcessRunner( temp );
 	}
 
 	CComObject<ModuleProbe>* probe = nullptr;
