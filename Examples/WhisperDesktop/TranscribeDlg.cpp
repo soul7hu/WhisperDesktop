@@ -9,6 +9,7 @@
 #include "WindowsShortPath.h"
 #include "CrispAsrEngineLocator.h"
 #include "WindowsVulkanEngineLocator.h"
+#include "VulkanProcessOutput.h"
 #include "JobWorkspace.h"
 #include "WavChunk.h"
 #include "AudioVerify.h"
@@ -2693,18 +2694,11 @@ static HRESULT runVulkanChunks(
 
 			DWORD exitCode = 0;
 			HRESULT runHr = S_OK;
-			std::deque<std::string> tail;
-			std::string resultData;
-			VulkanCli::Batch batch;
-			bool reportedTranscribing = false;
+			WhisperDesktop::VulkanProcessOutput::ProcessOutput processOutput;
 
 			for( int attempt = 0; attempt < 2; ++attempt )
 			{
-				std::vector<VulkanCli::Device> devices;
-				int declared = 0, betterDevice = -1;
-				tail.clear();
-				resultData.clear();
-				batch = VulkanCli::Batch{};
+				processOutput.resetAttempt();
 				exitCode = 0;
 
 				const std::wstring command = gguf
@@ -2712,58 +2706,14 @@ static HRESULT runVulkanChunks(
 				runHr = WhisperDesktop::ExternalProcess::runHiddenProcess( command, workingDirectory.c_str(), cancel, exitCode,
 					[&]( const std::string& line )
 					{
-						if( gguf )
-						{
-							if( !line.empty() && line.front() == '{' )
-							{
-								if( !batch.parse( line, waveName, true ) )
-									return false;
-								resultData += line;
-								resultData.push_back( '\n' );
-								stage( transcribeStageVulkanRunning );
-								progress( 0.1 + 0.9 *
-									( static_cast<double>( index ) + ( batch.received ? 0.95 : 0.15 ) ) /
-									plan.size() );
-							}
-							return true;
-						}
-
-						int percent = 0;
-						if( VulkanCli::parseProgress( line, percent ) )
-						{
-							if( !reportedTranscribing )
-							{
-								stage( transcribeStageVulkanRunning );
-								reportedTranscribing = true;
-							}
-							progress( 0.1 + 0.9 *
-								( static_cast<double>( index ) + static_cast<double>( percent ) / 100.0 ) /
-								plan.size() );
-							return true;
-						}
-						tail.push_back( line );
-						if( tail.size() > 12 )
-							tail.pop_front();
-						int count = 0;
-						VulkanCli::Device device;
-						if( VulkanCli::parseDeviceCount( line, count ) )
-							declared = count;
-						else if( VulkanCli::parseDevice( line, device ) )
-						{
-							devices.push_back( device );
-							if( attempt == 0 && selectedDevice < 0 && declared > 0 &&
-								static_cast<int>( devices.size() ) == declared )
-							{
-								betterDevice = VulkanCli::betterDevice( devices, 0 );
-								if( betterDevice >= 0 )
-									return false;
-							}
-						}
-						return true;
+						return processOutput.consumeLine(
+							line, gguf, waveName, index, plan.size(), attempt, selectedDevice,
+							[&] { stage( transcribeStageVulkanRunning ); },
+							[&]( double value ) { progress( value ); } );
 					} );
-				if( runHr == S_FALSE && betterDevice >= 0 && !cancel.load( std::memory_order_relaxed ) )
+				if( runHr == S_FALSE && processOutput.betterDevice >= 0 && !cancel.load( std::memory_order_relaxed ) )
 				{
-					selectedDevice = betterDevice;
+					selectedDevice = processOutput.betterDevice;
 					options.device = selectedDevice;
 					continue;
 				}
@@ -2778,8 +2728,8 @@ static HRESULT runVulkanChunks(
 			if( FAILED( runHr ) || runHr == S_FALSE || exitCode != 0 )
 			{
 				CString lastLine;
-				if( !tail.empty() )
-					lastLine = CString( CA2W( tail.back().c_str(), CP_UTF8 ) );
+				if( !processOutput.tail.empty() )
+					lastLine = CString( CA2W( processOutput.tail.back().c_str(), CP_UTF8 ) );
 				skipReason.Format( L"Vulkan chunk %u failed (process result 0x%08X, exit code %u).",
 					static_cast<unsigned>( index + 1 ), static_cast<unsigned>( runHr ),
 					static_cast<unsigned>( exitCode ) );
@@ -2793,27 +2743,27 @@ static HRESULT runVulkanChunks(
 
 			if( gguf )
 			{
-				if( !batch.complete( true ) )
+				if( !processOutput.batch.complete( true ) )
 				{
 					skipReason.Format( L"Vulkan chunk %u returned incomplete GGUF batch data.",
 						static_cast<unsigned>( index + 1 ) );
 					return S_FALSE;
 				}
-				localCues = std::move( batch.cues );
+				localCues = std::move( processOutput.batch.cues );
 			}
 			else
 			{
 				const std::wstring resultPath = workingDirectory + options.outputPrefix + L".srt";
-				const HRESULT resultHr = readWholeFile( CString( resultPath.c_str() ), resultData );
+				const HRESULT resultHr = readWholeFile( CString( resultPath.c_str() ), processOutput.resultData );
 				if( FAILED( resultHr ) )
 				{
 					skipReason.Format( L"The SRT result for Vulkan chunk %u is missing.",
 						static_cast<unsigned>( index + 1 ) );
 					return S_FALSE;
 				}
-				localCues = VulkanCli::parseSrt( resultData );
-				if( !resultData.empty() &&
-					resultData.find_first_not_of( " \t\r\n" ) != std::string::npos &&
+				localCues = VulkanCli::parseSrt( processOutput.resultData );
+				if( !processOutput.resultData.empty() &&
+					processOutput.resultData.find_first_not_of( " \t\r\n" ) != std::string::npos &&
 					localCues.empty() )
 				{
 					skipReason.Format( L"The SRT result for Vulkan chunk %u was invalid.",
@@ -2825,7 +2775,7 @@ static HRESULT runVulkanChunks(
 			const std::string checkpointName = stem + ( gguf ? ".jsonl" : ".srt" );
 			std::string checkpointHash;
 			hr = JobWorkspace::writeCheckpointAtomic( workspacePath, checkpointName,
-				resultData, checkpointHash );
+				processOutput.resultData, checkpointHash );
 			if( FAILED( hr ) )
 			{
 				skipReason = L"A completed Vulkan chunk could not be saved to the resume workspace.";

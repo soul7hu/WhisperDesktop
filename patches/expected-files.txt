@@ -41,6 +41,7 @@ Examples/WhisperDesktop/VadPlan.h
 Examples/WhisperDesktop/vendor/json.h
 Examples/WhisperDesktop/VulkanCli.h
 Examples/WhisperDesktop/VulkanEngineLocator.h
+Examples/WhisperDesktop/VulkanProcessOutput.h
 Examples/WhisperDesktop/WavChunk.h
 Examples/WhisperDesktop/WhisperDesktop.cpp
 Examples/WhisperDesktop/WhisperDesktop.rc

@@ -1,5 +1,6 @@
 #include "../../Examples/WhisperDesktop/EngineManifest.h"
 #include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
+#include "../../Examples/WhisperDesktop/VulkanProcessOutput.h"
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -87,6 +88,93 @@ int main()
 			[]( const std::wstring& ) { return true; },
 			[]( const std::wstring&, const std::wstring&, const std::string&, std::wstring& ) { return true; } );
 		CHECK( !emptyRoot && executablePath == L"keep-on-empty" && reason.empty() );
+	}
+
+	{
+		using WhisperDesktop::VulkanProcessOutput::ProcessOutput;
+		ProcessOutput classic;
+		std::size_t runningCalls = 0;
+		std::vector<double> progressValues;
+		auto onRunning = [&] { ++runningCalls; };
+		auto onProgress = [&]( double value ) { progressValues.push_back( value ); };
+		CHECK( classic.consumeLine(
+			"whisper_print_progress_callback: progress = 42%", false, "chunk.wav",
+			0, 2, 0, -1, onRunning, onProgress ) );
+		CHECK( classic.consumeLine(
+			"whisper_print_progress_callback: progress = 110%", false, "chunk.wav",
+			0, 2, 0, -1, onRunning, onProgress ) );
+		CHECK( runningCalls == 1 );
+		CHECK( progressValues.size() == 2 );
+		if( progressValues.size() == 2 )
+		{
+			CHECK( progressValues[0] > 0.288 && progressValues[0] < 0.290 );
+			CHECK( progressValues[1] > 0.549 && progressValues[1] < 0.551 );
+		}
+		CHECK( classic.reportedTranscribing );
+
+		ProcessOutput devices;
+		const std::vector<std::string> deviceLines{
+			"ggml_vulkan: Found 2 Vulkan devices:",
+			"ggml_vulkan: 0 = Intel Graphics | uma: 1 | fp16: 1",
+			"ggml_vulkan: 1 = NVIDIA Discrete GPU | uma: 0 | fp16: 1"
+		};
+		CHECK( devices.consumeLine( deviceLines[0], false, "chunk.wav", 0, 1, 0, -1,
+			[] {}, []( double ) {} ) );
+		CHECK( devices.consumeLine( deviceLines[1], false, "chunk.wav", 0, 1, 0, -1,
+			[] {}, []( double ) {} ) );
+		const bool continueAfterDiscrete = devices.consumeLine(
+			deviceLines[2], false, "chunk.wav", 0, 1, 0, -1, [] {}, []( double ) {} );
+		CHECK( !continueAfterDiscrete );
+		CHECK( devices.declaredDeviceCount == 2 );
+		CHECK( devices.devices.size() == 2 );
+		CHECK( devices.betterDevice == 1 );
+		CHECK( devices.tail.size() == 3 );
+
+		devices.resetAttempt();
+		CHECK( devices.tail.empty() && devices.devices.empty() );
+		CHECK( devices.betterDevice == -1 && devices.declaredDeviceCount == 0 );
+		for( int i = 0; i < 14; ++i )
+		{
+			const std::string diagnostic = "diagnostic-" + std::to_string( i );
+			CHECK( devices.consumeLine( diagnostic, false, "chunk.wav", 0, 1, 1, 1,
+				[] {}, []( double ) {} ) );
+		}
+		CHECK( devices.tail.size() == 12 );
+		CHECK( devices.tail.front() == "diagnostic-2" );
+		CHECK( devices.tail.back() == "diagnostic-13" );
+
+		ProcessOutput gguf;
+		std::size_t ggufRunningCalls = 0;
+		std::vector<double> ggufProgress;
+		auto ggufOnRunning = [&] { ++ggufRunningCalls; };
+		auto ggufOnProgress = [&]( double value ) { ggufProgress.push_back( value ); };
+		CHECK( gguf.consumeLine(
+			"{\"type\":\"batch_header\"}", true, "chunk.wav", 0, 2, 0, -1,
+			ggufOnRunning, ggufOnProgress ) );
+		CHECK( gguf.consumeLine(
+			"{\"file\":\"chunk.wav\",\"segments\":[{\"t0_ms\":0,\"t1_ms\":1000,\"text\":\"Hello\"}]}",
+			true, "chunk.wav", 0, 2, 0, -1, ggufOnRunning, ggufOnProgress ) );
+		CHECK( gguf.batch.complete( true ) );
+		CHECK( gguf.batch.cues.size() == 1 );
+		if( gguf.batch.cues.size() == 1 )
+		{
+			CHECK( gguf.batch.cues[0].begin == 0 );
+			CHECK( gguf.batch.cues[0].end == 10'000'000 );
+			CHECK( gguf.batch.cues[0].text == "Hello" );
+		}
+		CHECK( ggufRunningCalls == 2 );
+		CHECK( ggufProgress.size() == 2 );
+		CHECK( gguf.resultData ==
+			"{\"type\":\"batch_header\"}\n"
+			"{\"file\":\"chunk.wav\",\"segments\":[{\"t0_ms\":0,\"t1_ms\":1000,\"text\":\"Hello\"}]}\n" );
+
+		ProcessOutput invalidGguf;
+		CHECK( invalidGguf.consumeLine(
+			"{\"type\":\"batch_header\"}", true, "chunk.wav", 0, 1, 0, -1, [] {}, []( double ) {} ) );
+		CHECK( !invalidGguf.consumeLine(
+			"{\"file\":\"wrong.wav\",\"segments\":[]}", true, "chunk.wav", 0, 1, 0, -1,
+			[] {}, []( double ) {} ) );
+		CHECK( invalidGguf.batch.failed && !invalidGguf.batch.complete( true ) );
 	}
 
 	std::printf(failures ? "%d engine manifest tests failed\n" : "All engine manifest tests passed\n", failures);
