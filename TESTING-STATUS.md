@@ -485,3 +485,8 @@ Reliability workflow [#376](https://github.com/soul7hu/WhisperDesktop/actions/ru
 ## Patch 71 — CrispASR options access from the transcription screen (candidate)
 
 Adds a second entry point to the existing CrispASR settings dialog. A small shared opener is implemented alongside the existing dialog in `LoadModelDlg.cpp`, declared in `CrispAsrOptions.h`, and called by both the model-selection screen and transcription screen. The CrispASR options button is visible only when CrispASR is selected and is included in the running-job pending control set. Existing control IDs, saved registry keys, validation and dialog implementation are reused. Patch 71 awaits clean replay and full reliability workflow validation; Patch 70/#376 is the latest green checkpoint.
+
+
+### Patch 71 replay repair — workflow #377
+
+Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51161890805) passed the Linux ASan/UBSan job and Windows portable tests, then stopped at the clean-source replay of `patches/71-crispasr-options-access.patch`. The failing hunk attempted to add `Examples/WhisperDesktop/CrispAsrOptions.h` to `patches/expected-files.txt`. The clean-build workflow copies the candidate branch's `patches/expected-files.txt` into the temporary build tree before replaying the patch stack, so the new entry is already present at that point. The hunk is therefore redundant and fails on duplicate context. Removed only that expected-files diff from Patch 71's replay file; the manifest entry remains in the branch for source parity, and the new header's add-file hunk remains in Patch 71. No production C++/resource code changed in this repair. A fresh workflow run is required.

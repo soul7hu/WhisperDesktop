@@ -122,3 +122,8 @@ Reliability run #374 (https://github.com/soul7hu/WhisperDesktop/actions/runs/511
 - The transcription-screen button appears only when CrispASR is selected. It shares `IDC_CRISP_OPTIONS` with the existing model-screen control, which is safe because the controls belong to distinct dialog resources.
 - The button is part of the pending-state disabled control set. Existing CrispASR registry keys and dialog validation are unchanged.
 - Windows compile/replay and full CI pending. Patch 70/#376 remains the last green checkpoint.
+
+
+### Patch 71 replay repair — workflow #377
+
+Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51161890805) passed the Linux ASan/UBSan job and Windows portable tests, then stopped at the clean-source replay of `patches/71-crispasr-options-access.patch`. The failing hunk attempted to add `Examples/WhisperDesktop/CrispAsrOptions.h` to `patches/expected-files.txt`. The clean-build workflow copies the candidate branch's `patches/expected-files.txt` into the temporary build tree before replaying the patch stack, so the new entry is already present at that point. The hunk is therefore redundant and fails on duplicate context. Removed only that expected-files diff from Patch 71's replay file; the manifest entry remains in the branch for source parity, and the new header's add-file hunk remains in Patch 71. No production C++/resource code changed in this repair. A fresh workflow run is required.

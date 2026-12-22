@@ -435,3 +435,8 @@ The GGUF mapping is based on the exact pinned transcribe.cpp source, not a CLI a
 Patch 70 is green in workflow #376. Its GGUF controls use a separate transcribe.cpp profile and the exact pinned CLI argument names; the default all-cores thread count and automatic device selection are left implicit. The classic whisper.cpp profile is not overwritten.
 
 Patch 71 closes the next source-audit gap: CrispASR already had a comprehensive dialog, but it was reachable only from the model screen. The new helper exposes the same dialog to the transcription screen. Both paths use the same controls and registry values. The active-screen button is shown only for CrispASR and disabled with other controls while a job is pending. CI pending.
+
+
+### Patch 71 replay repair — workflow #377
+
+Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51161890805) passed the Linux ASan/UBSan job and Windows portable tests, then stopped at the clean-source replay of `patches/71-crispasr-options-access.patch`. The failing hunk attempted to add `Examples/WhisperDesktop/CrispAsrOptions.h` to `patches/expected-files.txt`. The clean-build workflow copies the candidate branch's `patches/expected-files.txt` into the temporary build tree before replaying the patch stack, so the new entry is already present at that point. The hunk is therefore redundant and fails on duplicate context. Removed only that expected-files diff from Patch 71's replay file; the manifest entry remains in the branch for source parity, and the new header's add-file hunk remains in Patch 71. No production C++/resource code changed in this repair. A fresh workflow run is required.

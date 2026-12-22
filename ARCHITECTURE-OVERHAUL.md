@@ -452,3 +452,8 @@ Patch 70 is fully validated in [reliability workflow #376](https://github.com/so
 ## Patch 71 — CrispASR options access from active transcription
 
 CrispASR already had a full options dialog with saved backend/model/runtime settings, but its button was only available on the model-selection screen. Patch 71 adds an active-screen entry point without cloning the dialog or changing its settings keys: a small public opener is defined in `LoadModelDlg.cpp` and declared in `CrispAsrOptions.h`; both screens call it. The transcription-screen button is shown only when the selected engine is CrispASR and is included in the pending UI control set, so it is disabled during a running job. Patch 71 is pending reliability validation.
+
+
+### Patch 71 replay repair — workflow #377
+
+Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51161890805) passed the Linux ASan/UBSan job and Windows portable tests, then stopped at the clean-source replay of `patches/71-crispasr-options-access.patch`. The failing hunk attempted to add `Examples/WhisperDesktop/CrispAsrOptions.h` to `patches/expected-files.txt`. The clean-build workflow copies the candidate branch's `patches/expected-files.txt` into the temporary build tree before replaying the patch stack, so the new entry is already present at that point. The hunk is therefore redundant and fails on duplicate context. Removed only that expected-files diff from Patch 71's replay file; the manifest entry remains in the branch for source parity, and the new header's add-file hunk remains in Patch 71. No production C++/resource code changed in this repair. A fresh workflow run is required.
