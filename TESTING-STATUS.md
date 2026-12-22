@@ -3,7 +3,7 @@
 Last reconciled: 2026-12-22  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Last fully verified source commit: `be3e61b127831054771498e616fb3ad6436a014a` (Patch 61; workflow #363 succeeded).  
+Last fully verified source commit: `be3e61b127831054771498e616fb3ad6436a014a` (Patch 61; workflow #363 succeeded). Current unverified candidate: Patch 62, `e8f9c6f8bdb9edc0ea2ae69218cfafd14b11fc14`, workflow #365.  
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Live `master` is `b90dbff945b284460d75eb6087b29cd55e5d868c` and contains the v1.0.0 resource-version update; candidate version is also 1.0.0 and run #354 exact parity passed.
 
 This branch is a **test candidate**, not a stable release. `master` remains untouched.
@@ -300,4 +300,24 @@ Check run #361 to completion. If it passes, inspect both artifacts and the packa
 
 ### Next step — Patch 62 source review
 Review whether `TranscriptSerializer::writeModel` needs its temporary `std::vector<CueView>` allocation. A range/accessor-based shared serializer could consume owned `TranscriptModel::Cue` values directly without materializing a second array of view records. First measure/justify the memory benefit, preserve the current `write(CueView*)` API, and add byte-parity plus sink-stop/early-failure tests. Do not add a new transcript DTO or alter output formats. Patch 62 is not implemented yet.
+
+
+
+
+
+## Patch 62 — streaming model-cue serializer (candidate; run #365 pending)
+
+### Implementation
+- Initial source candidate commit: `74fc85151cd74fd9f597ef10a079d0ff84b51abc`.
+- Correction commit: `e8f9c6f8bdb9edc0ea2ae69218cfafd14b11fc14`; reliability workflow [#365](https://github.com/soul7hu/WhisperDesktop/actions/runs/51093776882).
+- Reworked the shared serializer around `detail::writeRange`, which accepts a cue accessor and sink. The existing public `write(const CueView*, ...)` API remains unchanged; `writeModel(const TranscriptModel::Cue*, ...)` now creates one view per iteration instead of materializing a second `std::vector<CueView>`.
+- Output format logic remains in one shared loop. The intent is to reduce additional per-cue metadata from O(n) storage to O(1), with the original cue strings still owned by `TranscriptModel::Cue`.
+- Added portable tests that force the sink to fail on the BOM and on a later cue, verifying the serializer stops immediately and does not request subsequent cues. Existing byte-parity coverage for Text, timestamped Text, SRT and WebVTT remains.
+
+### Validation recovery
+- First candidate commit `74fc85151cd74fd9f597ef10a079d0ff84b51abc` triggered [workflow #364](https://github.com/soul7hu/WhisperDesktop/actions/runs/51093303373), which failed the portable golden-byte test on Windows and Linux. The source-generation string template emitted doubled backslashes in C++ CRLF literals, so the shared loop wrote literal backslash characters rather than CRLF.
+- The failure was confirmed in both portable test logs: `segment serializer golden-byte regression test failed`. No Windows application or CLI builds ran because the early portable gate stopped the workflow.
+- Correction commit `e8f9c6f8bdb9edc0ea2ae69218cfafd14b11fc14` normalizes the generated source to the single-backslash C++ escapes used by the existing writer, and regenerates the whole-file serializer patch. The corrected file has no `std::vector<CueView>` and the CRLF escape strings now match the original byte contract.
+- Current validation: [workflow #365](https://github.com/soul7hu/WhisperDesktop/actions/runs/51093776882), source commit `e8f9c6f8bdb9edc0ea2ae69218cfafd14b11fc14`. Windows job `157770403557` and Linux ASan/UBSan job `157770404015` are running. Both have compiled the portable test binaries; Windows is in .NET setup and Linux is compiling the management-layer tests at this checkpoint.
+- Patch 61/run #363 remains the latest fully CI-validated checkpoint until run #365 passes clean replay, source parity, portable and sanitizer tests, Windows app/interop, both optional Vulkan CLIs and both artifact uploads.
 

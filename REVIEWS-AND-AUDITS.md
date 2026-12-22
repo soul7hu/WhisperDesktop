@@ -311,3 +311,10 @@ The first candidate commit `a159b6d8692702313b84c3a54fc4c98b011cd1ef` was correc
 The package was downloaded and inspected. Both engine binaries' SHA-256 values match `engines.manifest`; the source wrapper ZIP contains the nested source archive with Patch 61 and the handoff documents. Artifact IDs, outer/nested archive checksums, and engine hashes are recorded in `PROJECT-HANDOFF.md` §40.
 
 The next narrow review target is avoiding the temporary `std::vector<CueView>` in `writeModel` via a range/accessor serializer path, but only if a measured memory/use-case benefit justifies the API change. Preserve byte output and existing `write(CueView*)`; add failure-sink regression tests. Patch 62 remains unimplemented.
+
+
+## December 22, 2026 — Patch 62 streaming serializer review
+
+Patch 62 source candidate `e8f9c6f8bdb9edc0ea2ae69218cfafd14b11fc14` refactors the shared serializer to consume model-backed cues through an accessor rather than allocate a temporary `vector<CueView>`. It preserves the public `write(CueView*)` API and the single format-writing loop. Portable tests now include sink-stop checks on BOM and subsequent cue output.
+
+Run #364 failed before build stages because the first generated source had doubled CRLF escapes; both Windows and Linux portable logs reported `segment serializer golden-byte regression test failed`. The correction commit restores the single-backslash CRLF literals and starts run #365. Patch 61/run #363 remains the latest fully verified checkpoint pending #365.

@@ -311,3 +311,10 @@ Check run #361 to completion. If it passes, inspect both artifacts and the packa
 ### Next step — Patch 62 source review
 Review whether `TranscriptSerializer::writeModel` needs its temporary `std::vector<CueView>` allocation. A range/accessor-based shared serializer could consume owned `TranscriptModel::Cue` values directly without materializing a second array of view records. First measure/justify the memory benefit, preserve the current `write(CueView*)` API, and add byte-parity plus sink-stop/early-failure tests. Do not add a new transcript DTO or alter output formats. Patch 62 is not implemented yet.
 
+
+
+## Patch 62 — streaming model-cue serializer (candidate; CI pending)
+
+The shared writer is refactored to use a cue accessor, preserving the existing `write(CueView*)` entry point while allowing `writeModel(TranscriptModel::Cue*)` to adapt one cue at a time without allocating a second O(n) vector. All format output remains in one loop. New portable tests check immediate stop on sink failure at both the BOM and a later cue. Patch 62 is committed as `e8f9c6f8bdb9edc0ea2ae69218cfafd14b11fc14`; [run #365](https://github.com/soul7hu/WhisperDesktop/actions/runs/51093776882) is pending.
+
+Run #364 failed its portable golden-byte test because the first generated candidate doubled the backslashes in C++ CRLF string escapes. The correction commit restores the original single-backslash escape spelling; do not treat run #364 as a C++ application-build result, because the early portable gate stopped the run. Patch 61/run #363 remains the latest green checkpoint until #365 passes.
