@@ -3,7 +3,7 @@
 Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
-Last verified implementation checkpoint: `7627dddbc37db5dcaef420eea30f1dcbdc972bd1` (patches 01–49; documentation-only commits are recorded below)
+Last verified implementation checkpoint: `e4158d0a845d8a89d1c771a2c143453ca21d8678` (patches 01–50; Patch 50 CI-validated by run #336)
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`
 
 This is the living continuity record for every future work session. `ARCHITECTURE-OVERHAUL.md` is the governing implementation blueprint; this file records what was actually done, exact commits/patches, test evidence, failures, open risks, and the next action. Update this handoff at every completed logical step and before ending a work session. It complements `TESTING-STATUS.md`, `REVIEWS-AND-AUDITS.md`, `RELIABILITY_NOTES.md`, and the numbered patch history. When resuming in a new conversation, read this file first, verify the live branch tip, then continue from its latest checkpoint.
@@ -79,7 +79,7 @@ Do not turn every repeated phrase into a hallucination. Genuine refrains and rep
 
 ### Stage 3 — Long-recording chunking and crash-safe resume
 
-**Chunk/resume foundation is integrated and the current CI build is green. Real long-recording validation remains.**
+**Chunk/resume orchestration is extracted into a WTL-free production component and fully CI-validated. Real long-recording/device validation remains.**
 
 - Portable timeline-aware chunk planning with overlap and exclusive core ownership.
 - Merge removes only near-identical text at the same timestamp; real repeated refrains at distinct times are retained.
@@ -88,7 +88,7 @@ Do not turn every repeated phrase into a hallucination. Genuine refrains and rep
 - The Vulkan path uses journaled chunk processing for prepared WAV recordings longer than 45 minutes. Short recordings remain on the existing one-shot path.
 - A successful run publishes the transcript and removes the workspace. Stop/interruption retains completed chunks. Corrupt or mismatched checkpoints are recomputed, not trusted.
 - VAD packed-time mapping is applied after chunk merge to restore original source timestamps.
-- Windows smoke tests cover publication, WAV slicing, exclusive workspace locking, checkpoint hashes, resume with a refreshed job ID, and invalidation after corruption.
+- Windows tests cover publication, WAV slicing, exclusive workspace locking, checkpoint hashes, resume with a refreshed job ID, and invalidation after corruption. Patch 50 additionally tests the actual production `VulkanChunkRunner::run` orchestration with injected mock processes for classic SRT and transcribe.cpp JSONL, including Stop after a saved chunk, retry/restart reuse, failure/malformed-result rejection and timeline merge.
 - RAII/scope-exit restoration attempts Vulkan model restoration across exceptional exits.
 
 **Known performance trade-off:** the current runner launches a separate CLI process for each chunk, so the CLI reloads its model for each chunk. Checkpointing avoids repeating completed chunks, but a resident CLI/model process may be a later optimization. Measure this before changing it.
@@ -491,7 +491,7 @@ The production chunk loop was traced through WAV validation/slicing, request fin
 - transcribe.cpp GGUF test covers the same production orchestration using its JSONL batch header/segment protocol and verifies both merged cues/timestamps.
 - Existing standalone helper-level testChunkRestartLifecycle remains in place as lower-level coverage.
 - No changes to engine selection policy, CLI arguments, inference behavior, model format support, chunk length/overlap defaults, GPU paths, or master.
-- Validation is **pending** the full patch replay, Windows build/test, Linux sanitizer run, and artifact upload. The synthetic/mock tests do not replace the real-device test.
+- Validation **passed** in reliability workflow #336: clean reconstruction and exact source comparison, Windows ATL integration/build, both Vulkan CLI builds, Linux ASan/UBSan, and source/x64 artifact uploads. The synthetic/mock tests do not replace the real-device test.
 
 ### Next stages after Patch 50
 1. Validate Patch 50 end-to-end in CI; correct compiler/test issues, then record exact artifacts and hashes here.
@@ -538,4 +538,43 @@ The production chunk loop was traced through WAV validation/slicing, request fin
 
 ### Next concrete-engine extraction
 The first engine-specific target is CrispASR. Its command builder/settings resolver and process-result classifier are already WTL-free. Extract the actual CrispASR process lifecycle behind a concrete adapter, keeping Windows Media Foundation WAV preparation in the dialog host, preserving Whisper model release/restore, and returning the produced output path to the common output transaction. Then split classic whisper.cpp and transcribe.cpp Vulkan execution, followed by built-in Whisper DirectCompute/DTW/VAD/audio-verification. Replace callback wrappers only after each concrete adapter owns its execution, settings and cancellation/result mapping.
+
+
+
+## 24. Patch 50 full CI completion and Patch 51 handoff — December 22, 2026
+
+### Patch 50 verified completion
+- Candidate branch at validation: `test/reliability-patches`.
+- Fully validated commit: `e4158d0a845d8a89d1c771a2c143453ca21d8678`.
+- [Reliability workflow #336](https://github.com/soul7hu/WhisperDesktop/actions/runs/50932343935): **success**. Both the Windows x64 job and Linux AddressSanitizer/UBSan job completed successfully.
+- The Windows job cleanly replayed patches 01–50 from the pinned `master` baseline and passed exact expected-source comparison.
+- It passed portable logic tests, both DTW regression suites, the ATL/CComObject suite including `testChunkRestartLifecycle` and `testVulkanChunkRunnerLifecycle`, ONNX/VAD setup, DirectCompute shader compilation/regeneration, WebView2/editor validation, main WhisperDesktop/examples build, managed wrappers, classic whisper.cpp Vulkan CLI build and isolated transcribe.cpp Vulkan CLI build.
+- The final transcribe.cpp Vulkan build completed successfully; Windows binaries were collected and both artifacts uploaded.
+- Linux portable tests and ASan/UBSan management, engine manifest, Stage 3 and general suites passed.
+
+### Patch 50 artifacts
+- `WhisperDesktop-test-x64`: artifact ID `17495383087`; 39,498,188 bytes; SHA-256 `efc92628d8380b0bbc52a034cd95edfcfcfeac3969bc74ccae2a04f2e180012e`; expires 2027-01-21 00:25:13 UTC.
+- `WhisperDesktop-test-source`: artifact ID `17496045285`; 13,704,786 bytes; SHA-256 `e4e629e21a7634d9f849e0478d712fdd62cd24badfbd7790e8c192fca6a21d07`; expires 2027-01-21 00:25:12 UTC.
+- Both artifacts were confirmed available and unexpired immediately after run #336. They belong to commit `e4158d0a845d8a89d1c771a2c143453ca21d8678`.
+
+### Patch 50 failure history (kept for traceability)
+- #333: ATL compile failed because the extracted helper called the pre-existing stage callback with the wrong arity; original WPARAM contract restored.
+- #334: ATL passed; app compile exposed a local name collision and implicit wide-to-narrow conversions in the test. The result local was renamed, explicit ASCII test conversion added, and the header added to the VS project/filters.
+- #335: app compile exposed `std::wstring` to `CString` assignment. Explicit conversion at the dialog boundary was added.
+- #336: corrected stack replay and full Windows/Linux workflow passed. Earlier failures are resolved; do not describe them as open defects.
+
+### Patch 51 — next validation
+- Source commit: `e014f1ff1af7478a598a0ff1b1594d4abcb6c413` (parent `e4158d0a845d8a89d1c771a2c143453ca21d8678`).
+- Patch/docs commit currently prepared: `51c8bfe82fefec953ba2ff3e50df91f2b6cbf034` (child of the source commit). It has **not** yet been moved onto the active branch.
+- Patch 51 adds WTL-free `EngineDispatcher.h`, moves adapter lookup and Vulkan-only Unsupported-to-built-in fallback policy from `TranscribeDlg`, and adds portable policy tests. It does not yet extract the concrete engines. Full ordered replay, Windows build/tests, Linux sanitizers and artifacts remain pending.
+- After this handoff refresh, the next branch update is Patch 51 and should trigger the next full workflow. Wait for #336 to finish before pushing; it is now complete.
+- The real >45-minute WAV / actual RTX 3050 Ti / stop / close / reopen / resume acceptance test remains open and cannot be marked complete from CI.
+
+### Next stages
+1. Validate Patch 51 end-to-end.
+2. Extract CrispASR into a true concrete adapter with injected WAV preparation, model release/restore, process runner, progress and cancellation services; do not merely wrap the existing dialog method.
+3. Split classic whisper.cpp and transcribe.cpp GGUF implementations into separate adapter implementations without changing their CLI contracts or GPU behaviour.
+4. Extract built-in Whisper DirectCompute, DTW, VAD and audio-verification while preserving its GPU path.
+5. Implement the complete Auto/Recommended vs manual engine chooser and independent settings UI for all four engines.
+6. Retain the real long-recording stop/restart/resume test as an external device gate.
 

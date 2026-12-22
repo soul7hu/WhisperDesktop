@@ -1,6 +1,6 @@
 # WhisperDesktop — current testing status
 
-Last reconciled: 2026-12-21  
+Last reconciled: 2026-12-22  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
 Candidate commit at reconciliation: `de1b1a313a53c1330e1f680be4d0b7bfe0e2f44e`  
@@ -97,3 +97,15 @@ The old `toShortAnsiPath` body is now in WTL-free `WindowsShortPath.h`; the dial
 ## Stage 2 CrispASR executable locator (patch 42)
 
 The two-layout CrispASR install lookup now lives in WTL-free `CrispAsrEngineLocator.h`. It preserves the original search order and keeps the dialog's user-facing missing-install error. ATL Windows tests cover both candidate paths through an injected probe, preferred-path priority, missing installation, empty application directory and a real Win32 file existence check. Patch 42 requires the full workflow, including both Vulkan builds and artifact uploads.
+
+
+## Current validation checkpoint — December 22, 2026
+
+- **Latest fully green reliability run:** [#336](https://github.com/soul7hu/WhisperDesktop/actions/runs/50932343935), commit `e4158d0a845d8a89d1c771a2c143453ca21d8678`. It reconstructed patches 01–50 from the pinned master baseline and passed exact-source comparison.
+- Both Windows x64 and Linux ASan/UBSan jobs passed. Windows passed ATL/CComObject tests including the new production `VulkanChunkRunner` lifecycle test, main app and managed wrappers, both classic whisper.cpp and transcribe.cpp Vulkan CLI builds, shader checks, WebView2/editor JS validation, and uploaded both source and x64 artifacts.
+- `WhisperDesktop-test-x64`: ID `17495383087`, 39,498,188 bytes, SHA-256 `efc92628d8380b0bbc52a034cd95edfcfcfeac3969bc74ccae2a04f2e180012e`, expires 2027-01-21.
+- `WhisperDesktop-test-source`: ID `17496045285`, 13,704,786 bytes, SHA-256 `e4e629e21a7634d9f849e0478d712fdd62cd24badfbd7790e8c192fca6a21d07`, expires 2027-01-21.
+- Patch 50 extracts the exact production chunk orchestration used by the app into `VulkanChunkRunner.h`; Windows integration tests invoke it for classic SRT and GGUF JSONL with deterministic mock processes. This tests orchestration and checkpoint semantics, not audio transcription quality or physical GPU/runtime.
+- Earlier failed runs #333–#335 were corrected (callback signature, local-name/test conversion, then explicit std::wstring-to-CString boundary conversion); #336 passes on the corrected final source.
+- Patch 51 is prepared as the next unvalidated candidate: WTL-free `EngineDispatcher.h` with portable tests for adapter selection and Vulkan-only fallback. Do not mark it green until its own ordered patch replay and full workflow succeeds.
+- External gates remain: real English/Persian/music calibration and actual >45-minute RTX 3050 Ti stop/close/reopen/resume test.
