@@ -4,7 +4,7 @@ Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
 Latest fully CI-verified source checkpoint: `4b301a8f0adc0b9cf80685242a488b6e27c8c479` (patches 01–71; reliability workflow #378 succeeded).
-Current next stage: validate engine-choice and per-engine settings isolation, including the intentional load-time boundary of Built-in Whisper GPU settings. Keep `master` untouched and retain the pinned clean-build base.
+Current candidate: Patch 72 engine-choice persistence/settings isolation, commit `690d36d3121c538f2e5d21f44f920f3dc1cdc6f7`; reliability CI pending. Patch 71/#378 remains the latest fully CI-verified product-source checkpoint. Keep `master` untouched and retain the pinned clean-build base.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; intentionally retained).
 Live `master` tip (read-only): `b90dbff945b284460d75eb6087b29cd55e5d868c` (one commit after the pinned clean-build base; changes only `Examples/WhisperDesktop/WhisperDesktop.rc` to version 1.0.0). The candidate RC is also version 1.0.0; run #354's clean replay and exact source comparison passed. Do not rebase the patch stack automatically.
 
@@ -1256,3 +1256,24 @@ Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/511
 - Patch 71 exposes the existing CrispASR options dialog from the active transcription screen. Both screens use the same opener and existing saved values; no duplicate settings dialog was created.
 - Built-in Whisper Advanced GPU settings intentionally remain on the model screen. They persist `gpuFlags` and `gpu` values used by `AppState::reloadModel()` when loading a model. That method returns immediately if a model is already active, so an active-transcription shortcut without an explicit unload/reload sequence would not apply the new settings to the current model.
 - Next stage: audit engine-choice transitions and settings isolation end to end; retain the current load-time boundary for Built-in Whisper unless a safe, explicit reload UX is designed. Local RTX 3050 Ti GPU and real-audio validation remain separate release checks.
+
+
+## Patch 72 candidate — engine-choice persistence and settings isolation (December 22, 2026)
+
+- Product-source parent: Patch 71 checkpoint `4b301a8f0adc0b9cf80685242a488b6e27c8c479`; intervening handoff-only closeout commit: `5c525368cc0c4af669bcc9bd35577bea18204e2c`.
+- Candidate commit: `690d36d3121c538f2e5d21f44f920f3dc1cdc6f7` on `test/reliability-patches`. The default `master` branch and pinned clean-build base remain untouched.
+- Audit gap addressed: engine-choice persistence and fallback rules were duplicated between the active-transcription and model-selection handlers and were not directly covered by portable tests.
+- Patch 72 adds WTL-free helpers in `ManagementLayer.h` for validating/restoring the last non-Crisp choice, resolving legacy fallback, deciding which compatibility settings must be updated, and selecting a Vulkan options profile.
+- Both UI paths now use the same transition rules. Selecting CrispASR preserves the previous Whisper choice and intentionally leaves the legacy `vulkanEngineEnabled` value untouched.
+- Vulkan settings profiles remain separate: classic `whisper.cpp` uses `whisperCppVulkanThreads/Device`; GGUF `transcribe.cpp` uses `transcribeCppVulkanThreads/Device`. Auto resolves by the model format; explicit choices retain their matching profile.
+- Portable management tests cover the choice value range, CrispASR entry/exit fallback, legacy flag isolation, explicit and automatic Vulkan profile selection, and distinct thread/device keys.
+- The reliability workflow now applies `patches/72-engine-choice-settings-isolation.patch` after Patch 71. Full CI is pending; do not mark Patch 72 green until clean replay/source parity, Windows/MSVC and CLI builds, Linux ASan/UBSan, and artifact uploads pass.
+- Built-in Whisper `gpuFlags` and `gpu` remain unchanged and load-time-only. No misleading live GPU-settings control or implicit model reload was added.
+- Manual Windows engine-switching, local RTX 3050 Ti GPU execution, real-audio accuracy, and playback validation remain separate checks.
+
+### Next actions after Patch 72 CI
+
+1. Inspect clean replay and source-parity output, then Windows portable tests and MSVC application/interop builds; fix only evidence-backed failures.
+2. Inspect Linux ASan/UBSan and artifact upload results. Record the exact run, commit, job IDs, artifact IDs and hashes in the next handoff entry.
+3. Continue the manual transition checklist on Windows: Built-in → Auto → explicit classic GGML → explicit GGUF → CrispASR → previous Whisper choice. Confirm all thread/device values and CrispASR profile values survive switching without cross-engine writes.
+4. Keep local GPU/audio results explicitly separate from hosted CI. Do not mark the overall overhaul complete until those user-machine checks are completed.
