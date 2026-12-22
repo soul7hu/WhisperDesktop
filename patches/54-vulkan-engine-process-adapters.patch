@@ -52,8 +52,11 @@ index 0884dbc7124eca866b1c25f8d656c236e1126b05..00000000000000000000000000000000
 +			const std::atomic<bool>* cancelFlag = cancellation.nativeFlag();
 +			if( cancelFlag == nullptr )
 +				return static_cast<std::int32_t>( E_POINTER );
-+			return static_cast<std::int32_t>( ExternalProcess::runHiddenProcess(
-+				command, directory.c_str(), *cancelFlag, childExitCode, onLine ) );
++			DWORD nativeExitCode = 0;
++			const HRESULT processHr = ExternalProcess::runHiddenProcess(
++				command, directory.c_str(), *cancelFlag, nativeExitCode, onLine );
++			childExitCode = static_cast<std::uint32_t>( nativeExitCode );
++			return static_cast<std::int32_t>( processHr );
 +		};
 +		processServices.readOutput = []( const std::wstring& path, std::string& contents ) -> std::int32_t
 -		for( int attempt = 0; attempt < 2; attempt++ )
