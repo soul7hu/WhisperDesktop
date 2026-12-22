@@ -1,0 +1,152 @@
+diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
+--- a/Tools/PortableTests/ManagementLayerTests.cpp
++++ b/Tools/PortableTests/ManagementLayerTests.cpp
+@@ -914,4 +914,148 @@
+ 		std::wstring( vulkanDeviceSettingKey( VulkanOptionsProfile::TranscribeCpp ) ) );
+ 
+ 	std::printf( failures ? "%d management tests failed\n" : "All management-layer tests passed\n", failures );
++	// Exercise a stateful UI-like sequence instead of checking isolated transitions only.
++	struct EngineTransitionState
++	{
++		std::uint32_t selected = static_cast<std::uint32_t>( EngineChoice::BuiltinWhisper );
++		std::uint32_t lastWhisper = static_cast<std::uint32_t>( EngineChoice::BuiltinWhisper );
++		std::uint32_t transcribeEngine = 0;
++		bool legacyVulkan = false;
++	};
++	struct EngineProfileValues
++	{
++		std::uint32_t whisperCppThreads = 0;
++		std::uint32_t whisperCppDevice = 0xFFFFFFFFu;
++		std::uint32_t transcribeCppThreads = 0;
++		std::uint32_t transcribeCppDevice = 0xFFFFFFFFu;
++		std::wstring crispBackend = L"parakeet";
++		std::wstring crispModel = L"parakeet-stateful-test";
++		bool crispAutoDownload = false;
++	};
++
++	EngineTransitionState transitionState;
++	EngineProfileValues profileValues;
++	const auto selectEngine = [&]( EngineChoice next )
++	{
++		const auto transition = planEngineChoiceTransition(
++			transitionState.selected, transitionState.lastWhisper,
++			next, transitionState.legacyVulkan );
++		transitionState.selected = transition.selectedChoice;
++		transitionState.lastWhisper = transition.lastWhisperChoice;
++		transitionState.transcribeEngine = transition.transcribeEngineEnabled ? 1u : 0u;
++		if( transition.updateLegacyVulkanEnabled )
++			transitionState.legacyVulkan = transition.legacyVulkanEnabled;
++		return transition;
++	};
++	const auto restoreWhisperAfterModelScreen = [&]()
++	{
++		const auto restored = restoreWhisperEngineChoiceAfterCrispAsr(
++			transitionState.lastWhisper, transitionState.legacyVulkan );
++		return selectEngine( static_cast<EngineChoice>( restored ) );
++	};
++	const auto saveVulkanProfile = [&]( EngineChoice choice, ModelFormat modelFormat,
++		std::uint32_t threads, std::uint32_t device )
++	{
++		const auto profile = resolveVulkanOptionsProfile( choice, modelFormat );
++		if( profile == VulkanOptionsProfile::WhisperCpp )
++		{
++			profileValues.whisperCppThreads = threads;
++			profileValues.whisperCppDevice = device;
++			return true;
++		}
++		if( profile == VulkanOptionsProfile::TranscribeCpp )
++		{
++			profileValues.transcribeCppThreads = threads;
++			profileValues.transcribeCppDevice = device;
++			return true;
++		}
++		return false;
++	};
++
++	CHECK( selectEngine( EngineChoice::WhisperCppVulkan ).selectedChoice ==
++		static_cast<std::uint32_t>( EngineChoice::WhisperCppVulkan ) );
++	CHECK( transitionState.lastWhisper ==
++		static_cast<std::uint32_t>( EngineChoice::WhisperCppVulkan ) );
++	CHECK( transitionState.legacyVulkan );
++	CHECK( saveVulkanProfile( EngineChoice::WhisperCppVulkan,
++		ModelFormat::ClassicGgml, 6u, 1u ) );
++	CHECK( saveVulkanProfile( EngineChoice::TranscribeCppVulkan,
++		ModelFormat::Gguf, 8u, 2u ) );
++
++	const auto crispFromClassic = selectEngine( EngineChoice::CrispAsr );
++	CHECK( crispFromClassic.transcribeEngineEnabled );
++	CHECK( !crispFromClassic.updateLegacyVulkanEnabled );
++	CHECK( transitionState.selected == static_cast<std::uint32_t>( EngineChoice::CrispAsr ) );
++	CHECK( transitionState.lastWhisper ==
++		static_cast<std::uint32_t>( EngineChoice::WhisperCppVulkan ) );
++	CHECK( transitionState.transcribeEngine == 1u && transitionState.legacyVulkan );
++	CHECK( profileValues.whisperCppThreads == 6u && profileValues.whisperCppDevice == 1u );
++	CHECK( profileValues.transcribeCppThreads == 8u && profileValues.transcribeCppDevice == 2u );
++	CHECK( profileValues.crispBackend == L"parakeet" );
++	CHECK( profileValues.crispModel == L"parakeet-stateful-test" );
++	CHECK( !profileValues.crispAutoDownload );
++
++	restoreWhisperAfterModelScreen();
++	CHECK( transitionState.selected ==
++		static_cast<std::uint32_t>( EngineChoice::WhisperCppVulkan ) );
++	CHECK( transitionState.transcribeEngine == 0u && transitionState.legacyVulkan );
++
++	selectEngine( EngineChoice::TranscribeCppVulkan );
++	CHECK( transitionState.lastWhisper ==
++		static_cast<std::uint32_t>( EngineChoice::TranscribeCppVulkan ) );
++	CHECK( transitionState.legacyVulkan );
++	const auto crispFromGguf = selectEngine( EngineChoice::CrispAsr );
++	CHECK( crispFromGguf.transcribeEngineEnabled );
++	CHECK( !crispFromGguf.updateLegacyVulkanEnabled );
++	CHECK( transitionState.lastWhisper ==
++		static_cast<std::uint32_t>( EngineChoice::TranscribeCppVulkan ) );
++	restoreWhisperAfterModelScreen();
++	CHECK( transitionState.selected ==
++		static_cast<std::uint32_t>( EngineChoice::TranscribeCppVulkan ) );
++	CHECK( transitionState.transcribeEngine == 0u && transitionState.legacyVulkan );
++
++	selectEngine( EngineChoice::BuiltinWhisper );
++	CHECK( transitionState.lastWhisper ==
++		static_cast<std::uint32_t>( EngineChoice::BuiltinWhisper ) );
++	CHECK( !transitionState.legacyVulkan && transitionState.transcribeEngine == 0u );
++
++	selectEngine( EngineChoice::AutoVulkan );
++	CHECK( transitionState.legacyVulkan );
++	CHECK( transitionState.lastWhisper ==
++		static_cast<std::uint32_t>( EngineChoice::AutoVulkan ) );
++	CHECK( resolveVulkanOptionsProfile( EngineChoice::AutoVulkan, ModelFormat::ClassicGgml ) ==
++		VulkanOptionsProfile::WhisperCpp );
++	CHECK( resolveVulkanOptionsProfile( EngineChoice::AutoVulkan, ModelFormat::Gguf ) ==
++		VulkanOptionsProfile::TranscribeCpp );
++	CHECK( profileValues.whisperCppThreads == 6u && profileValues.whisperCppDevice == 1u );
++	CHECK( profileValues.transcribeCppThreads == 8u && profileValues.transcribeCppDevice == 2u );
++
++	selectEngine( EngineChoice::CrispAsr );
++	CHECK( transitionState.lastWhisper ==
++		static_cast<std::uint32_t>( EngineChoice::AutoVulkan ) );
++	restoreWhisperAfterModelScreen();
++	CHECK( transitionState.selected ==
++		static_cast<std::uint32_t>( EngineChoice::AutoVulkan ) );
++	CHECK( transitionState.transcribeEngine == 0u && transitionState.legacyVulkan );
++
++	// Old or missing persisted choices still migrate through the legacy flag.
++	transitionState.selected = 0xFFFFFFFFu;
++	transitionState.lastWhisper = 0xFFFFFFFFu;
++	transitionState.legacyVulkan = true;
++	const auto crispFromLegacyState = selectEngine( EngineChoice::CrispAsr );
++	CHECK( crispFromLegacyState.lastWhisperChoice ==
++		static_cast<std::uint32_t>( EngineChoice::AutoVulkan ) );
++	CHECK( transitionState.transcribeEngine == 1u && transitionState.legacyVulkan );
++	restoreWhisperAfterModelScreen();
++	CHECK( transitionState.selected ==
++		static_cast<std::uint32_t>( EngineChoice::AutoVulkan ) );
++	CHECK( transitionState.transcribeEngine == 0u && transitionState.legacyVulkan );
++
++	// Engine selection never rewrites another engine's saved runtime profile.
++	CHECK( profileValues.whisperCppThreads == 6u && profileValues.whisperCppDevice == 1u );
++	CHECK( profileValues.transcribeCppThreads == 8u && profileValues.transcribeCppDevice == 2u );
++	CHECK( profileValues.crispBackend == L"parakeet" );
++	CHECK( profileValues.crispModel == L"parakeet-stateful-test" );
++	CHECK( !profileValues.crispAutoDownload );
++
+ 	return failures ? 1 : 0;
