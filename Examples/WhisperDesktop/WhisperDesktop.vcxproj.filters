@@ -69,6 +69,15 @@
     <ClInclude Include="VulkanChunkRunner.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="VulkanEngineProcess.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="WhisperCppVulkanEngine.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TranscribeCppVulkanEngine.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="TranscriptEditor.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="OutputPath.h">
       <Filter>Header Files</Filter>

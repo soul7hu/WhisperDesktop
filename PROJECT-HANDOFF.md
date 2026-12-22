@@ -612,8 +612,27 @@ The first CrispASR process-lifecycle extraction is now implemented and CI-valida
 - #341: corrected source, patch replay, exact source comparison, Windows and Linux tests, both Vulkan CLI builds, and both artifact uploads all passed.
 
 ### Next stages
-1. Split the classic whisper.cpp one-shot process/parser/result path and transcribe.cpp GGUF JSONL path into distinct WTL-free concrete engine implementations. Keep their current command-line contracts, Vulkan device selection/retry behavior, output validation and common chunk/resume orchestration unchanged.
-2. Keep the shared long-recording path in `VulkanChunkRunner`; both engine adapters must inject the same established process-runner contract rather than fork the checkpoint/journal implementation.
-3. Extract the built-in Whisper DirectCompute, DTW, VAD and audio-verification execution boundary without moving its GPU work to CPU.
+1. Patch 54 now separates the classic whisper.cpp SRT one-shot process/result path and transcribe.cpp GGUF JSONL one-shot process/result path into distinct WTL-free implementations. Validate ordered replay, exact-source comparison, Windows and Linux tests, both Vulkan CLI builds and artifacts before considering this stage complete.
+2. Keep the shared long-recording path in `VulkanChunkRunner`; both one-shot adapters and chunk execution must retain their established CLI contracts, result validation, GPU retry policy and common checkpoint/journal implementation.
+3. Next extract the built-in Whisper DirectCompute, DTW, VAD and audio-verification execution boundary without moving its GPU work to CPU.
 4. Replace the remaining callback wrappers only when the corresponding concrete adapters own their execution, settings and cancellation/result mapping; then complete the Auto/Recommended versus manual engine chooser and independent settings UI.
 5. Keep real English/Persian/music calibration and the actual >45-minute RTX 3050 Ti Stop/close/reopen/Resume test as external acceptance gates. CI mocks and builds do not prove transcription quality or real-device behavior.
+
+
+## 27. Patch 54 implementation checkpoint — December 22, 2026
+
+### Objective
+Separate the two short-recording Vulkan CLI process/result paths without changing their GPU, command-line or common long-recording behavior.
+
+### Implementation
+- Added `VulkanEngineProcess.h` as the shared WTL-free process-runner/request/result contract.
+- Added `WhisperCppVulkanEngine.h` for classic whisper.cpp one-shot execution: command construction, progress parsing, bounded diagnostics, one retry when the default device is integrated and a discrete device is available, SRT reading and result validation.
+- Added `TranscribeCppVulkanEngine.h` for transcribe.cpp one-shot execution: its separate batch-JSONL command, strict header/result parsing, stage progress and complete-result requirement.
+- `TranscribeDlg::transcribeVulkan` now delegates the one-shot process/result paths to the matching implementation. It retains WAV preparation, VAD packing/remapping, Whisper model release/restore, the long-recording decision, audio verification and the common fallback/output transaction.
+- The existing `VulkanChunkRunner` remains the production shared 45-minute checkpoint/resume orchestrator for both engines. Its process invocations, fingerprints, journal, checkpoint format, retry behavior, timeline merge and workspace lease were not reimplemented.
+- Added portable tests for classic device retry and SRT parsing, progress and bounded diagnostics, Stop/cancellation; and for GGUF batch command generation, JSONL header/result handling, exact stage progress, incomplete/malformed output and pre-start cancellation.
+- Added the three headers to the Visual Studio project, filters and expected-source manifest; the patch series now applies patches 01–54.
+
+### Validation status
+- Patch 54 is a source candidate. Full ordered replay (01–54), exact source comparison, Windows/Linux test suites, main app build, both Vulkan CLI builds and artifacts are pending. Do not treat this checkpoint as green until the complete workflow passes.
+- The last verified source checkpoint remains Patch 52 at `bbe97c0dc63e8730d30a84815cb5cb2654e1a6a1`, validated by workflow #341.

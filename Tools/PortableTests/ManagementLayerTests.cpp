@@ -2,9 +2,12 @@
 #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
 #include "../../Examples/WhisperDesktop/CrispAsrCommand.h"
 #include "../../Examples/WhisperDesktop/CrispAsrProcessAdapter.h"
+#include "../../Examples/WhisperDesktop/WhisperCppVulkanEngine.h"
+#include "../../Examples/WhisperDesktop/TranscribeCppVulkanEngine.h"
 #include <atomic>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 using namespace WhisperDesktop;
 static int failures = 0;
@@ -208,9 +211,175 @@ static void testCrispAsrProcessAdapter()
 	CHECK( exceptionRestores == 1 );
 }
 
+
+static void testVulkanEngineProcessAdapters()
+{
+	using namespace WhisperDesktop;
+	using namespace WhisperDesktop::VulkanEngineProcess;
+
+	Request classicRequest;
+	classicRequest.options.executable = L"whisper-cli.exe";
+	classicRequest.options.model = L"model.bin";
+	classicRequest.options.input = L"input.wav";
+	classicRequest.options.outputPrefix = L"out";
+	classicRequest.options.language = "fa";
+	classicRequest.workingDirectory = L"C:\\temp\\classic";
+	classicRequest.outputPath = L"C:\\temp\\classic\\out.srt";
+
+	std::atomic<bool> classicCancel{ false };
+	std::vector<double> classicProgress;
+	int classicStages = 0, classicCalls = 0, classicReads = 0;
+	Services classicServices;
+	classicServices.runProcess = [&]( const std::wstring& command, const std::wstring& directory,
+		const CancellationToken& token, std::uint32_t& exitCode, const LineHandler& onLine ) -> std::int32_t
+	{
+		++classicCalls;
+		CHECK( directory == classicRequest.workingDirectory );
+		CHECK( !token.requested() );
+		if( classicCalls == 1 )
+		{
+			CHECK( command.find( L" -dev " ) == std::wstring::npos );
+			CHECK( onLine( "ggml_vulkan: Found 2 Vulkan devices:" ) );
+			CHECK( onLine( "ggml_vulkan: 0 = Intel UHD Graphics | uma: 1 | fp16: 1" ) );
+			CHECK( !onLine( "ggml_vulkan: 1 = NVIDIA GeForce RTX 3050 Ti Laptop GPU | uma: 0 | fp16: 1" ) );
+			exitCode = 1;
+			return 1;
+		}
+		CHECK( command.find( L" -dev 1" ) != std::wstring::npos );
+		CHECK( onLine( "whisper_print_progress_callback: progress = 50%" ) );
+		exitCode = 0;
+		return 0;
+	};
+	classicServices.readOutput = [&]( const std::wstring& path, std::string& contents ) -> std::int32_t
+	{
+		++classicReads;
+		CHECK( path == classicRequest.outputPath );
+		contents = "1\n00:00:00,000 --> 00:00:01,000\nhello world\n";
+		return 0;
+	};
+	classicServices.onRunning = [&] { ++classicStages; };
+	classicServices.onProgress = [&]( double value ) { classicProgress.push_back( value ); };
+	const auto classic = ClassicVulkanEngine::run(
+		classicRequest, CancellationToken( classicCancel ), classicServices );
+	CHECK( classic.processCode == 0 && classic.exitCode == 0 && classic.outputCode == 0 );
+	CHECK( classic.selectedDevice == 1 && classicCalls == 2 && classicReads == 1 );
+	CHECK( classic.cues.size() == 1 && classic.cues[0].text == "hello world" );
+	CHECK( classicStages == 1 );
+	CHECK( classicProgress.size() == 1 && classicProgress[0] > 0.54 && classicProgress[0] < 0.56 );
+
+	std::atomic<bool> diagnosticCancel{ false };
+	Services diagnosticServices;
+	diagnosticServices.runProcess = []( const std::wstring&, const std::wstring&,
+		const CancellationToken&, std::uint32_t& exitCode, const LineHandler& onLine ) -> std::int32_t
+	{
+		for( int i = 0; i < 15; ++i ) CHECK( onLine( "diagnostic-" + std::to_string( i ) ) );
+		exitCode = 9;
+		return 0;
+	};
+	const auto diagnostics = ClassicVulkanEngine::run(
+		classicRequest, CancellationToken( diagnosticCancel ), diagnosticServices );
+	CHECK( diagnostics.processCode == 0 && diagnostics.exitCode == 9 );
+	CHECK( diagnostics.outputCode < 0 && diagnostics.diagnosticTail.size() == 12 );
+	CHECK( diagnostics.diagnosticTail.front() == "diagnostic-3" );
+	CHECK( diagnostics.diagnosticTail.back() == "diagnostic-14" );
+
+	std::atomic<bool> stopClassic{ false };
+	Services stopClassicServices;
+	stopClassicServices.runProcess = []( const std::wstring&, const std::wstring&,
+		const CancellationToken& token, std::uint32_t& exitCode, const LineHandler& ) -> std::int32_t
+	{
+		token.request(); exitCode = 1; return 1;
+	};
+	const auto classicStopped = ClassicVulkanEngine::run(
+		classicRequest, CancellationToken( stopClassic ), stopClassicServices );
+	CHECK( classicStopped.cancelled && classicStopped.outputCode < 0 );
+
+	Request ggufRequest;
+	ggufRequest.options.executable = L"transcribe-cli.exe";
+	ggufRequest.options.model = L"model.gguf";
+	ggufRequest.options.batchList = L"input.list";
+	ggufRequest.options.language = "fa";
+	ggufRequest.options.translate = true;
+	ggufRequest.workingDirectory = L"C:\\temp\\gguf";
+	std::atomic<bool> ggufCancel{ false };
+	int ggufStages = 0, ggufCalls = 0;
+	std::vector<double> ggufProgress;
+	Services ggufServices;
+	ggufServices.runProcess = [&]( const std::wstring& command, const std::wstring& directory,
+		const CancellationToken& token, std::uint32_t& exitCode, const LineHandler& onLine ) -> std::int32_t
+	{
+		++ggufCalls;
+		CHECK( directory == ggufRequest.workingDirectory );
+		CHECK( command.find( L"--batch-jsonl" ) != std::wstring::npos );
+		CHECK( command.find( L"--backend vulkan" ) != std::wstring::npos );
+		CHECK( command.find( L"fa" ) != std::wstring::npos );
+		CHECK( !token.requested() );
+		CHECK( onLine( R"({"type":"batch_header","load_ms":12})" ) );
+		CHECK( onLine( R"({"file":"input.wav","segments":[{"t0_ms":125,"t1_ms":1500,"text":"hello"}]})" ) );
+		exitCode = 0;
+		return 0;
+	};
+	ggufServices.onRunning = [&] { ++ggufStages; };
+	ggufServices.onProgress = [&]( double value ) { ggufProgress.push_back( value ); };
+	const auto gguf = TranscribeCppVulkanEngine::run(
+		ggufRequest, CancellationToken( ggufCancel ), ggufServices );
+	CHECK( gguf.processCode == 0 && gguf.exitCode == 0 && gguf.outputCode == 0 );
+	CHECK( ggufCalls == 1 && gguf.cues.size() == 1 );
+	CHECK( gguf.cues[0].begin == 1250000 && gguf.cues[0].end == 15000000 );
+	CHECK( ggufStages == 2 && ggufProgress.size() == 2 );
+	if( ggufProgress.size() == 2 )
+	{
+		CHECK( ggufProgress[0] == 0.15 );
+		CHECK( ggufProgress[1] == 0.99 );
+	}
+
+	std::atomic<bool> incompleteCancel{ false };
+	Services incompleteServices;
+	incompleteServices.runProcess = []( const std::wstring&, const std::wstring&,
+		const CancellationToken&, std::uint32_t& exitCode, const LineHandler& onLine ) -> std::int32_t
+	{
+		CHECK( onLine( R"({"type":"batch_header"})" ) );
+		exitCode = 0;
+		return 0;
+	};
+	const auto incomplete = TranscribeCppVulkanEngine::run(
+		ggufRequest, CancellationToken( incompleteCancel ), incompleteServices );
+	CHECK( incomplete.processCode == 0 && incomplete.exitCode == 0 );
+	CHECK( incomplete.outputCode < 0 && incomplete.cues.empty() );
+
+	std::atomic<bool> malformedCancel{ false };
+	Services malformedServices;
+	malformedServices.runProcess = []( const std::wstring&, const std::wstring&,
+		const CancellationToken&, std::uint32_t& exitCode, const LineHandler& onLine ) -> std::int32_t
+	{
+		const bool accepted = onLine( "{" );
+		exitCode = 1;
+		return accepted ? 0 : 1;
+	};
+	const auto malformed = TranscribeCppVulkanEngine::run(
+		ggufRequest, CancellationToken( malformedCancel ), malformedServices );
+	CHECK( malformed.processCode == 1 && malformed.outputCode < 0 );
+	CHECK( malformed.cues.empty() );
+
+	std::atomic<bool> preCancelled{ true };
+	int forbiddenLaunches = 0;
+	Services preCancelServices;
+	preCancelServices.runProcess = [&]( const std::wstring&, const std::wstring&,
+		const CancellationToken&, std::uint32_t&, const LineHandler& ) -> std::int32_t
+	{
+		++forbiddenLaunches;
+		return 0;
+	};
+	const auto preCancelledResult = TranscribeCppVulkanEngine::run(
+		ggufRequest, CancellationToken( preCancelled ), preCancelServices );
+	CHECK( preCancelledResult.cancelled && forbiddenLaunches == 0 );
+}
+
+
 int main()
 {
 	testCrispAsrProcessAdapter();
+	testVulkanEngineProcessAdapters();
 	int scopeExitCalls = 0;
 	{
 		auto cleanup = makeScopeExit( [&] { ++scopeExitCalls; } );

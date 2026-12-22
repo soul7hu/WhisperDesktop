@@ -12,6 +12,8 @@
 #include "WindowsVulkanEngineLocator.h"
 #include "VulkanProcessOutput.h"
 #include "VulkanChunkRunner.h"
+#include "WhisperCppVulkanEngine.h"
+#include "TranscribeCppVulkanEngine.h"
 #include "EngineDispatcher.h"
 #include "JobWorkspace.h"
 #include "WavChunk.h"
@@ -2623,11 +2625,9 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 
 	DWORD exitCode = 0;
 	HRESULT runHr = S_OK;
-	std::deque<std::string> tail;
-	std::string srt;
 	HRESULT readHr = E_FAIL;
-	VulkanCli::Batch batch;
-	bool reportedTranscribing = false;
+	std::deque<std::string> tail;
+	std::vector<VulkanCli::Cue> oneShotCues;
 	bool stopped = false;
 	bool chunkStopped = false;
 	HRESULT chunkHr = S_OK;
@@ -2691,73 +2691,52 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	}
 	else
 	{
-		for( int attempt = 0; attempt < 2; attempt++ )
+		VulkanEngineProcess::Services processServices;
+		processServices.runProcess = [](
+			const std::wstring& command,
+			const std::wstring& directory,
+			const CancellationToken& cancellation,
+			std::uint32_t& childExitCode,
+			const VulkanEngineProcess::LineHandler& onLine ) -> std::int32_t
 		{
-			std::vector<VulkanCli::Device> devices;
-			int declared = 0;
-			int betterDevice = -1;
-			tail.clear();
-			runHr = WhisperDesktop::ExternalProcess::runHiddenProcess( gguf ? VulkanCli::batchCommand( options ) : VulkanCli::buildCommandLine( options ),
-				folder.path, transcribeArgs.cancelRequested, exitCode,
-				[ & ]( const std::string& line )
-				{
-					if( gguf )
-					{
-						if( !line.empty() && line.front() == '{' )
-						{
-							if( !batch.parse( line ) )
-								return false;
-							postJobStage( transcribeStageVulkanRunning );
-							progressCallback( batch.received ? 0.99 : 0.15 );
-						}
-						return true;
-					}
+			const std::atomic<bool>* cancelFlag = cancellation.nativeFlag();
+			if( cancelFlag == nullptr )
+				return static_cast<std::int32_t>( E_POINTER );
+			return static_cast<std::int32_t>( ExternalProcess::runHiddenProcess(
+				command, directory.c_str(), *cancelFlag, childExitCode, onLine ) );
+		};
+		processServices.readOutput = []( const std::wstring& path, std::string& contents ) -> std::int32_t
+		{
+			return static_cast<std::int32_t>( readWholeFile( CString( path.c_str() ), contents ) );
+		};
+		processServices.onRunning = [ this ] { postJobStage( transcribeStageVulkanRunning ); };
+		processServices.onProgress = [ this ]( double fraction ) { progressCallback( fraction ); };
 
-					int percent = 0;
-					if( VulkanCli::parseProgress( line, percent ) )
-					{
-						if( !reportedTranscribing )
-						{
-							postJobStage( transcribeStageVulkanRunning );
-							reportedTranscribing = true;
-						}
-						progressCallback( 0.1 + 0.9 * static_cast<double>( percent ) / 100.0 );
-						return true;
-					}
-
-					tail.push_back( line );
-					if( tail.size() > 12 )
-						tail.pop_front();
-					int count = 0;
-					VulkanCli::Device device;
-					if( VulkanCli::parseDeviceCount( line, count ) )
-						declared = count;
-					else if( VulkanCli::parseDevice( line, device ) )
-					{
-						devices.push_back( device );
-						if( attempt == 0 && options.device < 0 && declared > 0 &&
-							static_cast<int>( devices.size() ) == declared )
-						{
-							betterDevice = VulkanCli::betterDevice( devices, 0 );
-							if( betterDevice >= 0 )
-								return false;
-						}
-					}
-					return true;
-				} );
-
-			if( runHr == S_FALSE && betterDevice >= 0 &&
-				!transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
-			{
-				options.device = betterDevice;
-				continue;
-			}
-			break;
+		const CancellationToken cancellation( transcribeArgs.cancelRequested );
+		VulkanEngineProcess::Request processRequest;
+		processRequest.options = options;
+		processRequest.workingDirectory.assign( (LPCWSTR)folder.path,
+			static_cast<std::size_t>( folder.path.GetLength() ) );
+		VulkanEngineProcess::Result processResult;
+		if( gguf )
+		{
+			processResult = TranscribeCppVulkanEngine::run(
+				processRequest, cancellation, processServices );
 		}
-
-		stopped = transcribeArgs.cancelRequested.load( std::memory_order_relaxed );
-		if( !stopped && SUCCEEDED( runHr ) && runHr != S_FALSE && exitCode == 0 )
-			readHr = gguf ? ( batch.complete() ? S_OK : E_FAIL ) : readWholeFile( folder.path + L"out.srt", srt );
+		else
+		{
+			const CString resultPath = folder.path + L"out.srt";
+			processRequest.outputPath.assign( (LPCWSTR)resultPath,
+				static_cast<std::size_t>( resultPath.GetLength() ) );
+			processResult = ClassicVulkanEngine::run(
+				std::move( processRequest ), cancellation, processServices );
+		}
+		runHr = static_cast<HRESULT>( processResult.processCode );
+		exitCode = static_cast<DWORD>( processResult.exitCode );
+		readHr = static_cast<HRESULT>( processResult.outputCode );
+		tail = std::move( processResult.diagnosticTail );
+		oneShotCues = std::move( processResult.cues );
+		stopped = processResult.cancelled;
 	}
 
 	// Restore the model before audio verification or the built-in fallback.
@@ -2776,7 +2755,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	if( chunkedInput && chunkHr != S_OK )
 		return chunkHr;
 	if( !chunkedInput && SUCCEEDED( readHr ) )
-		cues = gguf ? std::move( batch.cues ) : VulkanCli::parseSrt( srt );
+		cues = std::move( oneShotCues );
 	// With the audio check on, repeats are verified against the audio further down, and only what cannot be
 	// repaired goes back to the built-in engine. Registry value audioVerify = 0 restores the text-only rule.
 	const bool verifyAudio = appState.dwordLoad( L"audioVerify", 1u ) != 0;

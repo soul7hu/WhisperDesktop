@@ -1,0 +1,145 @@
+diff --git a/ARCHITECTURE-OVERHAUL.md b/ARCHITECTURE-OVERHAUL.md
+index f85589a0a55a605e33e73ecb65522b09e98d07fd..f56bf53c2696258e76544c4fe57204a7e9456f59 100644
+--- a/ARCHITECTURE-OVERHAUL.md
++++ b/ARCHITECTURE-OVERHAUL.md
+@@ -75,11 +75,15 @@
+ - Stage 2 foundation: added a WTL-free JobCoordinator with job IDs, cancellation tokens, tagged progress events, and a serialized commit boundary; connected it to the dialog's Stop/commit lifecycle and ignored stale worker notifications.
+ - Stage 2 engine planning: added a pure engine planner for built-in Whisper, whisper.cpp Vulkan, transcribe.cpp Vulkan and CrispASR; the dialog now selects from model format, duration, output requirements and installed tools, and displays the selected engine/fallback reason.
+ - Stage 2 settings: formalized a version-1 typed settings snapshot and a non-destructive migration marker; legacy registry keys remain in place and their values are preserved.
++- A WTL-free adapter interface/registry is in place and covered by portable tests. Generic engine selection and the Vulkan-to-built-in fallback policy now also live in `EngineDispatcher.h` and have direct portable tests. Patch 52 extracts CrispASR's child-process/model-release lifecycle into `CrispAsrProcessAdapter.h`, with injectable runner, cancellation/result mapping and tests. Its WAV preparation and settings/command resolution remain host-owned; classic Vulkan, GGUF Vulkan and built-in Whisper execution are still being separated behind complete concrete adapters.
+-- A WTL-free adapter interface/registry is in place and covered by portable tests. Generic engine selection and the Vulkan-to-built-in fallback policy now also live in `EngineDispatcher.h` and have direct portable tests. The four concrete backend bodies are still being extracted one at a time; they are not yet all independently owned modules.
+ 
+ - Stage 2 adapter dispatch: the selected engine now executes through a registered adapter for all four paths. A callback adapter translates the existing HRESULT-style engine functions into Completed / Cancelled / Unsupported / Failed results; the built-in Whisper body is isolated as its own entry point, while both Vulkan adapters and CrispASR continue using their established implementations. Vulkan Unsupported remains a controlled fallback to built-in Whisper.
+ - Optional Vulkan executables in packaged Windows builds now have a UTF-8 SHA-256 manifest. The application verifies a listed engine before using it, rejects tampered/mismatched binaries when a manifest is present, and retains compatibility with manually installed engines when no manifest exists.
+ 
++- Patch 52 — CrispASR process boundary: moved child-process execution, cancellation/result classification, bounded diagnostics, progress/stage notifications and Whisper model release/restore into the WTL-free `CrispAsrProcessAdapter.h`. The dialog retains Media Foundation WAV preparation, registry/settings and command construction, and the common output transaction. Portable tests exercise success, cancellation, process failures and model restoration. Reliability workflow #341 validated ordered patch replay (01–52), exact source equality, Windows/Linux tests, both Vulkan CLI builds and both artifacts. This is a process-lifecycle extraction, not yet the complete end-state concrete adapter.
++- Next Stage 2 step: split classic whisper.cpp and transcribe.cpp GGUF/Vulkan one-shot process/result handling into separate WTL-free implementations while keeping `VulkanChunkRunner` as the shared production long-recording/resume orchestrator. Preserve each CLI contract, Vulkan device selection/retry and output semantics.
++
++
+ ## Stage 3 — chunk/resume foundation
+ 
+ - Added a portable timeline-aware chunk planner with overlapping input windows and exclusive core ownership, so boundary cues are emitted by one chunk only.
+diff --git a/PROJECT-HANDOFF.md b/PROJECT-HANDOFF.md
+index 72a2fb20828694e532daafa8db96c058fb4063a4..50420e27935afd75747583ae52359f1d06677ce8 100644
+--- a/PROJECT-HANDOFF.md
++++ b/PROJECT-HANDOFF.md
+@@ -3,7 +3,7 @@
+ Last reviewed: 2026-12-22
+ Active work branch: `test/reliability-patches`
+ Default branch: `master` (do not modify as part of this test-stage work)
++Last verified implementation checkpoint: `bbe97c0dc63e8730d30a84815cb5cb2654e1a6a1` (patches 01–52; Patch 52 CI-validated by run #341)
+-Last verified implementation checkpoint: `e4158d0a845d8a89d1c771a2c143453ca21d8678` (patches 01–50; Patch 50 CI-validated by run #336)
+ Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`
+ 
+ This is the living continuity record for every future work session. `ARCHITECTURE-OVERHAUL.md` is the governing implementation blueprint; this file records what was actually done, exact commits/patches, test evidence, failures, open risks, and the next action. Update this handoff at every completed logical step and before ending a work session. It complements `TESTING-STATUS.md`, `REVIEWS-AND-AUDITS.md`, `RELIABILITY_NOTES.md`, and the numbered patch history. When resuming in a new conversation, read this file first, verify the live branch tip, then continue from its latest checkpoint.
+@@ -534,10 +534,10 @@
+ - Added the new header to the Visual Studio project and Header Files filter; the portable test explicitly includes it.
+ - No CLI arguments, model/runtime selection, GPU path, chunk policy, audio behavior or output format changed.
+ - This extracts generic dispatch policy only. The actual built-in, classic Vulkan, GGUF Vulkan and CrispASR execution bodies remain to be extracted behind concrete adapters.
++- Validation passed in reliability workflow #341: ordered patch replay 01–52, exact source comparison, Windows build/tests, Linux ASan/UBSan, both Vulkan CLI builds and both artifact uploads. See section 25 for exact evidence.
+-- Validation is pending full ordered patch replay, Windows build/test, Linux ASan/UBSan and artifacts.
+ 
+ ### Next concrete-engine extraction
++The first CrispASR process-lifecycle extraction is now implemented and CI-validated in `CrispAsrProcessAdapter.h`. It owns the injected child-process lifecycle, cancellation/result classification, bounded diagnostics and Whisper model release/restore. The dialog still owns Media Foundation WAV preparation, settings/command resolution, and the common output transaction; this is a meaningful extraction but not yet a complete standalone `IEngineAdapter` implementation. Next split classic whisper.cpp and transcribe.cpp GGUF/Vulkan execution into distinct WTL-free engine implementations, preserving their CLI contracts, GPU selection, one-shot behavior and shared `VulkanChunkRunner` resume path. Then extract built-in Whisper DirectCompute/DTW/VAD/audio verification while preserving its GPU path. Replace callback wrappers only after each concrete adapter owns its execution, settings and cancellation/result mapping.
+-The first engine-specific target is CrispASR. Its command builder/settings resolver and process-result classifier are already WTL-free. Extract the actual CrispASR process lifecycle behind a concrete adapter, keeping Windows Media Foundation WAV preparation in the dialog host, preserving Whisper model release/restore, and returning the produced output path to the common output transaction. Then split classic whisper.cpp and transcribe.cpp Vulkan execution, followed by built-in Whisper DirectCompute/DTW/VAD/audio-verification. Replace callback wrappers only after each concrete adapter owns its execution, settings and cancellation/result mapping.
+ 
+ 
+ 
+@@ -578,3 +578,42 @@
+ 5. Implement the complete Auto/Recommended vs manual engine chooser and independent settings UI for all four engines.
+ 6. Retain the real long-recording stop/restart/resume test as an external device gate.
+ 
++
++
++## 25. Patch 51 and Patch 52 full CI completion — December 22, 2026
++
++### Verified candidate and workflow
++- Active branch: `test/reliability-patches`; `master` remains untouched.
++- Fully validated source commit: `bbe97c0dc63e8730d30a84815cb5cb2654e1a6a1` (Patch 52; parent `a82dd6111f128856cceb7870c77222933cdc151a`).
++- [Reliability workflow #341](https://github.com/soul7hu/WhisperDesktop/actions/runs/50941874143): **success**. Windows x64 and Linux ASan/UBSan jobs both completed successfully.
++- The Windows job applied patches 01–52 from the pinned clean `master` baseline and passed exact candidate-source comparison.
++- Windows passed portable logic tests, both DTW regression suites, ATL/CComObject lifetime and process-runner tests, ONNX/VAD setup, DirectCompute shader compilation and embedded-table regeneration, complete source packaging, WebView2 restoration and editor JavaScript validation, WhisperDesktop/main examples build, managed interop build, classic whisper.cpp Vulkan CLI build, isolated transcribe.cpp GGUF/Vulkan CLI build and CLI smoke test.
++- Linux passed the portable, management-layer, engine-manifest and Stage 3 suites under AddressSanitizer and UBSan.
++- Source and Windows x64 test artifacts were both uploaded and are unexpired. Exact IDs, sizes and SHA-256 digests are recorded below.
++
++### Patch 52 — CrispASR process lifecycle extraction
++- Added `Examples/WhisperDesktop/CrispAsrProcessAdapter.h`, a WTL-free injectable process-lifecycle component.
++- The component owns child-process invocation, cancellation/result classification, process diagnostics (last 14 lines), progress/stage notifications, and the release/restore boundary for the built-in Whisper model.
++- `TranscribeDlg::transcribeCrispAsr` now delegates this lifecycle. The dialog retains Windows Media Foundation WAV preparation, registry/settings and command construction, and publication through the existing shared output transaction.
++- Added portable tests for normal completion and release/run/restore ordering, cancellation before start, Stop during execution, launch failure, non-zero exit, release failure, restore failure, and runner exceptions.
++- Added the header to the Visual Studio project and filters, included it in the expected-source manifest and added patch 52 to the ordered workflow.
++- No CrispASR CLI arguments, existing model/backend/GPU selection, Media Foundation audio preparation or shared output-publication behavior was intentionally changed.
++- Scope note: this is the process-lifecycle extraction, not yet a complete standalone implementation of every `IEngineAdapter` responsibility. Settings/command resolution and WAV preparation remain host-owned; the generic callback adapters are retained until each engine implementation has its own full execution boundary.
++
++### Patch 52 CI artifacts
++- `WhisperDesktop-test-x64`: artifact ID `17498733529`; 39,502,094 bytes; SHA-256 `d8b76d868fbcabfe456ce268a538feebcda40637462d9b139f249aab3c11df38`; expires 2027-01-21.
++- `WhisperDesktop-test-source`: artifact ID `17500165862`; 13,719,095 bytes; SHA-256 `4b71eaf76f863b0f7f4b7f802c99ffd4bf4918abbae26054aeb986d2fe83cd1c`; expires 2027-01-21.
++- Both artifacts were generated from commit `bbe97c0dc63e8730d30a84815cb5cb2654e1a6a1` by run #341.
++
++### Patch 52 validation failure history
++- #338: namespace qualification error in the new adapter header; corrected before the next complete candidate.
++- #339: portable tests exposed missing no-op model callbacks in the non-zero-exit fixture and an escaped-newline assertion typo; both were corrected.
++- #340: cancelled by the newer candidate run; it is not counted as a failed validation.
++- #341: corrected source, patch replay, exact source comparison, Windows and Linux tests, both Vulkan CLI builds, and both artifact uploads all passed.
++
++### Next stages
++1. Split the classic whisper.cpp one-shot process/parser/result path and transcribe.cpp GGUF JSONL path into distinct WTL-free concrete engine implementations. Keep their current command-line contracts, Vulkan device selection/retry behavior, output validation and common chunk/resume orchestration unchanged.
++2. Keep the shared long-recording path in `VulkanChunkRunner`; both engine adapters must inject the same established process-runner contract rather than fork the checkpoint/journal implementation.
++3. Extract the built-in Whisper DirectCompute, DTW, VAD and audio-verification execution boundary without moving its GPU work to CPU.
++4. Replace the remaining callback wrappers only when the corresponding concrete adapters own their execution, settings and cancellation/result mapping; then complete the Auto/Recommended versus manual engine chooser and independent settings UI.
++5. Keep real English/Persian/music calibration and the actual >45-minute RTX 3050 Ti Stop/close/reopen/Resume test as external acceptance gates. CI mocks and builds do not prove transcription quality or real-device behavior.
+diff --git a/TESTING-STATUS.md b/TESTING-STATUS.md
+index 279dbece85935a0855034bae9f55f0f3b7188890..5e99bc9b968ebfac0e433429f369543a90cfe00d 100644
+--- a/TESTING-STATUS.md
++++ b/TESTING-STATUS.md
+@@ -3,23 +3,24 @@
+ Last reconciled: 2026-12-22  
+ Repository: `soul7hu/WhisperDesktop`  
+ Candidate branch: `test/reliability-patches`  
++Candidate commit at reconciliation: `bbe97c0dc63e8730d30a84815cb5cb2654e1a6a1`  
+-Candidate commit at reconciliation: `de1b1a313a53c1330e1f680be4d0b7bfe0e2f44e`  
+ Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (`master`, v1.0.0)
+ 
+ This branch is a **test candidate**, not a stable release. `master` remains untouched.
+ 
+ ## Latest CI evidence
+ 
++- **Latest fully green build:** [reliability workflow #341](https://github.com/soul7hu/WhisperDesktop/actions/runs/50941874143), candidate commit `bbe97c0dc63e8730d30a84815cb5cb2654e1a6a1` (patches 01–52). Windows x64 and Linux ASan/UBSan both passed.
++- Windows cleanly replayed patches 01–52 from the pinned `master` baseline, passed exact source comparison, portable logic, both DTW suites, ATL/CComObject tests, ONNX/VAD setup, DirectCompute shader compile/regeneration, source packaging, WebView2/editor validation, main app/examples and managed interop builds.
++- Both optional Vulkan engine packages passed: classic whisper.cpp Vulkan CLI and isolated transcribe.cpp GGUF/Vulkan CLI including its `--help` smoke test.
++- Linux passed the portable, management-layer, engine-manifest and Stage 3 suites under ASan/UBSan.
++- The current artifacts for this commit are available and unexpired; IDs, sizes and digests are recorded in the Patch 52 checkpoint below.
+-- **Last fully green build:** [run #299](https://github.com/soul7hu/WhisperDesktop/actions/runs/50781830324), commit `89da63ea48e9afc3b5f801ce1e9568fcf5499dad`. It completed clean patch replay, exact source comparison, portable ASan/UBSan tests, DTW regression tests, ATL/CComObject and Stage 3 Windows filesystem/journal tests, DirectCompute shader compile/regeneration, main Windows application and managed wrapper builds, both Vulkan CLI builds, and artifact uploads.
+-- **Run #305:** canceled when a documentation update pushed a new candidate commit. Before cancellation, it passed portable ASan/UBSan, clean patch replay/exact source comparison, both DTW suites, ATL/CComObject and Stage 3 file/journal tests, shader checks, WebView2/editor validation, main app and managed wrappers; the whisper.cpp Vulkan step was active. It did not complete optional Vulkan builds or artifact uploads.
+-- **Run #306:** documentation-reconciliation commit validation. It passed the same portable tests, clean reconstruction/exact source comparison, DTW and ATL/Stage 3 tests, shader checks, editor checks, main application and managed wrappers; the whisper.cpp Vulkan build was active at the last check. The process-runner patch commit below supersedes it and triggers a new full run.
+-- Do not call either run #305 or #306 fully green; neither completed both optional Vulkan builds and artifact uploads.
+ 
+ ## What CI executes
+ 
+ | Area | Coverage |
+ | --- | --- |
++| Clean-source patch stack | Applies patches 01–52 to the pinned master baseline and verifies exact candidate source contents against `patches/expected-files.txt`. |
+-| Clean-source patch stack | Applies patches 01–36 to the pinned master baseline and verifies exact candidate source contents against `patches/expected-files.txt`. |
+ | Portable logic | VAD planning, decode fallback, job coordination, engine planning/adapter mapping, settings migration, engine manifest and Stage 3 chunk/journal logic. |
+ | Sanitizers | Portable logic/management/engine-manifest/Stage 3 tests under AddressSanitizer and UBSan on Linux. |
+ | DTW | Capture-layout regression; upstream-reference DTW path, frame ranges and word-boundary tests. |
+@@ -101,11 +102,11 @@
+ 
+ ## Current validation checkpoint — December 22, 2026
+ 
++- **Latest fully green reliability run:** [#341](https://github.com/soul7hu/WhisperDesktop/actions/runs/50941874143), commit `bbe97c0dc63e8730d30a84815cb5cb2654e1a6a1`. Both Windows x64 and Linux ASan/UBSan jobs passed.
++- The Windows workflow applied patches 01–52 from the pinned master baseline and verified exact candidate-source parity. It passed both DTW suites, ATL/CComObject and process-lifecycle tests, shader compile/regeneration, WebView2/editor checks, the main Windows application and managed wrappers, plus both Vulkan CLI builds.
++- Patch 52 adds `CrispAsrProcessAdapter.h` and portable tests for success, model release/restore, pre-start cancellation, Stop, launch failure, non-zero exit, release/restore errors, bounded process diagnostics and runner exceptions.
++- `WhisperDesktop-test-x64`: artifact ID `17498733529`, 39,502,094 bytes, SHA-256 `d8b76d868fbcabfe456ce268a538feebcda40637462d9b139f249aab3c11df38`.
++- `WhisperDesktop-test-source`: artifact ID `17500165862`, 13,719,095 bytes, SHA-256 `4b71eaf76f863b0f7f4b7f802c99ffd4bf4918abbae26054aeb986d2fe83cd1c`.
++- Patch 52 extracts the CrispASR child-process/model-lifetime boundary only. Media Foundation WAV preparation, registry/settings/command resolution and shared output publication remain in the dialog. It is not yet the complete final standalone adapter architecture.
++- Runs #338 and #339 failed on integration/test-fixture issues and were corrected; #340 was cancelled by the newer commit; #341 validates the corrected candidate. Do not describe the earlier attempts as outstanding defects.
++- Still open: classic and GGUF Vulkan execution must be split into distinct concrete modules; built-in Whisper DirectCompute/DTW/VAD/audio-verification extraction; complete manual engine selection and per-engine settings; real English/Persian/music tests and actual >45-minute RTX 3050 Ti Stop/close/reopen/Resume validation. CI does not prove audio quality or physical GPU behavior.
+-- **Latest fully green reliability run:** [#336](https://github.com/soul7hu/WhisperDesktop/actions/runs/50932343935), commit `e4158d0a845d8a89d1c771a2c143453ca21d8678`. It reconstructed patches 01–50 from the pinned master baseline and passed exact-source comparison.
+-- Both Windows x64 and Linux ASan/UBSan jobs passed. Windows passed ATL/CComObject tests including the new production `VulkanChunkRunner` lifecycle test, main app and managed wrappers, both classic whisper.cpp and transcribe.cpp Vulkan CLI builds, shader checks, WebView2/editor JS validation, and uploaded both source and x64 artifacts.
+-- `WhisperDesktop-test-x64`: ID `17495383087`, 39,498,188 bytes, SHA-256 `efc92628d8380b0bbc52a034cd95edfcfcfeac3969bc74ccae2a04f2e180012e`, expires 2027-01-21.
+-- `WhisperDesktop-test-source`: ID `17496045285`, 13,704,786 bytes, SHA-256 `e4e629e21a7634d9f849e0478d712fdd62cd24badfbd7790e8c192fca6a21d07`, expires 2027-01-21.
+-- Patch 50 extracts the exact production chunk orchestration used by the app into `VulkanChunkRunner.h`; Windows integration tests invoke it for classic SRT and GGUF JSONL with deterministic mock processes. This tests orchestration and checkpoint semantics, not audio transcription quality or physical GPU/runtime.
+-- Earlier failed runs #333–#335 were corrected (callback signature, local-name/test conversion, then explicit std::wstring-to-CString boundary conversion); #336 passes on the corrected final source.
+-- Patch 51 is prepared as the next unvalidated candidate: WTL-free `EngineDispatcher.h` with portable tests for adapter selection and Vulkan-only fallback. Do not mark it green until its own ordered patch replay and full workflow succeeds.
+-- External gates remain: real English/Persian/music calibration and actual >45-minute RTX 3050 Ti stop/close/reopen/resume test.

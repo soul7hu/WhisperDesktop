@@ -10,7 +10,7 @@ This branch is a **test candidate**, not a stable release. `master` remains unto
 
 ## Latest CI evidence
 
-- **Latest fully green build:** [reliability workflow #341](https://github.com/soul7hu/WhisperDesktop/actions/runs/50941874143), candidate commit `bbe97c0dc63e8730d30a84815cb5cb2654e1a6a1` (patches 01–52). Windows x64 and Linux ASan/UBSan both passed.
+- **Last fully green source build:** [reliability workflow #341](https://github.com/soul7hu/WhisperDesktop/actions/runs/50941874143), commit `bbe97c0dc63e8730d30a84815cb5cb2654e1a6a1` (patches 01–52). Patch 54 is the current, not-yet-validated source candidate.
 - Windows cleanly replayed patches 01–52 from the pinned `master` baseline, passed exact source comparison, portable logic, both DTW suites, ATL/CComObject tests, ONNX/VAD setup, DirectCompute shader compile/regeneration, source packaging, WebView2/editor validation, main app/examples and managed interop builds.
 - Both optional Vulkan engine packages passed: classic whisper.cpp Vulkan CLI and isolated transcribe.cpp GGUF/Vulkan CLI including its `--help` smoke test.
 - Linux passed the portable, management-layer, engine-manifest and Stage 3 suites under ASan/UBSan.
@@ -110,3 +110,12 @@ The two-layout CrispASR install lookup now lives in WTL-free `CrispAsrEngineLoca
 - Patch 52 extracts the CrispASR child-process/model-lifetime boundary only. Media Foundation WAV preparation, registry/settings/command resolution and shared output publication remain in the dialog. It is not yet the complete final standalone adapter architecture.
 - Runs #338 and #339 failed on integration/test-fixture issues and were corrected; #340 was cancelled by the newer commit; #341 validates the corrected candidate. Do not describe the earlier attempts as outstanding defects.
 - Still open: classic and GGUF Vulkan execution must be split into distinct concrete modules; built-in Whisper DirectCompute/DTW/VAD/audio-verification extraction; complete manual engine selection and per-engine settings; real English/Persian/music tests and actual >45-minute RTX 3050 Ti Stop/close/reopen/Resume validation. CI does not prove audio quality or physical GPU behavior.
+
+
+## Patch 54 — distinct one-shot Vulkan process adapters (validation pending)
+
+- Classic whisper.cpp and transcribe.cpp now have separate WTL-free one-shot process/result implementations.
+- The classic path owns its whisper.cpp command, progress parsing, last-12-line diagnostics, integrated-to-discrete device retry, SRT read and result validation.
+- The GGUF path owns the transcribe.cpp batch-JSONL command, strict one-header/one-result parser, stage progress and complete-result requirement.
+- The dialog still owns audio preparation, VAD, model restoration, audio verification, fallback and final output transaction. Both engines continue to share `VulkanChunkRunner` for long recordings and resume.
+- Portable tests were added for each process contract. The next full reliability workflow must validate patch replay, exact source equality, Windows app/CLI builds, Linux ASan/UBSan and artifact uploads before this stage can be marked complete.
