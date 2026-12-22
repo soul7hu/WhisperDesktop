@@ -1,0 +1,337 @@
+diff --git a/Examples/WhisperDesktop/ManagementLayer.h b/Examples/WhisperDesktop/ManagementLayer.h
+--- a/Examples/WhisperDesktop/ManagementLayer.h
++++ b/Examples/WhisperDesktop/ManagementLayer.h
+@@ -242,7 +242,112 @@
+ 		DurationUnknown, RecordingTooShort, UnknownModelFormat, EngineUnavailable,
+ 		ModelFormatMismatch
+-	};
+-
+-	struct EngineRequest
++	};
++
++	// Persisted engine settings are shared by the Windows UI and portable tests.
++	// Keep the first five DWORD values stable: 0..3 are Whisper choices and 4 is CrispASR.
++	constexpr std::uint32_t lastWhisperEngineChoiceMax =
++		static_cast<std::uint32_t>( EngineChoice::TranscribeCppVulkan );
++
++	constexpr bool isWhisperEngineChoiceValue( std::uint32_t value ) noexcept
++	{
++		return value <= lastWhisperEngineChoiceMax;
++	}
++
++	constexpr std::uint32_t legacyWhisperEngineChoice( bool legacyVulkanEnabled ) noexcept
++	{
++		return static_cast<std::uint32_t>(
++			legacyVulkanEnabled ? EngineChoice::AutoVulkan : EngineChoice::BuiltinWhisper );
++	}
++
++	constexpr std::uint32_t resolveWhisperEngineChoice(
++		std::uint32_t currentChoice, std::uint32_t rememberedWhisperChoice,
++		bool legacyVulkanEnabled ) noexcept
++	{
++		if( isWhisperEngineChoiceValue( currentChoice ) )
++			return currentChoice;
++		if( isWhisperEngineChoiceValue( rememberedWhisperChoice ) )
++			return rememberedWhisperChoice;
++		return legacyWhisperEngineChoice( legacyVulkanEnabled );
++	}
++
++	constexpr std::uint32_t restoreWhisperEngineChoiceAfterCrispAsr(
++		std::uint32_t rememberedWhisperChoice, bool legacyVulkanEnabled ) noexcept
++	{
++		return resolveWhisperEngineChoice(
++			static_cast<std::uint32_t>( EngineChoice::CrispAsr ),
++			rememberedWhisperChoice, legacyVulkanEnabled );
++	}
++
++	struct EngineChoiceTransition
++	{
++		std::uint32_t selectedChoice = 0;
++		std::uint32_t lastWhisperChoice = 0;
++		bool transcribeEngineEnabled = false;
++		bool updateLegacyVulkanEnabled = true;
++		bool legacyVulkanEnabled = false;
++	};
++
++	constexpr EngineChoiceTransition planEngineChoiceTransition(
++		std::uint32_t previousChoice, std::uint32_t rememberedWhisperChoice,
++		EngineChoice selectedChoice, bool previousLegacyVulkanEnabled ) noexcept
++	{
++		const bool crisp = selectedChoice == EngineChoice::CrispAsr;
++		const bool vulkan = selectedChoice == EngineChoice::AutoVulkan ||
++			selectedChoice == EngineChoice::WhisperCppVulkan ||
++			selectedChoice == EngineChoice::TranscribeCppVulkan;
++		const std::uint32_t selectedValue = static_cast<std::uint32_t>( selectedChoice );
++		return {
++			selectedValue,
++			crisp ? resolveWhisperEngineChoice(
++				previousChoice, rememberedWhisperChoice, previousLegacyVulkanEnabled ) : selectedValue,
++			crisp,
++			!crisp,
++			vulkan
++		};
++	}
++
++	enum class VulkanOptionsProfile : std::uint8_t { None, WhisperCpp, TranscribeCpp };
++
++	constexpr VulkanOptionsProfile resolveVulkanOptionsProfile(
++		EngineChoice choice, ModelFormat modelFormat ) noexcept
++	{
++		switch( choice )
++		{
++		case EngineChoice::WhisperCppVulkan:
++			return VulkanOptionsProfile::WhisperCpp;
++		case EngineChoice::TranscribeCppVulkan:
++			return VulkanOptionsProfile::TranscribeCpp;
++		case EngineChoice::AutoVulkan:
++			if( modelFormat == ModelFormat::ClassicGgml )
++				return VulkanOptionsProfile::WhisperCpp;
++			if( modelFormat == ModelFormat::Gguf )
++				return VulkanOptionsProfile::TranscribeCpp;
++			return VulkanOptionsProfile::None;
++		default:
++			return VulkanOptionsProfile::None;
++		}
++	}
++
++	constexpr const wchar_t* vulkanThreadsSettingKey( VulkanOptionsProfile profile ) noexcept
++	{
++		switch( profile )
++		{
++		case VulkanOptionsProfile::WhisperCpp: return L"whisperCppVulkanThreads";
++		case VulkanOptionsProfile::TranscribeCpp: return L"transcribeCppVulkanThreads";
++		default: return nullptr;
++		}
++	}
++
++	constexpr const wchar_t* vulkanDeviceSettingKey( VulkanOptionsProfile profile ) noexcept
++	{
++		switch( profile )
++		{
++		case VulkanOptionsProfile::WhisperCpp: return L"whisperCppVulkanDevice";
++		case VulkanOptionsProfile::TranscribeCpp: return L"transcribeCppVulkanDevice";
++		default: return nullptr;
++		}
++	}
++
++	struct EngineRequest
+ 	{
+ 		EngineChoice choice = EngineChoice::Legacy;
+
+diff --git a/Examples/WhisperDesktop/LoadModelDlg.cpp b/Examples/WhisperDesktop/LoadModelDlg.cpp
+--- a/Examples/WhisperDesktop/LoadModelDlg.cpp
++++ b/Examples/WhisperDesktop/LoadModelDlg.cpp
+@@ -273,15 +273,12 @@
+ 		}
+ 		appState.stringStore( L"crispAsrBackend", backend );
+-		appState.dwordStore( L"transcribeEngine", 1u );
+-		uint32_t previousWhisperChoice = appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu );
+-		if( previousWhisperChoice > static_cast<uint32_t>( WhisperDesktop::EngineChoice::TranscribeCppVulkan ) )
+-			previousWhisperChoice = appState.dwordLoad( L"lastWhisperEngineChoice", 0xFFFFFFFFu );
+-		if( previousWhisperChoice > static_cast<uint32_t>( WhisperDesktop::EngineChoice::TranscribeCppVulkan ) )
+-			previousWhisperChoice = appState.dwordLoad( L"vulkanEngineEnabled", 0u )
+-				? static_cast<uint32_t>( WhisperDesktop::EngineChoice::AutoVulkan )
+-				: static_cast<uint32_t>( WhisperDesktop::EngineChoice::BuiltinWhisper );
+-		appState.dwordStore( L"lastWhisperEngineChoice", previousWhisperChoice );
+-		appState.dwordStore( L"transcriptionEngineChoice",
+-			static_cast<uint32_t>( WhisperDesktop::EngineChoice::CrispAsr ) );
++		const auto transition = WhisperDesktop::planEngineChoiceTransition(
++			appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu ),
++			appState.dwordLoad( L"lastWhisperEngineChoice", 0xFFFFFFFFu ),
++			WhisperDesktop::EngineChoice::CrispAsr,
++			appState.dwordLoad( L"vulkanEngineEnabled", 0u ) != 0u );
++		appState.dwordStore( L"transcribeEngine", transition.transcribeEngineEnabled ? 1u : 0u );
++		appState.dwordStore( L"lastWhisperEngineChoice", transition.lastWhisperChoice );
++		appState.dwordStore( L"transcriptionEngineChoice", transition.selectedChoice );
+ 		EndDialog( IDOK );
+ 		return 0;
+@@ -389,10 +386,8 @@
+ 		static_cast<uint32_t>( WhisperDesktop::EngineChoice::CrispAsr ) )
+ 	{
+-		uint32_t previousWhisperChoice = appState.dwordLoad( L"lastWhisperEngineChoice", 0xFFFFFFFFu );
+-		if( previousWhisperChoice > static_cast<uint32_t>( WhisperDesktop::EngineChoice::TranscribeCppVulkan ) )
+-			previousWhisperChoice = appState.dwordLoad( L"vulkanEngineEnabled", 0u )
+-				? static_cast<uint32_t>( WhisperDesktop::EngineChoice::AutoVulkan )
+-				: static_cast<uint32_t>( WhisperDesktop::EngineChoice::BuiltinWhisper );
+-		appState.dwordStore( L"transcriptionEngineChoice", previousWhisperChoice );
++		const auto restoredChoice = WhisperDesktop::restoreWhisperEngineChoiceAfterCrispAsr(
++			appState.dwordLoad( L"lastWhisperEngineChoice", 0xFFFFFFFFu ),
++			appState.dwordLoad( L"vulkanEngineEnabled", 0u ) != 0u );
++		appState.dwordStore( L"transcriptionEngineChoice", restoredChoice );
+ 	}
+ 	appState.saveModelSource();
+
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -138,6 +138,16 @@
+ 		AppState& appState;
+ 		bool gguf = false;
+-		LPCTSTR threadsKey() const noexcept { return gguf ? L"transcribeCppVulkanThreads" : L"whisperCppVulkanThreads"; }
+-		LPCTSTR deviceKey() const noexcept { return gguf ? L"transcribeCppVulkanDevice" : L"whisperCppVulkanDevice"; }
++		LPCTSTR threadsKey() const noexcept
++		{
++			return WhisperDesktop::vulkanThreadsSettingKey( gguf
++				? WhisperDesktop::VulkanOptionsProfile::TranscribeCpp
++				: WhisperDesktop::VulkanOptionsProfile::WhisperCpp );
++		}
++		LPCTSTR deviceKey() const noexcept
++		{
++			return WhisperDesktop::vulkanDeviceSettingKey( gguf
++				? WhisperDesktop::VulkanOptionsProfile::TranscribeCpp
++				: WhisperDesktop::VulkanOptionsProfile::WhisperCpp );
++		}
+ 	public:
+ 		static constexpr UINT IDD = IDD_VULKAN_OPTIONS;
+@@ -1143,13 +1153,10 @@
+ }
+ 
+-bool TranscribeDlg::selectedVulkanUsesGguf() const
+-{
+-	const auto choice = selectedEngineChoice();
+-	if( choice == WhisperDesktop::EngineChoice::TranscribeCppVulkan )
+-		return true;
+-	if( choice != WhisperDesktop::EngineChoice::AutoVulkan )
+-		return false;
+-	return inspectWhisperModelFormat( appState.source.path ) == WhisperDesktop::ModelFormat::Gguf;
+-}
++bool TranscribeDlg::selectedVulkanUsesGguf() const
++{
++	return WhisperDesktop::resolveVulkanOptionsProfile(
++		selectedEngineChoice(), inspectWhisperModelFormat( appState.source.path ) ) ==
++		WhisperDesktop::VulkanOptionsProfile::TranscribeCpp;
++}
+ 
+ void TranscribeDlg::updateEngineSelectionControls()
+@@ -1163,9 +1170,9 @@
+ 	const auto choice = selectedEngineChoice();
+ 	const auto modelFormat = inspectWhisperModelFormat( appState.source.path );
+-	const bool classicVulkanAvailable = choice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
+-		( choice == WhisperDesktop::EngineChoice::AutoVulkan &&
+-			modelFormat == WhisperDesktop::ModelFormat::ClassicGgml );
+-	const bool ggufVulkanAvailable = selectedVulkanUsesGguf();
+-	const bool showVulkanOptions = classicVulkanAvailable || ggufVulkanAvailable;
++	const auto optionsProfile = WhisperDesktop::resolveVulkanOptionsProfile( choice, modelFormat );
++	const bool ggufVulkanAvailable =
++		optionsProfile == WhisperDesktop::VulkanOptionsProfile::TranscribeCpp;
++	const bool showVulkanOptions =
++		optionsProfile != WhisperDesktop::VulkanOptionsProfile::None;
+ 	HWND vulkanOptions = GetDlgItem( IDC_VULKAN_OPTIONS );
+ 	::SetWindowTextW( vulkanOptions,
+@@ -1192,28 +1199,13 @@
+ 
+ 	const auto choice = selectedEngineChoice();
+-	if( choice == WhisperDesktop::EngineChoice::CrispAsr )
+-	{
+-		uint32_t previousWhisperChoice = appState.dwordLoad( regValEngineChoice, 0xFFFFFFFFu );
+-		if( previousWhisperChoice > static_cast<uint32_t>( WhisperDesktop::EngineChoice::TranscribeCppVulkan ) )
+-			previousWhisperChoice = appState.dwordLoad( regValLastWhisperEngineChoice, 0xFFFFFFFFu );
+-		if( previousWhisperChoice > static_cast<uint32_t>( WhisperDesktop::EngineChoice::TranscribeCppVulkan ) )
+-		{
+-			const auto legacy = appState.loadSettings( appState.model == nullptr );
+-			previousWhisperChoice = legacy.vulkanEnabled
+-				? static_cast<uint32_t>( WhisperDesktop::EngineChoice::AutoVulkan )
+-				: static_cast<uint32_t>( WhisperDesktop::EngineChoice::BuiltinWhisper );
+-		}
+-		appState.dwordStore( regValLastWhisperEngineChoice, previousWhisperChoice );
+-	}
+-	else
+-		appState.dwordStore( regValLastWhisperEngineChoice, static_cast<uint32_t>( choice ) );
+-	appState.dwordStore( regValEngineChoice, static_cast<uint32_t>( choice ) );
+-	appState.dwordStore( L"transcribeEngine",
+-		choice == WhisperDesktop::EngineChoice::CrispAsr ? 1u : 0u );
+-	const bool useVulkan = choice == WhisperDesktop::EngineChoice::AutoVulkan ||
+-		choice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
+-		choice == WhisperDesktop::EngineChoice::TranscribeCppVulkan;
+-	if( choice != WhisperDesktop::EngineChoice::CrispAsr )
+-		appState.dwordStore( regValVulkanEnabled, useVulkan ? 1u : 0u );
++	const auto transition = WhisperDesktop::planEngineChoiceTransition(
++		appState.dwordLoad( regValEngineChoice, 0xFFFFFFFFu ),
++		appState.dwordLoad( regValLastWhisperEngineChoice, 0xFFFFFFFFu ),
++		choice, appState.dwordLoad( regValVulkanEnabled, 0u ) != 0u );
++	appState.dwordStore( regValLastWhisperEngineChoice, transition.lastWhisperChoice );
++	appState.dwordStore( regValEngineChoice, transition.selectedChoice );
++	appState.dwordStore( L"transcribeEngine", transition.transcribeEngineEnabled ? 1u : 0u );
++	if( transition.updateLegacyVulkanEnabled )
++		appState.dwordStore( regValVulkanEnabled, transition.legacyVulkanEnabled ? 1u : 0u );
+ 	updateEngineSelectionControls();
+ 	return 0;
+
+diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
+--- a/Tools/PortableTests/ManagementLayerTests.cpp
++++ b/Tools/PortableTests/ManagementLayerTests.cpp
+@@ -846,5 +846,73 @@
+ 	CHECK( whisperDefaults.preferredEngine == PreferredEngine::Whisper );
+ 
+-	std::printf( failures ? "%d management tests failed\n" : "All management-layer tests passed\n", failures );
++	// Engine-choice settings isolation and restoration rules are portable contracts.
++	CHECK( isWhisperEngineChoiceValue( 0u ) );
++	CHECK( isWhisperEngineChoiceValue( 1u ) );
++	CHECK( isWhisperEngineChoiceValue( 2u ) );
++	CHECK( isWhisperEngineChoiceValue( 3u ) );
++	CHECK( !isWhisperEngineChoiceValue( 4u ) );
++	CHECK( !isWhisperEngineChoiceValue( 255u ) );
++	CHECK( resolveWhisperEngineChoice( 3u, 0u, false ) == 3u );
++	CHECK( resolveWhisperEngineChoice( 4u, 3u, false ) == 3u );
++	CHECK( restoreWhisperEngineChoiceAfterCrispAsr( 2u, false ) == 2u );
++	CHECK( restoreWhisperEngineChoiceAfterCrispAsr( 4u, true ) == 1u );
++	CHECK( restoreWhisperEngineChoiceAfterCrispAsr( 4u, false ) == 0u );
++
++	const auto enterCrispFromGguf = planEngineChoiceTransition(
++		3u, 0u, EngineChoice::CrispAsr, false );
++	CHECK( enterCrispFromGguf.selectedChoice == 4u );
++	CHECK( enterCrispFromGguf.lastWhisperChoice == 3u );
++	CHECK( enterCrispFromGguf.transcribeEngineEnabled );
++	CHECK( !enterCrispFromGguf.updateLegacyVulkanEnabled );
++
++	const auto enterCrispFromLegacy = planEngineChoiceTransition(
++		0xFFFFFFFFu, 0xFFFFFFFFu, EngineChoice::CrispAsr, true );
++	CHECK( enterCrispFromLegacy.lastWhisperChoice == 1u );
++	CHECK( enterCrispFromLegacy.transcribeEngineEnabled );
++	CHECK( !enterCrispFromLegacy.updateLegacyVulkanEnabled );
++
++	const auto returnToBuiltin = planEngineChoiceTransition(
++		4u, 3u, EngineChoice::BuiltinWhisper, true );
++	CHECK( returnToBuiltin.lastWhisperChoice == 0u );
++	CHECK( !returnToBuiltin.transcribeEngineEnabled );
++	CHECK( returnToBuiltin.updateLegacyVulkanEnabled );
++	CHECK( !returnToBuiltin.legacyVulkanEnabled );
++
++	const auto returnToClassic = planEngineChoiceTransition(
++		4u, 3u, EngineChoice::WhisperCppVulkan, false );
++	CHECK( returnToClassic.lastWhisperChoice == 2u );
++	CHECK( returnToClassic.updateLegacyVulkanEnabled && returnToClassic.legacyVulkanEnabled );
++
++	const auto returnToGguf = planEngineChoiceTransition(
++		4u, 2u, EngineChoice::TranscribeCppVulkan, false );
++	CHECK( returnToGguf.lastWhisperChoice == 3u );
++	CHECK( returnToGguf.updateLegacyVulkanEnabled && returnToGguf.legacyVulkanEnabled );
++
++	CHECK( resolveVulkanOptionsProfile( EngineChoice::BuiltinWhisper, ModelFormat::Gguf ) ==
++		VulkanOptionsProfile::None );
++	CHECK( resolveVulkanOptionsProfile( EngineChoice::CrispAsr, ModelFormat::ClassicGgml ) ==
++		VulkanOptionsProfile::None );
++	CHECK( resolveVulkanOptionsProfile( EngineChoice::AutoVulkan, ModelFormat::ClassicGgml ) ==
++		VulkanOptionsProfile::WhisperCpp );
++	CHECK( resolveVulkanOptionsProfile( EngineChoice::AutoVulkan, ModelFormat::Gguf ) ==
++		VulkanOptionsProfile::TranscribeCpp );
++	CHECK( resolveVulkanOptionsProfile( EngineChoice::WhisperCppVulkan, ModelFormat::Gguf ) ==
++		VulkanOptionsProfile::WhisperCpp );
++	CHECK( resolveVulkanOptionsProfile( EngineChoice::TranscribeCppVulkan, ModelFormat::ClassicGgml ) ==
++		VulkanOptionsProfile::TranscribeCpp );
++	CHECK( std::wstring( vulkanThreadsSettingKey( VulkanOptionsProfile::WhisperCpp ) ) ==
++		L"whisperCppVulkanThreads" );
++	CHECK( std::wstring( vulkanThreadsSettingKey( VulkanOptionsProfile::TranscribeCpp ) ) ==
++		L"transcribeCppVulkanThreads" );
++	CHECK( std::wstring( vulkanDeviceSettingKey( VulkanOptionsProfile::WhisperCpp ) ) ==
++		L"whisperCppVulkanDevice" );
++	CHECK( std::wstring( vulkanDeviceSettingKey( VulkanOptionsProfile::TranscribeCpp ) ) ==
++		L"transcribeCppVulkanDevice" );
++	CHECK( std::wstring( vulkanThreadsSettingKey( VulkanOptionsProfile::WhisperCpp ) ) !=
++		std::wstring( vulkanThreadsSettingKey( VulkanOptionsProfile::TranscribeCpp ) ) );
++	CHECK( std::wstring( vulkanDeviceSettingKey( VulkanOptionsProfile::WhisperCpp ) ) !=
++		std::wstring( vulkanDeviceSettingKey( VulkanOptionsProfile::TranscribeCpp ) ) );
++
++	std::printf( failures ? "%d management tests failed\n" : "All management-layer tests passed\n", failures );
+ 	return failures ? 1 : 0;
+ }

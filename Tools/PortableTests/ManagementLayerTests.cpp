@@ -845,6 +845,74 @@ int main()
 	const SettingsV1 whisperDefaults = migrateSettings( legacy );
 	CHECK( whisperDefaults.preferredEngine == PreferredEngine::Whisper );
 
+	// Engine-choice settings isolation and restoration rules are portable contracts.
+	CHECK( isWhisperEngineChoiceValue( 0u ) );
+	CHECK( isWhisperEngineChoiceValue( 1u ) );
+	CHECK( isWhisperEngineChoiceValue( 2u ) );
+	CHECK( isWhisperEngineChoiceValue( 3u ) );
+	CHECK( !isWhisperEngineChoiceValue( 4u ) );
+	CHECK( !isWhisperEngineChoiceValue( 255u ) );
+	CHECK( resolveWhisperEngineChoice( 3u, 0u, false ) == 3u );
+	CHECK( resolveWhisperEngineChoice( 4u, 3u, false ) == 3u );
+	CHECK( restoreWhisperEngineChoiceAfterCrispAsr( 2u, false ) == 2u );
+	CHECK( restoreWhisperEngineChoiceAfterCrispAsr( 4u, true ) == 1u );
+	CHECK( restoreWhisperEngineChoiceAfterCrispAsr( 4u, false ) == 0u );
+
+	const auto enterCrispFromGguf = planEngineChoiceTransition(
+		3u, 0u, EngineChoice::CrispAsr, false );
+	CHECK( enterCrispFromGguf.selectedChoice == 4u );
+	CHECK( enterCrispFromGguf.lastWhisperChoice == 3u );
+	CHECK( enterCrispFromGguf.transcribeEngineEnabled );
+	CHECK( !enterCrispFromGguf.updateLegacyVulkanEnabled );
+
+	const auto enterCrispFromLegacy = planEngineChoiceTransition(
+		0xFFFFFFFFu, 0xFFFFFFFFu, EngineChoice::CrispAsr, true );
+	CHECK( enterCrispFromLegacy.lastWhisperChoice == 1u );
+	CHECK( enterCrispFromLegacy.transcribeEngineEnabled );
+	CHECK( !enterCrispFromLegacy.updateLegacyVulkanEnabled );
+
+	const auto returnToBuiltin = planEngineChoiceTransition(
+		4u, 3u, EngineChoice::BuiltinWhisper, true );
+	CHECK( returnToBuiltin.lastWhisperChoice == 0u );
+	CHECK( !returnToBuiltin.transcribeEngineEnabled );
+	CHECK( returnToBuiltin.updateLegacyVulkanEnabled );
+	CHECK( !returnToBuiltin.legacyVulkanEnabled );
+
+	const auto returnToClassic = planEngineChoiceTransition(
+		4u, 3u, EngineChoice::WhisperCppVulkan, false );
+	CHECK( returnToClassic.lastWhisperChoice == 2u );
+	CHECK( returnToClassic.updateLegacyVulkanEnabled && returnToClassic.legacyVulkanEnabled );
+
+	const auto returnToGguf = planEngineChoiceTransition(
+		4u, 2u, EngineChoice::TranscribeCppVulkan, false );
+	CHECK( returnToGguf.lastWhisperChoice == 3u );
+	CHECK( returnToGguf.updateLegacyVulkanEnabled && returnToGguf.legacyVulkanEnabled );
+
+	CHECK( resolveVulkanOptionsProfile( EngineChoice::BuiltinWhisper, ModelFormat::Gguf ) ==
+		VulkanOptionsProfile::None );
+	CHECK( resolveVulkanOptionsProfile( EngineChoice::CrispAsr, ModelFormat::ClassicGgml ) ==
+		VulkanOptionsProfile::None );
+	CHECK( resolveVulkanOptionsProfile( EngineChoice::AutoVulkan, ModelFormat::ClassicGgml ) ==
+		VulkanOptionsProfile::WhisperCpp );
+	CHECK( resolveVulkanOptionsProfile( EngineChoice::AutoVulkan, ModelFormat::Gguf ) ==
+		VulkanOptionsProfile::TranscribeCpp );
+	CHECK( resolveVulkanOptionsProfile( EngineChoice::WhisperCppVulkan, ModelFormat::Gguf ) ==
+		VulkanOptionsProfile::WhisperCpp );
+	CHECK( resolveVulkanOptionsProfile( EngineChoice::TranscribeCppVulkan, ModelFormat::ClassicGgml ) ==
+		VulkanOptionsProfile::TranscribeCpp );
+	CHECK( std::wstring( vulkanThreadsSettingKey( VulkanOptionsProfile::WhisperCpp ) ) ==
+		L"whisperCppVulkanThreads" );
+	CHECK( std::wstring( vulkanThreadsSettingKey( VulkanOptionsProfile::TranscribeCpp ) ) ==
+		L"transcribeCppVulkanThreads" );
+	CHECK( std::wstring( vulkanDeviceSettingKey( VulkanOptionsProfile::WhisperCpp ) ) ==
+		L"whisperCppVulkanDevice" );
+	CHECK( std::wstring( vulkanDeviceSettingKey( VulkanOptionsProfile::TranscribeCpp ) ) ==
+		L"transcribeCppVulkanDevice" );
+	CHECK( std::wstring( vulkanThreadsSettingKey( VulkanOptionsProfile::WhisperCpp ) ) !=
+		std::wstring( vulkanThreadsSettingKey( VulkanOptionsProfile::TranscribeCpp ) ) );
+	CHECK( std::wstring( vulkanDeviceSettingKey( VulkanOptionsProfile::WhisperCpp ) ) !=
+		std::wstring( vulkanDeviceSettingKey( VulkanOptionsProfile::TranscribeCpp ) ) );
+
 	std::printf( failures ? "%d management tests failed\n" : "All management-layer tests passed\n", failures );
 	return failures ? 1 : 0;
 }

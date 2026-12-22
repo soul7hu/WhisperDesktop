@@ -137,8 +137,18 @@ namespace
 	{
 		AppState& appState;
 		bool gguf = false;
-		LPCTSTR threadsKey() const noexcept { return gguf ? L"transcribeCppVulkanThreads" : L"whisperCppVulkanThreads"; }
-		LPCTSTR deviceKey() const noexcept { return gguf ? L"transcribeCppVulkanDevice" : L"whisperCppVulkanDevice"; }
+		LPCTSTR threadsKey() const noexcept
+		{
+			return WhisperDesktop::vulkanThreadsSettingKey( gguf
+				? WhisperDesktop::VulkanOptionsProfile::TranscribeCpp
+				: WhisperDesktop::VulkanOptionsProfile::WhisperCpp );
+		}
+		LPCTSTR deviceKey() const noexcept
+		{
+			return WhisperDesktop::vulkanDeviceSettingKey( gguf
+				? WhisperDesktop::VulkanOptionsProfile::TranscribeCpp
+				: WhisperDesktop::VulkanOptionsProfile::WhisperCpp );
+		}
 	public:
 		static constexpr UINT IDD = IDD_VULKAN_OPTIONS;
 		VulkanEngineOptionsDlg( AppState& state, bool isGguf ) : appState( state ), gguf( isGguf ) { }
@@ -1144,12 +1154,9 @@ void TranscribeDlg::onRefineOutput()
 
 bool TranscribeDlg::selectedVulkanUsesGguf() const
 {
-	const auto choice = selectedEngineChoice();
-	if( choice == WhisperDesktop::EngineChoice::TranscribeCppVulkan )
-		return true;
-	if( choice != WhisperDesktop::EngineChoice::AutoVulkan )
-		return false;
-	return inspectWhisperModelFormat( appState.source.path ) == WhisperDesktop::ModelFormat::Gguf;
+	return WhisperDesktop::resolveVulkanOptionsProfile(
+		selectedEngineChoice(), inspectWhisperModelFormat( appState.source.path ) ) ==
+		WhisperDesktop::VulkanOptionsProfile::TranscribeCpp;
 }
 
 void TranscribeDlg::updateEngineSelectionControls()
@@ -1162,11 +1169,11 @@ void TranscribeDlg::updateEngineSelectionControls()
 	::EnableWindow( GetDlgItem( IDC_CAPTURE ), appState.model && !crisp ? TRUE : FALSE );
 	const auto choice = selectedEngineChoice();
 	const auto modelFormat = inspectWhisperModelFormat( appState.source.path );
-	const bool classicVulkanAvailable = choice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
-		( choice == WhisperDesktop::EngineChoice::AutoVulkan &&
-			modelFormat == WhisperDesktop::ModelFormat::ClassicGgml );
-	const bool ggufVulkanAvailable = selectedVulkanUsesGguf();
-	const bool showVulkanOptions = classicVulkanAvailable || ggufVulkanAvailable;
+	const auto optionsProfile = WhisperDesktop::resolveVulkanOptionsProfile( choice, modelFormat );
+	const bool ggufVulkanAvailable =
+		optionsProfile == WhisperDesktop::VulkanOptionsProfile::TranscribeCpp;
+	const bool showVulkanOptions =
+		optionsProfile != WhisperDesktop::VulkanOptionsProfile::None;
 	HWND vulkanOptions = GetDlgItem( IDC_VULKAN_OPTIONS );
 	::SetWindowTextW( vulkanOptions,
 		ggufVulkanAvailable ? L"transcribe.cpp options..." : L"whisper.cpp options..." );
@@ -1191,30 +1198,15 @@ LRESULT TranscribeDlg::onEngineSelectionChange( UINT, INT, HWND, BOOL& bHandled 
 	onOutFormatChange( 0, 0, nullptr, unused );
 
 	const auto choice = selectedEngineChoice();
-	if( choice == WhisperDesktop::EngineChoice::CrispAsr )
-	{
-		uint32_t previousWhisperChoice = appState.dwordLoad( regValEngineChoice, 0xFFFFFFFFu );
-		if( previousWhisperChoice > static_cast<uint32_t>( WhisperDesktop::EngineChoice::TranscribeCppVulkan ) )
-			previousWhisperChoice = appState.dwordLoad( regValLastWhisperEngineChoice, 0xFFFFFFFFu );
-		if( previousWhisperChoice > static_cast<uint32_t>( WhisperDesktop::EngineChoice::TranscribeCppVulkan ) )
-		{
-			const auto legacy = appState.loadSettings( appState.model == nullptr );
-			previousWhisperChoice = legacy.vulkanEnabled
-				? static_cast<uint32_t>( WhisperDesktop::EngineChoice::AutoVulkan )
-				: static_cast<uint32_t>( WhisperDesktop::EngineChoice::BuiltinWhisper );
-		}
-		appState.dwordStore( regValLastWhisperEngineChoice, previousWhisperChoice );
-	}
-	else
-		appState.dwordStore( regValLastWhisperEngineChoice, static_cast<uint32_t>( choice ) );
-	appState.dwordStore( regValEngineChoice, static_cast<uint32_t>( choice ) );
-	appState.dwordStore( L"transcribeEngine",
-		choice == WhisperDesktop::EngineChoice::CrispAsr ? 1u : 0u );
-	const bool useVulkan = choice == WhisperDesktop::EngineChoice::AutoVulkan ||
-		choice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
-		choice == WhisperDesktop::EngineChoice::TranscribeCppVulkan;
-	if( choice != WhisperDesktop::EngineChoice::CrispAsr )
-		appState.dwordStore( regValVulkanEnabled, useVulkan ? 1u : 0u );
+	const auto transition = WhisperDesktop::planEngineChoiceTransition(
+		appState.dwordLoad( regValEngineChoice, 0xFFFFFFFFu ),
+		appState.dwordLoad( regValLastWhisperEngineChoice, 0xFFFFFFFFu ),
+		choice, appState.dwordLoad( regValVulkanEnabled, 0u ) != 0u );
+	appState.dwordStore( regValLastWhisperEngineChoice, transition.lastWhisperChoice );
+	appState.dwordStore( regValEngineChoice, transition.selectedChoice );
+	appState.dwordStore( L"transcribeEngine", transition.transcribeEngineEnabled ? 1u : 0u );
+	if( transition.updateLegacyVulkanEnabled )
+		appState.dwordStore( regValVulkanEnabled, transition.legacyVulkanEnabled ? 1u : 0u );
 	updateEngineSelectionControls();
 	return 0;
 }

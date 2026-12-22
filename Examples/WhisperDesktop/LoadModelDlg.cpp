@@ -272,17 +272,14 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 			appState.stringStore( L"crispAsrModel", path );
 		}
 		appState.stringStore( L"crispAsrBackend", backend );
-		appState.dwordStore( L"transcribeEngine", 1u );
-		uint32_t previousWhisperChoice = appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu );
-		if( previousWhisperChoice > static_cast<uint32_t>( WhisperDesktop::EngineChoice::TranscribeCppVulkan ) )
-			previousWhisperChoice = appState.dwordLoad( L"lastWhisperEngineChoice", 0xFFFFFFFFu );
-		if( previousWhisperChoice > static_cast<uint32_t>( WhisperDesktop::EngineChoice::TranscribeCppVulkan ) )
-			previousWhisperChoice = appState.dwordLoad( L"vulkanEngineEnabled", 0u )
-				? static_cast<uint32_t>( WhisperDesktop::EngineChoice::AutoVulkan )
-				: static_cast<uint32_t>( WhisperDesktop::EngineChoice::BuiltinWhisper );
-		appState.dwordStore( L"lastWhisperEngineChoice", previousWhisperChoice );
-		appState.dwordStore( L"transcriptionEngineChoice",
-			static_cast<uint32_t>( WhisperDesktop::EngineChoice::CrispAsr ) );
+		const auto transition = WhisperDesktop::planEngineChoiceTransition(
+			appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu ),
+			appState.dwordLoad( L"lastWhisperEngineChoice", 0xFFFFFFFFu ),
+			WhisperDesktop::EngineChoice::CrispAsr,
+			appState.dwordLoad( L"vulkanEngineEnabled", 0u ) != 0u );
+		appState.dwordStore( L"transcribeEngine", transition.transcribeEngineEnabled ? 1u : 0u );
+		appState.dwordStore( L"lastWhisperEngineChoice", transition.lastWhisperChoice );
+		appState.dwordStore( L"transcriptionEngineChoice", transition.selectedChoice );
 		EndDialog( IDOK );
 		return 0;
 	}
@@ -388,12 +385,10 @@ LRESULT LoadModelDlg::OnCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHand
 	if( appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu ) ==
 		static_cast<uint32_t>( WhisperDesktop::EngineChoice::CrispAsr ) )
 	{
-		uint32_t previousWhisperChoice = appState.dwordLoad( L"lastWhisperEngineChoice", 0xFFFFFFFFu );
-		if( previousWhisperChoice > static_cast<uint32_t>( WhisperDesktop::EngineChoice::TranscribeCppVulkan ) )
-			previousWhisperChoice = appState.dwordLoad( L"vulkanEngineEnabled", 0u )
-				? static_cast<uint32_t>( WhisperDesktop::EngineChoice::AutoVulkan )
-				: static_cast<uint32_t>( WhisperDesktop::EngineChoice::BuiltinWhisper );
-		appState.dwordStore( L"transcriptionEngineChoice", previousWhisperChoice );
+		const auto restoredChoice = WhisperDesktop::restoreWhisperEngineChoiceAfterCrispAsr(
+			appState.dwordLoad( L"lastWhisperEngineChoice", 0xFFFFFFFFu ),
+			appState.dwordLoad( L"vulkanEngineEnabled", 0u ) != 0u );
+		appState.dwordStore( L"transcriptionEngineChoice", restoredChoice );
 	}
 	appState.saveModelSource();
 

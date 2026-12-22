@@ -243,6 +243,111 @@ enum class EngineChoice : std::uint8_t
 		ModelFormatMismatch
 	};
 
+	// Persisted engine settings are shared by the Windows UI and portable tests.
+	// Keep the first five DWORD values stable: 0..3 are Whisper choices and 4 is CrispASR.
+	constexpr std::uint32_t lastWhisperEngineChoiceMax =
+		static_cast<std::uint32_t>( EngineChoice::TranscribeCppVulkan );
+
+	constexpr bool isWhisperEngineChoiceValue( std::uint32_t value ) noexcept
+	{
+		return value <= lastWhisperEngineChoiceMax;
+	}
+
+	constexpr std::uint32_t legacyWhisperEngineChoice( bool legacyVulkanEnabled ) noexcept
+	{
+		return static_cast<std::uint32_t>(
+			legacyVulkanEnabled ? EngineChoice::AutoVulkan : EngineChoice::BuiltinWhisper );
+	}
+
+	constexpr std::uint32_t resolveWhisperEngineChoice(
+		std::uint32_t currentChoice, std::uint32_t rememberedWhisperChoice,
+		bool legacyVulkanEnabled ) noexcept
+	{
+		if( isWhisperEngineChoiceValue( currentChoice ) )
+			return currentChoice;
+		if( isWhisperEngineChoiceValue( rememberedWhisperChoice ) )
+			return rememberedWhisperChoice;
+		return legacyWhisperEngineChoice( legacyVulkanEnabled );
+	}
+
+	constexpr std::uint32_t restoreWhisperEngineChoiceAfterCrispAsr(
+		std::uint32_t rememberedWhisperChoice, bool legacyVulkanEnabled ) noexcept
+	{
+		return resolveWhisperEngineChoice(
+			static_cast<std::uint32_t>( EngineChoice::CrispAsr ),
+			rememberedWhisperChoice, legacyVulkanEnabled );
+	}
+
+	struct EngineChoiceTransition
+	{
+		std::uint32_t selectedChoice = 0;
+		std::uint32_t lastWhisperChoice = 0;
+		bool transcribeEngineEnabled = false;
+		bool updateLegacyVulkanEnabled = true;
+		bool legacyVulkanEnabled = false;
+	};
+
+	constexpr EngineChoiceTransition planEngineChoiceTransition(
+		std::uint32_t previousChoice, std::uint32_t rememberedWhisperChoice,
+		EngineChoice selectedChoice, bool previousLegacyVulkanEnabled ) noexcept
+	{
+		const bool crisp = selectedChoice == EngineChoice::CrispAsr;
+		const bool vulkan = selectedChoice == EngineChoice::AutoVulkan ||
+			selectedChoice == EngineChoice::WhisperCppVulkan ||
+			selectedChoice == EngineChoice::TranscribeCppVulkan;
+		const std::uint32_t selectedValue = static_cast<std::uint32_t>( selectedChoice );
+		return {
+			selectedValue,
+			crisp ? resolveWhisperEngineChoice(
+				previousChoice, rememberedWhisperChoice, previousLegacyVulkanEnabled ) : selectedValue,
+			crisp,
+			!crisp,
+			vulkan
+		};
+	}
+
+	enum class VulkanOptionsProfile : std::uint8_t { None, WhisperCpp, TranscribeCpp };
+
+	constexpr VulkanOptionsProfile resolveVulkanOptionsProfile(
+		EngineChoice choice, ModelFormat modelFormat ) noexcept
+	{
+		switch( choice )
+		{
+		case EngineChoice::WhisperCppVulkan:
+			return VulkanOptionsProfile::WhisperCpp;
+		case EngineChoice::TranscribeCppVulkan:
+			return VulkanOptionsProfile::TranscribeCpp;
+		case EngineChoice::AutoVulkan:
+			if( modelFormat == ModelFormat::ClassicGgml )
+				return VulkanOptionsProfile::WhisperCpp;
+			if( modelFormat == ModelFormat::Gguf )
+				return VulkanOptionsProfile::TranscribeCpp;
+			return VulkanOptionsProfile::None;
+		default:
+			return VulkanOptionsProfile::None;
+		}
+	}
+
+	constexpr const wchar_t* vulkanThreadsSettingKey( VulkanOptionsProfile profile ) noexcept
+	{
+		switch( profile )
+		{
+		case VulkanOptionsProfile::WhisperCpp: return L"whisperCppVulkanThreads";
+		case VulkanOptionsProfile::TranscribeCpp: return L"transcribeCppVulkanThreads";
+		default: return nullptr;
+		}
+	}
+
+	constexpr const wchar_t* vulkanDeviceSettingKey( VulkanOptionsProfile profile ) noexcept
+	{
+		switch( profile )
+		{
+		case VulkanOptionsProfile::WhisperCpp: return L"whisperCppVulkanDevice";
+		case VulkanOptionsProfile::TranscribeCpp: return L"transcribeCppVulkanDevice";
+		default: return nullptr;
+		}
+	}
+
 	struct EngineRequest
 	{
 		EngineChoice choice = EngineChoice::Legacy;
