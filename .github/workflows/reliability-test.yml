@@ -427,12 +427,36 @@ jobs:
           Get-ChildItem -Force $root |
             Where-Object { $_.Name -notin @('.git', 'WhisperDesktop-test-source.zip') } |
             ForEach-Object { Copy-Item $_.FullName -Destination $stage -Recurse -Force }
+          # The clean reconstructed tree contains numbered source patches only.
+          # Copy the current candidate branch's continuity files into the download too.
+          $handoffFiles = @(
+            'PROJECT-HANDOFF.md',
+            'TESTING-STATUS.md',
+            'REVIEWS-AND-AUDITS.md',
+            'ARCHITECTURE-OVERHAUL.md',
+            'RELIABILITY_NOTES.md',
+            'AUDIT-FINDINGS.md',
+            'docs/UPSTREAM_MAINTENANCE.md'
+          )
+          foreach ($relativePath in $handoffFiles) {
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relativePath
+            if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
+              throw "Missing handoff file in candidate checkout: $relativePath"
+            }
+            $destinationPath = Join-Path $stage $relativePath
+            $destinationDirectory = Split-Path -Parent $destinationPath
+            New-Item -ItemType Directory -Force -Path $destinationDirectory | Out-Null
+            Copy-Item -LiteralPath $sourcePath -Destination $destinationPath -Force
+          }
           [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip)
           $archive = [IO.Compression.ZipFile]::OpenRead($zip)
           try {
             $paths = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
             foreach ($path in (Get-Content (Join-Path $stage 'patches/expected-files.txt'))) {
               if ($path -and $paths -notcontains $path) { throw "Missing source: $path" }
+            }
+            foreach ($relativePath in $handoffFiles) {
+              if ($paths -notcontains $relativePath) { throw "Missing handoff file in source archive: $relativePath" }
             }
           } finally { $archive.Dispose() }
           Get-Item $zip | Select-Object Name, Length
