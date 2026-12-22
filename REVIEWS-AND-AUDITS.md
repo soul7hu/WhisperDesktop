@@ -253,3 +253,11 @@ Extract the existing segment-level Text, timestamped Text, SRT and WebVTT writer
 - Inspection found stale test state: after serializing non-empty WebVTT output, the test appended the BOM for empty SRT without clearing the old output. The following empty-WebVTT check also reused the buffer.
 - Correction commit `a2314659aeebe97587218de0ed1a3d80abb660c9` adds explicit resets before both empty-output cases and updates the numbered patch. No production serializer output logic was changed by this correction.
 - [Run #358](https://github.com/soul7hu/WhisperDesktop/actions/runs/51081823319) is the corrected validation and remains pending. Do not call Patch 60 validated until it passes.
+
+
+## December 22, 2026 — Patch 60 recovery and corrected validation
+
+- [Run #357](https://github.com/soul7hu/WhisperDesktop/actions/runs/51080894868) failed at the portable golden test due to stale output-buffer state in the empty-SRT test.
+- [Run #358](https://github.com/soul7hu/WhisperDesktop/actions/runs/51081823319) passed Linux sanitizer/portable tests after that fix, but Windows rejected the numbered patch due to incorrect hunk counts from a manual patch-file edit.
+- Commit `4d3bf9c89dd747fe3517e58af6d553f38f98d1c7` regenerated the entire unified diff from the Patch 59 source baseline. The corrected full validation is [run #359](https://github.com/soul7hu/WhisperDesktop/actions/runs/51082395614) and remains pending.
+- No production serializer code was changed during the correction commits; the changes were the two test resets and regeneration of the patch text. Keep Patch 59/run #356 as the latest fully validated checkpoint until #359 passes.

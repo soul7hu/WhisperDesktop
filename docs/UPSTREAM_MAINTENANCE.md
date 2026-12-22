@@ -163,3 +163,10 @@ a routine update.
 - Report artifact [17555288323](https://github.com/soul7hu/WhisperDesktop/actions/runs/51080895054/artifacts/17555288323), 2,798 bytes, SHA-256 `64764a380fa238d968380e25bee40e0904e07cc5badf215a321f2fe782c9c49e`.
 - Findings remain unchanged: 305 commits / 296 code-path changes on the whisper.cpp development branch for manual review; stable v1.9.6 remains pinned. Silero VAD v6.3 remains a manual review item while the project stays pinned to v6.2.1. Const-me contains zero relevant engine-code changes; intermediate fork, transcribe.cpp, ONNX Runtime and CrispASR are current.
 - No pins, engines, models or runtime dependencies were changed by the watcher.
+
+
+## 10. Watcher run #62 — December 22, 2026
+
+- [Run #62](https://github.com/soul7hu/WhisperDesktop/actions/runs/51080895054) completed successfully with **2 actionable items and 0 failed checks**.
+- Report artifact [17555288323](https://github.com/soul7hu/WhisperDesktop/actions/runs/51080895054/artifacts/17555288323), 2,798 bytes, SHA-256 `64764a380fa238d968380e25bee40e0904e07cc5badf215a321f2fe782c9c49e`.
+- The two manual-review items remain the 305-commit / 296-code-path whisper.cpp development delta (stable v1.9.6 remains pinned) and Silero VAD v6.3 (project pin remains v6.2.1). No engine, source, model, runtime or dependency pins changed.

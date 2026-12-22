@@ -4,7 +4,7 @@ Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
 Last fully CI-verified checkpoint: `552045538220eaa8296823d04431fc4b5eb13243` (patches 01–59; run #356 succeeded).
-Current implementation candidate: Patch 60 at `a2314659aeebe97587218de0ed1a3d80abb660c9`; [reliability workflow #358](https://github.com/soul7hu/WhisperDesktop/actions/runs/51081823319) is validating the corrected golden-test setup. Patch 59/run #356 remains the latest fully validated checkpoint. Do not modify `master` or rebase the pinned clean-build base.
+Current Patch 60 candidate: `4d3bf9c89dd747fe3517e58af6d553f38f98d1c7`; [reliability workflow #359](https://github.com/soul7hu/WhisperDesktop/actions/runs/51082395614) is validating the regenerated patch file. Patch 59/run #356 remains the latest fully validated checkpoint. Do not modify `master` or rebase the pinned clean-build base.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; intentionally retained).
 Live `master` tip (read-only): `b90dbff945b284460d75eb6087b29cd55e5d868c` (one commit after the pinned clean-build base; changes only `Examples/WhisperDesktop/WhisperDesktop.rc` to version 1.0.0). The candidate RC is also version 1.0.0; run #354's clean replay and exact source comparison passed. Do not rebase the patch stack automatically.
 
@@ -848,7 +848,7 @@ Extract only the segment-level serializers currently duplicated by the built-in 
 - Do not replace existing production writers until the new golden tests demonstrate exact parity with current output.
 
 ### State
-Patch 60 has not been implemented yet. Start from the validated Patch 59 commit and add a numbered patch plus ordered workflow replay.
+Patch 60 is implemented as `patches/60-portable-segment-serializer.patch` and replayed after Patch 59. Its first two validation attempts identified a golden-test buffer-reset mistake (#357) and then a hand-edited unified-diff hunk count mistake (#358). The diff has now been regenerated from the Patch 59 baseline; run #359 is validating it.
 
 
 ## 37. Patch 60 — portable segment serializer (corrected candidate; run #358 pending)
@@ -864,3 +864,19 @@ Patch 60 has not been implemented yet. Start from the validated Patch 59 commit 
 - Production Text/SRT/WebVTT wrappers stream through a sink callback into `CAtlFile`. Whisper token/DTW word-level SRT remains on its existing path.
 - Golden tests protect BOM, CRLF, leading spaces/tabs, Persian/Latin UTF-8 bytes, SRT sequence numbering, timestamp separators, 100 ns tick conversion, fractional milliseconds truncated (not rounded), hours above 99, empty outputs, null cue input, unsupported format and early sink failure.
 - CrispASR format-native CSV and CLI-generated word-SRT remain untouched. Post-write RTL marking, output-unit counts, cancellation, audio verification and publication transaction remain outside the serializer.
+
+
+## 38. Patch 60 — corrected replay candidate and validation history
+
+- Source implementation is in commit `9fdd6908592f9047da0795d6138a59927af94430`: WTL-free `TranscriptSerializer.h`, segment Text/TextTimestamps/SRT/WebVTT wrappers, portable golden-byte tests, project/manifest registration and ordered patch replay.
+- Run [#357](https://github.com/soul7hu/WhisperDesktop/actions/runs/51080894868) failed early on both platforms in the portable serializer golden test. Diagnosis: the empty-SRT/empty-WebVTT assertions reused the preceding serialized WebVTT buffer. This was a test-fixture state bug, not a reported mismatch in the non-empty serializer output.
+- Correction commit `a2314659aeebe97587218de0ed1a3d80abb660c9` cleared the output buffer before both empty-result tests and updated the patch content manually.
+- Run [#358](https://github.com/soul7hu/WhisperDesktop/actions/runs/51081823319) then passed the Linux ASan/UBSan portable suite, including all serializer golden cases, but Windows clean replay rejected the manually edited patch file as corrupt at line 387. The cause was incorrect unified-diff hunk counts after manual insertion; no production C++ compile was reached.
+- Commit `4d3bf9c89dd747fe3517e58af6d553f38f98d1c7` regenerates the whole Patch 60 unified diff from the pinned Patch 59 candidate baseline using a verified diff generator; patch remains 9 hunks and includes both test resets. No production source or test logic changed in this diff-only repair.
+- Corrected full validation: [run #359](https://github.com/soul7hu/WhisperDesktop/actions/runs/51082395614); pending. Windows and Linux portable test jobs are currently running. Do not mark Patch 60 validated until the replay, exact parity, sanitizer, Windows tests/builds, optional Vulkan CLIs and artifact uploads all pass.
+- Latest fully validated checkpoint remains Patch 59, `552045538220eaa8296823d04431fc4b5eb13243`, run #356.
+
+
+### Upstream watcher #62 addendum
+- [Run #62](https://github.com/soul7hu/WhisperDesktop/actions/runs/51080895054) succeeded with 2 review items and 0 failed checks. Report artifact [17555288323](https://github.com/soul7hu/WhisperDesktop/actions/runs/51080895054/artifacts/17555288323), 2,798 bytes, SHA-256 `64764a380fa238d968380e25bee40e0904e07cc5badf215a321f2fe782c9c49e`.
+- The same whisper.cpp development-branch and Silero v6.3 review items remain; no pins or sources changed.

@@ -216,3 +216,12 @@ Implement a WTL-free, sink-based serializer for the segment-level Text, timestam
 ## Patch 60 — first validation failure and correction
 
 Run [#357](https://github.com/soul7hu/WhisperDesktop/actions/runs/51080894868) failed in the portable golden test on both Windows and Linux because the empty-SRT assertion reused the preceding WebVTT output string. The serializer's four non-empty golden outputs were not reported as failing; the test returned at the empty-format section. Correction commit `a2314659aeebe97587218de0ed1a3d80abb660c9` resets the result string before both empty-SRT and empty-WebVTT checks and updates the numbered patch. Corrected run [#358](https://github.com/soul7hu/WhisperDesktop/actions/runs/51081823319) is pending. Patch 59 remains the last green checkpoint.
+
+
+## Patch 60 validation recovery — December 22, 2026
+
+Two early attempts exposed test/replay issues, not an inference regression:
+1. [Run #357](https://github.com/soul7hu/WhisperDesktop/actions/runs/51080894868) failed because empty-format golden tests reused the previous output string.
+2. [Run #358](https://github.com/soul7hu/WhisperDesktop/actions/runs/51081823319) passed Linux portable golden tests but failed Windows patch replay because manually edited unified hunk counts corrupted the numbered patch.
+
+The corrected candidate `4d3bf9c89dd747fe3517e58af6d553f38f98d1c7` regenerates `patches/60-portable-segment-serializer.patch` from the Patch 59 baseline with valid hunk counts. [Run #359](https://github.com/soul7hu/WhisperDesktop/actions/runs/51082395614) is the current full validation. Patch 59/run #356 remains the latest green checkpoint.
