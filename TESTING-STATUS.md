@@ -3,7 +3,7 @@
 Last reconciled: 2026-12-22  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Last fully verified source commit: `552045538220eaa8296823d04431fc4b5eb13243` (Patch 59; workflow #356 succeeded).  
+Last fully verified source commit: `552045538220eaa8296823d04431fc4b5eb13243` (Patch 59; workflow #356 succeeded). Current corrected candidate: Patch 60 `a2314659aeebe97587218de0ed1a3d80abb660c9`, workflow #358 pending.  
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Live `master` is `b90dbff945b284460d75eb6087b29cd55e5d868c` and contains the v1.0.0 resource-version update; candidate version is also 1.0.0 and run #354 exact parity passed.
 
 This branch is a **test candidate**, not a stable release. `master` remains untouched.
@@ -197,3 +197,10 @@ Patch 59 is design/review only. Normalize transcript output only after cross-eng
 ## Patch 60 — portable segment serializer (planned)
 
 Extract segment-level Text, timestamped Text, SRT and WebVTT output into a WTL-free sink-based helper. Require golden-byte parity for BOM, CRLF, leading whitespace, exact timestamps (100 ns ticks; milliseconds truncated; hours over 99), cue numbering, UTF-8 Persian/Latin text, empty output and sink failures. Keep Whisper word-level token/DTW SRT and CrispASR native CSV/word-SRT output separate. No Patch 60 code exists yet.
+
+
+## Patch 60 — portable segment serializer (validation pending after correction)
+
+- Initial run [#357](https://github.com/soul7hu/WhisperDesktop/actions/runs/51080894868) failed at the portable regression step on both platforms. The empty-result golden test forgot to clear its output string between the previous WebVTT case and BOM-only empty-SRT assertion. This was a test-fixture state leak, not an observed serializer-byte mismatch.
+- Correction commit `a2314659aeebe97587218de0ed1a3d80abb660c9` adds the two missing `output.clear()` calls and updates `patches/60-portable-segment-serializer.patch` so clean replay includes the correction.
+- Corrected run [#358](https://github.com/soul7hu/WhisperDesktop/actions/runs/51081823319) is pending. Do not mark Patch 60 green until Windows and Linux suites, ordered replay/source parity, native/managed builds, optional CLI builds and artifacts all succeed.

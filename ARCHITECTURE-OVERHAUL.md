@@ -211,3 +211,8 @@ Patch 59 source commit `552045538220eaa8296823d04431fc4b5eb13243` passed [reliab
 ## Patch 60 — portable segment serializer (next)
 
 Implement a WTL-free, sink-based serializer for the segment-level Text, timestamped Text, SRT and WebVTT formats. Golden tests must preserve the current BOM, CRLF, cue ordering, leading-space/tab trimming, UTF-8 bytes and timestamp semantics (100 ns ticks, fractional milliseconds truncated, hours above 99). Keep the application's RTL post-processing outside the serializer. Do not merge the built-in Whisper token/DTW word-level SRT path or CrispASR's CSV and CLI-generated word SRT into this segment serializer. Require exact golden-byte equality before replacing the current production writer calls.
+
+
+## Patch 60 — first validation failure and correction
+
+Run [#357](https://github.com/soul7hu/WhisperDesktop/actions/runs/51080894868) failed in the portable golden test on both Windows and Linux because the empty-SRT assertion reused the preceding WebVTT output string. The serializer's four non-empty golden outputs were not reported as failing; the test returned at the empty-format section. Correction commit `a2314659aeebe97587218de0ed1a3d80abb660c9` resets the result string before both empty-SRT and empty-WebVTT checks and updates the numbered patch. Corrected run [#358](https://github.com/soul7hu/WhisperDesktop/actions/runs/51081823319) is pending. Patch 59 remains the last green checkpoint.

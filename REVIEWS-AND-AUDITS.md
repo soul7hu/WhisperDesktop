@@ -245,3 +245,11 @@ Validation is complete: both Windows and Linux ASan/UBSan passed, and both artif
 ## Patch 60 source-review decision
 
 Extract the existing segment-level Text, timestamped Text, SRT and WebVTT writers into a WTL-free serializer that streams through a sink callback. Preserve the current bytes exactly: UTF-8 BOM; CRLF; leading ASCII spaces/tabs trimmed only; timestamp milliseconds truncated from 100 ns ticks; hours not capped at 99; SRT comma and other format period separators; existing cue numbering. Use golden-byte tests before replacing writer calls. Leave Word-SRT/DTW tokens and CrispASR CSV/its generated word SRT on their current engine-specific paths, and keep outer RTL marks post-processing unchanged.
+
+
+## December 22, 2026 — Patch 60 validation attempt #357 and correction
+
+- Patch 60 source `9fdd6908592f9047da0795d6138a59927af94430` triggered [run #357](https://github.com/soul7hu/WhisperDesktop/actions/runs/51080894868). Both platform jobs failed at the portable serializer regression test; Windows stopped at its early portable test step, and Linux completed the other portable suites but failed the same golden-test function.
+- Inspection found stale test state: after serializing non-empty WebVTT output, the test appended the BOM for empty SRT without clearing the old output. The following empty-WebVTT check also reused the buffer.
+- Correction commit `a2314659aeebe97587218de0ed1a3d80abb660c9` adds explicit resets before both empty-output cases and updates the numbered patch. No production serializer output logic was changed by this correction.
+- [Run #358](https://github.com/soul7hu/WhisperDesktop/actions/runs/51081823319) is the corrected validation and remains pending. Do not call Patch 60 validated until it passes.
