@@ -3550,28 +3550,9 @@ namespace
 		if( length != 0 && segments == nullptr )
 			return E_POINTER;
 
-		std::vector<CueView> cues;
-		try
-		{
-			cues.reserve( length );
-			for( size_t i = 0; i < length; ++i )
-			{
-				const Whisper::sSegment& segment = segments[ i ];
-				cues.push_back( {
-					segment.time.begin.ticks,
-					segment.time.end.ticks,
-					std::string_view( segment.text ? segment.text : "" )
-				} );
-			}
-		}
-		catch( const std::bad_alloc& )
-		{
-			return E_OUTOFMEMORY;
-		}
-
 		HRESULT writeResult = S_OK;
-		const bool complete = WhisperDesktop::TranscriptSerializer::write(
-			cues.data(), cues.size(), format,
+		const bool complete = WhisperDesktop::TranscriptSerializer::writeSegments(
+			segments, length, format,
 			[&]( std::string_view bytes ) -> bool
 			{
 				if( bytes.empty() )

@@ -166,6 +166,27 @@ namespace WhisperDesktop { namespace TranscriptSerializer
 		return detail::writeRange( count, format, cueAt, sink );
 	}
 
+	// Adapt the built-in Whisper segment shape on demand. This remains a template so
+	// the portable serializer does not depend on the Whisper or Windows API headers.
+	template<class Segment, class Sink>
+	inline bool writeSegments(
+		const Segment* segments, std::size_t count,
+		Format format, Sink&& sink )
+	{
+		if( count != 0 && segments == nullptr )
+			return false;
+		auto cueAt = [segments]( std::size_t index ) noexcept
+		{
+			const Segment& segment = segments[ index ];
+			return CueView{
+				segment.time.begin.ticks,
+				segment.time.end.ticks,
+				std::string_view( segment.text ? segment.text : "" )
+			};
+		};
+		return detail::writeRange( count, format, cueAt, sink );
+	}
+
 	// Adapt owned model cues one at a time; no temporary CueView array is allocated.
 	template<class Sink>
 	inline bool writeModel(

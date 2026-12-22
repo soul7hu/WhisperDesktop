@@ -323,6 +323,77 @@ static bool testTranscriptSegmentSerializer()
 	return true;
 }
 
+static bool testWhisperSegmentStreamingAdapter()
+{
+	using namespace WhisperDesktop::TranscriptSerializer;
+	struct Time
+	{
+		std::uint64_t ticks;
+	};
+	struct Interval
+	{
+		Time begin;
+		Time end;
+	};
+	struct WhisperSegment
+	{
+		const char* text;
+		Interval time;
+	};
+
+	const WhisperSegment segments[] = {
+		{ u8"  VPN سلام  ", { { 15'000'000ull }, { 32'500'000ull } } },
+		{ u8"\tسلام، فعال است", {
+			{ 3'600'000'000'000ull + 12'345'678ull },
+			{ 3'600'000'000'000ull + 25'678'901ull } } },
+		{ nullptr, { { 45'000'000ull }, { 50'000'000ull } } },
+	};
+	const CueView reference[] = {
+		{ 15'000'000ull, 32'500'000ull, u8"  VPN سلام  " },
+		{ 3'600'000'000'000ull + 12'345'678ull,
+			3'600'000'000'000ull + 25'678'901ull, u8"\tسلام، فعال است" },
+		{ 45'000'000ull, 50'000'000ull, "" },
+	};
+	const Format formats[] = {
+		Format::Text, Format::TextTimestamps, Format::SubRip, Format::WebVtt
+	};
+	for( const Format format : formats )
+	{
+		std::string streamed, expected;
+		const bool streamedOk = writeSegments( segments, std::size( segments ), format,
+			[&]( std::string_view bytes ) { streamed.append( bytes ); return true; } );
+		const bool expectedOk = write( reference, std::size( reference ), format,
+			[&]( std::string_view bytes ) { expected.append( bytes ); return true; } );
+		if( !streamedOk || !expectedOk || streamed != expected )
+			return false;
+	}
+
+	const std::string bom( "\\xEF\\xBB\\xBF", 3 );
+	std::string empty;
+	if( !writeSegments( static_cast<const WhisperSegment*>( nullptr ), 0, Format::SubRip,
+		[&]( std::string_view bytes ) { empty.append( bytes ); return true; } ) ||
+		empty != bom )
+		return false;
+
+	std::size_t sinkCalls = 0;
+	if( writeSegments( static_cast<const WhisperSegment*>( nullptr ), 1, Format::Text,
+		[&]( std::string_view ) { ++sinkCalls; return true; } ) || sinkCalls != 0 )
+		return false;
+
+	// A sink failure while writing the BOM must prevent all cue access.
+	sinkCalls = 0;
+	if( writeSegments( segments, std::size( segments ), Format::WebVtt,
+		[&]( std::string_view ) { ++sinkCalls; return false; } ) || sinkCalls != 1 )
+		return false;
+
+	// A later cue write failure must stop the range immediately.
+	sinkCalls = 0;
+	if( writeSegments( segments, std::size( segments ), Format::Text,
+		[&]( std::string_view ) { return ++sinkCalls < 3; } ) || sinkCalls != 3 )
+		return false;
+	return true;
+}
+
 static bool testTranscriptModelCueSerializerAdapter()
 {
 	using namespace WhisperDesktop;
@@ -408,6 +479,11 @@ int main()
 	if( !testTranscriptSegmentSerializer() )
 	{
 		std::puts( "segment serializer golden-byte regression test failed" );
+		return 1;
+	}
+	if( !testWhisperSegmentStreamingAdapter() )
+	{
+		std::puts( "Whisper segment streaming adapter regression test failed" );
 		return 1;
 	}
 	if( !testTranscriptModelCueSerializerAdapter() )
