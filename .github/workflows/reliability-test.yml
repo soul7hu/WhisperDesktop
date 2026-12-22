@@ -175,6 +175,7 @@ jobs:
           Apply-Patch 'patches/58-builtin-whisper-params-configuration.patch'
           Apply-Patch 'patches/59-shared-transcript-cue-model.patch'
           Apply-Patch 'patches/60-portable-segment-serializer.patch'
+          Apply-Patch 'patches/61-vulkan-cue-serializer-integration.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           $versionResourcePath = Join-Path $buildDir 'Examples/WhisperDesktop/WhisperDesktop.rc'

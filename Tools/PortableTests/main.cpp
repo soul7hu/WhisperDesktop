@@ -323,6 +323,54 @@ static bool testTranscriptSegmentSerializer()
 	return true;
 }
 
+static bool testTranscriptModelCueSerializerAdapter()
+{
+	using namespace WhisperDesktop;
+	using namespace TranscriptSerializer;
+	const std::vector<VulkanCli::Cue> cues{
+		{ 15'000'000ull, 32'500'000ull, u8"  VPN سلام  " },
+		{ 3'600'000'000'000ull + 12'345'678ull,
+			3'600'000'000'000ull + 25'678'901ull, u8"\tسلام، فعال است" }
+	};
+	std::vector<CueView> referenceViews;
+	referenceViews.reserve( cues.size() );
+	for( const auto& cue : cues )
+		referenceViews.push_back( {
+			cue.begin, cue.end, std::string_view( cue.text.data(), cue.text.size() )
+		} );
+
+	const Format formats[] = {
+		Format::Text, Format::TextTimestamps, Format::SubRip, Format::WebVtt
+	};
+	for( const Format format : formats )
+	{
+		std::string modelOutput, referenceOutput;
+		const bool modelWritten = writeModel( cues.data(), cues.size(), format,
+			[&]( std::string_view bytes ) { modelOutput.append( bytes ); return true; } );
+		const bool referenceWritten = write( referenceViews.data(), referenceViews.size(), format,
+			[&]( std::string_view bytes ) { referenceOutput.append( bytes ); return true; } );
+		if( !modelWritten || !referenceWritten || modelOutput != referenceOutput )
+			return false;
+	}
+
+	const std::string bom( "\xEF\xBB\xBF", 3 );
+	std::string emptyOutput;
+	if( !writeModel( nullptr, 0, Format::SubRip,
+		[&]( std::string_view bytes ) { emptyOutput.append( bytes ); return true; } ) ||
+		emptyOutput != bom )
+		return false;
+
+	std::size_t sinkCalls = 0;
+	if( writeModel( nullptr, 1, Format::Text,
+		[&]( std::string_view ) { ++sinkCalls; return true; } ) || sinkCalls != 0 )
+		return false;
+
+	return cues[ 0 ].begin == 15'000'000ull &&
+		cues[ 0 ].end == 32'500'000ull &&
+		cues[ 0 ].text == u8"  VPN سلام  " &&
+		cues[ 1 ].begin == 3'600'000'000'000ull + 12'345'678ull;
+}
+
 static bool testSharedTranscriptCueModel()
 {
 	using NeutralCue = WhisperDesktop::TranscriptModel::Cue;
@@ -346,6 +394,11 @@ int main()
 	if( !testTranscriptSegmentSerializer() )
 	{
 		std::puts( "segment serializer golden-byte regression test failed" );
+		return 1;
+	}
+	if( !testTranscriptModelCueSerializerAdapter() )
+	{
+		std::puts( "Vulkan cue serializer-adapter parity test failed" );
 		return 1;
 	}
 	if( !testSharedTranscriptCueModel() )

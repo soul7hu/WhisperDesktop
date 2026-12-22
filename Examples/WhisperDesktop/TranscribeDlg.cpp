@@ -2786,17 +2786,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 		}
 	}
 
-	std::vector<sSegment> segments( cues.size() );
-	for( size_t i = 0; i < cues.size(); i++ )
-	{
-		segments[ i ].text = cues[ i ].text.c_str();
-		segments[ i ].time.begin.ticks = cues[ i ].begin;
-		segments[ i ].time.end.ticks = cues[ i ].end;
-		segments[ i ].firstToken = 0;
-		segments[ i ].countTokens = 0;
-	}
-
-	transcribeArgs.outputUnits = segments.size();
+	transcribeArgs.outputUnits = cues.size();
 	transcribeArgs.mediaDuration = durationTicks;
 	transcribeArgs.vulkanUsed = true;
 	transcribeArgs.vadNote = notes;
@@ -2804,11 +2794,19 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 
 	switch( format )
 	{
-	case eOutputFormat::Text: return writeTextFile( segments.data(), segments.size(), outputFile, false );
-	case eOutputFormat::TextTimestamps: return writeTextFile( segments.data(), segments.size(), outputFile, true );
+	case eOutputFormat::Text:
+		return writeTranscriptModelCues( cues.data(), cues.size(), outputFile,
+			TranscriptSerializer::Format::Text );
+	case eOutputFormat::TextTimestamps:
+		return writeTranscriptModelCues( cues.data(), cues.size(), outputFile,
+			TranscriptSerializer::Format::TextTimestamps );
 	case eOutputFormat::SubRip:
-	case eOutputFormat::SubRipWords: return writeSubRip( segments.data(), segments.size(), outputFile );
-	case eOutputFormat::WebVTT: return writeWebVTT( segments.data(), segments.size(), outputFile );
+	case eOutputFormat::SubRipWords:
+		return writeTranscriptModelCues( cues.data(), cues.size(), outputFile,
+			TranscriptSerializer::Format::SubRip );
+	case eOutputFormat::WebVTT:
+		return writeTranscriptModelCues( cues.data(), cues.size(), outputFile,
+			TranscriptSerializer::Format::WebVtt );
 	default: return E_FAIL;
 	}
 }
@@ -3577,6 +3575,46 @@ namespace
 				writeResult = file.Write( bytes.data(), static_cast<DWORD>( bytes.size() ) );
 				return SUCCEEDED( writeResult );
 			} );
+		if( !complete )
+			return FAILED( writeResult ) ? writeResult : E_INVALIDARG;
+		return S_OK;
+	}
+
+	HRESULT writeTranscriptModelCues(
+		const WhisperDesktop::TranscriptModel::Cue* cues, size_t length, CAtlFile& file,
+		WhisperDesktop::TranscriptSerializer::Format format )
+	{
+		if( length != 0 && cues == nullptr )
+			return E_POINTER;
+
+		HRESULT writeResult = S_OK;
+		bool complete = false;
+		try
+		{
+			complete = WhisperDesktop::TranscriptSerializer::writeModel(
+				cues, length, format,
+				[&]( std::string_view bytes ) -> bool
+				{
+					if( bytes.empty() )
+						return true;
+					if( bytes.size() > MAXDWORD )
+					{
+						writeResult = HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
+						return false;
+					}
+					writeResult = file.Write( bytes.data(), static_cast<DWORD>( bytes.size() ) );
+					return SUCCEEDED( writeResult );
+				} );
+		}
+		catch( const std::bad_alloc& )
+		{
+			return E_OUTOFMEMORY;
+		}
+		catch( ... )
+		{
+			return E_FAIL;
+		}
+
 		if( !complete )
 			return FAILED( writeResult ) ? writeResult : E_INVALIDARG;
 		return S_OK;

@@ -4,6 +4,9 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
+#include "TranscriptModel.h"
 
 namespace WhisperDesktop { namespace TranscriptSerializer
 {
@@ -148,4 +151,30 @@ namespace WhisperDesktop { namespace TranscriptSerializer
 		}
 		return true;
 	}
+
+	// Vulkan and other segment-level engines already own TranscriptModel::Cue values.
+	// Adapt them to the serializer's non-owning views without changing cue bytes or
+	// retaining references beyond this synchronous write call.
+	template<class Sink>
+	inline bool writeModel(
+		const TranscriptModel::Cue* cues, std::size_t count,
+		Format format, Sink&& sink )
+	{
+		if( count != 0 && cues == nullptr )
+			return false;
+
+		std::vector<CueView> views;
+		views.reserve( count );
+		for( std::size_t i = 0; i < count; ++i )
+		{
+			const TranscriptModel::Cue& cue = cues[ i ];
+			views.push_back( {
+				cue.begin,
+				cue.end,
+				std::string_view( cue.text.data(), cue.text.size() )
+			} );
+		}
+		return write( views.data(), views.size(), format, std::forward<Sink>( sink ) );
+	}
+
 } }
