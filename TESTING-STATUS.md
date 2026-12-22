@@ -434,14 +434,17 @@ Run #370: **SUCCESS**
 
 Test user-facing engine selection/configuration and run lifecycle end-to-end. Add portable plan/selection tests for uncovered mappings; continue to require Windows CI for each source patch. Manual GPU, real-audio, playback and MSVC coverage remain outside hosted CI.
 
-## Patch 66 — persisted engine selection (CI pending)
 
-The candidate adds a main-screen engine selector for built-in Whisper, automatic long-file Vulkan, explicit classic-GGML whisper.cpp Vulkan, explicit GGUF transcribe.cpp Vulkan and CrispASR. Legacy registry values are migrated when the new choice is absent. New portable tests cover choices, format mismatch, short explicit Vulkan, and strict no-fallback dispatch. Workflow replay is extended through Patch 66. Awaiting validation; Patch 65 / run #370 remains the green checkpoint.
+## December 22, 2026 — Patches 66–68 final validation
 
-## Patch 67 — CrispASR preference isolation (CI pending)
+Reliability workflow [#373](https://github.com/soul7hu/WhisperDesktop/actions/runs/51146344607) succeeded for commit `39d193d7fdda87138664439014b5f9d7320b20b0`. Windows x64 job `157954959235` and Linux ASan/UBSan job `157954959774` both completed successfully.
 
-A correction now preserves the last Whisper engine choice and legacy Vulkan preference while CrispASR is selected. Returning from CrispASR restores the last Whisper selection; old profiles still fall back to their legacy automatic-Vulkan flag. Patch 67 is added after Patch 66 in the replay workflow.
+- Patch 66: persisted main-screen engine selection, automatic Vulkan policy, strict explicit GGML/GGUF selection, and planner/dispatcher regression tests.
+- Patch 67: CrispASR no longer overwrites the user's saved Whisper/Vulkan profile; switching back restores the previous Whisper engine choice.
+- Patch 68: fixed the MSVC C2440 conversion in the strict engine diagnostic. The native application build passed.
+- Clean replay through Patch 68, source parity, Windows portable/DTW/ATL/shader/editor/application/interop checks, both optional Vulkan CLI builds and both package uploads passed. Linux sanitizer suites also passed.
+- Artifact IDs and SHA-256 values are recorded in `PROJECT-HANDOFF.md`. These checks do not replace manual Windows/GPU/audio testing.
 
-## Patch 68 — MSVC diagnostic conversion fix (CI pending)
+## Patch 69 — classic whisper.cpp Vulkan settings (candidate)
 
-Workflow #372: Linux ASan/UBSan passed; Windows clean replay/parity and all pre-build validation gates passed. The native app build failed only at C2440 for direct initialization of CString from CA2W in the strict engine diagnostic. Patch 68 changes this to append the CA2W result to the existing CString using the pattern already used in the same source file. CI rerun pending.
+Adds saved CPU-thread count (0 = CLI default) and GPU device index (-1 = automatic) for classic-GGML whisper.cpp Vulkan. The settings flow into one-shot and long-recording chunk runs; the device is included in resume identity. Automatic device selection retains the existing discrete-GPU retry behavior. A portable regression test checks `-t` and `-dev` argument construction and confirms that a manually chosen device is not automatically overridden. The GGUF/transcribe.cpp command protocol is unchanged. Patch 69 awaits full reliability workflow validation; Patch 68/#373 remains the latest green checkpoint. Physical GPU and real-audio validation remain outstanding.

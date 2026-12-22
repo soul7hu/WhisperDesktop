@@ -34,8 +34,13 @@ On Windows, compare transcript-only review with audio-assisted review using the 
 
 The current branch already contains the engine adapter/dispatch groundwork, job journal/checkpoint groundwork, and integrated A/B audio-review/uncertain-span reporting. See `ARCHITECTURE-OVERHAUL.md` and the dated project handoff for the concrete source inventory. Earlier lines calling those extractions the next step are historical and must not be used as the current next action without re-checking the source tree.
 
-Patch 65 is fully green in reliability run #370 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51121714711), including Windows x64 and Linux ASan/UBSan. The next architectural task is to audit the user-facing engine selection/configuration/run-control path against the backend manifest, plan, and adapters. Manual Windows/MSVC, real-audio playback/review, and local GPU validation remain outstanding.
+Patches 66–68 are fully green in reliability run #373 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51146344607), including Windows x64 and Linux ASan/UBSan, both optional Vulkan CLI builds and artifact uploads. The next narrow configuration gap is classic whisper.cpp Vulkan: Patch 69 adds persisted CPU thread and GPU device settings, one-shot/chunk wiring, and resume-profile identity. Manual Windows, real-audio and local GPU validation remain outstanding.
 
 ## Patch 66 — engine-choice boundary
 
 Keep user intent distinct from capability resolution. Automatic Vulkan is a policy choice and may fall back to built-in Whisper under the existing rules; an explicit engine choice is a contract and must not silently change engines. The planner therefore returns an `allowBuiltinFallback` policy with the selected adapter. A classic-GGML selection cannot run a GGUF model, a transcribe.cpp GGUF selection cannot run a classic GGML model, both external engines require a transcript output path, and word-level SRT remains on built-in Whisper. Explicit Vulkan is not subject to the automatic five-minute threshold. Portable tests cover these policy distinctions.
+
+
+## Patch 69 — classic whisper.cpp Vulkan options
+
+The UI exposes CPU threads (0 = CLI default) and GPU device index (-1 = automatic) only for the classic-GGML whisper.cpp route. Automatic selection keeps the existing discrete-GPU preference; explicit selection is not overridden. The device index is included in the long-recording resume profile. The GGUF/transcribe.cpp batch command remains unchanged pending verification against its pinned CLI's supported flags. Patch 69 awaits full CI.

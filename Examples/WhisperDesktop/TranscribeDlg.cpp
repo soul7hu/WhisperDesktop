@@ -129,6 +129,58 @@ static WhisperDesktop::ModelFormat inspectWhisperModelFormat( const CString& pat
 	return WhisperDesktop::ModelFormat::Unknown;
 }
 
+
+namespace
+{
+	class WhisperCppVulkanOptionsDlg : public CDialogImpl<WhisperCppVulkanOptionsDlg>
+	{
+		AppState& appState;
+	public:
+		static constexpr UINT IDD = IDD_VULKAN_OPTIONS;
+		explicit WhisperCppVulkanOptionsDlg( AppState& state ) : appState( state ) { }
+		BEGIN_MSG_MAP( WhisperCppVulkanOptionsDlg )
+			MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
+			COMMAND_ID_HANDLER( IDOK, OnOk )
+			COMMAND_ID_HANDLER( IDCANCEL, OnCancel )
+		END_MSG_MAP()
+		LRESULT OnInitDialog( UINT, WPARAM, LPARAM, BOOL& )
+		{
+			uint32_t threads = appState.dwordLoad( L"whisperCppVulkanThreads", 0u );
+			if( threads > 256u ) threads = 0u;
+			const uint32_t storedDevice = appState.dwordLoad( L"whisperCppVulkanDevice", 0xFFFFFFFFu );
+			const int device = storedDevice == 0xFFFFFFFFu ? -1 :
+				( storedDevice <= 127u ? static_cast<int>( storedDevice ) : -1 );
+			::SetDlgItemInt( m_hWnd, IDC_VULKAN_THREADS, threads, FALSE );
+			::SetDlgItemInt( m_hWnd, IDC_VULKAN_DEVICE, static_cast<UINT>( device ), TRUE );
+			CenterWindow( GetParent() );
+			return TRUE;
+		}
+		LRESULT OnOk( UINT, INT, HWND, BOOL& )
+		{
+			BOOL threadsValid = FALSE, deviceValid = FALSE;
+			const UINT threads = ::GetDlgItemInt( m_hWnd, IDC_VULKAN_THREADS, &threadsValid, FALSE );
+			const int device = static_cast<int>( ::GetDlgItemInt( m_hWnd, IDC_VULKAN_DEVICE, &deviceValid, TRUE ) );
+			if( !threadsValid || threads > 256u || !deviceValid || device < -1 || device > 127 )
+			{
+				::MessageBoxW( m_hWnd,
+					L"Threads must be between 0 and 256. The GPU device index must be -1 (automatic) or between 0 and 127.",
+					L"Invalid Vulkan options", MB_OK | MB_ICONWARNING );
+				return 0;
+			}
+			appState.dwordStore( L"whisperCppVulkanThreads", threads );
+			appState.dwordStore( L"whisperCppVulkanDevice",
+				device < 0 ? 0xFFFFFFFFu : static_cast<uint32_t>( device ) );
+			EndDialog( IDOK );
+			return 0;
+		}
+		LRESULT OnCancel( UINT, INT, HWND, BOOL& )
+		{
+			EndDialog( IDCANCEL );
+			return 0;
+		}
+	};
+}
+
 static const LPCTSTR regValInput = L"sourceMedia";
 static const LPCTSTR regValOutFormat = L"resultFormat";
 static const LPCTSTR regValOutPath = L"resultPath";
@@ -207,7 +259,8 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 			transcribeOutputPath, GetDlgItem( IDC_BROWSE_RESULT ),
 			GetDlgItem( IDCANCEL ),
 			GetDlgItem( IDC_BACK ),
-			GetDlgItem( IDC_CAPTURE )
+			GetDlgItem( IDC_CAPTURE ),
+			GetDlgItem( IDC_VULKAN_OPTIONS )
 		},
 		{
 			progressBar, GetDlgItem( IDC_PENDING_TEXT )
@@ -1091,6 +1144,15 @@ void TranscribeDlg::updateEngineSelectionControls()
 	::EnableWindow( GetDlgItem( IDC_TRANSLATE ), whisperControls );
 	::EnableWindow( GetDlgItem( IDC_REFINE_TERMS ), appState.model && !crisp ? TRUE : FALSE );
 	::EnableWindow( GetDlgItem( IDC_CAPTURE ), appState.model && !crisp ? TRUE : FALSE );
+	const auto choice = selectedEngineChoice();
+	bool classicVulkanAvailable = choice == WhisperDesktop::EngineChoice::WhisperCppVulkan;
+	if( choice == WhisperDesktop::EngineChoice::AutoVulkan )
+	{
+		const CString extension = ::PathFindExtension( appState.source.path );
+		classicVulkanAvailable = extension.CompareNoCase( L".bin" ) == 0;
+	}
+	::ShowWindow( GetDlgItem( IDC_VULKAN_OPTIONS ), classicVulkanAvailable ? SW_SHOW : SW_HIDE );
+	::EnableWindow( GetDlgItem( IDC_VULKAN_OPTIONS ), classicVulkanAvailable ? TRUE : FALSE );
 	updateVadControls();
 	printModelDescription();
 }
@@ -1133,6 +1195,12 @@ LRESULT TranscribeDlg::onEngineSelectionChange( UINT, INT, HWND, BOOL& bHandled 
 		appState.dwordStore( regValVulkanEnabled, useVulkan ? 1u : 0u );
 	updateEngineSelectionControls();
 	return 0;
+}
+
+void TranscribeDlg::onVulkanOptions()
+{
+	WhisperCppVulkanOptionsDlg dialog{ appState };
+	dialog.DoModal( m_hWnd );
 }
 
 void TranscribeDlg::setPending( bool nowPending )
@@ -2592,6 +2660,14 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	options.language = VulkanCli::languageCode( transcribeArgs.language );
 	options.translate = transcribeArgs.translate;
 	options.wordLevel = ( format == eOutputFormat::SubRipWords );
+	if( !gguf )
+	{
+		const uint32_t storedThreads = appState.dwordLoad( L"whisperCppVulkanThreads", 0u );
+		options.threads = storedThreads <= 256u ? static_cast<int>( storedThreads ) : 0;
+		const uint32_t storedDevice = appState.dwordLoad( L"whisperCppVulkanDevice", 0xFFFFFFFFu );
+		options.device = storedDevice == 0xFFFFFFFFu ? -1 :
+			( storedDevice <= 127u ? static_cast<int>( storedDevice ) : -1 );
+	}
 
 	transcribeArgs.mediaDuration = durationTicks;
 

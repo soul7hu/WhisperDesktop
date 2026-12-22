@@ -417,4 +417,11 @@ Do not mark the overall overhaul complete based on backend modules alone. Outsta
 
 ## Engine choice becomes a user-facing control — Patch 66
 
-The existing management layer now receives a stable persisted `EngineChoice` from the transcription screen. The selector exposes built-in Whisper, automatic Vulkan, explicit classic-GGML whisper.cpp Vulkan, explicit GGUF transcribe.cpp Vulkan, and CrispASR. Automatic mode keeps the previous five-minute policy and built-in fallback. Explicit Vulkan is strict: its model format and required output capability are validated, and unsupported execution is surfaced rather than silently switching engines. Existing registry values remain the migration source when no new selection is stored. Patch 66 validation is pending.
+The existing management layer now receives a stable persisted `EngineChoice` from the transcription screen. The selector exposes built-in Whisper, automatic Vulkan, explicit classic-GGML whisper.cpp Vulkan, explicit GGUF transcribe.cpp Vulkan, and CrispASR. Automatic mode keeps the previous five-minute policy and built-in fallback. Explicit Vulkan is strict: its model format and required output capability are validated, and unsupported execution is surfaced rather than silently switching engines. Existing registry values remain the migration source when no new selection is stored. Patches 66–68 passed the complete reliability workflow #373.
+
+
+## Patch 69 — per-engine Vulkan configuration boundary
+
+The Patch 66 selector completed engine choice but did not yet expose the classic whisper.cpp CLI's existing `threads` and `device` options. Patch 69 adds a separate persisted profile (`whisperCppVulkanThreads`, `whisperCppVulkanDevice`) and a small options dialog. Values are applied to classic-GGML one-shot and chunked jobs only. A manual device index is respected; the existing automatic selection path still prefers a discrete GPU. Long-recording resume identity includes the configured device alongside threads.
+
+This is not yet a unified settings framework. Built-in Whisper keeps its current model/Advanced GPU settings; CrispASR keeps its separate options/profile; transcribe.cpp GGUF continues to use the current batch-command defaults because no user device/thread options are wired through the current wrapper. Do not pass speculative CLI flags. Patch 69 is pending the complete reliability workflow; Patch 68/run #373 is the latest green checkpoint.

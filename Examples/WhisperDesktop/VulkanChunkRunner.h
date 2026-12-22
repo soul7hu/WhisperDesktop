@@ -199,6 +199,7 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 			request.profile = "chunk-policy=" + policy + ";wav=16k-pcm16-v1;format=" +
 				std::to_string( settings.outputFormat ) + ";engine-sha256=" + engineHash +
 				";threads=" + std::to_string( settings.baseOptions.threads ) +
+				";device=" + std::to_string( settings.baseOptions.device ) +
 				";vad=" + ( settings.vadEnabled ? "1" : "0" );
 
 			if( settings.vadEnabled )

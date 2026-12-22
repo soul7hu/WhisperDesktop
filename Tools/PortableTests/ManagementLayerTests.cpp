@@ -267,6 +267,34 @@ static void testVulkanEngineProcessAdapters()
 	CHECK( classicStages == 1 );
 	CHECK( classicProgress.size() == 1 && classicProgress[0] > 0.54 && classicProgress[0] < 0.56 );
 
+	Request manualDeviceRequest = classicRequest;
+	manualDeviceRequest.options.threads = 6;
+	manualDeviceRequest.options.device = 1;
+	std::atomic<bool> manualDeviceCancel{ false };
+	int manualDeviceCalls = 0;
+	Services manualDeviceServices;
+	manualDeviceServices.runProcess = [&]( const std::wstring& command, const std::wstring&,
+		const CancellationToken&, std::uint32_t& exitCode, const LineHandler& onLine ) -> std::int32_t
+	{
+		++manualDeviceCalls;
+		CHECK( command.find( L" -t 6" ) != std::wstring::npos );
+		CHECK( command.find( L" -dev 1" ) != std::wstring::npos );
+		CHECK( onLine( "ggml_vulkan: Found 2 Vulkan devices:" ) );
+		CHECK( onLine( "ggml_vulkan: 0 = Intel UHD Graphics | uma: 1 | fp16: 1" ) );
+		CHECK( onLine( "ggml_vulkan: 1 = NVIDIA GeForce RTX 3050 Ti Laptop GPU | uma: 0 | fp16: 1" ) );
+		exitCode = 0;
+		return 0;
+	};
+	manualDeviceServices.readOutput = []( const std::wstring&, std::string& contents ) -> std::int32_t
+	{
+		contents = "1\\n00:00:00,000 --> 00:00:01,000\\nmanual device\\n";
+		return 0;
+	};
+	const auto manualDeviceResult = ClassicVulkanEngine::run(
+		manualDeviceRequest, CancellationToken( manualDeviceCancel ), manualDeviceServices );
+	CHECK( manualDeviceResult.processCode == 0 && manualDeviceResult.exitCode == 0 && manualDeviceResult.outputCode == 0 );
+	CHECK( manualDeviceResult.selectedDevice == 1 && manualDeviceCalls == 1 );
+
 	std::atomic<bool> diagnosticCancel{ false };
 	Services diagnosticServices;
 	diagnosticServices.runProcess = []( const std::wstring&, const std::wstring&,

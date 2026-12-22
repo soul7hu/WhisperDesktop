@@ -3,8 +3,8 @@
 Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
-Last fully CI-verified checkpoint: `9e02868c647dde489ae6ea8580a159ff3baa31c0` (patches 01–64; run #368 succeeded).
-Current candidate: Patch 65 — an opt-in developer benchmark compares the pre-Patch64 segment formatter with the Patch 64 writer. Patch 64/run #368 remains the last fully CI-verified checkpoint until Patch 65 completes clean replay and validation. The benchmark is standalone; keep `master` untouched and retain the pinned clean-build base.
+Latest fully CI-verified source checkpoint: `39d193d7fdda87138664439014b5f9d7320b20b0` (patches 01–68; reliability workflow #373 succeeded).
+Current candidate: Patch 69 — persisted whisper.cpp Vulkan thread/device settings, user controls, manual-device regression coverage, and resume-profile identity. Patch 68/#373 remains the last green checkpoint until Patch 69 completes clean replay, source parity, builds, sanitizers and artifact uploads. Keep `master` untouched and retain the pinned clean-build base.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; intentionally retained).
 Live `master` tip (read-only): `b90dbff945b284460d75eb6087b29cd55e5d868c` (one commit after the pinned clean-build base; changes only `Examples/WhisperDesktop/WhisperDesktop.rc` to version 1.0.0). The candidate RC is also version 1.0.0; run #354's clean replay and exact source comparison passed. Do not rebase the patch stack automatically.
 
@@ -1193,3 +1193,16 @@ Patch 66 exposed CrispASR in the main selector, but its first pass also wrote th
 ## 50. Patch 68 — MSVC conversion correction (CI pending)
 
 Workflow #372 passed clean replay, branch/source parity, all Windows portable/DTW/ATL/JavaScript/shader gates and the complete Linux ASan/UBSan job. Its Windows native application build then found MSVC C2440 at the new explicit-engine diagnostic: direct copy-initialization of `CString` from ATL `CA2W` is not accepted. Patch 68 removes that local copy-initialization and appends the `CA2W` conversion directly to the existing `CString`, matching the already-used conversion pattern in this file. No engine-selection behavior changes. The corrective patch is added after Patch 67 in the replay workflow; validation pending.
+
+
+## Current handoff — December 22, 2026 (Patch 68 validated; Patch 69 candidate)
+
+- Active branch: `test/reliability-patches`; source checkpoint before Patch 69: `39d193d7fdda87138664439014b5f9d7320b20b0`.
+- Reliability workflow [#373](https://github.com/soul7hu/WhisperDesktop/actions/runs/51146344607) completed successfully against that exact commit. Windows x64 job `157954959235` and Linux ASan/UBSan job `157954959774` both succeeded.
+- Clean reconstruction and exact source parity passed. Windows portable, DTW, ATL, shader, WebView2/editor, main application, managed interop, whisper.cpp Vulkan CLI and transcribe.cpp Vulkan CLI build/package steps all passed. Sanitized portable, management-layer, engine-manifest and Stage 3 tests passed.
+- Windows x64 artifact: `WhisperDesktop-test-x64`, ID `17585898724`, 39,508,072 bytes, SHA-256 `41e1e8d9d7cdd0147a7f0056a0c2191d66bb4efa4c208d87ebe1815a2b8e118a`, expiry January 21, 2027 at 19:32 UTC.
+- Source artifact: `WhisperDesktop-test-source`, ID `17586367467`, 13,988,223 bytes, SHA-256 `d7dd5f50c32fbb9bc96fa05f760bf29528881d01f31c6f984d771b8c6151e52f`, expiry January 21, 2027 at 19:31 UTC.
+- This is hosted CI/package evidence only. No physical RTX 3050 Ti run, real-audio accuracy result, or local runtime test is claimed.
+- Patches 66–68 are validated: persisted engine selection and strict explicit-engine policy; separate storage/restoration of the last Whisper choice while using CrispASR; and the MSVC-compatible explicit-engine diagnostic conversion.
+- Patch 69 adds persisted `whisperCppVulkanThreads` and `whisperCppVulkanDevice` settings, an options dialog for classic-GGML whisper.cpp Vulkan, and command wiring for one-shot and chunked runs. Automatic device choice remains the default and keeps the existing discrete-GPU preference. The selected device is part of long-recording resume identity. GGUF/transcribe.cpp command construction intentionally remains unchanged because the current integration does not pass user thread/device options.
+- After Patch 69 CI, continue auditing the pinned transcribe.cpp CLI's actual supported configuration options; do not invent command-line flags. Then validate real engine switching and device selection on the user's Windows machine.

@@ -47,6 +47,7 @@ public:
 		ON_BUTTON_CLICK( IDC_VAD_ENABLE, onVadChange )
 		ON_BUTTON_CLICK( IDC_VAD_BROWSE, onBrowseVadModel )
 		ON_BUTTON_CLICK( IDC_CAPTURE, onCapture )
+		ON_BUTTON_CLICK( IDC_VULKAN_OPTIONS, onVulkanOptions )
 		COMMAND_HANDLER( IDC_OUTPUT_FORMAT, CBN_SELCHANGE, onOutFormatChange )
 		COMMAND_HANDLER( IDC_ENGINE_SELECTION, CBN_SELCHANGE, onEngineSelectionChange )
 		COMMAND_HANDLER( IDC_PATH_MEDIA, EN_CHANGE, onInputChange )
@@ -131,6 +132,7 @@ private:
 	void onRefineOutput();
 	void onOpenResult();
 	void onReviewAudio();
+	void onVulkanOptions();
 	void clearAudioReview() noexcept;
 	void onVadChange();
 	void updateVadControls();

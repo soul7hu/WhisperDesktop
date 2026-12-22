@@ -68,3 +68,18 @@ CrispASR has its own engine/model profile. Selecting or running it must not clea
 ## Patch 68 — keep ATL string conversions MSVC-compatible
 
 Avoid copy-initializing `CString` from `CA2W`. Append the converted value into an existing `CString` using the established ATL conversion pattern. This is a compile-compatibility correction only.
+
+
+## December 22, 2026 — Patch 68 final validation
+
+Reliability workflow #373 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51146344607) completed successfully for `39d193d7fdda87138664439014b5f9d7320b20b0`. Both Windows x64 and Linux ASan/UBSan jobs passed. Windows verified ordered clean replay through Patch 68, source parity, application/interop builds, both optional Vulkan CLI builds, and both artifacts. All Linux sanitizer suites passed. No physical GPU or real-audio accuracy claim is made.
+
+## Patch 69 — classic whisper.cpp Vulkan option invariants (candidate)
+
+- `whisperCppVulkanThreads`: 0 means the CLI default; the dialog accepts 0–256. Invalid stored values resolve to 0.
+- `whisperCppVulkanDevice`: `0xFFFFFFFF` is the persisted sentinel for automatic selection (-1); explicit device indexes are 0–127. Invalid stored values resolve to automatic.
+- The settings are applied only to the classic-GGML whisper.cpp path. The current GGUF batch command receives no speculative device/thread flags.
+- With automatic device selection, the existing process-output parser can retry on a discrete GPU. A configured device index suppresses that automatic override and is used in each chunk.
+- Long-recording resume identity includes the selected device and thread count so work is not silently resumed under a different device profile.
+- Portable regression coverage asserts `-t` and `-dev` command arguments, a selected device list, and a single process invocation for a manually selected device. The existing automatic-device regression still verifies discrete-GPU retry.
+- CI pending. Patch 68/run #373 remains the last fully validated checkpoint; no physical GPU or real-audio behavior is claimed.
