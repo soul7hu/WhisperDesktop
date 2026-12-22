@@ -47,7 +47,23 @@ diff --git a/Examples/WhisperDesktop/TranscriptSerializer.h b/Examples/WhisperDe
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
 --- a/Examples/WhisperDesktop/TranscribeDlg.cpp
 +++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
-@@ -2786,17 +2786,7 @@
+@@ -40,6 +40,15 @@
+ #include <mfidl.h>
+ #include <mfreadwrite.h>
+ #pragma comment(lib, "Mfplat.lib")
++
++namespace
++{
++	HRESULT writeTranscriptModelCues(
++		const WhisperDesktop::TranscriptModel::Cue* cues, size_t length, CAtlFile& file,
++		WhisperDesktop::TranscriptSerializer::Format format );
++}
++
++
+ #pragma comment(lib, "mfuuid.lib")
+ #include "../../Whisper/Whisper/DtwWordTiming.h"
+ #include <atlcom.h>
+@@ -2786,17 +2795,7 @@
  		}
  	}
  
@@ -66,7 +82,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	transcribeArgs.mediaDuration = durationTicks;
  	transcribeArgs.vulkanUsed = true;
  	transcribeArgs.vadNote = notes;
-@@ -2804,11 +2794,19 @@
+@@ -2804,11 +2803,19 @@
  
  	switch( format )
  	{
@@ -90,7 +106,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	default: return E_FAIL;
  	}
  }
-@@ -3581,6 +3579,46 @@
+@@ -3581,6 +3588,46 @@
  			return FAILED( writeResult ) ? writeResult : E_INVALIDARG;
  		return S_OK;
  	}

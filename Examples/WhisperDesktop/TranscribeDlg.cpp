@@ -40,6 +40,15 @@
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #pragma comment(lib, "Mfplat.lib")
+
+namespace
+{
+	HRESULT writeTranscriptModelCues(
+		const WhisperDesktop::TranscriptModel::Cue* cues, size_t length, CAtlFile& file,
+		WhisperDesktop::TranscriptSerializer::Format format );
+}
+
+
 #pragma comment(lib, "mfuuid.lib")
 #include "../../Whisper/Whisper/DtwWordTiming.h"
 #include <atlcom.h>
