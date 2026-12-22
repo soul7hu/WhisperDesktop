@@ -69,8 +69,7 @@ the weekly schedule becomes active after this workflow is intentionally merged i
 the default branch.
 
 When actionable source or release changes are found, the workflow opens or refreshes
-one "Upstream Whisper / ASR updates to review" issue. It never merges code or changes
-pins by itself.
+one upstream review handoff in this repository. This repository has Issues disabled, so the watcher now leaves its job summary/artifact as the report and the maintainer records follow-up findings in this document and `PROJECT-HANDOFF.md`. It never merges code or changes pins by itself.
 
 ## 4. Updating a build-time component
 
@@ -128,3 +127,13 @@ a routine update.
 - Local changes remain in the patch stack and are verified by the clean-source build.
 - The app's Whisper engine, standalone whisper.cpp, GGUF CLI, VAD runtime, and CrispASR
   remain separate so one upstream update cannot silently change another engine.
+
+
+## 7. Latest watcher snapshot — December 22, 2026
+
+- [Upstream update watch run #59](https://github.com/soul7hu/WhisperDesktop/actions/runs/51027739968) completed successfully with **zero failed checks**. Report artifact ID `17532139958`, SHA-256 `126376326a3e47ffa659763021ac6d84667f7fe7d21427d561a66907ae3b0014`, expiration January 21, 2027.
+- **whisper.cpp development branch:** baseline `96ec4d9823e9d0211944172da35f9f29134af990` to `c331e9ca30b539cb5104150cabd654b6d6cd011c`; 305 commits and 296 relevant code-path changes are marked for review. The optional CLI remains pinned to stable v1.9.6 at the original SHA. Review CLI protocol, Vulkan backend/device selection, GGUF/ggml compatibility and upstream fixes before a deliberate adoption; do not track development head automatically.
+- **Silero VAD:** upstream v6.3 is available; local model/API remains pinned to v6.2.1. Test long audio, long pauses, songs/music/no-speech, Stop/cancel and segmentation/timestamp parity before updating the model tag and SHA-256 together.
+- **Other sources:** transcribe.cpp, ONNX Runtime and CrispASR pins were current. The original Const-me engine lineage had only documentation/resource/package metadata changes, no relevant engine-code changes. ggml v1.3.0 is a parent-only release and must move only through a compatible tested whisper.cpp parent.
+- **No adoption occurred:** `.github/upstream-sources.json`, bundled models, engines and runtime pins were not changed by this report.
+- **Tracking limitation:** repository Issues are disabled (the GitHub create-issue API returned HTTP 410). No issue was created. This document and `PROJECT-HANDOFF.md` hold the review trail until a separate tracking mechanism is available.

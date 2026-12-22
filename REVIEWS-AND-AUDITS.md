@@ -1,9 +1,10 @@
 # WhisperDesktop — reviews and audit register
 
-Last reconciled: 2026-12-21  
+Last reconciled: 2026-12-22  
 Candidate branch: `test/reliability-patches`  
-Candidate commit at reconciliation: `436cbbcc3422f365c6b8defa86ba176c8d52a756` (Patch 56 corrected diff; latest fully green source remains d306526fda3f4f125bb59f1ca079008bb1aea860)  
-Release baseline: `master` at `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`
+Current candidate: `57e100e7dc763de3b69117e3a87a8953e878d647` (Patch 57; run #354 in progress at latest check).  
+Latest fully CI-verified source checkpoint: `436cbbcc3422f365c6b8defa86ba176c8d52a756` (Patch 56; run #353 succeeded).  
+Pinned clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`; live `master` tip is `b90dbff945b284460d75eb6087b29cd55e5d868c` (version-only RC update to 1.0.0).
 
 This index records the review/audit work already represented in the repository. It distinguishes (a) historical review snapshots, (b) changes actually present in the current candidate patch stack, and (c) validation that still requires real audio or the user's hardware. A finding from an old report is not automatically a current bug.
 
@@ -169,3 +170,12 @@ The next small built-in Whisper boundary is the dialog-local COM PCM audio buffe
 Patch 56 is fully CI-validated by [reliability workflow #353](https://github.com/soul7hu/WhisperDesktop/actions/runs/51004027113). Patch 57 continues the built-in Whisper Stage 2 extraction track by isolating the dialog-local COM PCM audio buffer in `BuiltinWhisperAudioBuffer.h`.
 
 The scope is limited to the audio-buffer host adapter: PCM copy, 16 kHz sample rate, minimum/trailing padding, source-time mapping and invalid-size handling. Windows ATL tests cover the COM contract. The DirectCompute inference path, Silero algorithm, VAD plan, DTW, audio-verification decision rules, other engines and output transaction are not intended to change. Patch 57 remains pending its own full reliability run; source review is not a substitute for CI or real-device evidence.
+
+
+## December 22, 2026 — Patch 57 and upstream review checkpoint
+
+Patch 57 commit `57e100e7dc763de3b69117e3a87a8953e878d647` extracts the built-in Whisper PCM `iAudioBuffer` adapter into `BuiltinWhisperAudioBuffer.h`. The diff is limited to construction/ownership of the COM buffer and its unit coverage; the DirectCompute inference path, Silero model/inference, VAD plan, timestamp restoration, DTW, audio-verification decisions, external engines and output transaction are intentionally unchanged.
+
+Run [#354](https://github.com/soul7hu/WhisperDesktop/actions/runs/51027740003) was in progress at the latest review: Linux ASan/UBSan and all Windows steps through ATL tests, exact source parity, native app, managed interop and classic whisper.cpp Vulkan build passed; the transcribe.cpp Vulkan build and artifact uploads were pending. Do not treat this partial CI result as a completed validation.
+
+The upstream watcher [run #59](https://github.com/soul7hu/WhisperDesktop/actions/runs/51027739968) completed with zero failed checks. It flagged whisper.cpp development-branch changes (305 commits / 296 code paths; stable v1.9.6 remains current) and Silero v6.3 (current pin remains v6.2.1) for manual review. No code, model or version pins were changed. GitHub Issues are disabled in this repository, so the review is recorded in `docs/UPSTREAM_MAINTENANCE.md` and `PROJECT-HANDOFF.md`, not in an issue.

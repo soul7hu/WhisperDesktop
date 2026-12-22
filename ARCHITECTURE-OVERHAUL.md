@@ -122,23 +122,32 @@ transcription engine on demand.
 - Reliability workflow #351 passed Windows x64 and Linux ASan/UBSan, exact patch replay/source parity, app/interop and both Vulkan CLI builds. No real audio/GPU validation is implied.
 
 
-## Stage 2 — Built-in Whisper VAD policy boundary (Patch 56 candidate)
+## Stage 2 — Built-in Whisper VAD policy boundary (Patch 56 CI-validated)
 
 - Initial source commit: `ff31292e6564b5520f92e00f734207f1cf732aa4`; Patch 56 replay-context correction commit: `436cbbcc3422f365c6b8defa86ba176c8d52a756`.
 - Patch 56 extracts only the built-in VAD path-selection policy: detection cancel/failure, empty speech regions, insufficient savings, packed inference failure, no-word results and successful-Stop partial-result behavior.
 - Silero ONNX inference, VadPlan packing, Whisper DirectCompute inference, DTW, audio verification, model lifetime and output publication remain in their current implementations.
 - Run #352 passed Linux ASan/UBSan but Windows patch replay failed because Patch 56 lacked context. The correction adds three unchanged lines around hunks; no product code or tests changed.
-- Run #353 is the corrected validation run: Windows clean replay, exact source comparison, DTW/ATL tests, shader generation, embedded editor, application and managed interop builds passed; the two Vulkan CLI builds and artifacts are still running/pending at the latest check.
+- Run #353 passed completely: both Windows x64 and Linux ASan/UBSan jobs succeeded, both Vulkan CLI builds completed and both artifacts were uploaded. See `PROJECT-HANDOFF.md` §29.
 
 
-## Stage 2 — Built-in Whisper PCM buffer boundary (Patch 57 planned)
+## Stage 2 — Built-in Whisper PCM buffer boundary (Patch 57 candidate; CI in progress)
 
-- The dialog-local `VadSpeechAudioBuffer` COM implementation is shared by packed VAD transcription and short-interval audio-verification decoding.
-- Planned extraction into `BuiltinWhisperAudioBuffer.h` with ATL tests for its `iAudioBuffer` behavior, padding, time mapping and invalid/oversized inputs.
-- Preserve current sample-rate, padding and source-time semantics. No inference, VAD detection, DTW or audio-verification decisions should change.
-- Patch 57 is planned only; no product source or numbered patch has been pushed for it.
+- Patch 57 extracts the dialog-local COM-backed `Whisper::iAudioBuffer` implementation into `BuiltinWhisperAudioBuffer.h`.
+- The current mono PCM copy, 16 kHz sample rate, 1.3-second minimum, one-second trailing zero padding and source-sample-to-100 ns timestamp conversion are preserved; input/padding/time overflow checks were added.
+- Windows ATL tests cover PCM preservation, padding, mono/stereo access, time mapping, null/empty input and oversized values.
+- No DirectCompute inference, Silero VAD algorithm, VAD packing, timestamp remapping, DTW, audio-verification decisions, external engine or output publication behavior is intentionally changed.
+- Run #354 passed clean patch replay, exact source parity, the new ATL tests, application/managed interop builds and classic whisper.cpp Vulkan. Linux ASan/UBSan passed. The transcribe.cpp GGUF/Vulkan build remained active and artifacts were not yet uploaded at the latest check.
+- Do not advance to the next built-in boundary until the complete run #354 result and artifact set are checked. CI does not prove real-audio or physical GPU behavior.
 
 
 ## December 22, 2026 — built-in Whisper extraction checkpoint
 
 Patch 56's VAD fallback/continuation policy extraction passed the complete reliability workflow #353. Patch 57 isolates the COM-backed PCM audio-buffer adapter from the dialog and adds Windows ATL contract tests. This is not an inference-engine rewrite: keep current DirectCompute/GPU inference, VAD detection/packing, DTW and audio-verification semantics intact. Continue with the next built-in boundary only after Patch 57 passes its own full clean-reconstruction workflow.
+
+
+## December 22, 2026 — clean baseline and upstream review record
+
+The clean-source workflow remains intentionally pinned to `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`. Live `master` is one commit ahead at `b90dbff945b284460d75eb6087b29cd55e5d868c`, whose only change is the application resource version moving to 1.0.0. The candidate contains the same 1.0.0 version; run #354 clean replay and exact source parity passed. Do not rebase the patch stack automatically.
+
+The upstream watcher run #59 flagged the whisper.cpp development branch and Silero VAD v6.3 for manual review only. The stable whisper.cpp v1.9.6 pin and Silero v6.2.1 model pin remain unchanged. No upstream code/model/runtime changes were imported. See `docs/UPSTREAM_MAINTENANCE.md` for the report artifact, comparison details and adoption gates.

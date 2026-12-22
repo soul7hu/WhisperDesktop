@@ -5,7 +5,8 @@ Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
 Last fully CI-verified checkpoint: `436cbbcc3422f365c6b8defa86ba176c8d52a756` (patches 01–56; run #353 succeeded).
 Current implementation candidate: Patch 57 — built-in Whisper PCM audio-buffer boundary; source, tests and ordered patch committed on `test/reliability-patches`, full validation pending.
-Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`
+Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; intentionally retained).
+Live `master` tip (read-only): `b90dbff945b284460d75eb6087b29cd55e5d868c` (one commit after the pinned clean-build base; changes only `Examples/WhisperDesktop/WhisperDesktop.rc` to version 1.0.0). The candidate RC is also version 1.0.0; run #354's clean replay and exact source comparison passed. Do not rebase the patch stack automatically.
 
 This is the living continuity record for every future work session. `ARCHITECTURE-OVERHAUL.md` is the governing implementation blueprint; this file records what was actually done, exact commits/patches, test evidence, failures, open risks, and the next action. Update this handoff at every completed logical step and before ending a work session. It complements `TESTING-STATUS.md`, `REVIEWS-AND-AUDITS.md`, `RELIABILITY_NOTES.md`, and the numbered patch history. When resuming in a new conversation, read this file first, verify the live branch tip, then continue from its latest checkpoint.
 
@@ -700,21 +701,8 @@ Separate the two short-recording Vulkan CLI process/result paths without changin
 Patch 57 is the current source candidate on this branch. Validate its ordered replay, exact source comparison, Windows ATL audio-buffer tests, application build, both Vulkan CLI builds, Linux ASan/UBSan and artifacts before proceeding to the next extraction.
 
 
-### Next planned implementation — Patch 57: built-in Whisper PCM audio-buffer boundary
-
-**Source-review finding:** the dialog still owns a reusable COM-backed `VadSpeechAudioBuffer` and `createVadSpeechBuffer` factory. It supplies packed VAD audio and short PCM intervals to the audio-verification re-decoder. It is an isolated host adapter, not the DirectCompute inference engine.
-
-**Planned extraction:**
-- Move the implementation to `Examples/WhisperDesktop/BuiltinWhisperAudioBuffer.h`, under a dedicated `WhisperDesktop::BuiltinWhisperAudioBuffer` namespace.
-- Preserve the existing `Whisper::iAudioBuffer` COM contract, mono PCM copy, minimum padding of 1.3 seconds, one-second trailing zero padding, 16 kHz sample rate and source start-time conversion to 100 ns ticks.
-- Replace the dialog's local class/factory with the extracted helper and make the dialog's VAD sample-rate constant refer to the helper's shared constant.
-- Add Windows ATL tests for valid PCM copy, minimum and one-second padding, null/zero input rejection, source-time mapping, mono/stereo access and oversized padded-buffer rejection.
-- Add the header to the Visual Studio project/filter, expected-source manifest and ordered patch workflow as Patch 57.
-- Do not change Silero detection, VAD plan/packing, DirectCompute inference, DTW, audio-verification thresholds, other engines or output publication.
-
-**Current preparation state:** the design and candidate source/test changes have been prepared as uncommitted Git blobs only; no Patch 57 branch commit or numbered patch is present yet. Do not treat this as implemented or CI-tested. Start it only after Patch 56's corrected run #353 completes so the run is not cancelled by a newer push.
-
-
+### Prior plan status
+The Patch 57 plan below has been implemented and committed as `57e100e7dc763de3b69117e3a87a8953e878d647`. Its source, ordered patch, ATL tests, workflow integration and continuity files are present on the candidate branch; see §30 for implementation and CI status.
 
 ## 30. Patch 57 — built-in Whisper PCM audio-buffer boundary (source candidate)
 
@@ -733,3 +721,20 @@ Patch 57 is the current source candidate on this branch. Validate its ordered re
 
 ### Next implementation boundary
 Continue with the next built-in Whisper execution boundary only after Patch 57 passes the complete workflow. Preserve DirectCompute inference and the current audio-verification semantics; keep each extraction narrow and independently tested.
+
+
+### Run #354 — Patch 57 validation progress (not yet complete)
+- Workflow: [reliability run #354](https://github.com/soul7hu/WhisperDesktop/actions/runs/51027740003), candidate source commit `57e100e7dc763de3b69117e3a87a8953e878d647`.
+- Linux ASan/UBSan job `157543601997`: **success**.
+- Windows x64 job `157543601315`: still in progress at the latest check. Clean reconstruction from the pinned baseline, ordered replay patches 01–57 and exact candidate/source parity passed. Both DTW regressions and ATL/CComObject tests (including the new PCM-buffer contract tests) passed. ONNX/VAD setup, DirectCompute shader compilation/regeneration, source packaging, WebView2/editor validation, WhisperDesktop/main examples, managed interop and source ZIP staging passed. The pinned classic whisper.cpp Vulkan CLI build passed. The isolated transcribe.cpp GGUF/Vulkan CLI build is the active step; binary collection and both uploads are pending.
+- No run #354 artifacts were present at the latest check. Do not mark Patch 57 fully CI-validated until the Windows job and uploads complete.
+- These are CI/build results only. Real English/Persian/music audio quality, GPU execution/speed/VRAM and long-recording device resume behavior remain separate manual validation gates.
+
+
+## 31. Upstream watcher report — December 22, 2026
+
+- Watcher run [#59](https://github.com/soul7hu/WhisperDesktop/actions/runs/51027739968) completed successfully with **0 failed checks**. Report artifact ID `17532139958`, SHA-256 `126376326a3e47ffa659763021ac6d84667f7fe7d21427d561a66907ae3b0014` (expires January 21, 2027).
+- Review item 1: the `ggml-org/whisper.cpp` development branch moved from pinned base `96ec4d9823e9d0211944172da35f9f29134af990` to `c331e9ca30b539cb5104150cabd654b6d6cd011c` (305 commits; 296 code-path changes). The stable v1.9.6 build pin is still current. Review relevant CLI/GGUF/ggml/Vulkan changes before considering adoption; do not move the production pin automatically.
+- Review item 2: Silero VAD v6.3 is available while the project remains pinned to v6.2.1. Compare model/API behavior and run long-audio, long-pause, music/no-speech, Stop/cancel and segmentation/timestamp parity regressions before changing both tag and SHA-256.
+- Other checked pins (transcribe.cpp, ONNX Runtime and CrispASR) were current. The Const-me lineage showed documentation/resource/package metadata changes only, with no relevant engine-code changes. ggml v1.3.0 remains a parent-only update and must be adopted only through a compatible tested whisper.cpp release.
+- No upstream pins, models or engine code were changed. The repository has Issues disabled (GitHub API returns 410); therefore no issue was opened. This handoff and `docs/UPSTREAM_MAINTENANCE.md` are the durable review record.
