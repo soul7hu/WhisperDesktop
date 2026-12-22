@@ -11,7 +11,7 @@ This branch is a **test candidate**, not a stable release. `master` remains unto
 ## Latest CI evidence
 
 - **Latest fully green source build:** [reliability workflow #349](https://github.com/soul7hu/WhisperDesktop/actions/runs/50949097261), commit `4511264890399f9236543ca11c4524766a3399c6` (patches 01–54). Patch 55 is the current source candidate and is pending validation.
-- Windows cleanly replayed patches 01–52 from the pinned `master` baseline, passed exact source comparison, portable logic, both DTW suites, ATL/CComObject tests, ONNX/VAD setup, DirectCompute shader compile/regeneration, source packaging, WebView2/editor validation, main app/examples and managed interop builds.
+- Windows run #349 cleanly replayed patches 01–54 from the pinned `master` baseline, passed exact source comparison, portable logic, both DTW suites, ATL/CComObject/process tests, ONNX/VAD setup, DirectCompute shader compile/regeneration, source packaging, WebView2/editor validation, main app/examples and managed interop builds, and built both Vulkan CLIs.
 - Both optional Vulkan engine packages passed: classic whisper.cpp Vulkan CLI and isolated transcribe.cpp GGUF/Vulkan CLI including its `--help` smoke test.
 - Linux passed the portable, management-layer, engine-manifest and Stage 3 suites under ASan/UBSan.
 - The current artifacts for this commit are available and unexpired; IDs, sizes and digests are recorded in the Patch 52 checkpoint below.
@@ -20,7 +20,7 @@ This branch is a **test candidate**, not a stable release. `master` remains unto
 
 | Area | Coverage |
 | --- | --- |
-| Clean-source patch stack | Applies patches 01–52 to the pinned master baseline and verifies exact candidate source contents against `patches/expected-files.txt`. |
+| Clean-source patch stack | Applies patches 01–54 in the last green run; the current workflow now includes Patch 55 and validates exact candidate source contents against `patches/expected-files.txt`. |
 | Portable logic | VAD planning, decode fallback, job coordination, engine planning/adapter mapping, settings migration, engine manifest and Stage 3 chunk/journal logic. |
 | Sanitizers | Portable logic/management/engine-manifest/Stage 3 tests under AddressSanitizer and UBSan on Linux. |
 | DTW | Capture-layout regression; upstream-reference DTW path, frame ranges and word-boundary tests. |
@@ -126,3 +126,12 @@ The two-layout CrispASR install lookup now lives in WTL-free `CrispAsrEngineLoca
 - Packed-to-original timestamp restoration from `TranscribeDlg::transcribeBuiltin` now resides in `BuiltinVadTimeline.h`.
 - Segment/token/DTW/uncertain-interval mappings, source clamp, cut-boundary ownership, zero DTW start and missing-start sentinel are portable-tested.
 - Added project/filter, manifest and ordered workflow entries. Patch 55 has not yet passed Windows/Linux CI; no real GPU/audio validation is claimed.
+
+
+## Patch 55 validation attempt #350 — failed replay, correction prepared
+
+- [Run #350](https://github.com/soul7hu/WhisperDesktop/actions/runs/50996061096), commit `0bc4c64c4424f73471e18ac881d224b385ed61f5`.
+- Linux ASan/UBSan job passed all portable, management, engine-manifest and Stage 3 suites, including the new VAD timeline tests.
+- Windows passed checkout and initial portable tests, replayed patches 01–54, then failed while checking Patch 55 because it redundantly inserted `BuiltinVadTimeline.h` into `patches/expected-files.txt`. That manifest is copied from the candidate branch before patch replay.
+- Corrective change: remove only the manifest diff from Patch 55. Keep the new helper path in the branch's `patches/expected-files.txt`; do not change the application source or the new regression tests to address this failure.
+- Corrected Patch 55 now awaits a full Windows/Linux workflow. No Windows application build or device/audio validation was reached in #350.

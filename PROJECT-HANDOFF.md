@@ -4,7 +4,7 @@ Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
 Last fully CI-verified checkpoint: `4511264890399f9236543ca11c4524766a3399c6` (patches 01–54; run #349 succeeded).
-Current implementation candidate: Patch 55 — built-in Whisper VAD timeline extraction (validation pending).
+Current implementation candidate: Patch 55 — built-in Whisper VAD timeline extraction (replay correction after run #350; latest source commit is recorded in section 28).
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`
 
 This is the living continuity record for every future work session. `ARCHITECTURE-OVERHAUL.md` is the governing implementation blueprint; this file records what was actually done, exact commits/patches, test evidence, failures, open risks, and the next action. Update this handoff at every completed logical step and before ending a work session. It complements `TESTING-STATUS.md`, `REVIEWS-AND-AUDITS.md`, `RELIABILITY_NOTES.md`, and the numbered patch history. When resuming in a new conversation, read this file first, verify the live branch tip, then continue from its latest checkpoint.
@@ -635,8 +635,9 @@ Separate the two short-recording Vulkan CLI process/result paths without changin
 - Added the three headers to the Visual Studio project, filters and expected-source manifest; the patch series now applies patches 01–54.
 
 ### Validation status
-- Patch 54 is a source candidate. Full ordered replay (01–54), exact source comparison, Windows/Linux test suites, main app build, both Vulkan CLI builds and artifacts are pending. Do not treat this checkpoint as green until the complete workflow passes.
-- The last verified source checkpoint remains Patch 52 at `bbe97c0dc63e8730d30a84815cb5cb2654e1a6a1`, validated by workflow #341.
+- Patch 54 is fully CI-validated by [reliability workflow #349](https://github.com/soul7hu/WhisperDesktop/actions/runs/50949097261), commit `4511264890399f9236543ca11c4524766a3399c6`.
+- Both Windows x64 and Linux ASan/UBSan jobs passed. Windows replayed patches 01–54, verified exact source parity, passed the app/interop and both Vulkan CLI builds, and uploaded both artifacts. Full detail is recorded in section 28.
+- The latest fully CI-verified source checkpoint before Patch 55 is `4511264890399f9236543ca11c4524766a3399c6`.
 
 
 ## 28. Run #349 verified Patch 54; Patch 55 built-in timeline extraction — December 22, 2026
@@ -658,3 +659,11 @@ Separate the two short-recording Vulkan CLI process/result paths without changin
 2. On success, record exact commit, run and artifact IDs in this handoff/testing status.
 3. Continue built-in engine extraction incrementally while preserving the DirectCompute path.
 4. Keep Persian/English/music accuracy and real >45-minute RTX 3050 Ti restart/resume as unverified device gates until performed.
+
+
+### Patch 55 first validation attempt and correction — December 22, 2026
+- [Reliability workflow #350](https://github.com/soul7hu/WhisperDesktop/actions/runs/50996061096), source commit `0bc4c64c4424f73471e18ac881d224b385ed61f5`.
+- Linux portable, management, engine-manifest and Stage 3 tests all passed under ASan/UBSan.
+- Windows applied patches 01–54 and then rejected Patch 55 at `patches/expected-files.txt:11`. This was a patch-stack bookkeeping issue, not a C++ compilation or test failure: the workflow copies the candidate branch's final `expected-files.txt` into the clean build directory before applying numbered patches, so the new `BuiltinVadTimeline.h` manifest entry was already present when Patch 55 tried to insert it again.
+- Correction: leave the updated manifest in the branch, but remove the redundant `patches/expected-files.txt` diff from Patch 55. The manifest entry remains required for exact source parity; only the duplicate replay-time mutation is removed.
+- The next full reliability run must validate the corrected Patch 55. Keep #350 in the failure/correction history; do not call Patch 55 green until the corrected run succeeds.

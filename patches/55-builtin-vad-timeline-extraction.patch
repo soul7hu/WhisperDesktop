@@ -221,15 +221,3 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
 +    </ClInclude>
      <ClInclude Include="TranscriptEditor.h"><Filter>Header Files</Filter></ClInclude>
      <ClInclude Include="OutputPath.h">
-
-diff --git a/patches/expected-files.txt b/patches/expected-files.txt
---- a/patches/expected-files.txt
-+++ b/patches/expected-files.txt
-@@ -11,5 +11,6 @@
- Examples/WhisperDesktop/AudioReview.h
- Examples/WhisperDesktop/AudioReviewStorage.h
--Examples/WhisperDesktop/AudioVerify.h
-+Examples/WhisperDesktop/AudioVerify.h
-+Examples/WhisperDesktop/BuiltinVadTimeline.h
- Examples/WhisperDesktop/CaptureDlg.cpp
- Examples/WhisperDesktop/ChunkPlan.h

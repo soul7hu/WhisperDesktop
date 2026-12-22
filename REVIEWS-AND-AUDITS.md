@@ -141,3 +141,9 @@ Patch 41 passed the current main Windows reliability workflow (run #314) and the
 
 - Patch 54 passed reliability workflow #349 at `4511264890399f9236543ca11c4524766a3399c6`; both CI jobs and both artifacts succeeded.
 - Patch 55 is the current built-in Whisper VAD timestamp extraction candidate. Its full workflow is pending.
+
+
+## Patch 55 validation correction — December 22, 2026
+
+- Run #350: Linux ASan/UBSan passed. Windows clean-source replay reached Patch 55 after patches 01–54 and failed only because Patch 55 tried to re-add a manifest entry already staged from the candidate branch.
+- The branch manifest continues to list `BuiltinVadTimeline.h`; the correction removes only the duplicate manifest edit from the numbered patch. Full rerun pending.
