@@ -4,7 +4,6 @@ diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/
 @@ -914,4 +914,148 @@
  		std::wstring( vulkanDeviceSettingKey( VulkanOptionsProfile::TranscribeCpp ) ) );
  
- 	std::printf( failures ? "%d management tests failed\n" : "All management-layer tests passed\n", failures );
 +	// Exercise a stateful UI-like sequence instead of checking isolated transitions only.
 +	struct EngineTransitionState
 +	{
@@ -149,4 +148,5 @@ diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/
 +	CHECK( profileValues.crispModel == L"parakeet-stateful-test" );
 +	CHECK( !profileValues.crispAutoDownload );
 +
+ 	std::printf( failures ? "%d management tests failed\n" : "All management-layer tests passed\n", failures );
  	return failures ? 1 : 0;
