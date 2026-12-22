@@ -357,10 +357,11 @@ static bool testWhisperSegmentStreamingAdapter()
 	const Format formats[] = {
 		Format::Text, Format::TextTimestamps, Format::SubRip, Format::WebVtt
 	};
+	const std::size_t segmentCount = sizeof( segments ) / sizeof( segments[0] );
 	for( const Format format : formats )
 	{
 		std::string streamed, expected;
-		const bool streamedOk = writeSegments( segments, std::size( segments ), format,
+		const bool streamedOk = writeSegments( segments, segmentCount, format,
 			[&]( std::string_view bytes ) { streamed.append( bytes ); return true; } );
 		const bool expectedOk = write( reference, std::size( reference ), format,
 			[&]( std::string_view bytes ) { expected.append( bytes ); return true; } );
@@ -368,7 +369,7 @@ static bool testWhisperSegmentStreamingAdapter()
 			return false;
 	}
 
-	const std::string bom( "\\xEF\\xBB\\xBF", 3 );
+	const std::string bom( "\xEF\xBB\xBF", 3 );
 	std::string empty;
 	if( !writeSegments( static_cast<const WhisperSegment*>( nullptr ), 0, Format::SubRip,
 		[&]( std::string_view bytes ) { empty.append( bytes ); return true; } ) ||
@@ -382,13 +383,13 @@ static bool testWhisperSegmentStreamingAdapter()
 
 	// A sink failure while writing the BOM must prevent all cue access.
 	sinkCalls = 0;
-	if( writeSegments( segments, std::size( segments ), Format::WebVtt,
+	if( writeSegments( segments, segmentCount, Format::WebVtt,
 		[&]( std::string_view ) { ++sinkCalls; return false; } ) || sinkCalls != 1 )
 		return false;
 
 	// A later cue write failure must stop the range immediately.
 	sinkCalls = 0;
-	if( writeSegments( segments, std::size( segments ), Format::Text,
+	if( writeSegments( segments, segmentCount, Format::Text,
 		[&]( std::string_view ) { return ++sinkCalls < 3; } ) || sinkCalls != 3 )
 		return false;
 	return true;
