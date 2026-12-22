@@ -106,3 +106,19 @@ Reliability run #374 (https://github.com/soul7hu/WhisperDesktop/actions/runs/511
 - The batch command retains `--backend vulkan`, segment timestamps and JSONL result validation. Patch 70 adds only supported optional overrides.
 - The chunk runner's existing resume profile includes both thread count and device index; those values are now taken from the GGUF-specific registry keys when that engine is selected.
 - Portable tests cover default-flag omission and explicit CLI arguments at command-builder and adapter levels. Patch 70 CI pending.
+
+
+## Patch 70 final validation — workflow #376
+
+- Reliability run: https://github.com/soul7hu/WhisperDesktop/actions/runs/51158691925
+- Commit: `4f9151d7552236f9f0586811a86350118ea0b82b`
+- Windows x64 and Linux ASan/UBSan jobs both succeeded. Main application, managed interop, both optional Vulkan CLI builds, package collection and both uploads succeeded.
+- Source artifact ID `17591065584`, SHA-256 `e98e5c38c824d5e6f9f97e0d15010e408f0228d5e3eda9e2fe49ad99c0c50d88`; x64 artifact ID `17588434394`, SHA-256 `3596d29b2599a7466924b3dcecc73569ba534be81ec218cf9852925432f70704`.
+- Hosted tests do not establish local GPU enumeration, real-audio accuracy or runtime behavior.
+
+## Patch 71 — CrispASR options dialog access (candidate)
+
+- One dialog implementation remains in `LoadModelDlg.cpp`; a global opener declared in `CrispAsrOptions.h` reuses it from both screens.
+- The transcription-screen button appears only when CrispASR is selected. It shares `IDC_CRISP_OPTIONS` with the existing model-screen control, which is safe because the controls belong to distinct dialog resources.
+- The button is part of the pending-state disabled control set. Existing CrispASR registry keys and dialog validation are unchanged.
+- Windows compile/replay and full CI pending. Patch 70/#376 remains the last green checkpoint.

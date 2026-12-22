@@ -3,8 +3,8 @@
 Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
-Latest fully CI-verified source checkpoint: `300f9c31145d6435d242b7ce6e50ee7689b6a464` (patches 01–69; reliability workflow #375 succeeded).
-Current candidate: Patch 70 — persisted transcribe.cpp Vulkan thread/device settings, verified GGUF CLI flags, shared engine-aware options UI, and regression coverage. Patch 69/#375 is green; Patch 70 requires its own clean replay, source parity, Windows/Linux tests, builds and artifact uploads. Keep `master` untouched and retain the pinned clean-build base.
+Latest fully CI-verified source checkpoint: `4f9151d7552236f9f0586811a86350118ea0b82b` (patches 01–70; reliability workflow #376 succeeded).
+Current candidate: Patch 71 — expose the existing CrispASR options dialog from the active transcription screen through a shared opener. Patch 70/#376 is green; Patch 71 requires clean replay, source parity, Windows/Linux tests and artifact uploads. Keep `master` untouched and retain the pinned clean-build base.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; intentionally retained).
 Live `master` tip (read-only): `b90dbff945b284460d75eb6087b29cd55e5d868c` (one commit after the pinned clean-build base; changes only `Examples/WhisperDesktop/WhisperDesktop.rc` to version 1.0.0). The candidate RC is also version 1.0.0; run #354's clean replay and exact source comparison passed. Do not rebase the patch stack automatically.
 
@@ -1224,3 +1224,16 @@ Reliability run #374 (https://github.com/soul7hu/WhisperDesktop/actions/runs/511
 - Patch 69 added persisted thread/device settings for classic-GGML whisper.cpp Vulkan. The automatic device route preserves its discrete-GPU preference. The selected device is part of long-recording resume identity. A failed initial #374 run was traced to a double-escaped synthetic SRT fixture; Patch 69 test fixture/replay was corrected before the green #375 run. #374 is superseded, not a production-code failure.
 - Patch 70 adds a separate `transcribeCppVulkanThreads` / `transcribeCppVulkanDevice` profile for GGUF. It reuses the existing engine options dialog, chooses the GGUF profile for explicit transcribe.cpp or Auto with a GGUF model, and adds verified `--threads N` / `--device N` command flags. Zero threads and automatic device (-1) are omitted: on the pinned CLI, `--threads 0` is normalized to one thread. The chunk runner already includes thread/device in its resume profile.
 - Patch 70 is a candidate until its own full reliability run passes. Next after it: finish the configuration-access audit for CrispASR and Built-in Whisper without merging their separate engine settings or changing the DirectCompute path.
+
+
+## Current handoff — December 22, 2026 (Patch 70 fully validated; Patch 71 candidate)
+
+- Active branch: `test/reliability-patches`; Patch 70 validated source commit: `4f9151d7552236f9f0586811a86350118ea0b82b`.
+- Reliability workflow [#376](https://github.com/soul7hu/WhisperDesktop/actions/runs/51158691925) completed successfully against that exact commit. Windows x64 job `157997917814` and Linux ASan/UBSan job `157997918354` both succeeded.
+- Windows passed ordered clean patch replay and exact source parity through Patch 70; portable logic tests; serializer, DTW, ATL, VAD, shader, WebView2/editor checks; main application and managed interop builds; both optional Vulkan CLI builds; Windows x64 binary collection and both artifact uploads.
+- Linux sanitized portable, serializer benchmark, management-layer, engine-manifest and Stage 3 suites all passed.
+- Windows x64 artifact: `WhisperDesktop-test-x64`, ID `17588434394`, 39,509,485 bytes, SHA-256 `3596d29b2599a7466924b3dcecc73569ba534be81ec218cf9852925432f70704`, expiry January 21, 2027 at 20:23:41 UTC.
+- Source artifact: `WhisperDesktop-test-source`, ID `17591065584`, 14,004,583 bytes, SHA-256 `e98e5c38c824d5e6f9f97e0d15010e408f0228d5e3eda9e2fe49ad99c0c50d88`, expiry January 21, 2027 at 20:23:38 UTC.
+- Patch 70 exposes separate saved GGUF thread/device settings and emits only explicit `--threads N` and `--device N` overrides. Defaults are omitted, so the pinned transcribe.cpp CLI keeps its all-cores / automatic-device defaults. These preferences stay separate from the classic whisper.cpp profile.
+- Patch 71 adds a transcription-screen entry point for the existing CrispASR options dialog. Both screens call the same dialog through `showCrispAsrOptions`; no settings are duplicated or renamed. The new button is shown only when CrispASR is selected and participates in the existing pending/disable behavior.
+- After Patch 71 CI, complete the remaining Built-in Whisper configuration-access audit. Local GPU and real-audio validation remain separate release checks; hosted CI does not establish them.

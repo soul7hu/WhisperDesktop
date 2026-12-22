@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "LoadModelDlg.h"
+#include "CrispAsrOptions.h"
 #include "Utils/miscUtils.h"
 #include "Utils/logger.h"
 #include "ModelAdvancedDlg.h"
@@ -107,6 +108,12 @@ namespace
 			return 0;
 		}
 	};
+}
+
+void showCrispAsrOptions( AppState& state, HWND owner )
+{
+	CrispAsrOptionsDlg dialog{ state };
+	dialog.DoModal( owner );
 }
 
 constexpr int progressMaxInteger = 1024 * 8;
@@ -476,6 +483,5 @@ LRESULT LoadModelDlg::OnEngineChange( UINT, INT, HWND, BOOL& )
 }
 void LoadModelDlg::onCrispAsrOptions()
 {
-	CrispAsrOptionsDlg dlg{ appState };
-	dlg.DoModal( m_hWnd );
+	showCrispAsrOptions( appState, m_hWnd );
 }

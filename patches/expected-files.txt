@@ -18,6 +18,7 @@ Examples/WhisperDesktop/BuiltinWhisperParams.h
 Examples/WhisperDesktop/CaptureDlg.cpp
 Examples/WhisperDesktop/ChunkPlan.h
 Examples/WhisperDesktop/CrispAsrCommand.h
+Examples/WhisperDesktop/CrispAsrOptions.h
 Examples/WhisperDesktop/CrispAsrEngineLocator.h
 Examples/WhisperDesktop/CrispAsrProcessAdapter.h
 Examples/WhisperDesktop/EngineDispatcher.h

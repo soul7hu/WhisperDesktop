@@ -185,6 +185,7 @@ jobs:
           Apply-Patch 'patches/68-fix-msvc-engine-diagnostic.patch'
           Apply-Patch 'patches/69-whispercpp-vulkan-options.patch'
           Apply-Patch 'patches/70-transcribecpp-vulkan-options.patch'
+          Apply-Patch 'patches/71-crispasr-options-access.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           $versionResourcePath = Join-Path $buildDir 'Examples/WhisperDesktop/WhisperDesktop.rc'

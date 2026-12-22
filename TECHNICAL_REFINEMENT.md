@@ -58,3 +58,12 @@ Reliability workflow #375 succeeded: https://github.com/soul7hu/WhisperDesktop/a
 ## Patch 70 — GGUF CLI settings
 
 The pinned transcribe.cpp commit `fcdf11ce393741db1bf7a84c9d3b6d74c6684866` documents and parses `--threads N` and `--device N`. Default `n_threads=0` means all cores; the CLI's explicit `--threads 0` parser value is clamped to 1, so do not pass it. Default `device_index=-1` means automatic selection; a nonnegative value selects an exact device index reported by `--list-devices`. Patch 70 keeps those saved values separate from classic whisper.cpp and emits only explicit overrides. CI pending.
+
+
+## Patch 70 final validation — December 22, 2026
+
+Reliability workflow #376 passed on Windows x64 and Linux ASan/UBSan: https://github.com/soul7hu/WhisperDesktop/actions/runs/51158691925. The main application, managed interop, both optional Vulkan CLI builds and both artifact uploads succeeded. No local GPU/audio result is implied.
+
+## Patch 71 — reuse the CrispASR options dialog
+
+Keep one implementation of the CrispASR options and one set of registry keys. The existing model screen calls the shared `showCrispAsrOptions(AppState&, HWND)` helper; the transcription screen calls the same helper when CrispASR is the selected engine. The button must be part of the pending control set so it cannot change settings during an active job. Patch 71 awaits CI validation.

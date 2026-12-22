@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "TranscribeDlg.h"
+#include "CrispAsrOptions.h"
 #include "Utils/logger.h"
 #include "SileroVad.h"
 #include "VadPlan.h"
@@ -264,7 +265,8 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 			GetDlgItem( IDCANCEL ),
 			GetDlgItem( IDC_BACK ),
 			GetDlgItem( IDC_CAPTURE ),
-			GetDlgItem( IDC_VULKAN_OPTIONS )
+			GetDlgItem( IDC_VULKAN_OPTIONS ),
+			GetDlgItem( IDC_CRISP_OPTIONS )
 		},
 		{
 			progressBar, GetDlgItem( IDC_PENDING_TEXT )
@@ -1170,6 +1172,9 @@ void TranscribeDlg::updateEngineSelectionControls()
 		ggufVulkanAvailable ? L"transcribe.cpp options..." : L"whisper.cpp options..." );
 	::ShowWindow( vulkanOptions, showVulkanOptions ? SW_SHOW : SW_HIDE );
 	::EnableWindow( vulkanOptions, showVulkanOptions ? TRUE : FALSE );
+	HWND crispOptions = GetDlgItem( IDC_CRISP_OPTIONS );
+	::ShowWindow( crispOptions, crisp ? SW_SHOW : SW_HIDE );
+	::EnableWindow( crispOptions, crisp ? TRUE : FALSE );
 	updateVadControls();
 	printModelDescription();
 }
@@ -1218,6 +1223,11 @@ void TranscribeDlg::onVulkanOptions()
 {
 	VulkanEngineOptionsDlg dialog{ appState, selectedVulkanUsesGguf() };
 	dialog.DoModal( m_hWnd );
+}
+
+void TranscribeDlg::onCrispAsrOptions()
+{
+	showCrispAsrOptions( appState, m_hWnd );
 }
 
 void TranscribeDlg::setPending( bool nowPending )

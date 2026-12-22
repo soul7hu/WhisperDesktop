@@ -413,7 +413,7 @@ The audit confirmed that the previous UI exposed built-in Whisper versus CrispAS
 | Built-in Whisper | Main-screen engine selector | Model implementation and Advanced GPU settings on the model screen; language, translation and VAD on the transcription screen | Common job lifecycle, progress/result panel, Stop, output transaction and review path | Keep current DirectCompute/model behavior stable; consider consolidating access to its existing options later |
 | whisper.cpp Vulkan (GGML) | Explicit choice or Auto for matching `.bin` models | The CLI already supported thread count and device index, but no user controls persisted them | Registered adapter; one-shot and chunked execution; automatic discrete-GPU preference; cancellation and resume | Patch 69 adds separate saved thread/device settings and a main-screen options dialog |
 | transcribe.cpp Vulkan (GGUF) | Explicit choice or Auto for matching `.gguf` models | Shared language/translation; separate saved thread/device profile in Patch 70 | Registered adapter; strict result validation; chunking/checkpoints for long recordings | Patch 70 wires pinned CLI `--threads` / `--device` flags; validate selection on local hardware after CI |
-| CrispASR | Main-screen engine selector and model landing page | Its own backend/model/runtime options dialog and separate registry keys | Registered process adapter; model release/restore, cancellation and result mapping | Options are currently easiest to reach from the model landing page; later bring access closer to the active engine control without merging profiles |
+| CrispASR | Main-screen engine selector and model landing page | Its own backend/model/runtime options dialog and separate registry keys | Registered process adapter; model release/restore, cancellation and result mapping | Patch 71 exposes the same dialog from the active transcription screen without duplicating settings |
 
 The common run path already exposes progress/stages, result state, Stop, output verification/publication and the established long-recording resume layer where supported. The next gap is engine-specific configuration—not another engine adapter or job manager. Patch 69 is intentionally scoped to the classic CLI options whose argument mapping is already present in `VulkanCli::Options`. This is a source audit; hosted CI does not verify physical GPU enumeration or transcription accuracy.
 
@@ -428,3 +428,10 @@ Reliability run #374 (https://github.com/soul7hu/WhisperDesktop/actions/runs/511
 Patch 69's classic-GGML thread/device UI is validated by reliability workflow #375. The same dialog now becomes engine-aware for Patch 70: the button and title identify the selected engine, but each engine uses independent preference keys. This avoids overwriting the classic `whisper.cpp` profile with GGUF values.
 
 The GGUF mapping is based on the exact pinned transcribe.cpp source, not a CLI assumption: `--threads N` writes `cli_args.n_threads` and `--device N` writes `cli_args.device_index`; the former defaults to zero/all cores and the latter to -1/automatic. The command should omit both options by default, because explicit `--threads 0` is clamped to one thread. Patch 70 tests the default and explicit paths. CI pending.
+
+
+## Patch 70–71 — configuration access follow-through
+
+Patch 70 is green in workflow #376. Its GGUF controls use a separate transcribe.cpp profile and the exact pinned CLI argument names; the default all-cores thread count and automatic device selection are left implicit. The classic whisper.cpp profile is not overwritten.
+
+Patch 71 closes the next source-audit gap: CrispASR already had a comprehensive dialog, but it was reachable only from the model screen. The new helper exposes the same dialog to the transcription screen. Both paths use the same controls and registry values. The active-screen button is shown only for CrispASR and disabled with other controls while a job is pending. CI pending.

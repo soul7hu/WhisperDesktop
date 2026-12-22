@@ -469,3 +469,19 @@ Reliability workflow [#375](https://github.com/soul7hu/WhisperDesktop/actions/ru
 ## Patch 70 — transcribe.cpp GGUF Vulkan options (candidate)
 
 Adds separate persisted GGUF thread/device settings, engine-aware options-dialog title/selection, and `--threads N` / `--device N` command construction for the pinned transcribe.cpp CLI. Default thread count (0) and automatic device (-1) must be omitted from the command. Regression tests cover default omission and explicit values in both the command builder and engine adapter. The chunk resume profile already includes the common thread/device values. Patch 70 requires full reliability workflow validation; Patch 69/#375 is the latest green checkpoint.
+
+
+## December 22, 2026 — Patch 70 final validation (run #376)
+
+Reliability workflow [#376](https://github.com/soul7hu/WhisperDesktop/actions/runs/51158691925) succeeded for `4f9151d7552236f9f0586811a86350118ea0b82b`. Both Windows x64 job `157997917814` and Linux ASan/UBSan job `157997918354` completed successfully.
+
+- Windows clean replay through Patch 70 and exact branch/source parity passed.
+- Main application, managed interop, whisper.cpp Vulkan CLI and transcribe.cpp Vulkan CLI builds passed.
+- Windows portable/DTW/ATL/VAD/shader/WebView2/editor checks passed; both source and x64 artifacts uploaded.
+- Linux portable, serializer benchmark, management layer, engine manifest and Stage 3 tests passed under ASan/UBSan.
+- Artifacts: x64 ID `17588434394`, SHA-256 `3596d29b2599a7466924b3dcecc73569ba534be81ec218cf9852925432f70704`; source ID `17591065584`, SHA-256 `e98e5c38c824d5e6f9f97e0d15010e408f0228d5e3eda9e2fe49ad99c0c50d88`. Both expire January 21, 2027.
+- Manual Windows/GPU/audio testing remains outstanding.
+
+## Patch 71 — CrispASR options access from the transcription screen (candidate)
+
+Adds a second entry point to the existing CrispASR settings dialog. A small shared opener is implemented alongside the existing dialog in `LoadModelDlg.cpp`, declared in `CrispAsrOptions.h`, and called by both the model-selection screen and transcription screen. The CrispASR options button is visible only when CrispASR is selected and is included in the running-job pending control set. Existing control IDs, saved registry keys, validation and dialog implementation are reused. Patch 71 awaits clean replay and full reliability workflow validation; Patch 70/#376 is the latest green checkpoint.

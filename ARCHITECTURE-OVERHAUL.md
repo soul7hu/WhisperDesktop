@@ -443,3 +443,12 @@ The pinned transcribe.cpp revision `fcdf11ce393741db1bf7a84c9d3b6d74c6684866` ex
 The existing options dialog now chooses its settings profile based on the selected engine/model format. Classic-GGML and GGUF keep separate registry values. For GGUF, the command builder passes only positive thread counts and nonnegative device indexes. The existing long-recording resume profile already contains both thread and device values, so no additional journal identity field is required. Regression tests assert omission of defaults and inclusion of explicit options at both builder and adapter levels.
 
 Patch 70 remains pending the complete reliability run. Do not mark the overall overhaul complete based on hosted CI alone; local GPU enumeration, inference and real-audio review remain release checks.
+
+
+## Patch 70 closeout — GGUF configuration
+
+Patch 70 is fully validated in [reliability workflow #376](https://github.com/soul7hu/WhisperDesktop/actions/runs/51158691925). Both Windows x64 and Linux ASan/UBSan succeeded; the main application, managed interop and both optional Vulkan CLIs built, and the source/x64 artifacts uploaded. The GGUF CLI settings are mapped to the pinned transcribe.cpp `--threads` / `--device` options with engine-specific persistence and default omission.
+
+## Patch 71 — CrispASR options access from active transcription
+
+CrispASR already had a full options dialog with saved backend/model/runtime settings, but its button was only available on the model-selection screen. Patch 71 adds an active-screen entry point without cloning the dialog or changing its settings keys: a small public opener is defined in `LoadModelDlg.cpp` and declared in `CrispAsrOptions.h`; both screens call it. The transcription-screen button is shown only when the selected engine is CrispASR and is included in the pending UI control set, so it is disabled during a running job. Patch 71 is pending reliability validation.
