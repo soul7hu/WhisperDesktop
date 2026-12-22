@@ -325,3 +325,18 @@ Run #364 failed before build stages because the first generated source had doubl
 Patch 62/run #365 succeeded on Windows x64 and Linux ASan/UBSan. Its streaming model-cue adapter removes the temporary O(n) CueView vector while preserving the original writer API and byte output for the four supported segment formats. The x64 and source artifacts were downloaded; engine executable hashes match `engines.manifest`. Details are in `PROJECT-HANDOFF.md` §42.
 
 Patch 63 is the corresponding built-in Whisper adapter optimization: `writeSegments` streams `sSegment` values directly to the same shared serializer, eliminating the remaining temporary `std::vector<CueView>` in ordinary Text/timestamped Text/SRT/WebVTT paths. Word-level SRT/DTW remains deliberately separate. Run #366 failed only its newly added portable test fixture because of a wrongly escaped BOM expectation; corrected commit `d1a5443f4442f196fb0ec23f80bbef0a80b804fe` is under run #367. No production regression has been reported; keep Patch 62 as the green checkpoint until #367 finishes.
+
+
+## Patch 64 — serializer scratch-buffer reuse (review only; gated on Patch 63)
+
+The current shared `TranscriptSerializer::detail::writeRange` creates a fresh `std::string line` inside the cue loop. Timestamp formatting also returns temporary strings, while `appendPadded` currently uses `std::to_string`. A narrow follow-up could reduce per-cue heap churn by:
+
+- Moving the output line buffer outside the cue loop and clearing it for reuse.
+- Replacing temporary-returning timestamp formatting with an `appendTimestamp(std::string&, ...)` helper.
+- Appending unsigned decimal fields directly into the destination buffer using a small stack digit array (no per-number string allocation).
+- Keeping the existing public `write(CueView*)`, `writeModel(TranscriptModel::Cue*)` and `writeSegments(sSegment*)` adapter APIs unchanged.
+- Preserving BOM, CRLF, punctuation, timestamp truncation, minimum two-digit hours (uncapped above 99), cue numbering, UTF-8 bytes, sink call ordering and early-stop behavior exactly.
+
+This is a performance/allocation-churn hypothesis, not a measured result. Do not claim a speed improvement without measurement. Add or retain golden-byte tests for all four formats, including 0/1/99/100+ hour timestamps, leading whitespace, empty cues and failing sinks. Patch 64 must not change word-level SRT/DTW or the file-write/error/cancellation contract.
+
+Patch 64 is **not implemented**. Start only after Patch 63 passes workflow #367 completely; preserve Patch 62 as the latest green checkpoint until then.

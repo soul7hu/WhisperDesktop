@@ -335,3 +335,18 @@ Run #365 completed successfully. Windows job `157770403557` and Linux ASan/UBSan
 - Initial run #366 failed the new portable fixture because of the fixture's BOM expectation; it did not reach app or engine builds. Corrected source and regenerated patch are under run #367.
 - At the handoff update, Windows had passed its portable logic gate and was setting up .NET; Linux portable compilation and management-layer tests passed, with Stage 3 compilation in progress.
 - Patch 62/run #365 remains the latest green checkpoint until run #367 fully passes and both artifacts are uploaded.
+
+
+## Patch 64 — serializer scratch-buffer reuse (review only; gated on Patch 63)
+
+The current shared `TranscriptSerializer::detail::writeRange` creates a fresh `std::string line` inside the cue loop. Timestamp formatting also returns temporary strings, while `appendPadded` currently uses `std::to_string`. A narrow follow-up could reduce per-cue heap churn by:
+
+- Moving the output line buffer outside the cue loop and clearing it for reuse.
+- Replacing temporary-returning timestamp formatting with an `appendTimestamp(std::string&, ...)` helper.
+- Appending unsigned decimal fields directly into the destination buffer using a small stack digit array (no per-number string allocation).
+- Keeping the existing public `write(CueView*)`, `writeModel(TranscriptModel::Cue*)` and `writeSegments(sSegment*)` adapter APIs unchanged.
+- Preserving BOM, CRLF, punctuation, timestamp truncation, minimum two-digit hours (uncapped above 99), cue numbering, UTF-8 bytes, sink call ordering and early-stop behavior exactly.
+
+This is a performance/allocation-churn hypothesis, not a measured result. Do not claim a speed improvement without measurement. Add or retain golden-byte tests for all four formats, including 0/1/99/100+ hour timestamps, leading whitespace, empty cues and failing sinks. Patch 64 must not change word-level SRT/DTW or the file-write/error/cancellation contract.
+
+Patch 64 is **not implemented**. Start only after Patch 63 passes workflow #367 completely; preserve Patch 62 as the latest green checkpoint until then.
