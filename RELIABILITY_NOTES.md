@@ -39,3 +39,8 @@ The benchmark is an opt-in developer tool, not an application feature. It recrea
 ### Patch 65 manifest scope
 
 The expected-files manifest is source-only. It includes `Tools/SerializerBenchmark/main.cpp`; `Tools/SerializerBenchmark/README.md` is still applied by Patch 65 but is not a compiled-source manifest entry. This avoids treating documentation as a C/C++ source edit in the reliability workflow's source-extension parity check.
+
+
+### CI run #369 — Patch 65 first attempt
+
+Patch replay completed through Patch 65. Windows clean-source verification failed because README.md was incorrectly listed in the source-only manifest; this was a manifest authoring mistake, not a C++ build or replay failure. Linux ASan/UBSan and the benchmark parity smoke passed. Corrected the manifest in `3026e165c47069f9d76b15dea4774ad9d64c9572`; the follow-up run must verify the corrected source list on the Windows path.

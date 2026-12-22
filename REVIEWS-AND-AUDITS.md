@@ -387,3 +387,8 @@ Local GCC 14.2 C++17 optimized and ASan/UBSan executions passed all four output 
 ### Patch 65 manifest review correction
 
 The clean-source manifest intentionally enumerates compilable source files. Keep `Tools/SerializerBenchmark/main.cpp` in `patches/expected-files.txt`; the new README remains part of Patch 65's replay patch but must not be added to that source-only manifest. Including Markdown there would fail the workflow's source-extension check even though the documentation itself is valid.
+
+
+### Patch 65 run #369 — failure triage
+
+The patch replay itself succeeded through `patches/65-serializer-benchmark.patch`. Windows failed only in the following source-manifest consistency step: `Tools/SerializerBenchmark/README.md` was classified as an unexpected manifest entry and absent from the source-touched set because the workflow's source-extension filter intentionally excludes Markdown. The Linux ASan/UBSan job passed, including benchmark compilation and its 2,000-cue/four-format parity smoke. Removed README from the source-only manifest in `3026e165c47069f9d76b15dea4774ad9d64c9572`; kept `Tools/SerializerBenchmark/main.cpp` there and retained README in Patch 65 replay.

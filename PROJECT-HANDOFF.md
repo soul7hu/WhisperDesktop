@@ -1133,3 +1133,14 @@ The exploratory default-run allocation counts per serialization (pre-Patch64 →
 - Re-run optimized measurements on the same physical machine and compiler configuration before drawing timing conclusions. Allocation metrics are implementation-specific.
 
 Next action: inspect the Patch 65 reliability run. If it passes, record the exact run/artifact evidence, then resume the still-open architecture work from `ARCHITECTURE-OVERHAUL.md`; benchmark completion does not mean the overall overhaul is complete.
+
+
+#### First Patch 65 CI attempt — run #369 (superseded by manifest correction)
+
+- Run: https://github.com/soul7hu/WhisperDesktop/actions/runs/51120921225
+- Tested commit: `a6a49f2891e4ca2475f9091c57a3149a2aa2788b`.
+- Windows job: patch replay through Patch 65 succeeded; the exact-source parity step correctly failed because `README.md` had been mistakenly included in the source-only manifest.
+- Linux job: ASan/UBSan portable-test job and the serializer benchmark compile/run parity smoke both passed.
+- Correction: commit `3026e165c47069f9d76b15dea4774ad9d64c9572` removes the Markdown README from `patches/expected-files.txt`, keeps `main.cpp`, and updates the handoffs. Run #369 tests the pre-correction commit and is not a green Patch 65 result.
+
+The corrected branch requires a fresh push-triggered reliability run. Do not mark Patch 65 validated until the Windows replay/source-parity and benchmark smoke, the Linux sanitizer benchmark smoke, and downstream packaging/artifact steps all pass.

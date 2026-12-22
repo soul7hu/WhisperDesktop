@@ -412,3 +412,8 @@ Patch 64 is being implemented on top of Patch 63. It reuses the `writeRange` out
 - The source archive packaging fix was verified: the nested source ZIP contains all seven current handoff files.
 - Artifact IDs/digests, package entry lists and both engine executable hashes are recorded in `PROJECT-HANDOFF.md`.
 - Patch 65 implementation is present as a candidate; see the section above. Patch 64/run #368 remains the latest fully green source checkpoint until the Patch 65 run succeeds.
+
+
+### Patch 65 CI attempt #369 — superseded
+
+Run #369 tested pre-correction commit `a6a49f2891e4ca2475f9091c57a3149a2aa2788b`. Patch replay through Patch 65 succeeded. The Windows job then failed at exact source-manifest parity because `Tools/SerializerBenchmark/README.md` was incorrectly listed as a compiled-source manifest entry; the Linux ASan/UBSan job and benchmark parity smoke passed. The source-only manifest correction is in commit `3026e165c47069f9d76b15dea4774ad9d64c9572`: main.cpp remains covered, README remains in the replay patch but not the source manifest. A new run is required against the corrected branch.
