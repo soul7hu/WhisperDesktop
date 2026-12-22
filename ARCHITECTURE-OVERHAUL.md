@@ -225,3 +225,12 @@ Two early attempts exposed test/replay issues, not an inference regression:
 2. [Run #358](https://github.com/soul7hu/WhisperDesktop/actions/runs/51081823319) passed Linux portable golden tests but failed Windows patch replay because manually edited unified hunk counts corrupted the numbered patch.
 
 The corrected candidate `4d3bf9c89dd747fe3517e58af6d553f38f98d1c7` regenerates `patches/60-portable-segment-serializer.patch` from the Patch 59 baseline with valid hunk counts. [Run #359](https://github.com/soul7hu/WhisperDesktop/actions/runs/51082395614) is the current full validation. Patch 59/run #356 remains the latest green checkpoint.
+
+
+## Patch 60 final validation — December 22, 2026
+
+Patch 60 source candidate `4d3bf9c89dd747fe3517e58af6d553f38f98d1c7` passed [reliability run #359](https://github.com/soul7hu/WhisperDesktop/actions/runs/51082395614). Both Windows x64 and Linux ASan/UBSan passed; clean reconstruction replayed patches 01–60 and exact source parity passed. All portable golden serializer tests, DTW/ATL, DirectCompute shader generation, editor checks, native app and managed interop, both optional Vulkan CLIs and artifact uploads succeeded. The final package was downloaded and inspected; the CLI executable hashes match `engines.manifest`. Full artifact IDs, digests and nested ZIP details are in `PROJECT-HANDOFF.md` §39.
+
+## Patch 61 — Vulkan cue serializer integration (review only)
+
+The shared segment serializer currently serves built-in Whisper Text/timestamped Text/SRT/WebVTT. The Vulkan engines expose `VulkanCli::Cue`, now an alias of `TranscriptModel::Cue`. Audit whether those cue results should feed the shared serializer instead of relying on the CLI-produced SRT file path. Do not change the CLI command protocol, SRT parser validation, no-speech behavior, cue order/timestamps, cancellation or audio verification without exact parity tests. Keep CrispASR's format-native output and Whisper word-token/DTW SRT independent. No Patch 61 code is committed yet.

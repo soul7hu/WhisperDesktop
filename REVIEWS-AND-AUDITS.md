@@ -2,7 +2,7 @@
 
 Last reconciled: 2026-12-22  
 Candidate branch: `test/reliability-patches`  
-Latest fully CI-verified source commit: `552045538220eaa8296823d04431fc4b5eb13243` (Patch 59; run #356 succeeded).  
+Latest fully CI-verified source commit: `4d3bf9c89dd747fe3517e58af6d553f38f98d1c7` (Patch 60; run #359 succeeded).  
 Pinned clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`; live `master` tip is `b90dbff945b284460d75eb6087b29cd55e5d868c` (version-only RC update to 1.0.0).
 
 This index records the review/audit work already represented in the repository. It distinguishes (a) historical review snapshots, (b) changes actually present in the current candidate patch stack, and (c) validation that still requires real audio or the user's hardware. A finding from an old report is not automatically a current bug.
@@ -261,3 +261,15 @@ Extract the existing segment-level Text, timestamped Text, SRT and WebVTT writer
 - [Run #358](https://github.com/soul7hu/WhisperDesktop/actions/runs/51081823319) passed Linux sanitizer/portable tests after that fix, but Windows rejected the numbered patch due to incorrect hunk counts from a manual patch-file edit.
 - Commit `4d3bf9c89dd747fe3517e58af6d553f38f98d1c7` regenerated the entire unified diff from the Patch 59 source baseline. The corrected full validation is [run #359](https://github.com/soul7hu/WhisperDesktop/actions/runs/51082395614) and remains pending.
 - No production serializer code was changed during the correction commits; the changes were the two test resets and regeneration of the patch text. Keep Patch 59/run #356 as the latest fully validated checkpoint until #359 passes.
+
+
+## December 22, 2026 — Patch 60 final validation review
+
+[Run #359](https://github.com/soul7hu/WhisperDesktop/actions/runs/51082395614) passed. Clean-source replay of patches 01–60, exact source parity, Linux ASan/UBSan, Windows portable/golden tests, DTW/ATL, DirectCompute, editor, native app, managed interop, both Vulkan CLIs and both artifact uploads all succeeded. The downloaded x64 ZIP was inspected: both CLI executable SHA-256 values match `engines.manifest`; the source wrapper ZIP contains the nested 786-entry source archive with the corrected Patch 60 and handoff files. Full evidence is in `PROJECT-HANDOFF.md` §39.
+
+The two earlier failures (#357 stale test output; #358 malformed patch hunk counts) are fixed and superseded by the regenerated patch and successful #359.
+
+
+## Patch 61 review target — Vulkan cue result/output adapter
+
+Inspect the existing Vulkan output path against the new segment serializer. Confirm whether the current app parses/validates CLI SRT, then leaves or rewrites it, how no-speech is represented, and where audio verification consumes `VulkanCli::Cue`. A migration is only justified if it removes unnecessary disk-format coupling without losing the CLI's SRT validation safety. Preserve output units, cancellation, cue order and timestamps. Require tests for valid/empty/malformed SRT and byte parity before replacing production output code. No Patch 61 source is committed.

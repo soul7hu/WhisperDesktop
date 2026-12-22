@@ -3,8 +3,8 @@
 Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
-Last fully CI-verified checkpoint: `552045538220eaa8296823d04431fc4b5eb13243` (patches 01–59; run #356 succeeded).
-Current Patch 60 candidate: `4d3bf9c89dd747fe3517e58af6d553f38f98d1c7`; [reliability workflow #359](https://github.com/soul7hu/WhisperDesktop/actions/runs/51082395614) is validating the regenerated patch file. Patch 59/run #356 remains the latest fully validated checkpoint. Do not modify `master` or rebase the pinned clean-build base.
+Last fully CI-verified checkpoint: `4d3bf9c89dd747fe3517e58af6d553f38f98d1c7` (patches 01–60; run #359 succeeded).
+Current next stage: audit whether the existing segment-level serializer can be consumed by the Vulkan cue adapter without changing the CLI output protocol or the audio-verification semantics. Patch 61 is not implemented yet. Do not modify `master` or rebase the pinned clean-build base.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; intentionally retained).
 Live `master` tip (read-only): `b90dbff945b284460d75eb6087b29cd55e5d868c` (one commit after the pinned clean-build base; changes only `Examples/WhisperDesktop/WhisperDesktop.rc` to version 1.0.0). The candidate RC is also version 1.0.0; run #354's clean replay and exact source comparison passed. Do not rebase the patch stack automatically.
 
@@ -880,3 +880,31 @@ Patch 60 is implemented as `patches/60-portable-segment-serializer.patch` and re
 ### Upstream watcher #62 addendum
 - [Run #62](https://github.com/soul7hu/WhisperDesktop/actions/runs/51080895054) succeeded with 2 review items and 0 failed checks. Report artifact [17555288323](https://github.com/soul7hu/WhisperDesktop/actions/runs/51080895054/artifacts/17555288323), 2,798 bytes, SHA-256 `64764a380fa238d968380e25bee40e0904e07cc5badf215a321f2fe782c9c49e`.
 - The same whisper.cpp development-branch and Silero v6.3 review items remain; no pins or sources changed.
+
+
+## 39. Patch 60 — portable segment serializer (CI-validated)
+
+### Source and workflow
+- Final replay candidate commit: `4d3bf9c89dd747fe3517e58af6d553f38f98d1c7`.
+- [Reliability workflow #359](https://github.com/soul7hu/WhisperDesktop/actions/runs/51082395614) completed **successfully** on December 22, 2026 at 14:39:48 UTC.
+- Windows x64 job `157730679908`: **success**. Linux ASan/UBSan job `157730679152`: **success**.
+- The clean source was reconstructed from pinned baseline `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`, patches 01–60 replayed, and exact source parity passed.
+- The first two attempts are retained as engineering history: #357 caught stale test output state; #358 caught manually edited unified-diff hunk counts. The final diff was regenerated from the Patch 59 baseline; #359 is the successful full validation.
+
+### Implementation and coverage
+- Added WTL-free `TranscriptSerializer.h` for segment-level Text, timestamped Text, SRT and WebVTT, with a sink callback that streams output blocks.
+- Production wrappers for these four formats now use the serializer. Whisper word-level SRT still uses native tokens/DTW. CrispASR CSV and CLI-generated word-SRT remain format-native.
+- Golden-byte coverage includes UTF-8 BOM, CRLF, leading ASCII space/tab trimming only, preserved trailing text, Persian/Latin bytes, one-based SRT numbering, SRT comma versus period timestamps, 100 ns ticks, truncated fractional milliseconds, hours over 99, empty cues, invalid/null input and early sink failure.
+- Post-write RTL processing, output-unit counts, cancellation, audio verification, publication and engine routing remain outside the serializer and were not intentionally changed.
+
+### Run #359 validation evidence
+- Full workflow [#359](https://github.com/soul7hu/WhisperDesktop/actions/runs/51082395614): **success**. Clean replay 01–60, exact source parity, portable tests, Linux ASan/UBSan, DTW regressions, ATL/CComObject, DirectCompute shader compile/regeneration, WebView2/editor JavaScript, main application/examples, managed interop, both optional Vulkan CLIs, source package, binary collection and both uploads passed.
+- Windows x64 artifact ID `17557209795`, 39,506,853 bytes, SHA-256 `2546e804426eb03ad8ed6ec39a667c7c48e864db7d40a66dab03034a5f9f492e`.
+- Patched source artifact ID `17557354288`, 13,812,568 bytes, SHA-256 `f8c851cfe8eb31535d3f1f639cc4dddf014d9f149df9dd1b84f76425550c0b24`.
+- Both GitHub artifacts expire January 21, 2027. Their outer ZIP SHA-256 values match GitHub artifact metadata.
+- The x64 ZIP was downloaded and inspected. It contains 14 entries including `WhisperDesktop.exe`, ONNX runtime DLLs, Silero VAD, both CLI engines, licenses and `engines.manifest`. Actual executable SHA-256 values match the manifest: whisper-cli `14946fd5a792d5692e220adf18b61578cf99987cf6813ea140a05a6b09be888b`; transcribe-cli `ec1aabd9b449807d310658fee3b8ce51b699a04e369be69f7207b2330689c0b9`.
+- The source artifact is a wrapper ZIP containing `WhisperDesktop-test-source.zip` (13,957,089 bytes; nested archive SHA-256 `48bfc10200dadb756ffb7a03b6f61859dc85d15f632c0090f2963aeb749a24e6`). The nested archive contains 786 entries, including `TranscriptSerializer.h`, the corrected `patches/60-portable-segment-serializer.patch`, and the handoff/test documents.
+- CI validates code/build/package integrity, not real English/Persian/music recognition quality or behavior on the physical RTX 3050 Ti.
+
+### Next stage — Patch 61 source review
+Inspect the Vulkan cue result and output adapter to see whether it can consume the existing segment serializer through a lossless `CueView` mapping. Preserve the current CLI protocol, file-validation behavior, no-speech handling, cue ordering, timestamps, audio verification and cancellation. Do not change the CLI's native SRT output unless a parity test proves byte-identical behavior and a clear benefit exists.
