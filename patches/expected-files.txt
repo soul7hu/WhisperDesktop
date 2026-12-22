@@ -14,6 +14,7 @@ Examples/WhisperDesktop/AudioVerify.h
 Examples/WhisperDesktop/BuiltinVadPolicy.h
 Examples/WhisperDesktop/BuiltinVadTimeline.h
 Examples/WhisperDesktop/BuiltinWhisperAudioBuffer.h
+Examples/WhisperDesktop/BuiltinWhisperParams.h
 Examples/WhisperDesktop/CaptureDlg.cpp
 Examples/WhisperDesktop/ChunkPlan.h
 Examples/WhisperDesktop/CrispAsrCommand.h

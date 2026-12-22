@@ -6,6 +6,7 @@
 #include "BuiltinVadTimeline.h"
 #include "BuiltinVadPolicy.h"
 #include "BuiltinWhisperAudioBuffer.h"
+#include "BuiltinWhisperParams.h"
 #include "GgufCli.h"
 #include "CrispAsrCommand.h"
 #include "CrispAsrProcessAdapter.h"
@@ -3183,19 +3184,19 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 	CHECK_EX( appState.model->createContext( &context ) );
 
 	sFullParams fullParams;
+	const WhisperDesktop::BuiltinWhisperParams::Configuration fullParamsConfig{
+		transcribeArgs.language,
+		transcribeArgs.translate,
+		format == eOutputFormat::SubRipWords,
+		&newSegmentCallbackStatic,
+		this,
+		&encoderBeginCallback,
+		this
+	};
 	CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
 	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
 		return S_OK;
-	fullParams.language = transcribeArgs.language;
-	fullParams.setFlag( eFullParamsFlags::Translate, transcribeArgs.translate );
-	fullParams.resetFlag( eFullParamsFlags::PrintRealtime );
-	if( format == eOutputFormat::SubRipWords )
-		fullParams.setFlag( eFullParamsFlags::TokenTimestamps );
-
-	fullParams.new_segment_callback = &newSegmentCallbackStatic;
-	fullParams.new_segment_callback_user_data = this;
-	fullParams.encoder_begin_callback = &encoderBeginCallback;
-	fullParams.encoder_begin_callback_user_data = this;
+	WhisperDesktop::BuiltinWhisperParams::apply( fullParams, fullParamsConfig );
 
 	auto resetContext = [ & ]() -> HRESULT
 	{
@@ -3203,15 +3204,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 		context.Release();
 		CHECK_EX( appState.model->createContext( &context ) );
 		CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
-		fullParams.language = transcribeArgs.language;
-		fullParams.setFlag( eFullParamsFlags::Translate, transcribeArgs.translate );
-		fullParams.resetFlag( eFullParamsFlags::PrintRealtime );
-		if( format == eOutputFormat::SubRipWords )
-			fullParams.setFlag( eFullParamsFlags::TokenTimestamps );
-		fullParams.new_segment_callback = &newSegmentCallbackStatic;
-		fullParams.new_segment_callback_user_data = this;
-		fullParams.encoder_begin_callback = &encoderBeginCallback;
-		fullParams.encoder_begin_callback_user_data = this;
+		WhisperDesktop::BuiltinWhisperParams::apply( fullParams, fullParamsConfig );
 		return S_OK;
 	};
 

@@ -22,6 +22,7 @@
 #include "../../Examples/WhisperDesktop/VulkanChunkResult.h"
 #include "../../Examples/WhisperDesktop/VulkanChunkRunner.h"
 #include "../../Examples/WhisperDesktop/BuiltinWhisperAudioBuffer.h"
+#include "../../Examples/WhisperDesktop/BuiltinWhisperParams.h"
 
 namespace
 {
@@ -175,6 +176,78 @@ namespace
 			wav[i] = static_cast<unsigned char>( i );
 		return writeFile( path, std::string(
 			reinterpret_cast<const char*>( wav.data() ), wav.size() ) );
+	}
+
+	HRESULT __cdecl testBuiltinWhisperNewSegmentCallback(
+		Whisper::iContext*, uint32_t, void* ) noexcept
+	{
+		return S_OK;
+	}
+
+	HRESULT __cdecl testBuiltinWhisperEncoderBeginCallback(
+		Whisper::iContext*, void* ) noexcept
+	{
+		return S_OK;
+	}
+
+	void testBuiltinWhisperParams()
+	{
+		using namespace WhisperDesktop::BuiltinWhisperParams;
+		int callbackUserData = 0;
+		const Configuration normalConfiguration{
+			0x006e65u, false, false,
+			&testBuiltinWhisperNewSegmentCallback, &callbackUserData,
+			&testBuiltinWhisperEncoderBeginCallback, &callbackUserData
+		};
+
+		Whisper::sFullParams normalParams{};
+		normalParams.flags = Whisper::eFullParamsFlags::Translate |
+			Whisper::eFullParamsFlags::PrintRealtime |
+			Whisper::eFullParamsFlags::PrintProgress |
+			Whisper::eFullParamsFlags::NoContext;
+		apply( normalParams, normalConfiguration );
+		CHECK( normalParams.language == normalConfiguration.language );
+		CHECK( !normalParams.flag( Whisper::eFullParamsFlags::Translate ) );
+		CHECK( !normalParams.flag( Whisper::eFullParamsFlags::PrintRealtime ) );
+		CHECK( normalParams.flag( Whisper::eFullParamsFlags::PrintProgress ) );
+		CHECK( normalParams.flag( Whisper::eFullParamsFlags::NoContext ) );
+		CHECK( !normalParams.flag( Whisper::eFullParamsFlags::TokenTimestamps ) );
+		CHECK( normalParams.new_segment_callback == &testBuiltinWhisperNewSegmentCallback );
+		CHECK( normalParams.new_segment_callback_user_data == &callbackUserData );
+		CHECK( normalParams.encoder_begin_callback == &testBuiltinWhisperEncoderBeginCallback );
+		CHECK( normalParams.encoder_begin_callback_user_data == &callbackUserData );
+
+		const Configuration wordConfiguration{
+			0x006661u, true, true,
+			&testBuiltinWhisperNewSegmentCallback, &callbackUserData,
+			&testBuiltinWhisperEncoderBeginCallback, &callbackUserData
+		};
+		Whisper::sFullParams wordParams{};
+		wordParams.flags = Whisper::eFullParamsFlags::PrintRealtime |
+			Whisper::eFullParamsFlags::PrintProgress;
+		apply( wordParams, wordConfiguration );
+		CHECK( wordParams.language == wordConfiguration.language );
+		CHECK( wordParams.flag( Whisper::eFullParamsFlags::Translate ) );
+		CHECK( !wordParams.flag( Whisper::eFullParamsFlags::PrintRealtime ) );
+		CHECK( wordParams.flag( Whisper::eFullParamsFlags::PrintProgress ) );
+		CHECK( wordParams.flag( Whisper::eFullParamsFlags::TokenTimestamps ) );
+		CHECK( wordParams.new_segment_callback == &testBuiltinWhisperNewSegmentCallback );
+		CHECK( wordParams.encoder_begin_callback == &testBuiltinWhisperEncoderBeginCallback );
+
+		// Context recreation must receive the same complete override snapshot.
+		Whisper::sFullParams recreatedParams{};
+		recreatedParams.flags = Whisper::eFullParamsFlags::PrintRealtime |
+			Whisper::eFullParamsFlags::PrintProgress;
+		apply( recreatedParams, wordConfiguration );
+		CHECK( recreatedParams.language == wordParams.language );
+		CHECK( recreatedParams.flag( Whisper::eFullParamsFlags::Translate ) ==
+			wordParams.flag( Whisper::eFullParamsFlags::Translate ) );
+		CHECK( recreatedParams.flag( Whisper::eFullParamsFlags::TokenTimestamps ) ==
+			wordParams.flag( Whisper::eFullParamsFlags::TokenTimestamps ) );
+		CHECK( recreatedParams.flag( Whisper::eFullParamsFlags::PrintRealtime ) ==
+			wordParams.flag( Whisper::eFullParamsFlags::PrintRealtime ) );
+		CHECK( recreatedParams.new_segment_callback_user_data == wordParams.new_segment_callback_user_data );
+		CHECK( recreatedParams.encoder_begin_callback_user_data == wordParams.encoder_begin_callback_user_data );
 	}
 
 	void testBuiltinWhisperAudioBuffer()
@@ -1066,6 +1139,7 @@ int main( int argc, char** argv )
 	CHECK( temp.create() );
 	if( !temp.path.empty() )
 	{
+		testBuiltinWhisperParams();
 		testBuiltinWhisperAudioBuffer();
 		testOutputTransaction( temp );
 		testWavChunk( temp );
