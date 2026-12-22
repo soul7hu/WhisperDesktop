@@ -37,7 +37,7 @@ index 0884dbc7124eca866b1c25f8d656c236e1126b05..00000000000000000000000000000000
  	bool stopped = false;
  	bool chunkStopped = false;
  	HRESULT chunkHr = S_OK;
-@@ -2691,73 +2691,52 @@
+@@ -2691,73 +2691,54 @@
  	}
  	else
  	{
