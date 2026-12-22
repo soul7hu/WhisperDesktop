@@ -846,6 +846,14 @@ int main()
 	CHECK( whisperDefaults.preferredEngine == PreferredEngine::Whisper );
 
 	// Engine-choice settings isolation and restoration rules are portable contracts.
+	// The model chooser prefers the new persisted choice and only falls back to the legacy flag.
+	CHECK( modelScreenPrefersCrispAsr( 4u, 0u ) );
+	CHECK( !modelScreenPrefersCrispAsr( 0u, 1u ) );
+	CHECK( !modelScreenPrefersCrispAsr( 1u, 1u ) );
+	CHECK( !modelScreenPrefersCrispAsr( 2u, 1u ) );
+	CHECK( !modelScreenPrefersCrispAsr( 3u, 1u ) );
+	CHECK( modelScreenPrefersCrispAsr( 0xFFFFFFFFu, 1u ) );
+	CHECK( !modelScreenPrefersCrispAsr( 0xFFFFFFFFu, 0u ) );
 	CHECK( isWhisperEngineChoiceValue( 0u ) );
 	CHECK( isWhisperEngineChoiceValue( 1u ) );
 	CHECK( isWhisperEngineChoiceValue( 2u ) );

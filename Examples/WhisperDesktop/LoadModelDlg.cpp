@@ -147,7 +147,9 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 	implPopulateCombobox( cbModelType, appState.source.impl );
 	engineSelector.AddString( L"WhisperDesktop (built-in)" );
 	engineSelector.AddString( L"CrispASR" );
-	crispAsrOnly = appState.dwordLoad( L"transcribeEngine", 0u ) == 1u;
+	crispAsrOnly = WhisperDesktop::modelScreenPrefersCrispAsr(
+		appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu ),
+		appState.dwordLoad( L"transcribeEngine", 0u ) );
 	engineSelector.SetCurSel( crispAsrOnly ? 1 : 0 );
 	static const wchar_t* backends[] = {
 		L"auto", L"parakeet", L"whisper", L"thewhisper", L"quds", L"canary", L"qwen3",

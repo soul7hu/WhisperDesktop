@@ -253,6 +253,17 @@ enum class EngineChoice : std::uint8_t
 		return value <= lastWhisperEngineChoiceMax;
 	}
 
+	// A valid persisted engine choice takes precedence over the legacy CrispASR flag.
+	constexpr bool modelScreenPrefersCrispAsr(
+		std::uint32_t storedEngineChoice, std::uint32_t legacyTranscribeEngine ) noexcept
+	{
+		constexpr std::uint32_t crispChoice =
+			static_cast<std::uint32_t>( EngineChoice::CrispAsr );
+		if( storedEngineChoice <= crispChoice )
+			return storedEngineChoice == crispChoice;
+		return legacyTranscribeEngine == 1u;
+	}
+
 	constexpr std::uint32_t legacyWhisperEngineChoice( bool legacyVulkanEnabled ) noexcept
 	{
 		return static_cast<std::uint32_t>(

@@ -1,0 +1,45 @@
+diff --git a/Examples/WhisperDesktop/ManagementLayer.h b/Examples/WhisperDesktop/ManagementLayer.h
+--- a/Examples/WhisperDesktop/ManagementLayer.h
++++ b/Examples/WhisperDesktop/ManagementLayer.h
+@@ -251,6 +251,15 @@
+ 	constexpr bool isWhisperEngineChoiceValue( std::uint32_t value ) noexcept
+ 	{
+ 		return value <= lastWhisperEngineChoiceMax;
+ 	}
+ 
++	// A valid persisted engine choice takes precedence over the legacy CrispASR flag.
++	constexpr bool modelScreenPrefersCrispAsr(
++		std::uint32_t storedEngineChoice, std::uint32_t legacyTranscribeEngine ) noexcept
++	{
++		constexpr std::uint32_t crispChoice =
++			static_cast<std::uint32_t>( EngineChoice::CrispAsr );
++		if( storedEngineChoice <= crispChoice )
++			return storedEngineChoice == crispChoice;
++		return legacyTranscribeEngine == 1u;
++	}
++
+diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
+--- a/Tools/PortableTests/ManagementLayerTests.cpp
++++ b/Tools/PortableTests/ManagementLayerTests.cpp
+@@ -848,1 +848,8 @@
+ 	// Engine-choice settings isolation and restoration rules are portable contracts.
++	// The model chooser prefers the new persisted choice and only falls back to the legacy flag.
++	CHECK( modelScreenPrefersCrispAsr( 4u, 0u ) );
++	CHECK( !modelScreenPrefersCrispAsr( 0u, 1u ) );
++	CHECK( !modelScreenPrefersCrispAsr( 1u, 1u ) );
++	CHECK( !modelScreenPrefersCrispAsr( 2u, 1u ) );
++	CHECK( !modelScreenPrefersCrispAsr( 3u, 1u ) );
++	CHECK( modelScreenPrefersCrispAsr( 0xFFFFFFFFu, 1u ) );
++	CHECK( !modelScreenPrefersCrispAsr( 0xFFFFFFFFu, 0u ) );
++
+diff --git a/Examples/WhisperDesktop/LoadModelDlg.cpp b/Examples/WhisperDesktop/LoadModelDlg.cpp
+--- a/Examples/WhisperDesktop/LoadModelDlg.cpp
++++ b/Examples/WhisperDesktop/LoadModelDlg.cpp
+@@ -148,4 +148,6 @@
+ 	engineSelector.AddString( L"WhisperDesktop (built-in)" );
+ 	engineSelector.AddString( L"CrispASR" );
+-	crispAsrOnly = appState.dwordLoad( L"transcribeEngine", 0u ) == 1u;
++	crispAsrOnly = WhisperDesktop::modelScreenPrefersCrispAsr(
++		appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu ),
++		appState.dwordLoad( L"transcribeEngine", 0u ) );
+ 	engineSelector.SetCurSel( crispAsrOnly ? 1 : 0 );
