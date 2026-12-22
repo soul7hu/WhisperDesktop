@@ -351,3 +351,14 @@ Patch 64 is **not implemented**. Start only after Patch 63 passes workflow #367 
 The successful run #367 source wrapper (artifact `17565096954`) was inspected. The nested archive contains Patch 63 and the core project/testing/architecture handoff files, but it does not contain the separate `REVIEWS-AND-AUDITS.md` or `docs/UPSTREAM_MAINTENANCE.md`. These files are present in the repository branch; they were not copied into the clean reconstructed tree by the existing package script.
 
 The reliability workflow's source-packaging step has now been fixed in a workflow-only `[skip ci]` commit: it copies all seven continuity files from the checked-out candidate branch into the source archive, and explicitly verifies their presence before upload. This does not change application code or numbered patch replay, and it does not alter run #367's already-uploaded artifact. The next reliability run will verify the updated packaging behavior.
+
+
+## Authoritative Patch 63 checkpoint — December 22, 2026
+
+Patch 63 (`d1a5443f4442f196fb0ec23f80bbef0a80b804fe`) passed [reliability run #367](https://github.com/soul7hu/WhisperDesktop/actions/runs/51099081012). Both Windows x64 and Linux ASan/UBSan jobs passed. Clean replay of patches 01–63 and exact source parity passed; segment streaming portable tests, DTW/ATL, DirectCompute, editor, native app/managed builds, both optional Vulkan CLIs and artifact uploads succeeded. The Windows archive was inspected; both engine CLI hashes match the manifest. See `PROJECT-HANDOFF.md` §43.
+
+The source ZIP packager has been corrected in workflow-only commit `0c0918fc61780dfccb2d6611e5a1ea2ae7e79fbb` to include all seven continuity handoffs from the candidate branch and assert they exist. This will be checked in the next reliability run.
+
+## Patch 64 — serializer scratch-buffer reuse (review only)
+
+The next safe optimization is to retain one output `std::string` across the `writeRange` cue loop and append timestamps and unsigned numbers directly into it rather than allocate temporary strings per field. Preserve all existing bytes, leading-whitespace rules, BOM, line endings, timestamp truncation, uncapped hours above 99, sink order and early-stop behavior. Keep the public CueView, model and Whisper segment adapters unchanged. Add golden tests for all four formats, including 0/1/99/100+ hour boundaries and failed sinks. Do not claim a speed improvement without a benchmark. Patch 64 has not been implemented.

@@ -3,14 +3,14 @@
 Last reconciled: 2026-12-22  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Last fully verified source commit: `e8f9c6f8bdb9edc0ea2ae69218cfafd14b11fc14` (Patch 62; workflow #365 succeeded). Current candidate: Patch 63, `d1a5443f4442f196fb0ec23f80bbef0a80b804fe`, workflow #367.
+Last fully verified source commit: `d1a5443f4442f196fb0ec23f80bbef0a80b804fe` (Patch 63; workflow #367 succeeded). Next review target: Patch 64 serializer scratch-buffer reuse.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Live `master` is `b90dbff945b284460d75eb6087b29cd55e5d868c` and contains the v1.0.0 resource-version update; candidate version is also 1.0.0 and run #354 exact parity passed.
 
 This branch is a **test candidate**, not a stable release. `master` remains untouched.
 
 ## Latest CI evidence
 
-- **Latest fully green source build:** [reliability workflow #365](https://github.com/soul7hu/WhisperDesktop/actions/runs/51093776882), source commit `e8f9c6f8bdb9edc0ea2ae69218cfafd14b11fc14` (patches 01–62). Windows x64 artifact `17563725351`, SHA-256 `fe33aef83e81d66a83b61f818d7ed4ccbed2166b84d612fe5137b59c780f9253`; source wrapper artifact `17563171049`, SHA-256 `b69954635348c2388c53ae10e1ccaa77e784a0750b95ec554698962ae812fb0e`; nested source SHA-256 `60845e1ed4d9fb2b317ef3a07354440c83682302d5e3e6321a02745b506fd6b2`. All expire January 21, 2027.
+- **Latest fully green source build:** [reliability workflow #367](https://github.com/soul7hu/WhisperDesktop/actions/runs/51099081012), source commit `d1a5443f4442f196fb0ec23f80bbef0a80b804fe` (patches 01–63). Windows x64 artifact `17564697582`, SHA-256 `7be70629a3474c5b8a4c63976fc70974031ac4b3f8e07955e5845ca2af9138cf`; source wrapper `17565096954`, SHA-256 `281393e33cc991337a0131ee90c53f3a3e8eddd5e29f1b082ce8c81ab9aaebc1`; nested source `ac179550f0c35ccda376a077b40d5e106e8cde4ee7dba7b012e0e2385aef6247`. All expire January 21, 2027.
 - **Current candidate run (not complete):** [workflow #355](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496610), Patch 58 source commit `f1fa9285c7f852ac29e8605d6b3f078249faa037`. Linux ASan/UBSan job `157559841703` passed. Windows job `157559840975` was still in .NET/MSBuild setup at the latest check; clean reconstruction, patch replay 01–58, exact source comparison, ATL tests, app/interop, Vulkan CLI builds and artifacts had not yet run. Do not mark Patch 58 green until both jobs and uploads complete.
 - Windows run #349 cleanly replayed patches 01–54 from the pinned `master` baseline, passed exact source comparison, portable logic, both DTW suites, ATL/CComObject/process tests, ONNX/VAD setup, DirectCompute shader compile/regeneration, source packaging, WebView2/editor validation, main app/examples and managed interop builds, and built both Vulkan CLIs.
 - Both optional Vulkan engine packages passed: classic whisper.cpp Vulkan CLI and isolated transcribe.cpp GGUF/Vulkan CLI including its `--help` smoke test.
@@ -327,7 +327,7 @@ Review whether `TranscriptSerializer::writeModel` needs its temporary `std::vect
 
 Run #365 completed successfully. Windows job `157770403557` and Linux ASan/UBSan job `157770404015` passed. Clean replay of patches 01–62 and exact source parity passed; portable byte-parity and early sink-failure tests passed. Windows app/interop and both optional Vulkan CLIs passed; both expected artifacts uploaded. Package hashes and the engine manifest were independently inspected. See `PROJECT-HANDOFF.md` §42 for full artifact evidence.
 
-## Patch 63 — built-in Whisper segment streaming serializer (validation pending)
+## Patch 63 — built-in Whisper segment streaming serializer (CI-validated)
 
 - Corrected candidate commit: `d1a5443f4442f196fb0ec23f80bbef0a80b804fe`; [run #367](https://github.com/soul7hu/WhisperDesktop/actions/runs/51099081012).
 - Adds `TranscriptSerializer::writeSegments`, a templated on-demand adapter from Whisper's segment shape to `CueView`; removes the temporary `std::vector<CueView>` in `writeSegmentCues`.
@@ -357,3 +357,12 @@ Patch 64 is **not implemented**. Start only after Patch 63 passes workflow #367 
 The successful run #367 source wrapper (artifact `17565096954`) was inspected. The nested archive contains Patch 63 and the core project/testing/architecture handoff files, but it does not contain the separate `REVIEWS-AND-AUDITS.md` or `docs/UPSTREAM_MAINTENANCE.md`. These files are present in the repository branch; they were not copied into the clean reconstructed tree by the existing package script.
 
 The reliability workflow's source-packaging step has now been fixed in a workflow-only `[skip ci]` commit: it copies all seven continuity files from the checked-out candidate branch into the source archive, and explicitly verifies their presence before upload. This does not change application code or numbered patch replay, and it does not alter run #367's already-uploaded artifact. The next reliability run will verify the updated packaging behavior.
+
+
+## Patch 63 final validation — run #367
+
+Run [#367](https://github.com/soul7hu/WhisperDesktop/actions/runs/51099081012) completed successfully. Both Windows x64 and Linux ASan/UBSan jobs passed. The clean source was reconstructed from the pinned base, patches 01–63 replayed, and exact source parity passed. The new segment-adapter portable tests passed for all four formats and sink-failure behavior. Windows app/interop, DirectCompute, editor, both Vulkan CLI builds and both artifact uploads succeeded.
+
+The run #367 source wrapper did not include two separately maintained handoffs (`REVIEWS-AND-AUDITS.md` and `docs/UPSTREAM_MAINTENANCE.md`). Workflow-only commit `0c0918fc61780dfccb2d6611e5a1ea2ae7e79fbb` updates the packager to copy all seven handoff files from the candidate checkout and assert their presence. This will be validated by the next reliability run; artifact #17565096954 is unchanged.
+
+Patch 64 is review-only: reuse the serializer's scratch buffer and append timestamps/integers directly, preserving byte-for-byte output. No code change has been committed for Patch 64 yet.

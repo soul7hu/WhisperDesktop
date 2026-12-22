@@ -2,7 +2,7 @@
 
 Last reconciled: 2026-12-22  
 Candidate branch: `test/reliability-patches`  
-Latest fully CI-verified source commit: `e8f9c6f8bdb9edc0ea2ae69218cfafd14b11fc14` (Patch 62; run #365 succeeded). Current candidate: Patch 63, `d1a5443f4442f196fb0ec23f80bbef0a80b804fe` (run #367).
+Latest fully CI-verified source commit: `d1a5443f4442f196fb0ec23f80bbef0a80b804fe` (Patch 63; run #367 succeeded).
 Pinned clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`; live `master` tip is `b90dbff945b284460d75eb6087b29cd55e5d868c` (version-only RC update to 1.0.0).
 
 This index records the review/audit work already represented in the repository. It distinguishes (a) historical review snapshots, (b) changes actually present in the current candidate patch stack, and (c) validation that still requires real audio or the user's hardware. A finding from an old report is not automatically a current bug.
@@ -347,3 +347,12 @@ Patch 64 is **not implemented**. Start only after Patch 63 passes workflow #367 
 The successful run #367 source wrapper (artifact `17565096954`) was inspected. The nested archive contains Patch 63 and the core project/testing/architecture handoff files, but it does not contain the separate `REVIEWS-AND-AUDITS.md` or `docs/UPSTREAM_MAINTENANCE.md`. These files are present in the repository branch; they were not copied into the clean reconstructed tree by the existing package script.
 
 The reliability workflow's source-packaging step has now been fixed in a workflow-only `[skip ci]` commit: it copies all seven continuity files from the checked-out candidate branch into the source archive, and explicitly verifies their presence before upload. This does not change application code or numbered patch replay, and it does not alter run #367's already-uploaded artifact. The next reliability run will verify the updated packaging behavior.
+
+
+## December 22, 2026 — Patch 63 final validation
+
+[Reliability run #367](https://github.com/soul7hu/WhisperDesktop/actions/runs/51099081012) succeeded at source commit `d1a5443f4442f196fb0ec23f80bbef0a80b804fe`. Windows x64 job `157789077268` and Linux ASan/UBSan job `157789078188` passed. Patches 01–63 replayed from the pinned baseline with exact source parity; portable segment-streaming adapter tests, DTW, ATL, DirectCompute, editor, app/interop, both Vulkan CLIs and both artifact uploads succeeded. The Windows ZIP was inspected; classic and GGUF CLI executable hashes match `engines.manifest`. Artifact evidence is in `PROJECT-HANDOFF.md` §43.
+
+Source archive audit found that separately maintained `REVIEWS-AND-AUDITS.md` and `docs/UPSTREAM_MAINTENANCE.md` were missing from the reconstructed source ZIP. Workflow-only fix `0c0918fc61780dfccb2d6611e5a1ea2ae7e79fbb` now copies and asserts all seven continuity files from the current branch checkout. Run #367's artifact remains unchanged; next run verifies the packaging fix.
+
+Patch 64 remains review-only: reuse `writeRange` scratch storage and append timestamp/number components without per-cue temporary strings. Require exact golden-byte tests; do not claim a performance improvement without measurement.

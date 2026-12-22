@@ -3,8 +3,8 @@
 Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
-Last fully CI-verified checkpoint: `e8f9c6f8bdb9edc0ea2ae69218cfafd14b11fc14` (patches 01–62; run #365 succeeded).
-Current implementation candidate: Patch 63 (`d1a5443f4442f196fb0ec23f80bbef0a80b804fe`), corrected UTF-8 BOM test fixture; [workflow #367](https://github.com/soul7hu/WhisperDesktop/actions/runs/51099081012) is in progress. Patch 62/run #365 is the latest green checkpoint until #367 succeeds. Do not modify `master` or rebase the pinned clean-build base.
+Last fully CI-verified checkpoint: `d1a5443f4442f196fb0ec23f80bbef0a80b804fe` (patches 01–63; run #367 succeeded).
+Current next stage: Patch 64 serializer scratch-buffer reuse, review candidate only. Patch 63/run #367 is fully validated. Keep `master` untouched and preserve the pinned clean-build base.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; intentionally retained).
 Live `master` tip (read-only): `b90dbff945b284460d75eb6087b29cd55e5d868c` (one commit after the pinned clean-build base; changes only `Examples/WhisperDesktop/WhisperDesktop.rc` to version 1.0.0). The candidate RC is also version 1.0.0; run #354's clean replay and exact source comparison passed. Do not rebase the patch stack automatically.
 
@@ -1009,35 +1009,9 @@ Review whether `TranscriptSerializer::writeModel` needs its temporary `std::vect
 
 
 
-## 42. Patch 62 validated; Patch 63 in progress — December 22, 2026
+## 42. Patch 62 and Patch 63 — validation history
 
-### Patch 62 — streaming model-cue serializer (CI-validated)
-- Corrected source commit: `e8f9c6f8bdb9edc0ea2ae69218cfafd14b11fc14`; [reliability workflow #365](https://github.com/soul7hu/WhisperDesktop/actions/runs/51093776882) completed successfully at 2026-12-22 15:29:30 UTC.
-- Windows x64 job `157770403557` and Linux ASan/UBSan job `157770404015` both succeeded.
-- Clean replay applied patches 01–62 from the pinned baseline and passed exact source parity. Portable tests include golden bytes across Text, timestamped Text, SRT and WebVTT plus early sink-stop checks on BOM and later cue writes.
-- The shared serializer uses `detail::writeRange`; `writeModel(TranscriptModel::Cue*)` maps one cue at a time and no longer allocates a second O(n) `std::vector<CueView>`. Existing `write(CueView*)` API and output format loop remain.
-- Windows x64 artifact ID `17563725351`, 39,507,498 bytes, SHA-256 `fe33aef83e81d66a83b61f818d7ed4ccbed2166b84d612fe5137b59c780f9253`, expiry 2027-01-21 15:29:23 UTC.
-- Patched source wrapper artifact ID `17563171049`, 13,838,279 bytes, SHA-256 `b69954635348c2388c53ae10e1ccaa77e784a0750b95ec554698962ae812fb0e`, expiry 2027-01-21 15:29:21 UTC. It contains nested `WhisperDesktop-test-source.zip`, 13,983,675 bytes, SHA-256 `60845e1ed4d9fb2b317ef3a07354440c83682302d5e3e6321a02745b506fd6b2`, 788 entries including Patch 62 and handoffs.
-- The Windows x64 ZIP has 14 entries including both CLI executables, `WhisperDesktop.exe`, `Whisper.dll`, ONNX Runtime DLLs, `silero_vad.onnx`, licenses and `engines.manifest`. Actual executable hashes match the manifest: whisper-cli `ba93636e75fff52522d6d9c287744b8ef5eaf017b5f3d4eec0884cfb0efb482b`; transcribe-cli `c7d9cb3e96863c35938f7fbd1d99440f4a41809761ebca9e9c9c7fd13f550c92`.
-- This is CI/package validation only, not real-audio accuracy or GPU behavior on the physical RTX 3050 Ti.
-
-### Patch 63 — built-in Whisper segment streaming serializer (candidate)
-- Initial source commit: `84e2cc63f8bba8897065a3c9d2d659c15aa8e9c5`; first validation [run #366](https://github.com/soul7hu/WhisperDesktop/actions/runs/51098454538) failed in the portable tests on both Windows and Linux.
-- Failure was isolated to the newly added portable fixture: it expected the UTF-8 BOM as literal escaped characters instead of bytes. The failing test printed `Whisper segment streaming adapter regression test failed`. No Windows application or Vulkan CLI build was reached.
-- Corrective commit: `d1a5443f4442f196fb0ec23f80bbef0a80b804fe`, message `Fix UTF-8 BOM in Whisper segment serializer test (patch 63)`. It fixes the BOM expectation and uses a `sizeof` count for the fixture array. The numbered patch was regenerated from the pinned Patch 62 baseline and still contains exactly three source/test file sections; the reliability workflow itself contains the Patch 63 replay step.
-- Current validation: [workflow #367](https://github.com/soul7hu/WhisperDesktop/actions/runs/51099081012) is in progress against `d1a5443f4442f196fb0ec23f80bbef0a80b804fe`. Windows job `157789077268` has passed the initial portable logic gate and is in .NET setup. Linux job `157789078188` has compiled portable tests and passed management-layer tests; Stage 3 test compilation is in progress. No run #367 artifacts are present yet.
-- Keep Patch 62/run #365 as the latest fully validated checkpoint until #367 completes clean replay, source parity, portable/sanitizer tests, DTW/ATL, DirectCompute, app/interop, both optional Vulkan CLIs and both artifacts.
-
-### Patch 63 implementation scope
-- New `TranscriptSerializer::writeSegments` adapts Whisper `sSegment` data on demand via `CueView` without allocating an O(n) vector.
-- `TranscribeDlg::writeSegmentCues` now streams the existing segment data directly to the shared writer. The adapter is templated; `TranscriptSerializer.h` does not need a Whisper API or WTL dependency.
-- Portable parity tests compare all four segment-level formats with the existing `CueView` writer, including Persian/Latin text, null text, null/empty input and sink-failure behavior.
-- Word-level SRT/DTW remains on its original token-aware writer. No VAD, inference, audio-verification, output-unit, RTL editor or output transaction semantics were intentionally changed.
-
-### Upstream watcher #65
-- [Watcher run #65](https://github.com/soul7hu/WhisperDesktop/actions/runs/51098455368) completed successfully, with the same two manual-review items and zero failed checks.
-- Report artifact ID `17563833140`, 2,798 bytes, SHA-256 `e9bdd78378fae69c5835df3abd0ee44a9c3cabef2a5a3b2eb7382b03f47731cf`. No engine/model/runtime pins were changed.
-
+Patch 62 was validated by run #365. Patch 63 was validated by run #367; its complete evidence, artifacts and source archive notes follow in §43.
 
 ## Patch 64 — serializer scratch-buffer reuse (review only; gated on Patch 63)
 
@@ -1059,3 +1033,35 @@ Patch 64 is **not implemented**. Start only after Patch 63 passes workflow #367 
 The successful run #367 source wrapper (artifact `17565096954`) was inspected. The nested archive contains Patch 63 and the core project/testing/architecture handoff files, but it does not contain the separate `REVIEWS-AND-AUDITS.md` or `docs/UPSTREAM_MAINTENANCE.md`. These files are present in the repository branch; they were not copied into the clean reconstructed tree by the existing package script.
 
 The reliability workflow's source-packaging step has now been fixed in a workflow-only `[skip ci]` commit: it copies all seven continuity files from the checked-out candidate branch into the source archive, and explicitly verifies their presence before upload. This does not change application code or numbered patch replay, and it does not alter run #367's already-uploaded artifact. The next reliability run will verify the updated packaging behavior.
+
+
+## 43. Patch 63 final validation and Patch 64 review
+
+## Patch 63 — built-in Whisper segment streaming serializer (CI-validated)
+
+### Implementation
+- Corrected source commit: `d1a5443f4442f196fb0ec23f80bbef0a80b804fe`; [reliability workflow #367](https://github.com/soul7hu/WhisperDesktop/actions/runs/51099081012).
+- Added the templated `TranscriptSerializer::writeSegments` adapter. It maps Whisper `sSegment` values to one `CueView` at a time, keeping `TranscriptSerializer.h` independent of WTL and Whisper headers.
+- `TranscribeDlg::writeSegmentCues` now streams the existing segment data directly to the shared writer. The former temporary O(n) `std::vector<CueView>` allocation has been removed from ordinary Text, timestamped Text, SRT and WebVTT paths.
+- Word-level SRT/DTW remains on its original token-aware path. Inference, VAD, audio verification, output-unit counts, RTL editor and output transaction were not intentionally changed.
+- Portable tests compare byte-for-byte output across all four segment-level formats, including mixed Persian/Latin text, leading whitespace, null segment text, null/empty input and sink-failure early termination.
+
+### Run #367 — complete validation
+- Run [#367](https://github.com/soul7hu/WhisperDesktop/actions/runs/51099081012) completed **successfully** on December 22, 2026 at 15:55:24 UTC.
+- Windows x64 job `157789077268`: **success**. Clean source reconstruction from the pinned baseline, ordered patch replay 01–63, exact source parity, portable logic tests, both DTW regressions, ATL/CComObject tests, DirectCompute shader compilation/table regeneration, WebView2/editor validation, app/examples and managed interop builds, both optional Vulkan CLI builds (including transcribe.cpp `--help` smoke test), binary collection and both uploads all passed.
+- Linux job `157789078188`: **success** under ASan/UBSan; portable logic, management-layer, engine-manifest and Stage 3 tests passed.
+- Initial Patch 63 run #366 failed only its newly added portable fixture because the BOM expectation was double-escaped. The correction commit uses the actual UTF-8 BOM literal and a portable `sizeof` array count. Run #367 validates the corrected source.
+- Windows x64 artifact: ID `17564697582`, 39,506,918 bytes, SHA-256 `7be70629a3474c5b8a4c63976fc70974031ac4b3f8e07955e5845ca2af9138cf`, expires January 21, 2027 at 15:55:14 UTC.
+- Patched source wrapper artifact: ID `17565096954`, 13,841,195 bytes, SHA-256 `281393e33cc991337a0131ee90c53f3a3e8eddd5e29f1b082ce8c81ab9aaebc1`, expires January 21, 2027 at 15:55:12 UTC.
+- Nested source archive `WhisperDesktop-test-source.zip`: 13,986,611 bytes, SHA-256 `ac179550f0c35ccda376a077b40d5e106e8cde4ee7dba7b012e0e2385aef6247`, 789 entries, includes Patch 63 and the core project/testing/architecture handoffs.
+- The x64 ZIP contains 14 entries, including `WhisperDesktop.exe`, `Whisper.dll`, ONNX Runtime DLLs, `silero_vad.onnx`, `vulkan/whisper-cli.exe`, `gguf-vulkan/transcribe-cli.exe`, licenses and `engines.manifest`. Actual executable hashes match the manifest: whisper-cli `9ba8440461502de821f546422b67c1d01895b98e57f86ef9572f5d8d5a7e357a`; transcribe-cli `715efb0586f5d83352c007b9561d44e2ff268855330c9798c720cac1ba9e96d2`.
+- Outer x64 and source ZIP SHA-256 values match GitHub artifact metadata.
+
+### Source archive continuity follow-up
+- The run #367 source artifact did not include `REVIEWS-AND-AUDITS.md` or `docs/UPSTREAM_MAINTENANCE.md`, because those are separately maintained branch handoffs and not part of the clean numbered source patch tree.
+- Workflow-only fix commit `0c0918fc61780dfccb2d6611e5a1ea2ae7e79fbb` updates the packaging step to copy all seven current handoff files from `$GITHUB_WORKSPACE` into the archive and assert their presence. It was committed with `[skip ci]`; it does not alter run #367's existing artifact. The next reliability run will verify this fix.
+- Required future source archive handoffs: `PROJECT-HANDOFF.md`, `TESTING-STATUS.md`, `REVIEWS-AND-AUDITS.md`, `ARCHITECTURE-OVERHAUL.md`, `RELIABILITY_NOTES.md`, `AUDIT-FINDINGS.md`, and `docs/UPSTREAM_MAINTENANCE.md`.
+
+### Next step
+Patch 64 review target: reuse one scratch output string per `writeRange` invocation and append timestamps/unsigned values directly into it, avoiding per-cue temporary strings. Preserve all output bytes and run golden tests before accepting. Patch 64 is not yet implemented.
+
