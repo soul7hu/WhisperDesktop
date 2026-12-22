@@ -83,3 +83,8 @@ Reliability workflow #373 (https://github.com/soul7hu/WhisperDesktop/actions/run
 - Long-recording resume identity includes the selected device and thread count so work is not silently resumed under a different device profile.
 - Portable regression coverage asserts `-t` and `-dev` command arguments, a selected device list, and a single process invocation for a manually selected device. The existing automatic-device regression still verifies discrete-GPU retry.
 - CI pending. Patch 68/run #373 remains the last fully validated checkpoint; no physical GPU or real-audio behavior is claimed.
+
+
+### Patch 69 validation attempt #374 — test-fixture correction
+
+Reliability run #374 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51153068938) reached the portable management-layer tests on both Windows and Linux. The only reported test failure was the new manual-device case: the fixture contained double-escaped newline sequences, so its synthetic SRT output contained literal backslash characters and was rejected by the existing SRT validator. The command assertions for `-t 6` and `-dev 1`, the device-list callback, and the one-process manual-device path completed without separate failures. Corrected the synthetic SRT fixture to use real C++ newline escapes in both the working test source and Patch 69 replay file. No production engine code changed in this correction. A fresh workflow run is required before Patch 69 can be marked green.

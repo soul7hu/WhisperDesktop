@@ -44,3 +44,8 @@ Keep user intent distinct from capability resolution. Automatic Vulkan is a poli
 ## Patch 69 — classic whisper.cpp Vulkan options
 
 The UI exposes CPU threads (0 = CLI default) and GPU device index (-1 = automatic) only for the classic-GGML whisper.cpp route. Automatic selection keeps the existing discrete-GPU preference; explicit selection is not overridden. The device index is included in the long-recording resume profile. The GGUF/transcribe.cpp batch command remains unchanged pending verification against its pinned CLI's supported flags. Patch 69 awaits full CI.
+
+
+### Patch 69 validation attempt #374 — test-fixture correction
+
+Reliability run #374 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51153068938) reached the portable management-layer tests on both Windows and Linux. The only reported test failure was the new manual-device case: the fixture contained double-escaped newline sequences, so its synthetic SRT output contained literal backslash characters and was rejected by the existing SRT validator. The command assertions for `-t 6` and `-dev 1`, the device-list callback, and the one-process manual-device path completed without separate failures. Corrected the synthetic SRT fixture to use real C++ newline escapes in both the working test source and Patch 69 replay file. No production engine code changed in this correction. A fresh workflow run is required before Patch 69 can be marked green.

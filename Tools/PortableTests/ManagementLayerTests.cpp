@@ -287,7 +287,7 @@ static void testVulkanEngineProcessAdapters()
 	};
 	manualDeviceServices.readOutput = []( const std::wstring&, std::string& contents ) -> std::int32_t
 	{
-		contents = "1\\n00:00:00,000 --> 00:00:01,000\\nmanual device\\n";
+		contents = "1\n00:00:00,000 --> 00:00:01,000\nmanual device\n";
 		return 0;
 	};
 	const auto manualDeviceResult = ClassicVulkanEngine::run(

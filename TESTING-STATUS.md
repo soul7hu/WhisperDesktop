@@ -448,3 +448,8 @@ Reliability workflow [#373](https://github.com/soul7hu/WhisperDesktop/actions/ru
 ## Patch 69 — classic whisper.cpp Vulkan settings (candidate)
 
 Adds saved CPU-thread count (0 = CLI default) and GPU device index (-1 = automatic) for classic-GGML whisper.cpp Vulkan. The settings flow into one-shot and long-recording chunk runs; the device is included in resume identity. Automatic device selection retains the existing discrete-GPU retry behavior. A portable regression test checks `-t` and `-dev` argument construction and confirms that a manually chosen device is not automatically overridden. The GGUF/transcribe.cpp command protocol is unchanged. Patch 69 awaits full reliability workflow validation; Patch 68/#373 remains the latest green checkpoint. Physical GPU and real-audio validation remain outstanding.
+
+
+### Patch 69 validation attempt #374 — test-fixture correction
+
+Reliability run #374 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51153068938) reached the portable management-layer tests on both Windows and Linux. The only reported test failure was the new manual-device case: the fixture contained double-escaped newline sequences, so its synthetic SRT output contained literal backslash characters and was rejected by the existing SRT validator. The command assertions for `-t 6` and `-dev 1`, the device-list callback, and the one-process manual-device path completed without separate failures. Corrected the synthetic SRT fixture to use real C++ newline escapes in both the working test source and Patch 69 replay file. No production engine code changed in this correction. A fresh workflow run is required before Patch 69 can be marked green.
