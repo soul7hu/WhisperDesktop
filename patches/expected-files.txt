@@ -15,6 +15,7 @@ Examples/WhisperDesktop/CaptureDlg.cpp
 Examples/WhisperDesktop/ChunkPlan.h
 Examples/WhisperDesktop/CrispAsrCommand.h
 Examples/WhisperDesktop/CrispAsrEngineLocator.h
+Examples/WhisperDesktop/CrispAsrProcessAdapter.h
 Examples/WhisperDesktop/EngineManifest.h
 Examples/WhisperDesktop/EngineDispatcher.h
 Examples/WhisperDesktop/ExternalProcessRunner.h

@@ -5,6 +5,7 @@
 #include "VadPlan.h"
 #include "GgufCli.h"
 #include "CrispAsrCommand.h"
+#include "CrispAsrProcessAdapter.h"
 #include "ExternalProcessRunner.h"
 #include "WindowsShortPath.h"
 #include "CrispAsrEngineLocator.h"
@@ -3060,78 +3061,113 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 	}
 	std::wstring command=WhisperDesktop::CrispAsrCommand::buildCommandLine(commandOptions);
 
-	DWORD exitCode=0;
-	std::deque<std::string> tail;
-	transcribeArgs.crispAsrUsed=true;
+	transcribeArgs.crispAsrUsed = true;
+	const wchar_t* outputExtension = WhisperDesktop::CrispAsrCommand::outputExtension( commandOptions.outputFormat );
+	const CString generatedOutputPath = folder.path + L"out" + outputExtension;
 
-	// Whisper and CrispASR must not keep two large models in GPU memory simultaneously.
-	// Keep the already-loaded Whisper model available to the rest of the app by reloading it after CrispASR exits.
-	const bool shouldRestoreWhisperModel = appState.model != nullptr;
-	bool whisperModelReleased = false;
-	bool whisperModelRestoreAttempted = false;
-	HRESULT whisperModelRestoreResult = S_OK;
-	auto restoreWhisperModel = [&]() -> HRESULT
-	{
-		if( !whisperModelReleased || whisperModelRestoreAttempted )
-			return whisperModelRestoreResult;
-		whisperModelRestoreAttempted = true;
-		postJobStage( transcribeStageRestoringModel );
-		whisperModelRestoreResult = appState.reloadModel();
-		if( FAILED( whisperModelRestoreResult ) )
-			getThreadError();
-		return whisperModelRestoreResult;
-	};
+	WhisperDesktop::CrispAsrProcess::Request processRequest;
+	processRequest.commandLine = std::move( command );
+	processRequest.workingDirectory.assign( (LPCWSTR)folder.path,
+		static_cast<std::size_t>( folder.path.GetLength() ) );
+	processRequest.outputPath.assign( (LPCWSTR)generatedOutputPath,
+		static_cast<std::size_t>( generatedOutputPath.GetLength() ) );
+	processRequest.restoreWhisperModel = appState.model != nullptr;
 
-	// If an exception escapes process launch/output handling, do not strand the app
-	// without its Whisper model. The regular path calls the same restore function.
-	auto restoreWhisperModelOnExit = WhisperDesktop::makeScopeExit(
-		[&] { (void)restoreWhisperModel(); } );
-	if( shouldRestoreWhisperModel )
+	WhisperDesktop::CrispAsrProcess::Services processServices;
+	processServices.releaseWhisperModel = [&]() -> std::int32_t
 	{
-		postJobStage( transcribeStageReleasingModelForCrispAsr );
 		appState.model = nullptr;
-		whisperModelReleased = true;
-	}
-
-	postJobStage( transcribeStageRunningCrispAsr );
-	progressCallback(0.16);
-	HRESULT runHr=WhisperDesktop::ExternalProcess::runHiddenProcess(command,folder.path,transcribeArgs.cancelRequested,exitCode,
-		[&](const std::string& line){if(!line.empty()){tail.push_back(line);if(tail.size()>14)tail.pop_front();}return true;});
-
-	// Restore on normal completion, Stop, launch failure, and non-zero exit.
-	const HRESULT reloadHr = restoreWhisperModel();
-	restoreWhisperModelOnExit.dismiss();
-	if( FAILED( reloadHr ) )
-		return reloadHr;
-	const auto processResult = WhisperDesktop::CrispAsrCommand::classifyProcessResult(
-		runHr == S_FALSE || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ),
-		FAILED( runHr ), exitCode, tail );
-	switch( processResult.kind )
+		return static_cast<std::int32_t>( S_OK );
+	};
+	processServices.restoreWhisperModel = [&]() -> std::int32_t
 	{
-	case WhisperDesktop::CrispAsrCommand::ProcessResultKind::Stopped:
+		const HRESULT hr = appState.reloadModel();
+		if( FAILED( hr ) )
+			getThreadError();
+		return static_cast<std::int32_t>( hr );
+	};
+	processServices.runProcess = [&](
+		const std::wstring& processCommand,
+		const std::wstring& workingDirectory,
+		const WhisperDesktop::CancellationToken& cancellation,
+		std::uint32_t& exitCode,
+		const WhisperDesktop::CrispAsrProcess::ProcessLineHandler& onLine ) -> std::int32_t
+	{
+		const std::atomic<bool>* cancelFlag = cancellation.nativeFlag();
+		if( cancelFlag == nullptr )
+			return static_cast<std::int32_t>( E_POINTER );
+		DWORD nativeExitCode = 0;
+		const HRESULT hr = WhisperDesktop::ExternalProcess::runHiddenProcess(
+			processCommand, workingDirectory.c_str(), *cancelFlag, nativeExitCode, onLine );
+		exitCode = static_cast<std::uint32_t>( nativeExitCode );
+		return static_cast<std::int32_t>( hr );
+	};
+	processServices.onStage = [&]( WhisperDesktop::CrispAsrProcess::Stage stage )
+	{
+		switch( stage )
+		{
+		case WhisperDesktop::CrispAsrProcess::Stage::ReleasingModel:
+			postJobStage( transcribeStageReleasingModelForCrispAsr );
+			break;
+		case WhisperDesktop::CrispAsrProcess::Stage::RunningProcess:
+			postJobStage( transcribeStageRunningCrispAsr );
+			break;
+		case WhisperDesktop::CrispAsrProcess::Stage::RestoringModel:
+			postJobStage( transcribeStageRestoringModel );
+			break;
+		}
+	};
+	processServices.onProgress = [&]( double fraction ) { progressCallback( fraction ); };
+
+	const WhisperDesktop::CrispAsrProcess::Result processResult =
+		WhisperDesktop::CrispAsrProcess::run(
+			processRequest,
+			WhisperDesktop::CancellationToken( transcribeArgs.cancelRequested ),
+			processServices );
+
+	switch( processResult.failure )
+	{
+	case WhisperDesktop::CrispAsrProcess::Failure::Cancelled:
 		return S_OK;
-	case WhisperDesktop::CrispAsrCommand::ProcessResultKind::LaunchFailed:
+	case WhisperDesktop::CrispAsrProcess::Failure::ModelReleaseFailed:
+		transcribeArgs.errorMessage = L"Could not release the built-in Whisper model for CrispASR.";
+		return static_cast<HRESULT>( processResult.nativeCode );
+	case WhisperDesktop::CrispAsrProcess::Failure::ModelRestoreFailed:
+		return static_cast<HRESULT>( processResult.nativeCode );
+	case WhisperDesktop::CrispAsrProcess::Failure::ProcessLaunchFailed:
 		transcribeArgs.errorMessage = L"CrispASR could not be started or stopped cleanly.";
-		return runHr;
-	case WhisperDesktop::CrispAsrCommand::ProcessResultKind::NonZeroExitCode:
+		return static_cast<HRESULT>( processResult.nativeCode );
+	case WhisperDesktop::CrispAsrProcess::Failure::ProcessExitedNonZero:
 		if( processResult.diagnostic.empty() )
 			transcribeArgs.errorMessage = L"CrispASR returned a non-zero exit code.";
 		else
 			transcribeArgs.errorMessage = CString( CA2W( processResult.diagnostic.c_str(), CP_UTF8 ) );
 		return HRESULT_FROM_WIN32( ERROR_GEN_FAILURE );
-	case WhisperDesktop::CrispAsrCommand::ProcessResultKind::Completed:
+	case WhisperDesktop::CrispAsrProcess::Failure::ProcessRunnerUnavailable:
+		transcribeArgs.errorMessage = L"CrispASR process runner is unavailable.";
+		return E_UNEXPECTED;
+	case WhisperDesktop::CrispAsrProcess::Failure::ProcessRunnerException:
+		transcribeArgs.errorMessage = L"CrispASR process execution failed unexpectedly.";
+		return E_FAIL;
+	case WhisperDesktop::CrispAsrProcess::Failure::None:
 		break;
 	}
-	if(format!=eOutputFormat::None)
+	if( processResult.status != WhisperDesktop::EngineRunStatus::Completed )
+		return E_FAIL;
+
+	if( format != eOutputFormat::None )
 	{
-		const wchar_t* ext=WhisperDesktop::CrispAsrCommand::outputExtension(commandOptions.outputFormat);
-		HRESULT copyHr=copyCrispOutput(folder.path+L"out"+ext,outputFile);
-		if(FAILED(copyHr)){transcribeArgs.errorMessage=L"CrispASR completed but did not create the requested output file.";return copyHr;}
+		const CString crispOutputPath( processResult.outputPath.c_str() );
+		const HRESULT copyHr = copyCrispOutput( crispOutputPath, outputFile );
+		if( FAILED( copyHr ) )
+		{
+			transcribeArgs.errorMessage = L"CrispASR completed but did not create the requested output file.";
+			return copyHr;
+		}
 		ULONGLONG outputBytes = 0;
 		CHECK( outputFile.GetSize( outputBytes ) );
 		transcribeArgs.outputUnits = outputBytes > 0 ? 1u : 0u;
 	}
-	progressCallback(0.99);
 	return S_OK;
 }
 

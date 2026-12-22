@@ -166,6 +166,7 @@ jobs:
           Apply-Patch 'patches/49-stage3-checkpoint-restart-integration.patch'
           Apply-Patch 'patches/50-extract-vulkan-chunk-runner.patch'
           Apply-Patch 'patches/51-engine-dispatch-policy.patch'
+          Apply-Patch 'patches/52-crispasr-process-adapter.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           $versionResourcePath = Join-Path $buildDir 'Examples/WhisperDesktop/WhisperDesktop.rc'

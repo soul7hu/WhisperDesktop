@@ -1,6 +1,7 @@
 #include "../../Examples/WhisperDesktop/ManagementLayer.h"
 #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
 #include "../../Examples/WhisperDesktop/CrispAsrCommand.h"
+#include "../../Examples/WhisperDesktop/CrispAsrProcessAdapter.h"
 #include <atomic>
 #include <cstdio>
 #include <string>
@@ -42,6 +43,168 @@ public:
 		return { kind_, status, {}, nativeCode };
 	}
 };
+
+
+static void testCrispAsrProcessAdapter()
+{
+	using namespace WhisperDesktop::CrispAsrProcess;
+	Request request;
+	request.commandLine = L"crispasr.exe --model test";
+	request.workingDirectory = L"C:\\temp\\crisp";
+	request.outputPath = L"C:\\temp\\crisp\\out.srt";
+	request.restoreWhisperModel = true;
+
+	std::atomic<bool> cancellation{ false };
+	std::vector<Stage> stages;
+	std::vector<double> progress;
+	int releaseCalls = 0;
+	int restoreCalls = 0;
+	int runnerCalls = 0;
+	Services services;
+	services.releaseWhisperModel = [&]() -> std::int32_t { ++releaseCalls; return 0; };
+	services.restoreWhisperModel = [&]() -> std::int32_t { ++restoreCalls; return 0; };
+	services.onStage = [&]( Stage stage ) { stages.push_back( stage ); };
+	services.onProgress = [&]( double value ) { progress.push_back( value ); };
+	services.runProcess = [&](
+		const std::wstring& command,
+		const std::wstring& directory,
+		const CancellationToken& token,
+		std::uint32_t& exitCode,
+		const ProcessLineHandler& onLine ) -> std::int32_t
+	{
+		++runnerCalls;
+		CHECK( command == request.commandLine );
+		CHECK( directory == request.workingDirectory );
+		CHECK( !token.requested() );
+		for( int i = 0; i < 18; ++i )
+			CHECK( onLine( "line-" + std::to_string( i ) ) );
+		exitCode = 0;
+		return 0;
+	};
+	const Result success = run( request, CancellationToken( cancellation ), services );
+	CHECK( success.status == EngineRunStatus::Completed );
+	CHECK( success.failure == Failure::None );
+	CHECK( success.outputPath == request.outputPath );
+	CHECK( success.exitCode == 0 );
+	CHECK( releaseCalls == 1 && restoreCalls == 1 && runnerCalls == 1 );
+	CHECK( success.outputTail.size() == 14 );
+	CHECK( success.outputTail.front() == "line-4" );
+	CHECK( success.outputTail.back() == "line-17" );
+	CHECK( stages.size() == 3 );
+	if( stages.size() == 3 )
+	{
+		CHECK( stages[0] == Stage::ReleasingModel );
+		CHECK( stages[1] == Stage::RunningProcess );
+		CHECK( stages[2] == Stage::RestoringModel );
+	}
+	CHECK( progress.size() == 2 );
+	if( progress.size() == 2 )
+	{
+		CHECK( progress[0] == 0.16 );
+		CHECK( progress[1] == 0.99 );
+	}
+
+	// A job cancelled before entry must not release the model or launch CrispASR.
+	std::atomic<bool> cancelledBeforeStart{ true };
+	int preCancelRelease = 0, preCancelRestore = 0, preCancelRun = 0;
+	Services preCancelServices;
+	preCancelServices.releaseWhisperModel = [&]() -> std::int32_t { ++preCancelRelease; return 0; };
+	preCancelServices.restoreWhisperModel = [&]() -> std::int32_t { ++preCancelRestore; return 0; };
+	preCancelServices.runProcess = [&]( const std::wstring&, const std::wstring&,
+		const CancellationToken&, std::uint32_t&, const ProcessLineHandler& ) -> std::int32_t
+		{ ++preCancelRun; return 0; };
+	const Result preCancelled = run( request, CancellationToken( cancelledBeforeStart ), preCancelServices );
+	CHECK( preCancelled.status == EngineRunStatus::Cancelled );
+	CHECK( preCancelled.failure == Failure::Cancelled );
+	CHECK( preCancelRelease == 0 && preCancelRestore == 0 && preCancelRun == 0 );
+
+	// Stop during process execution still restores the released Whisper model.
+	std::atomic<bool> stopFlag{ false };
+	int stoppedRestores = 0;
+	Services stopServices;
+	stopServices.releaseWhisperModel = [] { return 0; };
+	stopServices.restoreWhisperModel = [&]() -> std::int32_t { ++stoppedRestores; return 0; };
+	stopServices.runProcess = []( const std::wstring&, const std::wstring&,
+		const CancellationToken& token, std::uint32_t& exitCode,
+		const ProcessLineHandler& ) -> std::int32_t
+		{ token.request(); exitCode = 1; return 1; };
+	const Result stopped = run( request, CancellationToken( stopFlag ), stopServices );
+	CHECK( stopped.status == EngineRunStatus::Cancelled );
+	CHECK( stopped.failure == Failure::Cancelled );
+	CHECK( stoppedRestores == 1 );
+
+	// A process-launch error is distinct from a completed process with a non-zero exit.
+	std::atomic<bool> launchFlag{ false };
+	int launchRestores = 0;
+	Services launchServices;
+	launchServices.releaseWhisperModel = [] { return 0; };
+	launchServices.restoreWhisperModel = [&]() -> std::int32_t { ++launchRestores; return 0; };
+	launchServices.runProcess = []( const std::wstring&, const std::wstring&,
+		const CancellationToken&, std::uint32_t&, const ProcessLineHandler& ) -> std::int32_t
+		{ return -1234; };
+	const Result launchFailed = run( request, CancellationToken( launchFlag ), launchServices );
+	CHECK( launchFailed.status == EngineRunStatus::Failed );
+	CHECK( launchFailed.failure == Failure::ProcessLaunchFailed );
+	CHECK( launchFailed.nativeCode == -1234 );
+	CHECK( launchRestores == 1 );
+
+	std::atomic<bool> exitFlag{ false };
+	Services exitServices;
+	exitServices.runProcess = []( const std::wstring&, const std::wstring&,
+		const CancellationToken&, std::uint32_t& exitCode,
+		const ProcessLineHandler& onLine ) -> std::int32_t
+		{
+			onLine( "backend error one" );
+			onLine( "backend error two" );
+			exitCode = 7;
+			return 0;
+		};
+	const Result nonzero = run( request, CancellationToken( exitFlag ), exitServices );
+	CHECK( nonzero.status == EngineRunStatus::Failed );
+	CHECK( nonzero.failure == Failure::ProcessExitedNonZero );
+	CHECK( nonzero.exitCode == 7 );
+	CHECK( nonzero.diagnostic == "backend error one\\nbackend error two" );
+
+	// Failure to restore the Whisper model takes precedence over a successful child.
+	std::atomic<bool> restoreFlag{ false };
+	Services restoreServices;
+	restoreServices.releaseWhisperModel = [] { return 0; };
+	restoreServices.restoreWhisperModel = []() -> std::int32_t { return -55; };
+	restoreServices.runProcess = []( const std::wstring&, const std::wstring&,
+		const CancellationToken&, std::uint32_t& exitCode,
+		const ProcessLineHandler& ) -> std::int32_t { exitCode = 0; return 0; };
+	const Result restoreFailed = run( request, CancellationToken( restoreFlag ), restoreServices );
+	CHECK( restoreFailed.status == EngineRunStatus::Failed );
+	CHECK( restoreFailed.failure == Failure::ModelRestoreFailed );
+	CHECK( restoreFailed.nativeCode == -55 );
+	CHECK( restoreFailed.outputPath.empty() );
+
+	std::atomic<bool> releaseFlag{ false };
+	int forbiddenRuns = 0;
+	Services releaseServices;
+	releaseServices.releaseWhisperModel = []() -> std::int32_t { return -12; };
+	releaseServices.restoreWhisperModel = [] { return 0; };
+	releaseServices.runProcess = [&]( const std::wstring&, const std::wstring&,
+		const CancellationToken&, std::uint32_t&, const ProcessLineHandler& ) -> std::int32_t
+		{ ++forbiddenRuns; return 0; };
+	const Result releaseFailed = run( request, CancellationToken( releaseFlag ), releaseServices );
+	CHECK( releaseFailed.failure == Failure::ModelReleaseFailed );
+	CHECK( releaseFailed.nativeCode == -12 );
+	CHECK( forbiddenRuns == 0 );
+
+	std::atomic<bool> exceptionFlag{ false };
+	int exceptionRestores = 0;
+	Services exceptionServices;
+	exceptionServices.releaseWhisperModel = [] { return 0; };
+	exceptionServices.restoreWhisperModel = [&]() -> std::int32_t { ++exceptionRestores; return 0; };
+	exceptionServices.runProcess = []( const std::wstring&, const std::wstring&,
+		const CancellationToken&, std::uint32_t&, const ProcessLineHandler& ) -> std::int32_t
+		{ throw 5; };
+	const Result exceptionResult = run( request, CancellationToken( exceptionFlag ), exceptionServices );
+	CHECK( exceptionResult.status == EngineRunStatus::Failed );
+	CHECK( exceptionResult.failure == Failure::ProcessRunnerException );
+	CHECK( exceptionRestores == 1 );
+}
 
 int main()
 {

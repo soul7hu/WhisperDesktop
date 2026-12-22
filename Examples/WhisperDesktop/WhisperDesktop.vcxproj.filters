@@ -63,6 +63,9 @@
     <ClInclude Include="EngineDispatcher.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="CrispAsrProcessAdapter.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="VulkanChunkRunner.h">
       <Filter>Header Files</Filter>
     </ClInclude>
