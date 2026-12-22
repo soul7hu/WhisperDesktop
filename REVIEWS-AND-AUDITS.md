@@ -273,3 +273,10 @@ The two earlier failures (#357 stale test output; #358 malformed patch hunk coun
 ## Patch 61 review target — Vulkan cue result/output adapter
 
 Inspect the existing Vulkan output path against the new segment serializer. Confirm whether the current app parses/validates CLI SRT, then leaves or rewrites it, how no-speech is represented, and where audio verification consumes `VulkanCli::Cue`. A migration is only justified if it removes unnecessary disk-format coupling without losing the CLI's SRT validation safety. Preserve output units, cancellation, cue order and timestamps. Require tests for valid/empty/malformed SRT and byte parity before replacing production output code. No Patch 61 source is committed.
+
+
+## December 22, 2026 — Patch 61 Vulkan serializer integration review
+
+Patch 61 source correction commit `46c9000623a3d15040a80e15c5c10dc8aa099a09` triggers [reliability workflow #361](https://github.com/soul7hu/WhisperDesktop/actions/runs/51087478667). It adds a direct, lossless `TranscriptModel::Cue` adapter to the existing serializer and removes the Vulkan publication path's temporary conversion to Whisper `sSegment`. Portable tests compare byte output with the established `CueView` path for Text, timestamped Text, SRT and WebVTT. The native CLI result protocols, SRT/JSONL validation, no-speech policy, timestamps, cancellation and audio verification remain unchanged by design.
+
+The first candidate commit `a159b6d8692702313b84c3a54fc4c98b011cd1ef` was corrected after static review found the new WTL file-writer helper was defined after its first call. Commit `46c900...` adds the forward declaration and regenerates the complete numbered patch (9 hunks). Run #361 is pending; Patch 60/run #359 is still the latest fully validated checkpoint until it succeeds.

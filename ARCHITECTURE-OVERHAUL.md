@@ -234,3 +234,27 @@ Patch 60 source candidate `4d3bf9c89dd747fe3517e58af6d553f38f98d1c7` passed [rel
 ## Patch 61 — Vulkan cue serializer integration (review only)
 
 The shared segment serializer currently serves built-in Whisper Text/timestamped Text/SRT/WebVTT. The Vulkan engines expose `VulkanCli::Cue`, now an alias of `TranscriptModel::Cue`. Audit whether those cue results should feed the shared serializer instead of relying on the CLI-produced SRT file path. Do not change the CLI command protocol, SRT parser validation, no-speech behavior, cue order/timestamps, cancellation or audio verification without exact parity tests. Keep CrispASR's format-native output and Whisper word-token/DTW SRT independent. No Patch 61 code is committed yet.
+
+
+
+## Patch 61 — Vulkan cue serializer integration (source candidate; run #361 pending)
+
+### Implementation
+- Initial source candidate commit: `a159b6d8692702313b84c3a54fc4c98b011cd1ef`.
+- Correction commit: `46c9000623a3d15040a80e15c5c10dc8aa099a09`; [reliability workflow #361](https://github.com/soul7hu/WhisperDesktop/actions/runs/51087478667).
+- Added `TranscriptSerializer::writeModel`, a lossless adapter from the existing owned `TranscriptModel::Cue` (also the `VulkanCli::Cue` alias) into the serializer's non-owning `CueView`. It preserves begin/end 100 ns ticks and the exact UTF-8 byte sequence, and delegates all serialization to the existing implementation.
+- Vulkan publication no longer copies segment-level cues into Whisper-specific `sSegment` values before writing. Its Text, timestamped Text, SRT and WebVTT paths now write the validated `TranscriptModel::Cue` collection directly through a sink into `CAtlFile`.
+- The existing `outputUnits = cues.size()`, format dispatch, defensive `SubRipWords → SubRip` mapping, and file-write error propagation are preserved.
+- Added portable parity tests comparing `writeModel` byte-for-byte against the existing `CueView` serializer for all four formats, with Persian/Latin text, leading whitespace, timestamps beyond 99 hours, empty/no-speech SRT, and invalid null input.
+- The first commit lacked a forward declaration for the file writer called by `transcribeVulkan`. The corrective commit adds that declaration before the method and regenerates the entire numbered patch from the Patch 60 baseline. Final patch file is 9 hunks, 8,002 bytes; it is not hand-edited.
+- CLI protocols remain unchanged: classic SRT is still parsed/validated by `VulkanChunkResult::parseSrtResult`; transcribe.cpp JSONL strict batch parsing remains intact; long-recording chunk/checkpoint parsing remains intact.
+- No changes were intended to no-speech validation/fallback, cue ordering/timestamps, VAD remapping, cancellation, model restoration, audio verification/repeat repair, output transaction/publication, post-write RTL processing, CrispASR file-native output, or built-in Whisper token/DTW word-level SRT.
+
+### CI state at handoff update
+- [Reliability workflow #361](https://github.com/soul7hu/WhisperDesktop/actions/runs/51087478667), source commit `46c9000623a3d15040a80e15c5c10dc8aa099a09`.
+- Windows job `157748518101`: in progress.
+- Linux ASan/UBSan job `157748519275`: in progress.
+- Patch 60/run #359 remains the latest fully CI-validated checkpoint until run #361 completes. Do not mark Patch 61 green before clean patch replay, exact source parity, portable byte-parity tests, Windows builds, Linux sanitizers, optional engine builds and both artifacts pass.
+
+### Next step
+Check run #361 to completion. If it passes, inspect both artifacts and the packaged engine manifest, then update this section and TESTING/ARCHITECTURE/REVIEWS with exact IDs, sizes and digests. If it fails, retain Patch 60 as the green checkpoint and diagnose the first failing step before changing production code.
