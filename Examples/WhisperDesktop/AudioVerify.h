@@ -15,7 +15,7 @@
 // Portable C++17, no Windows or Whisper dependencies, tested by Tools/PortableTests.
 // All thresholds live in Options. They are NOT calibrated on real recordings: Report::detail()
 // prints the measured values so they can be tuned.
-#include "VulkanCli.h"
+#include "TranscriptModel.h"
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -27,7 +27,7 @@
 
 namespace WhisperDesktop { namespace AudioVerify
 {
-	using Cue = VulkanCli::Cue;
+	using Cue = WhisperDesktop::TranscriptModel::Cue;
 	constexpr size_t sampleRate = 16000;
 	// 100 ns ticks in one 16 kHz sample is 625
 	constexpr uint64_t ticksPerSample = 625;

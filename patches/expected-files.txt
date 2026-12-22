@@ -41,6 +41,7 @@ Examples/WhisperDesktop/TranscribeDlg.cpp
 Examples/WhisperDesktop/TranscribeDlg.h
 Examples/WhisperDesktop/TranscriptEditor.cpp
 Examples/WhisperDesktop/TranscriptEditor.h
+Examples/WhisperDesktop/TranscriptModel.h
 Examples/WhisperDesktop/TranscriptionOutcome.h
 Examples/WhisperDesktop/Utils/miscUtils.cpp
 Examples/WhisperDesktop/Utils/miscUtils.h

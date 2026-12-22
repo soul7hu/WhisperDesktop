@@ -1,0 +1,148 @@
+diff --git a/Examples/WhisperDesktop/TranscriptModel.h b/Examples/WhisperDesktop/TranscriptModel.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/TranscriptModel.h
+@@ -0,0 +1,16 @@
++#pragma once
++
++#include <cstdint>
++#include <string>
++
++namespace WhisperDesktop { namespace TranscriptModel
++{
++	// Engine-neutral segment-level cue used by subtitle verification and external
++	// engines. Word/token timing remains engine-specific and is not flattened here.
++	struct Cue
++	{
++		std::uint64_t begin = 0;
++		std::uint64_t end = 0;
++		std::string text;
++	};
++} }
+
+diff --git a/Examples/WhisperDesktop/VulkanCli.h b/Examples/WhisperDesktop/VulkanCli.h
+--- a/Examples/WhisperDesktop/VulkanCli.h
++++ b/Examples/WhisperDesktop/VulkanCli.h
+@@ -10,6 +10,7 @@
+ #include <algorithm>
+ #include <cctype>
+ #include "VadPlan.h"
++#include "TranscriptModel.h"
+ 
+ namespace WhisperDesktop { namespace VulkanCli
+ {
+@@ -192,11 +193,9 @@
+ 		return -1;
+ 	}
+ 
+-	struct Cue
+-	{
+-		uint64_t begin = 0, end = 0;
+-		std::string text;
+-	};
++	// Source-compatible alias: parser, chunk, and checkpoint APIs keep their
++	// established VulkanCli::Cue spelling while the data model is engine-neutral.
++	using Cue = WhisperDesktop::TranscriptModel::Cue;
+ 
+ 	inline bool parseTimestamp( const std::string& s, size_t& pos, uint64_t& ticks )
+ 	{
+
+diff --git a/Examples/WhisperDesktop/AudioVerify.h b/Examples/WhisperDesktop/AudioVerify.h
+--- a/Examples/WhisperDesktop/AudioVerify.h
++++ b/Examples/WhisperDesktop/AudioVerify.h
+@@ -15,7 +15,7 @@
+ // Portable C++17, no Windows or Whisper dependencies, tested by Tools/PortableTests.
+ // All thresholds live in Options. They are NOT calibrated on real recordings: Report::detail()
+ // prints the measured values so they can be tuned.
+-#include "VulkanCli.h"
++#include "TranscriptModel.h"
+ #include <array>
+ #include <cmath>
+ #include <cstdio>
+@@ -27,7 +27,7 @@
+ 
+ namespace WhisperDesktop { namespace AudioVerify
+ {
+-	using Cue = VulkanCli::Cue;
++	using Cue = WhisperDesktop::TranscriptModel::Cue;
+ 	constexpr size_t sampleRate = 16000;
+ 	// 100 ns ticks in one 16 kHz sample is 625
+ 	constexpr uint64_t ticksPerSample = 625;
+
+diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
+--- a/Tools/PortableTests/main.cpp
++++ b/Tools/PortableTests/main.cpp
+@@ -8,6 +8,7 @@
+ #include "../../Whisper/Whisper/TranscribeCppGguf.h"
+ #include "../../Whisper/Whisper/DtwWordTiming.h"
+ #include "../../Examples/WhisperDesktop/GgufCli.h"
++#include "../../Examples/WhisperDesktop/TranscriptModel.h"
+ #include "../../Examples/WhisperDesktop/OutputPath.h"
+ #include "../../Examples/WhisperDesktop/TranscriptionOutcome.h"
+ #include "AudioVerifyTests.h"
+@@ -18,6 +19,7 @@
+ #include <random>
+ #include <array>
+ #include <limits>
++#include <type_traits>
+ 
+ static int failures = 0;
+ #define CHECK_TRUE( x ) do { if( !( x ) ) { std::printf( "FAIL line %d: %s\n", __LINE__, #x ); failures++; } } while( 0 )
+@@ -251,8 +253,31 @@
+ 	return !measure( invalid, 2 ).valid && !measure( nullptr, 0 ).valid;
+ }
+ 
++static bool testSharedTranscriptCueModel()
++{
++	using NeutralCue = WhisperDesktop::TranscriptModel::Cue;
++	using VulkanCue = WhisperDesktop::VulkanCli::Cue;
++	using AuditCue = WhisperDesktop::AudioVerify::Cue;
++	static_assert( std::is_same<NeutralCue, VulkanCue>::value,
++		"Vulkan parsing must keep using the neutral cue representation" );
++	static_assert( std::is_same<NeutralCue, AuditCue>::value,
++		"audio verification must consume the neutral cue representation" );
++
++	const NeutralCue source{ 15'000'000ull, 32'500'000ull, u8"سلام VPN" };
++	const VulkanCue parsed = source;
++	const AuditCue audited = parsed;
++	return audited.begin == source.begin &&
++		audited.end == source.end &&
++		audited.text == source.text;
++}
++
+ int main()
+ {
++	if( !testSharedTranscriptCueModel() )
++	{
++		std::puts( "shared transcript cue-model regression test failed" );
++		return 1;
++	}
+ 	if( !testGgufGpt2ByteDecoding() )
+ 	{
+ 		std::puts( "GGUF GPT-2 byte-level tokenizer regression test failed" );
+
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+@@ -121,6 +121,7 @@
+     <ClInclude Include="BuiltinVadPolicy.h" />
+     <ClInclude Include="BuiltinWhisperAudioBuffer.h" />
+     <ClInclude Include="BuiltinWhisperParams.h" />
++    <ClInclude Include="TranscriptModel.h" />
+     <ClInclude Include="TranscriptEditor.h" />
+     <ClInclude Include="OutputPath.h" />
+     <ClInclude Include="OutputTransaction.h" />
+
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+@@ -90,6 +90,9 @@
+     <ClInclude Include="BuiltinWhisperParams.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
++    <ClInclude Include="TranscriptModel.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
+     <ClInclude Include="TranscriptEditor.h"><Filter>Header Files</Filter></ClInclude>
+     <ClInclude Include="OutputPath.h">
+       <Filter>Header Files</Filter>

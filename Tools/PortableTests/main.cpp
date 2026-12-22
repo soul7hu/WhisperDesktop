@@ -8,6 +8,7 @@
 #include "../../Whisper/Whisper/TranscribeCppGguf.h"
 #include "../../Whisper/Whisper/DtwWordTiming.h"
 #include "../../Examples/WhisperDesktop/GgufCli.h"
+#include "../../Examples/WhisperDesktop/TranscriptModel.h"
 #include "../../Examples/WhisperDesktop/OutputPath.h"
 #include "../../Examples/WhisperDesktop/TranscriptionOutcome.h"
 #include "AudioVerifyTests.h"
@@ -18,6 +19,7 @@
 #include <random>
 #include <array>
 #include <limits>
+#include <type_traits>
 
 static int failures = 0;
 #define CHECK_TRUE( x ) do { if( !( x ) ) { std::printf( "FAIL line %d: %s\n", __LINE__, #x ); failures++; } } while( 0 )
@@ -251,8 +253,31 @@ static bool testAudioWindowEvidence()
 	return !measure( invalid, 2 ).valid && !measure( nullptr, 0 ).valid;
 }
 
+static bool testSharedTranscriptCueModel()
+{
+	using NeutralCue = WhisperDesktop::TranscriptModel::Cue;
+	using VulkanCue = WhisperDesktop::VulkanCli::Cue;
+	using AuditCue = WhisperDesktop::AudioVerify::Cue;
+	static_assert( std::is_same<NeutralCue, VulkanCue>::value,
+		"Vulkan parsing must keep using the neutral cue representation" );
+	static_assert( std::is_same<NeutralCue, AuditCue>::value,
+		"audio verification must consume the neutral cue representation" );
+
+	const NeutralCue source{ 15'000'000ull, 32'500'000ull, u8"سلام VPN" };
+	const VulkanCue parsed = source;
+	const AuditCue audited = parsed;
+	return audited.begin == source.begin &&
+		audited.end == source.end &&
+		audited.text == source.text;
+}
+
 int main()
 {
+	if( !testSharedTranscriptCueModel() )
+	{
+		std::puts( "shared transcript cue-model regression test failed" );
+		return 1;
+	}
 	if( !testGgufGpt2ByteDecoding() )
 	{
 		std::puts( "GGUF GPT-2 byte-level tokenizer regression test failed" );

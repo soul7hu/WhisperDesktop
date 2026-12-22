@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cctype>
 #include "VadPlan.h"
+#include "TranscriptModel.h"
 
 namespace WhisperDesktop { namespace VulkanCli
 {
@@ -192,11 +193,9 @@ namespace WhisperDesktop { namespace VulkanCli
 		return -1;
 	}
 
-	struct Cue
-	{
-		uint64_t begin = 0, end = 0;
-		std::string text;
-	};
+	// Source-compatible alias: parser, chunk, and checkpoint APIs keep their
+	// established VulkanCli::Cue spelling while the data model is engine-neutral.
+	using Cue = WhisperDesktop::TranscriptModel::Cue;
 
 	inline bool parseTimestamp( const std::string& s, size_t& pos, uint64_t& ticks )
 	{

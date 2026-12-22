@@ -121,6 +121,7 @@
     <ClInclude Include="BuiltinVadPolicy.h" />
     <ClInclude Include="BuiltinWhisperAudioBuffer.h" />
     <ClInclude Include="BuiltinWhisperParams.h" />
+    <ClInclude Include="TranscriptModel.h" />
     <ClInclude Include="TranscriptEditor.h" />
     <ClInclude Include="OutputPath.h" />
     <ClInclude Include="OutputTransaction.h" />
