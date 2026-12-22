@@ -1,7 +1,7 @@
 diff --git a/Examples/WhisperDesktop/ManagementLayer.h b/Examples/WhisperDesktop/ManagementLayer.h
 --- a/Examples/WhisperDesktop/ManagementLayer.h
 +++ b/Examples/WhisperDesktop/ManagementLayer.h
-@@ -251,5 +251,15 @@
+@@ -251,5 +251,16 @@
  	constexpr bool isWhisperEngineChoiceValue( std::uint32_t value ) noexcept
  	{
  		return value <= lastWhisperEngineChoiceMax;
