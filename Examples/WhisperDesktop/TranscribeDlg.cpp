@@ -2685,7 +2685,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 			exitCode = 0;
 		}
 		else if( chunkHr == S_FALSE )
-			transcribeArgs.vulkanSkipReason = chunkRunnerSkipReason;
+			transcribeArgs.vulkanSkipReason = CString( chunkRunnerSkipReason.c_str() );
 	}
 	else
 	{

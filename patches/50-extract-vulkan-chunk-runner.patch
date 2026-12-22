@@ -451,7 +451,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		}
  		else if( chunkHr == S_FALSE )
 -			transcribeArgs.vulkanSkipReason = chunkSkipReason;
-+			transcribeArgs.vulkanSkipReason = chunkRunnerSkipReason;
++			transcribeArgs.vulkanSkipReason = CString( chunkRunnerSkipReason.c_str() );
  	}
  	else
  	{

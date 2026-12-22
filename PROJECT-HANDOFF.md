@@ -514,3 +514,9 @@ The production chunk loop was traced through WAV validation/slicing, request fin
 - The ATL test build emitted C4244 warnings where ASCII chunk identifiers were narrowed from `wchar_t` through iterator conversion. The test now uses an explicit ASCII-only conversion helper for the synthetic chunk filenames, avoiding implicit narrowing.
 - Added the new WTL-free `VulkanChunkRunner.h` to the Visual Studio project and Header Files filter so it appears in the solution alongside its owning dialog.
 - Patch 50 remains unvalidated until a corrected full workflow run passes both jobs and uploads artifacts.
+
+### Patch 50 third CI failure and correction — December 22, 2026
+
+- Workflow #335 / run ID `50931471479`: Linux ASan/UBSan passed all 12 steps and Windows progressed through the ATL suite and into the main application build. The app compile then reported C2679 at the assignment from the new runner's `std::wstring` skip reason to the existing UI `CString` field.
+- Correction: explicitly construct `CString(chunkRunnerSkipReason.c_str())` at that UI boundary. The runner remains WTL-free and continues to return `std::wstring`; only the dialog converts it for the pre-existing CString UI state.
+- Patch 50's numbered diff was updated with the same exact conversion so clean patch replay matches the candidate source. Re-run pending.
