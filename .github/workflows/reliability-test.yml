@@ -180,6 +180,7 @@ jobs:
           Apply-Patch 'patches/63-streaming-whisper-segment-serializer.patch'
           Apply-Patch 'patches/64-serializer-scratch-buffer-reuse.patch'
           Apply-Patch 'patches/65-serializer-benchmark.patch'
+          Apply-Patch 'patches/66-user-facing-engine-selection.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           $versionResourcePath = Join-Path $buildDir 'Examples/WhisperDesktop/WhisperDesktop.rc'

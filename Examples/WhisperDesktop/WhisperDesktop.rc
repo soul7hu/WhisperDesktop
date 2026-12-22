@@ -86,13 +86,15 @@ BEGIN
     PUSHBUTTON      "Refine existing output...",IDC_REFINE_TERMS,300,101,102,14
     PUSHBUTTON      "Transcribe",IDC_TRANSCRIBE,408,101,55,14
     CONTROL         "",IDC_TRANSCRIBE_PROGRESS,"msctls_progress32",PBS_SMOOTH | NOT WS_VISIBLE | WS_BORDER,14,122,442,6
-    GROUPBOX        "Silero Speech Detection (built-in Whisper engine)",IDC_STATIC,7,137,456,80
+    GROUPBOX        "Silero Speech Detection (Whisper and Vulkan engines)",IDC_STATIC,7,137,456,80
     CONTROL         "Use Silero VAD (experimental; speech only)",IDC_VAD_ENABLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,154,430,10
     LTEXT           "ONNX model:",IDC_STATIC,14,177,49,10
     EDITTEXT        IDC_VAD_MODEL,67,174,370,12,ES_AUTOHSCROLL
     PUSHBUTTON      "...",IDC_VAD_BROWSE,448,173,15,14
     LTEXT           "May miss singing/music; regular mode is safer for songs.",IDC_STATIC,14,196,430,10
-    CONTROL         "Use the Vulkan engine for long files (over 5 minutes)",IDC_VULKAN_ENABLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,220,430,10
+    LTEXT           "Engine:",IDC_STATIC,14,220,35,10
+    COMBOBOX        IDC_ENGINE_SELECTION,52,217,248,100,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Vulkan requires a matching model and file output.",IDC_STATIC,307,220,150,10
     GROUPBOX        "Last result",IDC_RESULT_GROUP,7,237,456,84
     EDITTEXT        IDC_RESULT_SUMMARY,14,251,439,47,ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL
     PUSHBUTTON      "Review audio checks",IDC_REVIEW_AUDIO,238,301,113,15,WS_DISABLED | NOT WS_VISIBLE

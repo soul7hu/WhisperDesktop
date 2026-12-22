@@ -29,7 +29,8 @@ namespace WhisperDesktop { namespace EngineDispatch
 
 		EngineResult result = selected->execute( invocation );
 		if( result.status != EngineRunStatus::Unsupported ||
-			!isVulkanEngine( invocation.plan.selected ) )
+			!isVulkanEngine( invocation.plan.selected ) ||
+			!invocation.plan.allowBuiltinFallback )
 			return result;
 
 		if( invocation.cancellation.requested() )

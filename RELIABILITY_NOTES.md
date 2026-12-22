@@ -52,3 +52,11 @@ Reliability workflow run #370 (https://github.com/soul7hu/WhisperDesktop/actions
 The source manifest intentionally includes `Tools/SerializerBenchmark/main.cpp` but excludes `README.md`; both files are replayed by Patch 65. Run #369 is superseded and must not be treated as the final result.
 
 The benchmark is opt-in and does not change production transcription. Timing is informational; allocation metrics cover ordinary global C++ `new`/`new[]` only. User-machine MSVC/GPU/audio playback validation remains outstanding.
+
+## Patch 66 — engine selection invariants
+
+- Legacy `transcribeEngine` and `vulkanEngineEnabled` remain in place; `transcriptionEngineChoice` is persisted separately and seeded from those values when absent.
+- Automatic Vulkan keeps the established minimum duration and built-in fallback policy.
+- Explicit Vulkan requires its matching model format and a transcript output path, and cannot use built-in-only word-level SRT. Explicit selections may run shorter recordings, but must fail visibly rather than switch engines.
+- CrispASR remains independent of Whisper model loading and retains its saved backend/runtime options.
+- Patch 65 / run #370 remains the validated checkpoint until Patch 66's workflow completes.

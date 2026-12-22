@@ -229,14 +229,23 @@ namespace WhisperDesktop
 		BuiltinWhisper, WhisperCppVulkan, TranscribeCppVulkan, CrispAsr, Count
 	};
 	enum class ModelFormat : std::uint8_t { Unknown, ClassicGgml, Gguf };
+// Persisted DWORD values; do not reorder the first five entries. Legacy exists
+// only for callers that still use the original useCrispAsr/useVulkan fields.
+enum class EngineChoice : std::uint8_t
+{
+	BuiltinWhisper = 0, AutoVulkan = 1, WhisperCppVulkan = 2,
+	TranscribeCppVulkan = 3, CrispAsr = 4, Legacy = 255
+};
 	enum class EngineFallback : std::uint8_t
 	{
 		None, MissingModel, OutputRequired, WordTimestampsRequireBuiltin,
-		DurationUnknown, RecordingTooShort, UnknownModelFormat, EngineUnavailable
+		DurationUnknown, RecordingTooShort, UnknownModelFormat, EngineUnavailable,
+		ModelFormatMismatch
 	};
 
 	struct EngineRequest
 	{
+		EngineChoice choice = EngineChoice::Legacy;
 		bool useCrispAsr = false;
 		bool useVulkan = false;
 		bool hasWhisperModel = true;
@@ -253,19 +262,16 @@ namespace WhisperDesktop
 	{
 		EngineKind selected = EngineKind::BuiltinWhisper;
 		EngineFallback fallback = EngineFallback::None;
+		bool allowBuiltinFallback = true;
 	};
 
 	constexpr std::uint64_t ticksPerSecond = 10'000'000ULL;
 	constexpr std::uint64_t minimumVulkanDuration = 5ULL * 60ULL * ticksPerSecond;
 
-	inline EnginePlan planEngine( const EngineRequest& request ) noexcept
+	inline EnginePlan planAutomaticVulkan( const EngineRequest& request ) noexcept
 	{
-		if( request.useCrispAsr )
-			return { EngineKind::CrispAsr, EngineFallback::None };
 		if( !request.hasWhisperModel )
 			return { EngineKind::BuiltinWhisper, EngineFallback::MissingModel };
-		if( !request.useVulkan )
-			return { EngineKind::BuiltinWhisper, EngineFallback::None };
 		if( !request.hasOutput )
 			return { EngineKind::BuiltinWhisper, EngineFallback::OutputRequired };
 		if( request.wordTimestamps )
@@ -283,6 +289,49 @@ namespace WhisperDesktop
 				? EnginePlan{ EngineKind::WhisperCppVulkan, EngineFallback::None }
 				: EnginePlan{ EngineKind::BuiltinWhisper, EngineFallback::EngineUnavailable };
 		return { EngineKind::BuiltinWhisper, EngineFallback::UnknownModelFormat };
+	}
+
+	inline EnginePlan planExplicitVulkan(
+		const EngineRequest& request, EngineKind selected, ModelFormat requiredFormat,
+		bool available ) noexcept
+	{
+		if( !request.hasWhisperModel )
+			return { selected, EngineFallback::MissingModel, false };
+		if( !request.hasOutput )
+			return { selected, EngineFallback::OutputRequired, false };
+		if( request.wordTimestamps )
+			return { selected, EngineFallback::WordTimestampsRequireBuiltin, false };
+		if( request.modelFormat != requiredFormat )
+			return { selected, EngineFallback::ModelFormatMismatch, false };
+		if( !available )
+			return { selected, EngineFallback::EngineUnavailable, false };
+		return { selected, EngineFallback::None, false };
+	}
+
+	inline EnginePlan planEngine( const EngineRequest& request ) noexcept
+	{
+		switch( request.choice )
+		{
+		case EngineChoice::BuiltinWhisper:
+			return { EngineKind::BuiltinWhisper, EngineFallback::None };
+		case EngineChoice::AutoVulkan:
+			return planAutomaticVulkan( request );
+		case EngineChoice::WhisperCppVulkan:
+			return planExplicitVulkan( request, EngineKind::WhisperCppVulkan,
+				ModelFormat::ClassicGgml, request.hasClassicVulkan );
+		case EngineChoice::TranscribeCppVulkan:
+			return planExplicitVulkan( request, EngineKind::TranscribeCppVulkan,
+				ModelFormat::Gguf, request.hasGgufVulkan );
+		case EngineChoice::CrispAsr:
+			return { EngineKind::CrispAsr, EngineFallback::None, false };
+		case EngineChoice::Legacy:
+		default:
+			if( request.useCrispAsr )
+				return { EngineKind::CrispAsr, EngineFallback::None, false };
+			if( !request.useVulkan )
+				return { EngineKind::BuiltinWhisper, EngineFallback::None };
+			return planAutomaticVulkan( request );
+		}
 	}
 
 	inline const char* engineName( EngineKind engine ) noexcept
@@ -308,6 +357,7 @@ namespace WhisperDesktop
 		case EngineFallback::RecordingTooShort: return "the recording is shorter than five minutes";
 		case EngineFallback::UnknownModelFormat: return "the model format is not supported by the Vulkan tools";
 		case EngineFallback::EngineUnavailable: return "the matching Vulkan command-line engine is not installed";
+		case EngineFallback::ModelFormatMismatch: return "the selected Vulkan engine does not match the loaded model format";
 		default: return "";
 		}
 	}

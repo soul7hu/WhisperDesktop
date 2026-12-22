@@ -485,6 +485,52 @@ int main()
 	request.useCrispAsr = true;
 	CHECK( planEngine( request ).selected == EngineKind::CrispAsr );
 
+	// Explicit selections are strict, format checked and independent of the
+	// five-minute threshold used by automatic Vulkan mode.
+	request.useCrispAsr = false;
+	request.choice = EngineChoice::BuiltinWhisper;
+	CHECK( planEngine( request ).selected == EngineKind::BuiltinWhisper );
+	request.choice = EngineChoice::AutoVulkan;
+	request.modelFormat = ModelFormat::ClassicGgml;
+	request.durationTicks = minimumVulkanDuration - 1;
+	auto automaticShort = planEngine( request );
+	CHECK( automaticShort.selected == EngineKind::BuiltinWhisper );
+	CHECK( automaticShort.fallback == EngineFallback::RecordingTooShort );
+	CHECK( automaticShort.allowBuiltinFallback );
+
+	request.choice = EngineChoice::WhisperCppVulkan;
+	auto explicitClassic = planEngine( request );
+	CHECK( explicitClassic.selected == EngineKind::WhisperCppVulkan );
+	CHECK( explicitClassic.fallback == EngineFallback::None );
+	CHECK( !explicitClassic.allowBuiltinFallback );
+	request.modelFormat = ModelFormat::Gguf;
+	auto mismatchClassic = planEngine( request );
+	CHECK( mismatchClassic.selected == EngineKind::WhisperCppVulkan );
+	CHECK( mismatchClassic.fallback == EngineFallback::ModelFormatMismatch );
+	CHECK( !mismatchClassic.allowBuiltinFallback );
+	request.modelFormat = ModelFormat::ClassicGgml;
+	request.hasClassicVulkan = false;
+	CHECK( planEngine( request ).fallback == EngineFallback::EngineUnavailable );
+	request.hasClassicVulkan = true;
+	request.hasOutput = false;
+	CHECK( planEngine( request ).fallback == EngineFallback::OutputRequired );
+	request.hasOutput = true;
+	request.wordTimestamps = true;
+	CHECK( planEngine( request ).fallback == EngineFallback::WordTimestampsRequireBuiltin );
+	request.wordTimestamps = false;
+
+	request.choice = EngineChoice::TranscribeCppVulkan;
+	request.modelFormat = ModelFormat::Gguf;
+	request.hasGgufVulkan = true;
+	auto explicitGguf = planEngine( request );
+	CHECK( explicitGguf.selected == EngineKind::TranscribeCppVulkan );
+	CHECK( explicitGguf.fallback == EngineFallback::None );
+	CHECK( !explicitGguf.allowBuiltinFallback );
+
+	request.choice = EngineChoice::CrispAsr;
+	CHECK( planEngine( request ).selected == EngineKind::CrispAsr );
+
+
 	TestAdapter builtIn( EngineKind::BuiltinWhisper );
 	TestAdapter crisp( EngineKind::CrispAsr );
 	EngineAdapterRegistry registry;
@@ -696,6 +742,23 @@ int main()
 		classic.status = EngineRunStatus::Unsupported;
 		result = EngineDispatch::dispatch( withoutBuiltin, classicRun, true, [] { return 0; } );
 		CHECK( result.status == EngineRunStatus::Failed && result.engine == EngineKind::BuiltinWhisper );
+	}
+
+	// Explicit selections are strict: a declined Vulkan adapter must not invoke Whisper.
+	{
+		ScriptedAdapter strictClassic( EngineKind::WhisperCppVulkan );
+		ScriptedAdapter forbiddenBuiltin( EngineKind::BuiltinWhisper );
+		strictClassic.status = EngineRunStatus::Unsupported;
+		EngineAdapterRegistry strictRegistry;
+		CHECK( strictRegistry.add( strictClassic ) );
+		CHECK( strictRegistry.add( forbiddenBuiltin ) );
+		const EngineInvocation strictInvocation{ second.id, second.cancellation,
+			{ EngineKind::WhisperCppVulkan, EngineFallback::None, false } };
+		const auto strictResult = EngineDispatch::dispatch(
+			strictRegistry, strictInvocation, false, [] { return 0; } );
+		CHECK( strictResult.status == EngineRunStatus::Unsupported );
+		CHECK( strictClassic.calls == 1 );
+		CHECK( forbiddenBuiltin.calls == 0 );
 	}
 
 	CallbackEngineAdapter callbackDone( EngineKind::BuiltinWhisper, [] { return 0; } );

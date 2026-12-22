@@ -1176,3 +1176,12 @@ Audio review modules/tests: `Examples/WhisperDesktop/AudioReview.h`, `Examples/W
 ### Next stage
 
 Audit user-visible engine selection/configuration end to end. Confirm whether each backend engine can be selected, configured, started, observed, cancelled, and resumed through the current UI. Record a table of visible controls → engine-plan fields → adapter → test coverage before modifying code. Then implement the smallest missing UI integration slice. Manual Windows/MSVC and user's local GPU/audio validation remain separate release checks.
+
+## 48. Patch 66 — persisted user-facing engine selection (CI pending)
+
+- Branch: `test/reliability-patches`; base for this stage: `3b6de7b73a14e75f1c4f11a91485cebf3f10db1b`. Patch 65 / workflow [#370](https://github.com/soul7hu/WhisperDesktop/actions/runs/51121714711) remains the last fully validated checkpoint.
+- Added a persisted selector to the transcription screen: built-in Whisper, automatic Vulkan for files over five minutes, explicit `whisper.cpp` Vulkan for classic GGML, explicit `transcribe.cpp` Vulkan for GGUF, and CrispASR.
+- Legacy `transcribeEngine` and `vulkanEngineEnabled` settings remain compatible. The new `transcriptionEngineChoice` DWORD is persisted; when absent, the old preferences seed the new choice.
+- Automatic Vulkan retains the existing five-minute threshold and built-in fallback. Explicit Vulkan validates the model format, matching executable, output-file requirement and built-in-only word-level SRT. It may run shorter recordings, but unsupported or mismatched explicit selections fail visibly rather than changing engines.
+- Added portable plan/dispatch tests and extended the clean replay workflow with `patches/66-user-facing-engine-selection.patch`.
+- Validation is pending. Do not mark Patch 66 green until clean replay/source parity, Windows app builds, Linux ASan/UBSan and both package uploads pass. Physical GPU and real-audio validation remain manual.

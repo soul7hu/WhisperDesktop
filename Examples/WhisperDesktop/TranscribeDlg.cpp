@@ -136,6 +136,7 @@ static const LPCTSTR regValUseInputFolder = L"useInputFolder";
 static const LPCTSTR regValVadModel = L"sileroVadModel";
 static const LPCTSTR regValVadEnabled = L"sileroVadEnabledV2";
 static const LPCTSTR regValVulkanEnabled = L"vulkanEngineEnabled";
+static const LPCTSTR regValEngineChoice = L"transcriptionEngineChoice";
 
 static bool getApplicationDirectory( CString& directory )
 {
@@ -170,6 +171,22 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 {
 	// First DDX call, hooks up variables to controls.
 	DoDataExchange( false );
+	engineSelector.AddString( L"Built-in Whisper" );
+	engineSelector.AddString( L"Auto Vulkan (files over 5 minutes)" );
+	engineSelector.AddString( L"whisper.cpp Vulkan (GGML)" );
+	engineSelector.AddString( L"transcribe.cpp Vulkan (GGUF)" );
+	engineSelector.AddString( L"CrispASR" );
+	uint32_t savedEngineChoice = appState.dwordLoad( regValEngineChoice, 0xFFFFFFFFu );
+	if( savedEngineChoice > static_cast<uint32_t>( WhisperDesktop::EngineChoice::CrispAsr ) )
+	{
+		const auto settings = appState.loadSettings( appState.model == nullptr );
+		savedEngineChoice = settings.preferredEngine == WhisperDesktop::PreferredEngine::CrispAsr
+			? static_cast<uint32_t>( WhisperDesktop::EngineChoice::CrispAsr )
+			: ( settings.vulkanEnabled
+				? static_cast<uint32_t>( WhisperDesktop::EngineChoice::AutoVulkan )
+				: static_cast<uint32_t>( WhisperDesktop::EngineChoice::BuiltinWhisper ) );
+	}
+	engineSelector.SetCurSel( static_cast<int>( savedEngineChoice ) );
 	resultSummary.SetWindowText( L"No transcription has been completed yet. The latest result will appear here." );
 	openResultButton.ShowWindow( SW_HIDE );
 	openResultButton.EnableWindow( FALSE );
@@ -185,7 +202,7 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 		{
 			languageSelector, GetDlgItem( IDC_TRANSLATE ),
 			sourceMediaPath, GetDlgItem( IDC_BROWSE_MEDIA ),
-			transcribeOutFormat, useInputFolder, vulkanEnabled, GetDlgItem( IDC_REFINE_TERMS ),
+			transcribeOutFormat, engineSelector, useInputFolder, GetDlgItem( IDC_REFINE_TERMS ),
 			transcribeOutputPath, GetDlgItem( IDC_BROWSE_RESULT ),
 			GetDlgItem( IDCANCEL ),
 			GetDlgItem( IDC_BACK ),
@@ -221,7 +238,6 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 	vadModelPath.SetWindowText( vadModel );
 	const uint32_t useVad = appState.dwordLoad( regValVadEnabled, 0u );
 	vadEnabled.SetCheck( useVad ? BST_CHECKED : BST_UNCHECKED );
-		vulkanEnabled.SetCheck( appState.dwordLoad( regValVulkanEnabled, 0u ) ? BST_CHECKED : BST_UNCHECKED );
 
 	if( appState.boolLoad( regValUseInputFolder ) )
 		useInputFolder.SetCheck( BST_CHECKED );
@@ -232,8 +248,7 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 	::EnableWindow( GetDlgItem( IDC_TRANSLATE ), whisperEnabled );
 	::EnableWindow( GetDlgItem( IDC_REFINE_TERMS ), appState.model ? TRUE : FALSE );
 	::EnableWindow( GetDlgItem( IDC_CAPTURE ), appState.model ? TRUE : FALSE );
-	updateVadControls();
-	updateVulkanControls();
+	updateEngineSelectionControls();
 
 	appState.lastScreenSave( SCREEN_TRANSCRIBE );
 	appState.setupIcon( this );
@@ -1067,23 +1082,39 @@ void TranscribeDlg::onRefineOutput()
 	}
 }
 
-void TranscribeDlg::updateVulkanControls()
+void TranscribeDlg::updateEngineSelectionControls()
 {
-	if( isCrispAsr() || appState.model == nullptr )
-	{
-		vulkanEnabled.EnableWindow( FALSE );
-		return;
-	}
-	CString exePath;
-	const bool found = findVulkanEngine( exePath ) || findVulkanEngine( exePath, true );
-	if( found )
-		vulkanEnabled.SetWindowText( L"Use the Vulkan engine for long files (over 5 minutes)" );
-	else
-	{
-		vulkanEnabled.SetCheck( BST_UNCHECKED );
-		vulkanEnabled.SetWindowText( L"Optional Vulkan engines not installed" );
-	}
-	vulkanEnabled.EnableWindow( found ? TRUE : FALSE );
+	const bool crisp = isCrispAsr();
+	const BOOL whisperControls = crisp ? FALSE : TRUE;
+	::EnableWindow( GetDlgItem( IDC_LANGUAGE ), whisperControls );
+	::EnableWindow( GetDlgItem( IDC_TRANSLATE ), whisperControls );
+	::EnableWindow( GetDlgItem( IDC_REFINE_TERMS ), appState.model && !crisp ? TRUE : FALSE );
+	::EnableWindow( GetDlgItem( IDC_CAPTURE ), appState.model && !crisp ? TRUE : FALSE );
+	updateVadControls();
+	printModelDescription();
+}
+
+LRESULT TranscribeDlg::onEngineSelectionChange( UINT, INT, HWND, BOOL& bHandled )
+{
+	bHandled = TRUE;
+	const int previousFormat = transcribeOutFormat.GetCurSel();
+	transcribeOutFormat.ResetContent();
+	populateOutputFormats();
+	const int restoredFormat = previousFormat < 0 ? 0 : ( previousFormat > 5 ? 5 : previousFormat );
+	transcribeOutFormat.SetCurSel( restoredFormat );
+	BOOL unused = FALSE;
+	onOutFormatChange( 0, 0, nullptr, unused );
+
+	const auto choice = selectedEngineChoice();
+	appState.dwordStore( regValEngineChoice, static_cast<uint32_t>( choice ) );
+	appState.dwordStore( L"transcribeEngine",
+		choice == WhisperDesktop::EngineChoice::CrispAsr ? 1u : 0u );
+	const bool useVulkan = choice == WhisperDesktop::EngineChoice::AutoVulkan ||
+		choice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
+		choice == WhisperDesktop::EngineChoice::TranscribeCppVulkan;
+	appState.dwordStore( regValVulkanEnabled, useVulkan ? 1u : 0u );
+	updateEngineSelectionControls();
+	return 0;
 }
 
 void TranscribeDlg::setPending( bool nowPending )
@@ -1359,7 +1390,14 @@ void TranscribeDlg::onTranscribe()
 		return;
 	}
 
-	transcribeArgs.useCrispAsr = isCrispAsr();
+	transcribeArgs.engineChoice = selectedEngineChoice();
+	transcribeArgs.useCrispAsr = transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::CrispAsr;
+	appState.dwordStore( regValEngineChoice, static_cast<uint32_t>( transcribeArgs.engineChoice ) );
+	appState.dwordStore( L"transcribeEngine", transcribeArgs.useCrispAsr ? 1u : 0u );
+	const bool selectedVulkan = transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::AutoVulkan ||
+		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
+		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppVulkan;
+	appState.dwordStore( regValVulkanEnabled, selectedVulkan ? 1u : 0u );
 	if( !transcribeArgs.useCrispAsr && appState.model == nullptr )
 	{
 		transcribeError( L"No Whisper model is loaded. Press Back to load one, or choose CrispASR." );
@@ -1441,7 +1479,7 @@ void TranscribeDlg::onTranscribe()
 		}
 		appState.stringStore( regValVadModel, transcribeArgs.pathVadModel );
 		appState.dwordStore( regValVadEnabled, transcribeArgs.useVad ? 1u : 0u );
-		transcribeArgs.useVulkan = ( vulkanEnabled.GetCheck() == BST_CHECKED );
+		transcribeArgs.useVulkan = selectedVulkan;
 		appState.dwordStore( regValVulkanEnabled, transcribeArgs.useVulkan ? 1u : 0u );
 	}
 
@@ -1624,7 +1662,7 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL
 	const bool hasAudioReview = !transcribeArgs.audioReviewItems.empty();
 	reviewAudioButton.EnableWindow( hasAudioReview );
 	reviewAudioButton.ShowWindow( hasAudioReview ? SW_SHOW : SW_HIDE );
-	updateVulkanControls();
+	updateEngineSelectionControls();
 	transcribeButton.SetWindowText( L"Transcribe" );
 	transcribeButton.EnableWindow( TRUE );
 	const bool prematurely = ( transcribeArgs.visualState.load( std::memory_order_relaxed ) == eVisualState::Stopping );
@@ -3124,6 +3162,7 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
 	transcribeArgs.resultFlags = eResultFlags::Timestamps | eResultFlags::Tokens;
 
 	WhisperDesktop::EngineRequest engineRequest;
+	engineRequest.choice = transcribeArgs.engineChoice;
 	engineRequest.useCrispAsr = transcribeArgs.useCrispAsr;
 	engineRequest.useVulkan = transcribeArgs.useVulkan;
 	engineRequest.hasWhisperModel = !appState.source.path.IsEmpty();
@@ -3149,6 +3188,14 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
 	if( enginePlan.fallback != WhisperDesktop::EngineFallback::None && transcribeArgs.vulkanSkipReason.IsEmpty() )
 		transcribeArgs.vulkanSkipReason = CA2W( WhisperDesktop::engineFallbackReason( enginePlan.fallback ), CP_UTF8 );
 	postJobStage( transcribeStageEnginePlanned );
+	if( enginePlan.fallback != WhisperDesktop::EngineFallback::None &&
+		!enginePlan.allowBuiltinFallback )
+	{
+		CString reason = CA2W( WhisperDesktop::engineFallbackReason( enginePlan.fallback ), CP_UTF8 );
+		transcribeArgs.errorMessage = L"The selected engine cannot run this job: ";
+		transcribeArgs.errorMessage += reason;
+		return HRESULT_FROM_WIN32( ERROR_NOT_SUPPORTED );
+	}
 
 
 	// The engine adapter registry invokes the chosen external engine once.
@@ -3178,6 +3225,17 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
 
 	if( engineResult.status == WhisperDesktop::EngineRunStatus::Cancelled )
 		return S_OK;
+	if( engineResult.status == WhisperDesktop::EngineRunStatus::Unsupported &&
+		!enginePlan.allowBuiltinFallback )
+	{
+		transcribeArgs.errorMessage = L"The selected engine declined this input.";
+		if( !transcribeArgs.vulkanSkipReason.IsEmpty() )
+		{
+			transcribeArgs.errorMessage += L" ";
+			transcribeArgs.errorMessage += transcribeArgs.vulkanSkipReason;
+		}
+		return HRESULT_FROM_WIN32( ERROR_NOT_SUPPORTED );
+	}
 	return static_cast<HRESULT>( engineResult.nativeCode );
 
 }

@@ -48,6 +48,7 @@ public:
 		ON_BUTTON_CLICK( IDC_VAD_BROWSE, onBrowseVadModel )
 		ON_BUTTON_CLICK( IDC_CAPTURE, onCapture )
 		COMMAND_HANDLER( IDC_OUTPUT_FORMAT, CBN_SELCHANGE, onOutFormatChange )
+		COMMAND_HANDLER( IDC_ENGINE_SELECTION, CBN_SELCHANGE, onEngineSelectionChange )
 		COMMAND_HANDLER( IDC_PATH_MEDIA, EN_CHANGE, onInputChange )
 		MESSAGE_HANDLER( WM_CALLBACK_STATUS, onCallbackStatus )
 		MESSAGE_HANDLER( WM_CALLBACK_STAGE, onCallbackStage )
@@ -58,6 +59,7 @@ public:
 		DDX_CONTROL_HANDLE( IDC_MODEL_DESC, modelDesc )
 		DDX_CONTROL_HANDLE( IDC_PATH_MEDIA, sourceMediaPath )
 		DDX_CONTROL_HANDLE( IDC_OUTPUT_FORMAT, transcribeOutFormat )
+		DDX_CONTROL_HANDLE( IDC_ENGINE_SELECTION, engineSelector )
 		DDX_CONTROL_HANDLE( IDC_USE_INPUT_FOLDER, useInputFolder )
 		DDX_CONTROL_HANDLE( IDC_PATH_RESULT, transcribeOutputPath )
 		DDX_CONTROL_HANDLE( IDC_BROWSE_RESULT, transcribeOutputBrowse );
@@ -65,8 +67,7 @@ public:
 		DDX_CONTROL_HANDLE( IDC_VAD_ENABLE, vadEnabled )
 		DDX_CONTROL_HANDLE( IDC_VAD_MODEL, vadModelPath )
 		DDX_CONTROL_HANDLE( IDC_VAD_BROWSE, vadModelBrowse )
-				DDX_CONTROL_HANDLE( IDC_VULKAN_ENABLE, vulkanEnabled )
-		DDX_CONTROL_HANDLE( IDC_TRANSCRIBE_PROGRESS, progressBar );
+				DDX_CONTROL_HANDLE( IDC_TRANSCRIBE_PROGRESS, progressBar );
 		DDX_CONTROL_HANDLE( IDC_RESULT_GROUP, resultGroup )
 		DDX_CONTROL_HANDLE( IDC_RESULT_SUMMARY, resultSummary )
 		DDX_CONTROL_HANDLE( IDC_OPEN_RESULT, openResultButton )
@@ -98,7 +99,21 @@ private:
 	}
 
 	void printModelDescription();
-		bool isCrispAsr() const { return appState.loadSettings( appState.model == nullptr ).preferredEngine == WhisperDesktop::PreferredEngine::CrispAsr; }
+	WhisperDesktop::EngineChoice selectedEngineChoice() const
+	{
+		const int selection = engineSelector.GetCurSel();
+		if( selection >= 0 && selection <= static_cast<int>( WhisperDesktop::EngineChoice::CrispAsr ) )
+			return static_cast<WhisperDesktop::EngineChoice>( selection );
+		const auto settings = appState.loadSettings( appState.model == nullptr );
+		if( settings.preferredEngine == WhisperDesktop::PreferredEngine::CrispAsr )
+			return WhisperDesktop::EngineChoice::CrispAsr;
+		return settings.vulkanEnabled ? WhisperDesktop::EngineChoice::AutoVulkan
+			: WhisperDesktop::EngineChoice::BuiltinWhisper;
+	}
+	bool isCrispAsr() const
+	{
+		return selectedEngineChoice() == WhisperDesktop::EngineChoice::CrispAsr;
+	}
 	CStatic modelDesc;
 	ConsoleCheckbox cbConsole;
 
@@ -109,8 +124,9 @@ private:
 		CButton vadEnabled;
 	CEdit vadModelPath;
 	CButton vadModelBrowse;
-		CButton vulkanEnabled;
-		void updateVulkanControls();
+		CComboBox engineSelector;
+		void updateEngineSelectionControls();
+		LRESULT onEngineSelectionChange( UINT, INT, HWND, BOOL& bHandled );
 	void onBrowseVadModel();
 	void onRefineOutput();
 	void onOpenResult();
@@ -167,6 +183,7 @@ private:
 		bool useVad = false;
 		// CrispASR runs out-of-process and does not require a Whisper model.
 		bool useCrispAsr = false;
+		WhisperDesktop::EngineChoice engineChoice = WhisperDesktop::EngineChoice::BuiltinWhisper;
 		bool crispAsrUsed = false;
 		// Run long recordings with the whisper.cpp command line tool built with Vulkan
 		bool useVulkan = false;

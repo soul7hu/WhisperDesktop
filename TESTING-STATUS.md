@@ -433,3 +433,7 @@ Run #370: **SUCCESS**
 ### Next test focus
 
 Test user-facing engine selection/configuration and run lifecycle end-to-end. Add portable plan/selection tests for uncovered mappings; continue to require Windows CI for each source patch. Manual GPU, real-audio, playback and MSVC coverage remain outside hosted CI.
+
+## Patch 66 — persisted engine selection (CI pending)
+
+The candidate adds a main-screen engine selector for built-in Whisper, automatic long-file Vulkan, explicit classic-GGML whisper.cpp Vulkan, explicit GGUF transcribe.cpp Vulkan and CrispASR. Legacy registry values are migrated when the new choice is absent. New portable tests cover choices, format mismatch, short explicit Vulkan, and strict no-fallback dispatch. Workflow replay is extended through Patch 66. Awaiting validation; Patch 65 / run #370 remains the green checkpoint.

@@ -400,3 +400,7 @@ Patch 65 was reviewed and the complete reliability run #370 passed: https://gith
 A source inventory also confirms the A/B audio review feature is already present: `AudioVerify.h`, `AudioReview.h`, `AudioReviewStorage.h`, integration in `TranscribeDlg.cpp`, and `Tools/PortableTests/AudioVerifyTests.h`. It includes paired audio clip preservation and uncertain-span reporting. Do not propose a duplicate Stage 4 implementation.
 
 The next audit target is the user-facing engine-selection/configuration path: trace visible UI controls through the engine manifest/plan/dispatcher to each adapter and identify only genuine missing connections. Do not infer completion of user-machine GPU/audio validation from CI.
+
+## Patch 66 review — implementation and safety boundaries
+
+The audit confirmed that the previous UI exposed built-in Whisper versus CrispASR on the model screen and a separate long-file Vulkan checkbox on the transcription screen. The backend already had distinct classic-GGML and GGUF adapters, but users could not independently request them. Patch 66 connects those options to the UI without changing the engine binaries or inference implementation. Automatic mode preserves its old threshold and fallback. Explicit modes validate model format and capabilities, then carry a strict no-fallback policy through dispatch. New tests cover mismatched format, missing executable, missing output, word-level SRT, shorter explicit jobs and a declined explicit adapter. CI pending.

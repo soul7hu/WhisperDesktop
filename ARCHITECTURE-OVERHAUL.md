@@ -414,3 +414,7 @@ The project-wide goal remains a modular application whose UI can select, configu
 4. Preserve current working paths and do not change default engine behavior without evidence and regression tests.
 
 Do not mark the overall overhaul complete based on backend modules alone. Outstanding evidence includes manual Windows/MSVC use, real-audio review/playback, and GPU inference on the user's RTX 3050 Ti machine; hosted CI is not a substitute for those checks.
+
+## Engine choice becomes a user-facing control — Patch 66
+
+The existing management layer now receives a stable persisted `EngineChoice` from the transcription screen. The selector exposes built-in Whisper, automatic Vulkan, explicit classic-GGML whisper.cpp Vulkan, explicit GGUF transcribe.cpp Vulkan, and CrispASR. Automatic mode keeps the previous five-minute policy and built-in fallback. Explicit Vulkan is strict: its model format and required output capability are validated, and unsupported execution is surfaced rather than silently switching engines. Existing registry values remain the migration source when no new selection is stored. Patch 66 validation is pending.
