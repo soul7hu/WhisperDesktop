@@ -4,7 +4,7 @@ Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
 Last fully CI-verified checkpoint: `9e02868c647dde489ae6ea8580a159ff3baa31c0` (patches 01–64; run #368 succeeded).
-Current next stage: Patch 65 — add a reproducible opt-in serializer benchmark so Patch 64's allocation reduction can be measured against the pre-Patch64 implementation. Patch 64/run #368 is the current green checkpoint. Keep `master` untouched and retain the pinned clean-build base.
+Current candidate: Patch 65 — an opt-in developer benchmark compares the pre-Patch64 segment formatter with the Patch 64 writer. Patch 64/run #368 remains the last fully CI-verified checkpoint until Patch 65 completes clean replay and validation. The benchmark is standalone; keep `master` untouched and retain the pinned clean-build base.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; intentionally retained).
 Live `master` tip (read-only): `b90dbff945b284460d75eb6087b29cd55e5d868c` (one commit after the pinned clean-build base; changes only `Examples/WhisperDesktop/WhisperDesktop.rc` to version 1.0.0). The candidate RC is also version 1.0.0; run #354's clean replay and exact source comparison passed. Do not rebase the patch stack automatically.
 
@@ -113,7 +113,7 @@ Do not replace working RTL logic or the transcript editor during further review.
 
 - Branch: `test/reliability-patches`.
 - Clean-source build starts from `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`.
-- The reliability workflow applies patches `01` through `56` in order at the latest green checkpoint. Patch `00` is historical, not an additional applied patch; Patch 57 is the current candidate.
+- The reliability workflow applies patches `01` through `64` in order at the latest green checkpoint. Patch `00` is historical, not an additional applied patch; Patch 65 is the current candidate.
 - `patches/expected-files.txt` verifies that the patch stack reproduces the source files in the candidate branch.
 - `scripts/regenerate_patches.py` documents how to preserve patch history and generate new patch boundaries. Do not regenerate historical patches casually or move the baseline without a deliberate migration.
 - **Latest fully successful reliability run:** [run #322](https://github.com/soul7hu/WhisperDesktop/actions/runs/50904684760), commit `44184958316af5eac64c854420af415cf8a31916`, **success**. Both jobs completed successfully: Linux portable tests with ASan/UBSan (including management, engine-manifest, and Stage 3 suites); Windows clean-source reconstruction and exact source comparison; DTW capture/reference and word-boundary tests; ATL/CComObject lifetime smoke test; DirectCompute shader compilation/table regeneration; transcript-editor JavaScript validation; main application and managed interop builds; whisper.cpp Vulkan CLI build; transcribe.cpp Vulkan CLI build; and both artifact uploads.
@@ -1104,13 +1104,32 @@ Patch 64 is being implemented now on the candidate branch. Scope is limited to `
 - The outer x64 and source wrapper ZIP digests match GitHub's artifact metadata. The source archive continuity fix from commit `0c0918fc61780dfccb2d6611e5a1ea2ae7e79fbb` is now verified by this run.
 - This is CI/package validation only. No real-audio accuracy or physical RTX 3050 Ti GPU performance claim is made. Patch 64 removes explicit temporary strings; any performance claim still requires a controlled benchmark.
 
-### Next stage — Patch 65 (benchmark design/review)
-Create an opt-in, reproducible serializer benchmark comparing the pre-Patch64 reference algorithm with the current writer on identical prebuilt cue data and a non-allocating sink. Require byte/hash parity before timing; warm up; report repeated-run median and spread, throughput, and measured allocations/allocated bytes if the harness can count them portably. Build/run it as informational output only—do not set flaky CI performance thresholds or claim gains based on shared hosted runners. Patch 65 has not been implemented.
+### Current candidate — Patch 65 (reliability validation pending)
 
+Patch 65 adds a standalone, opt-in developer benchmark at `Tools/SerializerBenchmark/`. It does not modify the transcription application, production serializer, engine dispatch, or normal output handling. The reliability workflow replays `patches/65-serializer-benchmark.patch` after Patch 64 and adds the two benchmark files to the exact-source manifest; it builds and runs a small parity smoke test on Windows and Linux but does not impose a timing threshold.
 
+- The reference formatter is a benchmark-only reconstruction of the pre-Patch64 segment formatting path, based on `Examples/WhisperDesktop/TranscriptSerializer.h` at commit `01ef2daaf7dd4c7acd69ac6b7bb3fc55d9b832a4`, blob `7826bafe89273c7c12813d34a6f7085f7075f634`. It preserves the pre-Patch64 per-cue line creation, temporary timestamp strings, and number formatting path.
+- The current implementation is compiled through the production `TranscriptSerializer.h`.
+- Both use the same deterministic, prebuilt cue collection (English and Persian strings; leading whitespace, empty cues, Unicode punctuation and long timestamps) and all four segment formats: Text, timestamped Text, SubRip and WebVTT.
+- The benchmark first compares complete output strings byte-for-byte, then verifies byte count and FNV-1a digest through a non-allocating sink. Any mismatch exits before timing.
+- It warms both implementations, alternates which one runs first across an odd number of samples, and reports median, max-minus-min spread, cues/second and bytes/second. Timed runs only update the byte count/hash sink. Ordinary global C++ `new`/`new[]` allocations are counted in a separate untimed pass; aligned allocation forms and direct C allocator calls are not intercepted.
+- Default invocation: `SerializerBenchmark.exe` (50,000 cues, 3 serializations per sample, 7 samples). Optional arguments are bounded and documented in `Tools/SerializerBenchmark/README.md`.
 
-## Patch 65 — serializer benchmark (design only)
+#### Local verification performed
 
-Goal: establish whether Patch 64 produces a measurable improvement rather than infer one from fewer obvious temporary strings. Compare the exact pre-Patch64 serializer implementation with the current writer using identical prebuilt cue arrays, all four formats, and a sink that only computes byte count/hash (no output string allocation inside the timed section). First assert byte/hash parity. Warm up both paths and run repeated batches; report median and spread, cues/sec or bytes/sec, and allocation count/bytes where a portable counter is feasible.
+- GCC 14.2.0, Linux x86_64, C++17 optimized build (`-O3 -DNDEBUG`) compiled successfully with `-Wall -Wextra -Wpedantic`.
+- Default 50,000-cue run passed byte equality and non-allocating digest/byte parity for all four formats.
+- GCC AddressSanitizer + UndefinedBehaviorSanitizer build passed a 2,000-cue / 1-repetition / 3-sample run for all four formats.
+- Invalid cue-count bounds were rejected as expected in the initial local validation.
+- Patch 65's generated new-file patch passes `git apply --check`, applies to a clean temporary repository, and passes `git diff --check`.
 
-Keep benchmark out of the default app. If it is wired into reliability CI, run it as informational output with no timing threshold. Use a developer command or dedicated benchmark tool so results can be repeated on the user's own machine. No measured performance result exists yet; Patch 65 is not implemented.
+The exploratory default-run allocation counts per serialization (pre-Patch64 → Patch64) were: Text 85,714 → 3; timestamped Text 250,000 → 4; SubRip 250,000 → 4; WebVTT 192,857 → 4. Median time ratios in that run were approximately 1.34x, 2.31x, 1.94x and 2.16x respectively, but timing spread was material (including 34.611 ms for the pre-Patch64 timestamped Text samples), so these figures are exploratory and not a cross-machine performance claim.
+
+#### Remaining validation and limits
+
+- Patch 64/run #368 remains the latest fully CI-verified checkpoint. Patch 65 still needs clean reconstruction, manifest parity, Windows MinGW benchmark smoke, Linux ASan/UBSan benchmark smoke, and resulting artifact validation in the reliability workflow.
+- This workflow's Windows smoke uses the available MinGW g++ compiler; an MSVC-specific compile and the user's Windows/GPU machine have not yet been tested.
+- No real-audio, GPU inference, transcription accuracy, or application runtime behavior was changed or tested by this benchmark.
+- Re-run optimized measurements on the same physical machine and compiler configuration before drawing timing conclusions. Allocation metrics are implementation-specific.
+
+Next action: inspect the Patch 65 reliability run. If it passes, record the exact run/artifact evidence, then resume the still-open architecture work from `ARCHITECTURE-OVERHAUL.md`; benchmark completion does not mean the overall overhaul is complete.

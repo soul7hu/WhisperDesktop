@@ -11,7 +11,7 @@ This branch is a **test candidate**, not a stable release. `master` remains unto
 ## Latest CI evidence
 
 - **Latest fully green source build:** [reliability workflow #368](https://github.com/soul7hu/WhisperDesktop/actions/runs/51105471575), source commit `9e02868c647dde489ae6ea8580a159ff3baa31c0` (patches 01–64). Windows x64 artifact `17569175857`, SHA-256 `206ffae37e151a9a6255db769ced432abea4f6ed6eecf83e7e64c0d215621a2a`; source wrapper `17567762734`, SHA-256 `f02478ccf8b42a3e06827ec5d3f79e0d03ead1efa2c8f7bf18a829aac1ec12bb`; nested source `fb95b38245f83b26d8467454f12df85501ae31ed1301de8426a2c3699094fa14`. All expire January 21, 2027.
-- **Historical status snapshot (superseded):** the earlier note for workflow #355 captured it before completion. Run #355 later passed; Patch 58's final evidence appears in its validated section below. The latest green source is now Patch 63/run #367.
+- **Historical status snapshot (superseded):** the earlier note for workflow #355 captured it before completion. Run #355 later passed; Patch 58's final evidence appears in its validated section below. The latest green source is now Patch 64/run #368.
 - Windows run #349 cleanly replayed patches 01–54 from the pinned `master` baseline, passed exact source comparison, portable logic, both DTW suites, ATL/CComObject/process tests, ONNX/VAD setup, DirectCompute shader compile/regeneration, source packaging, WebView2/editor validation, main app/examples and managed interop builds, and built both Vulkan CLIs.
 - Both optional Vulkan engine packages passed: classic whisper.cpp Vulkan CLI and isolated transcribe.cpp GGUF/Vulkan CLI including its `--help` smoke test.
 - Linux passed the portable, management-layer, engine-manifest and Stage 3 suites under ASan/UBSan.
@@ -394,10 +394,15 @@ Patch 64 is being implemented on top of Patch 63. It reuses the `writeRange` out
 
 
 
-## Patch 65 — serializer benchmark (design only)
+## Patch 65 — serializer benchmark (implementation candidate; reliability validation pending)
 
-Add an opt-in benchmark comparing the pre-Patch64 serializer and current implementation on identical prebuilt cues and a non-allocating hash/count sink. Require exact output parity before timing. Use warm-up and repeated batches; report median/spread and throughput, plus allocation counts if reliably portable. No default app integration and no CI timing pass/fail threshold. No benchmark or measured improvement exists yet.
-
+- Added standalone files `Tools/SerializerBenchmark/main.cpp` and `README.md`; no production application path is changed.
+- The benchmark-only legacy formatter recreates the pre-Patch64 segment serialization path based on the exact historical file at `01ef2daaf7dd4c7acd69ac6b7bb3fc55d9b832a4`; the optimized implementation uses the current production header.
+- All four formats require complete-string byte equality plus non-allocating byte/hash parity before timing. Timed sink work is allocation-free; ordinary global C++ new/new[] allocation counting is performed separately.
+- GCC 14.2 optimized C++17 and ASan/UBSan builds passed locally on Linux x86_64. The default 50,000-cue run and a smaller sanitized run passed all format parity checks.
+- The reliability workflow now applies Patch 65 after Patch 64 and adds Windows MinGW and Linux ASan/UBSan build/run parity smokes. It does not impose a timing threshold.
+- MSVC and user-hardware validation are outstanding. Patch 64/run #368 remains the last fully green CI checkpoint.
+- Exploratory local allocations per serialization (pre-Patch64 → Patch64): Text 85,714 → 3; timestamped Text 250,000 → 4; SubRip 250,000 → 4; WebVTT 192,857 → 4. Timing spread was material; these values are not a cross-machine performance claim. The allocation counter covers ordinary C++ global new/new[] only, not aligned new or C allocation APIs.
 
 ## Patch 64 — serializer scratch-buffer reuse (CI-validated)
 
