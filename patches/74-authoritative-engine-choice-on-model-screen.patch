@@ -1,7 +1,7 @@
 diff --git a/Examples/WhisperDesktop/ManagementLayer.h b/Examples/WhisperDesktop/ManagementLayer.h
 --- a/Examples/WhisperDesktop/ManagementLayer.h
 +++ b/Examples/WhisperDesktop/ManagementLayer.h
-@@ -251,6 +251,15 @@
+@@ -251,5 +251,15 @@
  	constexpr bool isWhisperEngineChoiceValue( std::uint32_t value ) noexcept
  	{
  		return value <= lastWhisperEngineChoiceMax;
@@ -31,7 +31,6 @@ diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/
 +	CHECK( !modelScreenPrefersCrispAsr( 3u, 1u ) );
 +	CHECK( modelScreenPrefersCrispAsr( 0xFFFFFFFFu, 1u ) );
 +	CHECK( !modelScreenPrefersCrispAsr( 0xFFFFFFFFu, 0u ) );
-+
 diff --git a/Examples/WhisperDesktop/LoadModelDlg.cpp b/Examples/WhisperDesktop/LoadModelDlg.cpp
 --- a/Examples/WhisperDesktop/LoadModelDlg.cpp
 +++ b/Examples/WhisperDesktop/LoadModelDlg.cpp
