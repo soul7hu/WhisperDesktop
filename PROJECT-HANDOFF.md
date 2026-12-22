@@ -506,3 +506,11 @@ The production chunk loop was traced through WAV validation/slicing, request fin
 - Exact compiler diagnostic: `VulkanChunkRunner.h(356): error C2064`, because the extracted helper invoked the original stage callback with zero arguments while the existing callback contract and test supplied a `WPARAM`.
 - Correction: restore the original one-argument stage callback contract. The runner reports stage value `1`; the production dialog maps it to `transcribeStageVulkanRunning`, preserving the pre-extraction semantics. The Windows test callback remains compatible with its original signature.
 - This is a genuine compile integration issue, not a test assertion failure. The coverage is retained. Patch 50 validation remains pending a corrected full workflow run.
+
+### Patch 50 second CI failure and correction — December 22, 2026
+
+- Workflow #334 / run ID `50930349926`: Linux ASan/UBSan passed all 12 steps and the Windows ATL integration test compiled successfully. The main Windows application compile then failed on a local name collision: the old `CString chunkSkipReason` was shadowed by a new `std::wstring chunkSkipReason` introduced at the extracted call site.
+- Correction: renamed only the new local/result argument to `chunkRunnerSkipReason`; the original CString used by the existing UI fallback path remains unchanged.
+- The ATL test build emitted C4244 warnings where ASCII chunk identifiers were narrowed from `wchar_t` through iterator conversion. The test now uses an explicit ASCII-only conversion helper for the synthetic chunk filenames, avoiding implicit narrowing.
+- Added the new WTL-free `VulkanChunkRunner.h` to the Visual Studio project and Header Files filter so it appears in the solution alongside its owning dialog.
+- Patch 50 remains unvalidated until a corrected full workflow run passes both jobs and uploads artifacts.

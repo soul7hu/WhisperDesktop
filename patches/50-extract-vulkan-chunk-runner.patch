@@ -424,7 +424,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +		chunkRequest.outputFormat = static_cast<int>( format );
 +		chunkRequest.jobId = transcribeArgs.jobId;
 +
-+		std::wstring chunkNotes, chunkSkipReason;
++		std::wstring chunkNotes, chunkRunnerSkipReason;
 +		auto runChunkProcess = []( const std::wstring& command, const std::wstring& directory,
 +			const VulkanCli::Options&, bool, const std::atomic<bool>& cancel, DWORD& childExitCode,
 +			auto&& onLine ) -> HRESULT
@@ -434,7 +434,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +		};
 +		chunkHr = VulkanChunkRunner::run( chunkRequest, transcribeArgs.cancelRequested,
 +			resumeWorkspaceLease, resumeWorkspaceDirectory, chunkedCues, chunkNotes,
-+			chunkSkipReason, chunkStopped, runChunkProcess,
++			chunkRunnerSkipReason, chunkStopped, runChunkProcess,
 +			[ this ]( WPARAM stage ) { postJobStage( stage == 1 ? transcribeStageVulkanRunning : stage ); },
  			[ this ]( double value ) { progressCallback( value ); } );
 +		if( !chunkNotes.empty() )
@@ -446,6 +446,15 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  
  		if( chunkHr == S_OK && !chunkStopped )
  		{
+@@ -3040,7 +2685,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
+ 			exitCode = 0;
+ 		}
+ 		else if( chunkHr == S_FALSE )
+-			transcribeArgs.vulkanSkipReason = chunkSkipReason;
++			transcribeArgs.vulkanSkipReason = chunkRunnerSkipReason;
+ 	}
+ 	else
+ 	{
 diff --git a/Examples/WhisperDesktop/VulkanChunkRunner.h b/Examples/WhisperDesktop/VulkanChunkRunner.h
 new file mode 100644
 --- /dev/null
@@ -938,6 +947,30 @@ new file mode 100644
 +		}
 +	}
 +} }
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+@@ -111,6 +111,7 @@
+     <ClInclude Include="Utils\LanguageDropdown.h" />
+     <ClInclude Include="LoadModelDlg.h" />
+     <ClInclude Include="TranscribeDlg.h" />
++    <ClInclude Include="VulkanChunkRunner.h" />
+     <ClInclude Include="TranscriptEditor.h" />
+     <ClInclude Include="OutputPath.h" />
+     <ClInclude Include="OutputTransaction.h" />
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+@@ -60,6 +60,9 @@
+     <ClInclude Include="TranscribeDlg.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
++    <ClInclude Include="VulkanChunkRunner.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
+     <ClInclude Include="TranscriptEditor.h"><Filter>Header Files</Filter></ClInclude>
+     <ClInclude Include="OutputPath.h">
+       <Filter>Header Files</Filter>
 diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlModuleTests.cpp
 --- a/Tools/AtlModuleTests/AtlModuleTests.cpp
 +++ b/Tools/AtlModuleTests/AtlModuleTests.cpp
@@ -957,7 +990,7 @@ diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlM
  
  namespace
  {
-@@ -507,6 +509,206 @@ namespace
+@@ -507,6 +509,214 @@ namespace
  		JobWorkspace::cleanupCompletedWorkspace( directory );
  	}
  
@@ -1018,6 +1051,14 @@ diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlM
 +		request.baseOptions.model = L"mock-model.bin";
 +		request.baseOptions.language = "en";
 +
++		auto toAscii = []( const std::wstring& value )
++		{
++			std::string converted;
++			converted.reserve( value.size() );
++			for( const wchar_t character : value )
++				converted.push_back( static_cast<char>( character ) );
++			return converted;
++		};
 +		std::map<std::string, unsigned> processCounts;
 +		std::string chunkOneMode = "valid";
 +		auto mockProcess = [&]( const std::wstring&, const std::wstring& directory,
@@ -1026,7 +1067,7 @@ diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlM
 +		{
 +			CHECK( !gguf );
 +			CHECK( !cancel.load( std::memory_order_acquire ) );
-+			const std::string stem( invocation.outputPrefix.begin(), invocation.outputPrefix.end() );
++			const std::string stem = toAscii( invocation.outputPrefix );
 +			++processCounts[ stem ];
 +			const std::string content = stem == "chunk-0000" ?
 +				"1\n00:00:10,000 --> 00:00:12,000\nfirst chunk\n\n" :
@@ -1130,8 +1171,8 @@ diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlM
 +		{
 +			CHECK( gguf );
 +			CHECK( !cancel.load( std::memory_order_acquire ) );
-+			const std::string stem( invocation.outputPrefix.begin(), invocation.outputPrefix.end() );
-+			const std::string waveName( invocation.input.begin(), invocation.input.end() );
++			const std::string stem = toAscii( invocation.outputPrefix );
++			const std::string waveName = toAscii( invocation.input );
 +			++ggufProcessCounts[ stem ];
 +			const std::string text = stem == "chunk-0000" ? "first GGUF chunk" : "second GGUF chunk";
 +			const std::string row = "{\"file\":\"" + waveName +
@@ -1164,7 +1205,7 @@ diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlM
  	void testCrispAsrEngineLocator( const TempDirectory& temp )
  	{
  		const std::wstring root = temp.path;
-@@ -805,6 +1007,7 @@ int main( int argc, char** argv )
+@@ -805,6 +1015,7 @@ int main( int argc, char** argv )
  		testWavChunk( temp );
  		testJobWorkspace( temp );
  		testChunkRestartLifecycle( temp );

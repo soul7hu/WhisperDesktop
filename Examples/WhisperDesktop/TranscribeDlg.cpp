@@ -2657,7 +2657,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 		chunkRequest.outputFormat = static_cast<int>( format );
 		chunkRequest.jobId = transcribeArgs.jobId;
 
-		std::wstring chunkNotes, chunkSkipReason;
+		std::wstring chunkNotes, chunkRunnerSkipReason;
 		auto runChunkProcess = []( const std::wstring& command, const std::wstring& directory,
 			const VulkanCli::Options&, bool, const std::atomic<bool>& cancel, DWORD& childExitCode,
 			auto&& onLine ) -> HRESULT
@@ -2667,7 +2667,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 		};
 		chunkHr = VulkanChunkRunner::run( chunkRequest, transcribeArgs.cancelRequested,
 			resumeWorkspaceLease, resumeWorkspaceDirectory, chunkedCues, chunkNotes,
-			chunkSkipReason, chunkStopped, runChunkProcess,
+			chunkRunnerSkipReason, chunkStopped, runChunkProcess,
 			[ this ]( WPARAM stage ) { postJobStage( stage == 1 ? transcribeStageVulkanRunning : stage ); },
 			[ this ]( double value ) { progressCallback( value ); } );
 		if( !chunkNotes.empty() )
@@ -2685,7 +2685,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 			exitCode = 0;
 		}
 		else if( chunkHr == S_FALSE )
-			transcribeArgs.vulkanSkipReason = chunkSkipReason;
+			transcribeArgs.vulkanSkipReason = chunkRunnerSkipReason;
 	}
 	else
 	{

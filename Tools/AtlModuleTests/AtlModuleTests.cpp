@@ -566,6 +566,14 @@ namespace
 		request.baseOptions.model = L"mock-model.bin";
 		request.baseOptions.language = "en";
 
+		auto toAscii = []( const std::wstring& value )
+		{
+			std::string converted;
+			converted.reserve( value.size() );
+			for( const wchar_t character : value )
+				converted.push_back( static_cast<char>( character ) );
+			return converted;
+		};
 		std::map<std::string, unsigned> processCounts;
 		std::string chunkOneMode = "valid";
 		auto mockProcess = [&]( const std::wstring&, const std::wstring& directory,
@@ -574,7 +582,7 @@ namespace
 		{
 			CHECK( !gguf );
 			CHECK( !cancel.load( std::memory_order_acquire ) );
-			const std::string stem( invocation.outputPrefix.begin(), invocation.outputPrefix.end() );
+			const std::string stem = toAscii( invocation.outputPrefix );
 			++processCounts[ stem ];
 			const std::string content = stem == "chunk-0000" ?
 				"1\n00:00:10,000 --> 00:00:12,000\nfirst chunk\n\n" :
@@ -678,8 +686,8 @@ namespace
 		{
 			CHECK( gguf );
 			CHECK( !cancel.load( std::memory_order_acquire ) );
-			const std::string stem( invocation.outputPrefix.begin(), invocation.outputPrefix.end() );
-			const std::string waveName( invocation.input.begin(), invocation.input.end() );
+			const std::string stem = toAscii( invocation.outputPrefix );
+			const std::string waveName = toAscii( invocation.input );
 			++ggufProcessCounts[ stem ];
 			const std::string text = stem == "chunk-0000" ? "first GGUF chunk" : "second GGUF chunk";
 			const std::string row = "{\"file\":\"" + waveName +

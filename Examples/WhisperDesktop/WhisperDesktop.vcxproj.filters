@@ -60,6 +60,9 @@
     <ClInclude Include="TranscribeDlg.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="VulkanChunkRunner.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="TranscriptEditor.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="OutputPath.h">
       <Filter>Header Files</Filter>
