@@ -4,7 +4,7 @@ Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
 Last fully CI-verified checkpoint: `d1a5443f4442f196fb0ec23f80bbef0a80b804fe` (patches 01–63; run #367 succeeded).
-Current next stage: implement Patch 64 serializer scratch-buffer reuse. Patch 63/run #367 is fully validated and remains the last green source checkpoint until Patch 64's own workflow succeeds. Keep `master` untouched and preserve the pinned clean-build base.
+Current implementation candidate: Patch 64 (`9e02868c647dde489ae6ea8580a159ff3baa31c0`); [workflow #368](https://github.com/soul7hu/WhisperDesktop/actions/runs/51105471575) is in progress. Patch 63/run #367 remains the latest fully validated checkpoint until #368 succeeds. Keep `master` untouched and preserve the pinned clean-build base.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; intentionally retained).
 Live `master` tip (read-only): `b90dbff945b284460d75eb6087b29cd55e5d868c` (one commit after the pinned clean-build base; changes only `Examples/WhisperDesktop/WhisperDesktop.rc` to version 1.0.0). The candidate RC is also version 1.0.0; run #354's clean replay and exact source comparison passed. Do not rebase the patch stack automatically.
 
@@ -1013,21 +1013,9 @@ Review whether `TranscriptSerializer::writeModel` needs its temporary `std::vect
 
 Patch 62 was validated by run #365. Patch 63 was validated by run #367; its complete evidence, artifacts and source archive notes follow in §43.
 
-## Patch 64 — serializer scratch-buffer reuse (implementation candidate)
+## Patch 64 — serializer scratch-buffer reuse (run #368 in progress)
 
-The current shared `TranscriptSerializer::detail::writeRange` creates a fresh `std::string line` inside the cue loop. Timestamp formatting also returns temporary strings, while `appendPadded` currently uses `std::to_string`. A narrow follow-up could reduce per-cue heap churn by:
-
-- Moving the output line buffer outside the cue loop and clearing it for reuse.
-- Replacing temporary-returning timestamp formatting with an `appendTimestamp(std::string&, ...)` helper.
-- Appending unsigned decimal fields directly into the destination buffer using a small stack digit array (no per-number string allocation).
-- Keeping the existing public `write(CueView*)`, `writeModel(TranscriptModel::Cue*)` and `writeSegments(sSegment*)` adapter APIs unchanged.
-- Preserving BOM, CRLF, punctuation, timestamp truncation, minimum two-digit hours (uncapped above 99), cue numbering, UTF-8 bytes, sink call ordering and early-stop behavior exactly.
-
-This is a performance/allocation-churn hypothesis, not a measured result. Do not claim a speed improvement without measurement. Add or retain golden-byte tests for all four formats, including 0/1/99/100+ hour timestamps, leading whitespace, empty cues and failing sinks. Patch 64 must not change word-level SRT/DTW or the file-write/error/cancellation contract.
-
-Patch 63 passed run #367. Patch 64 implementation is now the next source change; keep Patch 63/run #367 as the latest green checkpoint until Patch 64 passes its complete reliability workflow.
-
-
+Patch 64 is committed as `9e02868c647dde489ae6ea8580a159ff3baa31c0`. It reuses one output line buffer in `writeRange`, appends timestamps directly and formats numbers through a bounded stack digit array. Portable golden tests cover all four formats and timestamp boundaries through `uint64_t` maximum. See §45 for the exact validation state.
 ## Patch 63 package inspection — source handoff files
 
 The successful run #367 source wrapper (artifact `17565096954`) was inspected. The nested archive contains Patch 63 and the core project/testing/architecture handoff files, but it does not contain the separate `REVIEWS-AND-AUDITS.md` or `docs/UPSTREAM_MAINTENANCE.md`. These files are present in the repository branch; they were not copied into the clean reconstructed tree by the existing package script.
@@ -1070,3 +1058,26 @@ Patch 64 review target: reuse one scratch output string per `writeRange` invocat
 ## Patch 64 implementation checkpoint — December 22, 2026
 
 Patch 64 is being implemented now on the candidate branch. Scope is limited to `TranscriptSerializer::detail::writeRange`: reuse one output line buffer for the cue loop, append timestamps directly into that buffer and format unsigned integers through a stack digit buffer. Keep the existing public CueView, TranscriptModel and Whisper segment adapters unchanged. Preserve output bytes, BOM, CRLF, leading-whitespace rules, millisecond truncation, minimum two-digit uncapped hours, cue indices, sink call order and early-stop behavior. Add golden-byte tests for all four formats and timestamp boundaries, including the `uint64_t` maximum. No word-level SRT/DTW or file-write/cancellation semantics change. Source commit and reliability run will be recorded when created.
+
+
+## 45. Patch 64 implementation and current validation
+
+## Patch 64 — serializer scratch-buffer reuse (source candidate; run #368 pending)
+
+- Source commit: `9e02868c647dde489ae6ea8580a159ff3baa31c0`; [reliability workflow #368](https://github.com/soul7hu/WhisperDesktop/actions/runs/51105471575).
+- Reworked `TranscriptSerializer::detail::writeRange` to allocate its `std::string line` once per writer invocation and clear/reuse it for each cue.
+- Replaced return-by-value timestamp strings with `appendTimestamp(std::string&, ...)`, which appends fields directly into the reusable line buffer.
+- Replaced `std::to_string` for timestamp fields and SubRip cue numbers with `appendUnsigned`, using a 20-byte stack digit buffer (maximum decimal width of `uint64_t`) and direct appends to the output string.
+- Existing `write(CueView*)`, `writeModel(TranscriptModel::Cue*)`, and `writeSegments(sSegment*)` adapter APIs remain unchanged. Word-level SRT/DTW and file-write/cancellation semantics are untouched.
+- Added portable golden tests for Text, timestamped Text, SubRip and WebVTT with zero/999 ms, 98:59:59.999 → 99:00:00.000 rollover, 100-hour output, and maximum `uint64_t` time (`512409557:36:10.955`). A sink early-stop assertion checks that the reusable view is consumed synchronously and stops on the expected cue.
+- No performance improvement is claimed; this patch only removes explicit per-cue temporary timestamp/number/line strings. Benchmark later if a measured speed claim is needed.
+
+### Run #368 — current validation state
+- [Reliability workflow #368](https://github.com/soul7hu/WhisperDesktop/actions/runs/51105471575) is **in progress** against `9e02868c647dde489ae6ea8580a159ff3baa31c0`.
+- Windows job `157811607078`: initial portable logic tests passed; .NET SDK setup was in progress at the latest check. Clean reconstruction, patches 01–64 replay, exact source parity, DTW/ATL, DirectCompute, app/interop, Vulkan CLI builds, source archive packaging and uploads are pending.
+- Linux job `157811606062`: portable tests compiled, management-layer tests compiled and ran successfully, engine-manifest tests compiled; Stage 3 test compilation was in progress under ASan/UBSan. Remaining sanitizer tests are pending.
+- No Patch 64 artifacts are available yet. Keep Patch 63/run #367 as the latest fully validated checkpoint until run #368 completes both jobs and uploads.
+
+### Source archive continuity fix
+- Workflow-only commit `0c0918fc61780dfccb2d6611e5a1ea2ae7e79fbb` copies all seven continuity files from the candidate checkout into the reconstructed source archive and checks their presence. Run #368 is the first run expected to verify this packaging fix; the run #367 artifact itself remains unchanged.
+

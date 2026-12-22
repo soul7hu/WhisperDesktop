@@ -178,3 +178,11 @@ a routine update.
 - Report artifact [17563833140](https://github.com/soul7hu/WhisperDesktop/actions/runs/51098455368/artifacts/17563833140), 2,798 bytes, SHA-256 `e9bdd78378fae69c5835df3abd0ee44a9c3cabef2a5a3b2eb7382b03f47731cf`.
 - Findings remain the whisper.cpp development-branch delta (305 commits / 296 code-path changes; stable v1.9.6 unchanged) and Silero VAD v6.3 (local pin v6.2.1 unchanged). Const-me still has zero relevant engine-code changes; the other checked pins remain current.
 - No source, model, engine or runtime pins were changed.
+
+
+## 12. Watcher run #66 — December 22, 2026
+
+- [Run #66](https://github.com/soul7hu/WhisperDesktop/actions/runs/51105471221) completed successfully with the latest upstream pin comparison.
+- Report artifact [17567730188](https://github.com/soul7hu/WhisperDesktop/actions/runs/51105471221/artifacts/17567730188), 2,798 bytes, SHA-256 `46058af02898c711e950baa40391e7a9d6c07955b3fc20c3090f564a00047e3a`.
+- The watcher reported zero failed checks. Keep upstream findings review-only; do not infer an upgrade is required from the presence of a new development commit.
+- No model, source, engine or runtime pins were changed by this watcher run.

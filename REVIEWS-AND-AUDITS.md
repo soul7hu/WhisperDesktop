@@ -2,7 +2,7 @@
 
 Last reconciled: 2026-12-22  
 Candidate branch: `test/reliability-patches`  
-Latest fully CI-verified source commit: `d1a5443f4442f196fb0ec23f80bbef0a80b804fe` (Patch 63; run #367 succeeded).
+Latest fully CI-verified source commit: `d1a5443f4442f196fb0ec23f80bbef0a80b804fe` (Patch 63; run #367 succeeded). Current unverified candidate: Patch 64, `9e02868c647dde489ae6ea8580a159ff3baa31c0` (run #368).
 Pinned clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`; live `master` tip is `b90dbff945b284460d75eb6087b29cd55e5d868c` (version-only RC update to 1.0.0).
 
 This index records the review/audit work already represented in the repository. It distinguishes (a) historical review snapshots, (b) changes actually present in the current candidate patch stack, and (c) validation that still requires real audio or the user's hardware. A finding from an old report is not automatically a current bug.
@@ -361,3 +361,10 @@ Patch 64 remains review-only: reuse `writeRange` scratch storage and append time
 ## December 22, 2026 — Patch 64 implementation begins
 
 Patch 63/run #367 is the latest fully validated checkpoint. Patch 64 is now being implemented as a narrow `TranscriptSerializer::detail::writeRange` allocation-churn reduction: one reusable line buffer, direct timestamp appends and stack-buffer unsigned integer formatting. Existing public adapters and exact output bytes must remain unchanged. Golden tests will cover all formats, zero/99/100+ hour boundaries, maximum `uint64_t` and sink early-stop. No measured performance improvement is claimed; benchmark only after the byte-parity and full reliability gates pass.
+
+
+## December 22, 2026 — Patch 64 source review and CI status
+
+Patch 64 source commit `9e02868c647dde489ae6ea8580a159ff3baa31c0` reuses one `writeRange` line buffer, appends timestamp components directly and uses a bounded 20-byte stack buffer for decimal unsigned values. It adds portable golden tests for all four formats, hour rollover, 100+ hour timestamps, maximum `uint64_t` time and early sink stop. Existing adapter APIs and word-level SRT/DTW remain unchanged.
+
+[Run #368](https://github.com/soul7hu/WhisperDesktop/actions/runs/51105471575) is in progress. Windows job `157811607078` passed initial portable logic tests and was setting up .NET SDK. Linux job `157811606062` compiled the portable tests, passed management-layer tests and was compiling Stage 3 tests under ASan/UBSan. Patch 63/run #367 remains the latest fully validated checkpoint until #368 completes.

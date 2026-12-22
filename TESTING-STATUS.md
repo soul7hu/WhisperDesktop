@@ -3,7 +3,7 @@
 Last reconciled: 2026-12-22  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Last fully verified source commit: `d1a5443f4442f196fb0ec23f80bbef0a80b804fe` (Patch 63; workflow #367 succeeded). Next review target: Patch 64 serializer scratch-buffer reuse.
+Last fully verified source commit: `d1a5443f4442f196fb0ec23f80bbef0a80b804fe` (Patch 63; workflow #367 succeeded). Current unverified candidate: Patch 64, `9e02868c647dde489ae6ea8580a159ff3baa31c0`, workflow #368.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Live `master` is `b90dbff945b284460d75eb6087b29cd55e5d868c` and contains the v1.0.0 resource-version update; candidate version is also 1.0.0 and run #354 exact parity passed.
 
 This branch is a **test candidate**, not a stable release. `master` remains untouched.
@@ -337,7 +337,7 @@ Run #365 completed successfully. Windows job `157770403557` and Linux ASan/UBSan
 - Patch 62/run #365 remains the latest green checkpoint until run #367 fully passes and both artifacts are uploaded.
 
 
-## Patch 64 — serializer scratch-buffer reuse (implementation candidate)
+## Patch 64 — serializer scratch-buffer reuse (validation pending, run #368)
 
 The current shared `TranscriptSerializer::detail::writeRange` creates a fresh `std::string line` inside the cue loop. Timestamp formatting also returns temporary strings, while `appendPadded` currently uses `std::to_string`. A narrow follow-up could reduce per-cue heap churn by:
 
@@ -371,3 +371,24 @@ Patch 64 is review-only: reuse the serializer's scratch buffer and append timest
 ## Patch 64 implementation candidate — validation pending
 
 Patch 64 is being implemented on top of Patch 63. It reuses the `writeRange` output string and appends timestamp/unsigned-number components directly, avoiding a fresh line string and `std::to_string`/timestamp return strings per cue. Existing public adapter APIs and output formatting semantics are preserved. Portable golden-byte tests cover Text, timestamped Text, SRT and WebVTT with boundary timestamps, including 99-to-100-hour rollover and maximum `uint64_t`, plus sink early-stop. Patch 63/run #367 remains the latest validated checkpoint until Patch 64's run succeeds.
+
+
+## Patch 64 — serializer scratch-buffer reuse (source candidate; run #368 pending)
+
+- Source commit: `9e02868c647dde489ae6ea8580a159ff3baa31c0`; [reliability workflow #368](https://github.com/soul7hu/WhisperDesktop/actions/runs/51105471575).
+- Reworked `TranscriptSerializer::detail::writeRange` to allocate its `std::string line` once per writer invocation and clear/reuse it for each cue.
+- Replaced return-by-value timestamp strings with `appendTimestamp(std::string&, ...)`, which appends fields directly into the reusable line buffer.
+- Replaced `std::to_string` for timestamp fields and SubRip cue numbers with `appendUnsigned`, using a 20-byte stack digit buffer (maximum decimal width of `uint64_t`) and direct appends to the output string.
+- Existing `write(CueView*)`, `writeModel(TranscriptModel::Cue*)`, and `writeSegments(sSegment*)` adapter APIs remain unchanged. Word-level SRT/DTW and file-write/cancellation semantics are untouched.
+- Added portable golden tests for Text, timestamped Text, SubRip and WebVTT with zero/999 ms, 98:59:59.999 → 99:00:00.000 rollover, 100-hour output, and maximum `uint64_t` time (`512409557:36:10.955`). A sink early-stop assertion checks that the reusable view is consumed synchronously and stops on the expected cue.
+- No performance improvement is claimed; this patch only removes explicit per-cue temporary timestamp/number/line strings. Benchmark later if a measured speed claim is needed.
+
+### Run #368 — current validation state
+- [Reliability workflow #368](https://github.com/soul7hu/WhisperDesktop/actions/runs/51105471575) is **in progress** against `9e02868c647dde489ae6ea8580a159ff3baa31c0`.
+- Windows job `157811607078`: initial portable logic tests passed; .NET SDK setup was in progress at the latest check. Clean reconstruction, patches 01–64 replay, exact source parity, DTW/ATL, DirectCompute, app/interop, Vulkan CLI builds, source archive packaging and uploads are pending.
+- Linux job `157811606062`: portable tests compiled, management-layer tests compiled and ran successfully, engine-manifest tests compiled; Stage 3 test compilation was in progress under ASan/UBSan. Remaining sanitizer tests are pending.
+- No Patch 64 artifacts are available yet. Keep Patch 63/run #367 as the latest fully validated checkpoint until run #368 completes both jobs and uploads.
+
+### Source archive continuity fix
+- Workflow-only commit `0c0918fc61780dfccb2d6611e5a1ea2ae7e79fbb` copies all seven continuity files from the candidate checkout into the reconstructed source archive and checks their presence. Run #368 is the first run expected to verify this packaging fix; the run #367 artifact itself remains unchanged.
+

@@ -359,7 +359,7 @@ Patch 63 (`d1a5443f4442f196fb0ec23f80bbef0a80b804fe`) passed [reliability run #3
 
 The source ZIP packager has been corrected in workflow-only commit `0c0918fc61780dfccb2d6611e5a1ea2ae7e79fbb` to include all seven continuity handoffs from the candidate branch and assert they exist. This will be checked in the next reliability run.
 
-## Patch 64 — serializer scratch-buffer reuse (review only)
+## Patch 64 — serializer scratch-buffer reuse (implementation candidate; run #368 pending)
 
 The next safe optimization is to retain one output `std::string` across the `writeRange` cue loop and append timestamps and unsigned numbers directly into it rather than allocate temporary strings per field. Preserve all existing bytes, leading-whitespace rules, BOM, line endings, timestamp truncation, uncapped hours above 99, sink order and early-stop behavior. Keep the public CueView, model and Whisper segment adapters unchanged. Add golden tests for all four formats, including 0/1/99/100+ hour boundaries and failed sinks. Do not claim a speed improvement without a benchmark. Patch 64 has not been implemented.
 
@@ -367,3 +367,10 @@ The next safe optimization is to retain one output `std::string` across the `wri
 ## Patch 64 implementation checkpoint — December 22, 2026
 
 Patch 64 is the next narrow serializer optimization after Patch 63/run #367 passed. It reuses the line buffer in `TranscriptSerializer::detail::writeRange` and appends timestamp and integer fields directly, avoiding per-cue temporary strings. Preserve all formatting bytes and sink semantics; keep the existing three writer adapters, word-level SRT/DTW and file transaction untouched. Portable golden tests cover all four formats, timestamp rollover at 99/100 hours, maximum `uint64_t` and early sink failure. Do not claim a speed improvement without measurement. Patch 63 remains the last green checkpoint until Patch 64's own run passes.
+
+
+## Patch 64 — implementation and validation checkpoint
+
+Patch 64 (`9e02868c647dde489ae6ea8580a159ff3baa31c0`) now reuses the serializer line buffer across cues and appends timestamps and unsigned numbers directly. It removes explicit per-cue string-return temporaries while preserving the public writer adapter APIs. Portable golden tests cover all four output formats, exact CRLF/BOM output, timestamp boundaries through maximum `uint64_t`, and synchronous sink early stop.
+
+[Run #368](https://github.com/soul7hu/WhisperDesktop/actions/runs/51105471575) is in progress: Windows has passed initial portable logic and is setting up .NET; Linux has passed management-layer tests and is compiling Stage 3 tests under sanitizers. Run #367/Patch 63 remains the last green checkpoint until full run #368 succeeds. No measured performance improvement is claimed.
