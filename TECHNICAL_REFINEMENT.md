@@ -153,3 +153,12 @@ Next focus: engine-choice transitions and strict per-engine settings isolation a
 - At the latest recorded checkpoint, Windows has 20 successful steps and no failed step; it is building the optional whisper.cpp Vulkan tool. The transcribe.cpp Vulkan CLI, binary collection, and both artifact uploads are still pending. Do not mark Patch 73 green until run #382 completes successfully.
 - The corrected Patch 73 replay file now inserts the stateful test block before the final test-result print; it was reconstructed against the parent source and byte-compared with the branch test source before the repair commit.
 
+
+ 
+## Patch 73 technical closeout — workflow #382
+
+- Patch 73 candidate `f9c86bf4e51d330ce4079e3e10ab4ae8b96b979d` passed [workflow #382](https://github.com/soul7hu/WhisperDesktop/actions/runs/51177979407) on both Windows x64 (`158064769608`) and Linux ASan/UBSan (`158064768884`).
+- The stateful management test covers engine transitions and preservation of separate classic-GGML, GGUF, and CrispASR configuration snapshots through restoration and Auto selection. No product runtime behavior was changed by Patch 73.
+- Final artifacts: x64 `17599091993` (39,509,387 bytes; SHA-256 `93a613e1b7fc358d67a67ce6c6568fcd9f786b30c8a4564f6c9f8674363ab263`); source `17599846836` (14,031,584 bytes; SHA-256 `576b31678fca6dbc068b035b32a36f264f8d350d27dcb208b825d7e2d05ba91b`).
+- Follow-up should now trace the state machine through the real MFC dialog and registry persistence code. Prioritize source-backed gaps in preference write order, CrispASR restoration, classic/GGUF profile isolation, legacy key fallback, and model-load re-entry. Do not make load-time Built-in GPU settings appear live, and do not change the working DirectCompute path.
+- Local Windows UI, registry-session, RTX 3050 Ti, and real-audio tests are still not represented by this hosted CI result.
