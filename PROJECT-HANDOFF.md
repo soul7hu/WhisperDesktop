@@ -1144,3 +1144,35 @@ Next action: inspect the Patch 65 reliability run. If it passes, record the exac
 - Correction: commit `3026e165c47069f9d76b15dea4774ad9d64c9572` removes the Markdown README from `patches/expected-files.txt`, keeps `main.cpp`, and updates the handoffs. Run #369 tests the pre-correction commit and is not a green Patch 65 result.
 
 The corrected branch requires a fresh push-triggered reliability run. Do not mark Patch 65 validated until the Windows replay/source-parity and benchmark smoke, the Linux sanitizer benchmark smoke, and downstream packaging/artifact steps all pass.
+
+## Current handoff — December 22, 2026 (Patch 65 validated)
+
+**Repository:** `soul7hu/WhisperDesktop`  
+**Working branch:** `test/reliability-patches`  
+**Branch tip before this handoff update:** `8b7a52475f97b2c31783d9ba818a720f287ff198`  
+**Validated source commit:** `8b7a52475f97b2c31783d9ba818a720f287ff198`  
+**Reliability workflow:** https://github.com/soul7hu/WhisperDesktop/actions/runs/51121714711  
+**Result:** success; Windows x64 and Linux ASan/UBSan jobs both green.
+
+Patch 65 adds an opt-in serializer benchmark at `Tools/SerializerBenchmark/`, plus the replay patch and workflow smoke gates. The README is intentionally not in the compiled-source manifest; `main.cpp` is. Run #369 is the superseded failed attempt caused by the README/source-manifest mismatch; run #370 validates the corrected source set.
+
+### Continuity rules
+
+- Keep `master` untouched; continue only on `test/reliability-patches`.
+- Re-fetch the live branch SHA before every write and use an expected-SHA lease.
+- Update the matching handoff/status/review file in the same commit as meaningful implementation or validation work.
+- Preserve the complete ordered patch replay. Do not renumber or rewrite historical patches to make the chain look cleaner.
+- Do not use CI benchmark timings as a performance claim. The benchmark checks output parity; timing is exploratory.
+- Do not repeat already implemented Stage 2 adapter extraction, Stage 3 journal foundations, or Stage 4 A/B audio review without identifying a concrete uncovered acceptance criterion.
+
+### Source inventory confirmed on this branch
+
+Engine planning/dispatch and process adapters: `.github/crispasr.lock.json`, `Examples/WhisperDesktop/CrispAsrCommand.h`, `Examples/WhisperDesktop/CrispAsrEngineLocator.h`, `Examples/WhisperDesktop/CrispAsrProcessAdapter.h`, `Examples/WhisperDesktop/EngineDispatcher.h`, `Examples/WhisperDesktop/EngineManifest.h`, `Examples/WhisperDesktop/TranscribeCppVulkanEngine.h`, `Examples/WhisperDesktop/VulkanEngineLocator.h`, `Examples/WhisperDesktop/VulkanEngineProcess.h`, `Examples/WhisperDesktop/WhisperCppVulkanEngine.h`, `Examples/WhisperDesktop/WindowsEngineManifest.h`, `Examples/WhisperDesktop/WindowsVulkanEngineLocator.h`, `Tools/PortableTests/EngineManifestTests.cpp`, `docs/CRISPASR_UPDATING.md`, `patches/14-crispasr-engine.patch`, `patches/15-crispasr-model-selection.patch`, `patches/16-crispasr-backend-detection.patch`, `patches/17-crispasr-thewhisper-backend.patch`, `patches/35-crispasr-adapter-dispatch.patch`, `patches/36-crispasr-command-builder.patch`, `patches/38-crispasr-settings-resolution.patch`, `patches/39-crispasr-model-restoration-guard.patch`, `patches/40-crispasr-process-result-classifier.patch`, `patches/42-crispasr-engine-locator.patch`, `patches/52-crispasr-process-adapter.patch`, `tools/update-crispasr.ps1`.
+
+Job journal/checkpoint modules: `Examples/WhisperDesktop/JobJournal.h`, `Examples/WhisperDesktop/JobJournalStore.h`, `patches/49-stage3-checkpoint-restart-integration.patch`.
+
+Audio review modules/tests: `Examples/WhisperDesktop/AudioReview.h`, `Examples/WhisperDesktop/AudioReviewStorage.h`, `Examples/WhisperDesktop/AudioVerify.h`, `Tools/PortableTests/AudioVerifyTests.h`.
+
+### Next stage
+
+Audit user-visible engine selection/configuration end to end. Confirm whether each backend engine can be selected, configured, started, observed, cancelled, and resumed through the current UI. Record a table of visible controls → engine-plan fields → adapter → test coverage before modifying code. Then implement the smallest missing UI integration slice. Manual Windows/MSVC and user's local GPU/audio validation remain separate release checks.

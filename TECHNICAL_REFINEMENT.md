@@ -29,3 +29,9 @@ g++ -std=c++17 -O2 Tools/PortableTests/main.cpp -o portable-tests
 ```
 
 On Windows, compare transcript-only review with audio-assisted review using the same recording. Include timestamped TXT, segment SRT and VTT; test a known acronym, a multiword alias, a mismatching second decode, Cancel, repeated saves, filename collisions and a recording above the 90-minute limit. Listen to every accepted correction. The second pass does not replace human review.
+
+## Status reconciliation — December 22, 2026
+
+The current branch already contains the engine adapter/dispatch groundwork, job journal/checkpoint groundwork, and integrated A/B audio-review/uncertain-span reporting. See `ARCHITECTURE-OVERHAUL.md` and the dated project handoff for the concrete source inventory. Earlier lines calling those extractions the next step are historical and must not be used as the current next action without re-checking the source tree.
+
+Patch 65 is fully green in reliability run #370 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51121714711), including Windows x64 and Linux ASan/UBSan. The next architectural task is to audit the user-facing engine selection/configuration/run-control path against the backend manifest, plan, and adapters. Manual Windows/MSVC, real-audio playback/review, and local GPU validation remain outstanding.

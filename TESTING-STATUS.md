@@ -417,3 +417,19 @@ Patch 64 is being implemented on top of Patch 63. It reuses the `writeRange` out
 ### Patch 65 CI attempt #369 — superseded
 
 Run #369 tested pre-correction commit `a6a49f2891e4ca2475f9091c57a3149a2aa2788b`. Patch replay through Patch 65 succeeded. The Windows job then failed at exact source-manifest parity because `Tools/SerializerBenchmark/README.md` was incorrectly listed as a compiled-source manifest entry; the Linux ASan/UBSan job and benchmark parity smoke passed. The source-only manifest correction is in commit `3026e165c47069f9d76b15dea4774ad9d64c9572`: main.cpp remains covered, README remains in the replay patch but not the source manifest. A new run is required against the corrected branch.
+
+## December 22, 2026 — Patch 65 final CI status
+
+Run #370: **SUCCESS**
+
+- Workflow run: https://github.com/soul7hu/WhisperDesktop/actions/runs/51121714711
+- Tested commit: `8b7a52475f97b2c31783d9ba818a720f287ff198`
+- Run conclusion: `success`; all 2 workflow jobs completed successfully.
+- Windows x64: passed, including clean patch reconstruction/replay through Patch 65, source manifest parity, MinGW serializer benchmark parity smoke, main application/examples build, and the remaining Windows workflow steps.
+- Linux ASan/UBSan: passed, including sanitizer build/run of the serializer benchmark parity smoke and existing portable/management/Stage 3/engine-manifest suites.
+- Run #369 remains a superseded attempt: its Windows source-manifest check failed because README.md had incorrectly been listed as a source entry. The correction is in the source-manifest scope and run #370 verifies it.
+- Patch 65 is now fully validated by the repository reliability workflow. This does not constitute a manual test on the user's Windows/GPU machine or an audio-accuracy benchmark.
+
+### Next test focus
+
+Test user-facing engine selection/configuration and run lifecycle end-to-end. Add portable plan/selection tests for uncovered mappings; continue to require Windows CI for each source patch. Manual GPU, real-audio, playback and MSVC coverage remain outside hosted CI.

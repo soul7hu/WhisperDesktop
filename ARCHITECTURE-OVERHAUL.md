@@ -383,3 +383,34 @@ Patch 64 (`9e02868c647dde489ae6ea8580a159ff3baa31c0`) passed [reliability run #3
 ## Patch 65 — serializer benchmark (design only)
 
 Measure whether Patch 64 reduces allocations and improves throughput compared with the pre-Patch64 serializer. Use a separate opt-in benchmark, prebuilt identical cue data, and a non-allocating byte/hash sink. Require byte parity; warm both paths and report repeated median/spread, throughput and allocation counts/bytes if counted portably. Do not add a timing threshold to the main reliability CI, and do not claim a performance gain without measurements. Patch 65 is not implemented.
+
+## Implementation reconciliation — December 22, 2026
+
+This dated audit supersedes older "next stage" labels when they describe work already present in the current branch. It records source inventory and CI evidence; it does not claim that every end-user scenario has been manually exercised.
+
+### Confirmed implementation already present
+
+- **Engine-adapter/dispatch layer:** the branch contains the engine manifest/planning/dispatch and process-adapter modules. Representative files include `.github/crispasr.lock.json`, `Examples/WhisperDesktop/CrispAsrCommand.h`, `Examples/WhisperDesktop/CrispAsrEngineLocator.h`, `Examples/WhisperDesktop/CrispAsrProcessAdapter.h`, `Examples/WhisperDesktop/EngineDispatcher.h`, `Examples/WhisperDesktop/EngineManifest.h`, `Examples/WhisperDesktop/TranscribeCppVulkanEngine.h`, `Examples/WhisperDesktop/VulkanEngineLocator.h`, `Examples/WhisperDesktop/VulkanEngineProcess.h`, `Examples/WhisperDesktop/WhisperCppVulkanEngine.h`, `Examples/WhisperDesktop/WindowsEngineManifest.h`, `Examples/WhisperDesktop/WindowsVulkanEngineLocator.h`, `Tools/PortableTests/EngineManifestTests.cpp`, `docs/CRISPASR_UPDATING.md`, `patches/14-crispasr-engine.patch`, `patches/15-crispasr-model-selection.patch`, `patches/16-crispasr-backend-detection.patch`, `patches/17-crispasr-thewhisper-backend.patch`, `patches/35-crispasr-adapter-dispatch.patch`, `patches/36-crispasr-command-builder.patch`, `patches/38-crispasr-settings-resolution.patch`, `patches/39-crispasr-model-restoration-guard.patch`, `patches/40-crispasr-process-result-classifier.patch`, `patches/42-crispasr-engine-locator.patch`, `patches/52-crispasr-process-adapter.patch`, `tools/update-crispasr.ps1`. Keep this as implemented backend groundwork; do not restart the adapter extraction merely because earlier roadmap text still calls it the next Stage 2 item.
+- **Journal/resume groundwork:** the branch contains these job-journal/checkpoint files: `Examples/WhisperDesktop/JobJournal.h`, `Examples/WhisperDesktop/JobJournalStore.h`, `patches/49-stage3-checkpoint-restart-integration.patch`. This is implementation inventory, not proof of manual crash/restart validation on the user's Windows machine.
+- **Audio verification and review:** `AudioVerify.h` produces verification/report data; `AudioReview.h` describes review items including paired A/B audio; `AudioReviewStorage.h` preserves clip files; `TranscribeDlg.cpp` integrates the report and review dialog; `Tools/PortableTests/AudioVerifyTests.h` covers verifier behavior. The A/B review surface and uncertain-span reporting are already present. Do not duplicate this feature as an unimplemented Stage 4 task.
+
+### Patch 65 validation checkpoint
+
+Patch 65 is the opt-in serializer benchmark and is fully validated by reliability run #370:
+
+- Run: https://github.com/soul7hu/WhisperDesktop/actions/runs/51121714711
+- Tested source commit: `8b7a52475f97b2c31783d9ba818a720f287ff198`
+- Conclusion: `success`; all 2 reported jobs completed successfully.
+- Windows x64 and Linux ASan/UBSan jobs both passed, including Patch 65 clean replay, source verification, and benchmark parity smoke checks.
+- Patch 65 does not change application transcription, GPU inference, or production serializer behavior. Its timing output is informational; no flaky performance threshold is applied.
+
+### Next architectural stage — user-facing engine management
+
+The project-wide goal remains a modular application whose UI can select, configure, and control each supported engine on demand. The next stage is an evidence-led audit of the actual user-facing path:
+
+1. Inventory the current controls/menu/settings for engine choice, model selection, language/format options, per-engine configuration, and execution status/cancellation.
+2. Map each visible choice to `EngineManifest`, `EnginePlan`, and the dispatcher/adapter registry. Identify any engine that is implemented in the backend but cannot be selected or configured from the UI.
+3. Implement the smallest cohesive UI integration slice, with portable tests for selection/plan resolution and a Windows build/reliability run.
+4. Preserve current working paths and do not change default engine behavior without evidence and regression tests.
+
+Do not mark the overall overhaul complete based on backend modules alone. Outstanding evidence includes manual Windows/MSVC use, real-audio review/playback, and GPU inference on the user's RTX 3050 Ti machine; hosted CI is not a substitute for those checks.

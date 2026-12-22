@@ -44,3 +44,11 @@ The expected-files manifest is source-only. It includes `Tools/SerializerBenchma
 ### CI run #369 — Patch 65 first attempt
 
 Patch replay completed through Patch 65. Windows clean-source verification failed because README.md was incorrectly listed in the source-only manifest; this was a manifest authoring mistake, not a C++ build or replay failure. Linux ASan/UBSan and the benchmark parity smoke passed. Corrected the manifest in `3026e165c47069f9d76b15dea4774ad9d64c9572`; the follow-up run must verify the corrected source list on the Windows path.
+
+## Patch 65 final validation — December 22, 2026
+
+Reliability workflow run #370 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51121714711) completed successfully for `8b7a52475f97b2c31783d9ba818a720f287ff198`. Both Windows x64 and Linux ASan/UBSan jobs passed. The Windows path replayed the complete patch chain through Patch 65, verified the source-only manifest, ran the MinGW benchmark parity smoke, and completed its remaining build/package checks. The Linux job passed the sanitizer benchmark parity smoke and portable reliability suites.
+
+The source manifest intentionally includes `Tools/SerializerBenchmark/main.cpp` but excludes `README.md`; both files are replayed by Patch 65. Run #369 is superseded and must not be treated as the final result.
+
+The benchmark is opt-in and does not change production transcription. Timing is informational; allocation metrics cover ordinary global C++ `new`/`new[]` only. User-machine MSVC/GPU/audio playback validation remains outstanding.

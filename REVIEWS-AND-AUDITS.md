@@ -392,3 +392,11 @@ The clean-source manifest intentionally enumerates compilable source files. Keep
 ### Patch 65 run #369 — failure triage
 
 The patch replay itself succeeded through `patches/65-serializer-benchmark.patch`. Windows failed only in the following source-manifest consistency step: `Tools/SerializerBenchmark/README.md` was classified as an unexpected manifest entry and absent from the source-touched set because the workflow's source-extension filter intentionally excludes Markdown. The Linux ASan/UBSan job passed, including benchmark compilation and its 2,000-cue/four-format parity smoke. Removed README from the source-only manifest in `3026e165c47069f9d76b15dea4774ad9d64c9572`; kept `Tools/SerializerBenchmark/main.cpp` there and retained README in Patch 65 replay.
+
+## December 22, 2026 — Patch 65 closeout and architecture reconciliation
+
+Patch 65 was reviewed and the complete reliability run #370 passed: https://github.com/soul7hu/WhisperDesktop/actions/runs/51121714711. Windows x64 and Linux ASan/UBSan both completed successfully. The README/source-manifest mismatch that caused run #369 to fail was corrected before run #370; no application source change was needed for that correction.
+
+A source inventory also confirms the A/B audio review feature is already present: `AudioVerify.h`, `AudioReview.h`, `AudioReviewStorage.h`, integration in `TranscribeDlg.cpp`, and `Tools/PortableTests/AudioVerifyTests.h`. It includes paired audio clip preservation and uncertain-span reporting. Do not propose a duplicate Stage 4 implementation.
+
+The next audit target is the user-facing engine-selection/configuration path: trace visible UI controls through the engine manifest/plan/dispatcher to each adapter and identify only genuine missing connections. Do not infer completion of user-machine GPU/audio validation from CI.
