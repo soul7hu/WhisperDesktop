@@ -5,6 +5,7 @@
 #include "VadPlan.h"
 #include "BuiltinVadTimeline.h"
 #include "BuiltinVadPolicy.h"
+#include "BuiltinWhisperAudioBuffer.h"
 #include "GgufCli.h"
 #include "CrispAsrCommand.h"
 #include "CrispAsrProcessAdapter.h"
@@ -65,7 +66,7 @@ TranscribeDlg::~TranscribeDlg()
 }
 
 constexpr int progressMaxInteger = 1024 * 8;
-constexpr uint32_t vadAudioSampleRate = 16000;
+constexpr uint32_t vadAudioSampleRate = WhisperDesktop::BuiltinWhisperAudioBuffer::sampleRate;
 enum : WPARAM
 {
 	transcribeStageStarting = 1,
@@ -82,81 +83,7 @@ enum : WPARAM
 	transcribeStageEnginePlanned
 };
 
-namespace
-{
-	// An in-memory mono PCM interval. Its media time is the interval's original
-	// position in the source recording, so Whisper's normal result timestamps
-	// remain aligned with the full file.
-	class VadSpeechAudioBuffer :
-		public CComObjectRootEx<CComMultiThreadModel>,
-		public Whisper::iAudioBuffer
-	{
-		std::vector<float> pcm;
-		int64_t mediaTime = 0;
 
-	public:
-		BEGIN_COM_MAP( VadSpeechAudioBuffer )
-			COM_INTERFACE_ENTRY( Whisper::iAudioBuffer )
-		END_COM_MAP()
-
-		HRESULT initialize( const float* samples, size_t count, size_t minimumSamples, int64_t startTicks )
-		{
-			if( samples == nullptr || count == 0 || count > UINT32_MAX )
-				return E_INVALIDARG;
-			try
-			{
-				pcm.assign( samples, samples + count );
-				const size_t paddedLength = std::max( minimumSamples, count + (size_t)vadAudioSampleRate );
-				if( paddedLength > UINT32_MAX )
-					return HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
-				pcm.resize( paddedLength, 0.0f );
-			}
-			catch( const std::bad_alloc& )
-			{
-				return E_OUTOFMEMORY;
-			}
-			mediaTime = startTicks;
-			return S_OK;
-		}
-
-		uint32_t __stdcall countSamples() const noexcept override final
-		{
-			return (uint32_t)pcm.size();
-		}
-		const float* __stdcall getPcmMono() const noexcept override final
-		{
-			return pcm.empty() ? nullptr : pcm.data();
-		}
-		const float* __stdcall getPcmStereo() const noexcept override final
-		{
-			return nullptr;
-		}
-		HRESULT __stdcall getTime( int64_t& rdi ) const noexcept override final
-		{
-			rdi = mediaTime;
-			return S_OK;
-		}
-	};
-
-	HRESULT createVadSpeechBuffer(
-		const float* samples, size_t count, size_t startSample,
-		CComPtr<Whisper::iAudioBuffer>& result )
-	{
-		CComObject<VadSpeechAudioBuffer>* object = nullptr;
-		HRESULT hr = CComObject<VadSpeechAudioBuffer>::CreateInstance( &object );
-		if( FAILED( hr ) )
-			return hr;
-
-		object->AddRef();
-		const int64_t startTicks = (int64_t)( (uint64_t)startSample * 10'000'000ULL / vadAudioSampleRate );
-		hr = object->initialize( samples, count, vadAudioSampleRate * 13 / 10, startTicks );
-		if( SUCCEEDED( hr ) )
-			hr = object->QueryInterface(
-				__uuidof( Whisper::iAudioBuffer ), reinterpret_cast<void**>( &result ) );
-		object->Release();
-		return hr;
-	}
-}
 
 
 static void appendUncertainIntervalsNote( CString& notes, const Whisper::sTimeInterval* intervals, uint32_t count )
@@ -853,7 +780,7 @@ namespace
 		if( lastSample <= firstSample || lastSample > samples ) return false;
 
 		CComPtr<iAudioBuffer> clip;
-		if( FAILED( createVadSpeechBuffer( pcm + firstSample, lastSample - firstSample, 0, clip ) ) )
+		if( FAILED( WhisperDesktop::BuiltinWhisperAudioBuffer::create( pcm + firstSample, lastSample - firstSample, 0, clip ) ) )
 			return false;
 
 		sFullParams params{};
@@ -2006,7 +1933,7 @@ namespace
 					return true;
 
 				CComPtr<iAudioBuffer> clip;
-				if( FAILED( createVadSpeechBuffer( pcm + first, last - first, 0, clip ) ) )
+				if( FAILED( WhisperDesktop::BuiltinWhisperAudioBuffer::create( pcm + first, last - first, 0, clip ) ) )
 					return false;
 				if( !context && ( model == nullptr || FAILED( model->createContext( &context ) ) ) )
 					return false;
@@ -3427,7 +3354,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 
 		const std::vector<float> packed = WhisperDesktop::VadPlan::packAudio( plan, pcm );
 		CComPtr<iAudioBuffer> speechBuffer;
-		CHECK_EX( createVadSpeechBuffer( packed.data(), packed.size(), 0, speechBuffer ) );
+		CHECK_EX( WhisperDesktop::BuiltinWhisperAudioBuffer::create( packed.data(), packed.size(), 0, speechBuffer ) );
 
 		transcribeArgs.progressTicks = (uint64_t)packed.size() * 10'000'000ULL / vadAudioSampleRate;
 		const HRESULT runHr = context->runFull( fullParams, speechBuffer );

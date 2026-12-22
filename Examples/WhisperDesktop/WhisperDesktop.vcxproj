@@ -119,6 +119,7 @@
     <ClInclude Include="TranscribeCppVulkanEngine.h" />
     <ClInclude Include="BuiltinVadTimeline.h" />
     <ClInclude Include="BuiltinVadPolicy.h" />
+    <ClInclude Include="BuiltinWhisperAudioBuffer.h" />
     <ClInclude Include="TranscriptEditor.h" />
     <ClInclude Include="OutputPath.h" />
     <ClInclude Include="OutputTransaction.h" />

@@ -162,3 +162,10 @@ Patch 41 passed the current main Windows reliability workflow (run #314) and the
 ## Next source-review track — Patch 57 planned
 
 The next small built-in Whisper boundary is the dialog-local COM PCM audio buffer used by both VAD packing and audio verification. Proposed extraction: `BuiltinWhisperAudioBuffer.h`, with ATL tests covering copy/padding/time mapping/invalid inputs. This is a plan only; Patch 56 run #353 remains the current validation gate and must complete before a new source push.
+
+
+## December 22, 2026 — current Patch 57 source review
+
+Patch 56 is fully CI-validated by [reliability workflow #353](https://github.com/soul7hu/WhisperDesktop/actions/runs/51004027113). Patch 57 continues the built-in Whisper Stage 2 extraction track by isolating the dialog-local COM PCM audio buffer in `BuiltinWhisperAudioBuffer.h`.
+
+The scope is limited to the audio-buffer host adapter: PCM copy, 16 kHz sample rate, minimum/trailing padding, source-time mapping and invalid-size handling. Windows ATL tests cover the COM contract. The DirectCompute inference path, Silero algorithm, VAD plan, DTW, audio-verification decision rules, other engines and output transaction are not intended to change. Patch 57 remains pending its own full reliability run; source review is not a substitute for CI or real-device evidence.

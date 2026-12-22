@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <string>
 #include <vector>
@@ -20,6 +21,7 @@
 #include "../../Examples/WhisperDesktop/CrispAsrEngineLocator.h"
 #include "../../Examples/WhisperDesktop/VulkanChunkResult.h"
 #include "../../Examples/WhisperDesktop/VulkanChunkRunner.h"
+#include "../../Examples/WhisperDesktop/BuiltinWhisperAudioBuffer.h"
 
 namespace
 {
@@ -173,6 +175,59 @@ namespace
 			wav[i] = static_cast<unsigned char>( i );
 		return writeFile( path, std::string(
 			reinterpret_cast<const char*>( wav.data() ), wav.size() ) );
+	}
+
+	void testBuiltinWhisperAudioBuffer()
+	{
+		using namespace WhisperDesktop::BuiltinWhisperAudioBuffer;
+		const float shortSamples[] = { 0.25f, -0.5f, 0.75f };
+		CComPtr<Whisper::iAudioBuffer> shortBuffer;
+		CHECK( SUCCEEDED( create( shortSamples, 3, sampleRate, shortBuffer ) ) );
+		CHECK( shortBuffer != nullptr );
+		if( shortBuffer )
+		{
+			CHECK( shortBuffer->countSamples() == minimumSampleCount );
+			const float* mono = shortBuffer->getPcmMono();
+			CHECK( mono != nullptr );
+			if( mono )
+			{
+				CHECK( mono[0] == shortSamples[0] );
+				CHECK( mono[1] == shortSamples[1] );
+				CHECK( mono[2] == shortSamples[2] );
+				CHECK( mono[3] == 0.0f );
+				CHECK( mono[minimumSampleCount - 1] == 0.0f );
+			}
+			CHECK( shortBuffer->getPcmStereo() == nullptr );
+			int64_t mediaTime = -1;
+			CHECK( shortBuffer->getTime( mediaTime ) == S_OK );
+			CHECK( mediaTime == static_cast<int64_t>( ticksPerSecond ) );
+		}
+
+		std::vector<float> longSamples( sampleRate + 1, 0.25f );
+		CComPtr<Whisper::iAudioBuffer> longBuffer;
+		CHECK( SUCCEEDED( create( longSamples.data(), longSamples.size(), 0, longBuffer ) ) );
+		CHECK( longBuffer != nullptr );
+		if( longBuffer )
+		{
+			CHECK( longBuffer->countSamples() == longSamples.size() + sampleRate );
+			const float* mono = longBuffer->getPcmMono();
+			CHECK( mono != nullptr );
+			if( mono )
+			{
+				CHECK( mono[longSamples.size() - 1] == 0.25f );
+				CHECK( mono[longSamples.size()] == 0.0f );
+				CHECK( mono[longBuffer->countSamples() - 1] == 0.0f );
+			}
+		}
+
+		CComPtr<Whisper::iAudioBuffer> invalid;
+		CHECK( create( nullptr, 1, 0, invalid ) == E_INVALIDARG );
+		CHECK( create( shortSamples, 0, 0, invalid ) == E_INVALIDARG );
+		const float oneSample = 0.0f;
+		CHECK( create( &oneSample, static_cast<size_t>( UINT32_MAX ), 0, invalid ) ==
+			HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE ) );
+		CHECK( create( shortSamples, 3, std::numeric_limits<size_t>::max(), invalid ) ==
+			HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE ) );
 	}
 
 	void testOutputTransaction( const TempDirectory& temp )
@@ -1011,6 +1066,7 @@ int main( int argc, char** argv )
 	CHECK( temp.create() );
 	if( !temp.path.empty() )
 	{
+		testBuiltinWhisperAudioBuffer();
 		testOutputTransaction( temp );
 		testWavChunk( temp );
 		testJobWorkspace( temp );

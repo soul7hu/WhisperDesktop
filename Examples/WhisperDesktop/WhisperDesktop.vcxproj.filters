@@ -84,6 +84,9 @@
     <ClInclude Include="BuiltinVadPolicy.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="BuiltinWhisperAudioBuffer.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="TranscriptEditor.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="OutputPath.h">
       <Filter>Header Files</Filter>

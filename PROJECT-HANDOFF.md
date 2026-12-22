@@ -3,8 +3,8 @@
 Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
-Last fully CI-verified checkpoint: `d306526fda3f4f125bb59f1ca079008bb1aea860` (patches 01–55; run #351 succeeded).
-Current implementation candidate: Patch 56 — built-in Whisper VAD fallback/continuation policy; initial source `ff31292e6564b5520f92e00f734207f1cf732aa4`, corrected patch diff `436cbbcc3422f365c6b8defa86ba176c8d52a756` (run #353 in progress).
+Last fully CI-verified checkpoint: `436cbbcc3422f365c6b8defa86ba176c8d52a756` (patches 01–56; run #353 succeeded).
+Current implementation candidate: Patch 57 — built-in Whisper PCM audio-buffer boundary; source, tests and ordered patch committed on `test/reliability-patches`, full validation pending.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`
 
 This is the living continuity record for every future work session. `ARCHITECTURE-OVERHAUL.md` is the governing implementation blueprint; this file records what was actually done, exact commits/patches, test evidence, failures, open risks, and the next action. Update this handoff at every completed logical step and before ending a work session. It complements `TESTING-STATUS.md`, `REVIEWS-AND-AUDITS.md`, `RELIABILITY_NOTES.md`, and the numbered patch history. When resuming in a new conversation, read this file first, verify the live branch tip, then continue from its latest checkpoint.
@@ -112,7 +112,7 @@ Do not replace working RTL logic or the transcript editor during further review.
 
 - Branch: `test/reliability-patches`.
 - Clean-source build starts from `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`.
-- The reliability workflow applies patches `01` through `47` in order. Patch `00` is historical, not an additional applied patch.
+- The reliability workflow applies patches `01` through `56` in order at the latest green checkpoint. Patch `00` is historical, not an additional applied patch; Patch 57 is the current candidate.
 - `patches/expected-files.txt` verifies that the patch stack reproduces the source files in the candidate branch.
 - `scripts/regenerate_patches.py` documents how to preserve patch history and generate new patch boundaries. Do not regenerate historical patches casually or move the baseline without a deliberate migration.
 - **Latest fully successful reliability run:** [run #322](https://github.com/soul7hu/WhisperDesktop/actions/runs/50904684760), commit `44184958316af5eac64c854420af415cf8a31916`, **success**. Both jobs completed successfully: Linux portable tests with ASan/UBSan (including management, engine-manifest, and Stage 3 suites); Windows clean-source reconstruction and exact source comparison; DTW capture/reference and word-boundary tests; ATL/CComObject lifetime smoke test; DirectCompute shader compilation/table regeneration; transcript-editor JavaScript validation; main application and managed interop builds; whisper.cpp Vulkan CLI build; transcribe.cpp Vulkan CLI build; and both artifact uploads.
@@ -689,14 +689,15 @@ Separate the two short-recording Vulkan CLI process/result paths without changin
 - Correction: regenerate Patch 56 with three lines of unchanged context around every modified block. No policy logic, tests or candidate application source was altered in this correction.
 - Corrected patch commit: `436cbbcc3422f365c6b8defa86ba176c8d52a756`.
 
-### Current validation state — run #353
-- [Reliability workflow #353](https://github.com/soul7hu/WhisperDesktop/actions/runs/51004027113) is running at corrected commit `436cbbcc3422f365c6b8defa86ba176c8d52a756`.
-- Linux ASan/UBSan job `157463740407`: success; all portable, management, engine-manifest and Stage 3 suites passed.
-- Windows x64 job `157463739847`: clean replay patches 01–56 and exact source comparison passed; DTW capture/alignment, ATL/CComObject tests, ONNX/VAD setup, DirectCompute shader compile/regeneration, editor JS checks, main app and managed wrappers passed. The classic whisper.cpp Vulkan CLI build is currently in progress; transcribe.cpp Vulkan, artifact collection and uploads remain pending.
-- Do not mark Patch 56 CI-validated until both jobs complete and the expected artifacts are present.
+### Patch 56 validation state — run #353 (CI-validated)
+- [Reliability workflow #353](https://github.com/soul7hu/WhisperDesktop/actions/runs/51004027113), corrected source commit `436cbbcc3422f365c6b8defa86ba176c8d52a756`: **success**.
+- Windows x64 job `157463739847`: success. Clean replay of patches 01–56 and exact source comparison passed; DTW capture/alignment, ATL/CComObject tests, ONNX/VAD setup, DirectCompute shader compile/regeneration, embedded editor checks, application/managed interop builds, both Vulkan CLI builds, source packaging and both artifact uploads completed successfully.
+- Linux ASan/UBSan job `157463740407`: success. Portable logic, management-layer, engine-manifest and Stage 3 test suites passed under sanitizers.
+- Artifacts: Windows x64 ID `17523933704`, 39,505,513 bytes, SHA-256 `d35dc2195a1a16991a5681eb0f59e5983c5cbe7619e69396cd84efedc84bede6`; source archive ID `17525395444`, 13,796,399 bytes, SHA-256 `0ec7294c321bd9f85636ad54e81dd7a7d1dd14b48c3ffab4ce0ca453b2c079bc`. Both expire January 21, 2027.
+- Patch 56 is now the latest fully CI-verified source checkpoint. CI still does not validate real audio accuracy or the user's physical GPU.
 
 ### Next action
-Inspect run #353 to completion, update this handoff and TESTING-STATUS.md with the final commit/jobs/artifacts, then continue the next built-in engine boundary. Do not rely on chat history when resuming.
+Patch 57 is the current source candidate on this branch. Validate its ordered replay, exact source comparison, Windows ATL audio-buffer tests, application build, both Vulkan CLI builds, Linux ASan/UBSan and artifacts before proceeding to the next extraction.
 
 
 ### Next planned implementation — Patch 57: built-in Whisper PCM audio-buffer boundary
@@ -713,3 +714,22 @@ Inspect run #353 to completion, update this handoff and TESTING-STATUS.md with t
 
 **Current preparation state:** the design and candidate source/test changes have been prepared as uncommitted Git blobs only; no Patch 57 branch commit or numbered patch is present yet. Do not treat this as implemented or CI-tested. Start it only after Patch 56's corrected run #353 completes so the run is not cancelled by a newer push.
 
+
+
+## 30. Patch 57 — built-in Whisper PCM audio-buffer boundary (source candidate)
+
+### Implementation
+- Extracted the dialog-local COM-backed `VadSpeechAudioBuffer` and factory into `Examples/WhisperDesktop/BuiltinWhisperAudioBuffer.h`, under `WhisperDesktop::BuiltinWhisperAudioBuffer`.
+- The extracted implementation retains the `Whisper::iAudioBuffer` COM contract, mono PCM copy, 16 kHz sample rate, 1.3-second minimum buffer, one-second trailing zero padding and source-sample-to-100-nanosecond timestamp conversion.
+- Added safe pre-allocation checks for padded sample count and media-time conversion; oversized requests now fail before reading or copying the input range.
+- `TranscribeDlg` delegates all three buffer-construction call sites to the helper. VAD detection, packing, timestamp remapping, DirectCompute inference, DTW, audio-verification decisions, external engines and output publication are unchanged.
+- Added Windows ATL tests for sample preservation, minimum padding, trailing silence, mono/stereo access, source timestamp conversion, null/empty input, oversized padding and overflowing source-time input.
+- Registered the header in the Visual Studio project/filter, source manifest and ordered reliability workflow as Patch 57.
+
+### Validation status
+- Patch 57 is committed on `test/reliability-patches`; its reliability workflow run is pending.
+- Do not call Patch 57 CI-validated until clean patch replay, exact source parity, ATL tests, Windows application/Vulkan builds, Linux ASan/UBSan and both artifact uploads succeed.
+- No real-audio, GPU-performance or user-device behavior is claimed from this source change.
+
+### Next implementation boundary
+Continue with the next built-in Whisper execution boundary only after Patch 57 passes the complete workflow. Preserve DirectCompute inference and the current audio-verification semantics; keep each extraction narrow and independently tested.

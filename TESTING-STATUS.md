@@ -3,14 +3,14 @@
 Last reconciled: 2026-12-22  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Last fully verified commit: `d306526fda3f4f125bb59f1ca079008bb1aea860` (Patch 55; workflow #351). Patch 56 corrected candidate: `436cbbcc3422f365c6b8defa86ba176c8d52a756`.  
+Last fully verified commit: `436cbbcc3422f365c6b8defa86ba176c8d52a756` (Patch 56; workflow #353). Patch 57 is the current source candidate; validation pending.  
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (`master`, v1.0.0)
 
 This branch is a **test candidate**, not a stable release. `master` remains untouched.
 
 ## Latest CI evidence
 
-- **Latest fully green source build:** [reliability workflow #351](https://github.com/soul7hu/WhisperDesktop/actions/runs/50996487692), commit `d306526fda3f4f125bb59f1ca079008bb1aea860` (patches 01–55). Patch 56 is the current candidate at corrected patch commit `436cbbcc3422f365c6b8defa86ba176c8d52a756`; its corrected run #353 is in progress.
+- **Latest fully green source build:** [reliability workflow #353](https://github.com/soul7hu/WhisperDesktop/actions/runs/51004027113), commit `436cbbcc3422f365c6b8defa86ba176c8d52a756` (patches 01–56). Windows x64 and Linux ASan/UBSan both passed and both expected artifacts were uploaded. Patch 57 is the current candidate; its run is pending.
 - Windows run #349 cleanly replayed patches 01–54 from the pinned `master` baseline, passed exact source comparison, portable logic, both DTW suites, ATL/CComObject/process tests, ONNX/VAD setup, DirectCompute shader compile/regeneration, source packaging, WebView2/editor validation, main app/examples and managed interop builds, and built both Vulkan CLIs.
 - Both optional Vulkan engine packages passed: classic whisper.cpp Vulkan CLI and isolated transcribe.cpp GGUF/Vulkan CLI including its `--help` smoke test.
 - Linux passed the portable, management-layer, engine-manifest and Stage 3 suites under ASan/UBSan.
@@ -20,7 +20,7 @@ This branch is a **test candidate**, not a stable release. `master` remains unto
 
 | Area | Coverage |
 | --- | --- |
-| Clean-source patch stack | Applies patches 01–55 in the last green run; corrected run #353 is replaying patches 01–56 and exact candidate source comparison has passed. |
+| Clean-source patch stack | Applies patches 01–56 in the latest green run #353; Patch 57 is the current candidate and must pass replay plus exact source comparison. |
 | Portable logic | VAD planning, decode fallback, job coordination, engine planning/adapter mapping, settings migration, engine manifest and Stage 3 chunk/journal logic. |
 | Sanitizers | Portable logic/management/engine-manifest/Stage 3 tests under AddressSanitizer and UBSan on Linux. |
 | DTW | Capture-layout regression; upstream-reference DTW path, frame ranges and word-boundary tests. |
@@ -130,7 +130,7 @@ The two-layout CrispASR install lookup now lives in WTL-free `CrispAsrEngineLoca
 - The correction removed only the manifest hunk from Patch 55; the candidate branch manifest still lists BuiltinVadTimeline.h. No application source or regression-test behavior changed for this correction.
 - [Run #351](https://github.com/soul7hu/WhisperDesktop/actions/runs/50996487692) then passed the full Windows/Linux workflow and uploaded both artifacts. No real device/audio validation was reached or claimed.
 
-## Patch 56 — built-in VAD path-selection policy (validation pending)
+## Patch 56 — built-in VAD path-selection policy (CI-validated)
 
 - New WTL-free BuiltinVadPolicy.h owns pure decisions for detection cancellation/failure, no speech, insufficient savings, packed transcription failure and no-word results.
 - TranscribeDlg::transcribeBuiltin delegates those decisions while preserving existing fallback messages and successful-Stop partial-result behavior.
@@ -138,4 +138,12 @@ The two-layout CrispASR install lookup now lives in WTL-free `CrispAsrEngineLoca
 - No Silero inference, DirectCompute execution, VAD packing/timestamp mapping, DTW, audio verification or output-publication behavior is changed intentionally.
 - Initial source commit: ff31292e6564b5520f92e00f734207f1cf732aa4. Run #352 failed only during Windows patch replay because the numbered diff lacked context; Linux ASan/UBSan passed.
 - Corrected patch diff commit: 436cbbcc3422f365c6b8defa86ba176c8d52a756. It adds three unchanged lines of context around each edited block; no application or test source changed in this correction.
-- [Run #353](https://github.com/soul7hu/WhisperDesktop/actions/runs/51004027113): Linux ASan/UBSan passed. Windows replay 01–56, exact source comparison, DTW/ATL tests, shader generation, editor, application and managed interop passed. At the latest check, classic whisper.cpp Vulkan CLI build was still in progress; GGUF Vulkan CLI and artifacts were pending.
+- [Run #353](https://github.com/soul7hu/WhisperDesktop/actions/runs/51004027113): **success**. Windows job `157463739847` and Linux ASan/UBSan job `157463740407` both passed. Windows completed replay 01–56, exact source comparison, all DTW/ATL tests, shader generation, editor checks, application/interop builds, both Vulkan CLI builds and both artifact uploads. Artifact IDs/digests are recorded in `PROJECT-HANDOFF.md` §29.
+
+
+## Patch 57 — built-in Whisper PCM audio-buffer boundary (validation pending)
+
+- Extracted the dialog-local COM-backed PCM buffer into `BuiltinWhisperAudioBuffer.h`; the existing 16 kHz mono PCM, 1.3-second minimum, one-second trailing padding and 100 ns source-time mapping are preserved.
+- Added pre-allocation bounds checks and Windows ATL tests for sample copy, padding, time mapping, mono/stereo access, invalid input and oversized input.
+- `TranscribeDlg` delegates only buffer creation to the helper. No DirectCompute inference, VAD algorithm/plan, DTW, audio-verification threshold, external-engine or output-publication behavior was changed intentionally.
+- Patch 57 is committed on the candidate branch and its complete reliability workflow run is pending. Do not mark it green until clean replay, source parity, Windows tests/builds, Linux ASan/UBSan and both artifact uploads succeed.

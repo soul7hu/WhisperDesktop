@@ -137,3 +137,8 @@ transcription engine on demand.
 - Planned extraction into `BuiltinWhisperAudioBuffer.h` with ATL tests for its `iAudioBuffer` behavior, padding, time mapping and invalid/oversized inputs.
 - Preserve current sample-rate, padding and source-time semantics. No inference, VAD detection, DTW or audio-verification decisions should change.
 - Patch 57 is planned only; no product source or numbered patch has been pushed for it.
+
+
+## December 22, 2026 — built-in Whisper extraction checkpoint
+
+Patch 56's VAD fallback/continuation policy extraction passed the complete reliability workflow #353. Patch 57 isolates the COM-backed PCM audio-buffer adapter from the dialog and adds Windows ATL contract tests. This is not an inference-engine rewrite: keep current DirectCompute/GPU inference, VAD detection/packing, DTW and audio-verification semantics intact. Continue with the next built-in boundary only after Patch 57 passes its own full clean-reconstruction workflow.
