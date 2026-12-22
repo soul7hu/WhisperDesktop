@@ -540,3 +540,12 @@ The next audit is to exercise the transitions among Built-in Whisper, automatic 
 - At the latest recorded checkpoint, Windows has 20 successful steps and no failed step; it is building the optional whisper.cpp Vulkan tool. The transcribe.cpp Vulkan CLI, binary collection, and both artifact uploads are still pending. Do not mark Patch 73 green until run #382 completes successfully.
 - The corrected Patch 73 replay file now inserts the stateful test block before the final test-result print; it was reconstructed against the parent source and byte-compared with the branch test source before the repair commit.
 
+
+ 
+## Patch 73 closeout — reliability workflow #382
+
+- Patch 73 is fully CI-validated. [Workflow #382](https://github.com/soul7hu/WhisperDesktop/actions/runs/51177979407) passed on repaired candidate `f9c86bf4e51d330ce4079e3e10ab4ae8b96b979d`: Windows x64 job `158064769608` and Linux ASan/UBSan job `158064768884` succeeded.
+- Patch 73 adds a stateful portable regression sequence across Built-in, explicit classic GGML, explicit GGUF, CrispASR, restoration, Auto, and legacy-choice fallback. It is test-focused; no production engine or GPU path was modified in this patch.
+- Windows built the app and managed interop, compiled both optional Vulkan CLI tools, collected binaries, and uploaded the source and x64 artifacts. Linux sanitizer and management suites passed.
+- Artifact IDs/digests: x64 `17599091993` / `93a613e1b7fc358d67a67ce6c6568fcd9f786b30c8a4564f6c9f8674363ab263`; source `17599846836` / `576b31678fca6dbc068b035b32a36f264f8d350d27dcb208b825d7e2d05ba91b`.
+- Next: audit the actual UI/registry lifecycle for engine preference writes, legacy migration, CrispASR restoration, per-engine Vulkan profile persistence, and model-screen re-entry. Add code only for a demonstrated inconsistency. Interactive Windows testing and physical GPU/audio checks remain manual release gates. Built-in DirectCompute and its load-time-only GPU controls remain protected boundaries.
