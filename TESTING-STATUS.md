@@ -3,14 +3,14 @@
 Last reconciled: 2026-12-22  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Last fully verified commit: `436cbbcc3422f365c6b8defa86ba176c8d52a756` (Patch 56; workflow #353). Patch 57 is the current source candidate; validation pending.  
-Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Live `master` is `b90dbff945b284460d75eb6087b29cd55e5d868c` and contains the v1.0.0 resource-version update.
+Last fully verified source commit: `57e100e7dc763de3b69117e3a87a8953e878d647` (Patch 57; workflow #354 succeeded).  
+Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Live `master` is `b90dbff945b284460d75eb6087b29cd55e5d868c` and contains the v1.0.0 resource-version update; candidate version is also 1.0.0 and run #354 exact parity passed.
 
 This branch is a **test candidate**, not a stable release. `master` remains untouched.
 
 ## Latest CI evidence
 
-- **Latest fully green source build:** [reliability workflow #353](https://github.com/soul7hu/WhisperDesktop/actions/runs/51004027113), commit `436cbbcc3422f365c6b8defa86ba176c8d52a756` (patches 01–56). Windows x64 and Linux ASan/UBSan both passed and both expected artifacts were uploaded. Patch 57 is the current candidate; its run is pending.
+- **Latest fully green source build:** [reliability workflow #354](https://github.com/soul7hu/WhisperDesktop/actions/runs/51027740003), source commit `57e100e7dc763de3b69117e3a87a8953e878d647` (patches 01–57). Windows x64 and Linux ASan/UBSan both passed; both expected artifacts were uploaded. x64 artifact `17535650686`, SHA-256 `4c5af64095b090a1c5260f5d97e76e66c2ef2bd067900b3e8a07f17826df24e8`; source artifact `17534093584`, SHA-256 `5776d725e88ec4aca179acf0667e0e136cf04e92815bcf46e3e71761d6a59366`. Both expire January 21, 2027.
 - **Current candidate run (not complete):** [workflow #354](https://github.com/soul7hu/WhisperDesktop/actions/runs/51027740003), commit `57e100e7dc763de3b69117e3a87a8953e878d647`. Linux ASan/UBSan passed. Windows passed clean replay 01–57 and exact source parity, both DTW suites, ATL/CComObject including the new PCM-buffer tests, shader/editor checks, app/examples and managed interop builds, source ZIP staging and classic whisper.cpp Vulkan build. The transcribe.cpp GGUF/Vulkan build remained active at the latest check; artifact uploads had not started. Do not mark Patch 57 fully green yet.
 - Windows run #349 cleanly replayed patches 01–54 from the pinned `master` baseline, passed exact source comparison, portable logic, both DTW suites, ATL/CComObject/process tests, ONNX/VAD setup, DirectCompute shader compile/regeneration, source packaging, WebView2/editor validation, main app/examples and managed interop builds, and built both Vulkan CLIs.
 - Both optional Vulkan engine packages passed: classic whisper.cpp Vulkan CLI and isolated transcribe.cpp GGUF/Vulkan CLI including its `--help` smoke test.
@@ -21,7 +21,7 @@ This branch is a **test candidate**, not a stable release. `master` remains unto
 
 | Area | Coverage |
 | --- | --- |
-| Clean-source patch stack | Patch 57 replayed after patches 01–56 in run #354 and exact source parity passed; remaining Windows build/package/upload steps were pending at the latest check. |
+| Clean-source patch stack | Patches 01–57 replayed in run #354 and exact candidate/source parity passed. |
 | Portable logic | VAD planning, decode fallback, job coordination, engine planning/adapter mapping, settings migration, engine manifest and Stage 3 chunk/journal logic. |
 | Sanitizers | Portable logic/management/engine-manifest/Stage 3 tests under AddressSanitizer and UBSan on Linux. |
 | DTW | Capture-layout regression; upstream-reference DTW path, frame ranges and word-boundary tests. |
@@ -142,10 +142,16 @@ The two-layout CrispASR install lookup now lives in WTL-free `CrispAsrEngineLoca
 - [Run #353](https://github.com/soul7hu/WhisperDesktop/actions/runs/51004027113): **success**. Windows job `157463739847` and Linux ASan/UBSan job `157463740407` both passed. Windows completed replay 01–56, exact source comparison, all DTW/ATL tests, shader generation, editor checks, application/interop builds, both Vulkan CLI builds and both artifact uploads. Artifact IDs/digests are recorded in `PROJECT-HANDOFF.md` §29.
 
 
-## Patch 57 — built-in Whisper PCM audio-buffer boundary (CI in progress)
+## Patch 57 — built-in Whisper PCM audio-buffer boundary (CI-validated)
 
-- Extracted the dialog-local COM-backed PCM buffer into `BuiltinWhisperAudioBuffer.h`; the existing 16 kHz mono PCM, 1.3-second minimum, one-second trailing padding and 100 ns source-time mapping are preserved.
+- Extracted the dialog-local COM-backed PCM buffer into `BuiltinWhisperAudioBuffer.h`; preserved the 16 kHz mono PCM, 1.3-second minimum, one-second trailing padding and 100 ns source-time mapping.
 - Added pre-allocation bounds checks and Windows ATL tests for sample copy, padding, time mapping, mono/stereo access, invalid input and oversized input.
 - `TranscribeDlg` delegates only buffer creation to the helper. No DirectCompute inference, VAD algorithm/plan, DTW, audio-verification threshold, external-engine or output-publication behavior was changed intentionally.
-- Run #354 passed ordered replay/source parity and the new ATL tests; Linux ASan/UBSan and the main Windows application, managed interop and classic whisper.cpp Vulkan builds also passed. The transcribe.cpp GGUF/Vulkan CLI build was still active and uploads were pending at the latest check.
-- Keep Patch 57 as pending until run #354 reports the Windows job and both artifacts complete. CI does not certify real-audio accuracy or behavior on the user's GPU.
+- [Run #354](https://github.com/soul7hu/WhisperDesktop/actions/runs/51027740003) passed clean replay/source parity, DTW suites, ATL/CComObject and new PCM-buffer tests, shader generation, application/interop builds, both Vulkan CLI builds (including transcribe.cpp `--help`), Linux ASan/UBSan and both artifact uploads.
+- The x64 test archive and source archive IDs, sizes, digests and expiry are recorded at the top of this file and in `PROJECT-HANDOFF.md` §30. The x64 archive includes both classic whisper.cpp and transcribe.cpp GGUF Vulkan executables; their manifest hashes were checked against the extracted binaries.
+- CI does not certify real-audio accuracy or the physical GPU. Manual English/Persian/music calibration and long-recording stop/resume behavior remain open.
+
+
+## Non-fatal toolchain warnings observed in run #354
+
+The pinned transcribe.cpp/ggml Vulkan build completed with third-party warnings C4003, C4319, C4244, C4068 and D9025; both CLI executables linked and the transcribe CLI passed `--help`. The GitHub workflow also reported that `actions/setup-dotnet@v4` is on a Node.js 20 deprecation path (the runner forced Node 24), plus a Node punycode deprecation. None failed the build. Review the action version and upstream warning sources separately; do not change engine pins solely to silence warnings.

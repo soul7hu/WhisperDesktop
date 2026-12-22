@@ -2,8 +2,7 @@
 
 Last reconciled: 2026-12-22  
 Candidate branch: `test/reliability-patches`  
-Current candidate: `57e100e7dc763de3b69117e3a87a8953e878d647` (Patch 57; run #354 in progress at latest check).  
-Latest fully CI-verified source checkpoint: `436cbbcc3422f365c6b8defa86ba176c8d52a756` (Patch 56; run #353 succeeded).  
+Current and latest fully CI-verified source commit: `57e100e7dc763de3b69117e3a87a8953e878d647` (Patch 57; run #354 succeeded).  
 Pinned clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`; live `master` tip is `b90dbff945b284460d75eb6087b29cd55e5d868c` (version-only RC update to 1.0.0).
 
 This index records the review/audit work already represented in the repository. It distinguishes (a) historical review snapshots, (b) changes actually present in the current candidate patch stack, and (c) validation that still requires real audio or the user's hardware. A finding from an old report is not automatically a current bug.
@@ -179,3 +178,12 @@ Patch 57 commit `57e100e7dc763de3b69117e3a87a8953e878d647` extracts the built-in
 Run [#354](https://github.com/soul7hu/WhisperDesktop/actions/runs/51027740003) was in progress at the latest review: Linux ASan/UBSan and all Windows steps through ATL tests, exact source parity, native app, managed interop and classic whisper.cpp Vulkan build passed; the transcribe.cpp Vulkan build and artifact uploads were pending. Do not treat this partial CI result as a completed validation.
 
 The upstream watcher [run #59](https://github.com/soul7hu/WhisperDesktop/actions/runs/51027739968) completed with zero failed checks. It flagged whisper.cpp development-branch changes (305 commits / 296 code paths; stable v1.9.6 remains current) and Silero v6.3 (current pin remains v6.2.1) for manual review. No code, model or version pins were changed. GitHub Issues are disabled in this repository, so the review is recorded in `docs/UPSTREAM_MAINTENANCE.md` and `PROJECT-HANDOFF.md`, not in an issue.
+
+
+## December 22, 2026 — Patch 57 final validation review
+
+[Run #354](https://github.com/soul7hu/WhisperDesktop/actions/runs/51027740003) succeeded at source commit `57e100e7dc763de3b69117e3a87a8953e878d647`. Windows x64 and Linux ASan/UBSan jobs passed; patches 01–57 replayed from the pinned clean baseline and exact source parity passed. Windows ATL coverage includes the new COM PCM buffer contract, and the application, managed interop, both optional Vulkan CLIs and both artifacts completed. Both CLI hashes in the package manifest were checked against extracted executable bytes. Artifact IDs/digests are recorded in `PROJECT-HANDOFF.md` §30.
+
+Non-fatal warnings remain in the pinned third-party transcribe.cpp/ggml Vulkan sources (MSVC macro, integer-width/conversion and unknown-pragma warnings) and GitHub's setup-dotnet Node 20 deprecation notice. The executables linked and the GGUF CLI `--help` smoke test passed; no app-source warning or CI failure was reported. Real audio/GPU validation remains separate.
+
+Next review action: inspect the remaining built-in `transcribeBuiltin` host orchestration for another clean seam. Do not start Patch 58 until the source boundary, behavior-preservation conditions and Windows/portable tests are specified. The repository Issues feature is disabled; upstream review findings remain in the maintenance handoff rather than an issue.
