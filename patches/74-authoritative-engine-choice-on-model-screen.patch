@@ -1,12 +1,7 @@
 diff --git a/Examples/WhisperDesktop/ManagementLayer.h b/Examples/WhisperDesktop/ManagementLayer.h
 --- a/Examples/WhisperDesktop/ManagementLayer.h
 +++ b/Examples/WhisperDesktop/ManagementLayer.h
-@@ -251,5 +251,16 @@
- 	constexpr bool isWhisperEngineChoiceValue( std::uint32_t value ) noexcept
- 	{
- 		return value <= lastWhisperEngineChoiceMax;
- 	}
- 
+@@ -256,1 +256,12 @@
 +	// A valid persisted engine choice takes precedence over the legacy CrispASR flag.
 +	constexpr bool modelScreenPrefersCrispAsr(
 +		std::uint32_t storedEngineChoice, std::uint32_t legacyTranscribeEngine ) noexcept
@@ -18,11 +13,11 @@ diff --git a/Examples/WhisperDesktop/ManagementLayer.h b/Examples/WhisperDesktop
 +		return legacyTranscribeEngine == 1u;
 +	}
 +
+ 	constexpr std::uint32_t legacyWhisperEngineChoice( bool legacyVulkanEnabled ) noexcept
 diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
 --- a/Tools/PortableTests/ManagementLayerTests.cpp
 +++ b/Tools/PortableTests/ManagementLayerTests.cpp
-@@ -848,1 +848,9 @@
- 	// Engine-choice settings isolation and restoration rules are portable contracts.
+@@ -849,1 +849,9 @@
 +	// The model chooser prefers the new persisted choice and only falls back to the legacy flag.
 +	CHECK( modelScreenPrefersCrispAsr( 4u, 0u ) );
 +	CHECK( !modelScreenPrefersCrispAsr( 0u, 1u ) );
@@ -31,6 +26,7 @@ diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/
 +	CHECK( !modelScreenPrefersCrispAsr( 3u, 1u ) );
 +	CHECK( modelScreenPrefersCrispAsr( 0xFFFFFFFFu, 1u ) );
 +	CHECK( !modelScreenPrefersCrispAsr( 0xFFFFFFFFu, 0u ) );
+ 	CHECK( isWhisperEngineChoiceValue( 0u ) );
 diff --git a/Examples/WhisperDesktop/LoadModelDlg.cpp b/Examples/WhisperDesktop/LoadModelDlg.cpp
 --- a/Examples/WhisperDesktop/LoadModelDlg.cpp
 +++ b/Examples/WhisperDesktop/LoadModelDlg.cpp
