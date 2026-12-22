@@ -365,6 +365,20 @@ static bool testTranscriptModelCueSerializerAdapter()
 		[&]( std::string_view ) { ++sinkCalls; return true; } ) || sinkCalls != 0 )
 		return false;
 
+	// Returning false for the BOM must stop before any header or cue is emitted.
+	std::size_t headerFailureCalls = 0;
+	if( writeModel( cues.data(), cues.size(), Format::WebVtt,
+		[&]( std::string_view ) { ++headerFailureCalls; return false; } ) ||
+		headerFailureCalls != 1 )
+		return false;
+
+	// A later sink failure must stop immediately without requesting later cues.
+	std::size_t cueFailureCalls = 0;
+	if( writeModel( cues.data(), cues.size(), Format::Text,
+		[&]( std::string_view ) { return ++cueFailureCalls < 3; } ) ||
+		cueFailureCalls != 3 )
+		return false;
+
 	return cues[ 0 ].begin == 15'000'000ull &&
 		cues[ 0 ].end == 32'500'000ull &&
 		cues[ 0 ].text == u8"  VPN سلام  " &&

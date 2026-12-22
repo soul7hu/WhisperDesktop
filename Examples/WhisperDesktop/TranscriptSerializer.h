@@ -4,8 +4,6 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <utility>
-#include <vector>
 #include "TranscriptModel.h"
 
 namespace WhisperDesktop { namespace TranscriptSerializer
@@ -84,77 +82,91 @@ namespace WhisperDesktop { namespace TranscriptSerializer
 		}
 	}
 
+
+	namespace detail
+	{
+		// Shared streaming core. The accessor returns only the current cue view, so
+		// model-backed transcripts do not allocate a second O(n) array of CueView data.
+		template<class CueAt, class Sink>
+		inline bool writeRange(
+			std::size_t count, Format format, CueAt& cueAt, Sink& sink )
+		{
+			if( !supported( format ) )
+				return false;
+
+			static constexpr char bom[] = { char( 0xEF ), char( 0xBB ), char( 0xBF ) };
+			if( !sink( std::string_view( bom, sizeof( bom ) ) ) )
+				return false;
+
+			if( format == Format::WebVtt && !sink( std::string_view( "WEBVTT\\r\\n\\r\\n" ) ) )
+				return false;
+
+			for( std::size_t i = 0; i < count; ++i )
+			{
+				const CueView cue = cueAt( i );
+				const std::string_view text = skipLeadingSpaceAndTab( cue.text );
+				std::string line;
+
+				switch( format )
+				{
+				case Format::Text:
+					if( !text.empty() )
+						line.append( text.data(), text.size() );
+					line += "\\r\\n";
+					break;
+				case Format::TextTimestamps:
+					line = "[";
+					line += timestamp( cue.begin, '.' );
+					line += " --> ";
+					line += timestamp( cue.end, '.' );
+					line += "]  ";
+					if( !text.empty() )
+						line.append( text.data(), text.size() );
+					line += "\\r\\n";
+					break;
+				case Format::SubRip:
+					line = std::to_string( i + 1 );
+					line += "\\r\\n";
+					line += timestamp( cue.begin, ',' );
+					line += " --> ";
+					line += timestamp( cue.end, ',' );
+					line += "\\r\\n";
+					if( !text.empty() )
+						line.append( text.data(), text.size() );
+					line += "\\r\\n\\r\\n";
+					break;
+				case Format::WebVtt:
+					line = timestamp( cue.begin, '.' );
+					line += " --> ";
+					line += timestamp( cue.end, '.' );
+					line += "\\r\\n";
+					if( !text.empty() )
+						line.append( text.data(), text.size() );
+					line += "\\r\\n\\r\\n";
+					break;
+				default:
+					return false;
+				}
+
+				if( !sink( std::string_view( line ) ) )
+					return false;
+			}
+			return true;
+		}
+	}
+
 	// The sink receives small UTF-8 byte blocks (including the BOM) in output order.
 	// Returning false stops immediately, allowing file errors/cancellation to propagate.
 	template<class Sink>
 	inline bool write( const CueView* cues, std::size_t count, Format format, Sink&& sink )
 	{
-		if( ( count != 0 && cues == nullptr ) || !detail::supported( format ) )
+		if( count != 0 && cues == nullptr )
 			return false;
-
-		static constexpr char bom[] = { char( 0xEF ), char( 0xBB ), char( 0xBF ) };
-		if( !sink( std::string_view( bom, sizeof( bom ) ) ) )
-			return false;
-
-		if( format == Format::WebVtt && !sink( std::string_view( "WEBVTT\r\n\r\n" ) ) )
-			return false;
-
-		for( std::size_t i = 0; i < count; ++i )
-		{
-			const CueView& cue = cues[ i ];
-			const std::string_view text = detail::skipLeadingSpaceAndTab( cue.text );
-			std::string line;
-
-			switch( format )
-			{
-			case Format::Text:
-				if( !text.empty() )
-					line.append( text.data(), text.size() );
-				line += "\r\n";
-				break;
-			case Format::TextTimestamps:
-				line = "[";
-				line += detail::timestamp( cue.begin, '.' );
-				line += " --> ";
-				line += detail::timestamp( cue.end, '.' );
-				line += "]  ";
-				if( !text.empty() )
-					line.append( text.data(), text.size() );
-				line += "\r\n";
-				break;
-			case Format::SubRip:
-				line = std::to_string( i + 1 );
-				line += "\r\n";
-				line += detail::timestamp( cue.begin, ',' );
-				line += " --> ";
-				line += detail::timestamp( cue.end, ',' );
-				line += "\r\n";
-				if( !text.empty() )
-					line.append( text.data(), text.size() );
-				line += "\r\n\r\n";
-				break;
-			case Format::WebVtt:
-				line = detail::timestamp( cue.begin, '.' );
-				line += " --> ";
-				line += detail::timestamp( cue.end, '.' );
-				line += "\r\n";
-				if( !text.empty() )
-					line.append( text.data(), text.size() );
-				line += "\r\n\r\n";
-				break;
-			default:
-				return false;
-			}
-
-			if( !sink( std::string_view( line ) ) )
-				return false;
-		}
-		return true;
+		auto cueAt = [cues]( std::size_t index ) noexcept { return cues[ index ]; };
+		return detail::writeRange( count, format, cueAt, sink );
 	}
 
-	// Vulkan and other segment-level engines already own TranscriptModel::Cue values.
-	// Adapt them to the serializer's non-owning views without changing cue bytes or
-	// retaining references beyond this synchronous write call.
+	// Adapt owned model cues one at a time; no temporary CueView array is allocated.
 	template<class Sink>
 	inline bool writeModel(
 		const TranscriptModel::Cue* cues, std::size_t count,
@@ -162,19 +174,16 @@ namespace WhisperDesktop { namespace TranscriptSerializer
 	{
 		if( count != 0 && cues == nullptr )
 			return false;
-
-		std::vector<CueView> views;
-		views.reserve( count );
-		for( std::size_t i = 0; i < count; ++i )
+		auto cueAt = [cues]( std::size_t index ) noexcept
 		{
-			const TranscriptModel::Cue& cue = cues[ i ];
-			views.push_back( {
+			const TranscriptModel::Cue& cue = cues[ index ];
+			return CueView{
 				cue.begin,
 				cue.end,
 				std::string_view( cue.text.data(), cue.text.size() )
-			} );
-		}
-		return write( views.data(), views.size(), format, std::forward<Sink>( sink ) );
+			};
+		};
+		return detail::writeRange( count, format, cueAt, sink );
 	}
 
 } }
