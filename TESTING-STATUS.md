@@ -11,7 +11,7 @@ This branch is a **test candidate**, not a stable release. `master` remains unto
 ## Latest CI evidence
 
 - **Latest fully green source build:** [reliability workflow #367](https://github.com/soul7hu/WhisperDesktop/actions/runs/51099081012), source commit `d1a5443f4442f196fb0ec23f80bbef0a80b804fe` (patches 01–63). Windows x64 artifact `17564697582`, SHA-256 `7be70629a3474c5b8a4c63976fc70974031ac4b3f8e07955e5845ca2af9138cf`; source wrapper `17565096954`, SHA-256 `281393e33cc991337a0131ee90c53f3a3e8eddd5e29f1b082ce8c81ab9aaebc1`; nested source `ac179550f0c35ccda376a077b40d5e106e8cde4ee7dba7b012e0e2385aef6247`. All expire January 21, 2027.
-- **Current candidate run (not complete):** [workflow #355](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496610), Patch 58 source commit `f1fa9285c7f852ac29e8605d6b3f078249faa037`. Linux ASan/UBSan job `157559841703` passed. Windows job `157559840975` was still in .NET/MSBuild setup at the latest check; clean reconstruction, patch replay 01–58, exact source comparison, ATL tests, app/interop, Vulkan CLI builds and artifacts had not yet run. Do not mark Patch 58 green until both jobs and uploads complete.
+- **Historical status snapshot (superseded):** the earlier note for workflow #355 captured it before completion. Run #355 later passed; Patch 58's final evidence appears in its validated section below. The latest green source is now Patch 63/run #367.
 - Windows run #349 cleanly replayed patches 01–54 from the pinned `master` baseline, passed exact source comparison, portable logic, both DTW suites, ATL/CComObject/process tests, ONNX/VAD setup, DirectCompute shader compile/regeneration, source packaging, WebView2/editor validation, main app/examples and managed interop builds, and built both Vulkan CLIs.
 - Both optional Vulkan engine packages passed: classic whisper.cpp Vulkan CLI and isolated transcribe.cpp GGUF/Vulkan CLI including its `--help` smoke test.
 - Linux passed the portable, management-layer, engine-manifest and Stage 3 suites under ASan/UBSan.
@@ -337,7 +337,7 @@ Run #365 completed successfully. Windows job `157770403557` and Linux ASan/UBSan
 - Patch 62/run #365 remains the latest green checkpoint until run #367 fully passes and both artifacts are uploaded.
 
 
-## Patch 64 — serializer scratch-buffer reuse (review only; gated on Patch 63)
+## Patch 64 — serializer scratch-buffer reuse (implementation candidate)
 
 The current shared `TranscriptSerializer::detail::writeRange` creates a fresh `std::string line` inside the cue loop. Timestamp formatting also returns temporary strings, while `appendPadded` currently uses `std::to_string`. A narrow follow-up could reduce per-cue heap churn by:
 
@@ -349,7 +349,7 @@ The current shared `TranscriptSerializer::detail::writeRange` creates a fresh `s
 
 This is a performance/allocation-churn hypothesis, not a measured result. Do not claim a speed improvement without measurement. Add or retain golden-byte tests for all four formats, including 0/1/99/100+ hour timestamps, leading whitespace, empty cues and failing sinks. Patch 64 must not change word-level SRT/DTW or the file-write/error/cancellation contract.
 
-Patch 64 is **not implemented**. Start only after Patch 63 passes workflow #367 completely; preserve Patch 62 as the latest green checkpoint until then.
+Patch 63 passed workflow #367. Patch 64 is the next source candidate; keep Patch 63/run #367 as the latest green checkpoint until Patch 64's complete workflow passes.
 
 
 ## Patch 63 package inspection — source handoff files
@@ -366,3 +366,8 @@ Run [#367](https://github.com/soul7hu/WhisperDesktop/actions/runs/51099081012) c
 The run #367 source wrapper did not include two separately maintained handoffs (`REVIEWS-AND-AUDITS.md` and `docs/UPSTREAM_MAINTENANCE.md`). Workflow-only commit `0c0918fc61780dfccb2d6611e5a1ea2ae7e79fbb` updates the packager to copy all seven handoff files from the candidate checkout and assert their presence. This will be validated by the next reliability run; artifact #17565096954 is unchanged.
 
 Patch 64 is review-only: reuse the serializer's scratch buffer and append timestamps/integers directly, preserving byte-for-byte output. No code change has been committed for Patch 64 yet.
+
+
+## Patch 64 implementation candidate — validation pending
+
+Patch 64 is being implemented on top of Patch 63. It reuses the `writeRange` output string and appends timestamp/unsigned-number components directly, avoiding a fresh line string and `std::to_string`/timestamp return strings per cue. Existing public adapter APIs and output formatting semantics are preserved. Portable golden-byte tests cover Text, timestamped Text, SRT and WebVTT with boundary timestamps, including 99-to-100-hour rollover and maximum `uint64_t`, plus sink early-stop. Patch 63/run #367 remains the latest validated checkpoint until Patch 64's run succeeds.

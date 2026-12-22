@@ -362,3 +362,8 @@ The source ZIP packager has been corrected in workflow-only commit `0c0918fc6178
 ## Patch 64 — serializer scratch-buffer reuse (review only)
 
 The next safe optimization is to retain one output `std::string` across the `writeRange` cue loop and append timestamps and unsigned numbers directly into it rather than allocate temporary strings per field. Preserve all existing bytes, leading-whitespace rules, BOM, line endings, timestamp truncation, uncapped hours above 99, sink order and early-stop behavior. Keep the public CueView, model and Whisper segment adapters unchanged. Add golden tests for all four formats, including 0/1/99/100+ hour boundaries and failed sinks. Do not claim a speed improvement without a benchmark. Patch 64 has not been implemented.
+
+
+## Patch 64 implementation checkpoint — December 22, 2026
+
+Patch 64 is the next narrow serializer optimization after Patch 63/run #367 passed. It reuses the line buffer in `TranscriptSerializer::detail::writeRange` and appends timestamp and integer fields directly, avoiding per-cue temporary strings. Preserve all formatting bytes and sink semantics; keep the existing three writer adapters, word-level SRT/DTW and file transaction untouched. Portable golden tests cover all four formats, timestamp rollover at 99/100 hours, maximum `uint64_t` and early sink failure. Do not claim a speed improvement without measurement. Patch 63 remains the last green checkpoint until Patch 64's own run passes.

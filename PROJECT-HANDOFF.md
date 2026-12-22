@@ -4,7 +4,7 @@ Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
 Last fully CI-verified checkpoint: `d1a5443f4442f196fb0ec23f80bbef0a80b804fe` (patches 01–63; run #367 succeeded).
-Current next stage: Patch 64 serializer scratch-buffer reuse, review candidate only. Patch 63/run #367 is fully validated. Keep `master` untouched and preserve the pinned clean-build base.
+Current next stage: implement Patch 64 serializer scratch-buffer reuse. Patch 63/run #367 is fully validated and remains the last green source checkpoint until Patch 64's own workflow succeeds. Keep `master` untouched and preserve the pinned clean-build base.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; intentionally retained).
 Live `master` tip (read-only): `b90dbff945b284460d75eb6087b29cd55e5d868c` (one commit after the pinned clean-build base; changes only `Examples/WhisperDesktop/WhisperDesktop.rc` to version 1.0.0). The candidate RC is also version 1.0.0; run #354's clean replay and exact source comparison passed. Do not rebase the patch stack automatically.
 
@@ -1013,7 +1013,7 @@ Review whether `TranscriptSerializer::writeModel` needs its temporary `std::vect
 
 Patch 62 was validated by run #365. Patch 63 was validated by run #367; its complete evidence, artifacts and source archive notes follow in §43.
 
-## Patch 64 — serializer scratch-buffer reuse (review only; gated on Patch 63)
+## Patch 64 — serializer scratch-buffer reuse (implementation candidate)
 
 The current shared `TranscriptSerializer::detail::writeRange` creates a fresh `std::string line` inside the cue loop. Timestamp formatting also returns temporary strings, while `appendPadded` currently uses `std::to_string`. A narrow follow-up could reduce per-cue heap churn by:
 
@@ -1025,7 +1025,7 @@ The current shared `TranscriptSerializer::detail::writeRange` creates a fresh `s
 
 This is a performance/allocation-churn hypothesis, not a measured result. Do not claim a speed improvement without measurement. Add or retain golden-byte tests for all four formats, including 0/1/99/100+ hour timestamps, leading whitespace, empty cues and failing sinks. Patch 64 must not change word-level SRT/DTW or the file-write/error/cancellation contract.
 
-Patch 64 is **not implemented**. Start only after Patch 63 passes workflow #367 completely; preserve Patch 62 as the latest green checkpoint until then.
+Patch 63 passed run #367. Patch 64 implementation is now the next source change; keep Patch 63/run #367 as the latest green checkpoint until Patch 64 passes its complete reliability workflow.
 
 
 ## Patch 63 package inspection — source handoff files
@@ -1065,3 +1065,8 @@ The reliability workflow's source-packaging step has now been fixed in a workflo
 ### Next step
 Patch 64 review target: reuse one scratch output string per `writeRange` invocation and append timestamps/unsigned values directly into it, avoiding per-cue temporary strings. Preserve all output bytes and run golden tests before accepting. Patch 64 is not yet implemented.
 
+
+
+## Patch 64 implementation checkpoint — December 22, 2026
+
+Patch 64 is being implemented now on the candidate branch. Scope is limited to `TranscriptSerializer::detail::writeRange`: reuse one output line buffer for the cue loop, append timestamps directly into that buffer and format unsigned integers through a stack digit buffer. Keep the existing public CueView, TranscriptModel and Whisper segment adapters unchanged. Preserve output bytes, BOM, CRLF, leading-whitespace rules, millisecond truncation, minimum two-digit uncapped hours, cue indices, sink call order and early-stop behavior. Add golden-byte tests for all four formats and timestamp boundaries, including the `uint64_t` maximum. No word-level SRT/DTW or file-write/cancellation semantics change. Source commit and reliability run will be recorded when created.

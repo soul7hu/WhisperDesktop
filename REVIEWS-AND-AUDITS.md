@@ -356,3 +356,8 @@ The reliability workflow's source-packaging step has now been fixed in a workflo
 Source archive audit found that separately maintained `REVIEWS-AND-AUDITS.md` and `docs/UPSTREAM_MAINTENANCE.md` were missing from the reconstructed source ZIP. Workflow-only fix `0c0918fc61780dfccb2d6611e5a1ea2ae7e79fbb` now copies and asserts all seven continuity files from the current branch checkout. Run #367's artifact remains unchanged; next run verifies the packaging fix.
 
 Patch 64 remains review-only: reuse `writeRange` scratch storage and append timestamp/number components without per-cue temporary strings. Require exact golden-byte tests; do not claim a performance improvement without measurement.
+
+
+## December 22, 2026 — Patch 64 implementation begins
+
+Patch 63/run #367 is the latest fully validated checkpoint. Patch 64 is now being implemented as a narrow `TranscriptSerializer::detail::writeRange` allocation-churn reduction: one reusable line buffer, direct timestamp appends and stack-buffer unsigned integer formatting. Existing public adapters and exact output bytes must remain unchanged. Golden tests will cover all formats, zero/99/100+ hour boundaries, maximum `uint64_t` and sink early-stop. No measured performance improvement is claimed; benchmark only after the byte-parity and full reliability gates pass.
