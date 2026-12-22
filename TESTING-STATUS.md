@@ -3,14 +3,14 @@
 Last reconciled: 2026-12-22  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Last fully verified source commit: `57e100e7dc763de3b69117e3a87a8953e878d647` (Patch 57; workflow #354 succeeded). Current unverified candidate: Patch 58, commit `f1fa9285c7f852ac29e8605d6b3f078249faa037`, workflow #355.  
+Last fully verified source commit: `f1fa9285c7f852ac29e8605d6b3f078249faa037` (Patch 58; workflow #355 succeeded).  
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Live `master` is `b90dbff945b284460d75eb6087b29cd55e5d868c` and contains the v1.0.0 resource-version update; candidate version is also 1.0.0 and run #354 exact parity passed.
 
 This branch is a **test candidate**, not a stable release. `master` remains untouched.
 
 ## Latest CI evidence
 
-- **Latest fully green source build:** [reliability workflow #354](https://github.com/soul7hu/WhisperDesktop/actions/runs/51027740003), source commit `57e100e7dc763de3b69117e3a87a8953e878d647` (patches 01–57). Windows x64 and Linux ASan/UBSan both passed; both expected artifacts were uploaded. x64 artifact `17535650686`, SHA-256 `4c5af64095b090a1c5260f5d97e76e66c2ef2bd067900b3e8a07f17826df24e8`; source artifact `17534093584`, SHA-256 `5776d725e88ec4aca179acf0667e0e136cf04e92815bcf46e3e71761d6a59366`. Both expire January 21, 2027.
+- **Latest fully green source build:** [reliability workflow #355](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496610), source commit `f1fa9285c7f852ac29e8605d6b3f078249faa037` (patches 01–58). Windows x64 and Linux ASan/UBSan both passed. Windows artifact `17536389885`, SHA-256 `f8790bb5cc2692bd89e0980d6871b67f77c3bbda347c1c9ff7204bb627f76109`; source artifact `17536724038`, SHA-256 `b95275bb857e1be23d54ac678772dea4ffff0687f43a495039b2c6aeaf6b5cab`. Both expire January 21, 2027.
 - **Current candidate run (not complete):** [workflow #355](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496610), Patch 58 source commit `f1fa9285c7f852ac29e8605d6b3f078249faa037`. Linux ASan/UBSan job `157559841703` passed. Windows job `157559840975` was still in .NET/MSBuild setup at the latest check; clean reconstruction, patch replay 01–58, exact source comparison, ATL tests, app/interop, Vulkan CLI builds and artifacts had not yet run. Do not mark Patch 58 green until both jobs and uploads complete.
 - Windows run #349 cleanly replayed patches 01–54 from the pinned `master` baseline, passed exact source comparison, portable logic, both DTW suites, ATL/CComObject/process tests, ONNX/VAD setup, DirectCompute shader compile/regeneration, source packaging, WebView2/editor validation, main app/examples and managed interop builds, and built both Vulkan CLIs.
 - Both optional Vulkan engine packages passed: classic whisper.cpp Vulkan CLI and isolated transcribe.cpp GGUF/Vulkan CLI including its `--help` smoke test.
@@ -168,3 +168,10 @@ The pinned transcribe.cpp/ggml Vulkan build completed with third-party warnings 
 - Registered the header in the Visual Studio project/filter, source manifest and ordered patch replay as patch 58.
 - Current run state at documentation checkpoint: Linux ASan/UBSan job `157559841703` **success**; Windows job `157559840975` **in progress** during .NET/MSBuild setup, before clean reconstruction and patch replay. No Patch 58 Windows result or artifacts yet; do not mark it green until workflow #355 completes successfully.
 - Patch 57 remains the latest fully CI-verified source checkpoint (run #354). No real-audio or physical-GPU claim is made for Patch 58.
+
+
+## Authoritative Patch 58 status — December 22, 2026
+
+This supersedes previous notes that described run #355 as pending. Run #355 completed successfully. Windows job `157559840975` and Linux ASan/UBSan job `157559841703` both passed. Clean replay of patches 01–58 and exact source parity passed; new ATL parameter tests, DirectCompute checks, WebView2/editor, native app, managed interop, both optional Vulkan CLIs, GGUF `--help` smoke test and both artifact uploads passed. The two artifact IDs, sizes and digests are recorded above and in `PROJECT-HANDOFF.md` §34. The package's classic and GGUF CLI executable hashes were independently compared with `engines.manifest` and matched.
+
+Patch 59 is design/review only. Normalize transcript output only after cross-engine differences and golden tests have been documented. CI does not replace real audio and physical GPU validation.

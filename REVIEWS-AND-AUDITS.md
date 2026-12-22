@@ -2,7 +2,7 @@
 
 Last reconciled: 2026-12-22  
 Candidate branch: `test/reliability-patches`  
-Latest fully CI-verified source commit: `57e100e7dc763de3b69117e3a87a8953e878d647` (Patch 57; run #354 succeeded). Current unverified candidate: Patch 58, `f1fa9285c7f852ac29e8605d6b3f078249faa037` (run #355).  
+Latest fully CI-verified source commit: `f1fa9285c7f852ac29e8605d6b3f078249faa037` (Patch 58; run #355 succeeded).  
 Pinned clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`; live `master` tip is `b90dbff945b284460d75eb6087b29cd55e5d868c` (version-only RC update to 1.0.0).
 
 This index records the review/audit work already represented in the repository. It distinguishes (a) historical review snapshots, (b) changes actually present in the current candidate patch stack, and (c) validation that still requires real audio or the user's hardware. A finding from an old report is not automatically a current bug.
@@ -201,3 +201,10 @@ The source diff does not intentionally change context lifecycle, cancellation/fa
 ## December 22, 2026 — upstream watcher run #60
 
 [Run #60](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496572) passed with zero failed checks and two actionable review candidates. Its 2,798-byte report artifact is `17535597067` (SHA-256 `e2fb9181fc3c7ed20f82e06e9abe631581f0903d678b6748da4321845965f413`). The findings are unchanged: review the 305-commit/296-code-path whisper.cpp development-branch delta without advancing the stable v1.9.6 pin, and review Silero VAD v6.3 without replacing v6.2.1 until model/API and audio regressions pass. Const-me has zero relevant engine-code changes; the other pinned sources are current. No pins or code were changed. See `docs/UPSTREAM_MAINTENANCE.md` §8.
+
+
+## December 22, 2026 — authoritative Patch 58 validation
+
+This supersedes the earlier subsection stating run #355 was still in progress. [Run #355](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496610) completed successfully. Windows x64 job `157559840975` and Linux ASan/UBSan job `157559841703` passed. Patches 01–58 replayed from the pinned baseline with exact source parity. The new decode-parameter ATL tests, app/interop, DirectCompute, editor, both Vulkan CLI builds and both artifacts passed. The Windows ZIP was downloaded and inspected; both CLI executable hashes matched the manifest. Full artifact IDs/digests are recorded in `PROJECT-HANDOFF.md` §34.
+
+Patch 59 remains a source-review task: compare built-in and external engine output semantics before introducing an engine-neutral transcript DTO or serializer. Require golden-format tests, especially for RTL/mixed text, word timings, uncertain/empty segments and audio-verification edits.

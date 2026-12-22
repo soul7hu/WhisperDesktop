@@ -3,8 +3,8 @@
 Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
-Last fully CI-verified checkpoint: `57e100e7dc763de3b69117e3a87a8953e878d647` (patches 01–57; run #354 succeeded).
-Current implementation candidate: Patch 58 at `f1fa9285c7f852ac29e8605d6b3f078249faa037`; workflow #355 is validating it. Keep Patch 57 as the green checkpoint until #355 completes. Do not modify inference/VAD/DTW/audio-verification behavior without a reviewed boundary and tests.
+Last fully CI-verified checkpoint: `f1fa9285c7f852ac29e8605d6b3f078249faa037` (patches 01–58; run #355 succeeded).
+Current next stage: review an engine-neutral transcript-result/output boundary for Patch 59. Patch 59 has not been implemented; do not begin code until cross-engine result differences and golden output tests are documented. Do not modify `master` or rebase the pinned clean-build base.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; intentionally retained).
 Live `master` tip (read-only): `b90dbff945b284460d75eb6087b29cd55e5d868c` (one commit after the pinned clean-build base; changes only `Examples/WhisperDesktop/WhisperDesktop.rc` to version 1.0.0). The candidate RC is also version 1.0.0; run #354's clean replay and exact source comparison passed. Do not rebase the patch stack automatically.
 
@@ -760,3 +760,22 @@ This Patch 57 gate passed in workflow #354. Patch 58 is the current candidate; s
 - Report artifact [17535597067](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496572/artifacts/17535597067), 2,798 bytes, SHA-256 `e2fb9181fc3c7ed20f82e06e9abe631581f0903d678b6748da4321845965f413`, not expired at latest check.
 - Findings match run #59: whisper.cpp development branch still has 305 commits / 296 code-path changes to review while stable v1.9.6 remains current; Silero v6.3 remains a review candidate while v6.2.1 is pinned. Const-me has 5 documentation/resource/package metadata changes and 0 relevant engine-code changes. transcribe.cpp, ONNX Runtime, CrispASR and the intermediate WhisperDesktop fork are up to date; ggml v1.3.0 remains parent-only.
 - No pins, source code, models or dependencies were changed.
+
+
+## 34. Authoritative checkpoint update — December 22, 2026
+
+This section supersedes earlier pending-status notes in this file and the previous Patch 58 plan.
+
+### Latest green checkpoint
+- Patch 58 source commit: `f1fa9285c7f852ac29e8605d6b3f078249faa037`.
+- [Reliability workflow #355](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496610) completed **successfully** on December 22, 2026 at 10:36:29 UTC.
+- Windows x64 job `157559840975`: success. Linux ASan/UBSan job `157559841703`: success.
+- Windows clean reconstruction used the pinned base `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`, replayed patches 01–58 and passed exact source parity. ATL/CComObject tests include the new `BuiltinWhisperParams` cases.
+- DirectCompute shader checks, WebView2/editor validation, app/examples and managed interop builds, classic whisper.cpp Vulkan CLI, transcribe.cpp GGUF/Vulkan CLI plus `--help` smoke test, packaging and uploads all passed.
+- Windows x64 artifact: ID `17536389885`, 39,505,365 bytes, SHA-256 `f8790bb5cc2692bd89e0980d6871b67f77c3bbda347c1c9ff7204bb627f76109`, expires January 21, 2027.
+- Patched source archive: ID `17536724038`, 13,804,557 bytes, SHA-256 `b95275bb857e1be23d54ac678772dea4ffff0687f43a495039b2c6aeaf6b5cab`, expires January 21, 2027.
+- The Windows ZIP was independently downloaded and inspected. Both engines are present. Actual executable hashes match `engines.manifest`: whisper-cli `22aa37a29cd74ad0594d260e3cf65e7db106da71743d165cfb40ed0c95d21780`; transcribe-cli `48be7eed23270d0f8634f0cc38cb2c18fcb90c1026a879def8c04cc2056f592e`.
+- The source archive includes Patch 58 and the current continuity files. No real-audio accuracy or physical RTX 3050 Ti GPU behavior is implied by CI.
+
+### Next-stage review — Patch 59 (not implemented)
+Review a normalized, engine-neutral transcript result/output boundary. The built-in Whisper VAD and full-file paths duplicate format dispatch, but their segment/token stores differ; CrispASR and Vulkan/CLI engines have independent adapters. Before implementation, compare text/RTL handling, punctuation, timing and word tokens, empty/uncertain segments, speaker metadata, cancellation, audio-verification edits and output-unit counts. Require golden tests for Text, timestamped Text, SRT, word-level SRT and WebVTT. Patch 59 remains a design/review task; no source change is committed.

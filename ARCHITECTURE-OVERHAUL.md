@@ -165,3 +165,14 @@ Patch 58 now extracts the duplicated `sFullParams` option application into `Buil
 - A narrow WTL-independent helper applies the existing decode overrides after `fullDefaultParams` on both fresh and recreated contexts. The original options and flag-default semantics are retained.
 - ATL regression tests cover normal/word-output flags, language, callbacks/user-data, unrelated flag preservation and context-recreation parity.
 - Linux sanitizer job passed. Windows was in setup at the latest status check. Patch 58 remains a candidate; keep Patch 57 as the latest green checkpoint until full run #355 succeeds.
+
+
+## Authoritative implementation checkpoint — December 22, 2026
+
+Patch 58 (`f1fa9285c7f852ac29e8605d6b3f078249faa037`) is fully CI-validated by [reliability run #355](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496610). Both Windows x64 and Linux ASan/UBSan jobs passed. The clean baseline reconstruction replayed patches 01–58 and passed exact source parity. Windows validated the parameter-helper ATL tests, DirectCompute shader generation, app and managed builds, both optional Vulkan CLIs, GGUF `--help` smoke test and both artifacts. The Windows ZIP and `engines.manifest` were independently inspected; both CLI executable hashes matched. Full details are in `PROJECT-HANDOFF.md` §34.
+
+Earlier notes in this document that describe Patch 58 or run #355 as pending are superseded by this checkpoint.
+
+## Patch 59 — cross-engine transcript result/output contract (design review only)
+
+Before coding, audit the built-in Whisper VAD/full-file result stores and the independent CrispASR and Vulkan/CLI output paths. Define ownership and lifetime for segment text, start/end timestamps, optional per-word tokens, uncertainty, speakers and engine metadata. Preserve RTL text and punctuation, cancellation, audio-verification edits and output-unit counts. Specify golden tests for Text, timestamped Text, SRT, word-level SRT and WebVTT before modifying any current writer. Do not implement Patch 59 until the adapters are understood and the contract can be tested independently of WTL.
