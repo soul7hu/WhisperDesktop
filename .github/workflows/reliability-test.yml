@@ -89,7 +89,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $githubDir | Out-Null
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE '.github\workflows\reliability-test.yml') $githubDir -Force
 
-          foreach ($name in @('RELIABILITY_NOTES.md', 'TEST_BUILD.md', 'AUDIT-FINDINGS.md', 'TESTING-STATUS.md', 'THIRD-PARTY-NOTICES.md', 'THIRD_PARTY_NOTICES.md', 'TECHNICAL_REFINEMENT.md', 'ARCHITECTURE-OVERHAUL.md')) {
+          foreach ($name in @('RELIABILITY_NOTES.md', 'TEST_BUILD.md', 'AUDIT-FINDINGS.md', 'THIRD-PARTY-NOTICES.md', 'THIRD_PARTY_NOTICES.md', 'TECHNICAL_REFINEMENT.md')) {
             $src = Join-Path $env:GITHUB_WORKSPACE $name
             if (Test-Path $src) { Copy-Item $src $buildDir -Force }
           }
