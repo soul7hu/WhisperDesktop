@@ -248,3 +248,14 @@ Audit whether `VulkanCli::Cue` can be mapped losslessly to `TranscriptSerializer
 
 ### Next step
 Check run #361 to completion. If it passes, inspect both artifacts and the packaged engine manifest, then update this section and TESTING/ARCHITECTURE/REVIEWS with exact IDs, sizes and digests. If it fails, retain Patch 60 as the green checkpoint and diagnose the first failing step before changing production code.
+
+
+
+## Patch 61 validation recovery — regenerated replay candidate (December 22, 2026)
+
+- First clean-replay attempt: [workflow #361](https://github.com/soul7hu/WhisperDesktop/actions/runs/51087478667), source commit `46c9000623a3d15040a80e15c5c10dc8aa099a09).
+- Linux job `157748519275` passed the full portable suite under ASan/UBSan, including the new cue-adapter byte-parity test.
+- Windows job `157748518101` failed at the clean-source replay step before native compilation. Patches 01–60 applied successfully; patch 61 was rejected in two hunks: `TranscriptSerializer.h:148` and `.github/workflows/reliability-test.yml:175`. This was a unified-diff context/application issue, not a reported C++ test or build failure.
+- Patch correction commit: `b2534b2e63e208a6604ea8029b0a88738f02406a`, message `Regenerate Patch 61 whole-file hunks for clean replay`. It changes only `patches/61-vulkan-cue-serializer-integration.patch`; source implementation and tests are unchanged. The serializer and workflow portions now use exact whole-file hunks; TranscribeDlg and portable-test hunks remain unchanged. The regenerated patch contains 4 file sections and is 100,403 bytes.
+- Corrected validation: [workflow #362](https://github.com/soul7hu/WhisperDesktop/actions/runs/51088198827), source/replay commit `b2534b2e63e208a6604ea8029b0a88738f02406a`. At handoff time, Windows job `157750899003` and Linux job `157750899812` were running their initial portable-test steps; patch replay and exact source parity were still pending.
+- Keep Patch 60/run #359 as the latest fully validated checkpoint until #362 passes ordered replay, exact source parity, portable and sanitizer tests, Windows builds, optional engine builds and both artifacts.
