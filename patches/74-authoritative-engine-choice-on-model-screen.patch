@@ -21,7 +21,7 @@ diff --git a/Examples/WhisperDesktop/ManagementLayer.h b/Examples/WhisperDesktop
 diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
 --- a/Tools/PortableTests/ManagementLayerTests.cpp
 +++ b/Tools/PortableTests/ManagementLayerTests.cpp
-@@ -848,1 +848,8 @@
+@@ -848,1 +848,9 @@
  	// Engine-choice settings isolation and restoration rules are portable contracts.
 +	// The model chooser prefers the new persisted choice and only falls back to the legacy flag.
 +	CHECK( modelScreenPrefersCrispAsr( 4u, 0u ) );
