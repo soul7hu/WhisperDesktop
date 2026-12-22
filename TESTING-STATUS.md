@@ -3,14 +3,14 @@
 Last reconciled: 2026-12-22  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Last fully verified source commit: `f1fa9285c7f852ac29e8605d6b3f078249faa037` (Patch 58; workflow #355 succeeded). Current candidate: Patch 59 `552045538220eaa8296823d04431fc4b5eb13243`, workflow #356 pending.  
+Last fully verified source commit: `552045538220eaa8296823d04431fc4b5eb13243` (Patch 59; workflow #356 succeeded).  
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Live `master` is `b90dbff945b284460d75eb6087b29cd55e5d868c` and contains the v1.0.0 resource-version update; candidate version is also 1.0.0 and run #354 exact parity passed.
 
 This branch is a **test candidate**, not a stable release. `master` remains untouched.
 
 ## Latest CI evidence
 
-- **Latest fully green source build:** [reliability workflow #355](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496610), source commit `f1fa9285c7f852ac29e8605d6b3f078249faa037` (patches 01–58). Windows x64 and Linux ASan/UBSan both passed. Windows artifact `17536389885`, SHA-256 `f8790bb5cc2692bd89e0980d6871b67f77c3bbda347c1c9ff7204bb627f76109`; source artifact `17536724038`, SHA-256 `b95275bb857e1be23d54ac678772dea4ffff0687f43a495039b2c6aeaf6b5cab`. Both expire January 21, 2027.
+- **Latest fully green source build:** [reliability workflow #356](https://github.com/soul7hu/WhisperDesktop/actions/runs/51075477602), source commit `552045538220eaa8296823d04431fc4b5eb13243` (patches 01–59). Windows x64 and Linux ASan/UBSan both passed. Windows artifact `17554398393`, SHA-256 `42024071a44cdbd01377fc244451729d4da0da7eba2981606a4847f513b68037`; source artifact `17555312228`, SHA-256 `7eb0d9e10c2301cf8d84fef951279eb858df0e0781705d9a4d440e6beb93f377`. Both expire January 21, 2027.
 - **Current candidate run (not complete):** [workflow #355](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496610), Patch 58 source commit `f1fa9285c7f852ac29e8605d6b3f078249faa037`. Linux ASan/UBSan job `157559841703` passed. Windows job `157559840975` was still in .NET/MSBuild setup at the latest check; clean reconstruction, patch replay 01–58, exact source comparison, ATL tests, app/interop, Vulkan CLI builds and artifacts had not yet run. Do not mark Patch 58 green until both jobs and uploads complete.
 - Windows run #349 cleanly replayed patches 01–54 from the pinned `master` baseline, passed exact source comparison, portable logic, both DTW suites, ATL/CComObject/process tests, ONNX/VAD setup, DirectCompute shader compile/regeneration, source packaging, WebView2/editor validation, main app/examples and managed interop builds, and built both Vulkan CLIs.
 - Both optional Vulkan engine packages passed: classic whisper.cpp Vulkan CLI and isolated transcribe.cpp GGUF/Vulkan CLI including its `--help` smoke test.
@@ -188,3 +188,12 @@ Patch 59 is design/review only. Normalize transcript output only after cross-eng
 - No serializer, format bytes, writer dispatch, engine routing, CrispASR file protocol, audio-verification decisions, Whisper word-token/DTW path, cancellation, or output publication behavior was changed.
 - Latest check: Windows job `157706670474` and Linux ASan/UBSan job `157706671245` were in progress; upstream watcher job `157706670157` was in progress. Do not mark Patch 59 validated until workflow #356 completes and its artifacts are checked. Patch 58/run #355 remains the latest fully validated source checkpoint.
 
+
+
+## Patch 59 — shared segment cue model (CI-validated)
+
+[Workflow #356](https://github.com/soul7hu/WhisperDesktop/actions/runs/51075477602) passed both Windows and Linux sanitizer jobs. Clean replay of patches 01–59 and exact source parity passed, along with DTW, ATL/CComObject, DirectCompute/editor, native app, managed interop, both Vulkan CLI builds and both uploads. The neutral cue model and AudioVerify dependency decoupling passed the portable ASan/UBSan suite. Artifact metadata, package contents and engine manifest hashes are recorded in `PROJECT-HANDOFF.md` §35.
+
+## Patch 60 — portable segment serializer (planned)
+
+Extract segment-level Text, timestamped Text, SRT and WebVTT output into a WTL-free sink-based helper. Require golden-byte parity for BOM, CRLF, leading whitespace, exact timestamps (100 ns ticks; milliseconds truncated; hours over 99), cue numbering, UTF-8 Persian/Latin text, empty output and sink failures. Keep Whisper word-level token/DTW SRT and CrispASR native CSV/word-SRT output separate. No Patch 60 code exists yet.

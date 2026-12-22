@@ -2,7 +2,7 @@
 
 Last reconciled: 2026-12-22  
 Candidate branch: `test/reliability-patches`  
-Latest fully CI-verified source commit: `f1fa9285c7f852ac29e8605d6b3f078249faa037` (Patch 58; run #355 succeeded).  
+Latest fully CI-verified source commit: `552045538220eaa8296823d04431fc4b5eb13243` (Patch 59; run #356 succeeded).  
 Pinned clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`; live `master` tip is `b90dbff945b284460d75eb6087b29cd55e5d868c` (version-only RC update to 1.0.0).
 
 This index records the review/audit work already represented in the repository. It distinguishes (a) historical review snapshots, (b) changes actually present in the current candidate patch stack, and (c) validation that still requires real audio or the user's hardware. A finding from an old report is not automatically a current bug.
@@ -231,8 +231,17 @@ No Patch 59 code is committed. This addendum is a source-review finding and must
 
 ## December 22, 2026 — Patch 59 shared cue model source review
 
-Patch 59 source commit `552045538220eaa8296823d04431fc4b5eb13243` is under [reliability run #356](https://github.com/soul7hu/WhisperDesktop/actions/runs/51075477602); the upstream watcher is [run #61](https://github.com/soul7hu/WhisperDesktop/actions/runs/51075477786). The source change moves the existing segment-only `VulkanCli::Cue` data layout to a neutral header and keeps the old name as an alias. It removes AudioVerify's include-level dependency on VulkanCli and adds portable type-identity/UTF-8/timestamp tests.
+Patch 59 source commit `552045538220eaa8296823d04431fc4b5eb13243` passed [reliability run #356](https://github.com/soul7hu/WhisperDesktop/actions/runs/51075477602). The source change moves the existing segment-only `VulkanCli::Cue` data layout to a neutral header and keeps the old name as an alias. It removes AudioVerify's include-level dependency on VulkanCli and adds portable type-identity/UTF-8/timestamp tests.
 
 The cross-engine audit established that this is the existing shared segment-level payload, whereas `EngineResult` and `TranscriptionOutcome` carry status/publication metadata only. CrispASR remains a file-based format-specific adapter, and built-in Whisper word-level SRT retains native tokens/DTW. No serializer, timing conversion, output bytes or engine semantics are changed.
 
-Validation is pending run #356. Keep Patch 58/run #355 as the last fully verified checkpoint until Windows, Linux ASan/UBSan and artifacts pass.
+Validation is complete: both Windows and Linux ASan/UBSan passed, and both artifacts were uploaded and independently inspected. Patch 59 is now the latest fully verified source checkpoint. The classic and GGUF CLI executable hashes match the manifest.
+
+
+## December 22, 2026 — Patch 59 final validation
+
+[Workflow #356](https://github.com/soul7hu/WhisperDesktop/actions/runs/51075477602) passed. Ordered replay 01–59, exact parity, portable sanitizers, Windows DTW/ATL, shader/editor, app/managed builds, both Vulkan CLIs and both artifacts succeeded. Package and manifest SHA-256 values were verified against the actual CLI binaries. Patch 59 is the latest fully CI-validated checkpoint.
+
+## Patch 60 source-review decision
+
+Extract the existing segment-level Text, timestamped Text, SRT and WebVTT writers into a WTL-free serializer that streams through a sink callback. Preserve the current bytes exactly: UTF-8 BOM; CRLF; leading ASCII spaces/tabs trimmed only; timestamp milliseconds truncated from 100 ns ticks; hours not capped at 99; SRT comma and other format period separators; existing cue numbering. Use golden-byte tests before replacing writer calls. Leave Word-SRT/DTW tokens and CrispASR CSV/its generated word SRT on their current engine-specific paths, and keep outer RTL marks post-processing unchanged.

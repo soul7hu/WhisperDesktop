@@ -202,3 +202,12 @@ No Patch 59 code is committed. This addendum is a source-review finding and must
 Source commit `552045538220eaa8296823d04431fc4b5eb13243`; [workflow #356](https://github.com/soul7hu/WhisperDesktop/actions/runs/51075477602). The existing `VulkanCli::Cue` was the segment-level result already used by both Vulkan engines and the audio verification subsystem. This patch moves the three fields (100 ns begin/end timestamps and UTF-8 text) to a new WTL-free `TranscriptModel::Cue`, then keeps `VulkanCli::Cue` as an alias. AudioVerify now depends directly on the neutral header instead of importing Vulkan CLI APIs. Portable tests protect alias identity and preservation of timestamps/Persian-UTF-8 text.
 
 This is deliberately not a unified serializer. CrispASR emits format-specific CLI files (CSV timestamped text and its own word-SRT alignment); built-in Whisper word-level SRT uses native tokens and DTW; Vulkan results are segment-only. Those differences remain intact. Windows job `157706670474` and Linux sanitizer job `157706671245` were running at the last check. Patch 58/run #355 remains the latest green checkpoint.
+
+
+## Authoritative Patch 59 completion — December 22, 2026
+
+Patch 59 source commit `552045538220eaa8296823d04431fc4b5eb13243` passed [reliability workflow #356](https://github.com/soul7hu/WhisperDesktop/actions/runs/51075477602). Both Windows x64 and Linux ASan/UBSan succeeded. Patches 01–59 replayed from the pinned baseline with exact source parity; DTW and ATL tests, shader/editor, app/interop, both optional Vulkan CLI builds and both uploads passed. The package was downloaded and checked: `engines.manifest` hashes match the actual classic and GGUF CLI executables. See `PROJECT-HANDOFF.md` §35.
+
+## Patch 60 — portable segment serializer (next)
+
+Implement a WTL-free, sink-based serializer for the segment-level Text, timestamped Text, SRT and WebVTT formats. Golden tests must preserve the current BOM, CRLF, cue ordering, leading-space/tab trimming, UTF-8 bytes and timestamp semantics (100 ns ticks, fractional milliseconds truncated, hours above 99). Keep the application's RTL post-processing outside the serializer. Do not merge the built-in Whisper token/DTW word-level SRT path or CrispASR's CSV and CLI-generated word SRT into this segment serializer. Require exact golden-byte equality before replacing the current production writer calls.

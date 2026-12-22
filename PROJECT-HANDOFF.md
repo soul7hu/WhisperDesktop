@@ -3,8 +3,8 @@
 Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
-Last fully CI-verified checkpoint: `f1fa9285c7f852ac29e8605d6b3f078249faa037` (patches 01–58; run #355 succeeded).
-Current implementation candidate: Patch 59 at `552045538220eaa8296823d04431fc4b5eb13243`; workflow #356 is validating it. Patch 58 remains the green checkpoint until #356 completes. Do not modify `master` or rebase the pinned clean-build base.
+Last fully CI-verified checkpoint: `552045538220eaa8296823d04431fc4b5eb13243` (patches 01–59; run #356 succeeded).
+Current next stage: Patch 60 — extract the segment-level Text, timestamped Text, SRT and WebVTT serializers with golden-byte tests. Keep word-level Whisper/DTW SRT, CrispASR native output and post-write RTL marking unchanged. Do not modify `master` or rebase the pinned clean-build base.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; intentionally retained).
 Live `master` tip (read-only): `b90dbff945b284460d75eb6087b29cd55e5d868c` (one commit after the pinned clean-build base; changes only `Examples/WhisperDesktop/WhisperDesktop.rc` to version 1.0.0). The candidate RC is also version 1.0.0; run #354's clean replay and exact source comparison passed. Do not rebase the patch stack automatically.
 
@@ -800,7 +800,7 @@ Only extend an existing contract if it genuinely lacks required data. Preserve c
 No Patch 59 code is committed. This addendum is a source-review finding and must be reconciled with the actual declarations/implementations before design approval.
 
 
-## 35. Patch 59 — shared segment cue model (source candidate; CI pending)
+## 35. Patch 59 — shared segment cue model (CI-validated)
 
 - Source commit: `552045538220eaa8296823d04431fc4b5eb13243`; [reliability workflow #356](https://github.com/soul7hu/WhisperDesktop/actions/runs/51075477602); [upstream watcher #61](https://github.com/soul7hu/WhisperDesktop/actions/runs/51075477786).
 - Added WTL-free `Examples/WhisperDesktop/TranscriptModel.h` with an owned segment cue (`begin`, `end`, UTF-8 `text`) and neutral namespace.
@@ -809,7 +809,7 @@ No Patch 59 code is committed. This addendum is a source-review finding and must
 - Portable tests assert type identity between `TranscriptModel::Cue`, `VulkanCli::Cue` and `AudioVerify::Cue`, and check preservation of timestamps and mixed Persian/Latin UTF-8 text.
 - Registered the header in the Windows project/filter and source manifest; numbered patch 59 is wired after patch 58 in clean replay.
 - No serializer, format bytes, writer dispatch, engine routing, CrispASR file protocol, audio-verification decisions, Whisper word-token/DTW path, cancellation, or output publication behavior was changed.
-- Latest check: Windows job `157706670474` and Linux ASan/UBSan job `157706671245` were in progress; upstream watcher job `157706670157` was in progress. Do not mark Patch 59 validated until workflow #356 completes and its artifacts are checked. Patch 58/run #355 remains the latest fully validated source checkpoint.
+- Run #356 completed successfully. Both Windows and Linux jobs passed, and both artifacts were uploaded and inspected. Patch 59 is now the latest fully verified source checkpoint.
 
 
 ### Architectural finding
@@ -820,3 +820,32 @@ No Patch 59 code is committed. This addendum is a source-review finding and must
 
 ### Next design boundary
 After Patch 59 validates, decide whether to add a neutral segment serializer for Built-in/Vulkan outputs while preserving exact current bytes and RTL marks. Keep CrispASR's format-native conversion and Whisper's token/DTW writer behind explicit engine adapters until a lossless shared token model and golden tests exist.
+
+
+## 36. Patch 60 — portable segment serializer (next implementation stage)
+
+### Scope
+Extract only the segment-level serializers currently duplicated by the built-in Whisper paths and the original sample writer:
+- Plain Text
+- Timestamped Text
+- SubRip (SRT)
+- WebVTT
+
+### Existing byte contract to preserve
+- UTF-8 BOM `EF BB BF` at the start of every output.
+- Text lines use CRLF and strip leading ASCII space/tab only; all other text bytes, including Persian/Latin UTF-8, stay unchanged.
+- Timestamped Text uses `[HH:MM:SS.mmm --> HH:MM:SS.mmm]  `, period decimal separator, then CRLF.
+- SRT uses 1-based cue numbers, `HH:MM:SS,mmm --> HH:MM:SS,mmm`, cue text, then a blank CRLF line.
+- WebVTT uses `WEBVTT` + CRLF blank line, period timestamps and the same cue text/spacing.
+- Time source is 100-nanosecond ticks. Hours are not capped at 99; milliseconds are truncated using `ticks / 10'000`, not rounded. This is implemented in `Examples/WhisperDesktop/Utils/logger.cpp::printTime`.
+- The application applies RTL marks/cleanup after the writer returns. Keep that post-processing outside the serializer.
+
+### Proposed API and tests
+- Add a WTL-free `TranscriptSerializer.h` operating on non-owning cue views over `TranscriptModel::Cue` or built-in Whisper `sSegment` values.
+- Use a small sink callback so Windows file output can stream each emitted byte block without buffering an entire transcript; propagate sink failures.
+- Add portable golden-byte tests for all four formats, UTF-8 Persian/Latin text, leading spaces/tabs, empty cue lists, cue numbering, hours over 99, fractional millisecond truncation, BOM and CRLF bytes, and early sink failure.
+- Keep `writeSubRipWords` on its existing native-token/DTW path. Keep CrispASR's CSV and its CLI-generated word-level SRT on their current format-native path. Do not change output-unit counts, audio review or transaction/publication logic.
+- Do not replace existing production writers until the new golden tests demonstrate exact parity with current output.
+
+### State
+Patch 60 has not been implemented yet. Start from the validated Patch 59 commit and add a numbered patch plus ordered workflow replay.

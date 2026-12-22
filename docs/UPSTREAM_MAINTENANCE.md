@@ -146,3 +146,12 @@ a routine update.
 - It confirms the same two review candidates from run #59: whisper.cpp development branch (305 commits / 296 code-path changes) while stable v1.9.6 remains current; Silero VAD v6.3 while the project remains pinned to v6.2.1. No upgrade is authorized by the watcher result.
 - Const-me/Whisper has 5 changed metadata/documentation/resource files and zero relevant engine-code changes. The intermediate fork, transcribe.cpp, ONNX Runtime, OpenAI Whisper reference and CrispASR remain at their latest checked pins; ggml v1.3.0 is a parent-only update.
 - No source, model, runtime or engine pins were modified. Keep the two items in manual review until their own compatibility and audio regression matrices pass.
+
+
+## 9. Latest watcher run #61 — December 22, 2026
+
+- [Run #61](https://github.com/soul7hu/WhisperDesktop/actions/runs/51075477786) completed successfully with **2 actionable review items and 0 failed checks**.
+- Report artifact [17554036451](https://github.com/soul7hu/WhisperDesktop/actions/runs/51075477786/artifacts/17554036451), 2,799 bytes, SHA-256 `e714e7f7c971b88d579b73bf61c8ef19c2ba3bc44da5f782939c48dc820c4fa4`.
+- Findings are unchanged: review the 305-commit / 296-code-path whisper.cpp development-branch delta without changing stable v1.9.6; review Silero VAD v6.3 without changing the v6.2.1 pin until long audio/long pauses/music/no-speech/Stop/segmentation regressions pass.
+- The Const-me engine lineage has only documentation/resource/metadata edits and zero relevant engine-code changes. The intermediate fork, transcribe.cpp, ONNX Runtime and CrispASR pins are current. No engine, source, model or runtime pins were changed.
+- This remains a review-only report; the repository Issues feature is disabled. The report and follow-up remain in this document and `PROJECT-HANDOFF.md`.
