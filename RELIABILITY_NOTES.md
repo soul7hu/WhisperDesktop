@@ -127,3 +127,17 @@ Reliability run #374 (https://github.com/soul7hu/WhisperDesktop/actions/runs/511
 ### Patch 71 replay repair — workflow #377
 
 Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51161890805) passed the Linux ASan/UBSan job and Windows portable tests, then stopped at the clean-source replay of `patches/71-crispasr-options-access.patch`. The failing hunk attempted to add `Examples/WhisperDesktop/CrispAsrOptions.h` to `patches/expected-files.txt`. The clean-build workflow copies the candidate branch's `patches/expected-files.txt` into the temporary build tree before replaying the patch stack, so the new entry is already present at that point. The hunk is therefore redundant and fails on duplicate context. Removed only that expected-files diff from Patch 71's replay file; the manifest entry remains in the branch for source parity, and the new header's add-file hunk remains in Patch 71. No production C++/resource code changed in this repair. A fresh workflow run is required.
+
+
+## Patch 71 final validation — workflow #378
+
+- Reliability run: https://github.com/soul7hu/WhisperDesktop/actions/runs/51163163232
+- Commit: `4b301a8f0adc0b9cf80685242a488b6e27c8c479`
+- Windows x64 and Linux ASan/UBSan jobs both succeeded. Clean replay/source parity, application/interop builds, both optional Vulkan CLI builds, package collection and both uploads succeeded.
+- Source artifact ID `17593547119`, SHA-256 `d38a6519aa700a87d25087f37a5e41b1708dc88b8b89da1bea13e83a5892b2c3`; x64 artifact ID `17593826287`, SHA-256 `d11572f79307c9d8ff594c962b9b4c424f06d04eda322b23beb3f7b790b1ae7c`.
+- The Patch 71 replay repair removes an expected-files hunk because the workflow pre-copies the candidate manifest. The real manifest entry and new header remain in source; run #378 verifies exact parity.
+- No local GPU or real-audio result is implied.
+
+## Built-in Whisper model-advanced option invariant
+
+`ModelAdvancedDlg` writes `gpuFlags` and `gpu`. These settings are read by `AppState::reloadModel()` only during an actual load; if a model is already active, the method returns `S_OK` without reloading. Keep the dialog on the model-selection screen unless an explicit unload/reload UX is designed. Do not surface these settings as though they take effect on the active model immediately.

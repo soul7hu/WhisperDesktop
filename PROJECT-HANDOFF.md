@@ -3,8 +3,8 @@
 Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
-Latest fully CI-verified source checkpoint: `4f9151d7552236f9f0586811a86350118ea0b82b` (patches 01–70; reliability workflow #376 succeeded).
-Current candidate: Patch 71 — expose the existing CrispASR options dialog from the active transcription screen through a shared opener. Patch 70/#376 is green; Patch 71 requires clean replay, source parity, Windows/Linux tests and artifact uploads. Keep `master` untouched and retain the pinned clean-build base.
+Latest fully CI-verified source checkpoint: `4b301a8f0adc0b9cf80685242a488b6e27c8c479` (patches 01–71; reliability workflow #378 succeeded).
+Current next stage: validate engine-choice and per-engine settings isolation, including the intentional load-time boundary of Built-in Whisper GPU settings. Keep `master` untouched and retain the pinned clean-build base.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; intentionally retained).
 Live `master` tip (read-only): `b90dbff945b284460d75eb6087b29cd55e5d868c` (one commit after the pinned clean-build base; changes only `Examples/WhisperDesktop/WhisperDesktop.rc` to version 1.0.0). The candidate RC is also version 1.0.0; run #354's clean replay and exact source comparison passed. Do not rebase the patch stack automatically.
 
@@ -1242,3 +1242,17 @@ Reliability run #374 (https://github.com/soul7hu/WhisperDesktop/actions/runs/511
 ### Patch 71 replay repair — workflow #377
 
 Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51161890805) passed the Linux ASan/UBSan job and Windows portable tests, then stopped at the clean-source replay of `patches/71-crispasr-options-access.patch`. The failing hunk attempted to add `Examples/WhisperDesktop/CrispAsrOptions.h` to `patches/expected-files.txt`. The clean-build workflow copies the candidate branch's `patches/expected-files.txt` into the temporary build tree before replaying the patch stack, so the new entry is already present at that point. The hunk is therefore redundant and fails on duplicate context. Removed only that expected-files diff from Patch 71's replay file; the manifest entry remains in the branch for source parity, and the new header's add-file hunk remains in Patch 71. No production C++/resource code changed in this repair. A fresh workflow run is required.
+
+
+## December 22, 2026 — Patch 71 closeout (workflow #378)
+
+- Active branch: `test/reliability-patches`; fully validated source checkpoint: `4b301a8f0adc0b9cf80685242a488b6e27c8c479`.
+- Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/runs/51163163232) completed successfully against that exact commit. Windows x64 job `158013438612` and Linux ASan/UBSan job `158013439333` both succeeded.
+- Windows passed portable logic tests, clean patch replay through Patch 71, exact source parity, serializer/DTW/ATL/VAD/shader checks, complete source packaging, WebView2/editor validation, main application and managed interop builds, both optional Vulkan CLI builds, x64 package collection and both artifact uploads.
+- Linux sanitized portable, serializer benchmark, management-layer, engine-manifest and Stage 3 tests all passed.
+- Windows x64 artifact: `WhisperDesktop-test-x64`, ID `17593826287`, 39,509,690 bytes, SHA-256 `d11572f79307c9d8ff594c962b9b4c424f06d04eda322b23beb3f7b790b1ae7c`, expires January 21, 2027 at 20:51:02 UTC.
+- Source artifact: `WhisperDesktop-test-source`, ID `17593547119`, 14,009,739 bytes, SHA-256 `d38a6519aa700a87d25087f37a5e41b1708dc88b8b89da1bea13e83a5892b2c3`, expires January 21, 2027 at 20:51:01 UTC.
+- Run #377 is superseded. It passed Linux and Windows portable tests but stopped at the Patch 71 expected-files hunk. The workflow copies the candidate `patches/expected-files.txt` before replay, so the new header entry was already staged. Commit `4b301a8f` removes only that redundant manifest hunk from the replay patch; the actual manifest entry remains in the branch, and the new header add-file hunk remains. Clean replay and exact source parity passed in #378.
+- Patch 71 exposes the existing CrispASR options dialog from the active transcription screen. Both screens use the same opener and existing saved values; no duplicate settings dialog was created.
+- Built-in Whisper Advanced GPU settings intentionally remain on the model screen. They persist `gpuFlags` and `gpu` values used by `AppState::reloadModel()` when loading a model. That method returns immediately if a model is already active, so an active-transcription shortcut without an explicit unload/reload sequence would not apply the new settings to the current model.
+- Next stage: audit engine-choice transitions and settings isolation end to end; retain the current load-time boundary for Built-in Whisper unless a safe, explicit reload UX is designed. Local RTX 3050 Ti GPU and real-audio validation remain separate release checks.

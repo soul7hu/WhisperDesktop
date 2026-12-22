@@ -490,3 +490,16 @@ Adds a second entry point to the existing CrispASR settings dialog. A small shar
 ### Patch 71 replay repair — workflow #377
 
 Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51161890805) passed the Linux ASan/UBSan job and Windows portable tests, then stopped at the clean-source replay of `patches/71-crispasr-options-access.patch`. The failing hunk attempted to add `Examples/WhisperDesktop/CrispAsrOptions.h` to `patches/expected-files.txt`. The clean-build workflow copies the candidate branch's `patches/expected-files.txt` into the temporary build tree before replaying the patch stack, so the new entry is already present at that point. The hunk is therefore redundant and fails on duplicate context. Removed only that expected-files diff from Patch 71's replay file; the manifest entry remains in the branch for source parity, and the new header's add-file hunk remains in Patch 71. No production C++/resource code changed in this repair. A fresh workflow run is required.
+
+
+## December 22, 2026 — Patch 71 final validation (run #378)
+
+Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/runs/51163163232) succeeded for `4b301a8f0adc0b9cf80685242a488b6e27c8c479`. Both Windows x64 job `158013438612` and Linux ASan/UBSan job `158013439333` completed successfully.
+
+- Patch 71's corrected replay applied cleanly; exact source parity passed.
+- Windows portable/serializer/DTW/ATL/VAD/shader/editor gates passed, as did the main application and managed interop builds.
+- Both optional Vulkan CLI builds, Windows binary collection, source ZIP upload and x64 binary upload passed.
+- Linux portable, serializer benchmark, management-layer, engine manifest and Stage 3 sanitizer suites all passed.
+- Artifacts: x64 ID `17593826287`, SHA-256 `d11572f79307c9d8ff594c962b9b4c424f06d04eda322b23beb3f7b790b1ae7c`; source ID `17593547119`, SHA-256 `d38a6519aa700a87d25087f37a5e41b1708dc88b8b89da1bea13e83a5892b2c3`. Both expire January 21, 2027.
+- The #377 replay failure was isolated to a redundant manifest hunk and corrected before #378. It did not require a production-code change.
+- Manual Windows/GPU/audio testing remains outstanding.

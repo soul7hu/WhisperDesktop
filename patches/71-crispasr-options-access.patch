@@ -103,6 +103,17 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.rc b/Examples/WhisperDesktop
      GROUPBOX        "Last result",IDC_RESULT_GROUP,7,237,456,84
      EDITTEXT        IDC_RESULT_SUMMARY,14,251,439,47,ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL
      PUSHBUTTON      "Review audio checks",IDC_REVIEW_AUDIO,238,301,113,15,WS_DISABLED | NOT WS_VISIBLE
+diff --git a/patches/expected-files.txt b/patches/expected-files.txt
+--- a/patches/expected-files.txt
++++ b/patches/expected-files.txt
+@@ -18,6 +18,7 @@
+ Examples/WhisperDesktop/CaptureDlg.cpp
+ Examples/WhisperDesktop/ChunkPlan.h
+ Examples/WhisperDesktop/CrispAsrCommand.h
++Examples/WhisperDesktop/CrispAsrOptions.h
+ Examples/WhisperDesktop/CrispAsrEngineLocator.h
+ Examples/WhisperDesktop/CrispAsrProcessAdapter.h
+ Examples/WhisperDesktop/EngineDispatcher.h
 diff --git a/Examples/WhisperDesktop/CrispAsrOptions.h b/Examples/WhisperDesktop/CrispAsrOptions.h
 new file mode 100644
 --- /dev/null

@@ -457,3 +457,16 @@ CrispASR already had a full options dialog with saved backend/model/runtime sett
 ### Patch 71 replay repair — workflow #377
 
 Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51161890805) passed the Linux ASan/UBSan job and Windows portable tests, then stopped at the clean-source replay of `patches/71-crispasr-options-access.patch`. The failing hunk attempted to add `Examples/WhisperDesktop/CrispAsrOptions.h` to `patches/expected-files.txt`. The clean-build workflow copies the candidate branch's `patches/expected-files.txt` into the temporary build tree before replaying the patch stack, so the new entry is already present at that point. The hunk is therefore redundant and fails on duplicate context. Removed only that expected-files diff from Patch 71's replay file; the manifest entry remains in the branch for source parity, and the new header's add-file hunk remains in Patch 71. No production C++/resource code changed in this repair. A fresh workflow run is required.
+
+
+## Patch 71 closeout — CrispASR settings access
+
+Patch 71 is fully validated by [reliability workflow #378](https://github.com/soul7hu/WhisperDesktop/actions/runs/51163163232). The model-selection and active-transcription screens now call the same `showCrispAsrOptions` helper to open the existing CrispASR options dialog. Existing setting keys and validation remain the single source of truth. Windows clean replay/source parity, main application/interop builds, both optional Vulkan CLIs, both artifacts, and the full Linux ASan/UBSan suite passed.
+
+## Built-in Whisper advanced settings — intentional load-time scope
+
+The Built-in Whisper `ModelAdvancedDlg` persists GPU shader flags and the adapter name. `AppState::reloadModel()` reads these values into `Whisper::sModelSetup` only when it actually loads the model; if `model` is already non-null it returns `S_OK` without reinitializing the current model. Therefore this dialog remains on the model-selection screen, where those choices are applied as part of model loading. Do not copy it onto the active transcription screen without an explicit, safe model unload/reload interaction. The Back path already returns users to the model screen.
+
+## Next stage — engine choice and settings isolation
+
+The next audit is to exercise the transitions among Built-in Whisper, automatic Vulkan, explicit classic-GGML Vulkan, explicit GGUF Vulkan and CrispASR, confirming each setting profile survives engine changes and no engine reads or overwrites another engine's configuration. Keep the existing load-time boundary for Built-in Whisper. Add only concrete missing portable tests or narrow UI feedback; no additional adapter or settings framework is justified without a specific gap.

@@ -72,3 +72,14 @@ Keep one implementation of the CrispASR options and one set of registry keys. Th
 ### Patch 71 replay repair — workflow #377
 
 Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51161890805) passed the Linux ASan/UBSan job and Windows portable tests, then stopped at the clean-source replay of `patches/71-crispasr-options-access.patch`. The failing hunk attempted to add `Examples/WhisperDesktop/CrispAsrOptions.h` to `patches/expected-files.txt`. The clean-build workflow copies the candidate branch's `patches/expected-files.txt` into the temporary build tree before replaying the patch stack, so the new entry is already present at that point. The hunk is therefore redundant and fails on duplicate context. Removed only that expected-files diff from Patch 71's replay file; the manifest entry remains in the branch for source parity, and the new header's add-file hunk remains in Patch 71. No production C++/resource code changed in this repair. A fresh workflow run is required.
+
+
+## Patch 71 final validation — December 22, 2026
+
+Reliability workflow #378 passed: https://github.com/soul7hu/WhisperDesktop/actions/runs/51163163232. Windows x64 and Linux ASan/UBSan both succeeded, including clean patch replay/source parity, main application/interop, both optional Vulkan CLI builds and both artifact uploads.
+
+### Built-in Whisper Advanced GPU settings boundary
+
+The existing `ModelAdvancedDlg` persists `gpuFlags` and the GPU adapter selection. `AppState::reloadModel()` reads those values into `Whisper::sModelSetup` when `model == nullptr`; if the model is already active, it returns immediately. Keep these controls on the model screen unless implementing an explicit unload/reload workflow, so changes are not presented as active when they have not been applied to the loaded model.
+
+Next focus: engine-choice transitions and strict per-engine settings isolation across all five UI choices. Manual GPU/audio checks remain outstanding.

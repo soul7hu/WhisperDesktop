@@ -440,3 +440,16 @@ Patch 71 closes the next source-audit gap: CrispASR already had a comprehensive 
 ### Patch 71 replay repair — workflow #377
 
 Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51161890805) passed the Linux ASan/UBSan job and Windows portable tests, then stopped at the clean-source replay of `patches/71-crispasr-options-access.patch`. The failing hunk attempted to add `Examples/WhisperDesktop/CrispAsrOptions.h` to `patches/expected-files.txt`. The clean-build workflow copies the candidate branch's `patches/expected-files.txt` into the temporary build tree before replaying the patch stack, so the new entry is already present at that point. The hunk is therefore redundant and fails on duplicate context. Removed only that expected-files diff from Patch 71's replay file; the manifest entry remains in the branch for source parity, and the new header's add-file hunk remains in Patch 71. No production C++/resource code changed in this repair. A fresh workflow run is required.
+
+
+## December 22, 2026 — engine configuration audit closeout (Patch 71)
+
+Reliability workflow #378 passed on Windows x64 and Linux ASan/UBSan. The CrispASR options dialog is now available from both the model-selection and active-transcription screens through one shared opener. The same dialog implementation and saved CrispASR settings keys are reused.
+
+The final Built-in Whisper review found that its Advanced GPU settings are intentionally load-time controls. They save the GPU shader flags and adapter; `AppState::reloadModel()` uses them only when it actually loads a model, and returns immediately if a model is already active. The model-selection screen is therefore the correct home for those controls. The existing Back route reaches it. Do not add a seemingly live Advanced button to the transcription screen without an unload/reload UX.
+
+The next audit should focus on profile isolation across selector transitions:
+- switching into/out of CrispASR must preserve the last Whisper choice and must not overwrite Whisper/Vulkan settings;
+- switching between classic GGML and GGUF must preserve their distinct thread/device profiles;
+- Built-in Whisper shader flags/adapter remain a model-load profile.
+Only add tests or implementation for an observed gap; all engine adapters and job control already exist.
