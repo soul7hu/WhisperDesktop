@@ -75,7 +75,6 @@ Tools/PortableTests/EngineManifestTests.cpp
 Tools/PortableTests/ManagementLayerTests.cpp
 Tools/PortableTests/Stage3Tests.cpp
 Tools/PortableTests/main.cpp
-Tools/SerializerBenchmark/README.md
 Tools/SerializerBenchmark/main.cpp
 Whisper/API/TranscribeStructs.h
 Whisper/API/iContext.cl.h

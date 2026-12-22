@@ -1106,7 +1106,7 @@ Patch 64 is being implemented now on the candidate branch. Scope is limited to `
 
 ### Current candidate — Patch 65 (reliability validation pending)
 
-Patch 65 adds a standalone, opt-in developer benchmark at `Tools/SerializerBenchmark/`. It does not modify the transcription application, production serializer, engine dispatch, or normal output handling. The reliability workflow replays `patches/65-serializer-benchmark.patch` after Patch 64 and adds the two benchmark files to the exact-source manifest; it builds and runs a small parity smoke test on Windows and Linux but does not impose a timing threshold.
+Patch 65 adds a standalone, opt-in developer benchmark at `Tools/SerializerBenchmark/`. It does not modify the transcription application, production serializer, engine dispatch, or normal output handling. The reliability workflow replays `patches/65-serializer-benchmark.patch` after Patch 64 and adds the benchmark C++ source to the exact-source manifest; the README is also replayed but is intentionally outside the code-source manifest; it builds and runs a small parity smoke test on Windows and Linux but does not impose a timing threshold.
 
 - The reference formatter is a benchmark-only reconstruction of the pre-Patch64 segment formatting path, based on `Examples/WhisperDesktop/TranscriptSerializer.h` at commit `01ef2daaf7dd4c7acd69ac6b7bb3fc55d9b832a4`, blob `7826bafe89273c7c12813d34a6f7085f7075f634`. It preserves the pre-Patch64 per-cue line creation, temporary timestamp strings, and number formatting path.
 - The current implementation is compiled through the production `TranscriptSerializer.h`.
@@ -1127,7 +1127,7 @@ The exploratory default-run allocation counts per serialization (pre-Patch64 →
 
 #### Remaining validation and limits
 
-- Patch 64/run #368 remains the latest fully CI-verified checkpoint. Patch 65 still needs clean reconstruction, manifest parity, Windows MinGW benchmark smoke, Linux ASan/UBSan benchmark smoke, and resulting artifact validation in the reliability workflow.
+- Patch 64/run #368 remains the latest fully CI-verified checkpoint. Patch 65 still needs clean reconstruction, code-source manifest parity (main.cpp; README is replayed but not a compiled-source manifest entry), Windows MinGW benchmark smoke, Linux ASan/UBSan benchmark smoke, and resulting artifact validation in the reliability workflow.
 - This workflow's Windows smoke uses the available MinGW g++ compiler; an MSVC-specific compile and the user's Windows/GPU machine have not yet been tested.
 - No real-audio, GPU inference, transcription accuracy, or application runtime behavior was changed or tested by this benchmark.
 - Re-run optimized measurements on the same physical machine and compiler configuration before drawing timing conclusions. Allocation metrics are implementation-specific.

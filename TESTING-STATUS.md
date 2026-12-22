@@ -400,7 +400,7 @@ Patch 64 is being implemented on top of Patch 63. It reuses the `writeRange` out
 - The benchmark-only legacy formatter recreates the pre-Patch64 segment serialization path based on the exact historical file at `01ef2daaf7dd4c7acd69ac6b7bb3fc55d9b832a4`; the optimized implementation uses the current production header.
 - All four formats require complete-string byte equality plus non-allocating byte/hash parity before timing. Timed sink work is allocation-free; ordinary global C++ new/new[] allocation counting is performed separately.
 - GCC 14.2 optimized C++17 and ASan/UBSan builds passed locally on Linux x86_64. The default 50,000-cue run and a smaller sanitized run passed all format parity checks.
-- The reliability workflow now applies Patch 65 after Patch 64 and adds Windows MinGW and Linux ASan/UBSan build/run parity smokes. It does not impose a timing threshold.
+- The reliability workflow now applies Patch 65 after Patch 64, verifies the benchmark C++ source through the code-source manifest, and adds Windows MinGW and Linux ASan/UBSan build/run parity smokes. The README is replayed with the patch but is intentionally outside the compiled-source manifest. No timing threshold is imposed.
 - MSVC and user-hardware validation are outstanding. Patch 64/run #368 remains the last fully green CI checkpoint.
 - Exploratory local allocations per serialization (pre-Patch64 → Patch64): Text 85,714 → 3; timestamped Text 250,000 → 4; SubRip 250,000 → 4; WebVTT 192,857 → 4. Timing spread was material; these values are not a cross-machine performance claim. The allocation counter covers ordinary C++ global new/new[] only, not aligned new or C allocation APIs.
 
@@ -411,4 +411,4 @@ Patch 64 is being implemented on top of Patch 63. It reuses the `writeRange` out
 - Windows DTW/ATL, DirectCompute, editor, application/managed interop, both optional Vulkan CLIs and both artifact uploads passed.
 - The source archive packaging fix was verified: the nested source ZIP contains all seven current handoff files.
 - Artifact IDs/digests, package entry lists and both engine executable hashes are recorded in `PROJECT-HANDOFF.md`.
-- Patch 65 is next: add an opt-in benchmark comparing the pre-Patch64 serializer with the current writer; first require byte parity, then report medians/spread and allocation metrics without flaky CI thresholds.
+- Patch 65 implementation is present as a candidate; see the section above. Patch 64/run #368 remains the latest fully green source checkpoint until the Patch 65 run succeeds.

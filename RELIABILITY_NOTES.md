@@ -34,3 +34,8 @@ Before merging: run Actions on Windows x64 and verify both artifacts and optiona
 ## Patch 65 — benchmark scope and interpretation
 
 The benchmark is an opt-in developer tool, not an application feature. It recreates the pre-Patch64 segment formatting path from the exact historical serializer header and compares it with the current production header, requiring byte-for-byte and non-allocating digest parity before timing. Allocation counts are measured outside the timed interval. Treat timings as machine/build-specific: the local samples had nontrivial spread, and no CI timing threshold or cross-device speed claim is warranted. The allocation counter intercepts ordinary global C++ new/new[]; aligned allocation forms and direct C allocator calls are outside its scope. The reliability workflow adds Windows MinGW and Linux sanitizer smoke runs; MSVC and user-hardware validation are outstanding.
+
+
+### Patch 65 manifest scope
+
+The expected-files manifest is source-only. It includes `Tools/SerializerBenchmark/main.cpp`; `Tools/SerializerBenchmark/README.md` is still applied by Patch 65 but is not a compiled-source manifest entry. This avoids treating documentation as a C/C++ source edit in the reliability workflow's source-extension parity check.

@@ -382,3 +382,8 @@ Patch 65 should measure—not assume—the effect of Patch 64. Use a benchmark-o
 Patch 65 adds an opt-in standalone developer benchmark, without changing application behavior or the production serializer. It recreates the pre-Patch64 segment formatting path based on the historical serializer header and compares it with the current production writer using identical prebuilt cues. Complete output byte equality and a non-allocating byte/hash sink are checked before any timed sample. Timing is informational (warm-up, alternating run order, median and spread); no CI performance threshold is added. Allocation counts are collected in a separate untimed pass and cover ordinary global C++ new/new[] operators, not aligned allocation forms or direct C allocator calls.
 
 Local GCC 14.2 C++17 optimized and ASan/UBSan executions passed all four output formats. The default run showed lower ordinary global-new request counts for the current serializer, but timing spread was material and no portable speed claim is made. The reliability workflow now smoke-builds and runs the tool on Windows using the available MinGW compiler and on Linux under ASan/UBSan. MSVC and user-hardware measurements remain outstanding; Patch 64/run #368 remains the last validated checkpoint until Patch 65's run succeeds.
+
+
+### Patch 65 manifest review correction
+
+The clean-source manifest intentionally enumerates compilable source files. Keep `Tools/SerializerBenchmark/main.cpp` in `patches/expected-files.txt`; the new README remains part of Patch 65's replay patch but must not be added to that source-only manifest. Including Markdown there would fail the workflow's source-extension check even though the documentation itself is valid.
