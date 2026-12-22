@@ -176,3 +176,22 @@ Earlier notes in this document that describe Patch 58 or run #355 as pending are
 ## Patch 59 — cross-engine transcript result/output contract (design review only)
 
 Before coding, audit the built-in Whisper VAD/full-file result stores and the independent CrispASR and Vulkan/CLI output paths. Define ownership and lifetime for segment text, start/end timestamps, optional per-word tokens, uncertainty, speakers and engine metadata. Preserve RTL text and punctuation, cancellation, audio-verification edits and output-unit counts. Specify golden tests for Text, timestamped Text, SRT, word-level SRT and WebVTT before modifying any current writer. Do not implement Patch 59 until the adapters are understood and the contract can be tested independently of WTL.
+
+
+## Patch 59 audit addendum — existing engine-result abstractions (December 22, 2026)
+
+The repository tree already contains engine/result abstractions that must be audited before creating any new shared transcript DTO or serializer. Relevant files include:
+
+- `TranscriptionOutcome.h`
+- `VulkanChunkResult.h`
+- `TranscribeCppVulkanEngine.h`
+- `WhisperCppVulkanEngine.h`
+- `CrispAsrProcessAdapter.h`
+- `CrispAsrCommand.h`
+- `EngineDispatcher.h`
+
+This means the Patch 59 proposal is **not** to add another result layer by default. First determine whether `TranscriptionOutcome` already owns normalized segment text/timing/word data or only represents engine completion/status. Trace how the Vulkan chunk result and CrispASR adapter convert into it (or bypass it), and compare all adapters to the built-in Whisper VAD/full-file stores.
+
+Only extend an existing contract if it genuinely lacks required data. Preserve current writer outputs, RTL/mixed-language text handling, word-level timing, empty/uncertain segments, speaker/engine metadata, cancellation, audio-verification edits and output-unit counts. Golden tests must cover Text, timestamped Text, SRT, word-level SRT and WebVTT before production writers are unified.
+
+No Patch 59 code is committed. This addendum is a source-review finding and must be reconciled with the actual declarations/implementations before design approval.

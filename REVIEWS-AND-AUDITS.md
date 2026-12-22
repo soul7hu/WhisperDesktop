@@ -208,3 +208,22 @@ The source diff does not intentionally change context lifecycle, cancellation/fa
 This supersedes the earlier subsection stating run #355 was still in progress. [Run #355](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496610) completed successfully. Windows x64 job `157559840975` and Linux ASan/UBSan job `157559841703` passed. Patches 01–58 replayed from the pinned baseline with exact source parity. The new decode-parameter ATL tests, app/interop, DirectCompute, editor, both Vulkan CLI builds and both artifacts passed. The Windows ZIP was downloaded and inspected; both CLI executable hashes matched the manifest. Full artifact IDs/digests are recorded in `PROJECT-HANDOFF.md` §34.
 
 Patch 59 remains a source-review task: compare built-in and external engine output semantics before introducing an engine-neutral transcript DTO or serializer. Require golden-format tests, especially for RTL/mixed text, word timings, uncertain/empty segments and audio-verification edits.
+
+
+## Patch 59 audit addendum — existing engine-result abstractions (December 22, 2026)
+
+The repository tree already contains engine/result abstractions that must be audited before creating any new shared transcript DTO or serializer. Relevant files include:
+
+- `TranscriptionOutcome.h`
+- `VulkanChunkResult.h`
+- `TranscribeCppVulkanEngine.h`
+- `WhisperCppVulkanEngine.h`
+- `CrispAsrProcessAdapter.h`
+- `CrispAsrCommand.h`
+- `EngineDispatcher.h`
+
+This means the Patch 59 proposal is **not** to add another result layer by default. First determine whether `TranscriptionOutcome` already owns normalized segment text/timing/word data or only represents engine completion/status. Trace how the Vulkan chunk result and CrispASR adapter convert into it (or bypass it), and compare all adapters to the built-in Whisper VAD/full-file stores.
+
+Only extend an existing contract if it genuinely lacks required data. Preserve current writer outputs, RTL/mixed-language text handling, word-level timing, empty/uncertain segments, speaker/engine metadata, cancellation, audio-verification edits and output-unit counts. Golden tests must cover Text, timestamped Text, SRT, word-level SRT and WebVTT before production writers are unified.
+
+No Patch 59 code is committed. This addendum is a source-review finding and must be reconciled with the actual declarations/implementations before design approval.

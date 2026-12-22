@@ -779,3 +779,22 @@ This section supersedes earlier pending-status notes in this file and the previo
 
 ### Next-stage review — Patch 59 (not implemented)
 Review a normalized, engine-neutral transcript result/output boundary. The built-in Whisper VAD and full-file paths duplicate format dispatch, but their segment/token stores differ; CrispASR and Vulkan/CLI engines have independent adapters. Before implementation, compare text/RTL handling, punctuation, timing and word tokens, empty/uncertain segments, speaker metadata, cancellation, audio-verification edits and output-unit counts. Require golden tests for Text, timestamped Text, SRT, word-level SRT and WebVTT. Patch 59 remains a design/review task; no source change is committed.
+
+
+## Patch 59 audit addendum — existing engine-result abstractions (December 22, 2026)
+
+The repository tree already contains engine/result abstractions that must be audited before creating any new shared transcript DTO or serializer. Relevant files include:
+
+- `TranscriptionOutcome.h`
+- `VulkanChunkResult.h`
+- `TranscribeCppVulkanEngine.h`
+- `WhisperCppVulkanEngine.h`
+- `CrispAsrProcessAdapter.h`
+- `CrispAsrCommand.h`
+- `EngineDispatcher.h`
+
+This means the Patch 59 proposal is **not** to add another result layer by default. First determine whether `TranscriptionOutcome` already owns normalized segment text/timing/word data or only represents engine completion/status. Trace how the Vulkan chunk result and CrispASR adapter convert into it (or bypass it), and compare all adapters to the built-in Whisper VAD/full-file stores.
+
+Only extend an existing contract if it genuinely lacks required data. Preserve current writer outputs, RTL/mixed-language text handling, word-level timing, empty/uncertain segments, speaker/engine metadata, cancellation, audio-verification edits and output-unit counts. Golden tests must cover Text, timestamped Text, SRT, word-level SRT and WebVTT before production writers are unified.
+
+No Patch 59 code is committed. This addendum is a source-review finding and must be reconciled with the actual declarations/implementations before design approval.
