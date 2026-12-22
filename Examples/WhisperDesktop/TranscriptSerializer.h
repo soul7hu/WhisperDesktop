@@ -98,7 +98,7 @@ namespace WhisperDesktop { namespace TranscriptSerializer
 			if( !sink( std::string_view( bom, sizeof( bom ) ) ) )
 				return false;
 
-			if( format == Format::WebVtt && !sink( std::string_view( "WEBVTT\\r\\n\\r\\n" ) ) )
+			if( format == Format::WebVtt && !sink( std::string_view( "WEBVTT\r\n\r\n" ) ) )
 				return false;
 
 			for( std::size_t i = 0; i < count; ++i )
@@ -112,7 +112,7 @@ namespace WhisperDesktop { namespace TranscriptSerializer
 				case Format::Text:
 					if( !text.empty() )
 						line.append( text.data(), text.size() );
-					line += "\\r\\n";
+					line += "\r\n";
 					break;
 				case Format::TextTimestamps:
 					line = "[";
@@ -122,27 +122,27 @@ namespace WhisperDesktop { namespace TranscriptSerializer
 					line += "]  ";
 					if( !text.empty() )
 						line.append( text.data(), text.size() );
-					line += "\\r\\n";
+					line += "\r\n";
 					break;
 				case Format::SubRip:
 					line = std::to_string( i + 1 );
-					line += "\\r\\n";
+					line += "\r\n";
 					line += timestamp( cue.begin, ',' );
 					line += " --> ";
 					line += timestamp( cue.end, ',' );
-					line += "\\r\\n";
+					line += "\r\n";
 					if( !text.empty() )
 						line.append( text.data(), text.size() );
-					line += "\\r\\n\\r\\n";
+					line += "\r\n\r\n";
 					break;
 				case Format::WebVtt:
 					line = timestamp( cue.begin, '.' );
 					line += " --> ";
 					line += timestamp( cue.end, '.' );
-					line += "\\r\\n";
+					line += "\r\n";
 					if( !text.empty() )
 						line.append( text.data(), text.size() );
-					line += "\\r\\n\\r\\n";
+					line += "\r\n\r\n";
 					break;
 				default:
 					return false;
