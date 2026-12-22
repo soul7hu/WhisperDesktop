@@ -397,3 +397,13 @@ Patch 64 is being implemented on top of Patch 63. It reuses the `writeRange` out
 ## Patch 65 — serializer benchmark (design only)
 
 Add an opt-in benchmark comparing the pre-Patch64 serializer and current implementation on identical prebuilt cues and a non-allocating hash/count sink. Require exact output parity before timing. Use warm-up and repeated batches; report median/spread and throughput, plus allocation counts if reliably portable. No default app integration and no CI timing pass/fail threshold. No benchmark or measured improvement exists yet.
+
+
+## Patch 64 — serializer scratch-buffer reuse (CI-validated)
+
+- [Run #368](https://github.com/soul7hu/WhisperDesktop/actions/runs/51105471575) succeeded; both Windows x64 and Linux ASan/UBSan jobs passed.
+- Ordered patch replay 01–64 and exact source parity passed. New portable golden tests passed for all four formats, timestamp rollover, 100-hour output, maximum `uint64_t`, and sink early-stop.
+- Windows DTW/ATL, DirectCompute, editor, application/managed interop, both optional Vulkan CLIs and both artifact uploads passed.
+- The source archive packaging fix was verified: the nested source ZIP contains all seven current handoff files.
+- Artifact IDs/digests, package entry lists and both engine executable hashes are recorded in `PROJECT-HANDOFF.md`.
+- Patch 65 is next: add an opt-in benchmark comparing the pre-Patch64 serializer with the current writer; first require byte parity, then report medians/spread and allocation metrics without flaky CI thresholds.
