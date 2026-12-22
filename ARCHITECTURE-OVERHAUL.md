@@ -129,3 +129,11 @@ transcription engine on demand.
 - Silero ONNX inference, VadPlan packing, Whisper DirectCompute inference, DTW, audio verification, model lifetime and output publication remain in their current implementations.
 - Run #352 passed Linux ASan/UBSan but Windows patch replay failed because Patch 56 lacked context. The correction adds three unchanged lines around hunks; no product code or tests changed.
 - Run #353 is the corrected validation run: Windows clean replay, exact source comparison, DTW/ATL tests, shader generation, embedded editor, application and managed interop builds passed; the two Vulkan CLI builds and artifacts are still running/pending at the latest check.
+
+
+## Stage 2 — Built-in Whisper PCM buffer boundary (Patch 57 planned)
+
+- The dialog-local `VadSpeechAudioBuffer` COM implementation is shared by packed VAD transcription and short-interval audio-verification decoding.
+- Planned extraction into `BuiltinWhisperAudioBuffer.h` with ATL tests for its `iAudioBuffer` behavior, padding, time mapping and invalid/oversized inputs.
+- Preserve current sample-rate, padding and source-time semantics. No inference, VAD detection, DTW or audio-verification decisions should change.
+- Patch 57 is planned only; no product source or numbered patch has been pushed for it.

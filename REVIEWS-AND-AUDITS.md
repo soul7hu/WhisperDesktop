@@ -157,3 +157,8 @@ Patch 41 passed the current main Windows reliability workflow (run #314) and the
 - Patch 56 source commit ff31292e6564b5520f92e00f734207f1cf732aa4. Run #352 failed only because the numbered patch hunks had no surrounding context; Linux ASan/UBSan passed.
 - Corrected Patch 56 diff commit: 436cbbcc3422f365c6b8defa86ba176c8d52a756. Run #353 is in progress; Linux ASan/UBSan passed, Windows clean replay and source comparison passed, application and interop builds passed, Vulkan CLI builds and artifacts still pending.
 - Real Persian/English/music transcripts, GPU speed/VRAM, and real long-recording stop/restart/resume remain unverified device/audio gates.
+
+
+## Next source-review track — Patch 57 planned
+
+The next small built-in Whisper boundary is the dialog-local COM PCM audio buffer used by both VAD packing and audio verification. Proposed extraction: `BuiltinWhisperAudioBuffer.h`, with ATL tests covering copy/padding/time mapping/invalid inputs. This is a plan only; Patch 56 run #353 remains the current validation gate and must complete before a new source push.

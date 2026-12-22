@@ -697,3 +697,19 @@ Separate the two short-recording Vulkan CLI process/result paths without changin
 
 ### Next action
 Inspect run #353 to completion, update this handoff and TESTING-STATUS.md with the final commit/jobs/artifacts, then continue the next built-in engine boundary. Do not rely on chat history when resuming.
+
+
+### Next planned implementation — Patch 57: built-in Whisper PCM audio-buffer boundary
+
+**Source-review finding:** the dialog still owns a reusable COM-backed `VadSpeechAudioBuffer` and `createVadSpeechBuffer` factory. It supplies packed VAD audio and short PCM intervals to the audio-verification re-decoder. It is an isolated host adapter, not the DirectCompute inference engine.
+
+**Planned extraction:**
+- Move the implementation to `Examples/WhisperDesktop/BuiltinWhisperAudioBuffer.h`, under a dedicated `WhisperDesktop::BuiltinWhisperAudioBuffer` namespace.
+- Preserve the existing `Whisper::iAudioBuffer` COM contract, mono PCM copy, minimum padding of 1.3 seconds, one-second trailing zero padding, 16 kHz sample rate and source start-time conversion to 100 ns ticks.
+- Replace the dialog's local class/factory with the extracted helper and make the dialog's VAD sample-rate constant refer to the helper's shared constant.
+- Add Windows ATL tests for valid PCM copy, minimum and one-second padding, null/zero input rejection, source-time mapping, mono/stereo access and oversized padded-buffer rejection.
+- Add the header to the Visual Studio project/filter, expected-source manifest and ordered patch workflow as Patch 57.
+- Do not change Silero detection, VAD plan/packing, DirectCompute inference, DTW, audio-verification thresholds, other engines or output publication.
+
+**Current preparation state:** the design and candidate source/test changes have been prepared as uncommitted Git blobs only; no Patch 57 branch commit or numbered patch is present yet. Do not treat this as implemented or CI-tested. Start it only after Patch 56's corrected run #353 completes so the run is not cancelled by a newer push.
+
