@@ -452,7 +452,7 @@ index c31f6083ba67078ca39aecaae004095225d75b69..9477f274f2db5a796718b54d70acbd6c
        <Filter>Header Files</Filter>
      </ClInclude>
 diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
-index 9a7da8c03bf582d468eea7d2ea6df0266d40972b..7a83d52cabbc9d804d727b9b1cee80616befd1ec 100644
+index 9a7da8c03bf582d468eea7d2ea6df0266d40972b..cfa0b8b7a7a5a64f3ed5448a6bffd2a890ca61ee 100644
 --- a/Tools/PortableTests/ManagementLayerTests.cpp
 +++ b/Tools/PortableTests/ManagementLayerTests.cpp
 @@ -1,6 +1,7 @@
@@ -463,7 +463,7 @@ index 9a7da8c03bf582d468eea7d2ea6df0266d40972b..7a83d52cabbc9d804d727b9b1cee8061
  #include <atomic>
  #include <cstdio>
  #include <string>
-@@ -43,8 +44,171 @@
+@@ -43,8 +44,173 @@
  	}
  };
  
@@ -573,6 +573,8 @@ index 9a7da8c03bf582d468eea7d2ea6df0266d40972b..7a83d52cabbc9d804d727b9b1cee8061
 +
 +	std::atomic<bool> exitFlag{ false };
 +	Services exitServices;
++	exitServices.releaseWhisperModel = [] { return 0; };
++	exitServices.restoreWhisperModel = [] { return 0; };
 +	exitServices.runProcess = []( const std::wstring&, const std::wstring&,
 +		const CancellationToken&, std::uint32_t& exitCode,
 +		const ProcessLineHandler& onLine ) -> std::int32_t

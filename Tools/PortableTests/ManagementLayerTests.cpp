@@ -150,6 +150,8 @@ static void testCrispAsrProcessAdapter()
 
 	std::atomic<bool> exitFlag{ false };
 	Services exitServices;
+	exitServices.releaseWhisperModel = [] { return 0; };
+	exitServices.restoreWhisperModel = [] { return 0; };
 	exitServices.runProcess = []( const std::wstring&, const std::wstring&,
 		const CancellationToken&, std::uint32_t& exitCode,
 		const ProcessLineHandler& onLine ) -> std::int32_t
