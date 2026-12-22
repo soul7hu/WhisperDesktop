@@ -437,3 +437,7 @@ Test user-facing engine selection/configuration and run lifecycle end-to-end. Ad
 ## Patch 66 — persisted engine selection (CI pending)
 
 The candidate adds a main-screen engine selector for built-in Whisper, automatic long-file Vulkan, explicit classic-GGML whisper.cpp Vulkan, explicit GGUF transcribe.cpp Vulkan and CrispASR. Legacy registry values are migrated when the new choice is absent. New portable tests cover choices, format mismatch, short explicit Vulkan, and strict no-fallback dispatch. Workflow replay is extended through Patch 66. Awaiting validation; Patch 65 / run #370 remains the green checkpoint.
+
+## Patch 67 — CrispASR preference isolation (CI pending)
+
+A correction now preserves the last Whisper engine choice and legacy Vulkan preference while CrispASR is selected. Returning from CrispASR restores the last Whisper selection; old profiles still fall back to their legacy automatic-Vulkan flag. Patch 67 is added after Patch 66 in the replay workflow.

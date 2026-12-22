@@ -266,6 +266,14 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 		}
 		appState.stringStore( L"crispAsrBackend", backend );
 		appState.dwordStore( L"transcribeEngine", 1u );
+		uint32_t previousWhisperChoice = appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu );
+		if( previousWhisperChoice > static_cast<uint32_t>( WhisperDesktop::EngineChoice::TranscribeCppVulkan ) )
+			previousWhisperChoice = appState.dwordLoad( L"lastWhisperEngineChoice", 0xFFFFFFFFu );
+		if( previousWhisperChoice > static_cast<uint32_t>( WhisperDesktop::EngineChoice::TranscribeCppVulkan ) )
+			previousWhisperChoice = appState.dwordLoad( L"vulkanEngineEnabled", 0u )
+				? static_cast<uint32_t>( WhisperDesktop::EngineChoice::AutoVulkan )
+				: static_cast<uint32_t>( WhisperDesktop::EngineChoice::BuiltinWhisper );
+		appState.dwordStore( L"lastWhisperEngineChoice", previousWhisperChoice );
 		appState.dwordStore( L"transcriptionEngineChoice",
 			static_cast<uint32_t>( WhisperDesktop::EngineChoice::CrispAsr ) );
 		EndDialog( IDOK );
@@ -372,8 +380,14 @@ LRESULT LoadModelDlg::OnCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHand
 	appState.dwordStore( L"transcribeEngine", 0u );
 	if( appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu ) ==
 		static_cast<uint32_t>( WhisperDesktop::EngineChoice::CrispAsr ) )
-		appState.dwordStore( L"transcriptionEngineChoice",
-			static_cast<uint32_t>( WhisperDesktop::EngineChoice::BuiltinWhisper ) );
+	{
+		uint32_t previousWhisperChoice = appState.dwordLoad( L"lastWhisperEngineChoice", 0xFFFFFFFFu );
+		if( previousWhisperChoice > static_cast<uint32_t>( WhisperDesktop::EngineChoice::TranscribeCppVulkan ) )
+			previousWhisperChoice = appState.dwordLoad( L"vulkanEngineEnabled", 0u )
+				? static_cast<uint32_t>( WhisperDesktop::EngineChoice::AutoVulkan )
+				: static_cast<uint32_t>( WhisperDesktop::EngineChoice::BuiltinWhisper );
+		appState.dwordStore( L"transcriptionEngineChoice", previousWhisperChoice );
+	}
 	appState.saveModelSource();
 
 	EndDialog( IDOK );

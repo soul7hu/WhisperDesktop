@@ -1185,3 +1185,7 @@ Audit user-visible engine selection/configuration end to end. Confirm whether ea
 - Automatic Vulkan retains the existing five-minute threshold and built-in fallback. Explicit Vulkan validates the model format, matching executable, output-file requirement and built-in-only word-level SRT. It may run shorter recordings, but unsupported or mismatched explicit selections fail visibly rather than changing engines.
 - Added portable plan/dispatch tests and extended the clean replay workflow with `patches/66-user-facing-engine-selection.patch`.
 - Validation is pending. Do not mark Patch 66 green until clean replay/source parity, Windows app builds, Linux ASan/UBSan and both package uploads pass. Physical GPU and real-audio validation remain manual.
+
+## 49. Patch 67 — preserve Whisper preferences while using CrispASR
+
+Patch 66 exposed CrispASR in the main selector, but its first pass also wrote the legacy Vulkan-enabled setting to false while CrispASR was active. That would have overwritten a user's stored Whisper preference. Patch 67 stores the last non-Crisp engine choice separately, leaves the legacy Vulkan setting untouched while CrispASR is selected/run, and restores the previous Whisper choice when returning through the engine/model screen. This preserves explicit classic-GGML/GGUF selection where it was already saved, not merely the old Auto Vulkan checkbox. Patch 67 is included in the replay workflow; CI validation is pending.

@@ -137,6 +137,7 @@ static const LPCTSTR regValVadModel = L"sileroVadModel";
 static const LPCTSTR regValVadEnabled = L"sileroVadEnabledV2";
 static const LPCTSTR regValVulkanEnabled = L"vulkanEngineEnabled";
 static const LPCTSTR regValEngineChoice = L"transcriptionEngineChoice";
+static const LPCTSTR regValLastWhisperEngineChoice = L"lastWhisperEngineChoice";
 
 static bool getApplicationDirectory( CString& directory )
 {
@@ -1106,13 +1107,30 @@ LRESULT TranscribeDlg::onEngineSelectionChange( UINT, INT, HWND, BOOL& bHandled 
 	onOutFormatChange( 0, 0, nullptr, unused );
 
 	const auto choice = selectedEngineChoice();
+	if( choice == WhisperDesktop::EngineChoice::CrispAsr )
+	{
+		uint32_t previousWhisperChoice = appState.dwordLoad( regValEngineChoice, 0xFFFFFFFFu );
+		if( previousWhisperChoice > static_cast<uint32_t>( WhisperDesktop::EngineChoice::TranscribeCppVulkan ) )
+			previousWhisperChoice = appState.dwordLoad( regValLastWhisperEngineChoice, 0xFFFFFFFFu );
+		if( previousWhisperChoice > static_cast<uint32_t>( WhisperDesktop::EngineChoice::TranscribeCppVulkan ) )
+		{
+			const auto legacy = appState.loadSettings( appState.model == nullptr );
+			previousWhisperChoice = legacy.vulkanEnabled
+				? static_cast<uint32_t>( WhisperDesktop::EngineChoice::AutoVulkan )
+				: static_cast<uint32_t>( WhisperDesktop::EngineChoice::BuiltinWhisper );
+		}
+		appState.dwordStore( regValLastWhisperEngineChoice, previousWhisperChoice );
+	}
+	else
+		appState.dwordStore( regValLastWhisperEngineChoice, static_cast<uint32_t>( choice ) );
 	appState.dwordStore( regValEngineChoice, static_cast<uint32_t>( choice ) );
 	appState.dwordStore( L"transcribeEngine",
 		choice == WhisperDesktop::EngineChoice::CrispAsr ? 1u : 0u );
 	const bool useVulkan = choice == WhisperDesktop::EngineChoice::AutoVulkan ||
 		choice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
 		choice == WhisperDesktop::EngineChoice::TranscribeCppVulkan;
-	appState.dwordStore( regValVulkanEnabled, useVulkan ? 1u : 0u );
+	if( choice != WhisperDesktop::EngineChoice::CrispAsr )
+		appState.dwordStore( regValVulkanEnabled, useVulkan ? 1u : 0u );
 	updateEngineSelectionControls();
 	return 0;
 }
@@ -1397,7 +1415,8 @@ void TranscribeDlg::onTranscribe()
 	const bool selectedVulkan = transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::AutoVulkan ||
 		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
 		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppVulkan;
-	appState.dwordStore( regValVulkanEnabled, selectedVulkan ? 1u : 0u );
+	if( !transcribeArgs.useCrispAsr )
+		appState.dwordStore( regValVulkanEnabled, selectedVulkan ? 1u : 0u );
 	if( !transcribeArgs.useCrispAsr && appState.model == nullptr )
 	{
 		transcribeError( L"No Whisper model is loaded. Press Back to load one, or choose CrispASR." );

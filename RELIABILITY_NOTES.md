@@ -60,3 +60,7 @@ The benchmark is opt-in and does not change production transcription. Timing is 
 - Explicit Vulkan requires its matching model format and a transcript output path, and cannot use built-in-only word-level SRT. Explicit selections may run shorter recordings, but must fail visibly rather than switch engines.
 - CrispASR remains independent of Whisper model loading and retains its saved backend/runtime options.
 - Patch 65 / run #370 remains the validated checkpoint until Patch 66's workflow completes.
+
+## Patch 67 — preserve per-engine preferences
+
+CrispASR has its own engine/model profile. Selecting or running it must not clear the user's saved Whisper/Vulkan preference. The app now stores `lastWhisperEngineChoice`, leaves `vulkanEngineEnabled` unchanged while CrispASR is active, and restores the previous Whisper choice when switching back.
