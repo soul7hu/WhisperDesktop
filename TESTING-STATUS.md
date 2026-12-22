@@ -3,7 +3,7 @@
 Last reconciled: 2026-12-22  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Last fully verified source commit: `57e100e7dc763de3b69117e3a87a8953e878d647` (Patch 57; workflow #354 succeeded).  
+Last fully verified source commit: `57e100e7dc763de3b69117e3a87a8953e878d647` (Patch 57; workflow #354 succeeded). Current unverified candidate: Patch 58, commit `f1fa9285c7f852ac29e8605d6b3f078249faa037`, workflow #355.  
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Live `master` is `b90dbff945b284460d75eb6087b29cd55e5d868c` and contains the v1.0.0 resource-version update; candidate version is also 1.0.0 and run #354 exact parity passed.
 
 This branch is a **test candidate**, not a stable release. `master` remains untouched.
@@ -11,7 +11,7 @@ This branch is a **test candidate**, not a stable release. `master` remains unto
 ## Latest CI evidence
 
 - **Latest fully green source build:** [reliability workflow #354](https://github.com/soul7hu/WhisperDesktop/actions/runs/51027740003), source commit `57e100e7dc763de3b69117e3a87a8953e878d647` (patches 01–57). Windows x64 and Linux ASan/UBSan both passed; both expected artifacts were uploaded. x64 artifact `17535650686`, SHA-256 `4c5af64095b090a1c5260f5d97e76e66c2ef2bd067900b3e8a07f17826df24e8`; source artifact `17534093584`, SHA-256 `5776d725e88ec4aca179acf0667e0e136cf04e92815bcf46e3e71761d6a59366`. Both expire January 21, 2027.
-- **Current candidate run (not complete):** [workflow #354](https://github.com/soul7hu/WhisperDesktop/actions/runs/51027740003), commit `57e100e7dc763de3b69117e3a87a8953e878d647`. Linux ASan/UBSan passed. Windows passed clean replay 01–57 and exact source parity, both DTW suites, ATL/CComObject including the new PCM-buffer tests, shader/editor checks, app/examples and managed interop builds, source ZIP staging and classic whisper.cpp Vulkan build. The transcribe.cpp GGUF/Vulkan build remained active at the latest check; artifact uploads had not started. Do not mark Patch 57 fully green yet.
+- **Current candidate run (not complete):** [workflow #355](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496610), Patch 58 source commit `f1fa9285c7f852ac29e8605d6b3f078249faa037`. Linux ASan/UBSan job `157559841703` passed. Windows job `157559840975` was still in .NET/MSBuild setup at the latest check; clean reconstruction, patch replay 01–58, exact source comparison, ATL tests, app/interop, Vulkan CLI builds and artifacts had not yet run. Do not mark Patch 58 green until both jobs and uploads complete.
 - Windows run #349 cleanly replayed patches 01–54 from the pinned `master` baseline, passed exact source comparison, portable logic, both DTW suites, ATL/CComObject/process tests, ONNX/VAD setup, DirectCompute shader compile/regeneration, source packaging, WebView2/editor validation, main app/examples and managed interop builds, and built both Vulkan CLIs.
 - Both optional Vulkan engine packages passed: classic whisper.cpp Vulkan CLI and isolated transcribe.cpp GGUF/Vulkan CLI including its `--help` smoke test.
 - Linux passed the portable, management-layer, engine-manifest and Stage 3 suites under ASan/UBSan.
@@ -155,3 +155,16 @@ The two-layout CrispASR install lookup now lives in WTL-free `CrispAsrEngineLoca
 ## Non-fatal toolchain warnings observed in run #354
 
 The pinned transcribe.cpp/ggml Vulkan build completed with third-party warnings C4003, C4319, C4244, C4068 and D9025; both CLI executables linked and the transcribe CLI passed `--help`. The GitHub workflow also reported that `actions/setup-dotnet@v4` is on a Node.js 20 deprecation path (the runner forced Node 24), plus a Node punycode deprecation. None failed the build. Review the action version and upstream warning sources separately; do not change engine pins solely to silence warnings.
+
+
+## Patch 58 — built-in Whisper decode-parameter configuration (source candidate; run #355 pending)
+
+- Source commit: `f1fa9285c7f852ac29e8605d6b3f078249faa037`; [reliability workflow #355](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496610).
+- Extracted the duplicated `sFullParams` override logic from the initial built-in Whisper context setup and the VAD-fallback `resetContext` path into `BuiltinWhisperParams.h`.
+- The helper is called only after each `fullDefaultParams(Greedy, ...)` call. It applies the existing language, Translate flag, PrintRealtime reset, optional word-level TokenTimestamps, new-segment callback and encoder-begin callback/user-data overrides.
+- The previous exact behavior is preserved: Translate is explicitly set or cleared; PrintRealtime is cleared; TokenTimestamps is only set for word-level SRT and otherwise retains the `fullDefaultParams` default; unrelated flags/default decode settings are left intact.
+- Added ATL coverage for both normal and word-timestamp configurations, preservation of unrelated default flags, callback function/user-data wiring, and identical overrides when a context is recreated.
+- No context lifecycle, fallback/cancellation priority, model lifetime, callback implementation, VAD inference/packing, DirectCompute inference, DTW, audio verification or output-publication behavior was changed intentionally.
+- Registered the header in the Visual Studio project/filter, source manifest and ordered patch replay as patch 58.
+- Current run state at documentation checkpoint: Linux ASan/UBSan job `157559841703` **success**; Windows job `157559840975` **in progress** during .NET/MSBuild setup, before clean reconstruction and patch replay. No Patch 58 Windows result or artifacts yet; do not mark it green until workflow #355 completes successfully.
+- Patch 57 remains the latest fully CI-verified source checkpoint (run #354). No real-audio or physical-GPU claim is made for Patch 58.

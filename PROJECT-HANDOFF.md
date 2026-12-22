@@ -4,7 +4,7 @@ Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
 Last fully CI-verified checkpoint: `57e100e7dc763de3b69117e3a87a8953e878d647` (patches 01–57; run #354 succeeded).
-Current next step: review the remaining built-in Whisper host-orchestration seams and select the next small independently testable Stage 2 boundary. Patch 58 has not been started; do not modify inference/VAD/DTW/audio-verification behavior without a reviewed boundary and tests.
+Current implementation candidate: Patch 58 at `f1fa9285c7f852ac29e8605d6b3f078249faa037`; workflow #355 is validating it. Keep Patch 57 as the green checkpoint until #355 completes. Do not modify inference/VAD/DTW/audio-verification behavior without a reviewed boundary and tests.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; intentionally retained).
 Live `master` tip (read-only): `b90dbff945b284460d75eb6087b29cd55e5d868c` (one commit after the pinned clean-build base; changes only `Examples/WhisperDesktop/WhisperDesktop.rc` to version 1.0.0). The candidate RC is also version 1.0.0; run #354's clean replay and exact source comparison passed. Do not rebase the patch stack automatically.
 
@@ -704,7 +704,7 @@ Patch 57 is the current source candidate on this branch. Validate its ordered re
 ### Prior plan status
 The Patch 57 plan below has been implemented and committed as `57e100e7dc763de3b69117e3a87a8953e878d647`. Its source, ordered patch, ATL tests, workflow integration and continuity files are present on the candidate branch; see §30 for implementation and CI status.
 
-## 30. Patch 57 — built-in Whisper PCM audio-buffer boundary (source candidate)
+## 30. Patch 57 — built-in Whisper PCM audio-buffer boundary (CI-validated)
 
 ### Implementation
 - Extracted the dialog-local COM-backed `VadSpeechAudioBuffer` and factory into `Examples/WhisperDesktop/BuiltinWhisperAudioBuffer.h`, under `WhisperDesktop::BuiltinWhisperAudioBuffer`.
@@ -738,3 +738,18 @@ Continue with the next built-in Whisper execution boundary only after Patch 57 p
 - Review item 2: Silero VAD v6.3 is available while the project remains pinned to v6.2.1. Compare model/API behavior and run long-audio, long-pause, music/no-speech, Stop/cancel and segmentation/timestamp parity regressions before changing both tag and SHA-256.
 - Other checked pins (transcribe.cpp, ONNX Runtime and CrispASR) were current. The Const-me lineage showed documentation/resource/package metadata changes only, with no relevant engine-code changes. ggml v1.3.0 remains a parent-only update and must be adopted only through a compatible tested whisper.cpp release.
 - No upstream pins, models or engine code were changed. The repository has Issues disabled (GitHub API returns 410); therefore no issue was opened. This handoff and `docs/UPSTREAM_MAINTENANCE.md` are the durable review record.
+
+
+## 32. Patch 58 — built-in Whisper decode-parameter configuration
+
+## Patch 58 — built-in Whisper decode-parameter configuration (source candidate; run #355 pending)
+
+- Source commit: `f1fa9285c7f852ac29e8605d6b3f078249faa037`; [reliability workflow #355](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496610).
+- Extracted the duplicated `sFullParams` override logic from the initial built-in Whisper context setup and the VAD-fallback `resetContext` path into `BuiltinWhisperParams.h`.
+- The helper is called only after each `fullDefaultParams(Greedy, ...)` call. It applies the existing language, Translate flag, PrintRealtime reset, optional word-level TokenTimestamps, new-segment callback and encoder-begin callback/user-data overrides.
+- The previous exact behavior is preserved: Translate is explicitly set or cleared; PrintRealtime is cleared; TokenTimestamps is only set for word-level SRT and otherwise retains the `fullDefaultParams` default; unrelated flags/default decode settings are left intact.
+- Added ATL coverage for both normal and word-timestamp configurations, preservation of unrelated default flags, callback function/user-data wiring, and identical overrides when a context is recreated.
+- No context lifecycle, fallback/cancellation priority, model lifetime, callback implementation, VAD inference/packing, DirectCompute inference, DTW, audio verification or output-publication behavior was changed intentionally.
+- Registered the header in the Visual Studio project/filter, source manifest and ordered patch replay as patch 58.
+- Current run state at documentation checkpoint: Linux ASan/UBSan job `157559841703` **success**; Windows job `157559840975` **in progress** during .NET/MSBuild setup, before clean reconstruction and patch replay. No Patch 58 Windows result or artifacts yet; do not mark it green until workflow #355 completes successfully.
+- Patch 57 remains the latest fully CI-verified source checkpoint (run #354). No real-audio or physical-GPU claim is made for Patch 58.

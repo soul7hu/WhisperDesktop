@@ -156,4 +156,12 @@ The upstream watcher run #59 flagged the whisper.cpp development branch and Sile
 
 ## Next built-in Whisper extraction — source review only
 
-With Patch 57 validated, the next task is to inspect the remaining `TranscribeDlg::transcribeBuiltin` host orchestration for a clearly separable, independently testable boundary. Do not assume a Patch 58 scope before reviewing context lifetime, callbacks, cancellation, fallback/result semantics and existing audio-verification behavior. The DirectCompute inference engine, Silero inference/VAD plan, DTW, audio-verification policy and output transaction are protected boundaries. No Patch 58 source change is committed yet.
+Patch 58 now extracts the duplicated `sFullParams` option application into `BuiltinWhisperParams.h`. The helper is invoked after `fullDefaultParams` for both the original and recreated context. Its Windows ATL tests protect language/translation, PrintRealtime clearing, word timestamp flag, callback/user-data wiring and consistency after context recreation. Run #355 must pass clean replay, source parity, ATL/app/CLI builds and Linux ASan/UBSan before another extraction is selected. The DirectCompute inference engine, Silero inference/VAD plan, DTW, audio-verification policy and output transaction remain protected boundaries.
+
+
+## Patch 58 — built-in Whisper decode-parameter configuration (CI pending)
+
+- Source commit: `f1fa9285c7f852ac29e8605d6b3f078249faa037`; reliability workflow [#355](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496610).
+- A narrow WTL-independent helper applies the existing decode overrides after `fullDefaultParams` on both fresh and recreated contexts. The original options and flag-default semantics are retained.
+- ATL regression tests cover normal/word-output flags, language, callbacks/user-data, unrelated flag preservation and context-recreation parity.
+- Linux sanitizer job passed. Windows was in setup at the latest status check. Patch 58 remains a candidate; keep Patch 57 as the latest green checkpoint until full run #355 succeeds.

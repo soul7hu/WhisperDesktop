@@ -2,7 +2,7 @@
 
 Last reconciled: 2026-12-22  
 Candidate branch: `test/reliability-patches`  
-Current and latest fully CI-verified source commit: `57e100e7dc763de3b69117e3a87a8953e878d647` (Patch 57; run #354 succeeded).  
+Latest fully CI-verified source commit: `57e100e7dc763de3b69117e3a87a8953e878d647` (Patch 57; run #354 succeeded). Current unverified candidate: Patch 58, `f1fa9285c7f852ac29e8605d6b3f078249faa037` (run #355).  
 Pinned clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`; live `master` tip is `b90dbff945b284460d75eb6087b29cd55e5d868c` (version-only RC update to 1.0.0).
 
 This index records the review/audit work already represented in the repository. It distinguishes (a) historical review snapshots, (b) changes actually present in the current candidate patch stack, and (c) validation that still requires real audio or the user's hardware. A finding from an old report is not automatically a current bug.
@@ -187,3 +187,12 @@ The upstream watcher [run #59](https://github.com/soul7hu/WhisperDesktop/actions
 Non-fatal warnings remain in the pinned third-party transcribe.cpp/ggml Vulkan sources (MSVC macro, integer-width/conversion and unknown-pragma warnings) and GitHub's setup-dotnet Node 20 deprecation notice. The executables linked and the GGUF CLI `--help` smoke test passed; no app-source warning or CI failure was reported. Real audio/GPU validation remains separate.
 
 Next review action: inspect the remaining built-in `transcribeBuiltin` host orchestration for another clean seam. Do not start Patch 58 until the source boundary, behavior-preservation conditions and Windows/portable tests are specified. The repository Issues feature is disabled; upstream review findings remain in the maintenance handoff rather than an issue.
+
+
+## December 22, 2026 — Patch 58 source review and CI status
+
+Patch 58 commit `f1fa9285c7f852ac29e8605d6b3f078249faa037` extracts only repeated built-in Whisper decode-parameter overrides into `BuiltinWhisperParams.h`. It is applied immediately after the original and recreated contexts each receive `fullDefaultParams(Greedy)`. The helper centralizes language, Translate, PrintRealtime, optional word timestamp and callback/user-data settings. Windows ATL tests cover both modes, preservation of unrelated default flags, callback wiring and parity across context recreation.
+
+Run [#355](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496610) is in progress. Linux ASan/UBSan job `157559841703` succeeded. Windows job `157559840975` was in .NET/MSBuild setup at the latest check; clean reconstruction/patch replay, exact source parity, ATL tests, app builds, optional CLI builds and artifacts were still pending. Patch 57/run #354 remains the latest fully validated checkpoint.
+
+The source diff does not intentionally change context lifecycle, cancellation/fallback behavior, callbacks themselves, model ownership, Silero, VAD packing, DirectCompute, DTW, audio verification or output publication. No CI or real-device success is claimed until run #355 closes.
