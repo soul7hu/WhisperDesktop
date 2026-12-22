@@ -19,6 +19,8 @@ namespace WhisperDesktop::VulkanCli
 		cmd += L" --backend vulkan --timestamps segment --batch " + quoteArgument( o.batchList ) + L" --batch-jsonl";
 		if( o.language != "auto" ) cmd += L" -l " + quoteArgument( std::wstring( o.language.begin(), o.language.end() ) );
 		if( o.translate ) cmd += L" --translate";
+		if( o.threads > 0 ) cmd += L" --threads " + std::to_wstring( o.threads );
+		if( o.device >= 0 ) cmd += L" --device " + std::to_wstring( o.device );
 		return cmd;
 	}
 

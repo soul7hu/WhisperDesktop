@@ -453,3 +453,19 @@ Adds saved CPU-thread count (0 = CLI default) and GPU device index (-1 = automat
 ### Patch 69 validation attempt #374 — test-fixture correction
 
 Reliability run #374 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51153068938) reached the portable management-layer tests on both Windows and Linux. The only reported test failure was the new manual-device case: the fixture contained double-escaped newline sequences, so its synthetic SRT output contained literal backslash characters and was rejected by the existing SRT validator. The command assertions for `-t 6` and `-dev 1`, the device-list callback, and the one-process manual-device path completed without separate failures. Corrected the synthetic SRT fixture to use real C++ newline escapes in both the working test source and Patch 69 replay file. No production engine code changed in this correction. A fresh workflow run is required before Patch 69 can be marked green.
+
+
+## December 22, 2026 — Patch 69 final validation (run #375)
+
+Reliability workflow [#375](https://github.com/soul7hu/WhisperDesktop/actions/runs/51153679583) succeeded for `300f9c31145d6435d242b7ce6e50ee7689b6a464`. Both Windows x64 job `157980553206` and Linux ASan/UBSan job `157980553861` completed successfully.
+
+- Windows clean replay through Patch 69 and exact source parity passed.
+- Portable logic, serializer benchmark, DTW layout/reference/word-boundary, ATL lifetime, shader generation, source packaging, WebView2/editor checks, main app/example build and managed interop passed.
+- Optional whisper.cpp Vulkan and transcribe.cpp Vulkan CLI builds passed. Windows x64 binaries and source ZIP uploaded successfully.
+- Linux sanitized portable, serializer benchmark, management-layer, engine manifest and Stage 3 suites passed.
+- Artifacts: `WhisperDesktop-test-x64` ID `17589310717`, SHA-256 `5961e01c99d1daffa846c98e108951407caefae65d44e7eeb97170040b4ac751`; `WhisperDesktop-test-source` ID `17589515441`, SHA-256 `7c74968ea41296a838100ac4bda50ca5769a496ad3c2b264c0735e2dd369df3b`. Both expire January 21, 2027.
+- Manual Windows/GPU/audio testing remains outstanding.
+
+## Patch 70 — transcribe.cpp GGUF Vulkan options (candidate)
+
+Adds separate persisted GGUF thread/device settings, engine-aware options-dialog title/selection, and `--threads N` / `--device N` command construction for the pinned transcribe.cpp CLI. Default thread count (0) and automatic device (-1) must be omitted from the command. Regression tests cover default omission and explicit values in both the command builder and engine adapter. The chunk resume profile already includes the common thread/device values. Patch 70 requires full reliability workflow validation; Patch 69/#375 is the latest green checkpoint.

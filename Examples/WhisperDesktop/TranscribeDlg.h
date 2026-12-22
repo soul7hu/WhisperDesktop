@@ -127,6 +127,7 @@ private:
 	CButton vadModelBrowse;
 		CComboBox engineSelector;
 		void updateEngineSelectionControls();
+		bool selectedVulkanUsesGguf() const;
 		LRESULT onEngineSelectionChange( UINT, INT, HWND, BOOL& bHandled );
 	void onBrowseVadModel();
 	void onRefineOutput();

@@ -88,3 +88,21 @@ Reliability workflow #373 (https://github.com/soul7hu/WhisperDesktop/actions/run
 ### Patch 69 validation attempt #374 — test-fixture correction
 
 Reliability run #374 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51153068938) reached the portable management-layer tests on both Windows and Linux. The only reported test failure was the new manual-device case: the fixture contained double-escaped newline sequences, so its synthetic SRT output contained literal backslash characters and was rejected by the existing SRT validator. The command assertions for `-t 6` and `-dev 1`, the device-list callback, and the one-process manual-device path completed without separate failures. Corrected the synthetic SRT fixture to use real C++ newline escapes in both the working test source and Patch 69 replay file. No production engine code changed in this correction. A fresh workflow run is required before Patch 69 can be marked green.
+
+
+## Patch 69 final validation — workflow #375
+
+- Reliability run: https://github.com/soul7hu/WhisperDesktop/actions/runs/51153679583
+- Commit: `300f9c31145d6435d242b7ce6e50ee7689b6a464`
+- Windows x64 and Linux ASan/UBSan jobs both succeeded. Main application, managed interop, both optional Vulkan CLIs, package steps, and both artifact uploads succeeded.
+- Source artifact ID `17589515441`, SHA-256 `7c74968ea41296a838100ac4bda50ca5769a496ad3c2b264c0735e2dd369df3b`; x64 artifact ID `17589310717`, SHA-256 `5961e01c99d1daffa846c98e108951407caefae65d44e7eeb97170040b4ac751`.
+- Hosted tests do not establish local GPU enumeration, real-audio accuracy or runtime behavior.
+
+## Patch 70 — GGUF profile invariants (candidate)
+
+- `transcribeCppVulkanThreads`: 0 = use the CLI default (all cores); accepted UI range 0–256. The CLI normalizes an explicit `--threads 0` to 1, so the builder must omit the argument when the stored value is zero.
+- `transcribeCppVulkanDevice`: `0xFFFFFFFF` = automatic selection (-1); explicit indexes are 0–127. The builder emits `--device N` only for a nonnegative index.
+- GGUF settings are independent of `whisperCppVulkanThreads` and `whisperCppVulkanDevice`. Switching engines must not overwrite the other profile.
+- The batch command retains `--backend vulkan`, segment timestamps and JSONL result validation. Patch 70 adds only supported optional overrides.
+- The chunk runner's existing resume profile includes both thread count and device index; those values are now taken from the GGUF-specific registry keys when that engine is selected.
+- Portable tests cover default-flag omission and explicit CLI arguments at command-builder and adapter levels. Patch 70 CI pending.

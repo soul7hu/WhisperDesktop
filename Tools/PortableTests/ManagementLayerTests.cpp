@@ -340,6 +340,8 @@ static void testVulkanEngineProcessAdapters()
 		CHECK( directory == ggufRequest.workingDirectory );
 		CHECK( command.find( L"--batch-jsonl" ) != std::wstring::npos );
 		CHECK( command.find( L"--backend vulkan" ) != std::wstring::npos );
+		CHECK( command.find( L"--threads" ) == std::wstring::npos );
+		CHECK( command.find( L"--device" ) == std::wstring::npos );
 		CHECK( command.find( L"fa" ) != std::wstring::npos );
 		CHECK( !token.requested() );
 		CHECK( onLine( R"({"type":"batch_header","load_ms":12})" ) );
@@ -360,6 +362,29 @@ static void testVulkanEngineProcessAdapters()
 		CHECK( ggufProgress[0] == 0.15 );
 		CHECK( ggufProgress[1] == 0.99 );
 	}
+
+
+	Request configuredGgufRequest = ggufRequest;
+	configuredGgufRequest.options.threads = 8;
+	configuredGgufRequest.options.device = 2;
+	std::atomic<bool> configuredGgufCancel{ false };
+	int configuredGgufCalls = 0;
+	Services configuredGgufServices;
+	configuredGgufServices.runProcess = [&]( const std::wstring& command, const std::wstring&,
+		const CancellationToken&, std::uint32_t& exitCode, const LineHandler& onLine ) -> std::int32_t
+	{
+		++configuredGgufCalls;
+		CHECK( command.find( L" --threads 8" ) != std::wstring::npos );
+		CHECK( command.find( L" --device 2" ) != std::wstring::npos );
+		CHECK( onLine( R"({"type":"batch_header","load_ms":12})" ) );
+		CHECK( onLine( R"({"file":"input.wav","segments":[{"t0_ms":125,"t1_ms":1500,"text":"configured"}]})" ) );
+		exitCode = 0;
+		return 0;
+	};
+	const auto configuredGguf = TranscribeCppVulkanEngine::run(
+		configuredGgufRequest, CancellationToken( configuredGgufCancel ), configuredGgufServices );
+	CHECK( configuredGguf.processCode == 0 && configuredGguf.exitCode == 0 && configuredGguf.outputCode == 0 );
+	CHECK( configuredGgufCalls == 1 && configuredGguf.cues.size() == 1 );
 
 	std::atomic<bool> incompleteCancel{ false };
 	Services incompleteServices;

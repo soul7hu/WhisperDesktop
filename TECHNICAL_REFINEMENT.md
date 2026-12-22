@@ -49,3 +49,12 @@ The UI exposes CPU threads (0 = CLI default) and GPU device index (-1 = automati
 ### Patch 69 validation attempt #374 — test-fixture correction
 
 Reliability run #374 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51153068938) reached the portable management-layer tests on both Windows and Linux. The only reported test failure was the new manual-device case: the fixture contained double-escaped newline sequences, so its synthetic SRT output contained literal backslash characters and was rejected by the existing SRT validator. The command assertions for `-t 6` and `-dev 1`, the device-list callback, and the one-process manual-device path completed without separate failures. Corrected the synthetic SRT fixture to use real C++ newline escapes in both the working test source and Patch 69 replay file. No production engine code changed in this correction. A fresh workflow run is required before Patch 69 can be marked green.
+
+
+## Patch 69 final validation — December 22, 2026
+
+Reliability workflow #375 succeeded: https://github.com/soul7hu/WhisperDesktop/actions/runs/51153679583. Windows x64 and Linux ASan/UBSan passed. The Windows application, managed interop, whisper.cpp Vulkan CLI and transcribe.cpp Vulkan CLI builds passed, and both source/x64 artifacts uploaded. Manual GPU/audio validation remains outstanding.
+
+## Patch 70 — GGUF CLI settings
+
+The pinned transcribe.cpp commit `fcdf11ce393741db1bf7a84c9d3b6d74c6684866` documents and parses `--threads N` and `--device N`. Default `n_threads=0` means all cores; the CLI's explicit `--threads 0` parser value is clamped to 1, so do not pass it. Default `device_index=-1` means automatic selection; a nonnegative value selects an exact device index reported by `--list-devices`. Patch 70 keeps those saved values separate from classic whisper.cpp and emits only explicit overrides. CI pending.

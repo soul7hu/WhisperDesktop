@@ -430,3 +430,16 @@ This is not yet a unified settings framework. Built-in Whisper keeps its current
 ### Patch 69 validation attempt #374 — test-fixture correction
 
 Reliability run #374 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51153068938) reached the portable management-layer tests on both Windows and Linux. The only reported test failure was the new manual-device case: the fixture contained double-escaped newline sequences, so its synthetic SRT output contained literal backslash characters and was rejected by the existing SRT validator. The command assertions for `-t 6` and `-dev 1`, the device-list callback, and the one-process manual-device path completed without separate failures. Corrected the synthetic SRT fixture to use real C++ newline escapes in both the working test source and Patch 69 replay file. No production engine code changed in this correction. A fresh workflow run is required before Patch 69 can be marked green.
+
+
+## Patch 69 closeout — reliability workflow #375
+
+Patch 69 is fully validated in [run #375](https://github.com/soul7hu/WhisperDesktop/actions/runs/51153679583). Windows x64 and Linux ASan/UBSan jobs passed; the Windows run replayed the full stack through Patch 69, verified exact source parity, built the main application/managed interop and both optional Vulkan CLIs, and uploaded both source and x64 artifacts. Hosted CI does not replace user's local GPU/audio checks.
+
+## Patch 70 — expose transcribe.cpp GGUF runtime options
+
+The pinned transcribe.cpp revision `fcdf11ce393741db1bf7a84c9d3b6d74c6684866` explicitly supports `--threads N` and `--device N`. Its CLI defaults are all CPU cores and automatic device selection. It normalizes `--threads 0` to one thread, so Patch 70 omits the option when the stored value is zero; it also omits `--device` when the saved device is -1.
+
+The existing options dialog now chooses its settings profile based on the selected engine/model format. Classic-GGML and GGUF keep separate registry values. For GGUF, the command builder passes only positive thread counts and nonnegative device indexes. The existing long-recording resume profile already contains both thread and device values, so no additional journal identity field is required. Regression tests assert omission of defaults and inclusion of explicit options at both builder and adapter levels.
+
+Patch 70 remains pending the complete reliability run. Do not mark the overall overhaul complete based on hosted CI alone; local GPU enumeration, inference and real-audio review remain release checks.

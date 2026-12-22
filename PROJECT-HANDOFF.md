@@ -3,8 +3,8 @@
 Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
-Latest fully CI-verified source checkpoint: `39d193d7fdda87138664439014b5f9d7320b20b0` (patches 01–68; reliability workflow #373 succeeded).
-Current candidate: Patch 69 — persisted whisper.cpp Vulkan thread/device settings, user controls, manual-device regression coverage, and resume-profile identity. Patch 68/#373 remains the last green checkpoint until Patch 69 completes clean replay, source parity, builds, sanitizers and artifact uploads. Keep `master` untouched and retain the pinned clean-build base.
+Latest fully CI-verified source checkpoint: `300f9c31145d6435d242b7ce6e50ee7689b6a464` (patches 01–69; reliability workflow #375 succeeded).
+Current candidate: Patch 70 — persisted transcribe.cpp Vulkan thread/device settings, verified GGUF CLI flags, shared engine-aware options UI, and regression coverage. Patch 69/#375 is green; Patch 70 requires its own clean replay, source parity, Windows/Linux tests, builds and artifact uploads. Keep `master` untouched and retain the pinned clean-build base.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; intentionally retained).
 Live `master` tip (read-only): `b90dbff945b284460d75eb6087b29cd55e5d868c` (one commit after the pinned clean-build base; changes only `Examples/WhisperDesktop/WhisperDesktop.rc` to version 1.0.0). The candidate RC is also version 1.0.0; run #354's clean replay and exact source comparison passed. Do not rebase the patch stack automatically.
 
@@ -1211,3 +1211,16 @@ Workflow #372 passed clean replay, branch/source parity, all Windows portable/DT
 ### Patch 69 validation attempt #374 — test-fixture correction
 
 Reliability run #374 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51153068938) reached the portable management-layer tests on both Windows and Linux. The only reported test failure was the new manual-device case: the fixture contained double-escaped newline sequences, so its synthetic SRT output contained literal backslash characters and was rejected by the existing SRT validator. The command assertions for `-t 6` and `-dev 1`, the device-list callback, and the one-process manual-device path completed without separate failures. Corrected the synthetic SRT fixture to use real C++ newline escapes in both the working test source and Patch 69 replay file. No production engine code changed in this correction. A fresh workflow run is required before Patch 69 can be marked green.
+
+
+## Current handoff — December 22, 2026 (Patch 69 fully validated; Patch 70 candidate)
+
+- Active branch: `test/reliability-patches`; Patch 69 validated source commit: `300f9c31145d6435d242b7ce6e50ee7689b6a464`.
+- Reliability workflow [#375](https://github.com/soul7hu/WhisperDesktop/actions/runs/51153679583) completed successfully against that exact commit. Windows x64 job `157980553206` and Linux ASan/UBSan job `157980553861` both succeeded.
+- Windows passed clean patch reconstruction/source parity, portable logic tests, serializer/DTW/ATL checks, ONNX/VAD setup, DirectCompute shaders, source ZIP, WebView2/editor validation, WhisperDesktop/main-example build, managed interop, both optional Vulkan CLI builds, binary collection, and both artifact uploads. Linux portable, serializer benchmark, management layer, engine manifest and Stage 3 sanitizer tests passed.
+- Windows x64 artifact: `WhisperDesktop-test-x64`, ID `17589310717`, 39,509,033 bytes, SHA-256 `5961e01c99d1daffa846c98e108951407caefae65d44e7eeb97170040b4ac751`, expiry January 21, 2027 at 20:03:06 UTC.
+- Source artifact: `WhisperDesktop-test-source`, ID `17589515441`, 13,996,985 bytes, SHA-256 `7c74968ea41296a838100ac4bda50ca5769a496ad3c2b264c0735e2dd369df3b`, expiry January 21, 2027 at 20:03:05 UTC.
+- These results establish hosted build and test coverage; no physical RTX 3050 Ti runtime, local GPU enumeration, real-audio accuracy or playback test is claimed.
+- Patch 69 added persisted thread/device settings for classic-GGML whisper.cpp Vulkan. The automatic device route preserves its discrete-GPU preference. The selected device is part of long-recording resume identity. A failed initial #374 run was traced to a double-escaped synthetic SRT fixture; Patch 69 test fixture/replay was corrected before the green #375 run. #374 is superseded, not a production-code failure.
+- Patch 70 adds a separate `transcribeCppVulkanThreads` / `transcribeCppVulkanDevice` profile for GGUF. It reuses the existing engine options dialog, chooses the GGUF profile for explicit transcribe.cpp or Auto with a GGUF model, and adds verified `--threads N` / `--device N` command flags. Zero threads and automatic device (-1) are omitted: on the pinned CLI, `--threads 0` is normalized to one thread. The chunk runner already includes thread/device in its resume profile.
+- Patch 70 is a candidate until its own full reliability run passes. Next after it: finish the configuration-access audit for CrispASR and Built-in Whisper without merging their separate engine settings or changing the DirectCompute path.
