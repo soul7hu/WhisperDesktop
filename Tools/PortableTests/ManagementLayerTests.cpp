@@ -208,6 +208,7 @@ static void testCrispAsrProcessAdapter()
 
 int main()
 {
+	testCrispAsrProcessAdapter();
 	int scopeExitCalls = 0;
 	{
 		auto cleanup = makeScopeExit( [&] { ++scopeExitCalls; } );

@@ -213,25 +213,25 @@ namespace WhisperDesktop { namespace CrispAsrProcess
 
 		const bool stopped = runnerCode == 1 || cancellation.requested();
 		const bool launchFailed = runnerCode < 0;
-		const ProcessResult processResult = CrispAsrCommand::classifyProcessResult(
+		const CrispAsrCommand::ProcessResult processResult = CrispAsrCommand::classifyProcessResult(
 			stopped, launchFailed, exitCode, tail );
 		switch( processResult.kind )
 		{
-		case ProcessResultKind::Stopped:
+		case CrispAsrCommand::ProcessResultKind::Stopped:
 			result.status = EngineRunStatus::Cancelled;
 			result.failure = Failure::Cancelled;
 			result.nativeCode = runnerCode;
 			return result;
-		case ProcessResultKind::LaunchFailed:
+		case CrispAsrCommand::ProcessResultKind::LaunchFailed:
 			result.failure = Failure::ProcessLaunchFailed;
 			result.nativeCode = runnerCode;
 			return result;
-		case ProcessResultKind::NonZeroExitCode:
+		case CrispAsrCommand::ProcessResultKind::NonZeroExitCode:
 			result.failure = Failure::ProcessExitedNonZero;
 			result.nativeCode = static_cast<std::int32_t>( exitCode );
 			result.diagnostic = processResult.diagnostic;
 			return result;
-		case ProcessResultKind::Completed:
+		case CrispAsrCommand::ProcessResultKind::Completed:
 			result.status = EngineRunStatus::Completed;
 			result.failure = Failure::None;
 			result.nativeCode = runnerCode;
