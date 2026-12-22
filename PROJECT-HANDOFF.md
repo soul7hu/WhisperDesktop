@@ -1326,3 +1326,13 @@ Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/511
 - At the latest recorded checkpoint, Windows has 20 successful steps and no failed step; it is building the optional whisper.cpp Vulkan tool. The transcribe.cpp Vulkan CLI, binary collection, and both artifact uploads are still pending. Do not mark Patch 73 green until run #382 completes successfully.
 - The corrected Patch 73 replay file now inserts the stateful test block before the final test-result print; it was reconstructed against the parent source and byte-compared with the branch test source before the repair commit.
 
+
+ 
+## Patch 73 closeout — reliability workflow #382 (December 22, 2026)
+
+- Reliability workflow [#382](https://github.com/soul7hu/WhisperDesktop/actions/runs/51177979407) completed successfully against repaired candidate commit `f9c86bf4e51d330ce4079e3e10ab4ae8b96b979d`.
+- Windows x64 job `158064769608` and Linux ASan/UBSan job `158064768884` both completed successfully. Windows passed clean ordered replay through Patch 73, exact source parity, all portable/native checks, the main app and managed interop builds, both optional Vulkan CLI builds, binary collection, and both artifact uploads. Linux passed the sanitized portable, serializer parity, management-layer, engine-manifest, and Stage 3 tests, including the new stateful transition sequence.
+- Windows x64 artifact `WhisperDesktop-test-x64`: ID `17599091993`, 39,509,387 bytes, SHA-256 `93a613e1b7fc358d67a67ce6c6568fcd9f786b30c8a4564f6c9f8674363ab263`, expires 2027-01-21 22:02:00 UTC. Source artifact `WhisperDesktop-test-source`: ID `17599846836`, 14,031,584 bytes, SHA-256 `576b31678fca6dbc068b035b32a36f264f8d350d27dcb208b825d7e2d05ba91b`, expires 2027-01-21 22:01:58 UTC.
+- Run #381 was cancelled by branch concurrency when the Patch 73 replay-order correction was pushed; it is superseded, not a product/test failure. Patch 73's repaired replay ordering is validated in #382.
+- Patch 73 is fully hosted-CI validated. The branch remains separate from `master`; `master` was verified at `b90dbff945b284460d75eb6087b29cd55e5d868c` during closeout. CI does not validate the real Windows UI, registry behavior in an interactive session, physical RTX 3050 Ti enumeration/inference, or audio quality/playback.
+- Next autonomous engineering step: audit actual registry read/write and startup/model-selection paths against the Patch 72–73 transition contract; only implement a follow-up where the source reveals a concrete mismatch. The on-device switching/GPU/audio checklist remains a separate manual release gate. Do not alter the known-working Built-in Whisper DirectCompute path or move Built-in GPU-only load settings to the active-transcription screen.
