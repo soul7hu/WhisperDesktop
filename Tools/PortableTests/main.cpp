@@ -323,6 +323,66 @@ static bool testTranscriptSegmentSerializer()
 	return true;
 }
 
+static bool testTranscriptSerializerTimestampBoundaries()
+{
+	using namespace WhisperDesktop::TranscriptSerializer;
+	const CueView cues[] = {
+		{ 0, 9'999'999ull, "zero" },
+		{ 3'563'999'999'999ull, 3'564'000'000'000ull, "rollover" },
+		{ 3'600'000'000'000ull, std::numeric_limits<std::uint64_t>::max(), "maximum" },
+	};
+	const std::size_t cueCount = sizeof( cues ) / sizeof( cues[0] );
+	const std::string bom( "\xEF\xBB\xBF", 3 );
+	auto serialize = [&]( Format format, std::string& output ) -> bool
+	{
+		output.clear();
+		return write( cues, cueCount, format,
+			[&]( std::string_view bytes )
+			{
+				output.append( bytes.data(), bytes.size() );
+				return true;
+			} );
+	};
+
+	std::string output;
+	if( !serialize( Format::Text, output ) ||
+		output != bom + "zero\r\nrollover\r\nmaximum\r\n" )
+		return false;
+
+	if( !serialize( Format::TextTimestamps, output ) ||
+		output != bom +
+			"[00:00:00.000 --> 00:00:00.999]  zero\r\n" +
+			"[98:59:59.999 --> 99:00:00.000]  rollover\r\n" +
+			"[100:00:00.000 --> 512409557:36:10.955]  maximum\r\n" )
+		return false;
+
+	if( !serialize( Format::SubRip, output ) ||
+		output != bom +
+			"1\r\n00:00:00,000 --> 00:00:00,999\r\nzero\r\n\r\n" +
+			"2\r\n98:59:59,999 --> 99:00:00,000\r\nrollover\r\n\r\n" +
+			"3\r\n100:00:00,000 --> 512409557:36:10,955\r\nmaximum\r\n\r\n" )
+		return false;
+
+	if( !serialize( Format::WebVtt, output ) ||
+		output != bom + "WEBVTT\r\n\r\n" +
+			"00:00:00.000 --> 00:00:00.999\r\nzero\r\n\r\n" +
+			"98:59:59.999 --> 99:00:00.000\r\nrollover\r\n\r\n" +
+			"100:00:00.000 --> 512409557:36:10.955\r\nmaximum\r\n\r\n" )
+		return false;
+
+	std::size_t sinkCalls = 0;
+	std::string stoppedCue;
+	const bool completed = write( cues, cueCount, Format::Text,
+		[&]( std::string_view bytes )
+		{
+			++sinkCalls;
+			if( sinkCalls == 3 )
+				stoppedCue.assign( bytes.data(), bytes.size() );
+			return sinkCalls < 3;
+		} );
+	return !completed && sinkCalls == 3 && stoppedCue == "rollover\r\n";
+}
+
 static bool testWhisperSegmentStreamingAdapter()
 {
 	using namespace WhisperDesktop::TranscriptSerializer;
@@ -480,6 +540,11 @@ int main()
 	if( !testTranscriptSegmentSerializer() )
 	{
 		std::puts( "segment serializer golden-byte regression test failed" );
+		return 1;
+	}
+	if( !testTranscriptSerializerTimestampBoundaries() )
+	{
+		std::puts( "serializer timestamp-boundary golden-byte test failed" );
 		return 1;
 	}
 	if( !testWhisperSegmentStreamingAdapter() )

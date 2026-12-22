@@ -27,15 +27,28 @@ namespace WhisperDesktop { namespace TranscriptSerializer
 
 	namespace detail
 	{
-		inline void appendPadded( std::string& output, std::uint64_t value, std::size_t width )
+		// Append decimal digits from a bounded stack buffer. uint64_t needs at most
+		// 20 decimal digits, so neither padding nor cue numbering creates a temporary string.
+		inline void appendUnsigned(
+			std::string& output, std::uint64_t value, std::size_t minimumWidth = 0 )
 		{
-			const std::string digits = std::to_string( value );
-			if( digits.size() < width )
-				output.append( width - digits.size(), '0' );
-			output.append( digits );
+			char reversedDigits[ 20 ];
+			std::size_t digitCount = 0;
+			do
+			{
+				reversedDigits[ digitCount++ ] =
+					static_cast<char>( '0' + value % 10 );
+				value /= 10;
+			} while( value != 0 );
+
+			if( digitCount < minimumWidth )
+				output.append( minimumWidth - digitCount, '0' );
+			while( digitCount != 0 )
+				output.push_back( reversedDigits[ --digitCount ] );
 		}
 
-		inline std::string timestamp( std::uint64_t ticks, char separator )
+		inline void appendTimestamp(
+			std::string& output, std::uint64_t ticks, char separator )
 		{
 			constexpr std::uint64_t ticksPerSecond = 10'000'000ull;
 			constexpr std::uint64_t ticksPerMillisecond = 10'000ull;
@@ -48,16 +61,13 @@ namespace WhisperDesktop { namespace TranscriptSerializer
 			const std::uint64_t milliseconds =
 				( ticks % ticksPerSecond ) / ticksPerMillisecond;
 
-			std::string result;
-			result.reserve( 32 );
-			appendPadded( result, hours, 2 );
-			result.push_back( ':' );
-			appendPadded( result, minutes, 2 );
-			result.push_back( ':' );
-			appendPadded( result, seconds, 2 );
-			result.push_back( separator );
-			appendPadded( result, milliseconds, 3 );
-			return result;
+			appendUnsigned( output, hours, 2 );
+			output.push_back( ':' );
+			appendUnsigned( output, minutes, 2 );
+			output.push_back( ':' );
+			appendUnsigned( output, seconds, 2 );
+			output.push_back( separator );
+			appendUnsigned( output, milliseconds, 3 );
 		}
 
 		inline std::string_view skipLeadingSpaceAndTab( std::string_view text ) noexcept
@@ -101,11 +111,14 @@ namespace WhisperDesktop { namespace TranscriptSerializer
 			if( format == Format::WebVtt && !sink( std::string_view( "WEBVTT\r\n\r\n" ) ) )
 				return false;
 
+			// Reuse the same capacity for each cue instead of constructing a line string
+			// and timestamp temporaries for every iteration.
+			std::string line;
 			for( std::size_t i = 0; i < count; ++i )
 			{
+				line.clear();
 				const CueView cue = cueAt( i );
 				const std::string_view text = skipLeadingSpaceAndTab( cue.text );
-				std::string line;
 
 				switch( format )
 				{
@@ -115,30 +128,30 @@ namespace WhisperDesktop { namespace TranscriptSerializer
 					line += "\r\n";
 					break;
 				case Format::TextTimestamps:
-					line = "[";
-					line += timestamp( cue.begin, '.' );
+					line.push_back( '[' );
+					appendTimestamp( line, cue.begin, '.' );
 					line += " --> ";
-					line += timestamp( cue.end, '.' );
+					appendTimestamp( line, cue.end, '.' );
 					line += "]  ";
 					if( !text.empty() )
 						line.append( text.data(), text.size() );
 					line += "\r\n";
 					break;
 				case Format::SubRip:
-					line = std::to_string( i + 1 );
+					appendUnsigned( line, static_cast<std::uint64_t>( i + 1 ) );
 					line += "\r\n";
-					line += timestamp( cue.begin, ',' );
+					appendTimestamp( line, cue.begin, ',' );
 					line += " --> ";
-					line += timestamp( cue.end, ',' );
+					appendTimestamp( line, cue.end, ',' );
 					line += "\r\n";
 					if( !text.empty() )
 						line.append( text.data(), text.size() );
 					line += "\r\n\r\n";
 					break;
 				case Format::WebVtt:
-					line = timestamp( cue.begin, '.' );
+					appendTimestamp( line, cue.begin, '.' );
 					line += " --> ";
-					line += timestamp( cue.end, '.' );
+					appendTimestamp( line, cue.end, '.' );
 					line += "\r\n";
 					if( !text.empty() )
 						line.append( text.data(), text.size() );
