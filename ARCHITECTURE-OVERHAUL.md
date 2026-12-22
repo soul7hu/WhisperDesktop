@@ -318,3 +318,14 @@ Review whether `TranscriptSerializer::writeModel` needs its temporary `std::vect
 The shared writer is refactored to use a cue accessor, preserving the existing `write(CueView*)` entry point while allowing `writeModel(TranscriptModel::Cue*)` to adapt one cue at a time without allocating a second O(n) vector. All format output remains in one loop. New portable tests check immediate stop on sink failure at both the BOM and a later cue. Patch 62 is committed as `e8f9c6f8bdb9edc0ea2ae69218cfafd14b11fc14`; [run #365](https://github.com/soul7hu/WhisperDesktop/actions/runs/51093776882) is pending.
 
 Run #364 failed its portable golden-byte test because the first generated candidate doubled the backslashes in C++ CRLF string escapes. The correction commit restores the original single-backslash escape spelling; do not treat run #364 as a C++ application-build result, because the early portable gate stopped the run. Patch 61/run #363 remains the latest green checkpoint until #365 passes.
+
+
+## Patch 62 — CI-validated streaming model-cue serializer
+
+Patch 62 commit `e8f9c6f8bdb9edc0ea2ae69218cfafd14b11fc14` passed [reliability run #365](https://github.com/soul7hu/WhisperDesktop/actions/runs/51093776882). The common serializer now streams owned model cues one at a time, eliminating its temporary O(n) `std::vector<CueView>` while preserving the existing public CueView API and segment-level byte output. Windows x64 and Linux ASan/UBSan passed, both Vulkan CLIs built, and the package/source artifacts were uploaded and inspected.
+
+## Patch 63 — built-in Whisper segment streaming adapter (CI in progress)
+
+Patch 63 adds a templated `TranscriptSerializer::writeSegments` adapter so built-in Whisper `sSegment` values are mapped to one CueView at a time. `writeSegmentCues` no longer creates a temporary O(n) CueView vector for segment-level Text, timestamped Text, SRT or WebVTT. Word-level SRT/DTW remains on its token-aware path. No inference, VAD, audio verification or output transaction behavior is intentionally changed.
+
+The initial Patch 63 run #366 failed only the new portable test because its BOM expectation used the wrong escape spelling. Corrected commit `d1a5443f4442f196fb0ec23f80bbef0a80b804fe` is under [run #367](https://github.com/soul7hu/WhisperDesktop/actions/runs/51099081012). Keep Patch 62 as the latest green checkpoint until run #367 passes the complete Windows/Linux reliability matrix and uploads.

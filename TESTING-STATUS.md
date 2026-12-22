@@ -3,14 +3,14 @@
 Last reconciled: 2026-12-22  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Last fully verified source commit: `be3e61b127831054771498e616fb3ad6436a014a` (Patch 61; workflow #363 succeeded). Current unverified candidate: Patch 62, `e8f9c6f8bdb9edc0ea2ae69218cfafd14b11fc14`, workflow #365.  
+Last fully verified source commit: `e8f9c6f8bdb9edc0ea2ae69218cfafd14b11fc14` (Patch 62; workflow #365 succeeded). Current candidate: Patch 63, `d1a5443f4442f196fb0ec23f80bbef0a80b804fe`, workflow #367.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Live `master` is `b90dbff945b284460d75eb6087b29cd55e5d868c` and contains the v1.0.0 resource-version update; candidate version is also 1.0.0 and run #354 exact parity passed.
 
 This branch is a **test candidate**, not a stable release. `master` remains untouched.
 
 ## Latest CI evidence
 
-- **Latest fully green source build:** [reliability workflow #363](https://github.com/soul7hu/WhisperDesktop/actions/runs/51088753688), source/replay commit `be3e61b127831054771498e616fb3ad6436a014a` (patches 01–61). Windows x64 and Linux ASan/UBSan both passed. Windows artifact `17560711847`, SHA-256 `1ccbaaf90392c0fced2cc6cdc6d6bfcd34a128693a496434df0410e62e8d401d`; source artifact `17561690577`, SHA-256 `af4acbf6ad7ce51d5ae0771d0279da0c872126a1102ef1bdcfce817d3f3ac551`. Both expire January 21, 2027.
+- **Latest fully green source build:** [reliability workflow #365](https://github.com/soul7hu/WhisperDesktop/actions/runs/51093776882), source commit `e8f9c6f8bdb9edc0ea2ae69218cfafd14b11fc14` (patches 01–62). Windows x64 artifact `17563725351`, SHA-256 `fe33aef83e81d66a83b61f818d7ed4ccbed2166b84d612fe5137b59c780f9253`; source wrapper artifact `17563171049`, SHA-256 `b69954635348c2388c53ae10e1ccaa77e784a0750b95ec554698962ae812fb0e`; nested source SHA-256 `60845e1ed4d9fb2b317ef3a07354440c83682302d5e3e6321a02745b506fd6b2`. All expire January 21, 2027.
 - **Current candidate run (not complete):** [workflow #355](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496610), Patch 58 source commit `f1fa9285c7f852ac29e8605d6b3f078249faa037`. Linux ASan/UBSan job `157559841703` passed. Windows job `157559840975` was still in .NET/MSBuild setup at the latest check; clean reconstruction, patch replay 01–58, exact source comparison, ATL tests, app/interop, Vulkan CLI builds and artifacts had not yet run. Do not mark Patch 58 green until both jobs and uploads complete.
 - Windows run #349 cleanly replayed patches 01–54 from the pinned `master` baseline, passed exact source comparison, portable logic, both DTW suites, ATL/CComObject/process tests, ONNX/VAD setup, DirectCompute shader compile/regeneration, source packaging, WebView2/editor validation, main app/examples and managed interop builds, and built both Vulkan CLIs.
 - Both optional Vulkan engine packages passed: classic whisper.cpp Vulkan CLI and isolated transcribe.cpp GGUF/Vulkan CLI including its `--help` smoke test.
@@ -321,3 +321,17 @@ Review whether `TranscriptSerializer::writeModel` needs its temporary `std::vect
 - Current validation: [workflow #365](https://github.com/soul7hu/WhisperDesktop/actions/runs/51093776882), source commit `e8f9c6f8bdb9edc0ea2ae69218cfafd14b11fc14`. Windows job `157770403557` and Linux ASan/UBSan job `157770404015` are running. Both have compiled the portable test binaries; Windows is in .NET setup and Linux is compiling the management-layer tests at this checkpoint.
 - Patch 61/run #363 remains the latest fully CI-validated checkpoint until run #365 passes clean replay, source parity, portable and sanitizer tests, Windows app/interop, both optional Vulkan CLIs and both artifact uploads.
 
+
+
+## Authoritative Patch 62 result — December 22, 2026
+
+Run #365 completed successfully. Windows job `157770403557` and Linux ASan/UBSan job `157770404015` passed. Clean replay of patches 01–62 and exact source parity passed; portable byte-parity and early sink-failure tests passed. Windows app/interop and both optional Vulkan CLIs passed; both expected artifacts uploaded. Package hashes and the engine manifest were independently inspected. See `PROJECT-HANDOFF.md` §42 for full artifact evidence.
+
+## Patch 63 — built-in Whisper segment streaming serializer (validation pending)
+
+- Corrected candidate commit: `d1a5443f4442f196fb0ec23f80bbef0a80b804fe`; [run #367](https://github.com/soul7hu/WhisperDesktop/actions/runs/51099081012).
+- Adds `TranscriptSerializer::writeSegments`, a templated on-demand adapter from Whisper's segment shape to `CueView`; removes the temporary `std::vector<CueView>` in `writeSegmentCues`.
+- Word-level SRT/DTW remains unchanged. Portable parity tests cover Text, timestamped Text, SRT and WebVTT, Persian/Latin text, null segment text, empty/null input and sink stop.
+- Initial run #366 failed the new portable fixture because of the fixture's BOM expectation; it did not reach app or engine builds. Corrected source and regenerated patch are under run #367.
+- At the handoff update, Windows had passed its portable logic gate and was setting up .NET; Linux portable compilation and management-layer tests passed, with Stage 3 compilation in progress.
+- Patch 62/run #365 remains the latest green checkpoint until run #367 fully passes and both artifacts are uploaded.

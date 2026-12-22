@@ -2,7 +2,7 @@
 
 Last reconciled: 2026-12-22  
 Candidate branch: `test/reliability-patches`  
-Latest fully CI-verified source commit: `be3e61b127831054771498e616fb3ad6436a014a` (Patch 61; run #363 succeeded).  
+Latest fully CI-verified source commit: `e8f9c6f8bdb9edc0ea2ae69218cfafd14b11fc14` (Patch 62; run #365 succeeded). Current candidate: Patch 63, `d1a5443f4442f196fb0ec23f80bbef0a80b804fe` (run #367).
 Pinned clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`; live `master` tip is `b90dbff945b284460d75eb6087b29cd55e5d868c` (version-only RC update to 1.0.0).
 
 This index records the review/audit work already represented in the repository. It distinguishes (a) historical review snapshots, (b) changes actually present in the current candidate patch stack, and (c) validation that still requires real audio or the user's hardware. A finding from an old report is not automatically a current bug.
@@ -318,3 +318,10 @@ The next narrow review target is avoiding the temporary `std::vector<CueView>` i
 Patch 62 source candidate `e8f9c6f8bdb9edc0ea2ae69218cfafd14b11fc14` refactors the shared serializer to consume model-backed cues through an accessor rather than allocate a temporary `vector<CueView>`. It preserves the public `write(CueView*)` API and the single format-writing loop. Portable tests now include sink-stop checks on BOM and subsequent cue output.
 
 Run #364 failed before build stages because the first generated source had doubled CRLF escapes; both Windows and Linux portable logs reported `segment serializer golden-byte regression test failed`. The correction commit restores the single-backslash CRLF literals and starts run #365. Patch 61/run #363 remains the latest fully verified checkpoint pending #365.
+
+
+## December 22, 2026 — Patch 62 final review and Patch 63 status
+
+Patch 62/run #365 succeeded on Windows x64 and Linux ASan/UBSan. Its streaming model-cue adapter removes the temporary O(n) CueView vector while preserving the original writer API and byte output for the four supported segment formats. The x64 and source artifacts were downloaded; engine executable hashes match `engines.manifest`. Details are in `PROJECT-HANDOFF.md` §42.
+
+Patch 63 is the corresponding built-in Whisper adapter optimization: `writeSegments` streams `sSegment` values directly to the same shared serializer, eliminating the remaining temporary `std::vector<CueView>` in ordinary Text/timestamped Text/SRT/WebVTT paths. Word-level SRT/DTW remains deliberately separate. Run #366 failed only its newly added portable test fixture because of a wrongly escaped BOM expectation; corrected commit `d1a5443f4442f196fb0ec23f80bbef0a80b804fe` is under run #367. No production regression has been reported; keep Patch 62 as the green checkpoint until #367 finishes.
