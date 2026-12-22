@@ -1,4 +1,5 @@
 #include "../../Examples/WhisperDesktop/ManagementLayer.h"
+#include "../../Examples/WhisperDesktop/EngineDispatcher.h"
 #include "../../Examples/WhisperDesktop/CrispAsrCommand.h"
 #include <atomic>
 #include <cstdio>
@@ -17,6 +18,28 @@ public:
 	EngineResult execute( const EngineInvocation& invocation ) noexcept override
 	{
 		return { kind_, invocation.cancellation.requested() ? EngineRunStatus::Cancelled : EngineRunStatus::Completed, {} };
+	}
+};
+
+class ScriptedAdapter final : public IEngineAdapter
+{
+	EngineKind kind_;
+public:
+	EngineRunStatus status = EngineRunStatus::Completed;
+	std::int32_t nativeCode = 0;
+	unsigned calls = 0;
+	EnginePlan lastPlan{};
+
+	explicit ScriptedAdapter( EngineKind kind ) : kind_( kind ) { }
+	EngineKind kind() const noexcept override { return kind_; }
+
+	EngineResult execute( const EngineInvocation& invocation ) noexcept override
+	{
+		++calls;
+		lastPlan = invocation.plan;
+		if( invocation.cancellation.requested() )
+			return { kind_, EngineRunStatus::Cancelled, "cancelled", 0 };
+		return { kind_, status, {}, nativeCode };
 	}
 };
 
@@ -262,6 +285,83 @@ int main()
 	CHECK( std::wstring( WhisperDesktop::CrispAsrCommand::outputExtension( WhisperDesktop::CrispAsrCommand::OutputFormat::WebVTT ) ) == L".vtt" );
 	CHECK( std::wstring( WhisperDesktop::CrispAsrCommand::outputExtension( WhisperDesktop::CrispAsrCommand::OutputFormat::TextTimestamps ) ) == L".csv" );
 
+
+	// The dispatch policy is independent of the concrete engine implementations.
+	{
+		ScriptedAdapter builtin( EngineKind::BuiltinWhisper );
+		ScriptedAdapter classic( EngineKind::WhisperCppVulkan );
+		ScriptedAdapter gguf( EngineKind::TranscribeCppVulkan );
+		ScriptedAdapter crisp( EngineKind::CrispAsr );
+		EngineAdapterRegistry dispatchRegistry;
+		CHECK( dispatchRegistry.add( builtin ) );
+		CHECK( dispatchRegistry.add( classic ) );
+		CHECK( dispatchRegistry.add( gguf ) );
+		CHECK( dispatchRegistry.add( crisp ) );
+
+		int reopenCalls = 0;
+		const EnginePlan classicPlan{ EngineKind::WhisperCppVulkan, EngineFallback::EngineUnavailable };
+		const EngineInvocation classicRun{ second.id, second.cancellation, classicPlan };
+		auto result = EngineDispatch::dispatch( dispatchRegistry, classicRun, false,
+			[&] { ++reopenCalls; return 0; } );
+		CHECK( result.status == EngineRunStatus::Completed && result.engine == EngineKind::WhisperCppVulkan );
+		CHECK( classic.calls == 1 && builtin.calls == 0 && reopenCalls == 0 );
+
+		classic.status = EngineRunStatus::Unsupported;
+		classic.nativeCode = 1;
+		result = EngineDispatch::dispatch( dispatchRegistry, classicRun, false,
+			[&] { ++reopenCalls; return 0; } );
+		CHECK( result.status == EngineRunStatus::Completed && result.engine == EngineKind::BuiltinWhisper );
+		CHECK( classic.calls == 2 && builtin.calls == 1 && reopenCalls == 1 );
+		CHECK( builtin.lastPlan.selected == EngineKind::BuiltinWhisper );
+		CHECK( builtin.lastPlan.fallback == EngineFallback::EngineUnavailable );
+
+		gguf.status = EngineRunStatus::Unsupported;
+		const EngineInvocation ggufRun{ second.id, second.cancellation,
+			{ EngineKind::TranscribeCppVulkan, EngineFallback::UnknownModelFormat } };
+		result = EngineDispatch::dispatch( dispatchRegistry, ggufRun, true,
+			[&] { ++reopenCalls; return 0; } );
+		CHECK( result.status == EngineRunStatus::Completed && result.engine == EngineKind::BuiltinWhisper );
+		CHECK( gguf.calls == 1 && builtin.calls == 2 && reopenCalls == 1 );
+
+		crisp.status = EngineRunStatus::Unsupported;
+		const EngineInvocation crispRun{ second.id, second.cancellation,
+			{ EngineKind::CrispAsr, EngineFallback::None } };
+		result = EngineDispatch::dispatch( dispatchRegistry, crispRun, false,
+			[&] { ++reopenCalls; return 0; } );
+		CHECK( result.status == EngineRunStatus::Unsupported && result.engine == EngineKind::CrispAsr );
+		CHECK( crisp.calls == 1 && builtin.calls == 2 && reopenCalls == 1 );
+
+		classic.status = EngineRunStatus::Failed;
+		classic.nativeCode = -7;
+		result = EngineDispatch::dispatch( dispatchRegistry, classicRun, false,
+			[&] { ++reopenCalls; return 0; } );
+		CHECK( result.status == EngineRunStatus::Failed && result.nativeCode == -7 );
+		CHECK( builtin.calls == 2 && reopenCalls == 1 );
+
+		classic.status = EngineRunStatus::Unsupported;
+		result = EngineDispatch::dispatch( dispatchRegistry, classicRun, false,
+			[&] { ++reopenCalls; return -23; } );
+		CHECK( result.status == EngineRunStatus::Failed && result.nativeCode == -23 );
+		CHECK( builtin.calls == 2 && reopenCalls == 2 );
+
+		std::atomic<bool> dispatchCancelled{ true };
+		const EngineInvocation cancelledRun{ second.id, CancellationToken( dispatchCancelled ), classicPlan };
+		result = EngineDispatch::dispatch( dispatchRegistry, cancelledRun, false,
+			[&] { ++reopenCalls; return 0; } );
+		CHECK( result.status == EngineRunStatus::Cancelled );
+		CHECK( builtin.calls == 2 && reopenCalls == 2 );
+
+		EngineAdapterRegistry withoutClassic;
+		CHECK( withoutClassic.add( builtin ) );
+		result = EngineDispatch::dispatch( withoutClassic, classicRun, true, [] { return 0; } );
+		CHECK( result.status == EngineRunStatus::Failed && result.nativeCode == EngineDispatch::invalidAdapterCode );
+
+		EngineAdapterRegistry withoutBuiltin;
+		CHECK( withoutBuiltin.add( classic ) );
+		classic.status = EngineRunStatus::Unsupported;
+		result = EngineDispatch::dispatch( withoutBuiltin, classicRun, true, [] { return 0; } );
+		CHECK( result.status == EngineRunStatus::Failed && result.engine == EngineKind::BuiltinWhisper );
+	}
 
 	CallbackEngineAdapter callbackDone( EngineKind::BuiltinWhisper, [] { return 0; } );
 	EngineInvocation builtinInvocation{ second.id, second.cancellation, { EngineKind::BuiltinWhisper, EngineFallback::None } };

@@ -11,6 +11,7 @@
 #include "WindowsVulkanEngineLocator.h"
 #include "VulkanProcessOutput.h"
 #include "VulkanChunkRunner.h"
+#include "EngineDispatcher.h"
 #include "JobWorkspace.h"
 #include "WavChunk.h"
 #include "AudioVerify.h"
@@ -3210,31 +3211,14 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
 		return E_UNEXPECTED;
 	const WhisperDesktop::EngineInvocation invocation{ transcribeArgs.jobId,
 		WhisperDesktop::CancellationToken( transcribeArgs.cancelRequested ), enginePlan };
-	auto* selectedAdapter = adapters.find( enginePlan.selected );
-	if( selectedAdapter == nullptr )
-		return E_UNEXPECTED;
-	WhisperDesktop::EngineResult engineResult = selectedAdapter->execute( invocation );
-
-	// Vulkan Unsupported is the one recoverable engine result: reopen a consumed
-	// streaming reader, then execute the existing built-in implementation.
-	if( engineResult.status == WhisperDesktop::EngineRunStatus::Unsupported &&
-		( enginePlan.selected == WhisperDesktop::EngineKind::WhisperCppVulkan ||
-		  enginePlan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan ) )
-	{
-		if( !fullBuffer )
+	const WhisperDesktop::EngineResult engineResult = WhisperDesktop::EngineDispatch::dispatch(
+		adapters, invocation, fullBuffer != nullptr,
+		[&]() -> std::int32_t
 		{
 			reader.Release();
-			CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
-		}
-		selectedAdapter = adapters.find( WhisperDesktop::EngineKind::BuiltinWhisper );
-		if( selectedAdapter == nullptr )
-			return E_UNEXPECTED;
-		const WhisperDesktop::EnginePlan builtinPlan{
-			WhisperDesktop::EngineKind::BuiltinWhisper, enginePlan.fallback };
-		const WhisperDesktop::EngineInvocation builtinInvocation{
-			invocation.jobId, invocation.cancellation, builtinPlan };
-		engineResult = selectedAdapter->execute( builtinInvocation );
-	}
+			return static_cast<std::int32_t>(
+				appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
+		} );
 
 	if( engineResult.status == WhisperDesktop::EngineRunStatus::Cancelled )
 		return S_OK;

@@ -111,6 +111,7 @@
     <ClInclude Include="Utils\LanguageDropdown.h" />
     <ClInclude Include="LoadModelDlg.h" />
     <ClInclude Include="TranscribeDlg.h" />
+    <ClInclude Include="EngineDispatcher.h" />
     <ClInclude Include="VulkanChunkRunner.h" />
     <ClInclude Include="TranscriptEditor.h" />
     <ClInclude Include="OutputPath.h" />
