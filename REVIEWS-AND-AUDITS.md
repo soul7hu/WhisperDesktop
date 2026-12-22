@@ -2,7 +2,7 @@
 
 Last reconciled: 2026-12-22  
 Candidate branch: `test/reliability-patches`  
-Latest fully CI-verified source commit: `4d3bf9c89dd747fe3517e58af6d553f38f98d1c7` (Patch 60; run #359 succeeded).  
+Latest fully CI-verified source commit: `be3e61b127831054771498e616fb3ad6436a014a` (Patch 61; run #363 succeeded).  
 Pinned clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`; live `master` tip is `b90dbff945b284460d75eb6087b29cd55e5d868c` (version-only RC update to 1.0.0).
 
 This index records the review/audit work already represented in the repository. It distinguishes (a) historical review snapshots, (b) changes actually present in the current candidate patch stack, and (c) validation that still requires real audio or the user's hardware. A finding from an old report is not automatically a current bug.
@@ -302,3 +302,12 @@ The first candidate commit `a159b6d8692702313b84c3a54fc4c98b011cd1ef` was correc
 - New clean-replay candidate: [workflow #363](https://github.com/soul7hu/WhisperDesktop/actions/runs/51088753688), commit `be3e61b127831054771498e616fb3ad6436a014a`, queued at the time of this note.
 - The implementation remains the same: owned `TranscriptModel::Cue` is adapted losslessly to `CueView`; Vulkan's intermediate Whisper `sSegment` copy is removed; portable tests compare output bytes for Text, timestamped Text, SRT and WebVTT.
 - Keep Patch 60/run #359 as the latest fully validated checkpoint until run #363 passes clean replay, source parity, portable/sanitizer tests, Windows builds, optional engines and both artifacts.
+
+
+## December 22, 2026 — Patch 61 final validation review
+
+[Reliability workflow #363](https://github.com/soul7hu/WhisperDesktop/actions/runs/51088753688) completed successfully at source/replay commit `be3e61b127831054771498e616fb3ad6436a014a`. Windows x64 job `157752872315` and Linux ASan/UBSan job `157752873025` both passed. The clean baseline replayed patches 01–61 with exact source parity; portable cue serializer byte-parity, DTW, ATL/CComObject, DirectCompute, editor, native app, managed interop, both optional Vulkan CLIs and both artifact uploads succeeded.
+
+The package was downloaded and inspected. Both engine binaries' SHA-256 values match `engines.manifest`; the source wrapper ZIP contains the nested source archive with Patch 61 and the handoff documents. Artifact IDs, outer/nested archive checksums, and engine hashes are recorded in `PROJECT-HANDOFF.md` §40.
+
+The next narrow review target is avoiding the temporary `std::vector<CueView>` in `writeModel` via a range/accessor serializer path, but only if a measured memory/use-case benefit justifies the API change. Preserve byte output and existing `write(CueView*)`; add failure-sink regression tests. Patch 62 remains unimplemented.

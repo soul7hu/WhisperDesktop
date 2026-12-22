@@ -3,14 +3,14 @@
 Last reconciled: 2026-12-22  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Last fully verified source commit: `4d3bf9c89dd747fe3517e58af6d553f38f98d1c7` (Patch 60; workflow #359 succeeded).  
+Last fully verified source commit: `be3e61b127831054771498e616fb3ad6436a014a` (Patch 61; workflow #363 succeeded).  
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Live `master` is `b90dbff945b284460d75eb6087b29cd55e5d868c` and contains the v1.0.0 resource-version update; candidate version is also 1.0.0 and run #354 exact parity passed.
 
 This branch is a **test candidate**, not a stable release. `master` remains untouched.
 
 ## Latest CI evidence
 
-- **Latest fully green source build:** [reliability workflow #359](https://github.com/soul7hu/WhisperDesktop/actions/runs/51082395614), source commit `4d3bf9c89dd747fe3517e58af6d553f38f98d1c7` (patches 01–60). Windows x64 and Linux ASan/UBSan both passed. Windows artifact `17557209795`, SHA-256 `2546e804426eb03ad8ed6ec39a667c7c48e864db7d40a66dab03034a5f9f492e`; source artifact `17557354288`, SHA-256 `f8c851cfe8eb31535d3f1f639cc4dddf014d9f149df9dd1b84f76425550c0b24`. Both expire January 21, 2027.
+- **Latest fully green source build:** [reliability workflow #363](https://github.com/soul7hu/WhisperDesktop/actions/runs/51088753688), source/replay commit `be3e61b127831054771498e616fb3ad6436a014a` (patches 01–61). Windows x64 and Linux ASan/UBSan both passed. Windows artifact `17560711847`, SHA-256 `1ccbaaf90392c0fced2cc6cdc6d6bfcd34a128693a496434df0410e62e8d401d`; source artifact `17561690577`, SHA-256 `af4acbf6ad7ce51d5ae0771d0279da0c872126a1102ef1bdcfce817d3f3ac551`. Both expire January 21, 2027.
 - **Current candidate run (not complete):** [workflow #355](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496610), Patch 58 source commit `f1fa9285c7f852ac29e8605d6b3f078249faa037`. Linux ASan/UBSan job `157559841703` passed. Windows job `157559840975` was still in .NET/MSBuild setup at the latest check; clean reconstruction, patch replay 01–58, exact source comparison, ATL tests, app/interop, Vulkan CLI builds and artifacts had not yet run. Do not mark Patch 58 green until both jobs and uploads complete.
 - Windows run #349 cleanly replayed patches 01–54 from the pinned `master` baseline, passed exact source comparison, portable logic, both DTW suites, ATL/CComObject/process tests, ONNX/VAD setup, DirectCompute shader compile/regeneration, source packaging, WebView2/editor validation, main app/examples and managed interop builds, and built both Vulkan CLIs.
 - Both optional Vulkan engine packages passed: classic whisper.cpp Vulkan CLI and isolated transcribe.cpp GGUF/Vulkan CLI including its `--help` smoke test.
@@ -227,7 +227,7 @@ Audit whether `VulkanCli::Cue` can be mapped losslessly to `TranscriptSerializer
 
 
 
-## Patch 61 — Vulkan cue serializer integration (source candidate; run #361 pending)
+## Patch 61 — Vulkan cue serializer integration (CI-validated)
 
 ### Implementation
 - Initial source candidate commit: `a159b6d8692702313b84c3a54fc4c98b011cd1ef`.
@@ -270,3 +270,34 @@ Check run #361 to completion. If it passes, inspect both artifacts and the packa
 - New clean-replay candidate: [workflow #363](https://github.com/soul7hu/WhisperDesktop/actions/runs/51088753688), commit `be3e61b127831054771498e616fb3ad6436a014a`, queued at the time of this note.
 - The implementation remains the same: owned `TranscriptModel::Cue` is adapted losslessly to `CueView`; Vulkan's intermediate Whisper `sSegment` copy is removed; portable tests compare output bytes for Text, timestamped Text, SRT and WebVTT.
 - Keep Patch 60/run #359 as the latest fully validated checkpoint until run #363 passes clean replay, source parity, portable/sanitizer tests, Windows builds, optional engines and both artifacts.
+
+
+## 40. Patch 61 — Vulkan cue serializer integration (CI-validated)
+
+### Implementation
+- Final replay patch: `patches/61-vulkan-cue-serializer-integration.patch`, 15,721 bytes, three file sections only: `TranscriptSerializer.h`, `TranscribeDlg.cpp`, and `Tools/PortableTests/main.cpp`.
+- Source/replay commit: `be3e61b127831054771498e616fb3ad6436a014a`; [reliability workflow #363](https://github.com/soul7hu/WhisperDesktop/actions/runs/51088753688).
+- Added `TranscriptSerializer::writeModel`, a lossless adapter from the owned `TranscriptModel::Cue` (also the `VulkanCli::Cue` alias) into non-owning `CueView` values. It preserves begin/end 100 ns ticks and exact UTF-8 bytes.
+- Vulkan output now serializes validated model cues directly rather than copying them into Whisper-only `sSegment` values. The shared writer handles Text, timestamped Text, SRT and WebVTT; `outputUnits = cues.size()`, format mapping and file-write error propagation remain unchanged.
+- Portable byte-parity tests compare the model adapter with the original `CueView` writer across all four formats, Persian/Latin text, leading whitespace, timestamps beyond 99 hours, empty/no-speech SRT, and invalid null input.
+- CLI protocols remain intact: classic SRT is validated by `VulkanChunkResult::parseSrtResult`; transcribe.cpp JSONL strict batch parsing and long-recording chunk/checkpoint parsing are unchanged. No-speech fallback, cue ordering/times, VAD remapping, cancellation, model restoration, audio verification/repeat repair, output transaction/publication, post-write RTL, CrispASR file-native output, and Whisper token/DTW word-SRT paths were not intentionally changed.
+
+### Replay correction history
+- Run #361 failed Windows patch replay because of compact diff hunks.
+- Run #362 showed the serializer whole-file hunk applied, but the workflow-file hunk was redundant: clean reconstruction already copies the candidate workflow (which contains the patch 61 replay command) before applying numbered patches.
+- The final patch removes that workflow-file section. The live workflow still invokes patch 61. This is why the final numbered patch contains exactly three source/test files.
+- Initial forward-declaration correction is included in the final TranscribeDlg source and numbered patch. Patch 61 is reconstructed from the pinned Patch 60 baseline.
+
+### Run #363 — final validation evidence
+- [Reliability workflow #363](https://github.com/soul7hu/WhisperDesktop/actions/runs/51088753688) completed **successfully** on December 22, 2026 at 15:10:28 UTC.
+- Windows x64 job `157752872315`: success. Clean source reconstruction replayed patches 01–61 and exact candidate/source parity passed. Both DTW suites, ATL/CComObject, DirectCompute shader compile/regeneration, WebView2/editor validation, WhisperDesktop/main examples, managed interop, classic whisper.cpp Vulkan CLI, transcribe.cpp GGUF/Vulkan CLI, binary collection, and both uploads passed.
+- Linux job `157752873025`: success under ASan/UBSan, including the portable model-cue serializer parity tests, management-layer tests, engine-manifest tests and Stage 3 tests.
+- Windows x64 artifact: ID `17560711847`, 39,507,677 bytes, SHA-256 `1ccbaaf90392c0fced2cc6cdc6d6bfcd34a128693a496434df0410e62e8d401d`, expires January 21, 2027.
+- Patched source artifact: ID `17561690577`, 13,817,463 bytes, SHA-256 `af4acbf6ad7ce51d5ae0771d0279da0c872126a1102ef1bdcfce817d3f3ac551`, expires January 21, 2027. It is a wrapper ZIP containing `WhisperDesktop-test-source.zip`; the nested archive is 13,961,716 bytes, SHA-256 `977a7ce25476be45009b4976219073a12d27d95c472815b0b84cacbede198efb`, with 787 entries including Patch 61 and all handoff files.
+- The Windows x64 artifact contains 14 entries including `WhisperDesktop.exe`, `Whisper.dll`, ONNX Runtime DLLs, `silero_vad.onnx`, both engine CLIs, licenses and `engines.manifest`. Actual executable hashes match the manifest: whisper-cli `ea6181d09e8b5321e7c47cc07c8b60cc9db1f0372703f3742b69236fb960eb72`; transcribe-cli `de58641db2ff8876b833c542f8b4ac3790f1a9010bc4dd5d6bad599546227ce9`.
+- Both outer artifact hashes match GitHub's artifact metadata. The source archive includes `patches/61-vulkan-cue-serializer-integration.patch`, the changed production files, portable tests and the continuity documents.
+- CI establishes clean reconstruction, test/build success and package integrity. It does not certify real-audio quality or physical RTX 3050 Ti GPU performance; English/Persian/music calibration and long-session device behavior remain separate manual checks.
+
+### Next step — Patch 62 source review
+Review whether `TranscriptSerializer::writeModel` needs its temporary `std::vector<CueView>` allocation. A range/accessor-based shared serializer could consume owned `TranscriptModel::Cue` values directly without materializing a second array of view records. First measure/justify the memory benefit, preserve the current `write(CueView*)` API, and add byte-parity plus sink-stop/early-failure tests. Do not add a new transcript DTO or alter output formats. Patch 62 is not implemented yet.
+
