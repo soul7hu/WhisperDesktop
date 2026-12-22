@@ -4,7 +4,7 @@ Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
 Last fully CI-verified checkpoint: `f1fa9285c7f852ac29e8605d6b3f078249faa037` (patches 01–58; run #355 succeeded).
-Current next stage: review an engine-neutral transcript-result/output boundary for Patch 59. Patch 59 has not been implemented; do not begin code until cross-engine result differences and golden output tests are documented. Do not modify `master` or rebase the pinned clean-build base.
+Current implementation candidate: Patch 59 at `552045538220eaa8296823d04431fc4b5eb13243`; workflow #356 is validating it. Patch 58 remains the green checkpoint until #356 completes. Do not modify `master` or rebase the pinned clean-build base.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; intentionally retained).
 Live `master` tip (read-only): `b90dbff945b284460d75eb6087b29cd55e5d868c` (one commit after the pinned clean-build base; changes only `Examples/WhisperDesktop/WhisperDesktop.rc` to version 1.0.0). The candidate RC is also version 1.0.0; run #354's clean replay and exact source comparison passed. Do not rebase the patch stack automatically.
 
@@ -798,3 +798,25 @@ This means the Patch 59 proposal is **not** to add another result layer by defau
 Only extend an existing contract if it genuinely lacks required data. Preserve current writer outputs, RTL/mixed-language text handling, word-level timing, empty/uncertain segments, speaker/engine metadata, cancellation, audio-verification edits and output-unit counts. Golden tests must cover Text, timestamped Text, SRT, word-level SRT and WebVTT before production writers are unified.
 
 No Patch 59 code is committed. This addendum is a source-review finding and must be reconciled with the actual declarations/implementations before design approval.
+
+
+## 35. Patch 59 — shared segment cue model (source candidate; CI pending)
+
+- Source commit: `552045538220eaa8296823d04431fc4b5eb13243`; [reliability workflow #356](https://github.com/soul7hu/WhisperDesktop/actions/runs/51075477602); [upstream watcher #61](https://github.com/soul7hu/WhisperDesktop/actions/runs/51075477786).
+- Added WTL-free `Examples/WhisperDesktop/TranscriptModel.h` with an owned segment cue (`begin`, `end`, UTF-8 `text`) and neutral namespace.
+- Preserved `VulkanCli::Cue` source spelling as an alias to the shared model; existing SRT parsing, Vulkan chunk/checkpoint, JSONL parsing and audio-verification callers retain the same type layout/semantics.
+- `AudioVerify.h` now includes `TranscriptModel.h` instead of `VulkanCli.h`. Audio verification can compile without depending on the optional Vulkan CLI layer.
+- Portable tests assert type identity between `TranscriptModel::Cue`, `VulkanCli::Cue` and `AudioVerify::Cue`, and check preservation of timestamps and mixed Persian/Latin UTF-8 text.
+- Registered the header in the Windows project/filter and source manifest; numbered patch 59 is wired after patch 58 in clean replay.
+- No serializer, format bytes, writer dispatch, engine routing, CrispASR file protocol, audio-verification decisions, Whisper word-token/DTW path, cancellation, or output publication behavior was changed.
+- Latest check: Windows job `157706670474` and Linux ASan/UBSan job `157706671245` were in progress; upstream watcher job `157706670157` was in progress. Do not mark Patch 59 validated until workflow #356 completes and its artifacts are checked. Patch 58/run #355 remains the latest fully validated source checkpoint.
+
+
+### Architectural finding
+- `TranscriptionOutcome` and `ManagementLayer::EngineResult` are lifecycle/publication summaries, not transcript payloads.
+- `VulkanCli::Cue` is the existing segment-level payload shared by the classic Vulkan engine, transcribe.cpp JSONL adapter and audio verification; it stores only timestamps and text.
+- CrispASR remains a file-output adapter. Its Text-with-timestamps format is CSV, and its word-level SRT uses its own CLI alignment. It must not be forced into the Vulkan cue serializer by this patch.
+- Built-in Whisper word-level SRT continues using native `sToken` data and DTW interval resolution. No token payload was flattened into the segment cue.
+
+### Next design boundary
+After Patch 59 validates, decide whether to add a neutral segment serializer for Built-in/Vulkan outputs while preserving exact current bytes and RTL marks. Keep CrispASR's format-native conversion and Whisper's token/DTW writer behind explicit engine adapters until a lossless shared token model and golden tests exist.

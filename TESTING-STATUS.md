@@ -3,7 +3,7 @@
 Last reconciled: 2026-12-22  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Last fully verified source commit: `f1fa9285c7f852ac29e8605d6b3f078249faa037` (Patch 58; workflow #355 succeeded).  
+Last fully verified source commit: `f1fa9285c7f852ac29e8605d6b3f078249faa037` (Patch 58; workflow #355 succeeded). Current candidate: Patch 59 `552045538220eaa8296823d04431fc4b5eb13243`, workflow #356 pending.  
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Live `master` is `b90dbff945b284460d75eb6087b29cd55e5d868c` and contains the v1.0.0 resource-version update; candidate version is also 1.0.0 and run #354 exact parity passed.
 
 This branch is a **test candidate**, not a stable release. `master` remains untouched.
@@ -175,3 +175,16 @@ The pinned transcribe.cpp/ggml Vulkan build completed with third-party warnings 
 This supersedes previous notes that described run #355 as pending. Run #355 completed successfully. Windows job `157559840975` and Linux ASan/UBSan job `157559841703` both passed. Clean replay of patches 01–58 and exact source parity passed; new ATL parameter tests, DirectCompute checks, WebView2/editor, native app, managed interop, both optional Vulkan CLIs, GGUF `--help` smoke test and both artifact uploads passed. The two artifact IDs, sizes and digests are recorded above and in `PROJECT-HANDOFF.md` §34. The package's classic and GGUF CLI executable hashes were independently compared with `engines.manifest` and matched.
 
 Patch 59 is design/review only. Normalize transcript output only after cross-engine differences and golden tests have been documented. CI does not replace real audio and physical GPU validation.
+
+
+## Patch 59 — shared segment cue model (source candidate; CI pending)
+
+- Source commit: `552045538220eaa8296823d04431fc4b5eb13243`; [reliability workflow #356](https://github.com/soul7hu/WhisperDesktop/actions/runs/51075477602); [upstream watcher #61](https://github.com/soul7hu/WhisperDesktop/actions/runs/51075477786).
+- Added WTL-free `Examples/WhisperDesktop/TranscriptModel.h` with an owned segment cue (`begin`, `end`, UTF-8 `text`) and neutral namespace.
+- Preserved `VulkanCli::Cue` source spelling as an alias to the shared model; existing SRT parsing, Vulkan chunk/checkpoint, JSONL parsing and audio-verification callers retain the same type layout/semantics.
+- `AudioVerify.h` now includes `TranscriptModel.h` instead of `VulkanCli.h`. Audio verification can compile without depending on the optional Vulkan CLI layer.
+- Portable tests assert type identity between `TranscriptModel::Cue`, `VulkanCli::Cue` and `AudioVerify::Cue`, and check preservation of timestamps and mixed Persian/Latin UTF-8 text.
+- Registered the header in the Windows project/filter and source manifest; numbered patch 59 is wired after patch 58 in clean replay.
+- No serializer, format bytes, writer dispatch, engine routing, CrispASR file protocol, audio-verification decisions, Whisper word-token/DTW path, cancellation, or output publication behavior was changed.
+- Latest check: Windows job `157706670474` and Linux ASan/UBSan job `157706671245` were in progress; upstream watcher job `157706670157` was in progress. Do not mark Patch 59 validated until workflow #356 completes and its artifacts are checked. Patch 58/run #355 remains the latest fully validated source checkpoint.
+

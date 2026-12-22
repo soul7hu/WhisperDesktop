@@ -227,3 +227,12 @@ This means the Patch 59 proposal is **not** to add another result layer by defau
 Only extend an existing contract if it genuinely lacks required data. Preserve current writer outputs, RTL/mixed-language text handling, word-level timing, empty/uncertain segments, speaker/engine metadata, cancellation, audio-verification edits and output-unit counts. Golden tests must cover Text, timestamped Text, SRT, word-level SRT and WebVTT before production writers are unified.
 
 No Patch 59 code is committed. This addendum is a source-review finding and must be reconciled with the actual declarations/implementations before design approval.
+
+
+## December 22, 2026 — Patch 59 shared cue model source review
+
+Patch 59 source commit `552045538220eaa8296823d04431fc4b5eb13243` is under [reliability run #356](https://github.com/soul7hu/WhisperDesktop/actions/runs/51075477602); the upstream watcher is [run #61](https://github.com/soul7hu/WhisperDesktop/actions/runs/51075477786). The source change moves the existing segment-only `VulkanCli::Cue` data layout to a neutral header and keeps the old name as an alias. It removes AudioVerify's include-level dependency on VulkanCli and adds portable type-identity/UTF-8/timestamp tests.
+
+The cross-engine audit established that this is the existing shared segment-level payload, whereas `EngineResult` and `TranscriptionOutcome` carry status/publication metadata only. CrispASR remains a file-based format-specific adapter, and built-in Whisper word-level SRT retains native tokens/DTW. No serializer, timing conversion, output bytes or engine semantics are changed.
+
+Validation is pending run #356. Keep Patch 58/run #355 as the last fully verified checkpoint until Windows, Linux ASan/UBSan and artifacts pass.

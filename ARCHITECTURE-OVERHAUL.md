@@ -195,3 +195,10 @@ This means the Patch 59 proposal is **not** to add another result layer by defau
 Only extend an existing contract if it genuinely lacks required data. Preserve current writer outputs, RTL/mixed-language text handling, word-level timing, empty/uncertain segments, speaker/engine metadata, cancellation, audio-verification edits and output-unit counts. Golden tests must cover Text, timestamped Text, SRT, word-level SRT and WebVTT before production writers are unified.
 
 No Patch 59 code is committed. This addendum is a source-review finding and must be reconciled with the actual declarations/implementations before design approval.
+
+
+## Patch 59 — shared segment cue model (source candidate; CI pending)
+
+Source commit `552045538220eaa8296823d04431fc4b5eb13243`; [workflow #356](https://github.com/soul7hu/WhisperDesktop/actions/runs/51075477602). The existing `VulkanCli::Cue` was the segment-level result already used by both Vulkan engines and the audio verification subsystem. This patch moves the three fields (100 ns begin/end timestamps and UTF-8 text) to a new WTL-free `TranscriptModel::Cue`, then keeps `VulkanCli::Cue` as an alias. AudioVerify now depends directly on the neutral header instead of importing Vulkan CLI APIs. Portable tests protect alias identity and preservation of timestamps/Persian-UTF-8 text.
+
+This is deliberately not a unified serializer. CrispASR emits format-specific CLI files (CSV timestamped text and its own word-SRT alignment); built-in Whisper word-level SRT uses native tokens and DTW; Vulkan results are segment-only. Those differences remain intact. Windows job `157706670474` and Linux sanitizer job `157706671245` were running at the last check. Patch 58/run #355 remains the latest green checkpoint.
