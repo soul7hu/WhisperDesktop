@@ -165,7 +165,7 @@ static void testCrispAsrProcessAdapter()
 	CHECK( nonzero.status == EngineRunStatus::Failed );
 	CHECK( nonzero.failure == Failure::ProcessExitedNonZero );
 	CHECK( nonzero.exitCode == 7 );
-	CHECK( nonzero.diagnostic == "backend error one\\nbackend error two" );
+	CHECK( nonzero.diagnostic == "backend error one\nbackend error two" );
 
 	// Failure to restore the Whisper model takes precedence over a successful child.
 	std::atomic<bool> restoreFlag{ false };

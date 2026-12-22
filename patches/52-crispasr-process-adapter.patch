@@ -452,7 +452,7 @@ index c31f6083ba67078ca39aecaae004095225d75b69..9477f274f2db5a796718b54d70acbd6c
        <Filter>Header Files</Filter>
      </ClInclude>
 diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
-index 9a7da8c03bf582d468eea7d2ea6df0266d40972b..cfa0b8b7a7a5a64f3ed5448a6bffd2a890ca61ee 100644
+index 9a7da8c03bf582d468eea7d2ea6df0266d40972b..ec4ab98b1ae4d6c86211430c237272267b0c1198 100644
 --- a/Tools/PortableTests/ManagementLayerTests.cpp
 +++ b/Tools/PortableTests/ManagementLayerTests.cpp
 @@ -1,6 +1,7 @@
@@ -588,7 +588,7 @@ index 9a7da8c03bf582d468eea7d2ea6df0266d40972b..cfa0b8b7a7a5a64f3ed5448a6bffd2a8
 +	CHECK( nonzero.status == EngineRunStatus::Failed );
 +	CHECK( nonzero.failure == Failure::ProcessExitedNonZero );
 +	CHECK( nonzero.exitCode == 7 );
-+	CHECK( nonzero.diagnostic == "backend error one\\nbackend error two" );
++	CHECK( nonzero.diagnostic == "backend error one\nbackend error two" );
 +
 +	// Failure to restore the Whisper model takes precedence over a successful child.
 +	std::atomic<bool> restoreFlag{ false };
