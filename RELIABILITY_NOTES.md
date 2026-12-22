@@ -211,3 +211,13 @@ Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/511
 - At the latest recorded checkpoint, Windows has 20 successful steps and no failed step; it is building the optional whisper.cpp Vulkan tool. The transcribe.cpp Vulkan CLI, binary collection, and both artifact uploads are still pending. Do not mark Patch 73 green until run #382 completes successfully.
 - The corrected Patch 73 replay file now inserts the stateful test block before the final test-result print; it was reconstructed against the parent source and byte-compared with the branch test source before the repair commit.
 
+
+ 
+## Patch 73 reliability closeout — workflow #382
+
+- [Reliability workflow #382](https://github.com/soul7hu/WhisperDesktop/actions/runs/51177979407) is green for repaired candidate `f9c86bf4e51d330ce4079e3e10ab4ae8b96b979d`: Windows x64 job `158064769608` and Linux ASan/UBSan job `158064768884` both succeeded.
+- Windows completed replay/parity, portable regressions, serializer/DTW/ATL/VAD/shader checks, WebView2/editor validation, app and interop builds, both Vulkan CLI builds, and source/x64 artifact uploads. Linux completed sanitized portable tests, serializer parity, stateful management-layer tests, engine-manifest tests, and Stage 3 tests.
+- x64 artifact ID `17599091993`, 39,509,387 bytes, SHA-256 `93a613e1b7fc358d67a67ce6c6568fcd9f786b30c8a4564f6c9f8674363ab263`; source artifact ID `17599846836`, 14,031,584 bytes, SHA-256 `576b31678fca6dbc068b035b32a36f264f8d350d27dcb208b825d7e2d05ba91b`. Both expire January 21, 2027 (22:02 UTC).
+- The new Patch 73 sequence passed under Linux sanitizers. It covers Built-in, explicit classic GGML, explicit GGUF, CrispASR handoff/restoration, Auto, and legacy invalid/missing-choice fallback while keeping the simulated per-engine profiles distinct.
+- Run #381 was superseded by the replay-order repair and cancelled by concurrency; no failure should be attributed to the final candidate. Patch 73 is now fully hosted-CI validated.
+- Hosted CI is not a substitute for testing the interactive Windows registry lifecycle, actual GPUs, or real audio. Preserve the separation between hosted build/test evidence and those manual checks.
