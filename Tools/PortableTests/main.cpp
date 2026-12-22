@@ -298,9 +298,11 @@ static bool testTranscriptSegmentSerializer()
 			"100:00:01.234 --> 100:00:02.567\r\n" + u8"سلام، فعال است\r\n\r\n" )
 		return false;
 
+	output.clear();
 	if( !write( nullptr, 0, Format::SubRip,
 		[&]( std::string_view bytes ) { output.append( bytes ); return true; } ) || output != bom )
 		return false;
+	output.clear();
 	if( !write( nullptr, 0, Format::WebVtt,
 		[&]( std::string_view bytes ) { output.append( bytes ); return true; } ) ||
 		output != bom + "WEBVTT\r\n\r\n" )
