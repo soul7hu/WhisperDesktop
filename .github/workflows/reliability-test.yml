@@ -165,6 +165,7 @@ jobs:
           Apply-Patch 'patches/48-validate-wav-riff-size.patch'
           Apply-Patch 'patches/49-stage3-checkpoint-restart-integration.patch'
           Apply-Patch 'patches/50-extract-vulkan-chunk-runner.patch'
+          Apply-Patch 'patches/51-engine-dispatch-policy.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           $versionResourcePath = Join-Path $buildDir 'Examples/WhisperDesktop/WhisperDesktop.rc'

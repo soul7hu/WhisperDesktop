@@ -16,6 +16,7 @@ Examples/WhisperDesktop/ChunkPlan.h
 Examples/WhisperDesktop/CrispAsrCommand.h
 Examples/WhisperDesktop/CrispAsrEngineLocator.h
 Examples/WhisperDesktop/EngineManifest.h
+Examples/WhisperDesktop/EngineDispatcher.h
 Examples/WhisperDesktop/ExternalProcessRunner.h
 Examples/WhisperDesktop/GgufCli.h
 Examples/WhisperDesktop/JobJournal.h

@@ -520,3 +520,22 @@ The production chunk loop was traced through WAV validation/slicing, request fin
 - Workflow #335 / run ID `50931471479`: Linux ASan/UBSan passed all 12 steps and Windows progressed through the ATL suite and into the main application build. The app compile then reported C2679 at the assignment from the new runner's `std::wstring` skip reason to the existing UI `CString` field.
 - Correction: explicitly construct `CString(chunkRunnerSkipReason.c_str())` at that UI boundary. The runner remains WTL-free and continues to return `std::wstring`; only the dialog converts it for the pre-existing CString UI state.
 - Patch 50's numbered diff was updated with the same exact conversion so clean patch replay matches the candidate source. Re-run pending.
+
+### Patch 51 implementation checkpoint — December 22, 2026
+
+**Objective:** separate the shared engine-selection/fallback policy from the Windows transcription dialog and test that policy independently of GPU/model execution.
+
+- Added `Examples/WhisperDesktop/EngineDispatcher.h`, a WTL-free header that owns adapter lookup, selected-adapter execution, and the existing Vulkan-only Unsupported-to-built-in fallback.
+- `TranscribeDlg::transcribe` now delegates that policy to `EngineDispatch::dispatch`; the dialog retains ownership of WTL, AppState, media reader and backend implementation lifetimes.
+- The streaming audio reader is reopened only when no reusable full PCM buffer exists. The built-in fallback preserves the original job ID, cancellation token and fallback reason.
+- CrispASR Unsupported is not treated as a Vulkan fallback; ordinary backend failures and cancellations are returned without trying another engine.
+- Missing adapters produce a deterministic failed result. Errors from preparing the streaming reader for fallback are preserved in the returned native code.
+- Added portable scripted-adapter tests for classic Vulkan success/fallback, GGUF fallback with reusable audio buffer, CrispASR Unsupported without fallback, backend failure without fallback, fallback preparation failure, cancellation, and missing selected/fallback adapters.
+- Added the new header to the Visual Studio project and Header Files filter; the portable test explicitly includes it.
+- No CLI arguments, model/runtime selection, GPU path, chunk policy, audio behavior or output format changed.
+- This extracts generic dispatch policy only. The actual built-in, classic Vulkan, GGUF Vulkan and CrispASR execution bodies remain to be extracted behind concrete adapters.
+- Validation is pending full ordered patch replay, Windows build/test, Linux ASan/UBSan and artifacts.
+
+### Next concrete-engine extraction
+The first engine-specific target is CrispASR. Its command builder/settings resolver and process-result classifier are already WTL-free. Extract the actual CrispASR process lifecycle behind a concrete adapter, keeping Windows Media Foundation WAV preparation in the dialog host, preserving Whisper model release/restore, and returning the produced output path to the common output transaction. Then split classic whisper.cpp and transcribe.cpp Vulkan execution, followed by built-in Whisper DirectCompute/DTW/VAD/audio-verification. Replace callback wrappers only after each concrete adapter owns its execution, settings and cancellation/result mapping.
+

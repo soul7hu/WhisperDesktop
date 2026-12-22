@@ -1,0 +1,269 @@
+diff --git a/Examples/WhisperDesktop/EngineDispatcher.h b/Examples/WhisperDesktop/EngineDispatcher.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/EngineDispatcher.h
+@@ -0,0 +1,69 @@
++#pragma once
++// WTL-free engine dispatch and fallback policy.
++// Concrete engines are registered independently; this helper owns only the
++// deterministic policy for selecting the registered adapter and handling the
++// existing Vulkan-to-built-in fallback.
++#include "ManagementLayer.h"
++
++namespace WhisperDesktop { namespace EngineDispatch
++{
++	constexpr std::int32_t invalidAdapterCode = -2147418113;
++
++	inline bool isVulkanEngine( EngineKind kind ) noexcept
++	{
++		return kind == EngineKind::WhisperCppVulkan ||
++			kind == EngineKind::TranscribeCppVulkan;
++	}
++
++	template<class PrepareBuiltinFallback>
++	EngineResult dispatch(
++		EngineAdapterRegistry& adapters,
++		const EngineInvocation& invocation,
++		bool hasReusableAudioBuffer,
++		PrepareBuiltinFallback&& prepareBuiltinFallback )
++	{
++		IEngineAdapter* selected = adapters.find( invocation.plan.selected );
++		if( selected == nullptr )
++			return { invocation.plan.selected, EngineRunStatus::Failed,
++				"selected engine adapter is not registered", invalidAdapterCode };
++
++		EngineResult result = selected->execute( invocation );
++		if( result.status != EngineRunStatus::Unsupported ||
++			!isVulkanEngine( invocation.plan.selected ) )
++			return result;
++
++		if( invocation.cancellation.requested() )
++			return { invocation.plan.selected, EngineRunStatus::Cancelled,
++				"cancellation requested before built-in fallback", 0 };
++
++		IEngineAdapter* builtin = adapters.find( EngineKind::BuiltinWhisper );
++		if( builtin == nullptr )
++			return { EngineKind::BuiltinWhisper, EngineRunStatus::Failed,
++				"built-in fallback adapter is not registered", invalidAdapterCode };
++
++		// The streaming reader may have been consumed while preparing or probing
++		// the external engine. Reopen it only when no complete PCM buffer exists.
++		if( !hasReusableAudioBuffer )
++		{
++			std::int32_t prepareCode = -1;
++			try
++			{
++				prepareCode = static_cast<std::int32_t>( prepareBuiltinFallback() );
++			}
++			catch( ... )
++			{
++				return { EngineKind::BuiltinWhisper, EngineRunStatus::Failed,
++					"could not prepare audio input for built-in fallback", -1 };
++			}
++			if( prepareCode < 0 )
++				return { EngineKind::BuiltinWhisper, EngineRunStatus::Failed,
++					"could not prepare audio input for built-in fallback", prepareCode };
++		}
++
++		const EnginePlan fallbackPlan{
++			EngineKind::BuiltinWhisper, invocation.plan.fallback };
++		const EngineInvocation fallbackInvocation{
++			invocation.jobId, invocation.cancellation, fallbackPlan };
++		return builtin->execute( fallbackInvocation );
++	}
++} }
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -11,6 +11,7 @@
+ #include "WindowsVulkanEngineLocator.h"
+ #include "VulkanProcessOutput.h"
+ #include "VulkanChunkRunner.h"
++#include "EngineDispatcher.h"
+ #include "JobWorkspace.h"
+ #include "WavChunk.h"
+ #include "AudioVerify.h"
+@@ -3210,31 +3211,14 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
+ 		return E_UNEXPECTED;
+ 	const WhisperDesktop::EngineInvocation invocation{ transcribeArgs.jobId,
+ 		WhisperDesktop::CancellationToken( transcribeArgs.cancelRequested ), enginePlan };
+-	auto* selectedAdapter = adapters.find( enginePlan.selected );
+-	if( selectedAdapter == nullptr )
+-		return E_UNEXPECTED;
+-	WhisperDesktop::EngineResult engineResult = selectedAdapter->execute( invocation );
+-
+-	// Vulkan Unsupported is the one recoverable engine result: reopen a consumed
+-	// streaming reader, then execute the existing built-in implementation.
+-	if( engineResult.status == WhisperDesktop::EngineRunStatus::Unsupported &&
+-		( enginePlan.selected == WhisperDesktop::EngineKind::WhisperCppVulkan ||
+-		  enginePlan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan ) )
+-	{
+-		if( !fullBuffer )
++	const WhisperDesktop::EngineResult engineResult = WhisperDesktop::EngineDispatch::dispatch(
++		adapters, invocation, fullBuffer != nullptr,
++		[&]() -> std::int32_t
+ 		{
+ 			reader.Release();
+-			CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
+-		}
+-		selectedAdapter = adapters.find( WhisperDesktop::EngineKind::BuiltinWhisper );
+-		if( selectedAdapter == nullptr )
+-			return E_UNEXPECTED;
+-		const WhisperDesktop::EnginePlan builtinPlan{
+-			WhisperDesktop::EngineKind::BuiltinWhisper, enginePlan.fallback };
+-		const WhisperDesktop::EngineInvocation builtinInvocation{
+-			invocation.jobId, invocation.cancellation, builtinPlan };
+-		engineResult = selectedAdapter->execute( builtinInvocation );
+-	}
++			return static_cast<std::int32_t>(
++				appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
++		} );
+ 
+ 	if( engineResult.status == WhisperDesktop::EngineRunStatus::Cancelled )
+ 		return S_OK;
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+@@ -111,6 +111,7 @@
+     <ClInclude Include="Utils\LanguageDropdown.h" />
+     <ClInclude Include="LoadModelDlg.h" />
+     <ClInclude Include="TranscribeDlg.h" />
++    <ClInclude Include="EngineDispatcher.h" />
+     <ClInclude Include="VulkanChunkRunner.h" />
+     <ClInclude Include="TranscriptEditor.h" />
+     <ClInclude Include="OutputPath.h" />
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+@@ -60,6 +60,9 @@
+     <ClInclude Include="TranscribeDlg.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
++    <ClInclude Include="EngineDispatcher.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
+     <ClInclude Include="VulkanChunkRunner.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
+diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
+--- a/Tools/PortableTests/ManagementLayerTests.cpp
++++ b/Tools/PortableTests/ManagementLayerTests.cpp
+@@ -1,4 +1,5 @@
+ #include "../../Examples/WhisperDesktop/ManagementLayer.h"
++#include "../../Examples/WhisperDesktop/EngineDispatcher.h"
+ #include "../../Examples/WhisperDesktop/CrispAsrCommand.h"
+ #include <atomic>
+ #include <cstdio>
+@@ -20,6 +21,28 @@ class TestAdapter final : public IEngineAdapter
+ 	}
+ };
+ 
++class ScriptedAdapter final : public IEngineAdapter
++{
++	EngineKind kind_;
++public:
++	EngineRunStatus status = EngineRunStatus::Completed;
++	std::int32_t nativeCode = 0;
++	unsigned calls = 0;
++	EnginePlan lastPlan{};
++
++	explicit ScriptedAdapter( EngineKind kind ) : kind_( kind ) { }
++	EngineKind kind() const noexcept override { return kind_; }
++
++	EngineResult execute( const EngineInvocation& invocation ) noexcept override
++	{
++		++calls;
++		lastPlan = invocation.plan;
++		if( invocation.cancellation.requested() )
++			return { kind_, EngineRunStatus::Cancelled, "cancelled", 0 };
++		return { kind_, status, {}, nativeCode };
++	}
++};
++
+ int main()
+ {
+ 	int scopeExitCalls = 0;
+@@ -263,6 +286,83 @@ int main()
+ 	CHECK( std::wstring( WhisperDesktop::CrispAsrCommand::outputExtension( WhisperDesktop::CrispAsrCommand::OutputFormat::TextTimestamps ) ) == L".csv" );
+ 
+ 
++	// The dispatch policy is independent of the concrete engine implementations.
++	{
++		ScriptedAdapter builtin( EngineKind::BuiltinWhisper );
++		ScriptedAdapter classic( EngineKind::WhisperCppVulkan );
++		ScriptedAdapter gguf( EngineKind::TranscribeCppVulkan );
++		ScriptedAdapter crisp( EngineKind::CrispAsr );
++		EngineAdapterRegistry dispatchRegistry;
++		CHECK( dispatchRegistry.add( builtin ) );
++		CHECK( dispatchRegistry.add( classic ) );
++		CHECK( dispatchRegistry.add( gguf ) );
++		CHECK( dispatchRegistry.add( crisp ) );
++
++		int reopenCalls = 0;
++		const EnginePlan classicPlan{ EngineKind::WhisperCppVulkan, EngineFallback::EngineUnavailable };
++		const EngineInvocation classicRun{ second.id, second.cancellation, classicPlan };
++		auto result = EngineDispatch::dispatch( dispatchRegistry, classicRun, false,
++			[&] { ++reopenCalls; return 0; } );
++		CHECK( result.status == EngineRunStatus::Completed && result.engine == EngineKind::WhisperCppVulkan );
++		CHECK( classic.calls == 1 && builtin.calls == 0 && reopenCalls == 0 );
++
++		classic.status = EngineRunStatus::Unsupported;
++		classic.nativeCode = 1;
++		result = EngineDispatch::dispatch( dispatchRegistry, classicRun, false,
++			[&] { ++reopenCalls; return 0; } );
++		CHECK( result.status == EngineRunStatus::Completed && result.engine == EngineKind::BuiltinWhisper );
++		CHECK( classic.calls == 2 && builtin.calls == 1 && reopenCalls == 1 );
++		CHECK( builtin.lastPlan.selected == EngineKind::BuiltinWhisper );
++		CHECK( builtin.lastPlan.fallback == EngineFallback::EngineUnavailable );
++
++		gguf.status = EngineRunStatus::Unsupported;
++		const EngineInvocation ggufRun{ second.id, second.cancellation,
++			{ EngineKind::TranscribeCppVulkan, EngineFallback::UnknownModelFormat } };
++		result = EngineDispatch::dispatch( dispatchRegistry, ggufRun, true,
++			[&] { ++reopenCalls; return 0; } );
++		CHECK( result.status == EngineRunStatus::Completed && result.engine == EngineKind::BuiltinWhisper );
++		CHECK( gguf.calls == 1 && builtin.calls == 2 && reopenCalls == 1 );
++
++		crisp.status = EngineRunStatus::Unsupported;
++		const EngineInvocation crispRun{ second.id, second.cancellation,
++			{ EngineKind::CrispAsr, EngineFallback::None } };
++		result = EngineDispatch::dispatch( dispatchRegistry, crispRun, false,
++			[&] { ++reopenCalls; return 0; } );
++		CHECK( result.status == EngineRunStatus::Unsupported && result.engine == EngineKind::CrispAsr );
++		CHECK( crisp.calls == 1 && builtin.calls == 2 && reopenCalls == 1 );
++
++		classic.status = EngineRunStatus::Failed;
++		classic.nativeCode = -7;
++		result = EngineDispatch::dispatch( dispatchRegistry, classicRun, false,
++			[&] { ++reopenCalls; return 0; } );
++		CHECK( result.status == EngineRunStatus::Failed && result.nativeCode == -7 );
++		CHECK( builtin.calls == 2 && reopenCalls == 1 );
++
++		classic.status = EngineRunStatus::Unsupported;
++		result = EngineDispatch::dispatch( dispatchRegistry, classicRun, false,
++			[&] { ++reopenCalls; return -23; } );
++		CHECK( result.status == EngineRunStatus::Failed && result.nativeCode == -23 );
++		CHECK( builtin.calls == 2 && reopenCalls == 2 );
++
++		std::atomic<bool> dispatchCancelled{ true };
++		const EngineInvocation cancelledRun{ second.id, CancellationToken( dispatchCancelled ), classicPlan };
++		result = EngineDispatch::dispatch( dispatchRegistry, cancelledRun, false,
++			[&] { ++reopenCalls; return 0; } );
++		CHECK( result.status == EngineRunStatus::Cancelled );
++		CHECK( builtin.calls == 2 && reopenCalls == 2 );
++
++		EngineAdapterRegistry withoutClassic;
++		CHECK( withoutClassic.add( builtin ) );
++		result = EngineDispatch::dispatch( withoutClassic, classicRun, true, [] { return 0; } );
++		CHECK( result.status == EngineRunStatus::Failed && result.nativeCode == EngineDispatch::invalidAdapterCode );
++
++		EngineAdapterRegistry withoutBuiltin;
++		CHECK( withoutBuiltin.add( classic ) );
++		classic.status = EngineRunStatus::Unsupported;
++		result = EngineDispatch::dispatch( withoutBuiltin, classicRun, true, [] { return 0; } );
++		CHECK( result.status == EngineRunStatus::Failed && result.engine == EngineKind::BuiltinWhisper );
++	}
++
+ 	CallbackEngineAdapter callbackDone( EngineKind::BuiltinWhisper, [] { return 0; } );
+ 	EngineInvocation builtinInvocation{ second.id, second.cancellation, { EngineKind::BuiltinWhisper, EngineFallback::None } };
+ 	CHECK( callbackDone.execute( builtinInvocation ).status == EngineRunStatus::Completed );
