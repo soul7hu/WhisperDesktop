@@ -170,6 +170,7 @@ jobs:
           Apply-Patch 'patches/53-patch52-handoff-refresh.patch'
           Apply-Patch 'patches/54-vulkan-engine-process-adapters.patch'
           Apply-Patch 'patches/55-builtin-vad-timeline-extraction.patch'
+          Apply-Patch 'patches/56-builtin-vad-policy-extraction.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           $versionResourcePath = Join-Path $buildDir 'Examples/WhisperDesktop/WhisperDesktop.rc'

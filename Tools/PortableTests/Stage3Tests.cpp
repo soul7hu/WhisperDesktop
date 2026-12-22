@@ -2,6 +2,7 @@
 #include "../../Examples/WhisperDesktop/JobJournal.h"
 #include "../../Examples/WhisperDesktop/GgufCli.h"
 #include "../../Examples/WhisperDesktop/BuiltinVadTimeline.h"
+#include "../../Examples/WhisperDesktop/BuiltinVadPolicy.h"
 #include <cstdio>
 #include <limits>
 #include <string>
@@ -82,6 +83,34 @@ int main()
 	collapsedBoundary[ 0 ].time.end.ticks = 120 * ticksPerSample;
 	BuiltinVadTimeline::remapSegments( collapsedBoundary, vadPlan, vadSourceDuration );
 	CHECK( collapsedBoundary[ 0 ].time.end.ticks == collapsedBoundary[ 0 ].time.begin.ticks );
+
+	// VAD decision policy: cancellation priority and full-file Whisper safety fallbacks.
+	using BuiltinVadPolicy::Action;
+	using BuiltinVadPolicy::Reason;
+	auto decision = BuiltinVadPolicy::afterDetection( true, false );
+	CHECK( decision.action == Action::Cancelled && decision.reason == Reason::Cancelled );
+	decision = BuiltinVadPolicy::afterDetection( false, false );
+	CHECK( decision.action == Action::FullFileFallback && decision.reason == Reason::DetectionFailed );
+	decision = BuiltinVadPolicy::afterDetection( false, true );
+	CHECK( decision.action == Action::Continue && decision.reason == Reason::None );
+	decision = BuiltinVadPolicy::afterPlan( false, false );
+	CHECK( decision.action == Action::FullFileFallback && decision.reason == Reason::NoSpeechDetected );
+	decision = BuiltinVadPolicy::afterPlan( true, false );
+	CHECK( decision.action == Action::FullFileFallback && decision.reason == Reason::SavingsTooSmall );
+	decision = BuiltinVadPolicy::afterPlan( true, true );
+	CHECK( decision.action == Action::Continue && decision.reason == Reason::None );
+	decision = BuiltinVadPolicy::afterPackedRun( true, false );
+	CHECK( decision.action == Action::Cancelled && decision.reason == Reason::Cancelled );
+	decision = BuiltinVadPolicy::afterPackedRun( false, false );
+	CHECK( decision.action == Action::FullFileFallback && decision.reason == Reason::PackedTranscriptionFailed );
+	decision = BuiltinVadPolicy::afterPackedRun( true, true );
+	CHECK( decision.action == Action::Continue && decision.reason == Reason::None );
+	decision = BuiltinVadPolicy::afterPackedResult( false, false );
+	CHECK( decision.action == Action::FullFileFallback && decision.reason == Reason::NoWordsInPackedAudio );
+	decision = BuiltinVadPolicy::afterPackedResult( true, false );
+	CHECK( decision.action == Action::Continue && decision.reason == Reason::None );
+	decision = BuiltinVadPolicy::afterPackedResult( false, true );
+	CHECK( decision.action == Action::Continue && decision.reason == Reason::None );
 
 	std::vector<Chunking::ChunkResult> results( plan.size() );
 	results[0].successful = true;

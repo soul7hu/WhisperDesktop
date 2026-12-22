@@ -4,6 +4,7 @@
 #include "SileroVad.h"
 #include "VadPlan.h"
 #include "BuiltinVadTimeline.h"
+#include "BuiltinVadPolicy.h"
 #include "GgufCli.h"
 #include "CrispAsrCommand.h"
 #include "CrispAsrProcessAdapter.h"
@@ -3390,10 +3391,13 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 		const HRESULT vadHr = WhisperDesktop::detectSileroSpeech(
 			transcribeArgs.pathVadModel, pcm, sampleCount, detectedSpeech, vadError,
 			&transcribeArgs.cancelRequested );
-		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) ||
-			vadHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) )
+		const auto detectionDecision = WhisperDesktop::BuiltinVadPolicy::afterDetection(
+			transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) ||
+				vadHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ),
+			!FAILED( vadHr ) );
+		if( detectionDecision.action == WhisperDesktop::BuiltinVadPolicy::Action::Cancelled )
 			return S_OK;
-		if( FAILED( vadHr ) )
+		if( detectionDecision.reason == WhisperDesktop::BuiltinVadPolicy::Reason::DetectionFailed )
 		{
 			// VAD is advisory only: transcribe the original recording, and tell the user
 			transcribeArgs.vadNote = L"Speech detection failed, the whole recording was transcribed";
@@ -3404,16 +3408,20 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 			}
 			goto fullFileTranscription;
 		}
-
 		// Cut out only the long silences and transcribe everything else in one pass. A single run
 		// keeps the context between sentences, fills every 30 second window, and a short word
 		// the detector missed stays inside the padding around its neighbours.
 		const std::vector<WhisperDesktop::VadPlan::Chunk> plan = WhisperDesktop::VadPlan::makePlan( detectedSpeech, sampleCount );
-		if( !WhisperDesktop::VadPlan::worthUsing( plan, sampleCount ) )
+		const auto planDecision = WhisperDesktop::BuiltinVadPolicy::afterPlan(
+			!detectedSpeech.empty(), WhisperDesktop::VadPlan::worthUsing( plan, sampleCount ) );
+		if( planDecision.reason == WhisperDesktop::BuiltinVadPolicy::Reason::NoSpeechDetected )
 		{
-			transcribeArgs.vadNote = detectedSpeech.empty() ?
-				L"No speech was detected, the whole recording was transcribed" :
-				L"Silence is under 10% of the recording, it was transcribed whole";
+			transcribeArgs.vadNote = L"No speech was detected, the whole recording was transcribed";
+			goto fullFileTranscription;
+		}
+		if( planDecision.reason == WhisperDesktop::BuiltinVadPolicy::Reason::SavingsTooSmall )
+		{
+			transcribeArgs.vadNote = L"Silence is under 10% of the recording, it was transcribed whole";
 			goto fullFileTranscription;
 		}
 
@@ -3424,12 +3432,13 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 		transcribeArgs.progressTicks = (uint64_t)packed.size() * 10'000'000ULL / vadAudioSampleRate;
 		const HRESULT runHr = context->runFull( fullParams, speechBuffer );
 		transcribeArgs.progressTicks = 0;
-		if( runHr == S_FALSE || FAILED( runHr ) )
+		const auto packedRunDecision = WhisperDesktop::BuiltinVadPolicy::afterPackedRun(
+			transcribeArgs.cancelRequested.load( std::memory_order_relaxed ),
+			runHr != S_FALSE && SUCCEEDED( runHr ) );
+		if( packedRunDecision.reason == WhisperDesktop::BuiltinVadPolicy::Reason::Cancelled )
+			return S_OK;
+		if( packedRunDecision.reason == WhisperDesktop::BuiltinVadPolicy::Reason::PackedTranscriptionFailed )
 		{
-		// After Stop there is nothing worth retrying. A Stop which arrives during a successful run
-		// is not handled here: runFull() returns S_OK with the partial result, which gets saved below.
-		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
-		return S_OK;
 			transcribeArgs.vadNote = L"Transcribing the speech parts failed, the whole recording was transcribed";
 			CHECK_EX( resetContext() );
 			goto fullFileTranscription;
@@ -3440,7 +3449,9 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 		sTranscribeLength partLength{};
 		CHECK_EX( part->getSize( partLength ) );
 		const bool stopped = transcribeArgs.cancelRequested.load( std::memory_order_relaxed );
-		if( partLength.countSegments == 0 && !stopped )
+		const auto packedResultDecision = WhisperDesktop::BuiltinVadPolicy::afterPackedResult(
+			stopped, partLength.countSegments > 0 );
+		if( packedResultDecision.reason == WhisperDesktop::BuiltinVadPolicy::Reason::NoWordsInPackedAudio )
 		{
 			// Silero may select music or noise but no words
 			transcribeArgs.vadNote = L"No words were found in the speech parts, the whole recording was transcribed";
