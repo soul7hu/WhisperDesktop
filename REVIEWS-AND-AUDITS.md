@@ -523,3 +523,12 @@ Only add tests or implementation for an observed gap; all engine adapters and jo
 - At the latest recorded checkpoint, Windows has 20 successful steps and no failed step; it is building the optional whisper.cpp Vulkan tool. The transcribe.cpp Vulkan CLI, binary collection, and both artifact uploads are still pending. Do not mark Patch 73 green until run #382 completes successfully.
 - The corrected Patch 73 replay file now inserts the stateful test block before the final test-result print; it was reconstructed against the parent source and byte-compared with the branch test source before the repair commit.
 
+
+ 
+## Patch 73 final review — workflow #382
+
+- Final candidate `f9c86bf4e51d330ce4079e3e10ab4ae8b96b979d` passed [reliability workflow #382](https://github.com/soul7hu/WhisperDesktop/actions/runs/51177979407). Windows x64 job `158064769608` and Linux ASan/UBSan job `158064768884` both succeeded.
+- Review finding fixed before validation: the first Patch 73 replay diff had placed its test block after the final test-result print. The patch was reordered, reconstructed against its parent, byte-compared with the branch source, and then validated in #382.
+- Both Vulkan CLI build stages, main application and managed interop builds, clean replay/parity, and source/x64 artifact uploads passed. Linux sanitized tests included the stateful profile-transition regression.
+- x64 artifact ID `17599091993`, SHA-256 `93a613e1b7fc358d67a67ce6c6568fcd9f786b30c8a4564f6c9f8674363ab263`; source artifact ID `17599846836`, SHA-256 `576b31678fca6dbc068b035b32a36f264f8d350d27dcb208b825d7e2d05ba91b`.
+- Next review target: verify that the helpers tested in isolation are wired to the actual registry lifecycle consistently, especially the legacy fallback, active CrispASR handoff/restoration, and independent classic/GGUF saved profiles. Keep manual interactive Windows and hardware/audio verification distinct.
