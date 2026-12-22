@@ -22,6 +22,7 @@
 #include "JobWorkspace.h"
 #include "WavChunk.h"
 #include "AudioVerify.h"
+#include "TranscriptSerializer.h"
 #include "AudioReviewStorage.h"
 #include "OutputPath.h"
 #include "OutputTransaction.h"
@@ -3532,51 +3533,67 @@ namespace
 using Whisper::sSegment;
 
 
+namespace
+{
+	HRESULT writeSegmentCues(
+		const Whisper::sSegment* segments, size_t length, CAtlFile& file,
+		WhisperDesktop::TranscriptSerializer::Format format )
+	{
+		using WhisperDesktop::TranscriptSerializer::CueView;
+		if( length != 0 && segments == nullptr )
+			return E_POINTER;
+
+		std::vector<CueView> cues;
+		try
+		{
+			cues.reserve( length );
+			for( size_t i = 0; i < length; ++i )
+			{
+				const Whisper::sSegment& segment = segments[ i ];
+				cues.push_back( {
+					segment.time.begin.ticks,
+					segment.time.end.ticks,
+					std::string_view( segment.text ? segment.text : "" )
+				} );
+			}
+		}
+		catch( const std::bad_alloc& )
+		{
+			return E_OUTOFMEMORY;
+		}
+
+		HRESULT writeResult = S_OK;
+		const bool complete = WhisperDesktop::TranscriptSerializer::write(
+			cues.data(), cues.size(), format,
+			[&]( std::string_view bytes ) -> bool
+			{
+				if( bytes.empty() )
+					return true;
+				if( bytes.size() > MAXDWORD )
+				{
+					writeResult = HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
+					return false;
+				}
+				writeResult = file.Write( bytes.data(), static_cast<DWORD>( bytes.size() ) );
+				return SUCCEEDED( writeResult );
+			} );
+		if( !complete )
+			return FAILED( writeResult ) ? writeResult : E_INVALIDARG;
+		return S_OK;
+	}
+}
+
 HRESULT TranscribeDlg::writeTextFile( const sSegment* const segments, const size_t length, CAtlFile& file, bool timestamps )
 {
-	using namespace Whisper;
-	CHECK( writeUtf8Bom( file ) );
-	CStringA line;
-	for( size_t i = 0; i < length; i++ )
-	{
-		const sSegment& seg = segments[ i ];
-
-		if( timestamps )
-		{
-			line = "[";
-			printTime( line, seg.time.begin );
-			line += " --> ";
-			printTime( line, seg.time.end );
-			line += "]  ";
-		}
-		else
-			line = "";
-
-		line += skipBlank( seg.text );
-		line += "\r\n";
-		CHECK( write( file, line ) );
-	}
-	return S_OK;
+	return writeSegmentCues( segments, length, file, timestamps
+		? WhisperDesktop::TranscriptSerializer::Format::TextTimestamps
+		: WhisperDesktop::TranscriptSerializer::Format::Text );
 }
 
 HRESULT TranscribeDlg::writeSubRip( const sSegment* const segments, const size_t length, CAtlFile& file )
 {
-	CHECK( writeUtf8Bom( file ) );
-	CStringA line;
-	for( size_t i = 0; i < length; i++ )
-	{
-		const sSegment& seg = segments[ i ];
-
-		line.Format( "%zu\r\n", i + 1 );
-		printTime( line, seg.time.begin, true );
-		line += " --> ";
-		printTime( line, seg.time.end, true );
-		line += "\r\n";
-		line += skipBlank( seg.text );
-		line += "\r\n\r\n";
-		CHECK( write( file, line ) );
-	}
-	return S_OK;
+	return writeSegmentCues(
+		segments, length, file, WhisperDesktop::TranscriptSerializer::Format::SubRip );
 }
 
 HRESULT TranscribeDlg::writeSubRipWords( const sSegment* const segments, const size_t length, const Whisper::sToken* const tokens, CAtlFile& file )
@@ -3659,25 +3676,8 @@ HRESULT TranscribeDlg::writeSubRipWords( const sSegment* const segments, const s
 
 HRESULT TranscribeDlg::writeWebVTT( const sSegment* const segments, const size_t length, CAtlFile& file )
 {
-	CHECK( writeUtf8Bom( file ) );
-	CStringA line;
-	line = "WEBVTT\r\n\r\n";
-	CHECK( write( file, line ) );
-
-	for( size_t i = 0; i < length; i++ )
-	{
-		const sSegment& seg = segments[ i ];
-		line = "";
-
-		printTime( line, seg.time.begin, false );
-		line += " --> ";
-		printTime( line, seg.time.end, false );
-		line += "\r\n";
-		line += skipBlank( seg.text );
-		line += "\r\n\r\n";
-		CHECK( write( file, line ) );
-	}
-	return S_OK;
+	return writeSegmentCues(
+		segments, length, file, WhisperDesktop::TranscriptSerializer::Format::WebVtt );
 }
 
 inline HRESULT TranscribeDlg::newSegmentCallback( Whisper::iContext* ctx, uint32_t n_new )

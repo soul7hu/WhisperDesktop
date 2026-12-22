@@ -9,6 +9,7 @@
 #include "../../Whisper/Whisper/DtwWordTiming.h"
 #include "../../Examples/WhisperDesktop/GgufCli.h"
 #include "../../Examples/WhisperDesktop/TranscriptModel.h"
+#include "../../Examples/WhisperDesktop/TranscriptSerializer.h"
 #include "../../Examples/WhisperDesktop/OutputPath.h"
 #include "../../Examples/WhisperDesktop/TranscriptionOutcome.h"
 #include "AudioVerifyTests.h"
@@ -253,6 +254,73 @@ static bool testAudioWindowEvidence()
 	return !measure( invalid, 2 ).valid && !measure( nullptr, 0 ).valid;
 }
 
+static bool testTranscriptSegmentSerializer()
+{
+	using namespace WhisperDesktop::TranscriptSerializer;
+	const std::string bom( "\xEF\xBB\xBF", 3 );
+	const std::vector<CueView> cues{
+		{ 15'000'000ull, 32'500'000ull, u8"  VPN سلام  " },
+		{ 3'600'000'000'000ull + 12'345'678ull,
+			3'600'000'000'000ull + 25'678'901ull, u8"\tسلام، فعال است" }
+	};
+
+	auto serialize = [&]( Format format, std::string& output ) -> bool
+	{
+		output.clear();
+		return write( cues.data(), cues.size(), format,
+			[&]( std::string_view bytes )
+			{
+				output.append( bytes.data(), bytes.size() );
+				return true;
+			} );
+	};
+
+	std::string output;
+	if( !serialize( Format::Text, output ) ||
+		output != bom + u8"VPN سلام  \r\nسلام، فعال است\r\n" )
+		return false;
+
+	if( !serialize( Format::TextTimestamps, output ) ||
+		output != bom +
+			"[00:00:01.500 --> 00:00:03.250]  " + u8"VPN سلام  \r\n" +
+			"[100:00:01.234 --> 100:00:02.567]  " + u8"سلام، فعال است\r\n" )
+		return false;
+
+	if( !serialize( Format::SubRip, output ) ||
+		output != bom +
+			"1\r\n00:00:01,500 --> 00:00:03,250\r\n" + u8"VPN سلام  \r\n\r\n" +
+			"2\r\n100:00:01,234 --> 100:00:02,567\r\n" + u8"سلام، فعال است\r\n\r\n" )
+		return false;
+
+	if( !serialize( Format::WebVtt, output ) ||
+		output != bom + "WEBVTT\r\n\r\n" +
+			"00:00:01.500 --> 00:00:03.250\r\n" + u8"VPN سلام  \r\n\r\n" +
+			"100:00:01.234 --> 100:00:02.567\r\n" + u8"سلام، فعال است\r\n\r\n" )
+		return false;
+
+	if( !write( nullptr, 0, Format::SubRip,
+		[&]( std::string_view bytes ) { output.append( bytes ); return true; } ) || output != bom )
+		return false;
+	if( !write( nullptr, 0, Format::WebVtt,
+		[&]( std::string_view bytes ) { output.append( bytes ); return true; } ) ||
+		output != bom + "WEBVTT\r\n\r\n" )
+		return false;
+
+	std::size_t sinkCalls = 0;
+	if( write( cues.data(), cues.size(), Format::Text,
+		[&]( std::string_view ) { return ++sinkCalls == 1; } ) || sinkCalls != 2 )
+		return false;
+
+	sinkCalls = 0;
+	if( write( nullptr, 1, Format::Text,
+		[&]( std::string_view ) { ++sinkCalls; return true; } ) || sinkCalls != 0 )
+		return false;
+	if( write( nullptr, 0, static_cast<Format>( 0xFF ),
+		[&]( std::string_view ) { ++sinkCalls; return true; } ) || sinkCalls != 0 )
+		return false;
+	return true;
+}
+
 static bool testSharedTranscriptCueModel()
 {
 	using NeutralCue = WhisperDesktop::TranscriptModel::Cue;
@@ -273,6 +341,11 @@ static bool testSharedTranscriptCueModel()
 
 int main()
 {
+	if( !testTranscriptSegmentSerializer() )
+	{
+		std::puts( "segment serializer golden-byte regression test failed" );
+		return 1;
+	}
 	if( !testSharedTranscriptCueModel() )
 	{
 		std::puts( "shared transcript cue-model regression test failed" );
