@@ -62,11 +62,20 @@ new file mode 100644
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
 --- a/Examples/WhisperDesktop/TranscribeDlg.cpp
 +++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
-@@ -6,1 +6,2 @@
+@@ -3,7 +3,8 @@
+ #include "Utils/logger.h"
+ #include "SileroVad.h"
+ #include "VadPlan.h"
 -#include "BuiltinVadTimeline.h"
 +#include "BuiltinVadTimeline.h"
 +#include "BuiltinVadPolicy.h"
-@@ -3393,15 +3394,17 @@
+ #include "GgufCli.h"
+ #include "CrispAsrCommand.h"
+ #include "CrispAsrProcessAdapter.h"
+@@ -3390,33 +3391,40 @@
+ 		const HRESULT vadHr = WhisperDesktop::detectSileroSpeech(
+ 			transcribeArgs.pathVadModel, pcm, sampleCount, detectedSpeech, vadError,
+ 			&transcribeArgs.cancelRequested );
 -		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) ||
 -			vadHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) )
 -			return S_OK;
@@ -79,6 +88,18 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 -				transcribeArgs.vadNote += L": ";
 -				transcribeArgs.vadNote += vadError.c_str();
 -			}
+-			goto fullFileTranscription;
+-		}
+-
+-		// Cut out only the long silences and transcribe everything else in one pass. A single run
+-		// keeps the context between sentences, fills every 30 second window, and a short word
+-		// the detector missed stays inside the padding around its neighbours.
+-		const std::vector<WhisperDesktop::VadPlan::Chunk> plan = WhisperDesktop::VadPlan::makePlan( detectedSpeech, sampleCount );
+-		if( !WhisperDesktop::VadPlan::worthUsing( plan, sampleCount ) )
+-		{
+-			transcribeArgs.vadNote = detectedSpeech.empty() ?
+-				L"No speech was detected, the whole recording was transcribed" :
+-				L"Silence is under 10% of the recording, it was transcribed whole";
 -			goto fullFileTranscription;
 -		}
 -
@@ -99,14 +120,10 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +			}
 +			goto fullFileTranscription;
 +		}
-@@ -3412,7 +3415,12 @@
--		if( !WhisperDesktop::VadPlan::worthUsing( plan, sampleCount ) )
--		{
--			transcribeArgs.vadNote = detectedSpeech.empty() ?
--				L"No speech was detected, the whole recording was transcribed" :
--				L"Silence is under 10% of the recording, it was transcribed whole";
--			goto fullFileTranscription;
--		}
++		// Cut out only the long silences and transcribe everything else in one pass. A single run
++		// keeps the context between sentences, fills every 30 second window, and a short word
++		// the detector missed stays inside the padding around its neighbours.
++		const std::vector<WhisperDesktop::VadPlan::Chunk> plan = WhisperDesktop::VadPlan::makePlan( detectedSpeech, sampleCount );
 +		const auto planDecision = WhisperDesktop::BuiltinVadPolicy::afterPlan(
 +			!detectedSpeech.empty(), WhisperDesktop::VadPlan::worthUsing( plan, sampleCount ) );
 +		if( planDecision.reason == WhisperDesktop::BuiltinVadPolicy::Reason::NoSpeechDetected )
@@ -119,7 +136,14 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +			transcribeArgs.vadNote = L"Silence is under 10% of the recording, it was transcribed whole";
 +			goto fullFileTranscription;
 +		}
-@@ -3427,10 +3435,11 @@
++
+ 		const std::vector<float> packed = WhisperDesktop::VadPlan::packAudio( plan, pcm );
+ 		CComPtr<iAudioBuffer> speechBuffer;
+ 		CHECK_EX( createVadSpeechBuffer( packed.data(), packed.size(), 0, speechBuffer ) );
+@@ -3424,30 +3432,33 @@
+ 		transcribeArgs.progressTicks = (uint64_t)packed.size() * 10'000'000ULL / vadAudioSampleRate;
+ 		const HRESULT runHr = context->runFull( fullParams, speechBuffer );
+ 		transcribeArgs.progressTicks = 0;
 -		if( runHr == S_FALSE || FAILED( runHr ) )
 -		{
 -		// After Stop there is nothing worth retrying. A Stop which arrives during a successful run
@@ -130,6 +154,20 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 -			CHECK_EX( resetContext() );
 -			goto fullFileTranscription;
 -		}
+-
+-		CComPtr<iTranscribeResult> part;
+-		CHECK_EX( context->getResults( transcribeArgs.resultFlags | eResultFlags::NewObject, &part ) );
+-		sTranscribeLength partLength{};
+-		CHECK_EX( part->getSize( partLength ) );
+-		const bool stopped = transcribeArgs.cancelRequested.load( std::memory_order_relaxed );
+-		if( partLength.countSegments == 0 && !stopped )
+-		{
+-			// Silero may select music or noise but no words
+-			transcribeArgs.vadNote = L"No words were found in the speech parts, the whole recording was transcribed";
+-			CHECK_EX( resetContext() );
+-			goto fullFileTranscription;
+-		}
+-
 +		const auto packedRunDecision = WhisperDesktop::BuiltinVadPolicy::afterPackedRun(
 +			transcribeArgs.cancelRequested.load( std::memory_order_relaxed ),
 +			runHr != S_FALSE && SUCCEEDED( runHr ) );
@@ -141,15 +179,11 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +			CHECK_EX( resetContext() );
 +			goto fullFileTranscription;
 +		}
-@@ -3442,8 +3451,10 @@
--		const bool stopped = transcribeArgs.cancelRequested.load( std::memory_order_relaxed );
--		if( partLength.countSegments == 0 && !stopped )
--		{
--			// Silero may select music or noise but no words
--			transcribeArgs.vadNote = L"No words were found in the speech parts, the whole recording was transcribed";
--			CHECK_EX( resetContext() );
--			goto fullFileTranscription;
--		}
++
++		CComPtr<iTranscribeResult> part;
++		CHECK_EX( context->getResults( transcribeArgs.resultFlags | eResultFlags::NewObject, &part ) );
++		sTranscribeLength partLength{};
++		CHECK_EX( part->getSize( partLength ) );
 +		const bool stopped = transcribeArgs.cancelRequested.load( std::memory_order_relaxed );
 +		const auto packedResultDecision = WhisperDesktop::BuiltinVadPolicy::afterPackedResult(
 +			stopped, partLength.countSegments > 0 );
@@ -160,14 +194,27 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +			CHECK_EX( resetContext() );
 +			goto fullFileTranscription;
 +		}
++
+ 		// The result is on the packed timeline, move the times back to the original one
+ 		std::vector<sSegment> allSegments;
+ 		std::vector<sToken> allTokens;
 diff --git a/Tools/PortableTests/Stage3Tests.cpp b/Tools/PortableTests/Stage3Tests.cpp
 --- a/Tools/PortableTests/Stage3Tests.cpp
 +++ b/Tools/PortableTests/Stage3Tests.cpp
-@@ -4,1 +4,2 @@
+@@ -1,7 +1,8 @@
+ #include "../../Examples/WhisperDesktop/ChunkPlan.h"
+ #include "../../Examples/WhisperDesktop/JobJournal.h"
+ #include "../../Examples/WhisperDesktop/GgufCli.h"
 -#include "../../Examples/WhisperDesktop/BuiltinVadTimeline.h"
 +#include "../../Examples/WhisperDesktop/BuiltinVadTimeline.h"
 +#include "../../Examples/WhisperDesktop/BuiltinVadPolicy.h"
-@@ -84,1 +85,29 @@
+ #include <cstdio>
+ #include <limits>
+ #include <string>
+@@ -81,7 +82,35 @@
+ 	collapsedBoundary[ 0 ].time.begin.ticks = 120 * ticksPerSample;
+ 	collapsedBoundary[ 0 ].time.end.ticks = 120 * ticksPerSample;
+ 	BuiltinVadTimeline::remapSegments( collapsedBoundary, vadPlan, vadSourceDuration );
 -	CHECK( collapsedBoundary[ 0 ].time.end.ticks == collapsedBoundary[ 0 ].time.begin.ticks );
 +	CHECK( collapsedBoundary[ 0 ].time.end.ticks == collapsedBoundary[ 0 ].time.begin.ticks );
 +
@@ -198,17 +245,29 @@ diff --git a/Tools/PortableTests/Stage3Tests.cpp b/Tools/PortableTests/Stage3Tes
 +	CHECK( decision.action == Action::Continue && decision.reason == Reason::None );
 +	decision = BuiltinVadPolicy::afterPackedResult( false, true );
 +	CHECK( decision.action == Action::Continue && decision.reason == Reason::None );
+ 
+ 	std::vector<Chunking::ChunkResult> results( plan.size() );
+ 	results[0].successful = true;
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
 --- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
 +++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
-@@ -120,1 +120,2 @@
+@@ -117,7 +117,8 @@
+     <ClInclude Include="VulkanEngineProcess.h" />
+     <ClInclude Include="WhisperCppVulkanEngine.h" />
+     <ClInclude Include="TranscribeCppVulkanEngine.h" />
 -    <ClInclude Include="BuiltinVadTimeline.h" />
 +    <ClInclude Include="BuiltinVadTimeline.h" />
 +    <ClInclude Include="BuiltinVadPolicy.h" />
+     <ClInclude Include="TranscriptEditor.h" />
+     <ClInclude Include="OutputPath.h" />
+     <ClInclude Include="OutputTransaction.h" />
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 --- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 +++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
-@@ -81,3 +81,6 @@
+@@ -78,9 +78,12 @@
+     <ClInclude Include="TranscribeCppVulkanEngine.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
 -    <ClInclude Include="BuiltinVadTimeline.h">
 -      <Filter>Header Files</Filter>
 -    </ClInclude>
@@ -218,3 +277,6 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
 +    <ClInclude Include="BuiltinVadPolicy.h">
 +      <Filter>Header Files</Filter>
 +    </ClInclude>
+     <ClInclude Include="TranscriptEditor.h"><Filter>Header Files</Filter></ClInclude>
+     <ClInclude Include="OutputPath.h">
+       <Filter>Header Files</Filter>
