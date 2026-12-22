@@ -182,6 +182,7 @@ jobs:
           Apply-Patch 'patches/65-serializer-benchmark.patch'
           Apply-Patch 'patches/66-user-facing-engine-selection.patch'
           Apply-Patch 'patches/67-preserve-whisper-engine-choice.patch'
+          Apply-Patch 'patches/68-fix-msvc-engine-diagnostic.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           $versionResourcePath = Join-Path $buildDir 'Examples/WhisperDesktop/WhisperDesktop.rc'

@@ -64,3 +64,7 @@ The benchmark is opt-in and does not change production transcription. Timing is 
 ## Patch 67 — preserve per-engine preferences
 
 CrispASR has its own engine/model profile. Selecting or running it must not clear the user's saved Whisper/Vulkan preference. The app now stores `lastWhisperEngineChoice`, leaves `vulkanEngineEnabled` unchanged while CrispASR is active, and restores the previous Whisper choice when switching back.
+
+## Patch 68 — keep ATL string conversions MSVC-compatible
+
+Avoid copy-initializing `CString` from `CA2W`. Append the converted value into an existing `CString` using the established ATL conversion pattern. This is a compile-compatibility correction only.

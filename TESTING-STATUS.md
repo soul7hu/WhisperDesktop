@@ -441,3 +441,7 @@ The candidate adds a main-screen engine selector for built-in Whisper, automatic
 ## Patch 67 — CrispASR preference isolation (CI pending)
 
 A correction now preserves the last Whisper engine choice and legacy Vulkan preference while CrispASR is selected. Returning from CrispASR restores the last Whisper selection; old profiles still fall back to their legacy automatic-Vulkan flag. Patch 67 is added after Patch 66 in the replay workflow.
+
+## Patch 68 — MSVC diagnostic conversion fix (CI pending)
+
+Workflow #372: Linux ASan/UBSan passed; Windows clean replay/parity and all pre-build validation gates passed. The native app build failed only at C2440 for direct initialization of CString from CA2W in the strict engine diagnostic. Patch 68 changes this to append the CA2W result to the existing CString using the pattern already used in the same source file. CI rerun pending.

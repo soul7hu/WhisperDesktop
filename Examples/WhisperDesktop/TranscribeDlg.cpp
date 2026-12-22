@@ -3210,9 +3210,8 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
 	if( enginePlan.fallback != WhisperDesktop::EngineFallback::None &&
 		!enginePlan.allowBuiltinFallback )
 	{
-		CString reason = CA2W( WhisperDesktop::engineFallbackReason( enginePlan.fallback ), CP_UTF8 );
 		transcribeArgs.errorMessage = L"The selected engine cannot run this job: ";
-		transcribeArgs.errorMessage += reason;
+		transcribeArgs.errorMessage += CA2W( WhisperDesktop::engineFallbackReason( enginePlan.fallback ), CP_UTF8 );
 		return HRESULT_FROM_WIN32( ERROR_NOT_SUPPORTED );
 	}
 

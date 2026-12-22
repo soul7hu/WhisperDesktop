@@ -1189,3 +1189,7 @@ Audit user-visible engine selection/configuration end to end. Confirm whether ea
 ## 49. Patch 67 — preserve Whisper preferences while using CrispASR
 
 Patch 66 exposed CrispASR in the main selector, but its first pass also wrote the legacy Vulkan-enabled setting to false while CrispASR was active. That would have overwritten a user's stored Whisper preference. Patch 67 stores the last non-Crisp engine choice separately, leaves the legacy Vulkan setting untouched while CrispASR is selected/run, and restores the previous Whisper choice when returning through the engine/model screen. This preserves explicit classic-GGML/GGUF selection where it was already saved, not merely the old Auto Vulkan checkbox. Patch 67 is included in the replay workflow; CI validation is pending.
+
+## 50. Patch 68 — MSVC conversion correction (CI pending)
+
+Workflow #372 passed clean replay, branch/source parity, all Windows portable/DTW/ATL/JavaScript/shader gates and the complete Linux ASan/UBSan job. Its Windows native application build then found MSVC C2440 at the new explicit-engine diagnostic: direct copy-initialization of `CString` from ATL `CA2W` is not accepted. Patch 68 removes that local copy-initialization and appends the `CA2W` conversion directly to the existing `CString`, matching the already-used conversion pattern in this file. No engine-selection behavior changes. The corrective patch is added after Patch 67 in the replay workflow; validation pending.
