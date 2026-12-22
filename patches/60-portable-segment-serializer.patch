@@ -308,7 +308,7 @@ diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
  #include "../../Examples/WhisperDesktop/OutputPath.h"
  #include "../../Examples/WhisperDesktop/TranscriptionOutcome.h"
  #include "AudioVerifyTests.h"
-@@ -253,6 +254,73 @@
+@@ -253,6 +254,75 @@
  	return !measure( invalid, 2 ).valid && !measure( nullptr, 0 ).valid;
  }
  
@@ -384,7 +384,7 @@ diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
  static bool testSharedTranscriptCueModel()
  {
  	using NeutralCue = WhisperDesktop::TranscriptModel::Cue;
-@@ -273,6 +341,11 @@
+@@ -273,6 +343,11 @@
  
  int main()
  {
