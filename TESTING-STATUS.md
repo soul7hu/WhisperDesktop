@@ -573,3 +573,12 @@ Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/ru
 - At the latest recorded checkpoint, Windows has 20 successful steps and no failed step; it is building the optional whisper.cpp Vulkan tool. The transcribe.cpp Vulkan CLI, binary collection, and both artifact uploads are still pending. Do not mark Patch 73 green until run #382 completes successfully.
 - The corrected Patch 73 replay file now inserts the stateful test block before the final test-result print; it was reconstructed against the parent source and byte-compared with the branch test source before the repair commit.
 
+
+ 
+## Patch 73 final test status — workflow #382
+
+- Status: **PASS**. [Workflow #382](https://github.com/soul7hu/WhisperDesktop/actions/runs/51177979407) completed on repaired candidate `f9c86bf4e51d330ce4079e3e10ab4ae8b96b979d`.
+- Windows x64 job `158064769608`: all steps passed, including clean patch-stack replay and exact source parity; portable logic; serializer; DTW; ATL; ONNX/VAD; DirectCompute shader compile/table generation; WebView2/editor; app and interop builds; whisper.cpp Vulkan CLI; transcribe.cpp Vulkan CLI; binary collection; source and x64 artifact uploads.
+- Linux ASan/UBSan job `158064768884`: all steps passed, including the stateful management-layer transition tests, serializer parity, engine manifest, and Stage 3 tests.
+- Artifacts: x64 ID `17599091993`, 39,509,387 bytes, SHA-256 `93a613e1b7fc358d67a67ce6c6568fcd9f786b30c8a4564f6c9f8674363ab263`; source ID `17599846836`, 14,031,584 bytes, SHA-256 `576b31678fca6dbc068b035b32a36f264f8d350d27dcb208b825d7e2d05ba91b`. Expiration: January 21, 2027, approximately 22:02 UTC.
+- Still untested locally: interactive switching and registry persistence in the Windows app; RTX 3050 Ti enumeration/inference; real-audio quality and playback. These remain explicit manual release gates and must not be inferred from hosted CI.
