@@ -115,8 +115,17 @@ transcription engine on demand.
 - The WTL-free engine dispatcher owns only registry selection and the established Vulkan-Unsupported fallback. It does not own model execution, GPU selection, inference options, or backend-specific processing; those remain in their corresponding engine implementations during extraction.
 
 
-## Stage 2 — Built-in Whisper timestamp boundary (Patch 55 candidate)
+## Stage 2 — Built-in Whisper timestamp boundary (Patch 55 validated)
 
 - Patch 55 extracts packed-to-source restoration of segment, token, DTW and uncertain-interval timestamps into WTL-free `BuiltinVadTimeline.h`.
 - Existing cut-boundary ownership, duration clamp, valid zero DTW start and missing-start sentinel are retained and portable-tested.
-- This is a narrow management/testability boundary; built-in DirectCompute inference and VAD detection are unchanged. Full Windows/Linux workflow validation is pending.
+- Reliability workflow #351 passed Windows x64 and Linux ASan/UBSan, exact patch replay/source parity, app/interop and both Vulkan CLI builds. No real audio/GPU validation is implied.
+
+
+## Stage 2 — Built-in Whisper VAD policy boundary (Patch 56 candidate)
+
+- Initial source commit: `ff31292e6564b5520f92e00f734207f1cf732aa4`; Patch 56 replay-context correction commit: `436cbbcc3422f365c6b8defa86ba176c8d52a756`.
+- Patch 56 extracts only the built-in VAD path-selection policy: detection cancel/failure, empty speech regions, insufficient savings, packed inference failure, no-word results and successful-Stop partial-result behavior.
+- Silero ONNX inference, VadPlan packing, Whisper DirectCompute inference, DTW, audio verification, model lifetime and output publication remain in their current implementations.
+- Run #352 passed Linux ASan/UBSan but Windows patch replay failed because Patch 56 lacked context. The correction adds three unchanged lines around hunks; no product code or tests changed.
+- Run #353 is the corrected validation run: Windows clean replay, exact source comparison, DTW/ATL tests, shader generation, embedded editor, application and managed interop builds passed; the two Vulkan CLI builds and artifacts are still running/pending at the latest check.

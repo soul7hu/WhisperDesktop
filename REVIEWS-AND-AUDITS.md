@@ -2,7 +2,7 @@
 
 Last reconciled: 2026-12-21  
 Candidate branch: `test/reliability-patches`  
-Candidate commit at reconciliation: `de1b1a313a53c1330e1f680be4d0b7bfe0e2f44e`  
+Candidate commit at reconciliation: `436cbbcc3422f365c6b8defa86ba176c8d52a756` (Patch 56 corrected diff; latest fully green source remains d306526fda3f4f125bb59f1ca079008bb1aea860)  
 Release baseline: `master` at `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`
 
 This index records the review/audit work already represented in the repository. It distinguishes (a) historical review snapshots, (b) changes actually present in the current candidate patch stack, and (c) validation that still requires real audio or the user's hardware. A finding from an old report is not automatically a current bug.
@@ -147,3 +147,13 @@ Patch 41 passed the current main Windows reliability workflow (run #314) and the
 
 - Run #350: Linux ASan/UBSan passed. Windows clean-source replay reached Patch 55 after patches 01–54 and failed only because Patch 55 tried to re-add a manifest entry already staged from the candidate branch.
 - The branch manifest continues to list `BuiltinVadTimeline.h`; the correction removes only the duplicate manifest edit from the numbered patch. Full rerun pending.
+
+
+## Current handoff checkpoint — December 22, 2026
+
+- Patch 54: fully CI-validated by reliability workflow #349.
+- Patch 55: fully CI-validated by reliability workflow #351 at d306526fda3f4f125bb59f1ca079008bb1aea860; both Windows x64 and Linux ASan/UBSan jobs passed and both source/x64 artifacts uploaded.
+- Run #350 remains documented as a corrected patch-stack manifest replay issue; it did not identify a C++ defect.
+- Patch 56 source commit ff31292e6564b5520f92e00f734207f1cf732aa4. Run #352 failed only because the numbered patch hunks had no surrounding context; Linux ASan/UBSan passed.
+- Corrected Patch 56 diff commit: 436cbbcc3422f365c6b8defa86ba176c8d52a756. Run #353 is in progress; Linux ASan/UBSan passed, Windows clean replay and source comparison passed, application and interop builds passed, Vulkan CLI builds and artifacts still pending.
+- Real Persian/English/music transcripts, GPU speed/VRAM, and real long-recording stop/restart/resume remain unverified device/audio gates.

@@ -3,8 +3,8 @@
 Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
-Last fully CI-verified checkpoint: `4511264890399f9236543ca11c4524766a3399c6` (patches 01–54; run #349 succeeded).
-Current implementation candidate: Patch 55 — built-in Whisper VAD timeline extraction (replay correction after run #350; latest source commit is recorded in section 28).
+Last fully CI-verified checkpoint: `d306526fda3f4f125bb59f1ca079008bb1aea860` (patches 01–55; run #351 succeeded).
+Current implementation candidate: Patch 56 — built-in Whisper VAD fallback/continuation policy; initial source `ff31292e6564b5520f92e00f734207f1cf732aa4`, corrected patch diff `436cbbcc3422f365c6b8defa86ba176c8d52a756` (run #353 in progress).
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`
 
 This is the living continuity record for every future work session. `ARCHITECTURE-OVERHAUL.md` is the governing implementation blueprint; this file records what was actually done, exact commits/patches, test evidence, failures, open risks, and the next action. Update this handoff at every completed logical step and before ending a work session. It complements `TESTING-STATUS.md`, `REVIEWS-AND-AUDITS.md`, `RELIABILITY_NOTES.md`, and the numbered patch history. When resuming in a new conversation, read this file first, verify the live branch tip, then continue from its latest checkpoint.
@@ -640,30 +640,60 @@ Separate the two short-recording Vulkan CLI process/result paths without changin
 - The latest fully CI-verified source checkpoint before Patch 55 is `4511264890399f9236543ca11c4524766a3399c6`.
 
 
-## 28. Run #349 verified Patch 54; Patch 55 built-in timeline extraction — December 22, 2026
+## 28. Patch 54/55 validation checkpoint — December 22, 2026
 
-- Active branch `test/reliability-patches`; `master` remains untouched.
-- Last fully CI-verified commit before Patch 55: `4511264890399f9236543ca11c4524766a3399c6`.
-- [Reliability workflow #349](https://github.com/soul7hu/WhisperDesktop/actions/runs/50949097261) succeeded. Both Windows x64 and Linux ASan/UBSan jobs passed.
-- Windows replayed patches 01–54 and passed exact source comparison, portable logic tests, DTW suites, ATL/CComObject/process tests, shader compile/regeneration, editor checks, app/interop builds and both Vulkan CLI builds. Both artifacts uploaded.
-- Linux passed portable, management, manifest and Stage 3 suites under ASan/UBSan.
-- Artifacts: source ID `17501794500` (13,789,004 bytes); x64 ID `17501488786` (39,505,488 bytes); both expire 2027-01-21. These are Patch 54 artifacts.
-- Patch 55 extracts the built-in VAD packed-to-source timestamp mapping from `TranscribeDlg::transcribeBuiltin` into WTL-free `BuiltinVadTimeline.h`, retaining the existing `VadPlan::toSourceTicks` boundary rule and duration clamp for segments, tokens, DTW fields and uncertain intervals.
-- Preserved: begin at a packed cut maps to the later source region; end at the cut maps to the earlier region; DTW start zero is valid; `UINT64_MAX` is the missing-start sentinel; collapsed intervals are clamped.
-- Added portable regression cases for cut ownership, source clamp, segment/token/DTW mapping, valid/missing DTW starts, uncertain intervals and collapsed segments.
-- No DirectCompute inference, audio/VAD detection, DTW algorithm, audio verification, other engine or editor behavior is changed. Patch 55 is **source candidate / CI pending**.
-- Changed files: new helper, dialog integration, Stage3 tests, Visual Studio project/filter, expected-files manifest, workflow, Patch 55, and architecture/testing/audit/handoff notes.
+- Active branch: `test/reliability-patches`; `master` remains untouched.
+- Patch 54 passed [reliability workflow #349](https://github.com/soul7hu/WhisperDesktop/actions/runs/50949097261), commit `4511264890399f9236543ca11c4524766a3399c6`.
+- Patch 55 passed [reliability workflow #351](https://github.com/soul7hu/WhisperDesktop/actions/runs/50996487692), commit `d306526fda3f4f125bb59f1ca079008bb1aea860`. Both Windows x64 and Linux ASan/UBSan jobs passed.
+- Windows replayed patches 01–55 from the pinned master baseline, passed exact source parity, portable logic, DTW suites, ATL/CComObject/process tests, DirectCompute shader compile/regeneration, editor checks, app/interop and both Vulkan CLI builds.
+- Linux passed portable, management, engine-manifest and Stage 3 suites under ASan/UBSan.
+- Patch 55 artifacts: x64 ID `17521107779`, 39,505,492 bytes, SHA-256 `9c7f6df165bff6ed06fc097ee099daf305b9cd2429d2e7df17e80a6f986aa991`; source ID `17521885984`, 13,792,545 bytes, SHA-256 `74d55ce2108cc0cb149965f20644c4feb8f7752375d700ff69118a1943c5a161`. Both expire January 21, 2027.
+- Patch 55 extracts built-in VAD packed-to-source mapping for segment, token, DTW and uncertain-interval timestamps into WTL-free `BuiltinVadTimeline.h`; the original cut-boundary rule, source clamp, zero DTW start and missing-start sentinel are retained.
+- Run #350 failed only because Patch 55 redundantly edited a manifest already copied into the clean build from the candidate branch. The patch was corrected by removing that manifest hunk; run #351 validated the corrected patch. Keep #350 in failure history as a resolved replay issue, not a C++ regression.
+- CI does not validate real audio accuracy or the user's physical GPU.
 
 ### Immediate continuation
-1. Inspect the Patch 55 Actions run and logs; fix only demonstrated issues.
-2. On success, record exact commit, run and artifact IDs in this handoff/testing status.
-3. Continue built-in engine extraction incrementally while preserving the DirectCompute path.
-4. Keep Persian/English/music accuracy and real >45-minute RTX 3050 Ti restart/resume as unverified device gates until performed.
-
-
+1. Inspect the corrected Patch 56 workflow run and its Windows/Linux jobs.
+2. On completion, record its exact commit, job outcomes, artifact IDs/digests and any failure/correction.
+3. Continue extracting the built-in DirectCompute/DTW/audio-verification boundary without moving inference to CPU.
+4. Keep Persian/English/music calibration and actual >45-minute RTX 3050 Ti restart/resume as unverified device gates.
 ### Patch 55 first validation attempt and correction — December 22, 2026
 - [Reliability workflow #350](https://github.com/soul7hu/WhisperDesktop/actions/runs/50996061096), source commit `0bc4c64c4424f73471e18ac881d224b385ed61f5`.
 - Linux portable, management, engine-manifest and Stage 3 tests all passed under ASan/UBSan.
 - Windows applied patches 01–54 and then rejected Patch 55 at `patches/expected-files.txt:11`. This was a patch-stack bookkeeping issue, not a C++ compilation or test failure: the workflow copies the candidate branch's final `expected-files.txt` into the clean build directory before applying numbered patches, so the new `BuiltinVadTimeline.h` manifest entry was already present when Patch 55 tried to insert it again.
 - Correction: leave the updated manifest in the branch, but remove the redundant `patches/expected-files.txt` diff from Patch 55. The manifest entry remains required for exact source parity; only the duplicate replay-time mutation is removed.
 - The next full reliability run must validate the corrected Patch 55. Keep #350 in the failure/correction history; do not call Patch 55 green until the corrected run succeeds.
+
+
+## 29. Patch 56 — built-in Whisper VAD policy extraction (source candidate)
+
+### Source and correction checkpoints
+- Initial source commit: `ff31292e6564b5520f92e00f734207f1cf732aa4`.
+- Patch replay correction commit: `436cbbcc3422f365c6b8defa86ba176c8d52a756` (parent `ff31292e6564b5520f92e00f734207f1cf732aa4)); this changes only the numbered Patch 56 diff to include normal context around each hunk.
+- New helper: `Examples/WhisperDesktop/BuiltinVadPolicy.h`.
+- Updated `TranscribeDlg::transcribeBuiltin` to delegate detection outcome, plan selection, packed-run failure and no-word result decisions to the helper.
+- Added portable policy cases to `Tools/PortableTests/Stage3Tests.cpp`; added the helper to the Visual Studio project/filter and candidate manifest; added `patches/56-builtin-vad-policy-extraction.patch` and the workflow replay step.
+
+### Decisions preserved
+- Cancelled detection exits; failed detection falls back to original full-file Whisper.
+- Empty speech regions and insufficient expected savings retain their separate existing fallback messages.
+- Failed packed inference returns Cancelled when Stop is active, otherwise falls back to full-file Whisper.
+- A successful packed run continues to expose its partial result even if Stop arrives during the run, matching the prior behavior. The outer job coordinator and output transaction still prevent a cancelled result from being published.
+- A packed result with no segments falls back to full-file Whisper unless Stop is active.
+- No Silero ONNX algorithm, VAD packing, timestamp mapping, DirectCompute inference, DTW, audio verification, Vulkan/CrispASR behavior, result editor or output-transaction code is intentionally changed.
+
+### Patch 56 validation failure #352 and correction
+- [Reliability workflow #352](https://github.com/soul7hu/WhisperDesktop/actions/runs/51003011556), source commit `ff31292e6564b5520f92e00f734207f1cf732aa4`.
+- Linux portable, management, engine-manifest and Stage 3 tests all passed under ASan/UBSan, including the new VAD policy tests.
+- Windows replayed patches 01–55 successfully, then rejected Patch 56 because the hunks in TranscribeDlg.cpp, Stage3Tests.cpp, the Visual Studio project and filters had no surrounding context. Windows stopped before exact source comparison, app build, both Vulkan CLI builds and artifacts.
+- Correction: regenerate Patch 56 with three lines of unchanged context around every modified block. No policy logic, tests or candidate application source was altered in this correction.
+- Corrected patch commit: `436cbbcc3422f365c6b8defa86ba176c8d52a756`.
+
+### Current validation state — run #353
+- [Reliability workflow #353](https://github.com/soul7hu/WhisperDesktop/actions/runs/51004027113) is running at corrected commit `436cbbcc3422f365c6b8defa86ba176c8d52a756`.
+- Linux ASan/UBSan job `157463740407`: success; all portable, management, engine-manifest and Stage 3 suites passed.
+- Windows x64 job `157463739847`: clean replay patches 01–56 and exact source comparison passed; DTW capture/alignment, ATL/CComObject tests, ONNX/VAD setup, DirectCompute shader compile/regeneration, editor JS checks, main app and managed wrappers passed. The classic whisper.cpp Vulkan CLI build is currently in progress; transcribe.cpp Vulkan, artifact collection and uploads remain pending.
+- Do not mark Patch 56 CI-validated until both jobs complete and the expected artifacts are present.
+
+### Next action
+Inspect run #353 to completion, update this handoff and TESTING-STATUS.md with the final commit/jobs/artifacts, then continue the next built-in engine boundary. Do not rely on chat history when resuming.
