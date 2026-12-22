@@ -291,3 +291,14 @@ The first candidate commit `a159b6d8692702313b84c3a54fc4c98b011cd1ef` was correc
 - Patch correction commit: `b2534b2e63e208a6604ea8029b0a88738f02406a`, message `Regenerate Patch 61 whole-file hunks for clean replay`. It changes only `patches/61-vulkan-cue-serializer-integration.patch`; source implementation and tests are unchanged. The serializer and workflow portions now use exact whole-file hunks; TranscribeDlg and portable-test hunks remain unchanged. The regenerated patch contains 4 file sections and is 100,403 bytes.
 - Corrected validation: [workflow #362](https://github.com/soul7hu/WhisperDesktop/actions/runs/51088198827), source/replay commit `b2534b2e63e208a6604ea8029b0a88738f02406a`. At handoff time, Windows job `157750899003` and Linux job `157750899812` were running their initial portable-test steps; patch replay and exact source parity were still pending.
 - Keep Patch 60/run #359 as the latest fully validated checkpoint until #362 passes ordered replay, exact source parity, portable and sanitizer tests, Windows builds, optional engine builds and both artifacts.
+
+
+
+## Patch 61 replay recovery — authoritative correction for run #363 (December 22, 2026)
+
+- Run [#361](https://github.com/soul7hu/WhisperDesktop/actions/runs/51087478667) failed Windows clean reconstruction at two compact diff hunks (`TranscriptSerializer.h` and the workflow file). Linux ASan/UBSan and full portable tests passed.
+- Run [#362](https://github.com/soul7hu/WhisperDesktop/actions/runs/51088198827) showed the serializer whole-file hunk now applies, but the workflow-file hunk still failed. The reason is the clean-build script: before replaying numbered patches, it copies the *current candidate branch's* `.github/workflows/reliability-test.yml` into the pinned worktree. That copied file already contains the `Apply-Patch patch61` invocation, so patch 61 must **not** attempt to modify the workflow file a second time.
+- Corrective patch-only commit: `be3e61b127831054771498e616fb3ad6436a014a`. The numbered patch now contains only the three actual source/test files: `TranscriptSerializer.h`, `TranscribeDlg.cpp`, and `Tools/PortableTests/main.cpp`. It removes the redundant workflow-file section; the live workflow itself still contains the patch61 replay step.
+- New clean-replay candidate: [workflow #363](https://github.com/soul7hu/WhisperDesktop/actions/runs/51088753688), commit `be3e61b127831054771498e616fb3ad6436a014a`, queued at the time of this note.
+- The implementation remains the same: owned `TranscriptModel::Cue` is adapted losslessly to `CueView`; Vulkan's intermediate Whisper `sSegment` copy is removed; portable tests compare output bytes for Text, timestamped Text, SRT and WebVTT.
+- Keep Patch 60/run #359 as the latest fully validated checkpoint until run #363 passes clean replay, source parity, portable/sanitizer tests, Windows builds, optional engines and both artifacts.
