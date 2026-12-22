@@ -186,3 +186,8 @@ a routine update.
 - Report artifact [17567730188](https://github.com/soul7hu/WhisperDesktop/actions/runs/51105471221/artifacts/17567730188), 2,798 bytes, SHA-256 `46058af02898c711e950baa40391e7a9d6c07955b3fc20c3090f564a00047e3a`.
 - The watcher reported zero failed checks. Keep upstream findings review-only; do not infer an upgrade is required from the presence of a new development commit.
 - No model, source, engine or runtime pins were changed by this watcher run.
+
+
+## 13. Patch 64 reliability checkpoint — December 22, 2026
+
+Patch 64 was validated in [reliability run #368](https://github.com/soul7hu/WhisperDesktop/actions/runs/51105471575) with Windows x64 and Linux ASan/UBSan success. This is not an upstream dependency update; no engine/model/runtime pins were changed by Patch 64. The run also verified the source archive packaging fix that includes all seven project handoffs in the nested source ZIP.

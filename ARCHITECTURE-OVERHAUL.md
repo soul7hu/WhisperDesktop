@@ -374,3 +374,12 @@ Patch 64 is the next narrow serializer optimization after Patch 63/run #367 pass
 Patch 64 (`9e02868c647dde489ae6ea8580a159ff3baa31c0`) now reuses the serializer line buffer across cues and appends timestamps and unsigned numbers directly. It removes explicit per-cue string-return temporaries while preserving the public writer adapter APIs. Portable golden tests cover all four output formats, exact CRLF/BOM output, timestamp boundaries through maximum `uint64_t`, and synchronous sink early stop.
 
 [Run #368](https://github.com/soul7hu/WhisperDesktop/actions/runs/51105471575) is in progress: Windows has passed initial portable logic and is setting up .NET; Linux has passed management-layer tests and is compiling Stage 3 tests under sanitizers. Run #367/Patch 63 remains the last green checkpoint until full run #368 succeeds. No measured performance improvement is claimed.
+
+
+## Authoritative Patch 64 checkpoint — December 22, 2026
+
+Patch 64 (`9e02868c647dde489ae6ea8580a159ff3baa31c0`) passed [reliability run #368](https://github.com/soul7hu/WhisperDesktop/actions/runs/51105471575). Both Windows x64 and Linux ASan/UBSan jobs passed. Clean replay of patches 01–64 and exact source parity passed; golden serializer boundary tests, DTW/ATL, DirectCompute, editor, native app/managed builds, both optional Vulkan CLIs and uploads succeeded. The source ZIP continuity fix was verified: all seven handoff files are present in its nested archive. The x64 package's CLI hashes match `engines.manifest`. See `PROJECT-HANDOFF.md` §46.
+
+## Patch 65 — serializer benchmark (design only)
+
+Measure whether Patch 64 reduces allocations and improves throughput compared with the pre-Patch64 serializer. Use a separate opt-in benchmark, prebuilt identical cue data, and a non-allocating byte/hash sink. Require byte parity; warm both paths and report repeated median/spread, throughput and allocation counts/bytes if counted portably. Do not add a timing threshold to the main reliability CI, and do not claim a performance gain without measurements. Patch 65 is not implemented.

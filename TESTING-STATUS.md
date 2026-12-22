@@ -3,14 +3,14 @@
 Last reconciled: 2026-12-22  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Last fully verified source commit: `d1a5443f4442f196fb0ec23f80bbef0a80b804fe` (Patch 63; workflow #367 succeeded). Current unverified candidate: Patch 64, `9e02868c647dde489ae6ea8580a159ff3baa31c0`, workflow #368.
+Last fully verified source commit: `9e02868c647dde489ae6ea8580a159ff3baa31c0` (Patch 64; workflow #368 succeeded).
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Live `master` is `b90dbff945b284460d75eb6087b29cd55e5d868c` and contains the v1.0.0 resource-version update; candidate version is also 1.0.0 and run #354 exact parity passed.
 
 This branch is a **test candidate**, not a stable release. `master` remains untouched.
 
 ## Latest CI evidence
 
-- **Latest fully green source build:** [reliability workflow #367](https://github.com/soul7hu/WhisperDesktop/actions/runs/51099081012), source commit `d1a5443f4442f196fb0ec23f80bbef0a80b804fe` (patches 01–63). Windows x64 artifact `17564697582`, SHA-256 `7be70629a3474c5b8a4c63976fc70974031ac4b3f8e07955e5845ca2af9138cf`; source wrapper `17565096954`, SHA-256 `281393e33cc991337a0131ee90c53f3a3e8eddd5e29f1b082ce8c81ab9aaebc1`; nested source `ac179550f0c35ccda376a077b40d5e106e8cde4ee7dba7b012e0e2385aef6247`. All expire January 21, 2027.
+- **Latest fully green source build:** [reliability workflow #368](https://github.com/soul7hu/WhisperDesktop/actions/runs/51105471575), source commit `9e02868c647dde489ae6ea8580a159ff3baa31c0` (patches 01–64). Windows x64 artifact `17569175857`, SHA-256 `206ffae37e151a9a6255db769ced432abea4f6ed6eecf83e7e64c0d215621a2a`; source wrapper `17567762734`, SHA-256 `f02478ccf8b42a3e06827ec5d3f79e0d03ead1efa2c8f7bf18a829aac1ec12bb`; nested source `fb95b38245f83b26d8467454f12df85501ae31ed1301de8426a2c3699094fa14`. All expire January 21, 2027.
 - **Historical status snapshot (superseded):** the earlier note for workflow #355 captured it before completion. Run #355 later passed; Patch 58's final evidence appears in its validated section below. The latest green source is now Patch 63/run #367.
 - Windows run #349 cleanly replayed patches 01–54 from the pinned `master` baseline, passed exact source comparison, portable logic, both DTW suites, ATL/CComObject/process tests, ONNX/VAD setup, DirectCompute shader compile/regeneration, source packaging, WebView2/editor validation, main app/examples and managed interop builds, and built both Vulkan CLIs.
 - Both optional Vulkan engine packages passed: classic whisper.cpp Vulkan CLI and isolated transcribe.cpp GGUF/Vulkan CLI including its `--help` smoke test.
@@ -392,3 +392,8 @@ Patch 64 is being implemented on top of Patch 63. It reuses the `writeRange` out
 ### Source archive continuity fix
 - Workflow-only commit `0c0918fc61780dfccb2d6611e5a1ea2ae7e79fbb` copies all seven continuity files from the candidate checkout into the reconstructed source archive and checks their presence. Run #368 is the first run expected to verify this packaging fix; the run #367 artifact itself remains unchanged.
 
+
+
+## Patch 65 — serializer benchmark (design only)
+
+Add an opt-in benchmark comparing the pre-Patch64 serializer and current implementation on identical prebuilt cues and a non-allocating hash/count sink. Require exact output parity before timing. Use warm-up and repeated batches; report median/spread and throughput, plus allocation counts if reliably portable. No default app integration and no CI timing pass/fail threshold. No benchmark or measured improvement exists yet.

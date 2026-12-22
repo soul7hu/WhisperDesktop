@@ -2,7 +2,7 @@
 
 Last reconciled: 2026-12-22  
 Candidate branch: `test/reliability-patches`  
-Latest fully CI-verified source commit: `d1a5443f4442f196fb0ec23f80bbef0a80b804fe` (Patch 63; run #367 succeeded). Current unverified candidate: Patch 64, `9e02868c647dde489ae6ea8580a159ff3baa31c0` (run #368).
+Latest fully CI-verified source commit: `9e02868c647dde489ae6ea8580a159ff3baa31c0` (Patch 64; run #368 succeeded).
 Pinned clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`; live `master` tip is `b90dbff945b284460d75eb6087b29cd55e5d868c` (version-only RC update to 1.0.0).
 
 This index records the review/audit work already represented in the repository. It distinguishes (a) historical review snapshots, (b) changes actually present in the current candidate patch stack, and (c) validation that still requires real audio or the user's hardware. A finding from an old report is not automatically a current bug.
@@ -368,3 +368,10 @@ Patch 63/run #367 is the latest fully validated checkpoint. Patch 64 is now bein
 Patch 64 source commit `9e02868c647dde489ae6ea8580a159ff3baa31c0` reuses one `writeRange` line buffer, appends timestamp components directly and uses a bounded 20-byte stack buffer for decimal unsigned values. It adds portable golden tests for all four formats, hour rollover, 100+ hour timestamps, maximum `uint64_t` time and early sink stop. Existing adapter APIs and word-level SRT/DTW remain unchanged.
 
 [Run #368](https://github.com/soul7hu/WhisperDesktop/actions/runs/51105471575) is in progress. Windows job `157811607078` passed initial portable logic tests and was setting up .NET SDK. Linux job `157811606062` compiled the portable tests, passed management-layer tests and was compiling Stage 3 tests under ASan/UBSan. Patch 63/run #367 remains the latest fully validated checkpoint until #368 completes.
+
+
+## December 22, 2026 — Patch 64 final validation review
+
+[Reliability run #368](https://github.com/soul7hu/WhisperDesktop/actions/runs/51105471575) succeeded at source commit `9e02868c647dde489ae6ea8580a159ff3baa31c0`. Windows x64 job `157811607078` and Linux ASan/UBSan job `157811606062` passed. Patches 01–64 replayed from the pinned baseline with exact source parity; portable timestamp-boundary golden tests, DTW/ATL, DirectCompute, editor, app/interop, both Vulkan CLIs and both artifacts passed. The source artifact's nested ZIP was inspected and contains all seven continuity files. The x64 archive contains both CLIs and their actual hashes match `engines.manifest`. Full metadata is in `PROJECT-HANDOFF.md` §46.
+
+Patch 65 should measure—not assume—the effect of Patch 64. Use a benchmark-only pre-Patch64 reference implementation, identical cue input, a non-allocating sink and byte/hash parity. Report repeated-run medians/spread and allocation metrics where portable; do not make hosted-runner timing a CI gate.
