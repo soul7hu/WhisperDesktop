@@ -3,7 +3,8 @@
 Last reviewed: 2026-12-22
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
-Last verified implementation checkpoint: `bbe97c0dc63e8730d30a84815cb5cb2654e1a6a1` (patches 01–52; Patch 52 CI-validated by run #341)
+Last fully CI-verified checkpoint: `4511264890399f9236543ca11c4524766a3399c6` (patches 01–54; run #349 succeeded).
+Current implementation candidate: Patch 55 — built-in Whisper VAD timeline extraction (validation pending).
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`
 
 This is the living continuity record for every future work session. `ARCHITECTURE-OVERHAUL.md` is the governing implementation blueprint; this file records what was actually done, exact commits/patches, test evidence, failures, open risks, and the next action. Update this handoff at every completed logical step and before ending a work session. It complements `TESTING-STATUS.md`, `REVIEWS-AND-AUDITS.md`, `RELIABILITY_NOTES.md`, and the numbered patch history. When resuming in a new conversation, read this file first, verify the live branch tip, then continue from its latest checkpoint.
@@ -148,7 +149,7 @@ Run #296 compiled `WhisperDesktop.exe` and `main.exe` successfully, and its Wind
 3. **Run targeted Windows tests** for >45-minute WAV chunking, interruption after several chunks, restart/resume, corrupt checkpoint, changed source/model/output/language/VAD profile, cancellation during a child process, and no replacement of an existing transcript.
 4. **Measure performance on the user's actual GPU** before changing chunk duration, overlap, engine selection, or the per-chunk CLI process model. Record wall time, model-load overhead, peak VRAM/RAM, and subtitle parity.
 5. **Validate actual recordings and models:** Persian tuned GGUF Q8_0 and a known supported classic `.bin`, English and Persian, silence, speech, songs/genuine refrains, Unicode/spaced paths, FLAC/WAV/MP3/Media Foundation inputs, word/segment SRT, and cancellation/restoration. Preserve DirectCompute acceleration for the built-in engine.
-6. **Return to Stage 2 after Stage 3 is stable:** deepen the callback adapters into genuinely independent engine adapters one engine at a time. Preserve existing CLI arguments, model restore behavior, GPU selection, and saved engine-specific settings.
+6. **Continue Stage 2 concrete extraction:** Patch 54 separated the two Vulkan one-shot paths. Patch 55 extracts built-in Whisper VAD timestamp restoration into a WTL-free, portable-tested helper. After Patch 55 passes CI, continue with built-in execution/post-processing boundaries one at a time; keep DirectCompute inference, DTW, VAD behavior and audio-verification semantics intact.
 7. **Complete the user-controlled engine UI:** add explicit Auto/Recommended and manual engine selection; expose availability, compatibility, backend/GPU requirements and fallback reasons; provide per-engine settings that persist independently. Route every choice through the same job, cancellation, verification and output-safety layers.
 8. Queueing, drag-and-drop, headless jobs, and a full model manager remain later additions, after the current job and engine-management paths are stable.
 9. Update this handoff after every logical implementation step and update `TESTING-STATUS.md` whenever validation status changes. Record the exact commit, patch number, changed files, tests, workflow run, artifacts, failure/correction history, remaining risks, and next step. Keep CI, source-review, and real-device/audio evidence separate.
@@ -636,3 +637,24 @@ Separate the two short-recording Vulkan CLI process/result paths without changin
 ### Validation status
 - Patch 54 is a source candidate. Full ordered replay (01–54), exact source comparison, Windows/Linux test suites, main app build, both Vulkan CLI builds and artifacts are pending. Do not treat this checkpoint as green until the complete workflow passes.
 - The last verified source checkpoint remains Patch 52 at `bbe97c0dc63e8730d30a84815cb5cb2654e1a6a1`, validated by workflow #341.
+
+
+## 28. Run #349 verified Patch 54; Patch 55 built-in timeline extraction — December 22, 2026
+
+- Active branch `test/reliability-patches`; `master` remains untouched.
+- Last fully CI-verified commit before Patch 55: `4511264890399f9236543ca11c4524766a3399c6`.
+- [Reliability workflow #349](https://github.com/soul7hu/WhisperDesktop/actions/runs/50949097261) succeeded. Both Windows x64 and Linux ASan/UBSan jobs passed.
+- Windows replayed patches 01–54 and passed exact source comparison, portable logic tests, DTW suites, ATL/CComObject/process tests, shader compile/regeneration, editor checks, app/interop builds and both Vulkan CLI builds. Both artifacts uploaded.
+- Linux passed portable, management, manifest and Stage 3 suites under ASan/UBSan.
+- Artifacts: source ID `17501794500` (13,789,004 bytes); x64 ID `17501488786` (39,505,488 bytes); both expire 2027-01-21. These are Patch 54 artifacts.
+- Patch 55 extracts the built-in VAD packed-to-source timestamp mapping from `TranscribeDlg::transcribeBuiltin` into WTL-free `BuiltinVadTimeline.h`, retaining the existing `VadPlan::toSourceTicks` boundary rule and duration clamp for segments, tokens, DTW fields and uncertain intervals.
+- Preserved: begin at a packed cut maps to the later source region; end at the cut maps to the earlier region; DTW start zero is valid; `UINT64_MAX` is the missing-start sentinel; collapsed intervals are clamped.
+- Added portable regression cases for cut ownership, source clamp, segment/token/DTW mapping, valid/missing DTW starts, uncertain intervals and collapsed segments.
+- No DirectCompute inference, audio/VAD detection, DTW algorithm, audio verification, other engine or editor behavior is changed. Patch 55 is **source candidate / CI pending**.
+- Changed files: new helper, dialog integration, Stage3 tests, Visual Studio project/filter, expected-files manifest, workflow, Patch 55, and architecture/testing/audit/handoff notes.
+
+### Immediate continuation
+1. Inspect the Patch 55 Actions run and logs; fix only demonstrated issues.
+2. On success, record exact commit, run and artifact IDs in this handoff/testing status.
+3. Continue built-in engine extraction incrementally while preserving the DirectCompute path.
+4. Keep Persian/English/music accuracy and real >45-minute RTX 3050 Ti restart/resume as unverified device gates until performed.

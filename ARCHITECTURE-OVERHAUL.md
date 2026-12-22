@@ -113,3 +113,10 @@ transcription engine on demand.
 - Stage 3 integration-test boundary: the new Windows integration test calls the extracted production runner using a synthetic 100-second WAV and injected process output, including Stop-after-checkpoint, process failure, malformed SRT, resume/reuse, merge/timestamp translation, and GGUF JSONL parsing. This targets production orchestration and storage integration, but still does not run a real model, Vulkan device, long recording, or full application restart on the user's GPU.
 
 - The WTL-free engine dispatcher owns only registry selection and the established Vulkan-Unsupported fallback. It does not own model execution, GPU selection, inference options, or backend-specific processing; those remain in their corresponding engine implementations during extraction.
+
+
+## Stage 2 — Built-in Whisper timestamp boundary (Patch 55 candidate)
+
+- Patch 55 extracts packed-to-source restoration of segment, token, DTW and uncertain-interval timestamps into WTL-free `BuiltinVadTimeline.h`.
+- Existing cut-boundary ownership, duration clamp, valid zero DTW start and missing-start sentinel are retained and portable-tested.
+- This is a narrow management/testability boundary; built-in DirectCompute inference and VAD detection are unchanged. Full Windows/Linux workflow validation is pending.

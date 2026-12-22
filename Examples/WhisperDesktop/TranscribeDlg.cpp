@@ -3,6 +3,7 @@
 #include "Utils/logger.h"
 #include "SileroVad.h"
 #include "VadPlan.h"
+#include "BuiltinVadTimeline.h"
 #include "GgufCli.h"
 #include "CrispAsrCommand.h"
 #include "CrispAsrProcessAdapter.h"
@@ -3456,27 +3457,8 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 			allTokens.assign( part->getTokens(), part->getTokens() + partLength.countTokens );
 
 		const uint64_t sourceDurationTicks = (uint64_t)sampleCount * 10'000'000ULL / vadAudioSampleRate;
-		auto toSource = [ & ]( uint64_t& ticks, bool isEnd )
-		{
-			ticks = std::min( WhisperDesktop::VadPlan::toSourceTicks( plan, ticks, isEnd ), sourceDurationTicks );
-		};
-		for( sSegment& seg : allSegments )
-		{
-			toSource( seg.time.begin.ticks, false );
-			toSource( seg.time.end.ticks, true );
-			if( seg.time.end.ticks < seg.time.begin.ticks )
-				seg.time.end.ticks = seg.time.begin.ticks;
-		}
-		for( sToken& tok : allTokens )
-		{
-			toSource( tok.time.begin.ticks, false );
-			toSource( tok.time.end.ticks, true );
-			if( tok.timeDtw.ticks > 0 )
-				toSource( tok.timeDtw.ticks, true );
-			// Zero is a valid DTW start at the beginning of the packed audio.
-			if( tok.timeDtwStart.ticks != UINT64_MAX )
-				toSource( tok.timeDtwStart.ticks, false );
-		}
+		WhisperDesktop::BuiltinVadTimeline::remapSegments( allSegments, plan, sourceDurationTicks );
+		WhisperDesktop::BuiltinVadTimeline::remapTokens( allTokens, plan, sourceDurationTicks );
 
 		const size_t removed = sampleCount - std::min( sampleCount, WhisperDesktop::VadPlan::packedLength( plan ) );
 		transcribeArgs.vadNote.Format( L"Speech detection skipped %.0f%% of the recording (silences over 2 seconds)", 100.0 * (double)removed / (double)sampleCount );
@@ -3486,14 +3468,8 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 		CHECK_EX( context->getUncertainIntervals( packedUncertain, packedUncertainCount ) );
 		std::vector<sTimeInterval> sourceUncertain;
 		sourceUncertain.resize( packedUncertainCount );
-		for( uint32_t i = 0; i < packedUncertainCount; ++i )
-		{
-			sourceUncertain[ i ] = packedUncertain[ i ];
-			toSource( sourceUncertain[ i ].begin.ticks, false );
-			toSource( sourceUncertain[ i ].end.ticks, true );
-			if( sourceUncertain[ i ].end.ticks < sourceUncertain[ i ].begin.ticks )
-				sourceUncertain[ i ].end.ticks = sourceUncertain[ i ].begin.ticks;
-		}
+		for( uint32_t i = 0; i < packedUncertainCount; ++i ) sourceUncertain[ i ] = packedUncertain[ i ];
+		WhisperDesktop::BuiltinVadTimeline::remapIntervals( sourceUncertain, plan, sourceDurationTicks );
 		appendUncertainIntervalsNote( transcribeArgs.vadNote,
 			sourceUncertain.empty() ? nullptr : sourceUncertain.data(),
 			static_cast<uint32_t>( sourceUncertain.size() ) );

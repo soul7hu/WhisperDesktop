@@ -1,13 +1,24 @@
 #include "../../Examples/WhisperDesktop/ChunkPlan.h"
 #include "../../Examples/WhisperDesktop/JobJournal.h"
 #include "../../Examples/WhisperDesktop/GgufCli.h"
+#include "../../Examples/WhisperDesktop/BuiltinVadTimeline.h"
 #include <cstdio>
+#include <limits>
 #include <string>
 #include <vector>
 
 using namespace WhisperDesktop;
 static int failures = 0;
 #define CHECK(x) do { if(!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); ++failures; } } while(0)
+
+namespace
+{
+	struct TimelineTestTick { std::uint64_t ticks = 0; };
+	struct TimelineTestSpan { TimelineTestTick begin, end; };
+	struct TimelineTestSegment { TimelineTestSpan time; };
+	struct TimelineTestToken { TimelineTestSpan time; TimelineTestTick timeDtw, timeDtwStart; };
+	struct TimelineTestInterval { TimelineTestTick begin, end; };
+}
 
 int main()
 {
@@ -31,6 +42,46 @@ int main()
 	CHECK( oddOverlap.size() == 3 );
 	for( std::size_t index = 1; index < oddOverlap.size(); ++index )
 		CHECK( oddOverlap[ index - 1 ].coreEndTicks == oddOverlap[ index ].coreBeginTicks );
+
+	// Built-in Whisper VAD packed-time mapping: cut boundaries, DTW sentinels,
+	// interval clamping and source-duration clamping stay independent of the GPU engine.
+	const std::uint64_t ticksPerSample = second / VadPlan::sampleRate;
+	const BuiltinVadTimeline::Plan vadPlan{ { 100, 0, 100 }, { 1000, 120, 100 } };
+	const std::uint64_t vadSourceDuration = 2000 * ticksPerSample;
+	CHECK( BuiltinVadTimeline::toSourceTicks( vadPlan, 120 * ticksPerSample, false, vadSourceDuration ) == 1000 * ticksPerSample );
+	CHECK( BuiltinVadTimeline::toSourceTicks( vadPlan, 120 * ticksPerSample, true, vadSourceDuration ) == 200 * ticksPerSample );
+	CHECK( BuiltinVadTimeline::toSourceTicks( vadPlan, 220 * ticksPerSample, false, 1050 * ticksPerSample ) == 1050 * ticksPerSample );
+	std::vector<TimelineTestSegment> timelineSegments( 1 );
+	timelineSegments[ 0 ].time.begin.ticks = 120 * ticksPerSample;
+	timelineSegments[ 0 ].time.end.ticks = 130 * ticksPerSample;
+	BuiltinVadTimeline::remapSegments( timelineSegments, vadPlan, vadSourceDuration );
+	CHECK( timelineSegments[ 0 ].time.begin.ticks == 1000 * ticksPerSample );
+	CHECK( timelineSegments[ 0 ].time.end.ticks == 1010 * ticksPerSample );
+	std::vector<TimelineTestToken> timelineTokens( 1 );
+	timelineTokens[ 0 ].time.begin.ticks = 125 * ticksPerSample;
+	timelineTokens[ 0 ].time.end.ticks = 130 * ticksPerSample;
+	timelineTokens[ 0 ].timeDtw.ticks = 140 * ticksPerSample;
+	timelineTokens[ 0 ].timeDtwStart.ticks = 0;
+	BuiltinVadTimeline::remapTokens( timelineTokens, vadPlan, vadSourceDuration );
+	CHECK( timelineTokens[ 0 ].time.begin.ticks == 1005 * ticksPerSample );
+	CHECK( timelineTokens[ 0 ].time.end.ticks == 1010 * ticksPerSample );
+	CHECK( timelineTokens[ 0 ].timeDtw.ticks == 1020 * ticksPerSample );
+	CHECK( timelineTokens[ 0 ].timeDtwStart.ticks == 100 * ticksPerSample );
+	std::vector<TimelineTestToken> missingDtwStart( 1 );
+	missingDtwStart[ 0 ].timeDtwStart.ticks = ( std::numeric_limits<std::uint64_t>::max )();
+	BuiltinVadTimeline::remapTokens( missingDtwStart, vadPlan, vadSourceDuration );
+	CHECK( missingDtwStart[ 0 ].timeDtwStart.ticks == ( std::numeric_limits<std::uint64_t>::max )() );
+	std::vector<TimelineTestInterval> timelineIntervals( 1 );
+	timelineIntervals[ 0 ].begin.ticks = 119 * ticksPerSample;
+	timelineIntervals[ 0 ].end.ticks = 121 * ticksPerSample;
+	BuiltinVadTimeline::remapIntervals( timelineIntervals, vadPlan, vadSourceDuration );
+	CHECK( timelineIntervals[ 0 ].begin.ticks == 200 * ticksPerSample );
+	CHECK( timelineIntervals[ 0 ].end.ticks == 1001 * ticksPerSample );
+	std::vector<TimelineTestSegment> collapsedBoundary( 1 );
+	collapsedBoundary[ 0 ].time.begin.ticks = 120 * ticksPerSample;
+	collapsedBoundary[ 0 ].time.end.ticks = 120 * ticksPerSample;
+	BuiltinVadTimeline::remapSegments( collapsedBoundary, vadPlan, vadSourceDuration );
+	CHECK( collapsedBoundary[ 0 ].time.end.ticks == collapsedBoundary[ 0 ].time.begin.ticks );
 
 	std::vector<Chunking::ChunkResult> results( plan.size() );
 	results[0].successful = true;

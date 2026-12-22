@@ -3,14 +3,14 @@
 Last reconciled: 2026-12-22  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Candidate commit at reconciliation: `bbe97c0dc63e8730d30a84815cb5cb2654e1a6a1`  
+Last fully verified commit before the current candidate: `4511264890399f9236543ca11c4524766a3399c6`  
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (`master`, v1.0.0)
 
 This branch is a **test candidate**, not a stable release. `master` remains untouched.
 
 ## Latest CI evidence
 
-- **Last fully green source build:** [reliability workflow #341](https://github.com/soul7hu/WhisperDesktop/actions/runs/50941874143), commit `bbe97c0dc63e8730d30a84815cb5cb2654e1a6a1` (patches 01–52). Patch 54 is the current, not-yet-validated source candidate.
+- **Latest fully green source build:** [reliability workflow #349](https://github.com/soul7hu/WhisperDesktop/actions/runs/50949097261), commit `4511264890399f9236543ca11c4524766a3399c6` (patches 01–54). Patch 55 is the current source candidate and is pending validation.
 - Windows cleanly replayed patches 01–52 from the pinned `master` baseline, passed exact source comparison, portable logic, both DTW suites, ATL/CComObject tests, ONNX/VAD setup, DirectCompute shader compile/regeneration, source packaging, WebView2/editor validation, main app/examples and managed interop builds.
 - Both optional Vulkan engine packages passed: classic whisper.cpp Vulkan CLI and isolated transcribe.cpp GGUF/Vulkan CLI including its `--help` smoke test.
 - Linux passed the portable, management-layer, engine-manifest and Stage 3 suites under ASan/UBSan.
@@ -119,3 +119,10 @@ The two-layout CrispASR install lookup now lives in WTL-free `CrispAsrEngineLoca
 - The GGUF path owns the transcribe.cpp batch-JSONL command, strict one-header/one-result parser, stage progress and complete-result requirement.
 - The dialog still owns audio preparation, VAD, model restoration, audio verification, fallback and final output transaction. Both engines continue to share `VulkanChunkRunner` for long recordings and resume.
 - Portable tests were added for each process contract. The next full reliability workflow must validate patch replay, exact source equality, Windows app/CLI builds, Linux ASan/UBSan and artifact uploads before this stage can be marked complete.
+
+
+## Patch 55 — built-in VAD timestamp restoration (validation pending)
+
+- Packed-to-original timestamp restoration from `TranscribeDlg::transcribeBuiltin` now resides in `BuiltinVadTimeline.h`.
+- Segment/token/DTW/uncertain-interval mappings, source clamp, cut-boundary ownership, zero DTW start and missing-start sentinel are portable-tested.
+- Added project/filter, manifest and ordered workflow entries. Patch 55 has not yet passed Windows/Linux CI; no real GPU/audio validation is claimed.

@@ -135,3 +135,9 @@ Patch 40 is fully validated by successful run #313, including both Vulkan CLI bu
 
 
 Patch 41 passed the current main Windows reliability workflow (run #314) and the separate source/upstream validation. Patch 42 is the next candidate, with search-order and install-presence regression coverage; full CI is pending.
+
+
+## Current handoff checkpoint — December 22, 2026
+
+- Patch 54 passed reliability workflow #349 at `4511264890399f9236543ca11c4524766a3399c6`; both CI jobs and both artifacts succeeded.
+- Patch 55 is the current built-in Whisper VAD timestamp extraction candidate. Its full workflow is pending.

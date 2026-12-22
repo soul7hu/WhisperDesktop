@@ -1,0 +1,235 @@
+diff --git a/Examples/WhisperDesktop/BuiltinVadTimeline.h b/Examples/WhisperDesktop/BuiltinVadTimeline.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/BuiltinVadTimeline.h
+@@ -0,0 +1,48 @@
++#pragma once
++#include "VadPlan.h"
++#include <algorithm>
++#include <cstdint>
++#include <limits>
++#include <vector>
++
++namespace WhisperDesktop { namespace BuiltinVadTimeline
++{
++	using Plan = std::vector<VadPlan::Chunk>;
++	inline std::uint64_t toSourceTicks( const Plan& plan, std::uint64_t ticks, bool isEnd, std::uint64_t sourceDurationTicks ) noexcept
++	{
++		return ( std::min )( VadPlan::toSourceTicks( plan, ticks, isEnd ), sourceDurationTicks );
++	}
++	template<class Segment>
++	inline void remapSegment( Segment& segment, const Plan& plan, std::uint64_t sourceDurationTicks ) noexcept
++	{
++		segment.time.begin.ticks = toSourceTicks( plan, segment.time.begin.ticks, false, sourceDurationTicks );
++		segment.time.end.ticks = toSourceTicks( plan, segment.time.end.ticks, true, sourceDurationTicks );
++		if( segment.time.end.ticks < segment.time.begin.ticks ) segment.time.end.ticks = segment.time.begin.ticks;
++	}
++	template<class Token>
++	inline void remapToken( Token& token, const Plan& plan, std::uint64_t sourceDurationTicks ) noexcept
++	{
++		token.time.begin.ticks = toSourceTicks( plan, token.time.begin.ticks, false, sourceDurationTicks );
++		token.time.end.ticks = toSourceTicks( plan, token.time.end.ticks, true, sourceDurationTicks );
++		if( token.timeDtw.ticks > 0 ) token.timeDtw.ticks = toSourceTicks( plan, token.timeDtw.ticks, true, sourceDurationTicks );
++		// Zero is a valid DTW start; UINT64_MAX is the "no start" sentinel.
++		if( token.timeDtwStart.ticks != ( std::numeric_limits<std::uint64_t>::max )() )
++			token.timeDtwStart.ticks = toSourceTicks( plan, token.timeDtwStart.ticks, false, sourceDurationTicks );
++	}
++	template<class Interval>
++	inline void remapInterval( Interval& interval, const Plan& plan, std::uint64_t sourceDurationTicks ) noexcept
++	{
++		interval.begin.ticks = toSourceTicks( plan, interval.begin.ticks, false, sourceDurationTicks );
++		interval.end.ticks = toSourceTicks( plan, interval.end.ticks, true, sourceDurationTicks );
++		if( interval.end.ticks < interval.begin.ticks ) interval.end.ticks = interval.begin.ticks;
++	}
++	template<class Range>
++	inline void remapSegments( Range& segments, const Plan& plan, std::uint64_t sourceDurationTicks ) noexcept
++	{ for( auto& segment : segments ) remapSegment( segment, plan, sourceDurationTicks ); }
++	template<class Range>
++	inline void remapTokens( Range& tokens, const Plan& plan, std::uint64_t sourceDurationTicks ) noexcept
++	{ for( auto& token : tokens ) remapToken( token, plan, sourceDurationTicks ); }
++	template<class Range>
++	inline void remapIntervals( Range& intervals, const Plan& plan, std::uint64_t sourceDurationTicks ) noexcept
++	{ for( auto& interval : intervals ) remapInterval( interval, plan, sourceDurationTicks ); }
++} }
+
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -4,3 +4,4 @@
+ #include "SileroVad.h"
+-#include "VadPlan.h"
++#include "VadPlan.h"
++#include "BuiltinVadTimeline.h"
+ #include "GgufCli.h"
+@@ -3456,26 +3457,7 @@
+ 			allTokens.assign( part->getTokens(), part->getTokens() + partLength.countTokens );
+ 
+-		const uint64_t sourceDurationTicks = (uint64_t)sampleCount * 10'000'000ULL / vadAudioSampleRate;
+-		auto toSource = [ & ]( uint64_t& ticks, bool isEnd )
+-		{
+-			ticks = std::min( WhisperDesktop::VadPlan::toSourceTicks( plan, ticks, isEnd ), sourceDurationTicks );
+-		};
+-		for( sSegment& seg : allSegments )
+-		{
+-			toSource( seg.time.begin.ticks, false );
+-			toSource( seg.time.end.ticks, true );
+-			if( seg.time.end.ticks < seg.time.begin.ticks )
+-				seg.time.end.ticks = seg.time.begin.ticks;
+-		}
+-		for( sToken& tok : allTokens )
+-		{
+-			toSource( tok.time.begin.ticks, false );
+-			toSource( tok.time.end.ticks, true );
+-			if( tok.timeDtw.ticks > 0 )
+-				toSource( tok.timeDtw.ticks, true );
+-			// Zero is a valid DTW start at the beginning of the packed audio.
+-			if( tok.timeDtwStart.ticks != UINT64_MAX )
+-				toSource( tok.timeDtwStart.ticks, false );
+-		}
++		const uint64_t sourceDurationTicks = (uint64_t)sampleCount * 10'000'000ULL / vadAudioSampleRate;
++		WhisperDesktop::BuiltinVadTimeline::remapSegments( allSegments, plan, sourceDurationTicks );
++		WhisperDesktop::BuiltinVadTimeline::remapTokens( allTokens, plan, sourceDurationTicks );
+ 
+ 		const size_t removed = sampleCount - std::min( sampleCount, WhisperDesktop::VadPlan::packedLength( plan ) );
+@@ -3487,12 +3469,6 @@
+ 		std::vector<sTimeInterval> sourceUncertain;
+ 		sourceUncertain.resize( packedUncertainCount );
+-		for( uint32_t i = 0; i < packedUncertainCount; ++i )
+-		{
+-			sourceUncertain[ i ] = packedUncertain[ i ];
+-			toSource( sourceUncertain[ i ].begin.ticks, false );
+-			toSource( sourceUncertain[ i ].end.ticks, true );
+-			if( sourceUncertain[ i ].end.ticks < sourceUncertain[ i ].begin.ticks )
+-				sourceUncertain[ i ].end.ticks = sourceUncertain[ i ].begin.ticks;
+-		}
++		for( uint32_t i = 0; i < packedUncertainCount; ++i ) sourceUncertain[ i ] = packedUncertain[ i ];
++		WhisperDesktop::BuiltinVadTimeline::remapIntervals( sourceUncertain, plan, sourceDurationTicks );
+ 		appendUncertainIntervalsNote( transcribeArgs.vadNote,
+ 			sourceUncertain.empty() ? nullptr : sourceUncertain.data(),
+
+diff --git a/Tools/PortableTests/Stage3Tests.cpp b/Tools/PortableTests/Stage3Tests.cpp
+--- a/Tools/PortableTests/Stage3Tests.cpp
++++ b/Tools/PortableTests/Stage3Tests.cpp
+@@ -1,7 +1,9 @@
+-#include "../../Examples/WhisperDesktop/ChunkPlan.h"
+-#include "../../Examples/WhisperDesktop/JobJournal.h"
+-#include "../../Examples/WhisperDesktop/GgufCli.h"
+-#include <cstdio>
+-#include <string>
+-#include <vector>
++#include "../../Examples/WhisperDesktop/ChunkPlan.h"
++#include "../../Examples/WhisperDesktop/JobJournal.h"
++#include "../../Examples/WhisperDesktop/GgufCli.h"
++#include "../../Examples/WhisperDesktop/BuiltinVadTimeline.h"
++#include <cstdio>
++#include <limits>
++#include <string>
++#include <vector>
+ 
+@@ -10,5 +12,14 @@
+ #define CHECK(x) do { if(!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); ++failures; } } while(0)
+ 
+-int main()
++namespace
++{
++	struct TimelineTestTick { std::uint64_t ticks = 0; };
++	struct TimelineTestSpan { TimelineTestTick begin, end; };
++	struct TimelineTestSegment { TimelineTestSpan time; };
++	struct TimelineTestToken { TimelineTestSpan time; TimelineTestTick timeDtw, timeDtwStart; };
++	struct TimelineTestInterval { TimelineTestTick begin, end; };
++}
++
++int main()
+ {
+ 	const std::uint64_t second = Chunking::ticksPerSecond;
+@@ -30,6 +41,46 @@
+ 	const auto oddOverlap = Chunking::makePlan( 100, 50, 5 );
+ 	CHECK( oddOverlap.size() == 3 );
+-	for( std::size_t index = 1; index < oddOverlap.size(); ++index )
+-		CHECK( oddOverlap[ index - 1 ].coreEndTicks == oddOverlap[ index ].coreBeginTicks );
++	for( std::size_t index = 1; index < oddOverlap.size(); ++index )
++		CHECK( oddOverlap[ index - 1 ].coreEndTicks == oddOverlap[ index ].coreBeginTicks );
++
++	// Built-in Whisper VAD packed-time mapping: cut boundaries, DTW sentinels,
++	// interval clamping and source-duration clamping stay independent of the GPU engine.
++	const std::uint64_t ticksPerSample = second / VadPlan::sampleRate;
++	const BuiltinVadTimeline::Plan vadPlan{ { 100, 0, 100 }, { 1000, 120, 100 } };
++	const std::uint64_t vadSourceDuration = 2000 * ticksPerSample;
++	CHECK( BuiltinVadTimeline::toSourceTicks( vadPlan, 120 * ticksPerSample, false, vadSourceDuration ) == 1000 * ticksPerSample );
++	CHECK( BuiltinVadTimeline::toSourceTicks( vadPlan, 120 * ticksPerSample, true, vadSourceDuration ) == 200 * ticksPerSample );
++	CHECK( BuiltinVadTimeline::toSourceTicks( vadPlan, 220 * ticksPerSample, false, 1050 * ticksPerSample ) == 1050 * ticksPerSample );
++	std::vector<TimelineTestSegment> timelineSegments( 1 );
++	timelineSegments[ 0 ].time.begin.ticks = 120 * ticksPerSample;
++	timelineSegments[ 0 ].time.end.ticks = 130 * ticksPerSample;
++	BuiltinVadTimeline::remapSegments( timelineSegments, vadPlan, vadSourceDuration );
++	CHECK( timelineSegments[ 0 ].time.begin.ticks == 1000 * ticksPerSample );
++	CHECK( timelineSegments[ 0 ].time.end.ticks == 1010 * ticksPerSample );
++	std::vector<TimelineTestToken> timelineTokens( 1 );
++	timelineTokens[ 0 ].time.begin.ticks = 125 * ticksPerSample;
++	timelineTokens[ 0 ].time.end.ticks = 130 * ticksPerSample;
++	timelineTokens[ 0 ].timeDtw.ticks = 140 * ticksPerSample;
++	timelineTokens[ 0 ].timeDtwStart.ticks = 0;
++	BuiltinVadTimeline::remapTokens( timelineTokens, vadPlan, vadSourceDuration );
++	CHECK( timelineTokens[ 0 ].time.begin.ticks == 1005 * ticksPerSample );
++	CHECK( timelineTokens[ 0 ].time.end.ticks == 1010 * ticksPerSample );
++	CHECK( timelineTokens[ 0 ].timeDtw.ticks == 1020 * ticksPerSample );
++	CHECK( timelineTokens[ 0 ].timeDtwStart.ticks == 100 * ticksPerSample );
++	std::vector<TimelineTestToken> missingDtwStart( 1 );
++	missingDtwStart[ 0 ].timeDtwStart.ticks = ( std::numeric_limits<std::uint64_t>::max )();
++	BuiltinVadTimeline::remapTokens( missingDtwStart, vadPlan, vadSourceDuration );
++	CHECK( missingDtwStart[ 0 ].timeDtwStart.ticks == ( std::numeric_limits<std::uint64_t>::max )() );
++	std::vector<TimelineTestInterval> timelineIntervals( 1 );
++	timelineIntervals[ 0 ].begin.ticks = 119 * ticksPerSample;
++	timelineIntervals[ 0 ].end.ticks = 121 * ticksPerSample;
++	BuiltinVadTimeline::remapIntervals( timelineIntervals, vadPlan, vadSourceDuration );
++	CHECK( timelineIntervals[ 0 ].begin.ticks == 200 * ticksPerSample );
++	CHECK( timelineIntervals[ 0 ].end.ticks == 1001 * ticksPerSample );
++	std::vector<TimelineTestSegment> collapsedBoundary( 1 );
++	collapsedBoundary[ 0 ].time.begin.ticks = 120 * ticksPerSample;
++	collapsedBoundary[ 0 ].time.end.ticks = 120 * ticksPerSample;
++	BuiltinVadTimeline::remapSegments( collapsedBoundary, vadPlan, vadSourceDuration );
++	CHECK( collapsedBoundary[ 0 ].time.end.ticks == collapsedBoundary[ 0 ].time.begin.ticks );
+ 
+ 	std::vector<Chunking::ChunkResult> results( plan.size() );
+
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+@@ -117,5 +117,6 @@
+     <ClInclude Include="VulkanEngineProcess.h" />
+     <ClInclude Include="WhisperCppVulkanEngine.h" />
+-    <ClInclude Include="TranscribeCppVulkanEngine.h" />
++    <ClInclude Include="TranscribeCppVulkanEngine.h" />
++    <ClInclude Include="BuiltinVadTimeline.h" />
+     <ClInclude Include="TranscriptEditor.h" />
+     <ClInclude Include="OutputPath.h" />
+
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+@@ -76,7 +76,10 @@
+       <Filter>Header Files</Filter>
+     </ClInclude>
+-    <ClInclude Include="TranscribeCppVulkanEngine.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
++    <ClInclude Include="TranscribeCppVulkanEngine.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="BuiltinVadTimeline.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
+     <ClInclude Include="TranscriptEditor.h"><Filter>Header Files</Filter></ClInclude>
+     <ClInclude Include="OutputPath.h">
+
+diff --git a/patches/expected-files.txt b/patches/expected-files.txt
+--- a/patches/expected-files.txt
++++ b/patches/expected-files.txt
+@@ -11,5 +11,6 @@
+ Examples/WhisperDesktop/AudioReview.h
+ Examples/WhisperDesktop/AudioReviewStorage.h
+-Examples/WhisperDesktop/AudioVerify.h
++Examples/WhisperDesktop/AudioVerify.h
++Examples/WhisperDesktop/BuiltinVadTimeline.h
+ Examples/WhisperDesktop/CaptureDlg.cpp
+ Examples/WhisperDesktop/ChunkPlan.h
