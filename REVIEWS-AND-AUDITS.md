@@ -196,3 +196,8 @@ Patch 58 commit `f1fa9285c7f852ac29e8605d6b3f078249faa037` extracts only repeate
 Run [#355](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496610) is in progress. Linux ASan/UBSan job `157559841703` succeeded. Windows job `157559840975` was in .NET/MSBuild setup at the latest check; clean reconstruction/patch replay, exact source parity, ATL tests, app builds, optional CLI builds and artifacts were still pending. Patch 57/run #354 remains the latest fully validated checkpoint.
 
 The source diff does not intentionally change context lifecycle, cancellation/fallback behavior, callbacks themselves, model ownership, Silero, VAD packing, DirectCompute, DTW, audio verification or output publication. No CI or real-device success is claimed until run #355 closes.
+
+
+## December 22, 2026 — upstream watcher run #60
+
+[Run #60](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496572) passed with zero failed checks and two actionable review candidates. Its 2,798-byte report artifact is `17535597067` (SHA-256 `e2fb9181fc3c7ed20f82e06e9abe631581f0903d678b6748da4321845965f413`). The findings are unchanged: review the 305-commit/296-code-path whisper.cpp development-branch delta without advancing the stable v1.9.6 pin, and review Silero VAD v6.3 without replacing v6.2.1 until model/API and audio regressions pass. Const-me has zero relevant engine-code changes; the other pinned sources are current. No pins or code were changed. See `docs/UPSTREAM_MAINTENANCE.md` §8.

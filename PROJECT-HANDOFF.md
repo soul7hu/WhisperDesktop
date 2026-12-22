@@ -719,7 +719,7 @@ The Patch 57 plan below has been implemented and committed as `57e100e7dc763de3b
 - No real-audio, GPU-performance or user-device behavior is claimed from this source change.
 
 ### Next implementation boundary
-Continue with the next built-in Whisper execution boundary only after Patch 57 passes the complete workflow. Preserve DirectCompute inference and the current audio-verification semantics; keep each extraction narrow and independently tested.
+This Patch 57 gate passed in workflow #354. Patch 58 is the current candidate; see §32 for its scope and active run #355. Preserve DirectCompute inference and current audio-verification semantics; keep each extraction narrow and independently tested.
 
 
 ### Run #354 — Patch 57 validation (fully CI-validated)
@@ -742,7 +742,7 @@ Continue with the next built-in Whisper execution boundary only after Patch 57 p
 
 ## 32. Patch 58 — built-in Whisper decode-parameter configuration
 
-## Patch 58 — built-in Whisper decode-parameter configuration (source candidate; run #355 pending)
+### Source candidate and CI status
 
 - Source commit: `f1fa9285c7f852ac29e8605d6b3f078249faa037`; [reliability workflow #355](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496610).
 - Extracted the duplicated `sFullParams` override logic from the initial built-in Whisper context setup and the VAD-fallback `resetContext` path into `BuiltinWhisperParams.h`.
@@ -753,3 +753,10 @@ Continue with the next built-in Whisper execution boundary only after Patch 57 p
 - Registered the header in the Visual Studio project/filter, source manifest and ordered patch replay as patch 58.
 - Current run state at documentation checkpoint: Linux ASan/UBSan job `157559841703` **success**; Windows job `157559840975` **in progress** during .NET/MSBuild setup, before clean reconstruction and patch replay. No Patch 58 Windows result or artifacts yet; do not mark it green until workflow #355 completes successfully.
 - Patch 57 remains the latest fully CI-verified source checkpoint (run #354). No real-audio or physical-GPU claim is made for Patch 58.
+
+
+### Upstream watcher run #60 addendum
+- [Watcher run #60](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496572) completed successfully at 2026-12-22 10:20:16 UTC; **2 actionable review items, 0 failed checks**.
+- Report artifact [17535597067](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496572/artifacts/17535597067), 2,798 bytes, SHA-256 `e2fb9181fc3c7ed20f82e06e9abe631581f0903d678b6748da4321845965f413`, not expired at latest check.
+- Findings match run #59: whisper.cpp development branch still has 305 commits / 296 code-path changes to review while stable v1.9.6 remains current; Silero v6.3 remains a review candidate while v6.2.1 is pinned. Const-me has 5 documentation/resource/package metadata changes and 0 relevant engine-code changes. transcribe.cpp, ONNX Runtime, CrispASR and the intermediate WhisperDesktop fork are up to date; ggml v1.3.0 remains parent-only.
+- No pins, source code, models or dependencies were changed.

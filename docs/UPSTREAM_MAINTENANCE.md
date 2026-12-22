@@ -137,3 +137,12 @@ a routine update.
 - **Other sources:** transcribe.cpp, ONNX Runtime and CrispASR pins were current. The original Const-me engine lineage had only documentation/resource/package metadata changes, no relevant engine-code changes. ggml v1.3.0 is a parent-only release and must move only through a compatible tested whisper.cpp parent.
 - **No adoption occurred:** `.github/upstream-sources.json`, bundled models, engines and runtime pins were not changed by this report.
 - **Tracking limitation:** repository Issues are disabled (the GitHub create-issue API returned HTTP 410). No issue was created. This document and `PROJECT-HANDOFF.md` hold the review trail until a separate tracking mechanism is available.
+
+
+## 8. Latest watcher run #60 — December 22, 2026
+
+- [Run #60](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496572) completed successfully at 2026-12-22 10:20:16 UTC: **2 actionable items, 0 failed checks**.
+- Report artifact [17535597067](https://github.com/soul7hu/WhisperDesktop/actions/runs/51032496572/artifacts/17535597067), 2,798 bytes, SHA-256 `e2fb9181fc3c7ed20f82e06e9abe631581f0903d678b6748da4321845965f413`.
+- It confirms the same two review candidates from run #59: whisper.cpp development branch (305 commits / 296 code-path changes) while stable v1.9.6 remains current; Silero VAD v6.3 while the project remains pinned to v6.2.1. No upgrade is authorized by the watcher result.
+- Const-me/Whisper has 5 changed metadata/documentation/resource files and zero relevant engine-code changes. The intermediate fork, transcribe.cpp, ONNX Runtime, OpenAI Whisper reference and CrispASR remain at their latest checked pins; ggml v1.3.0 is a parent-only update.
+- No source, model, runtime or engine pins were modified. Keep the two items in manual review until their own compatibility and audio regression matrices pass.
