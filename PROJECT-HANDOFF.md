@@ -1621,3 +1621,39 @@ Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/511
 ## Continuity rule
 
 - Before each new WhisperDesktop implementation/review session, read the full ARCHITECTURE-OVERHAUL.md and the latest relevant sections of this PROJECT-HANDOFF.md. Treat the architecture document as the authoritative roadmap and this handoff as the chronological implementation/validation record. Update both documents whenever a product decision, implementation, failed attempt, CI result, or next-step change occurs. Never describe a planned capability as implemented or validated without evidence.
+
+
+## Recovered audit decisions — December 23, 2026
+
+This section preserves context recovered from the December 20–21 audit/review conversations. Read it together with `ARCHITECTURE-OVERHAUL.md` (the authoritative architecture and sequencing document), `REVIEWS-AND-AUDITS.md` (audit provenance/reconciliation), and `RELIABILITY_NOTES.md` (historical reliability reasoning). Do not reconstruct these decisions from patch names alone.
+
+### Consolidated architecture audits
+
+- The December 20 and 21 architecture audits/reviews were intentionally consolidated into the single Stage 0–4 blueprint in `ARCHITECTURE-OVERHAUL.md`; they are not two competing roadmaps.
+- The goal is one modular C++ WhisperDesktop with layered job, settings, engine-planning/adapter, verification and output-management boundaries, and a UI that lets the user select/configure/control supported engines on demand.
+- Preserve the existing DirectCompute, Vulkan, audio pipeline and RTL-aware editor; no Rust migration or wholesale rewrite.
+- Preserve the current three bundled first-class transcription engines: built-in Whisper DirectCompute, classic whisper.cpp Vulkan/GGML, and transcribe.cpp Vulkan/GGUF. CrispASR is legacy/external compatibility, not a bundled engine. Auto Vulkan is a selection policy, not another engine.
+- The senior audit's historical findings must be read with its own corrections/withdrawals in `REVIEWS-AND-AUDITS.md`; do not revive withdrawn bugs without fresh evidence. The separate arena Phase 2 commit is provenance only, not a commit on this branch.
+
+### Recovered repeated-subtitle and original-audio verification design
+
+The agreed principle is that text similarity is a way to nominate suspicious spans, never proof that a subtitle is hallucinated. Genuine repeated dialogue, lyrics and refrains must be preserved. The implementation is represented by `AudioVerify.h` and `Tools/PortableTests/AudioVerifyTests.h` (patches 18–22 introduced the verification/repetition track; patches 23–29 hardened its reliability and conservative repeat behavior).
+
+Current verifier flow:
+
+1. Run a cheap text-only pre-scan first. It looks for self-repetition inside a cue, runs of near-identical adjacent cues, and repeated cycles such as A/B/A/B. Do not reload the complete PCM merely to inspect text.
+2. For each bounded suspicious span, compare the actual audio of matching-text cue pairs using MFCC features and DTW, relative to a baseline built from unrelated cues in that recording. The review entry retains a representative median pair for A/B playback.
+3. If repeated cues have acoustically similar audio, preserve them as a genuine refrain/repeated utterance. If the acoustic evidence is missing, unclear or inconclusive, preserve the original and report that uncertainty.
+4. Only when the repeated-text cues are acoustically different, independently decode the suspect source-audio span with a fresh context and no previous prompt history. Try bounded clips (up to 28 seconds, then 10 and 5 seconds) split at pauses; compare the new text with the original, require adequate token confidence, reject new loops, and check speech coverage when the speech map is reliable.
+5. Replace only when the independent decode is clean, confident, non-repeating, has valid timing/coverage, and differs from the original in a way supported by the audio. If it agrees with the original, fails, is low-confidence, has poor coverage, or remains ambiguous, keep the original subtitles. Apply accepted replacements transactionally so allocation/failure/cancellation cannot leave a partial edit.
+6. Report checked/repaired/preserved/inconclusive/not-checked states with reasons and timestamps. The review UI exposes before/heard text and the actual representative A/B clips used by the verifier. Do not conflate uncertain spans with silence or silently omit them from the transcript.
+
+### Missing-segment distinction and remaining validation
+
+- The original-audio principle also applies to suspected omissions: use reliable speech/audio evidence to nominate a bounded interval, independently decode that original-audio interval with a fresh context, and require confidence and coverage before proposing any recovered subtitle. Preserve an explicit inconclusive/not-checked state; never fill gaps from text heuristics alone.
+- Be precise about current implementation status: `AudioVerify.h` currently implements suspicious repeated-span detection/verification and conservative replacement. Built-in Whisper retry exhaustion separately records uncertain skipped intervals (coalesced, timestamped, and explicitly not silence or transcript text). The presence of these two mechanisms must not be overstated as a general, exhaustive full-recording missing-subtitle detector. Any broader audio-coverage/gap detector must be reviewed against the original audit requirement and separately tested before being called implemented.
+- Synthetic portable tests prove decision logic only. Real-audio calibration remains outstanding, especially genuine multi-line refrains, speech/music/noise, low-volume passages, false positives, missed speech and Persian/English material. Do not tune thresholds or claim real-world accuracy from synthetic tests or green CI alone.
+
+### Continuity rule
+
+When resuming after a conversation interruption, first read the entire `ARCHITECTURE-OVERHAUL.md`, then this handoff and `REVIEWS-AND-AUDITS.md`. Reconcile current branch HEAD, patch stack and latest CI before implementation. Preserve the audit rationale and explicit unknowns above; do not ask the user to repeat decisions already recorded here.
