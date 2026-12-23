@@ -756,3 +756,20 @@ Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/ru
 - Management-layer tests cover uniqueness, record integrity, pinned URL/revision enforcement, valid file naming, file-size bounds, magic/format checks, full digest matching and rejection of invalid records.
 - Windows app project/filter registration and clean-patch replay were updated. The reliability workflow applies Patch 76 after Patch 75.
 - CI must pass clean replay, source parity, Windows/MSVC and Linux ASan/UBSan before this foundation is accepted. No download/install/UI/removal result is claimed yet.
+
+
+## Patch 76 — final CI closeout
+
+- Reliability #396 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51364668680): Windows x64 28/28 and Linux ASan/UBSan 14/14 succeeded. Patch 76 clean replay/source parity and model catalogue tests passed.
+- Build Examples #18 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51364668628): all 20 steps succeeded, including app, two optional Vulkan CLIs, package checks and artifacts.
+- CI artifacts: x64 17678380527 / 39,516,969 bytes / b4fc21f61b23a66e252581f5238ec71a5fc731d22fad98a3d022a4fb6c3494da; source 17678585404 / 14,111,978 bytes / f5129641a011c2fd9506ae42528310acb683756360e6e9e677964eebe42c77be.
+- Release bundle #18: 17677826531 / 39,662,413 bytes / 7a8739d3b972a61abc4baca9b4ac531eb8488535270296b07a8f4c6d9b36f256. Its build predates Patch 77's stricter no-model package rule.
+
+## Patch 77 — validation pending
+
+- Added portable declared-length, streamed-byte and final-size policy tests for managed model downloads.
+- Added Windows downloader that only accepts known catalogue IDs, downloads from the pinned HTTPS source into a unique sibling temporary file, checks cancellation and size limits, verifies complete SHA-256/format, and atomically publishes without replacing any existing path.
+- Removed Silero VAD model weights from the app release and reliability test package. The standard bundle now enforces no .bin, .gguf, or .onnx models and no CrispASR/unexpected executable.
+- README and VAD UI explain that local VAD model selection is required. ONNX Runtime runtime DLLs remain. The three bundled engine paths are first-class peers: built-in DirectCompute, classic whisper.cpp Vulkan and transcribe.cpp GGUF/Vulkan.
+- Await clean replay/source parity, Linux ASan/UBSan, Windows/MSVC, release ZIP content checks and artifact upload. No UI/download claim is made; user-triggered manager controls follow.
+

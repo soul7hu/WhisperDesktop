@@ -1542,3 +1542,22 @@ Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/511
 - The file is registered in the Windows app project/filter and in `patches/expected-files.txt`; Patch 76's numbered replay patch deliberately omits the expected-files manifest mutation because the workflow stages the candidate manifest before applying patches.
 - This is the catalogue/integrity foundation only. Do not claim that downloading, installation, UI, inventory or removal has been implemented. Those are the next Model Manager increments after Patch 76 is green.
 - Preserve the user's currently selected `modelPath/modelImpl`, arbitrary manually selected GGUF/Persian model paths, and CrispASR model/backend/auto-download settings. The starter catalogue only describes verified official Whisper GGML assets.
+
+
+## Patch 76 final CI result — December 23, 2026
+
+- Reliability #396 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51364668680): success. Windows job 158693633919 passed 28/28 steps; Linux ASan/UBSan job 158693633592 passed 14/14 steps. Patch 76 replay/source parity, catalogue tests, Windows app/interop, both optional Vulkan CLIs and artifact uploads passed.
+- Test x64 artifact ID 17678380527, 39,516,969 bytes, SHA-256 b4fc21f61b23a66e252581f5238ec71a5fc731d22fad98a3d022a4fb6c3494da; source artifact ID 17678585404, 14,111,978 bytes, SHA-256 f5129641a011c2fd9506ae42528310acb683756360e6e9e677964eebe42c77be.
+- Build Examples #18 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51364668628) passed all 20 steps. Release bundle ID 17677826531, 39,662,413 bytes, SHA-256 7a8739d3b972a61abc4baca9b4ac531eb8488535270296b07a8f4c6d9b36f256; separate app ID 17677341925, main ID 17678330039. This package was built before the explicit no-model correction described below.
+
+## Patch 77 — managed-download contract, installer, and no-model package policy
+
+- New ModelDownloadPolicy.h and WindowsModelDownloader.h provide portable size/Content-Length checks and a Windows WinHTTP installer restricted to the immutable ModelCatalogue records.
+- The downloader accepts a catalogue model ID only; it cannot be pointed to arbitrary caller-supplied URLs or output paths. It uses HTTPS, rejects HTTPS-to-HTTP redirects, enforces declared and streamed size bounds, observes cancellation between reads, and publishes only after full SHA-256, expected magic and exact completion validation.
+- Downloads use a GUID-unique sibling .part file in %LOCALAPPDATA%\WhisperDesktop\Models. The final no-replace same-folder move is atomic. Existing valid files are reused; a corrupt pre-existing path is never overwritten. Cancel/failure deletes the temporary file.
+- The release package and reliability x64 test artifact no longer include the Silero VAD .onnx support model. The ONNX Runtime DLL remains a runtime dependency for an optional user-supplied VAD model. The app now says no VAD model is bundled; users select their own local ONNX file. No Whisper model weights or other model files are included.
+- Updated package README explicitly defines the three first-class bundled Whisper paths: built-in DirectCompute Whisper, classic whisper.cpp Vulkan/GGML, transcribe.cpp Vulkan/GGUF. CrispASR is retained only as a non-bundled legacy external compatibility path, not part of the standard bundle. Packaging guards reject all .bin, .gguf, .onnx files, CrispASR and unexpected engine executables.
+- This download/install API does not auto-run and is not yet attached to a UI button. The next increment will add catalogue/installed-model management with explicit Download, Cancel, Import/Use and license/readiness feedback.
+- Existing custom model paths, selected model implementation, Persian-tuned local model paths and CrispASR compatibility settings are not changed. No default automatic model downloads are introduced.
+- Current Patch 77 candidate and workflow IDs will be recorded after the numbered replay patch and the new workflow runs are committed.
+

@@ -191,6 +191,8 @@ jobs:
           Apply-Patch 'patches/74-authoritative-engine-choice-on-model-screen.patch'
           Apply-Patch 'patches/75-engine-readiness-preflight.patch'
           Apply-Patch 'patches/76-managed-model-catalogue.patch'
+          Apply-Patch 'patches/77-managed-model-download-and-no-model-bundle.patch'
+          Apply-Patch 'patches/77-managed-model-download-and-no-model-bundle.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           $versionResourcePath = Join-Path $buildDir 'Examples/WhisperDesktop/WhisperDesktop.rc'
@@ -374,13 +376,12 @@ jobs:
           & $testExe
           if ($LASTEXITCODE -ne 0) { throw 'ATL module / CComObject lifetime smoke test failed.' }
 
-      - name: Download ONNX Runtime CPU SDK and Silero VAD model
+      - name: Download ONNX Runtime CPU SDK
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $upstream = Get-Content (Join-Path $env:GITHUB_WORKSPACE '.github/upstream-sources.json') -Raw | ConvertFrom-Json
           $onnxPin = $upstream.buildPins.onnxRuntime
-          $vadPin = $upstream.buildPins.sileroVad
           $packageDir = Join-Path $env:BUILD_DIR 'packages\onnxruntime'
           $extractDir = Join-Path $env:RUNNER_TEMP 'onnxruntime-sdk'
           $archive = Join-Path $env:RUNNER_TEMP ([string]$onnxPin.asset)
@@ -418,13 +419,7 @@ jobs:
             throw 'Normalized ONNX Runtime SDK files are incomplete.'
           }
 
-          $vadModel = Join-Path $env:RUNNER_TEMP 'silero_vad.onnx'
-          $vadUrl = "https://raw.githubusercontent.com/$($vadPin.repository)/$($vadPin.tag)/$($vadPin.modelPath)"
-          Invoke-WebRequest $vadUrl -OutFile $vadModel
-          $expectedVadHash = ([string]$vadPin.sha256).ToLowerInvariant()
-          $actualVadHash = (Get-FileHash -LiteralPath $vadModel -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actualVadHash -ne $expectedVadHash) { throw "Silero model SHA-256 mismatch: $actualVadHash" }
-          Write-Host "Verified ONNX Runtime $($onnxPin.version) SDK and Silero VAD $($vadPin.tag) model."
+          Write-Host "Verified ONNX Runtime $($onnxPin.version) SDK. Model weights are not part of the application bundle."
 
       - name: Compile DirectCompute shaders
         shell: pwsh
@@ -680,7 +675,6 @@ jobs:
           Copy-Item $projectLicense "$out\WhisperDesktop\"
           Copy-Item $projectLicense "$out\main\"
           Get-ChildItem -LiteralPath (Join-Path $env:BUILD_DIR 'packages\onnxruntime\lib') -Filter '*.dll' -File | Copy-Item -Destination "$out\WhisperDesktop\" -Force
-          Copy-Item (Join-Path $env:RUNNER_TEMP 'silero_vad.onnx') "$out\WhisperDesktop\"
           Copy-Item 'THIRD_PARTY_NOTICES.md' "$out\WhisperDesktop\"
           Copy-Item 'Examples/WhisperDesktop/Readme.txt' "$out\WhisperDesktop\Readme.txt" -Force
           # CrispASR is a separately installed optional engine; it is not part of the standard package.
@@ -713,6 +707,15 @@ jobs:
           $manifestText = ($manifestLines -join $newline) + $newline
           [System.IO.File]::WriteAllText((Join-Path "$out\WhisperDesktop" 'engines.manifest'),
             $manifestText, [System.Text.UTF8Encoding]::new($false))
+          $bundledModels = @(Get-ChildItem -LiteralPath "$out\WhisperDesktop" -Recurse -File |
+            Where-Object { $_.Extension -in @('.bin', '.gguf', '.onnx') })
+          if ($bundledModels.Count -gt 0) { throw 'The test package must not include model files.' }
+          $crispExecutables = @(Get-ChildItem -LiteralPath "$out\WhisperDesktop" -Recurse -Filter 'crispasr.exe' -File)
+          if ($crispExecutables.Count -gt 0) { throw 'CrispASR must not be part of the standard package.' }
+          $unexpectedExecutables = @(Get-ChildItem -LiteralPath "$out\WhisperDesktop" -Recurse -Filter '*.exe' -File |
+            Where-Object { $_.Name -notin @('WhisperDesktop.exe', 'whisper-cli.exe', 'transcribe-cli.exe') })
+          if ($unexpectedExecutables.Count -gt 0) { throw 'The package contains an unexpected engine executable.' }
+
           Get-ChildItem $out -Recurse -File | Select-Object FullName, Length
 
       - name: Upload complete source ZIP

@@ -37,7 +37,7 @@ transcription engine on demand.
 - Introduce a WTL-free JobCoordinator with Preparing, Running, Verifying and Committing states.
 - Add a cancellation token and job-ID-tagged progress events.
 - Add a pure EnginePlanner which reports the selected engine, constraints and fallback reasons.
-- Wrap built-in Whisper, whisper.cpp, transcribe.cpp and CrispASR behind small adapters.
+- Wrap built-in Whisper DirectCompute, classic whisper.cpp Vulkan/GGML and transcribe.cpp Vulkan/GGUF behind separate first-class adapters. Keep CrispASR only as legacy external compatibility; it is not part of the bundled-engine set or standard package.
 - Introduce typed, versioned settings with migration from existing registry values.
 - Keep the C++17 baseline; design narrow interfaces so a future non-C++ component remains possible.
 
@@ -49,7 +49,7 @@ transcription engine on demand.
 - Add Windows software-adapter tests and real-GPU smoke tests.
 
 ## Stage 4 — Improve the user experience
-- Offer an explicit engine choice at job start: automatic/recommended selection or a user-selected supported engine (built-in Whisper, whisper.cpp Vulkan, transcribe.cpp GGUF Vulkan, or CrispASR).
+- Offer three first-class bundled Whisper engine choices at job start: built-in DirectCompute Whisper, classic whisper.cpp Vulkan/GGML, and transcribe.cpp Vulkan/GGUF. Auto Vulkan is a selection policy over the two CLI engines, not a fourth engine. CrispASR is legacy external compatibility only and is not part of the standard application bundle.
 - Show each engine's availability, model/input compatibility, relevant GPU/backend requirements, and any fallback reason before transcription; make unsupported or unavailable choices clear rather than silently substituting another engine.
 - Expose each engine's own settings in the UI and persist them independently, so switching engines does not overwrite another engine's saved configuration.
 - Keep all manual engine choices inside the same job coordination, cancellation, verification, and output-transaction path; manual selection must not bypass reliability safeguards.
@@ -666,7 +666,7 @@ The next audit is to exercise the transitions among Built-in Whisper, automatic 
 - No tag or public release was created. The existing public `v1.0.0` release and `master` were not changed. `master` remains `b90dbff945b284460d75eb6087b29cd55e5d868c`.
 - User reported completing the prior interactive Windows validation. This conversation did not include per-engine logs, GPU telemetry, screenshots or audio samples, so keep that as user-reported status rather than claiming independent verification. The newly packaged ZIP itself still requires an install check before publication.
 
-- The release package preserves the four separate execution choices: Built-in DirectCompute, classic whisper.cpp Vulkan, transcribe.cpp GGUF Vulkan, and external CrispASR. The Microsoft VC++ redistributable note applies only to the two optional command-line engines.
+- The standard release bundle has three first-class Whisper paths: Built-in DirectCompute, classic whisper.cpp Vulkan and transcribe.cpp GGUF Vulkan. CrispASR remains a non-bundled legacy external compatibility path. No other engine executable or model weights are shipped.
 
 
 ## Current overhaul roadmap reconciliation — December 23, 2026
@@ -679,7 +679,7 @@ This status supersedes earlier dated "Next stage" / "pending" notes when they co
 - **Stage 1 — verification and retry quality guards: implemented.** Transcript pre-scan avoids unnecessary second PCM loads; repeat detection does not treat genuine repeated speech/lyrics as proof of hallucination; retry exhaustion and uncertain intervals are surfaced; verification/review status is represented in review data.
 - **Stage 2 — WTL-free management foundation: implemented and hosted-CI validated.** Job coordination/cancellation/progress, engine planning/dispatch, built-in/classic-Vulkan/GGUF-Vulkan/CrispASR execution paths, settings migration and isolated profiles, model/process helpers, and portable contract tests are present. Do not restart adapter extraction wholesale; add boundaries only for a demonstrated coupling or failure.
 - **Stage 3 — chunking, journal and resume: implementation and test foundation complete.** Timeline-preserving chunk plans, deduplication, checkpoint hashes, job journal/workspace leases, resume/recompute behavior, and Windows integration tests with injected process results exist. A real long-recording/restart test with actual installed engines and physical GPU is not proved by hosted CI. Earlier Windows interactive testing was reported complete by the user, but no detailed evidence was attached.
-- **Stage 4 — user-facing engine controls and result/review: core functionality implemented.** The active transcription screen has Built-in, Auto Vulkan, classic-GGML Vulkan, GGUF Vulkan and CrispASR choices. Per-engine settings are separate and persisted; model-screen precedence is fixed; engine planning/fallback reasons, progress/result panel, exact output conflict path with Replace/numbered-copy/Cancel, A/B review/uncertain-span surface and the existing RTL-aware editor are integrated. Source examples include `TranscribeDlg.cpp` and `LoadModelDlg.cpp`.
+- **Stage 4 — user-facing engine controls and result/review: core functionality implemented.** The active transcription screen offers three first-class bundled Whisper engines: Built-in DirectCompute, classic-GGML whisper.cpp Vulkan, and GGUF transcribe.cpp Vulkan; Auto Vulkan is a policy across the two CLI engines. Each engine has independent persisted settings and readiness feedback. CrispASR remains only as legacy external compatibility and is excluded from the standard bundle. Model-screen precedence, progress/results, output-conflict choices, A/B review, uncertain-span surface and RTL-aware editor are integrated.
 
 ### Work still on the roadmap
 
@@ -743,3 +743,12 @@ This status supersedes earlier dated "Next stage" / "pending" notes when they co
 - Added management-layer regression tests and Visual Studio project/filter registration. The clean reliability workflow now applies `patches/76-managed-model-catalogue.patch` after Patch 75.
 - Scope boundary: this is catalogue metadata and a portable verification contract only. It does not download, install, remove or change the selected model yet. Existing manual GGUF/Persian-tuned model paths remain outside the starter catalogue; CrispASR keeps its current separate opt-in download settings.
 - Next Model Manager increments: safe cancellable download to a sibling temporary file, full SHA-256 and GGML/GGUF validation, atomic first-install publication, managed inventory/removal that never touches manually selected paths or the active model, and a Windows UI to inspect/use/import managed models. Do not start that lifecycle wiring until this patch passes clean replay, source parity, Windows/MSVC and Linux ASan/UBSan.
+
+
+## Bundled engine and model policy — December 23, 2026
+
+- The standard application bundle has exactly three first-class Whisper engine paths: (1) built-in Whisper DirectCompute/in-process, (2) classic whisper.cpp Vulkan for GGML, and (3) transcribe.cpp Vulkan for GGUF. All three are peer choices in the same application workflow, with their own readiness/engine settings and shared job, cancellation, verification and output-safety contracts. Auto Vulkan is a selection policy over the two CLI engines, not a fourth engine.
+- The package must not contain CrispASR, any other third-party engine executable, or any model weights. This excludes Whisper .bin and .gguf weights and the Silero VAD .onnx model. CrispASR code/settings remain temporarily as a legacy external compatibility path, but it is not part of the supported bundled engine set and no CrispASR executable/model is redistributed.
+- ONNX Runtime remains a runtime dependency for users who opt into VAD. It is not a model. The user must select a local compatible VAD ONNX file; none is supplied. Whisper model weights are installed separately through explicit Model Manager action or by selecting an existing local file. No model is downloaded silently.
+- The release/test packaging workflow removes the previously copied Silero model and asserts that no .bin, .gguf or .onnx files, no CrispASR executable, and no unapproved engine executable are in the app archive. The only optional engine executables allowed are vulkan/whisper-cli.exe and gguf-vulkan/transcribe-cli.exe.
+- Patch 77 introduces a WTL-free content-length policy, a Windows WinHTTP downloader restricted to immutable catalogue entries, a unique sibling .part file, cancellation/progress checkpoints, size/magic/full-SHA validation and no-overwrite atomic publication under %LOCALAPPDATA%\WhisperDesktop\Models. It does not trigger a download by itself; the UI integration remains the next increment.
