@@ -665,3 +665,42 @@ The next audit is to exercise the transitions among Built-in Whisper, automatic 
 - User reported completing the prior interactive Windows validation. This conversation did not include per-engine logs, GPU telemetry, screenshots or audio samples, so keep that as user-reported status rather than claiming independent verification. The newly packaged ZIP itself still requires an install check before publication.
 
 - The release package preserves the four separate execution choices: Built-in DirectCompute, classic whisper.cpp Vulkan, transcribe.cpp GGUF Vulkan, and external CrispASR. The Microsoft VC++ redistributable note applies only to the two optional command-line engines.
+
+
+## Current overhaul roadmap reconciliation — December 23, 2026
+
+This status supersedes earlier dated "Next stage" / "pending" notes when they conflict. The core reliability and engine-management foundations are implemented, but the complete product roadmap is **not finished**.
+
+### Stage status
+
+- **Stage 0 — file/output and preference safety: implemented.** Per-job output staging and ownership, typed Completed/Stopped/Failed outcomes, cancellation-safe publication, audit-sidecar publication, replacement protection, CrispASR preference isolation and opt-in fresh-install model downloads are present.
+- **Stage 1 — verification and retry quality guards: implemented.** Transcript pre-scan avoids unnecessary second PCM loads; repeat detection does not treat genuine repeated speech/lyrics as proof of hallucination; retry exhaustion and uncertain intervals are surfaced; verification/review status is represented in review data.
+- **Stage 2 — WTL-free management foundation: implemented and hosted-CI validated.** Job coordination/cancellation/progress, engine planning/dispatch, built-in/classic-Vulkan/GGUF-Vulkan/CrispASR execution paths, settings migration and isolated profiles, model/process helpers, and portable contract tests are present. Do not restart adapter extraction wholesale; add boundaries only for a demonstrated coupling or failure.
+- **Stage 3 — chunking, journal and resume: implementation and test foundation complete.** Timeline-preserving chunk plans, deduplication, checkpoint hashes, job journal/workspace leases, resume/recompute behavior, and Windows integration tests with injected process results exist. A real long-recording/restart test with actual installed engines and physical GPU is not proved by hosted CI. Earlier Windows interactive testing was reported complete by the user, but no detailed evidence was attached.
+- **Stage 4 — user-facing engine controls and result/review: core functionality implemented.** The active transcription screen has Built-in, Auto Vulkan, classic-GGML Vulkan, GGUF Vulkan and CrispASR choices. Per-engine settings are separate and persisted; model-screen precedence is fixed; engine planning/fallback reasons, progress/result panel, exact output conflict path with Replace/numbered-copy/Cancel, A/B review/uncertain-span surface and the existing RTL-aware editor are integrated. Source examples include `TranscribeDlg.cpp` and `LoadModelDlg.cpp`.
+
+### Work still on the roadmap
+
+1. **Engine readiness before job launch — partial.** The code locates/verifies optional engines, resolves model format and output constraints, and surfaces a planned engine/fallback reason in the job-stage UI. The full readiness/compatibility experience should still be audited so users can see missing-engine, unsupported-format, backend/runtime and GPU requirements before pressing Transcribe, rather than discovering some issues only during job preparation.
+2. **Model manager — not implemented as a unified product feature.** Add a discoverable installed-model catalogue and safe lifecycle for model metadata, download/provisioning, checksum/format validation, atomic installation, updates/removal and license notices. Preserve existing manual model paths and do not silently download models.
+3. **Multi-job queue — not implemented.** Add queue ownership/state on top of the stable JobCoordinator: per-job IDs, independent cancellation/progress, sequential execution initially, output collision protection, and recovery after interruption. Do not create a second orchestration path.
+4. **Drag-and-drop — not implemented.** Accept supported media files into the same validated queue/job path; define duplicate, unsupported-file and output-destination behavior.
+5. **Headless jobs — not implemented.** Add a non-WTL entry point/CLI over the same settings, EnginePlanner, adapters, JobCoordinator and output transactions. Define machine-readable progress/result/error and exit-code contracts; do not fork transcription logic.
+6. **Performance follow-up — optional, evidence-gated.** `VulkanChunkRunner` starts a CLI per chunk, reloading the model each time; a resident-process runner may reduce startup cost but must preserve checkpoint isolation and cancellation. Patch 65's benchmark is a parity/measurement tool, not proof that production serialization was optimized. Make changes only after measured need and output parity.
+7. **Final package acceptance — still open.** Reliability/release CI and ZIP/hash inspection pass, but the exact newest packaged ZIP still needs installation/smoke testing on Windows. The earlier interactive engine/GPU/audio validation remains user-reported, not independently evidenced in this repository.
+
+### Recommended implementation order
+
+1. Finish the engine-readiness/preflight UX audit and portable tests for every engine/model/output combination.
+2. Implement the model manager's catalogue, safe download/install and integrity contract.
+3. Implement a sequential multi-job queue, then drag-and-drop intake on that queue.
+4. Add the headless front end over the exact same job/engine contracts.
+5. Run clean replay, source parity, Windows/MSVC, Linux ASan/UBSan, packaging tests and real Windows engine/GPU/audio acceptance for each meaningful stage.
+
+### Current CI closeout
+
+- Reliability workflow [#393](https://github.com/soul7hu/WhisperDesktop/actions/runs/51300028584) passed: Windows job `158472461815` (28/28 steps) and Linux ASan/UBSan job `158472461066` (14/14 steps). Artifacts: x64 `17650940291` (39,514,854 bytes; SHA-256 `61c280d89342113f27fccb1ac003216831434a2ac222b819876e232221318212`); source `17648998762` (14,085,400 bytes; SHA-256 `46893c9374f52d71b07a0c0c90659f4dc8c1861aea120647dcdb31bd034b3b18`).
+- Release workflow [#15](https://github.com/soul7hu/WhisperDesktop/actions/runs/51300028578) passed all 20 steps on the documentation-only handoff revision. Release bundle `17649728053` (39,660,158 bytes; SHA-256 `cc5b04730c8684e99621ab641b12228dbdcb7ff96927eff358f11215e1475a12`); separate app `17648339815` (39,515,585 bytes) and main `17649846608` (502,158 bytes).
+- These were documentation-only reruns of the product candidate already validated in #391/#13; no product-source change was introduced. Their green status confirms the handoff revision did not disturb the build. No tag, merge to `master`, or public release was performed.
+
+**Do not mark the overall architecture overhaul complete.** The remaining product items above are planned work, not release blockers for the currently built package. The package install check is a separate release-acceptance gate.
