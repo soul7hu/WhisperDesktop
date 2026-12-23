@@ -112,7 +112,6 @@ namespace WhisperDesktop::ModelCatalogue
 			url[prefix.size() + 40] != '/' ||
 			url.substr(prefix.size() + 41) != fileName )
 			return false;
-		const std::string_view fileName(record.fileName);
 		const std::size_t extensionAt = fileName.find_last_of('.');
 		if( extensionAt == std::string_view::npos ) return false;
 		const std::string_view extension = fileName.substr(extensionAt);
