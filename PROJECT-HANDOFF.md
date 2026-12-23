@@ -1657,3 +1657,12 @@ Current verifier flow:
 ### Continuity rule
 
 When resuming after a conversation interruption, first read the entire `ARCHITECTURE-OVERHAUL.md`, then this handoff and `REVIEWS-AND-AUDITS.md`. Reconcile current branch HEAD, patch stack and latest CI before implementation. Preserve the audit rationale and explicit unknowns above; do not ask the user to repeat decisions already recorded here.
+
+
+## CI failure and correction — December 23, 2026
+
+- Reliability workflow run #407 (run ID `51419819350`) failed only in the Windows x64 `Collect Windows x64 binaries` packaging step. The portable AddressSanitizer/UBSan job passed; Build Examples run #29 (run ID `51419819153`) passed.
+- Root cause: the packaging step changed its working directory to the separate clean build worktree, then attempted to read `.github/upstream-sources.json` as a relative path. The clean worktree intentionally receives only selected workflow/helper files, so that root-level manifest was absent there. The manifest is present in the original branch checkout.
+- Correction: resolve the manifest from `$env:GITHUB_WORKSPACE/.github/upstream-sources.json`, validate that the file exists with a clear error, and then read the pinned Silero VAD SHA-256 from it. This keeps the clean source tree minimal and uses the authoritative checked-out manifest.
+- No application source or engine behavior changed. No model contents or pin values changed.
+- Validation status: workflow correction committed; the new Reliability workflow run must complete before this packaging fix is considered CI-verified.
