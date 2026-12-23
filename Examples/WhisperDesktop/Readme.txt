@@ -29,6 +29,18 @@ WhisperDesktop.exe. It is a separate engine from the built-in GGUF loader and
 from classic whisper.cpp. It is included only when its pinned Windows build
 succeeds.
 
+Visual C++ runtime for optional engines
+---------------------------------------
+
+The optional whisper.cpp and transcribe.cpp command-line tools are built with
+Microsoft Visual C++ and require the Microsoft Visual C++ 2015–2022
+Redistributable (x64) if it is not already installed. This requirement applies
+only to these optional command-line engines; the Built-in Whisper DirectCompute
+path remains separate. The Vulkan loader itself is provided by the GPU driver.
+
+Microsoft download:
+https://aka.ms/vs/17/release/vc_redist.x64.exe
+
 CrispASR (optional external engine)
 -----------------------------------
 
