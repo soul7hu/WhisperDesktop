@@ -856,3 +856,8 @@ This status supersedes earlier dated "Next stage" / "pending" notes when they co
 ## Patch 80 validation correction — December 23, 2026
 
 Patch 80 remains a candidate only. Reliability #419 failed during Windows clean patch replay because the final hunk's declared line counts were one too high on both sides; Linux ASan/UBSan passed 14/14, but Windows source parity/build were not reached. The corrected final hunk is `@@ -196,2 +196,3 @@`. Require a programmatic full-hunk count audit and a fresh green replay/build before connecting this mapping layer to readiness policy or UI/dispatch. Build Examples #41 was still running at the recorded checkpoint.
+
+
+## Patch 80 replay-boundary correction — December 23, 2026
+
+Patch 80's third replay attempt passed diff syntax and applied Patch 79, but its own clean apply check failed in the portable test file, expected-files manifest and reliability workflow. The manifest/workflow are branch-side replay harness inputs and must not be included as numbered product-source patch hunks against the pinned-master worktree. The mapping test is now anchored to main() and Patch 79's test registration rather than a fragile line/context location. Programmatic hunk counts pass; full CI replay and Windows compilation remain pending.

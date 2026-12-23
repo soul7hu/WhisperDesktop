@@ -1748,3 +1748,13 @@ Define and test the portable engine-backend capability/readiness contract before
 - Corrective edit: change the final hunk header from `@@ -196,3 +196,4 @@` to `@@ -196,2 +196,3 @@`. A parser-side recount must confirm every hunk's declared old/new counts before committing; do not rely on a partial/manual count.
 - Build Examples [#41](https://github.com/soul7hu/WhisperDesktop/actions/runs/51437970641) was still running at this checkpoint; its final conclusion must be checked separately.
 - Patch 80 remains unvalidated until a fresh Reliability run passes clean replay, source parity, Windows/MSVC and Linux sanitizer checks, and Build Examples completes successfully. No Patch 81 work should begin before that closeout.
+
+
+## Patch 80 third replay failure and patch-stack boundary correction — December 23, 2026
+
+- Reliability workflow #420 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51438586265) passed Patch 80 unified-diff syntax parsing and successfully applied Patch 79, but Patch 80 failed its clean-tree apply check in three files: Tools/PortableTests/ManagementLayerTests.cpp, patches/expected-files.txt, and .github/workflows/reliability-test.yml.
+- The two metadata-file hunks were invalid for this replay boundary: the clean worktree is reconstructed from pinned master, while the expected-files manifest and reliability workflow are branch-side orchestration inputs. They already receive their Patch 80 updates in the candidate branch; they must not be replayed as source changes into the clean product tree. Removed these two hunks from Patch 80.
+- The test hunk was too tightly anchored to a line-number/context location that did not match the reconstructed post-Patch-79 file. Re-anchored the insertion on the stable main() function and the Patch 79 capability-test registration, adding the new mapping test and its invocation there.
+- Recounted every remaining unified-diff hunk programmatically; all declared old/new counts match. This structural audit is not a substitute for clean replay.
+- Linux ASan/UBSan passed 14/14. Windows source parity and compilation were not reached. Build Examples #42 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51438586304) was still running (11/20 steps; transcribe.cpp Vulkan CLI active) at the recorded checkpoint.
+- Patch 80 remains unvalidated pending a fresh Reliability run and successful Build Examples completion. Do not start Patch 81 before those checks pass.

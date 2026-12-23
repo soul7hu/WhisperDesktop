@@ -845,3 +845,11 @@ Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/ru
 - Root cause: the previous hunk-count correction missed the final hunk. It declared 3 old / 4 new lines but contains 2 old / 3 new lines. This is patch syntax/packaging, not a source compile or runtime test failure.
 - Corrected final hunk metadata to `@@ -196,2 +196,3 @@`. Recount all hunks programmatically before retrying. Patch 80 is still pending a fresh full green run.
 - Build Examples #41 (`51437970641`) was still in progress at the time of this note; do not count it as passed.
+
+
+## Patch 80 third replay failure and correction (December 23, 2026)
+
+- Reliability #420 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51438586265): Windows clean replay applied Patches 01–79, then Patch 80 failed to apply three hunks. Linux ASan/UBSan passed 14/14; Windows source parity and build were not reached.
+- The expected-files manifest and reliability workflow hunks belonged to the branch-side replay harness, not the clean product-source worktree reconstructed from pinned master. Removed them from the numbered source patch; the branch manifest/workflow continue to be updated directly by the candidate commit.
+- Re-anchored the mapping-test insertion to the stable main() function and Patch 79's capability-test registration. All remaining hunk counts pass a programmatic audit. Fresh clean replay/build is still required.
+- Build Examples #42 (51438586304) was in progress at the time of this note; do not count it as passed.

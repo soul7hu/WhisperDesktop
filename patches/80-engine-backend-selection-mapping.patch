@@ -93,12 +93,7 @@ diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/
  #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
  #include "../../Examples/WhisperDesktop/CrispAsrCommand.h"
  #include "../../Examples/WhisperDesktop/CrispAsrProcessAdapter.h"
-@@ -540,8 +540,49 @@
- 	Probe directCompute = ready; directCompute.driverPresent = false;
- 	CHECK( evaluate( EngineFamily::BuiltinWhisper, ComputeBackend::DirectCompute, windows, directCompute ) == Readiness::DriverMissing );
- 	CHECK( evaluate( EngineFamily::BuiltinWhisper, ComputeBackend::DirectCompute, linux, ready ) == Readiness::Unsupported );
- }
- 
+@@ -585,3 +585,44 @@
 +static void testEngineBackendSelectionMapping()
 +{
 +	using namespace WhisperDesktop;
@@ -162,20 +157,3 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
 +    <ClInclude Include="EngineBackendSelection.h"><Filter>Header Files</Filter></ClInclude>
      <ClInclude Include="EngineDispatcher.h">
        <Filter>Header Files</Filter>
-diff --git a/patches/expected-files.txt b/patches/expected-files.txt
---- a/patches/expected-files.txt
-+++ b/patches/expected-files.txt
-@@ -21,5 +21,6 @@
- Examples/WhisperDesktop/EngineBackend.h
-+Examples/WhisperDesktop/EngineBackendSelection.h
- Examples/WhisperDesktop/EngineDispatcher.h
- Examples/WhisperDesktop/EngineManifest.h
- Examples/WhisperDesktop/ExternalProcessRunner.h
- Examples/WhisperDesktop/GgufCli.h
-diff --git a/.github/workflows/reliability-test.yml b/.github/workflows/reliability-test.yml
---- a/.github/workflows/reliability-test.yml
-+++ b/.github/workflows/reliability-test.yml
-@@ -196,2 +196,3 @@
-           Apply-Patch 'patches/78-model-manager-ui.patch'
-           Apply-Patch 'patches/79-engine-backend-capability-contract.patch'
-+          Apply-Patch 'patches/80-engine-backend-selection-mapping.patch'
