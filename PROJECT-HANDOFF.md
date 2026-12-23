@@ -1808,3 +1808,13 @@ Define and test the portable engine-backend capability/readiness contract before
 - Patch correction commit: `ddd444ae4c00428224ca33326d98794b9a1c9040`. A fresh Reliability run is required against the final documented HEAD.
 - Build Examples #53 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51445634108) was still building the optional whisper.cpp Vulkan tool at this checkpoint; the main application and ComputeShaders had passed. Its final result must be checked independently.
 - Patch 80 remains unvalidated. Patch 81 remains blocked until clean replay, source parity, Windows/MSVC, Linux ASan/UBSan and independent Build Examples all pass.
+
+
+## Patch 80 ninth replay failure and removal of fragile line-anchored test insertion — December 23, 2026
+
+- Reliability #435 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51447317616) again failed during Patch 80 clean replay at `ManagementLayerTests.cpp:546`. Patches 01–79 applied and Windows portable tests passed; Linux ASan/UBSan passed. Source parity/MSVC were not reached.
+- The previous correction was not sufficient. Repeatedly adjusting this insertion hunk's line coordinates has consumed multiple cycles without producing a reliable replay. Stop changing line numbers based on inferred source positions.
+- Structural correction: removed the second, fragile test-file hunk that inserted a 40-line test function immediately before `main()` and modified its registration. Retained the simple include hunk that makes the new mapping header part of the portable management-layer compile.
+- Moved regression coverage into compile-time `static_assert` checks in `EngineBackendSelection.h`. They verify concrete engine mappings, external CrispASR classification, AutoVulkan/Legacy policy states, Windows CUDA support boundaries, and persisted EngineChoice numeric values. Because the portable test target includes this header, the checks execute as part of compilation without editing `main()` or relying on a fragile insertion anchor.
+- Patch redesign commit: `4d7fbcfb4f189d9461e0652f13aac95709967986`. This is a test-structure change, not a change to runtime mapping behavior.
+- Patch 80 remains unvalidated until a fresh replay, source parity, Windows/MSVC, Linux ASan/UBSan and independent Build Examples all pass. Patch 81 remains blocked.
