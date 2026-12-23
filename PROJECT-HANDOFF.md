@@ -1730,3 +1730,12 @@ Define and test the portable engine-backend capability/readiness contract before
 - Added portable tests for mappings, policy statuses, unsupported pairs and unchanged persisted numeric values. Registered the header in the Windows project and filters; added it to expected source files and ordered clean replay as Patch 80.
 - CI pending: Reliability clean replay/source parity, Windows/MSVC and Linux ASan/UBSan; Build Examples. Do not wire this into UI or dispatch until these pass.
 - Next: add a pure readiness-aware backend selection policy consuming per-binary build capability and live probes, then prototype a separate classic whisper.cpp CUDA CLI. Keep current DirectCompute/Vulkan paths untouched.
+
+
+## Patch 80 replay failure and correction — December 23, 2026
+
+- Reliability run [#418](https://github.com/soul7hu/WhisperDesktop/actions/runs/51436108810) failed in the Windows clean-source patch replay, specifically `git apply --check` reported `error: corrupt patch at patches/80-engine-backend-selection-mapping.patch:182`. The patch's unified-diff hunk line counts were malformed. This was an authoring/patch packaging error, not a C++ test failure.
+- The Linux ASan/UBSan job passed (14/14). The Windows replay had already compiled and run the portable, management-layer, engine-manifest and Stage 3 tests against the branch overlay; those tests reported success. However, the clean master-to-patch replay stopped at Patch 80, so Windows build/source parity were not validated.
+- Corrected Patch 80's unified-diff hunk counts by counting old/new/context lines. This fixes the identified parser-level corruption. The corrected patch has not yet been revalidated by a fresh CI run; do not mark Patch 80 accepted until clean replay, source parity and Windows build pass.
+- Build Examples #40 is still running at the time of this note; it is not counted as passed or failed. Check its final status separately.
+- Process correction: always inspect completed workflow job conclusions and failure logs before reporting a patch as validated; do not infer success from a running Build Examples workflow or the independent sanitizer job.
