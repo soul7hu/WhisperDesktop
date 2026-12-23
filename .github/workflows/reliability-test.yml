@@ -189,6 +189,7 @@ jobs:
           Apply-Patch 'patches/72-engine-choice-settings-isolation.patch'
           Apply-Patch 'patches/73-stateful-engine-transition-regression.patch'
           Apply-Patch 'patches/74-authoritative-engine-choice-on-model-screen.patch'
+          Apply-Patch 'patches/75-engine-readiness-preflight.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           $versionResourcePath = Join-Path $buildDir 'Examples/WhisperDesktop/WhisperDesktop.rc'

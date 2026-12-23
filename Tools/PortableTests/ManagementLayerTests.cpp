@@ -580,6 +580,45 @@ int main()
 	CHECK( explicitGguf.fallback == EngineFallback::None );
 	CHECK( !explicitGguf.allowBuiltinFallback );
 
+	// Preflight edge cases for the GGUF engine: strict format/output/model/tool checks.
+	request.modelFormat = ModelFormat::ClassicGgml;
+	CHECK( planEngine( request ).fallback == EngineFallback::ModelFormatMismatch );
+	request.modelFormat = ModelFormat::Gguf;
+	request.hasGgufVulkan = false;
+	CHECK( planEngine( request ).fallback == EngineFallback::EngineUnavailable );
+	request.hasGgufVulkan = true;
+	request.hasWhisperModel = false;
+	CHECK( planEngine( request ).fallback == EngineFallback::MissingModel );
+	request.hasWhisperModel = true;
+	request.hasOutput = false;
+	CHECK( planEngine( request ).fallback == EngineFallback::OutputRequired );
+	request.hasOutput = true;
+	request.wordTimestamps = true;
+	CHECK( planEngine( request ).fallback == EngineFallback::WordTimestampsRequireBuiltin );
+	request.wordTimestamps = false;
+
+	// Auto mode must expose the same reasons before the recording worker runs.
+	request.choice = EngineChoice::AutoVulkan;
+	request.durationTicks = minimumVulkanDuration;
+	request.hasWhisperModel = false;
+	CHECK( planEngine( request ).fallback == EngineFallback::MissingModel );
+	request.hasWhisperModel = true;
+	request.hasOutput = false;
+	CHECK( planEngine( request ).fallback == EngineFallback::OutputRequired );
+	request.hasOutput = true;
+	request.durationKnown = false;
+	CHECK( planEngine( request ).fallback == EngineFallback::DurationUnknown );
+	request.durationKnown = true;
+	request.modelFormat = ModelFormat::Unknown;
+	CHECK( planEngine( request ).fallback == EngineFallback::UnknownModelFormat );
+	request.modelFormat = ModelFormat::Gguf;
+	request.hasGgufVulkan = false;
+	CHECK( planEngine( request ).fallback == EngineFallback::EngineUnavailable );
+	request.hasGgufVulkan = true;
+	request.wordTimestamps = true;
+	CHECK( planEngine( request ).fallback == EngineFallback::WordTimestampsRequireBuiltin );
+	request.wordTimestamps = false;
+
 	request.choice = EngineChoice::CrispAsr;
 	CHECK( planEngine( request ).selected == EngineKind::CrispAsr );
 

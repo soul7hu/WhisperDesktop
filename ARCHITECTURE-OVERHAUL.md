@@ -1,5 +1,7 @@
 # WhisperDesktop architecture overhaul
 
+> **Mandatory workflow rule:** Before every implementation session, patch, review decision or roadmap change, read this entire document first. It is the authoritative source for the overhaul's scope, completed work, remaining work and implementation order. Do not rely on conversation memory or this handoff as a substitute.
+
 This document is the consolidated architecture blueprint for the December 20–21, 2026
 WhisperDesktop audit and overhaul work. It is an implementation plan, not a claim that
 unimplemented work has been completed. The target is a modular application with clear
@@ -704,3 +706,15 @@ This status supersedes earlier dated "Next stage" / "pending" notes when they co
 - These were documentation-only reruns of the product candidate already validated in #391/#13; no product-source change was introduced. Their green status confirms the handoff revision did not disturb the build. No tag, merge to `master`, or public release was performed.
 
 **Do not mark the overall architecture overhaul complete.** The remaining product items above are planned work, not release blockers for the currently built package. The package install check is a separate release-acceptance gate.
+
+
+## December 23, 2026 — engine-readiness preflight candidate (Patch 75; CI pending)
+
+- Added a persistent readiness line below the engine selector, using the existing `EnginePlanner` rather than creating a parallel selection policy.
+- The preflight checks the loaded Whisper model, selected output requirements, word-level timestamp restriction, GGML/GGUF compatibility, the matching optional Vulkan executable and its packaged SHA-256 manifest, and CrispASR executable presence.
+- Explicit classic/GGUF Vulkan requests are now rejected on the dialog thread before a job is created when the planner reports a strict incompatibility or missing/unverified engine.
+- Auto Vulkan is shown as a conditional candidate: media duration remains authoritative in the job worker; Vulkan is eligible only at five minutes or longer, and built-in Whisper remains the normal fallback.
+- The UI states clearly that actual Vulkan device/runtime support and CrispASR model/backend support are checked at launch; the preflight does not claim to prove GPU availability.
+- Executable integrity checks are cached while the user edits input/output fields and refreshed when the selected explicit Vulkan engine is about to launch.
+- Added portable regression coverage for additional GGUF and Auto-planner missing-model, missing-tool, format, output and word-timestamp outcomes.
+- Patch 75 is appended after patch 74 in the clean-source replay workflow. Full Windows/MSVC and Linux ASan/UBSan validation is pending; no physical-GPU or real-audio result is implied.

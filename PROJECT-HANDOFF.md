@@ -1,14 +1,17 @@
 # WhisperDesktop project handoff
 
-Last reviewed: 2026-12-22
+Last reviewed: 2026-12-23
 Active work branch: `test/reliability-patches`
 Default branch: `master` (do not modify as part of this test-stage work)
-Latest fully CI-verified source checkpoint: `2c0a7db66dd3b541fe57e59861ba104eeefaa054` (patches 01–72; reliability workflow #380 succeeded).
-Current candidate: Patch 73 stateful engine-transition regression, repaired replay-file commit `f9c86bf4e51d330ce4079e3e10ab4ae8b96b979d`; fresh reliability CI required. Keep `master` untouched and retain the pinned clean-build base.
+Latest fully CI-verified product-source checkpoint before Patch 75: `38fdf074039282724da702c94b1b91ea38572bef` (reliability workflow #391 passed with patches 01–74).
+Documentation-only branch head before this step: `387123254318add34cd866c335ff01641dafc31f`; no product source was changed by that documentation checkpoint.
+Current candidate: Patch 75 — engine-readiness preflight UI, strict pre-job Vulkan checks, and planner regression tests. Full reliability CI is pending for this candidate.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; intentionally retained).
-Live `master` tip (read-only): `b90dbff945b284460d75eb6087b29cd55e5d868c` (one commit after the pinned clean-build base; changes only `Examples/WhisperDesktop/WhisperDesktop.rc` to version 1.0.0). The candidate RC is also version 1.0.0; run #354's clean replay and exact source comparison passed. Do not rebase the patch stack automatically.
+Live `master` tip (read-only): `b90dbff945b284460d75eb6087b29cd55e5d868c`. Keep `master` untouched and do not rebase the patch stack automatically.
 
-This is the living continuity record for every future work session. `ARCHITECTURE-OVERHAUL.md` is the governing implementation blueprint; this file records what was actually done, exact commits/patches, test evidence, failures, open risks, and the next action. Update this handoff at every completed logical step and before ending a work session. It complements `TESTING-STATUS.md`, `REVIEWS-AND-AUDITS.md`, `RELIABILITY_NOTES.md`, and the numbered patch history. When resuming in a new conversation, read this file first, verify the live branch tip, then continue from its latest checkpoint.
+This is the living continuity record for every future work session. `ARCHITECTURE-OVERHAUL.md` is the governing implementation blueprint; this file records what was actually done, exact commits/patches, test evidence, failures, open risks, and the next action. Update this handoff at every completed logical step and before ending a work session. It complements `TESTING-STATUS.md`, `REVIEWS-AND-AUDITS.md`, `RELIABILITY_NOTES.md`, and the numbered patch history.
+
+**MANDATORY FIRST STEP — always read `ARCHITECTURE-OVERHAUL.md` in full before doing any work.** This applies to every new conversation and every later implementation stage, patch, code review, test-plan change or roadmap decision. Treat that document as the authoritative roadmap and implementation order. Then read this handoff, verify the live branch tip, and read the relevant current sections of `TESTING-STATUS.md`. Never use conversation memory, an older handoff excerpt or a previous stage's plan as a replacement for reading the full roadmap.
 
 ## 1. Project intent and non-negotiable decisions
 
@@ -1480,3 +1483,17 @@ Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/511
 - Runs #393 and #15 validate the documentation-only handoff revision; the product source under test is unchanged from the previously green candidate. Run #392 and release #14 were superseded by branch concurrency and are not failures.
 - The complete architecture roadmap is not finished. See `ARCHITECTURE-OVERHAUL.md` → `Current overhaul roadmap reconciliation`: pre-launch engine readiness UX audit, model manager, multi-job queue, drag-and-drop, headless jobs, optional measured chunk-process optimization, and exact new-package Windows installation/acceptance remain open. Stages 0–3 core foundations and most Stage 4 user-facing engine/result/review functionality are implemented; hosted CI alone does not close real-device acceptance.
 - No public tag/release or merge to `master` was created. Continue on `test/reliability-patches`; preserve Built-in Whisper DirectCompute and the established independent engine settings.
+
+## December 23, 2026 — Patch 75: engine-readiness preflight (CI pending)
+
+- Source changes: `Examples/WhisperDesktop/TranscribeDlg.cpp`, `TranscribeDlg.h`, `Resource.h`, `WhisperDesktop.rc`, and `Tools/PortableTests/ManagementLayerTests.cpp`.
+- Added a persistent engine-readiness status under the engine selector. It reuses `planEngine`, checks that the Whisper model is loaded, evaluates output and word-timestamp constraints, inspects model magic for GGML/GGUF, and verifies the selected packaged Vulkan executable against its SHA-256 manifest. CrispASR preflight checks executable presence only.
+- Auto Vulkan is reported as a conditional candidate and keeps the five-minute duration decision in the real job worker. Shorter/ineligible jobs continue through the existing built-in path.
+- Explicit whisper.cpp and transcribe.cpp Vulkan choices now fail before JobCoordinator begins a job when the same planner reports a strict model/output/word-timestamp/tool incompatibility. Worker-side planning remains a second check.
+- Actual GPU enumeration/runtime support and CrispASR model/backend execution are not claimed as preflighted; they are checked when the selected process launches.
+- Integrity probes are cached during ordinary edit notifications to avoid repeatedly hashing large executables; the selected explicit Vulkan executable is force-checked again immediately before job launch.
+- The dialog is 30 pixels taller to make room for the readiness message; result controls were shifted together without changing their order or actions.
+- Portable management tests now explicitly cover additional GGUF and Auto-mode missing-model, missing-tool, format, output and word-timestamp planner outcomes.
+- The new incremental patch file is `patches/75-engine-readiness-preflight.patch`; the reliability workflow applies it after Patch 74. `patches/expected-files.txt` already contains all five edited source paths, so the manifest needs no new entries.
+- **Validation state:** awaiting Reliability workflow on this candidate. Until it passes, do not mark Patch 75 complete or start the model-manager stage.
+- **Next action:** inspect the Patch 75 workflow, review Windows/MSVC and Linux ASan/UBSan results, and update this handoff plus `TESTING-STATUS.md`. Real Windows UI and GPU smoke testing remains a separate user-device acceptance step.

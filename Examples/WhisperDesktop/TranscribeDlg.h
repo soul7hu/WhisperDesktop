@@ -52,6 +52,7 @@ public:
 		COMMAND_HANDLER( IDC_OUTPUT_FORMAT, CBN_SELCHANGE, onOutFormatChange )
 		COMMAND_HANDLER( IDC_ENGINE_SELECTION, CBN_SELCHANGE, onEngineSelectionChange )
 		COMMAND_HANDLER( IDC_PATH_MEDIA, EN_CHANGE, onInputChange )
+		COMMAND_HANDLER( IDC_PATH_RESULT, EN_CHANGE, onOutputChange )
 		MESSAGE_HANDLER( WM_CALLBACK_STATUS, onCallbackStatus )
 		MESSAGE_HANDLER( WM_CALLBACK_STAGE, onCallbackStage )
 		MSG_WM_CLOSE( onWmClose )
@@ -62,6 +63,7 @@ public:
 		DDX_CONTROL_HANDLE( IDC_PATH_MEDIA, sourceMediaPath )
 		DDX_CONTROL_HANDLE( IDC_OUTPUT_FORMAT, transcribeOutFormat )
 		DDX_CONTROL_HANDLE( IDC_ENGINE_SELECTION, engineSelector )
+		DDX_CONTROL_HANDLE( IDC_ENGINE_READINESS, engineReadiness )
 		DDX_CONTROL_HANDLE( IDC_USE_INPUT_FOLDER, useInputFolder )
 		DDX_CONTROL_HANDLE( IDC_PATH_RESULT, transcribeOutputPath )
 		DDX_CONTROL_HANDLE( IDC_BROWSE_RESULT, transcribeOutputBrowse );
@@ -79,6 +81,11 @@ public:
 private:
 	WhisperDesktop::JobCoordinator jobCoordinator;
 	PendingState pendingState;
+	bool engineReadinessProbeValid = false;
+	WhisperDesktop::EngineChoice engineReadinessProbeChoice = WhisperDesktop::EngineChoice::Legacy;
+	WhisperDesktop::ModelFormat engineReadinessProbeModelFormat = WhisperDesktop::ModelFormat::Unknown;
+	bool engineReadinessProbeAvailable = false;
+	CString engineReadinessProbeReason;
 	HANDLE resumeWorkspaceLease = INVALID_HANDLE_VALUE;
 	std::wstring resumeWorkspaceDirectory;
 	// UI-thread close request state. A status message can arrive inside the close confirmation dialog.
@@ -127,6 +134,9 @@ private:
 	CEdit vadModelPath;
 	CButton vadModelBrowse;
 		CComboBox engineSelector;
+		CStatic engineReadiness;
+		WhisperDesktop::EnginePlan engineReadinessPlan( CString& detail, bool refreshProbe = false );
+		void updateEngineReadiness( bool refreshProbe = false );
 		void updateEngineSelectionControls();
 		bool selectedVulkanUsesGguf() const;
 		LRESULT onEngineSelectionChange( UINT, INT, HWND, BOOL& bHandled );
@@ -153,6 +163,7 @@ private:
 
 	LRESULT onOutFormatChange( UINT, INT, HWND, BOOL& bHandled );
 	LRESULT onInputChange( UINT, INT, HWND, BOOL& );
+	LRESULT onOutputChange( UINT, INT, HWND, BOOL& );
 	void onInputFolderCheck();
 	void onBrowseMedia();
 	void onBrowseOutput();

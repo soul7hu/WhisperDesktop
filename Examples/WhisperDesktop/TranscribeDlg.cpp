@@ -424,6 +424,7 @@ LRESULT TranscribeDlg::onOutFormatChange( UINT, INT, HWND, BOOL& bHandled )
 	}
 	transcribeOutputPath.EnableWindow( enabled );
 	transcribeOutputBrowse.EnableWindow( enabled );
+	updateEngineReadiness();
 
 	return 0;
 }
@@ -431,11 +432,15 @@ LRESULT TranscribeDlg::onOutFormatChange( UINT, INT, HWND, BOOL& bHandled )
 // EN_CHANGE notification for IDC_PATH_MEDIA edit box
 LRESULT TranscribeDlg::onInputChange( UINT, INT, HWND, BOOL& )
 {
-	if( !useInputFolder.IsWindowEnabled() )
-		return 0;
-	if( !isChecked( useInputFolder ) )
-		return 0;
-	setOutputPath();
+	if( useInputFolder.IsWindowEnabled() && isChecked( useInputFolder ) )
+		setOutputPath();
+	updateEngineReadiness();
+	return 0;
+}
+
+LRESULT TranscribeDlg::onOutputChange( UINT, INT, HWND, BOOL& )
+{
+	updateEngineReadiness();
 	return 0;
 }
 
@@ -451,6 +456,7 @@ void TranscribeDlg::onBrowseMedia()
 	sourceMediaPath.SetWindowText( path );
 	if( useInputFolder.IsWindowEnabled() && useInputFolder.GetCheck() == BST_CHECKED )
 		setOutputPath( path );
+	updateEngineReadiness();
 }
 
 static const LPCTSTR outputFilters = L"Text files (*.txt)\0*.txt\0Text with timestamps (*.txt)\0*.txt\0SubRip subtitles (*.srt)\0*.srt\0WebVTT subtitles (*.vtt)\0*.vtt\0SubRip subtitles, word level (*.srt)\0*.srt\0\0";
@@ -502,9 +508,9 @@ void TranscribeDlg::onInputFolderCheck()
 	transcribeOutputPath.EnableWindow( enableOutput );
 	transcribeOutputBrowse.EnableWindow( enableOutput );
 
-	if( !checked )
-		return;
-	setOutputPath();
+	if( checked )
+		setOutputPath();
+	updateEngineReadiness();
 }
 
 void TranscribeDlg::onBrowseOutput()
@@ -530,6 +536,7 @@ void TranscribeDlg::onBrowseOutput()
 	transcribeOutputPath.SetWindowText( path );
 	if( filterIndex != origFilterIndex )
 		transcribeOutFormat.SetCurSel( filterIndex + 1 );
+	updateEngineReadiness();
 }
 
 
@@ -1159,6 +1166,223 @@ bool TranscribeDlg::selectedVulkanUsesGguf() const
 		WhisperDesktop::VulkanOptionsProfile::TranscribeCpp;
 }
 
+static const wchar_t* engineReadinessName( WhisperDesktop::EngineKind engine ) noexcept
+{
+	switch( engine )
+	{
+	case WhisperDesktop::EngineKind::BuiltinWhisper: return L"built-in Whisper";
+	case WhisperDesktop::EngineKind::WhisperCppVulkan: return L"whisper.cpp Vulkan";
+	case WhisperDesktop::EngineKind::TranscribeCppVulkan: return L"transcribe.cpp GGUF/Vulkan";
+	case WhisperDesktop::EngineKind::CrispAsr: return L"CrispASR";
+	default: return L"unknown engine";
+	}
+}
+
+static const wchar_t* engineReadinessModelFormat( WhisperDesktop::ModelFormat format ) noexcept
+{
+	switch( format )
+	{
+	case WhisperDesktop::ModelFormat::ClassicGgml: return L"classic GGML (.bin)";
+	case WhisperDesktop::ModelFormat::Gguf: return L"GGUF (.gguf)";
+	default: return L"unknown";
+	}
+}
+
+WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, bool refreshProbe )
+{
+	detail.Empty();
+	const auto choice = selectedEngineChoice();
+	const auto modelFormat = inspectWhisperModelFormat( appState.source.path );
+
+	// Manifest verification may hash a large optional CLI. Cache it during ordinary
+	// edits; refresh when the engine/model changes and immediately before strict launch.
+	if( refreshProbe || !engineReadinessProbeValid ||
+		engineReadinessProbeChoice != choice ||
+		engineReadinessProbeModelFormat != modelFormat )
+	{
+		engineReadinessProbeValid = true;
+		engineReadinessProbeChoice = choice;
+		engineReadinessProbeModelFormat = modelFormat;
+		engineReadinessProbeAvailable = true;
+		engineReadinessProbeReason.Empty();
+
+		if( choice == WhisperDesktop::EngineChoice::CrispAsr )
+		{
+			CString executable;
+			engineReadinessProbeAvailable = findCrispAsrEngine( executable );
+			if( !engineReadinessProbeAvailable )
+				engineReadinessProbeReason =
+					L"CrispASR executable not found. Expected CrispASR\\crispasr.exe or crispasr\\crispasr.exe beside WhisperDesktop.exe.";
+		}
+		else
+		{
+			bool probeVulkan = false;
+			bool gguf = false;
+			switch( choice )
+			{
+			case WhisperDesktop::EngineChoice::WhisperCppVulkan:
+				probeVulkan = true;
+				break;
+			case WhisperDesktop::EngineChoice::TranscribeCppVulkan:
+				probeVulkan = true;
+				gguf = true;
+				break;
+			case WhisperDesktop::EngineChoice::AutoVulkan:
+				probeVulkan = modelFormat == WhisperDesktop::ModelFormat::ClassicGgml ||
+					modelFormat == WhisperDesktop::ModelFormat::Gguf;
+				gguf = modelFormat == WhisperDesktop::ModelFormat::Gguf;
+				break;
+			default:
+				break;
+			}
+			if( probeVulkan )
+			{
+				CString executable, verificationReason;
+				engineReadinessProbeAvailable = findVulkanEngine( executable, gguf, &verificationReason );
+				if( !engineReadinessProbeAvailable )
+				{
+					engineReadinessProbeReason = verificationReason;
+					if( engineReadinessProbeReason.IsEmpty() )
+						engineReadinessProbeReason = gguf
+							? L"Expected gguf-vulkan\\transcribe-cli.exe beside WhisperDesktop.exe."
+							: L"Expected vulkan\\whisper-cli.exe beside WhisperDesktop.exe.";
+				}
+			}
+		}
+	}
+
+	detail = engineReadinessProbeReason;
+	WhisperDesktop::EngineRequest request;
+	request.choice = choice;
+	request.hasWhisperModel = appState.model != nullptr;
+	request.hasOutput = transcribeOutFormat.GetCurSel() > 0;
+	request.wordTimestamps = transcribeOutFormat.GetCurSel() == 5;
+	request.modelFormat = modelFormat;
+
+	if( choice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
+		( choice == WhisperDesktop::EngineChoice::AutoVulkan &&
+			modelFormat == WhisperDesktop::ModelFormat::ClassicGgml ) )
+		request.hasClassicVulkan = engineReadinessProbeAvailable;
+	if( choice == WhisperDesktop::EngineChoice::TranscribeCppVulkan ||
+		( choice == WhisperDesktop::EngineChoice::AutoVulkan &&
+			modelFormat == WhisperDesktop::ModelFormat::Gguf ) )
+		request.hasGgufVulkan = engineReadinessProbeAvailable;
+
+	// Use the planner's five-minute boundary as a hypothetical preflight candidate.
+	// The actual recording duration is measured again by the job worker.
+	if( choice == WhisperDesktop::EngineChoice::AutoVulkan )
+	{
+		request.durationKnown = true;
+		request.durationTicks = WhisperDesktop::minimumVulkanDuration;
+	}
+
+	const WhisperDesktop::EnginePlan plan = WhisperDesktop::planEngine( request );
+	if( choice == WhisperDesktop::EngineChoice::CrispAsr &&
+		!engineReadinessProbeAvailable )
+		return { WhisperDesktop::EngineKind::CrispAsr,
+			WhisperDesktop::EngineFallback::EngineUnavailable, false };
+	if( choice == WhisperDesktop::EngineChoice::BuiltinWhisper &&
+		!request.hasWhisperModel )
+		return { WhisperDesktop::EngineKind::BuiltinWhisper,
+			WhisperDesktop::EngineFallback::MissingModel, false };
+	return plan;
+}
+
+void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
+{
+	const int outputFormat = transcribeOutFormat.GetCurSel();
+	if( outputFormat > 0 )
+	{
+		CString outputPath;
+		transcribeOutputPath.GetWindowText( outputPath );
+		outputPath.Trim();
+		if( outputPath.IsEmpty() )
+		{
+			engineReadiness.SetWindowText(
+				L"Not ready: choose an output file path before starting this job." );
+			return;
+		}
+	}
+
+	CString detail;
+	const auto choice = selectedEngineChoice();
+	const auto plan = engineReadinessPlan( detail, refreshProbe );
+	CString status;
+
+	if( choice == WhisperDesktop::EngineChoice::CrispAsr )
+	{
+		if( plan.fallback != WhisperDesktop::EngineFallback::None )
+		{
+			status = L"Not ready: ";
+			status += detail.IsEmpty()
+				? L"CrispASR executable is missing from the application folder."
+				: (LPCTSTR)detail;
+		}
+		else
+			status = L"Ready: CrispASR executable found. Model, backend and GPU/runtime support are checked by CrispASR when launched.";
+	}
+	else if( plan.fallback == WhisperDesktop::EngineFallback::MissingModel )
+		status = L"Not ready: no Whisper model is loaded. Press Back to load one, or choose CrispASR.";
+	else if( choice == WhisperDesktop::EngineChoice::BuiltinWhisper )
+		status = L"Ready: the built-in Whisper model is loaded; the existing DirectCompute/GPU path will be used.";
+	else if( choice == WhisperDesktop::EngineChoice::AutoVulkan )
+	{
+		switch( plan.fallback )
+		{
+		case WhisperDesktop::EngineFallback::None:
+			status.Format(
+				L"Auto: %s passed packaged-file integrity checks. Media duration is checked at job start; Vulkan is eligible at 5+ minutes. Other jobs use built-in Whisper.",
+				engineReadinessName( plan.selected ) );
+			break;
+		case WhisperDesktop::EngineFallback::OutputRequired:
+			status = L"Auto: Vulkan needs a transcript file; this job will use built-in Whisper.";
+			break;
+		case WhisperDesktop::EngineFallback::WordTimestampsRequireBuiltin:
+			status = L"Auto: word-level SubRip timestamps require built-in Whisper; Auto will use it.";
+			break;
+		case WhisperDesktop::EngineFallback::EngineUnavailable:
+			status = L"Auto: ";
+			status += detail.IsEmpty() ? L"The matching Vulkan tool is unavailable." : (LPCTSTR)detail;
+			status += L" Built-in Whisper remains available and will be used.";
+			break;
+		case WhisperDesktop::EngineFallback::UnknownModelFormat:
+			status = L"Auto: the model format is not recognized by the Vulkan tools; built-in Whisper will be used.";
+			break;
+		default:
+			status = L"Auto: built-in Whisper will be used for this job. The reason is checked again when media is opened.";
+			break;
+		}
+	}
+	else if( plan.fallback == WhisperDesktop::EngineFallback::None )
+		status.Format(
+			L"Ready: %s. Model format and packaged CLI SHA-256 integrity passed; actual Vulkan device/runtime support is checked at launch.",
+			engineReadinessName( plan.selected ) );
+	else if( plan.fallback == WhisperDesktop::EngineFallback::ModelFormatMismatch )
+	{
+		const wchar_t* required = choice == WhisperDesktop::EngineChoice::WhisperCppVulkan
+			? L"classic GGML (.bin)" : L"GGUF (.gguf)";
+		status.Format( L"Not ready: this engine requires a %s model; the loaded model is %s.",
+			required, engineReadinessModelFormat( inspectWhisperModelFormat( appState.source.path ) ) );
+	}
+	else if( plan.fallback == WhisperDesktop::EngineFallback::EngineUnavailable )
+	{
+		status = L"Not ready: ";
+		status += detail.IsEmpty()
+			? L"The matching Vulkan executable is missing or failed integrity verification."
+			: (LPCTSTR)detail;
+	}
+	else if( plan.fallback == WhisperDesktop::EngineFallback::OutputRequired )
+		status = L"Not ready: Vulkan requires a transcript output file. Choose a file output format.";
+	else if( plan.fallback == WhisperDesktop::EngineFallback::WordTimestampsRequireBuiltin )
+		status = L"Not ready: word-level SubRip timestamps are supported only by built-in Whisper.";
+	else
+	{
+		status = L"Not ready: ";
+		status += CA2W( WhisperDesktop::engineFallbackReason( plan.fallback ), CP_UTF8 );
+	}
+	engineReadiness.SetWindowText( status );
+}
+
 void TranscribeDlg::updateEngineSelectionControls()
 {
 	const bool crisp = isCrispAsr();
@@ -1184,6 +1408,7 @@ void TranscribeDlg::updateEngineSelectionControls()
 	::EnableWindow( crispOptions, crisp ? TRUE : FALSE );
 	updateVadControls();
 	printModelDescription();
+	updateEngineReadiness();
 }
 
 LRESULT TranscribeDlg::onEngineSelectionChange( UINT, INT, HWND, BOOL& bHandled )
@@ -1524,6 +1749,24 @@ void TranscribeDlg::onTranscribe()
 		return;
 
 	transcribeArgs.format = (eOutputFormat)(uint8_t)transcribeOutFormat.GetCurSel();
+	if( transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
+		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppVulkan )
+	{
+		CString preflightDetail;
+		const auto preflight = engineReadinessPlan( preflightDetail, true );
+		if( preflight.fallback != WhisperDesktop::EngineFallback::None )
+		{
+			CString message = L"The selected engine is not ready. ";
+			if( preflight.fallback == WhisperDesktop::EngineFallback::EngineUnavailable &&
+				!preflightDetail.IsEmpty() )
+				message += preflightDetail;
+			else
+				message += CA2W( WhisperDesktop::engineFallbackReason( preflight.fallback ), CP_UTF8 );
+			transcribeError( message, HRESULT_FROM_WIN32( ERROR_NOT_SUPPORTED ) );
+			updateEngineReadiness();
+			return;
+		}
+	}
 	if( transcribeArgs.format != eOutputFormat::None )
 	{
 		transcribeOutputPath.GetWindowText( transcribeArgs.pathOutput );
