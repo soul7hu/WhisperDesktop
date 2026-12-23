@@ -196,6 +196,7 @@ jobs:
           Apply-Patch 'patches/79-engine-backend-capability-contract.patch'
           Apply-Patch 'patches/80-engine-backend-selection-mapping.patch'
           Apply-Patch 'patches/81-backend-aware-engine-binary-identity.patch'
+          Apply-Patch 'patches/82-engine-binary-locator-integration.patch'
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force

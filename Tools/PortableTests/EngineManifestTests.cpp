@@ -1,5 +1,6 @@
 #include "../../Examples/WhisperDesktop/EngineManifest.h"
 #include "../../Examples/WhisperDesktop/EngineBinaryIdentity.h"
+#include "../../Examples/WhisperDesktop/EngineBinaryLocator.h"
 #include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
 #include "../../Examples/WhisperDesktop/VulkanProcessOutput.h"
 #include <cstdio>
@@ -23,6 +24,49 @@ int main()
 	CHECK(!parse(std::string("WHEM\t1\n../bad.exe\t") + a + "\n", entries));
 	CHECK(!parse(good + "vulkan/whisper-cli.exe\t" + a + "\n", entries));
 	CHECK(!parse(std::string("WHEM\t1\nvulkan/whisper-cli.exe\tnot-a-hash\n"), entries));
+	{
+		using namespace WhisperDesktop;
+		std::wstring path=L"stale", reason=L"stale";
+		std::vector<std::wstring> probes;
+		bool verified=false;
+		const bool classic=EngineBinaryLocator::findInDirectoryWithProbe(L"C:\\Apps\\WhisperDesktop",
+			EngineBackend::EngineFamily::WhisperCpp,EngineBackend::ComputeBackend::Vulkan,
+			EngineBackend::TargetPlatform::Windows,path,reason,
+			[&](const std::wstring& p){probes.push_back(p);return true;},
+			[&](const std::wstring& d,const std::wstring& p,const std::string& rel,std::wstring& why){
+				verified=true; CHECK(d==L"C:\\Apps\\WhisperDesktop");
+				CHECK(p==L"C:\\Apps\\WhisperDesktop\\vulkan\\whisper-cli.exe");
+				CHECK(rel=="vulkan/whisper-cli.exe");why.clear();return true;});
+		CHECK(classic&&verified&&reason.empty()&&probes.size()==1);
+		CHECK(path==L"C:\\Apps\\WhisperDesktop\\vulkan\\whisper-cli.exe");
+		probes.clear();verified=false;
+		const bool gguf=EngineBinaryLocator::findInDirectoryWithProbe(L"C:\\Apps\\WhisperDesktop",
+			EngineBackend::EngineFamily::TranscribeCpp,EngineBackend::ComputeBackend::Vulkan,
+			EngineBackend::TargetPlatform::Windows,path,reason,
+			[&](const std::wstring& p){probes.push_back(p);return true;},
+			[&](const std::wstring&,const std::wstring& p,const std::string& rel,std::wstring& why){
+				verified=true;CHECK(p==L"C:\\Apps\\WhisperDesktop\\gguf-vulkan\\transcribe-cli.exe");
+				CHECK(rel=="gguf-vulkan/transcribe-cli.exe");why.clear();return true;});
+		CHECK(gguf&&verified&&probes.size()==1);
+		probes.clear();verified=false;
+		const bool cuda=EngineBinaryLocator::findInDirectoryWithProbe(L"C:\\Apps\\WhisperDesktop",
+			EngineBackend::EngineFamily::WhisperCpp,EngineBackend::ComputeBackend::Cuda,
+			EngineBackend::TargetPlatform::Windows,path,reason,
+			[&](const std::wstring&){probes.emplace_back(L"unexpected");return true;},
+			[&](const std::wstring&,const std::wstring&,const std::string&,std::wstring&){verified=true;return true;});
+		CHECK(!cuda&&!verified&&probes.empty()&&path.empty());
+		CHECK(reason.find(L"planned")!=std::wstring::npos);
+		const bool unsupported=EngineBinaryLocator::findInDirectoryWithProbe(L"C:\\Apps\\WhisperDesktop",
+			EngineBackend::EngineFamily::TranscribeCpp,EngineBackend::ComputeBackend::Cuda,
+			EngineBackend::TargetPlatform::Windows,path,reason,
+			[](const std::wstring&){return true;},
+			[](const std::wstring&,const std::wstring&,const std::string&,std::wstring&){return true;});
+		CHECK(!unsupported&&path.empty()&&reason.find(L"unsupported")!=std::wstring::npos);
+		CHECK(!EngineBinaryLocator::findInDirectoryWithProbe(L"",EngineBackend::EngineFamily::WhisperCpp,
+			EngineBackend::ComputeBackend::Vulkan,EngineBackend::TargetPlatform::Windows,path,reason,
+			[](const std::wstring&){return true;},
+			[](const std::wstring&,const std::wstring&,const std::string&,std::wstring&){return true;}));
+	}
 	{
 		using namespace WhisperDesktop::VulkanEngineLocator;
 		std::wstring executablePath = L"stale";

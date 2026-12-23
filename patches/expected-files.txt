@@ -24,6 +24,7 @@ Examples/WhisperDesktop/CrispAsrProcessAdapter.h
 Examples/WhisperDesktop/EngineBackend.h
 Examples/WhisperDesktop/EngineBackendSelection.h
 Examples/WhisperDesktop/EngineBinaryIdentity.h
+Examples/WhisperDesktop/EngineBinaryLocator.h
 Examples/WhisperDesktop/EngineDispatcher.h
 Examples/WhisperDesktop/EngineManifest.h
 Examples/WhisperDesktop/ExternalProcessRunner.h
@@ -68,6 +69,7 @@ Examples/WhisperDesktop/WhisperDesktop.rc
 Examples/WhisperDesktop/WhisperDesktop.vcxproj
 Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 Examples/WhisperDesktop/WindowsEngineManifest.h
+Examples/WhisperDesktop/WindowsEngineBinaryLocator.h
 Examples/WhisperDesktop/WindowsFileHash.h
 Examples/WhisperDesktop/WindowsModelDownloader.h
 Examples/WhisperDesktop/WindowsShortPath.h

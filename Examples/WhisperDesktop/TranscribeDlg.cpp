@@ -15,6 +15,7 @@
 #include "WindowsShortPath.h"
 #include "CrispAsrEngineLocator.h"
 #include "WindowsVulkanEngineLocator.h"
+#include "WindowsEngineBinaryLocator.h"
 #include "VulkanProcessOutput.h"
 #include "VulkanChunkRunner.h"
 #include "WhisperCppVulkanEngine.h"
@@ -598,9 +599,13 @@ static bool findVulkanEngine( CString& exePath, bool gguf = false, CString* veri
 
 	std::wstring resolvedPath;
 	std::wstring reason;
-	const bool found = WhisperDesktop::WindowsVulkanEngineLocator::findInDirectory(
+	const bool found = WhisperDesktop::WindowsEngineBinaryLocator::findInDirectory(
 		std::wstring( directory.GetString(), (size_t)directory.GetLength() ),
-		gguf, resolvedPath, reason );
+		gguf ? WhisperDesktop::EngineBackend::EngineFamily::TranscribeCpp
+			: WhisperDesktop::EngineBackend::EngineFamily::WhisperCpp,
+		WhisperDesktop::EngineBackend::ComputeBackend::Vulkan,
+		WhisperDesktop::EngineBackend::TargetPlatform::Windows,
+		resolvedPath, reason );
 	if( !resolvedPath.empty() )
 		exePath = resolvedPath.c_str();
 	if( verificationReason != nullptr && !reason.empty() )
