@@ -881,3 +881,8 @@ Reliability #423 applied Patches 01–79, passed Linux ASan/UBSan 14/14, then fa
 ## Patch 80 seventh replay failure — corrected post-Patch-79 coordinates (December 23, 2026)
 
 Reliability #427 applied Patches 01–79 and passed the Windows portable tests plus Linux ASan/UBSan, but Patch 80 still failed at `ManagementLayerTests.cpp:545`. The prior paired-coordinate diagnosis was incomplete: the final tree's `main()` is at line 585; Patch 80 contributes 40 lines before `main()` for its new test and one line at the top for its include. Removing both Patch 80 changes places `main()` at line 544 in the post-Patch-79 target tree. The new-side coordinate is 545 after the include insertion. Corrected the hunk to `@@ -544,3 +545,44 @@`. No C++ logic changed. Require fresh full replay/parity/MSVC/Linux validation and Build Examples success. Do not start Patch 81.
+
+
+## Patch 80 eighth replay failure — exact source-tree anchor (December 23, 2026)
+
+Reliability #431 applied Patches 01–79, passed Windows portable tests and Linux ASan/UBSan, then failed Patch 80 at `ManagementLayerTests.cpp:544`. Earlier line calculations were unreliable because they were inferred from the final branch file. The exact post-Patch-79 implementation tree at commit `677befe61d0b3ef09c57d39c3468767e7b8c1ea8` was fetched and inspected: its `main()` begins at line 546. Patch 80's earlier include insertion adds one line on the new side, so the correct paired hunk is `@@ -546,3 +547,44 @@`. Updated the patch in commit `ddd444ae4c00428224ca33326d98794b9a1c9040`. No C++ logic changed. Patch 80 remains pending fresh replay/parity/MSVC/Linux validation and independent Build Examples success. Patch 81 remains blocked.
