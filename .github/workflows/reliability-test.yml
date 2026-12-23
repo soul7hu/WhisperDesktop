@@ -671,6 +671,12 @@ jobs:
           $dll = Find-Binary 'Whisper.dll'
           Copy-Item $dll "$out\WhisperDesktop\"
           Copy-Item $dll "$out\main\"
+          $projectLicense = Join-Path $env:BUILD_DIR 'LICENSE'
+          if (-not (Test-Path -LiteralPath $projectLicense -PathType Leaf)) {
+            throw 'The original MPL-2.0 LICENSE file is missing from the clean build tree.'
+          }
+          Copy-Item $projectLicense "$out\WhisperDesktop\"
+          Copy-Item $projectLicense "$out\main\"
           Get-ChildItem -LiteralPath (Join-Path $env:BUILD_DIR 'packages\onnxruntime\lib') -Filter '*.dll' -File | Copy-Item -Destination "$out\WhisperDesktop\" -Force
           Copy-Item (Join-Path $env:RUNNER_TEMP 'silero_vad.onnx') "$out\WhisperDesktop\"
           Copy-Item 'THIRD_PARTY_NOTICES.md' "$out\WhisperDesktop\"

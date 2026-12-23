@@ -6,8 +6,10 @@ Engine packaging
 ----------------
 
 The standard Windows x64 package includes WhisperDesktop.exe, Whisper.dll, the
-pinned ONNX Runtime DLLs, the pinned Silero VAD model, third-party notices, and
-the optional Vulkan command-line engines when their pinned builds succeed.
+original MPL-2.0 LICENSE file, the pinned ONNX Runtime DLLs, the pinned Silero
+VAD model, third-party notices, and the optional Vulkan command-line engines
+when their pinned builds succeed. The companion main.zip also includes the
+original LICENSE file.
 The included engine binaries are listed in engines.manifest and checked by
 SHA-256 before use. If an optional CLI build is unavailable, the application
 keeps the built-in Whisper path and uses its configured fallback behavior.

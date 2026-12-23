@@ -209,6 +209,13 @@ jobs:
           Copy-Item $whisperDll $app
           Copy-Item $whisperDll $main
 
+          $projectLicense = Join-Path $env:GITHUB_WORKSPACE 'LICENSE'
+          if (-not (Test-Path -LiteralPath $projectLicense -PathType Leaf)) {
+            throw 'The original MPL-2.0 LICENSE file is missing.'
+          }
+          Copy-Item $projectLicense $app
+          Copy-Item $projectLicense $main
+
           $onnxDllDir = Join-Path $env:GITHUB_WORKSPACE 'packages\onnxruntime\lib'
           $onnxDlls = @(Get-ChildItem -LiteralPath $onnxDllDir -Filter '*.dll' -File)
           if ($onnxDlls.Count -eq 0 -or -not ($onnxDlls.Name -contains 'onnxruntime.dll')) {
@@ -281,7 +288,7 @@ jobs:
           $zip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $env:GITHUB_WORKSPACE 'WhisperDesktop.zip'))
           try {
             $names = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
-            $required = @('WhisperDesktop.exe', 'Whisper.dll', 'Readme.txt', 'onnxruntime.dll', 'silero_vad.onnx', 'THIRD_PARTY_NOTICES.md', 'engines.manifest')
+            $required = @('WhisperDesktop.exe', 'Whisper.dll', 'Readme.txt', 'LICENSE', 'onnxruntime.dll', 'silero_vad.onnx', 'THIRD_PARTY_NOTICES.md', 'engines.manifest')
             foreach ($name in $required) {
               if ($names -notcontains $name) { throw "Release ZIP is missing required file: $name" }
             }
@@ -305,7 +312,7 @@ jobs:
           $mainZip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $env:GITHUB_WORKSPACE 'main.zip'))
           try {
             $mainNames = @($mainZip.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
-            foreach ($name in @('main.exe', 'Whisper.dll', 'Readme.txt')) {
+            foreach ($name in @('main.exe', 'Whisper.dll', 'Readme.txt', 'LICENSE')) {
               if ($mainNames -notcontains $name) { throw "main.zip is missing required file: $name" }
             }
           } finally {
