@@ -894,3 +894,12 @@ Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/ru
 - Corrected the hunk to `@@ -546,3 +547,44 @@` in commit `ddd444ae4c00428224ca33326d98794b9a1c9040`. This changes patch coordinates only, not implementation or test logic.
 - Reliability must be rerun against the final docs-updated HEAD. Build Examples #53 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51445634108) was still compiling the whisper.cpp Vulkan tool; app and ComputeShaders steps had passed. Do not count it as passed until its workflow completes successfully.
 - Patch 80 remains unvalidated. Require clean replay, source parity, Windows/MSVC, Linux ASan/UBSan and independent Build Examples success before Patch 81.
+
+
+## Patch 80 ninth replay failure and test-harness redesign (December 23, 2026)
+
+- Reliability #435 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51447317616): clean replay again failed on the test-file hunk at `ManagementLayerTests.cpp:546`. Windows portable tests and Linux ASan/UBSan passed; source parity and MSVC were not reached.
+- Stop trying to repair this by adjusting line numbers. Removed the fragile 40-line insertion before `main()` and its test-registration hunk.
+- Regression checks are now compile-time `static_assert`s in `EngineBackendSelection.h`; the portable management-layer test includes that header, so its normal compile validates mappings, policy statuses, Windows CUDA support boundaries and persisted choice values without modifying `main()`.
+- Redesign commit: `4d7fbcfb4f189d9461e0652f13aac95709967986`. No runtime behavior or mapping semantics changed.
+- Fresh Reliability replay and independent Build Examples are required. Patch 80 remains unvalidated; Patch 81 remains blocked.
