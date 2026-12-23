@@ -98,12 +98,19 @@ namespace WhisperDesktop::ModelCatalogue
 			record.minimumBytes == 0 || record.maximumBytes <= record.minimumBytes ||
 			(record.format != FileFormat::ClassicGgml && record.format != FileFormat::Gguf) )
 			return false;
-		if( std::string_view(record.downloadUrl).substr(0, sizeof(repositoryPrefix)-1) != repositoryPrefix )
+		if( std::string_view(record.sourceRevision) != sourceRevision ||
+			std::string_view(record.sourcePageUrl) != repositoryPage ||
+			std::string_view(record.licenseId) != "MIT" ||
+			std::string_view(record.licenseUrl) != licensePage )
 			return false;
-		const std::string expectedUrl = std::string(repositoryPrefix) + record.sourceRevision + "/" + record.fileName;
-		if( expectedUrl != record.downloadUrl )
-			return false;
-		if( std::string_view(record.licenseId) != "MIT" || std::string_view(record.licenseUrl) != licensePage )
+		const std::string_view url(record.downloadUrl);
+		const std::string_view prefix(repositoryPrefix);
+		const std::string_view fileName(record.fileName);
+		if( url.size() != prefix.size() + 40 + 1 + fileName.size() ||
+			url.substr(0, prefix.size()) != prefix ||
+			url.substr(prefix.size(), 40) != record.sourceRevision ||
+			url[prefix.size() + 40] != '/' ||
+			url.substr(prefix.size() + 41) != fileName )
 			return false;
 		const std::string_view fileName(record.fileName);
 		const std::size_t extensionAt = fileName.find_last_of('.');
