@@ -791,3 +791,15 @@ Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/ru
 - Correction: move the branch README overlay to immediately after all numbered patches, including Patch 77, have applied. README is packaging documentation and remains outside the numbered source patch; the final branch copy is restored before source parity, package build and artifact staging.
 - This is a clean-replay ordering issue; Patch 77 C++ code still has not reached Windows/MSVC compilation. Retry the full workflow with this overlay position.
 
+
+
+## Patch 77 — final validation and package inspection
+
+- Reliability #400 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51388296406): success, Windows x64 28/28 and Linux ASan/UBSan 14/14.
+- Build Examples #22 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51388296265): all 20 steps passed, including the two optional Vulkan CLI builds, ZIP assertions and artifact uploads.
+- Reliability artifacts: x64 17687162129 / 37,572,547 bytes / 0b921dbfc3e478adef4c8246d717e24937199471c3ab6e5035ae2c75d0fdfaa7; source 17688380471 / 14,127,702 bytes / b4f591ab2e61f35d5e2caba4b6176d52aed4d66037708dcbc86c4f105da3931f.
+- Release ZIP outer SHA-256: 7568bed284372acc5d43c3c8d94d54d84a3aaf95bc686a75dcf1665f63071bb3. Inner app SHA-256: 3994c836bad22ea8fbb4b3c522a026d323768340f9c13f3c90680289a8420074; main SHA-256: 4d3c33468eadcb84fb2266850e0b1766ebc8cda5da7f75466c0f1523746f18ba. All match the downloaded ZIP's checksum file.
+- Inspected app archive has exactly the three allowed executables and no `.bin`, `.gguf`, `.onnx`, or CrispASR executable. Both manifest CLI hashes match actual binaries.
+- Patch 77 is now CI-validated. Remaining Model Manager work is user-facing installed inventory, explicit Download/Cancel, Use selected, licence/source display and safe managed-only removal/update. Manual model paths remain untouched.
+- Real Windows install, GPU inference and representative-audio acceptance remain open.
+

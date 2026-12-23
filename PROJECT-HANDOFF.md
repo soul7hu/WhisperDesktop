@@ -1579,3 +1579,17 @@ Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/511
 - Correction: move the branch README overlay to immediately after all numbered patches, including Patch 77, have applied. README is packaging documentation and remains outside the numbered source patch; the final branch copy is restored before source parity, package build and artifact staging.
 - This is a clean-replay ordering issue; Patch 77 C++ code still has not reached Windows/MSVC compilation. Retry the full workflow with this overlay position.
 
+
+
+## Patch 77 final CI and release-package inspection — December 23, 2026
+
+- Reliability #400: https://github.com/soul7hu/WhisperDesktop/actions/runs/51388296406 — success. Windows job 158775900762 28/28 and Linux ASan/UBSan job 158775900096 14/14. Patch 77 clean replay, source parity, model-download policy tests, native build, managed interop, classic Vulkan and GGUF Vulkan builds passed.
+- Test artifacts: x64 ID 17687162129 / 37,572,547 bytes / SHA-256 0b921dbfc3e478adef4c8246d717e24937199471c3ab6e5035ae2c75d0fdfaa7; source ID 17688380471 / 14,127,702 bytes / SHA-256 b4f591ab2e61f35d5e2caba4b6176d52aed4d66037708dcbc86c4f105da3931f.
+- Build Examples #22: https://github.com/soul7hu/WhisperDesktop/actions/runs/51388296265 — all 20 steps succeeded. Release bundle ID 17687236034 / 37,725,594 bytes / SHA-256 7568bed284372acc5d43c3c8d94d54d84a3aaf95bc686a75dcf1665f63071bb3; app artifact ID 17687287171 / 37,572,573 bytes; main artifact ID 17687905629 / 502,155 bytes.
+- The exact release artifact was downloaded, decompressed and inspected. Outer checksum matches artifact metadata. The inner `WhisperDesktop.zip` and `main.zip` hashes both match `SHA256SUMS.txt`: app 3994c836bad22ea8fbb4b3c522a026d323768340f9c13f3c90680289a8420074; main 4d3c33468eadcb84fb2266850e0b1766ebc8cda5da7f75466c0f1523746f18ba.
+- App archive executable allowlist verified: `WhisperDesktop.exe`, `vulkan/whisper-cli.exe`, `gguf-vulkan/transcribe-cli.exe` only. No `.bin`, `.gguf`, `.onnx`, or CrispASR executable. The two optional engine SHA-256 values in `engines.manifest` were recalculated from actual binaries and match.
+- No ONNX VAD model or Whisper model weights are bundled. ONNX Runtime DLLs remain runtime-only; the user must select their own compatible VAD ONNX if needed. No model is downloaded silently.
+- The two README replay failures were workflow ordering/BOM issues, now fixed by overlaying the final branch README only after numbered patches 01–77 are applied. The corrected Reliability #400 is green.
+- Patch 77 catalogue downloader API is implemented and CI-validated, but there is no user-facing Model Manager UI yet. Patch 78 should add catalogue list/status, explicit Download/Cancel progress, Use selected, source/licence information and safe installed-model inventory. Removal/update should be managed-path-only and refuse deleting the active model. Keep manual GGUF/Persian paths untouched.
+- No merge, tag or public release was made. Package installation and physical GPU/audio acceptance remain open.
+
