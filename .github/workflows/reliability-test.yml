@@ -192,7 +192,6 @@ jobs:
           Apply-Patch 'patches/75-engine-readiness-preflight.patch'
           Apply-Patch 'patches/76-managed-model-catalogue.patch'
           Apply-Patch 'patches/77-managed-model-download-and-no-model-bundle.patch'
-          Apply-Patch 'patches/77-managed-model-download-and-no-model-bundle.patch'
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           $versionResourcePath = Join-Path $buildDir 'Examples/WhisperDesktop/WhisperDesktop.rc'

@@ -286,8 +286,6 @@ jobs:
             }
           } finally {
             $zip.Dispose()
-          }
-
           $modelEntries = @($names | Where-Object {
             $_.EndsWith('.bin', [StringComparison]::OrdinalIgnoreCase) -or
             $_.EndsWith('.gguf', [StringComparison]::OrdinalIgnoreCase) -or
@@ -308,6 +306,8 @@ jobs:
             if ($expectedExecutables -notcontains $exe) {
               throw "Unexpected engine executable in the standard package: $exe"
             }
+          }
+
           }
 
           $projectLicenseText = Get-Content -LiteralPath 'artifacts\WhisperDesktop\LICENSE' -Raw
@@ -334,57 +334,6 @@ jobs:
             if ($parts.Length -ne 2 -or $parts[1].Length -ne 64 -or $parts[1] -match '[^0-9a-f]') {
               throw "Invalid engine manifest entry: $line"
             }
-            if ($parts[0] -notin @('vulkan/whisper-cli.exe', 'gguf-vulkan/transcribe-cli.exe')) {
-              throw "Engine manifest entry is outside the bundled engine allowlist: $($parts[0])"
-            }
-
-            $enginePath = Join-Path 'artifacts\WhisperDesktop' ($parts[0] -replace '/', '\')
-            if (-not (Test-Path -LiteralPath $enginePath -PathType Leaf)) { throw "Manifest engine file is missing: $enginePath" }
-            $actual = (Get-FileHash -LiteralPath $enginePath -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($actual -ne $parts[1]) { throw "Manifest SHA-256 mismatch: $enginePath" }
-          }
-
-          $mainZip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $env:GITHUB_WORKSPACE 'main.zip'))
-          try {
-            $mainNames = @($mainZip.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
-            foreach ($name in @('main.exe', 'Whisper.dll', 'Readme.txt', 'LICENSE')) {
-              if ($mainNames -notcontains $name) { throw "main.zip is missing required file: $name" }
-            }
-          } finally {
-            $mainZip.Dispose()
-          }
-
-          $checksumFiles = @('WhisperDesktop.zip', 'main.zip')
-          $checksumLines = foreach ($file in $checksumFiles) {
-            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $file"
-          }
-          [IO.File]::WriteAllText(
-            (Join-Path $env:GITHUB_WORKSPACE 'SHA256SUMS.txt'),
-            ($checksumLines -join [Environment]::NewLine) + [Environment]::NewLine,
-            [Text.UTF8Encoding]::new($false))
-          Get-Item 'WhisperDesktop.zip', 'main.zip', 'SHA256SUMS.txt' | Select-Object Name, Length
-
-      - name: Upload release-ready ZIPs
-        uses: actions/upload-artifact@v7
-        with:
-          name: WhisperDesktop-release-x64
-          path: |
-            WhisperDesktop.zip
-            main.zip
-            SHA256SUMS.txt
-          retention-days: 30
-          if-no-files-found: error
-
-      - name: Attach binaries to release
-        if: github.event_name == 'release'
-        uses: softprops/action-gh-release@v3
-        with:
-          files: |
-            WhisperDesktop.zip
-            main.zip
-            SHA256SUMS.txt
-) { throw "Invalid engine manifest entry: $line" }
             if ($parts[0] -notin @('vulkan/whisper-cli.exe', 'gguf-vulkan/transcribe-cli.exe')) {
               throw "Engine manifest entry is outside the bundled engine allowlist: $($parts[0])"
             }
