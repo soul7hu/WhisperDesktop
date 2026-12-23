@@ -866,3 +866,8 @@ Patch 80's third replay attempt passed diff syntax and applied Patch 79, but its
 ## Patch 80 replay-context correction — December 23, 2026
 
 Reliability #421 showed that Patch 80's test insertion hunk had internally consistent line counts but invalid semantic context: existing `main()` lines were encoded as additions. The patch is corrected to preserve the three existing lines as context and add only the mapping-test invocation. Patch 80 remains pending full clean replay, source parity, Windows/MSVC and Linux sanitizer validation. Do not start Patch 81 until validated.
+
+
+## Patch 80 pre-change hunk coordinate correction — December 23, 2026
+
+Reliability #422 confirmed Patch 80 still failed while applying its test-file hunk. The line anchor had been copied from the post-change branch tree: the mapping test itself adds 40 lines before `main()`, so the clean tree after Patch 79 has `main()` at line 545 rather than 585. Corrected the unified-diff hunk coordinate to 545; no C++ logic changed. Patch 80 remains pending full clean replay, source parity, Windows/MSVC and Linux sanitizer validation. Do not begin Patch 81 until validated.

@@ -1768,3 +1768,13 @@ Define and test the portable engine-backend capability/readiness contract before
 - This is a patch-context packaging error, not a C++ compile or mapping-test failure. Patch 80 remains unvalidated until a fresh clean replay, source parity, Windows/MSVC build, Linux sanitizer run and Build Examples pass.
 - Build Examples [#43](https://github.com/soul7hu/WhisperDesktop/actions/runs/51440745025) is a separate workflow and was still running at the time of this note; its result must be checked independently.
 - Do not begin Patch 81 before Patch 80 passes the full validation gates.
+
+
+## Patch 80 fifth replay failure and pre-patch line-anchor correction — December 23, 2026
+
+- Reliability workflow [#422](https://github.com/soul7hu/WhisperDesktop/actions/runs/51441397969) failed in the Windows clean-source replay at `Tools/PortableTests/ManagementLayerTests.cpp:585`; Patches 01–79 applied. Linux ASan/UBSan passed 14/14. Windows source parity and MSVC build were not reached.
+- Root cause: Patch 80's test insertion hunk used line 585 from the final branch file, where the newly added 40-line test function already exists above `main()`. The clean replay applies Patch 80 to the post-Patch-79 tree, where `main()` is at line 545. The three context lines were correct, but the stale post-change line anchor was 40 lines too low for the reconstructed pre-change tree.
+- Corrective edit: change the hunk header from `@@ -585,3 +585,44 @@` to `@@ -545,3 +545,44 @@`. The insertion remains immediately before the existing `main()` context; no C++ source logic changes.
+- This diagnosis is based on the branch source line positions: the Patch 80 test begins at line 545, its function body ends immediately before the existing `main()` at line 585, so removing that 40-line addition places `main()` at line 545 in the Patch-79-only tree.
+- Build Examples [#44](https://github.com/soul7hu/WhisperDesktop/actions/runs/51441398097) was still running at this checkpoint and must be checked independently.
+- Patch 80 remains unvalidated until a fresh Reliability run passes clean replay, source parity, Windows/MSVC and Linux sanitizer checks, and Build Examples succeeds. Do not start Patch 81 before then.
