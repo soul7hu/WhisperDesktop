@@ -1788,3 +1788,13 @@ Define and test the portable engine-backend capability/readiness contract before
 - This is a patch-coordinate-only correction. No C++ implementation or test logic changes. Re-run the full clean replay; Patch 80 remains unvalidated until clean replay, source parity, Windows/MSVC build and Linux sanitizer checks all pass.
 - Build Examples #45 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51442183077) was still in progress at this checkpoint. The main application and ComputeShaders steps had passed; the whisper.cpp Vulkan build was still running. Check its final result independently.
 - Do not begin Patch 81 before Patch 80 is fully validated.
+
+
+## Patch 80 seventh replay failure and corrected pre-Patch-80 coordinates — December 23, 2026
+
+- Reliability #427 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51443329875) again failed at `Tools/PortableTests/ManagementLayerTests.cpp:545` while applying Patch 80. Patches 01–79 applied. Windows portable tests passed, including management-layer tests; Linux ASan/UBSan passed. Windows source parity and MSVC compilation were not reached.
+- The previous sixth-failure diagnosis was incomplete: it accounted for Patch 80's own earlier include insertion but did not subtract that insertion when locating the original post-Patch-79 tree. The final branch `main()` is line 585. Patch 80 adds 40 lines before `main()` (the mapping test) and one include line at the top. Therefore the target tree after Patch 79 has `main()` at line 544, not 545. The new-file coordinate after Patch 80's include insertion is 545.
+- Corrected the test hunk header from `@@ -545,3 +546,44 @@` to `@@ -544,3 +545,44 @@`. This is a unified-diff coordinate correction only; no C++ implementation or test logic changed.
+- The corrected patch was committed as `ec9202e14060a10d2f5145093bf4ca8ca1bf98a2`. Fresh Reliability replay is required. Patch 80 remains unvalidated until clean replay, source parity, Windows/MSVC build, Linux sanitizer and independent Build Examples all pass.
+- Build Examples #46 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51443304125) passed on the preceding patch commit. Build Examples #49 was running against the pre-correction commit at the time of this note; check the new run against the corrected patch separately.
+- Do not begin Patch 81 before Patch 80 is fully validated.
