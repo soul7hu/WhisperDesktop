@@ -851,3 +851,8 @@ This status supersedes earlier dated "Next stage" / "pending" notes when they co
 - Built-in Whisper maps to DirectCompute; classic whisper.cpp maps to Vulkan; transcribe.cpp maps to Vulkan. CrispASR is explicitly external and outside the three-engine bundled contract.
 - AutoVulkan remains an engine-planning policy, not a backend. Legacy choices require existing settings resolution. Backend Automatic remains unresolved for a separate readiness-aware policy. Explicit unsupported requests return UnsupportedBackend and never fall back.
 - Persisted EngineChoice values are unchanged. This mapping is not wired into UI, dispatch, runtime probes or process launch. Patch 80 CI is pending.
+
+
+## Patch 80 validation correction — December 23, 2026
+
+Patch 80 remains a candidate only. Reliability #419 failed during Windows clean patch replay because the final hunk's declared line counts were one too high on both sides; Linux ASan/UBSan passed 14/14, but Windows source parity/build were not reached. The corrected final hunk is `@@ -196,2 +196,3 @@`. Require a programmatic full-hunk count audit and a fresh green replay/build before connecting this mapping layer to readiness policy or UI/dispatch. Build Examples #41 was still running at the recorded checkpoint.

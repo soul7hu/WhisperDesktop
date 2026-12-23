@@ -837,3 +837,11 @@ Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/ru
 - Tests verify Built-in/DirectCompute, classic whisper.cpp/Vulkan, transcribe.cpp/Vulkan, external CrispASR exclusion, AutoVulkan policy separation, Legacy resolution requirement, backend Automatic separation, unsupported Windows transcribe.cpp CUDA and unsupported Built-in CPU.
 - Asserted persisted EngineChoice values remain 0–4. No registry migration or UI/runtime dispatch changed.
 - Reliability and Build Examples must pass clean patch replay, exact source parity, Windows/MSVC and Linux ASan/UBSan before Patch 80 is accepted.
+
+
+## Patch 80 — second replay failure (December 23, 2026)
+
+- Reliability [#419](https://github.com/soul7hu/WhisperDesktop/actions/runs/51437970691): Windows clean replay failed again at `patches/80-engine-backend-selection-mapping.patch:182`; Linux ASan/UBSan passed 14/14. The Windows build/source-parity gates were not reached.
+- Root cause: the previous hunk-count correction missed the final hunk. It declared 3 old / 4 new lines but contains 2 old / 3 new lines. This is patch syntax/packaging, not a source compile or runtime test failure.
+- Corrected final hunk metadata to `@@ -196,2 +196,3 @@`. Recount all hunks programmatically before retrying. Patch 80 is still pending a fresh full green run.
+- Build Examples #41 (`51437970641`) was still in progress at the time of this note; do not count it as passed.

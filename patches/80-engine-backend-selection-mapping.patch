@@ -175,7 +175,7 @@ diff --git a/patches/expected-files.txt b/patches/expected-files.txt
 diff --git a/.github/workflows/reliability-test.yml b/.github/workflows/reliability-test.yml
 --- a/.github/workflows/reliability-test.yml
 +++ b/.github/workflows/reliability-test.yml
-@@ -196,3 +196,4 @@
+@@ -196,2 +196,3 @@
            Apply-Patch 'patches/78-model-manager-ui.patch'
            Apply-Patch 'patches/79-engine-backend-capability-contract.patch'
 +          Apply-Patch 'patches/80-engine-backend-selection-mapping.patch'

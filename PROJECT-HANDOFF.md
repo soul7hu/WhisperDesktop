@@ -1739,3 +1739,12 @@ Define and test the portable engine-backend capability/readiness contract before
 - Corrected Patch 80's unified-diff hunk counts by counting old/new/context lines. This fixes the identified parser-level corruption. The corrected patch has not yet been revalidated by a fresh CI run; do not mark Patch 80 accepted until clean replay, source parity and Windows build pass.
 - Build Examples #40 is still running at the time of this note; it is not counted as passed or failed. Check its final status separately.
 - Process correction: always inspect completed workflow job conclusions and failure logs before reporting a patch as validated; do not infer success from a running Build Examples workflow or the independent sanitizer job.
+
+
+## Patch 80 second clean-replay failure and precise hunk correction — December 23, 2026
+
+- Reliability workflow [#419](https://github.com/soul7hu/WhisperDesktop/actions/runs/51437970691) failed again in Windows clean-source replay at `patches/80-engine-backend-selection-mapping.patch:182`. The Linux ASan/UBSan job passed 14/14. Windows source parity and MSVC build were not reached.
+- The first correction was incomplete: six Patch 80 hunks had correct counts, but the final workflow hunk still declared 3 old / 4 new lines while containing only 2 old / 3 new lines. Git therefore continued to report a corrupt patch at EOF. This is a unified-diff metadata error, not a C++ compilation/test failure.
+- Corrective edit: change the final hunk header from `@@ -196,3 +196,4 @@` to `@@ -196,2 +196,3 @@`. A parser-side recount must confirm every hunk's declared old/new counts before committing; do not rely on a partial/manual count.
+- Build Examples [#41](https://github.com/soul7hu/WhisperDesktop/actions/runs/51437970641) was still running at this checkpoint; its final conclusion must be checked separately.
+- Patch 80 remains unvalidated until a fresh Reliability run passes clean replay, source parity, Windows/MSVC and Linux sanitizer checks, and Build Examples completes successfully. No Patch 81 work should begin before that closeout.
