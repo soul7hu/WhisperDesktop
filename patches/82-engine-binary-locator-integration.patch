@@ -221,36 +221,6 @@ diff --git a/Tools/PortableTests/EngineManifestTests.cpp b/Tools/PortableTests/E
  		executablePath = L"keep-on-empty";
  		reason = L"old-reason";
  		const bool emptyRoot = findInDirectoryWithProbe(
-diff --git a/patches/expected-files.txt b/patches/expected-files.txt
---- a/patches/expected-files.txt
-+++ b/patches/expected-files.txt
-@@ -24,6 +24,7 @@
- Examples/WhisperDesktop/EngineBackend.h
- Examples/WhisperDesktop/EngineBackendSelection.h
- Examples/WhisperDesktop/EngineBinaryIdentity.h
-+Examples/WhisperDesktop/EngineBinaryLocator.h
- Examples/WhisperDesktop/EngineDispatcher.h
- Examples/WhisperDesktop/EngineManifest.h
- Examples/WhisperDesktop/ExternalProcessRunner.h
-@@ -68,6 +69,7 @@
- Examples/WhisperDesktop/WhisperDesktop.vcxproj
- Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
- Examples/WhisperDesktop/WindowsEngineManifest.h
-+Examples/WhisperDesktop/WindowsEngineBinaryLocator.h
- Examples/WhisperDesktop/WindowsFileHash.h
- Examples/WhisperDesktop/WindowsModelDownloader.h
- Examples/WhisperDesktop/WindowsShortPath.h
-diff --git a/.github/workflows/reliability-test.yml b/.github/workflows/reliability-test.yml
---- a/.github/workflows/reliability-test.yml
-+++ b/.github/workflows/reliability-test.yml
-@@ -196,6 +196,7 @@
-           Apply-Patch 'patches/79-engine-backend-capability-contract.patch'
-           Apply-Patch 'patches/80-engine-backend-selection-mapping.patch'
-           Apply-Patch 'patches/81-backend-aware-engine-binary-identity.patch'
-+          Apply-Patch 'patches/82-engine-binary-locator-integration.patch'
- 
-           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
-           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force
 diff --git a/Examples/WhisperDesktop/EngineBinaryLocator.h b/Examples/WhisperDesktop/EngineBinaryLocator.h
 new file mode 100644
 --- /dev/null
