@@ -803,3 +803,12 @@ Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/ru
 - Patch 77 is now CI-validated. Remaining Model Manager work is user-facing installed inventory, explicit Download/Cancel, Use selected, licence/source display and safe managed-only removal/update. Manual model paths remain untouched.
 - Real Windows install, GPU inference and representative-audio acceptance remain open.
 
+
+
+## CUDA feasibility audit — source review only — December 23, 2026
+
+- Reliability workflow #411 passed: Linux AddressSanitizer/UBSan 14/14 steps; Windows x64 29/29 steps. [Run #411](https://github.com/soul7hu/WhisperDesktop/actions/runs/51424829643).
+- Build Examples #33 passed: 20 successful steps (GitHub reports one conditional/skipped step). [Run #33](https://github.com/soul7hu/WhisperDesktop/actions/runs/51424829723).
+- The subsequent CUDA feasibility review inspected the pinned upstream CMake/build configuration and current engine source/build/locator paths. It is source-review evidence only, not a build or GPU test.
+- Finding: classic whisper.cpp v1.9.6 has a credible Windows/MSVC CUDA path through `GGML_CUDA`; CUDA 12.4 with architecture 86 is a plausible RTX 3050 Ti prototype target. Built-in Whisper is DirectCompute-only. Pinned transcribe.cpp exposes `TRANSCRIBE_CUDA` but explicitly documents Linux + nvcc; its Windows guide covers CPU/Vulkan only, so Windows CUDA remains unproven and must not be presented as ready.
+- No application code, workflow build flags, package contents, engine defaults or runtime loading behavior changed during this audit. Next validation must be a separate classic whisper.cpp CUDA prototype while preserving the existing Vulkan binary.
