@@ -2,6 +2,7 @@
 // Immutable, checksum-pinned model catalogue metadata and portable install checks.
 // The actual model parser remains Whisper::loadModel; this file never loads weights.
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
