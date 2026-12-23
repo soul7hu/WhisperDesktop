@@ -853,3 +853,11 @@ Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/ru
 - The expected-files manifest and reliability workflow hunks belonged to the branch-side replay harness, not the clean product-source worktree reconstructed from pinned master. Removed them from the numbered source patch; the branch manifest/workflow continue to be updated directly by the candidate commit.
 - Re-anchored the mapping-test insertion to the stable main() function and Patch 79's capability-test registration. All remaining hunk counts pass a programmatic audit. Fresh clean replay/build is still required.
 - Build Examples #42 (51438586304) was in progress at the time of this note; do not count it as passed.
+
+
+## Patch 80 fourth replay failure and correction (December 23, 2026)
+
+- Reliability [#421](https://github.com/soul7hu/WhisperDesktop/actions/runs/51440744855): Linux ASan/UBSan passed 14/14; Windows clean replay applied Patches 01–79, then Patch 80 failed at `Tools/PortableTests/ManagementLayerTests.cpp:585`. Windows source parity and build were not reached.
+- Root cause: the Patch 80 hunk incorrectly marked the existing `main()`, brace and Patch 79 test call as added lines rather than context. The line-count audit passed but could not detect this semantic context mistake.
+- Corrected those three lines to context and retained only the new mapping-test registration as an addition. Programmatic recount confirms 3 old / 44 new lines for the corrected hunk.
+- Fresh clean replay and all Windows build gates are still required. Build Examples #43 is tracked separately and must be checked independently.

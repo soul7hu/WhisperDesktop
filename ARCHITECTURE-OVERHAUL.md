@@ -861,3 +861,8 @@ Patch 80 remains a candidate only. Reliability #419 failed during Windows clean 
 ## Patch 80 replay-boundary correction — December 23, 2026
 
 Patch 80's third replay attempt passed diff syntax and applied Patch 79, but its own clean apply check failed in the portable test file, expected-files manifest and reliability workflow. The manifest/workflow are branch-side replay harness inputs and must not be included as numbered product-source patch hunks against the pinned-master worktree. The mapping test is now anchored to main() and Patch 79's test registration rather than a fragile line/context location. Programmatic hunk counts pass; full CI replay and Windows compilation remain pending.
+
+
+## Patch 80 replay-context correction — December 23, 2026
+
+Reliability #421 showed that Patch 80's test insertion hunk had internally consistent line counts but invalid semantic context: existing `main()` lines were encoded as additions. The patch is corrected to preserve the three existing lines as context and add only the mapping-test invocation. Patch 80 remains pending full clean replay, source parity, Windows/MSVC and Linux sanitizer validation. Do not start Patch 81 until validated.

@@ -1758,3 +1758,13 @@ Define and test the portable engine-backend capability/readiness contract before
 - Recounted every remaining unified-diff hunk programmatically; all declared old/new counts match. This structural audit is not a substitute for clean replay.
 - Linux ASan/UBSan passed 14/14. Windows source parity and compilation were not reached. Build Examples #42 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51438586304) was still running (11/20 steps; transcribe.cpp Vulkan CLI active) at the recorded checkpoint.
 - Patch 80 remains unvalidated pending a fresh Reliability run and successful Build Examples completion. Do not start Patch 81 before those checks pass.
+
+
+## Patch 80 fourth clean-replay failure and context correction — December 23, 2026
+
+- Reliability workflow [#421](https://github.com/soul7hu/WhisperDesktop/actions/runs/51440744855) failed in the Windows clean-source replay at Patch 80, with `error: patch failed: Tools/PortableTests/ManagementLayerTests.cpp:585`. Patches 01–79 applied successfully. Linux ASan/UBSan passed 14/14; Windows source parity and MSVC build were not reached.
+- Root cause: the previous Patch 80 correction still marked the existing `main()`, opening brace, and Patch 79 capability-test call as added lines instead of unchanged unified-diff context. The hunk's declared counts were internally consistent, so syntax/count checks alone did not catch the semantic context error.
+- Correction: retain the new mapping test as additions, change those three existing lines to context lines, and keep only the new `testEngineBackendSelectionMapping();` registration as an addition. Recounted this hunk as 3 old / 44 new lines and verified the expected context text programmatically.
+- This is a patch-context packaging error, not a C++ compile or mapping-test failure. Patch 80 remains unvalidated until a fresh clean replay, source parity, Windows/MSVC build, Linux sanitizer run and Build Examples pass.
+- Build Examples [#43](https://github.com/soul7hu/WhisperDesktop/actions/runs/51440745025) is a separate workflow and was still running at the time of this note; its result must be checked independently.
+- Do not begin Patch 81 before Patch 80 passes the full validation gates.
