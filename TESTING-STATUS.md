@@ -915,3 +915,19 @@ Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/ru
 - Root cause: Patch 80 had moved mapping coverage to compile-time `static_assert` checks in `EngineBackendSelection.h`, but the now-redundant 40-line runtime test and its `main()` registration were accidentally left in the branch and not represented in the patch replay.
 - Correction: removed the redundant function and call in commit `1385382634a6b54481f194a9a6dc5ac1c49dc693`. The compile-time assertions remain; runtime behavior is unchanged.
 - Status: **Patch 80 not yet validated.** A new full Reliability run and Build Examples validation must pass on the final docs-updated HEAD. Patch 81 remains blocked.
+
+
+## Patch 80 final green validation — 2026-12-23
+
+Final tested HEAD: `6212a3fb549e5a802cc75c53efa5ea0bd5afa66c`.
+
+- Reliability run #441: https://github.com/soul7hu/WhisperDesktop/actions/runs/51449809626 — **success**.
+  - Windows clean-source patch replay/parity and Windows validation/build job: passed.
+  - Windows portable tests: passed.
+  - Linux ASan/UBSan: passed; portable, management-layer, Stage 3 and engine-manifest suites reported passing.
+- Build Examples #62: https://github.com/soul7hu/WhisperDesktop/actions/runs/51449809705 — **success**.
+  - Release x64 WhisperDesktop build and packaging: passed.
+  - whisper.cpp Vulkan and transcribe.cpp GGUF Vulkan builds/package checks: passed.
+  - Release artifacts uploaded.
+
+Conclusion: Patch 80 is **validated** at this tested commit. This does not claim real-device GPU inference or CUDA runtime validation; those remain outstanding acceptance work.
