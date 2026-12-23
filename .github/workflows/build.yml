@@ -296,6 +296,21 @@ jobs:
             $zip.Dispose()
           }
 
+          $projectLicenseText = Get-Content -LiteralPath 'artifacts\WhisperDesktop\LICENSE' -Raw
+          if (-not $projectLicenseText.StartsWith('Mozilla Public License Version 2.0')) {
+            throw 'The packaged project LICENSE is not the expected MPL-2.0 text.'
+          }
+          $thirdPartyText = Get-Content -LiteralPath 'artifacts\WhisperDesktop\THIRD_PARTY_NOTICES.md' -Raw
+          foreach ($requiredText in @(
+            'Copyright (c) Microsoft Corporation',
+            'Permission is hereby granted, free of charge, to any person obtaining a copy',
+            'THE SOFTWARE IS PROVIDED "AS IS"'
+          )) {
+            if (-not $thirdPartyText.Contains($requiredText)) {
+              throw "Third-party notices are missing the full ONNX Runtime MIT license: $requiredText"
+            }
+          }
+
           $manifestPath = Join-Path $env:GITHUB_WORKSPACE 'artifacts\WhisperDesktop\engines.manifest'
           $manifestLines = @(Get-Content -LiteralPath $manifestPath)
           if ($manifestLines.Count -eq 0 -or $manifestLines[0] -ne ("WHEM" + [char]9 + "1")) { throw 'Engine manifest header is invalid.' }
