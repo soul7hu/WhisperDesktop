@@ -4,6 +4,7 @@
 #include "../../Examples/WhisperDesktop/CrispAsrProcessAdapter.h"
 #include "../../Examples/WhisperDesktop/WhisperCppVulkanEngine.h"
 #include "../../Examples/WhisperDesktop/TranscribeCppVulkanEngine.h"
+#include "../../Examples/WhisperDesktop/ModelCatalogue.h"
 #include <atomic>
 #include <cstdio>
 #include <string>
@@ -429,8 +430,44 @@ static void testVulkanEngineProcessAdapters()
 }
 
 
+
+static void testModelCatalogue()
+{
+	using namespace WhisperDesktop::ModelCatalogue;
+	CHECK( records.size() == 7 );
+	CHECK( validateCatalogue() );
+	CHECK( findById("whisper.medium") != nullptr );
+	CHECK( findById("whisper.medium")->sha256 == std::string("6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208") );
+	CHECK( findById("whisper.medium.q5_0") != nullptr );
+	CHECK( findById("whisper.persian.custom") == nullptr );
+	CHECK( findById("") == nullptr );
+	const Record& medium = *findById("whisper.medium");
+	CHECK( verifyDownloadedModel(medium, 1500ULL*MiB, classicGgmlMagic, medium.sha256) == Verification::Verified );
+	CHECK( verifyDownloadedModel(medium, 1500ULL*MiB, ggufMagic, medium.sha256) == Verification::FormatMismatch );
+	CHECK( verifyDownloadedModel(medium, 1500ULL*MiB, 0x12345678, medium.sha256) == Verification::FormatMismatch );
+	CHECK( verifyDownloadedModel(medium, 1ULL*MiB, classicGgmlMagic, medium.sha256) == Verification::FileTooSmall );
+	CHECK( verifyDownloadedModel(medium, 1800ULL*MiB, classicGgmlMagic, medium.sha256) == Verification::FileTooLarge );
+	CHECK( verifyDownloadedModel(medium, 1500ULL*MiB, classicGgmlMagic,
+		"0000000000000000000000000000000000000000000000000000000000000000") == Verification::HashMismatch );
+	CHECK( verifyDownloadedModel(medium, 1500ULL*MiB, classicGgmlMagic,
+		"6C14D5ADEE5F86394037B4E4E8B59F1673B6CEE10E3CF0B11BBDBEE79C156208") == Verification::Verified );
+	Record badPath=medium; badPath.fileName="../outside.bin"; CHECK(!isValidRecord(badPath));
+	Record badUrl=medium; badUrl.downloadUrl="http://example.invalid/model.bin"; CHECK(!isValidRecord(badUrl));
+	Record badRevision=medium; badRevision.sourceRevision="main"; CHECK(!isValidRecord(badRevision));
+	Record badLicense=medium; badLicense.licenseId="unknown"; CHECK(!isValidRecord(badLicense));
+	Record badHash=medium; badHash.sha256="not-a-sha256"; CHECK(!isValidRecord(badHash));
+	CHECK(!isSafeLeafFileName("../model.bin"));
+	CHECK(!isSafeLeafFileName("C:\\model.bin"));
+	CHECK(!isSafeLeafFileName("folder/model.bin"));
+	CHECK(isSafeLeafFileName("whisper-medium-6c14d5adee5f.bin"));
+	CHECK(managedFileName(medium)=="whisper.medium-6c14d5adee5f.bin");
+	CHECK(managedFileName(badPath).empty());
+}
+
 int main()
 {
+
+	testModelCatalogue();
 	testCrispAsrProcessAdapter();
 	testVulkanEngineProcessAdapters();
 	int scopeExitCalls = 0;

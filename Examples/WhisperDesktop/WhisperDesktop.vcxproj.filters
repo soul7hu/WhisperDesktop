@@ -30,6 +30,7 @@
     <ClInclude Include="LoadModelDlg.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="ModelCatalogue.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="AppState.h">
       <Filter>Header Files</Filter>
     </ClInclude>
