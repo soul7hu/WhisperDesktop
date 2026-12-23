@@ -896,3 +896,13 @@ Reliability #435 again failed Patch 80 at the test insertion before `main()`, de
 ## Patch 80 test-structure cleanup — 2026-12-23
 
 The Patch 80 redesign intentionally moved engine/backend mapping regression checks from a runtime test function into compile-time `static_assert` checks in `EngineBackendSelection.h`. The obsolete `testEngineBackendSelectionMapping()` function (40 lines) and its call in `ManagementLayerTests.cpp` were inadvertently left in the branch, but were absent from the numbered patch replay. Reliability #440 exposed this exact parity drift: branch line 545 was the function declaration; clean replay had `int main()` there; branch/replay line counts were 1269/1228. Removed the redundant function and registration in `1385382634a6b54481f194a9a6dc5ac1c49dc693`. No runtime product behavior or mapping contract changed; compile-time assertions remain. Fresh CI validation is required before marking Patch 80 complete.
+
+
+## Patch 80 validation result — 2026-12-23
+
+Patch 80 is now **validated** after the replay-parity cleanup. Final tested commit: `6212a3fb549e5a802cc75c53efa5ea0bd5afa66c`.
+- Reliability #441 (`51449809626`): success. Windows clean patch replay/parity and validation/build passed; Windows portable tests passed; Linux ASan/UBSan suite passed.
+- Build Examples #62 (`51449809705`): success. Release x64 application and bundled whisper.cpp Vulkan / transcribe.cpp GGUF Vulkan builds and packaging passed.
+- The duplicate `testEngineBackendSelectionMapping()` runtime function and registration were removed in `1385382634a6b54481f194a9a6dc5ac1c49dc693`; equivalent mapping checks remain as compile-time assertions in `EngineBackendSelection.h`.
+
+This validates CI compilation, portable tests, patch reconstruction, and packaging. It does not replace real-hardware GPU inference, CUDA runtime, or real-audio acceptance tests, which remain separate roadmap work.
