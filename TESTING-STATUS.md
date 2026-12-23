@@ -820,3 +820,12 @@ Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/ru
 - Tests cover unsupported engine/backend pairs, missing executable, model incompatibility, missing runtime, missing driver, missing device, and CPU readiness without GPU dependencies.
 - Added the new header to the Windows app project and filters; clean replay applies Patch 79 after Patch 78.
 - No CUDA build or GPU inference is part of Patch 79. Await Reliability workflow clean replay, source parity, Windows/MSVC and Linux ASan/UBSan results before accepting the contract.
+
+
+## Patch 79 — final hosted CI result (December 23, 2026)
+
+- Candidate/validated commit: `677befe61d0b3ef09c57d39c3468767e7b8c1ea8`.
+- Reliability workflow [#416](https://github.com/soul7hu/WhisperDesktop/actions/runs/51430508786): Windows x64 29/29 steps passed; Linux AddressSanitizer/UBSan 14/14 steps passed. Clean numbered-patch replay, exact source parity, Windows application/examples build and portable sanitizer suite passed.
+- Build Examples [#38](https://github.com/soul7hu/WhisperDesktop/actions/runs/51430508704): 20 successful steps; one conditional step was skipped; no failures. Main release x64 build and optional whisper.cpp Vulkan build completed.
+- Patch 79 is CI-validated. This is not a CUDA build, runtime scan, GPU inference or performance result. Existing Vulkan and Built-in DirectCompute paths were not modified by the capability contract.
+- Next implementation needs dedicated mapping tests, backend-specific CUDA process parsing/device selection, backend-aware checkpoint identity and child-process-only runtime environment. Real RTX 3050 Ti inference and same-input CUDA/Vulkan benchmark remain mandatory before any default change.
