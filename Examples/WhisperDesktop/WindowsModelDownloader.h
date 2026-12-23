@@ -183,7 +183,7 @@ namespace WhisperDesktop::WindowsModelDownloader
 	}
 
 	inline HRESULT makeTemporaryFile( const std::wstring& target,
-		TemporaryFile& temporary ) noexcept
+		TemporaryFile& temporary )
 	{
 		for( unsigned attempt = 0; attempt < 8; ++attempt )
 		{
