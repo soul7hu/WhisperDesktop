@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "AppState.h"
+#include "WindowsModelDownloader.h"
 #include "Utils/miscUtils.h"
 #include <commctrl.h>
 #pragma comment(lib, "Comctl32.lib")

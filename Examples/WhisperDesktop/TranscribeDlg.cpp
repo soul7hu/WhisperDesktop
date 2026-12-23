@@ -567,7 +567,15 @@ void TranscribeDlg::updateVadControls()
 		vadEnabled.SetWindowText( L"Silero VAD unavailable (onnxruntime.dll missing)" );
 	}
 	else
-		vadEnabled.SetWindowText( L"Use Silero VAD (experimental; speech only)" );
+	{
+		CString selectedModel;
+		vadModelPath.GetWindowText( selectedModel );
+		selectedModel.Trim();
+		if( selectedModel.IsEmpty() || !PathFileExists( selectedModel ) )
+			vadEnabled.SetWindowText( L"Use Silero VAD (select a local ONNX model; none bundled)" );
+		else
+			vadEnabled.SetWindowText( L"Use Silero VAD (experimental; speech only)" );
+	}
 
 	const BOOL enabled = runtimeAvailable && isChecked( vadEnabled ) ? TRUE : FALSE;
 	vadEnabled.EnableWindow( runtimeAvailable ? TRUE : FALSE );

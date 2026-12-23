@@ -102,6 +102,8 @@
     <ClInclude Include="CircleIndicator.h" />
     <ClInclude Include="AppState.h" />
     <ClInclude Include="ModelCatalogue.h" />
+    <ClInclude Include="ModelDownloadPolicy.h" />
+    <ClInclude Include="WindowsModelDownloader.h" />
     <ClInclude Include="CaptureDlg.h" />
     <ClInclude Include="ModelAdvancedDlg.h" />
     <ClInclude Include="Utils\TranslateCheckbox.h" />

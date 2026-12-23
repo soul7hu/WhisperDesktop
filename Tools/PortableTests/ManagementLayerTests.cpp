@@ -5,6 +5,7 @@
 #include "../../Examples/WhisperDesktop/WhisperCppVulkanEngine.h"
 #include "../../Examples/WhisperDesktop/TranscribeCppVulkanEngine.h"
 #include "../../Examples/WhisperDesktop/ModelCatalogue.h"
+#include "../../Examples/WhisperDesktop/ModelDownloadPolicy.h"
 #include <atomic>
 #include <cstdio>
 #include <string>
@@ -464,8 +465,31 @@ static void testModelCatalogue()
 	CHECK(managedFileName(badPath).empty());
 }
 
+
+static void testModelDownloadPolicy()
+{
+	using namespace WhisperDesktop::ModelCatalogue;
+	using namespace WhisperDesktop::ModelDownloadPolicy;
+	const Record& medium = *findById("whisper.medium");
+	CHECK( validateDeclaredLength(medium, false, 0) == ContentCheck::Accepted );
+	CHECK( validateDeclaredLength(medium, true, medium.minimumBytes) == ContentCheck::Accepted );
+	CHECK( validateDeclaredLength(medium, true, medium.maximumBytes) == ContentCheck::Accepted );
+	CHECK( validateDeclaredLength(medium, true, medium.minimumBytes - 1) == ContentCheck::DeclaredTooSmall );
+	CHECK( validateDeclaredLength(medium, true, medium.maximumBytes + 1) == ContentCheck::DeclaredTooLarge );
+	CHECK( validateReceivedBytes(medium, medium.maximumBytes, false, 0) == ContentCheck::Accepted );
+	CHECK( validateReceivedBytes(medium, medium.maximumBytes + 1, false, 0) == ContentCheck::ReceivedTooLarge );
+	CHECK( validateReceivedBytes(medium, 101, true, 100) == ContentCheck::BeyondDeclaredLength );
+	CHECK( validateCompletedBytes(medium, medium.minimumBytes, false, 0) == ContentCheck::Accepted );
+	CHECK( validateCompletedBytes(medium, medium.minimumBytes, true, medium.minimumBytes) == ContentCheck::Accepted );
+	CHECK( validateCompletedBytes(medium, medium.minimumBytes - 1, false, 0) == ContentCheck::DeclaredTooSmall );
+	CHECK( validateCompletedBytes(medium, medium.minimumBytes, true, medium.minimumBytes + 1) == ContentCheck::FinalLengthMismatch );
+	CHECK( validateCompletedBytes(medium, medium.maximumBytes + 1, false, 0) == ContentCheck::ReceivedTooLarge );
+}
+
 int main()
 {
+
+	testModelDownloadPolicy();
 
 	testModelCatalogue();
 	testCrispAsrProcessAdapter();

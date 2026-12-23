@@ -32,6 +32,8 @@ Examples/WhisperDesktop/LoadModelDlg.cpp
 Examples/WhisperDesktop/LoadModelDlg.h
 Examples/WhisperDesktop/ManagementLayer.h
 Examples/WhisperDesktop/ModelCatalogue.h
+Examples/WhisperDesktop/ModelDownloadPolicy.h
+Examples/WhisperDesktop/WindowsModelDownloader.h
 Examples/WhisperDesktop/OutputPath.h
 Examples/WhisperDesktop/OutputTransaction.h
 Examples/WhisperDesktop/Resource.h
