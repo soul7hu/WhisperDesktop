@@ -85,8 +85,6 @@ jobs:
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'scripts\regenerate_patches.py') $scriptDir -Force
 
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'scripts/analyze_srt.py') $scriptDir -Force
-          # Readme.txt is package documentation, not a numbered source patch; stage the exact branch version.
-          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force
           $githubDir = Join-Path $buildDir '.github\workflows'
           New-Item -ItemType Directory -Force -Path $githubDir | Out-Null
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE '.github\workflows\reliability-test.yml') $githubDir -Force
@@ -194,6 +192,9 @@ jobs:
           Apply-Patch 'patches/75-engine-readiness-preflight.patch'
           Apply-Patch 'patches/76-managed-model-catalogue.patch'
           Apply-Patch 'patches/77-managed-model-download-and-no-model-bundle.patch'
+
+          # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           $versionResourcePath = Join-Path $buildDir 'Examples/WhisperDesktop/WhisperDesktop.rc'

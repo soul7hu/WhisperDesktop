@@ -1570,3 +1570,12 @@ Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/511
 - Correction: the reliability workflow now copies the branch's exact Examples/WhisperDesktop/Readme.txt into the clean worktree before numbered patch application. README is packaging documentation, not source code, so it is intentionally excluded from Patch 77's generated diff. The clean source parity check still compares the resulting README against the branch version.
 - Retry with the corrected workflow and regenerated Patch 77. The previous #397 result remains recorded as a replay-only failure.
 
+
+
+## Patch 77 README overlay ordering correction — December 23, 2026
+
+- Reliability #398 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51387663064) passed Linux ASan/UBSan, including the model-download policy tests. Its Windows clean replay still failed, this time earlier at historical Patch 09's Readme.txt hunk.
+- Cause: the first README overlay correction copied the branch's final README before applying patches 01–77. Historical patches 01–76 intentionally transform the baseline README and therefore require the original pinned-baseline version during replay.
+- Correction: move the branch README overlay to immediately after all numbered patches, including Patch 77, have applied. README is packaging documentation and remains outside the numbered source patch; the final branch copy is restored before source parity, package build and artifact staging.
+- This is a clean-replay ordering issue; Patch 77 C++ code still has not reached Windows/MSVC compilation. Retry the full workflow with this overlay position.
+
