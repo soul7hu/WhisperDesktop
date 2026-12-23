@@ -1,6 +1,6 @@
 # Third-party notices
 
-## Silero VAD (optional speech-activity model)
+## Silero VAD (bundled speech-activity support model)
 
 The exact model release tag and SHA-256 pin for `silero_vad.onnx` are recorded in
 `.github/upstream-sources.json`. The model is from https://github.com/snakers4/silero-vad.

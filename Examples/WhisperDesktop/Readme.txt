@@ -20,16 +20,18 @@ engines.manifest and checked by SHA-256 before use. If an optional CLI was not
 built for a package, that engine is unavailable; the built-in Whisper path
 remains available.
 
-No transcription weights or VAD model files are bundled. The package contains
-no .bin, .gguf or .onnx model files. Choose a local Whisper model now; Model
+Whisper transcription weights are not bundled. The package contains no
+Whisper .bin or .gguf model weights. Choose a local Whisper model now; Model
 Manager downloads, when available, will require an explicit user action.
-Models are stored separately from the application and are never downloaded
-silently. Custom GGUF and Persian-tuned model paths remain supported.
+Transcription models are stored separately from the application and are never
+downloaded silently. Custom GGUF and Persian-tuned model paths remain supported.
 
-Silero VAD is optional and is not supplied with a model. The ONNX Runtime DLLs
-are runtime libraries only. To use Silero VAD, select the VAD option and browse
-to a local, compatible Silero ONNX model file. The application validates that
-the selected file exists before starting a job.
+The pinned Silero VAD v6.2.1 support model is bundled as
+`silero_vad.onnx` beside WhisperDesktop.exe. The application detects this
+model automatically when no custom VAD model path is saved. The ONNX Runtime
+DLLs and this model are shipped together so the base app includes the complete
+VAD dependency. VAD remains optional to enable, and users may browse to another
+compatible local ONNX model if they prefer.
 
 The package includes the original MPL-2.0 LICENSE file, Whisper.dll, the
 required ONNX Runtime runtime DLLs, third-party notices and the optional

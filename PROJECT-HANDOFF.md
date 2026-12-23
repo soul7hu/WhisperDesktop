@@ -1593,3 +1593,14 @@ Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/511
 - Patch 77 catalogue downloader API is implemented and CI-validated, but there is no user-facing Model Manager UI yet. Patch 78 should add catalogue list/status, explicit Download/Cancel progress, Use selected, source/licence information and safe installed-model inventory. Removal/update should be managed-path-only and refuse deleting the active model. Keep manual GGUF/Persian paths untouched.
 - No merge, tag or public release was made. Package installation and physical GPU/audio acceptance remain open.
 
+
+
+## December 23, 2026 — Silero VAD is a bundled base-app dependency
+
+- User clarified the product rule: the Silero VAD model must ship with the base application because it is needed as part of the base app work. This explicitly supersedes Patch 77's temporary no-`.onnx` packaging policy for this one approved support asset.
+- The three first-class bundled transcription engines remain exactly the same: built-in Whisper DirectCompute, classic whisper.cpp Vulkan/GGML, and transcribe.cpp Vulkan/GGUF. Do not bundle CrispASR or any other third-party engine. Do not bundle Whisper transcription weights (.bin/.gguf).
+- The approved support model is the pinned Silero v6.2.1 `silero_vad.onnx`, using the existing SHA-256 in `.github/upstream-sources.json`. Place it in the app folder beside `WhisperDesktop.exe`. The current startup path already auto-detects this exact location when no custom VAD path is saved.
+- The VAD option remains user-controlled; bundling the asset does not mean enabling VAD by default. Keep the existing custom-model browse path available.
+- Packaging changes in this candidate: both Build Examples and Reliability workflows fetch the exact pinned tag, verify SHA-256, copy the model to the app root, require it in the archive, and reject every other ONNX file plus all .bin/.gguf weights. Keep `THIRD_PARTY_NOTICES.md` (which already contains Silero's MIT notice) in the app archive.
+- Updated package README and architecture policy to make the exception explicit. Patch 77's earlier artifact inspection remains historically accurate for that old artifact, but a new CI run must verify the corrected package. No new release is accepted until that run passes and the archive is inspected.
+- This is a packaging/policy correction only; no transcription engine, model selection, VAD algorithm or inference behavior is changed by this decision.
