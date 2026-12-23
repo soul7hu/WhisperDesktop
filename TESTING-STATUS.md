@@ -877,3 +877,11 @@ Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/ru
 - Root cause: Patch 80 first inserts one additional include line at the top of this same file (hunk @@ -1,5 +1,6 @@). The later hunk therefore needs different old/new coordinates. Its old-side coordinate is 545, but its new-side coordinate must be 546. The prior correction changed the old-side anchor to 545 but left the new-side anchor at 545.
 - Corrected the header to @@ -545,3 +546,44 @@. No C++ logic changed. Require a fresh clean replay, source parity, Windows/MSVC build, Linux sanitizer pass and independent Build Examples result before accepting Patch 80.
 - Build Examples #45 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51442183077) was still running; app and ComputeShaders builds had passed, while whisper.cpp Vulkan was in progress.
+
+
+## Patch 80 seventh replay failure and correction (December 23, 2026)
+
+- Reliability #427 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51443329875): Patches 01–79 applied. Windows portable tests passed; Linux ASan/UBSan passed. Patch 80 failed at `Tools/PortableTests/ManagementLayerTests.cpp:545`; Windows source parity and MSVC build were not reached.
+- Corrected the prior diagnosis: the target tree is post-Patch-79, before either Patch 80 hunk. The final branch's `main()` at line 585 includes both Patch 80 changes: 40 lines for the mapping test before `main()` and one include line at the top. Removing both places target `main()` at 544. Patch 80's include hunk shifts the new-file coordinate to 545.
+- Updated the later hunk from `@@ -545,3 +546,44 @@` to `@@ -544,3 +545,44 @@`. Patch-coordinate-only change; no C++ logic changed. Fresh clean replay, source parity, Windows/MSVC, Linux sanitizer and Build Examples validation are mandatory.
+- Corrected patch commit: `ec9202e14060a10d2f5145093bf4ca8ca1bf98a2`. Build Examples #46 passed on the preceding commit; verify the fresh run for this correction.
