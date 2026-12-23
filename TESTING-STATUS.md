@@ -885,3 +885,12 @@ Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/ru
 - Corrected the prior diagnosis: the target tree is post-Patch-79, before either Patch 80 hunk. The final branch's `main()` at line 585 includes both Patch 80 changes: 40 lines for the mapping test before `main()` and one include line at the top. Removing both places target `main()` at 544. Patch 80's include hunk shifts the new-file coordinate to 545.
 - Updated the later hunk from `@@ -545,3 +546,44 @@` to `@@ -544,3 +545,44 @@`. Patch-coordinate-only change; no C++ logic changed. Fresh clean replay, source parity, Windows/MSVC, Linux sanitizer and Build Examples validation are mandatory.
 - Corrected patch commit: `ec9202e14060a10d2f5145093bf4ca8ca1bf98a2`. Build Examples #46 passed on the preceding commit; verify the fresh run for this correction.
+
+
+## Patch 80 eighth replay failure and source-verified correction (December 23, 2026)
+
+- Reliability #431 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51445634133): Windows clean replay applied Patches 01–79 and passed the portable tests, then Patch 80 failed at `Tools/PortableTests/ManagementLayerTests.cpp:544`. Linux ASan/UBSan passed. Source parity and MSVC build were not reached.
+- The previous seventh-failure calculation was wrong. Instead of deriving the line from the final branch, inspected the exact post-Patch-79 source at commit `677befe61d0b3ef09c57d39c3468767e7b8c1ea8`: `int main()` is line 546. Since Patch 80 first inserts one include line in the same file, the corresponding new-side coordinate is 547.
+- Corrected the hunk to `@@ -546,3 +547,44 @@` in commit `ddd444ae4c00428224ca33326d98794b9a1c9040`. This changes patch coordinates only, not implementation or test logic.
+- Reliability must be rerun against the final docs-updated HEAD. Build Examples #53 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51445634108) was still compiling the whisper.cpp Vulkan tool; app and ComputeShaders steps had passed. Do not count it as passed until its workflow completes successfully.
+- Patch 80 remains unvalidated. Require clean replay, source parity, Windows/MSVC, Linux ASan/UBSan and independent Build Examples success before Patch 81.
