@@ -2639,7 +2639,6 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
 +             Condition="Exists('$(SolutionDir)packages\Microsoft.Web.WebView2.1.0.4402.50\build\native\Microsoft.Web.WebView2.targets')" />
 +  </ImportGroup>
 +</Project>
-\ No newline at end of file
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 --- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 +++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
@@ -3075,7 +3074,6 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
 +    <Text Include="Readme.txt" />
 +  </ItemGroup>
 +</Project>
-\ No newline at end of file
 diff --git a/Examples/WhisperDesktop/ModelManagerDlg.h b/Examples/WhisperDesktop/ModelManagerDlg.h
 new file mode 100644
 --- /dev/null
