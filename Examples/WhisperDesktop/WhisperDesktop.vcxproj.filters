@@ -32,6 +32,7 @@
     </ClInclude>
     <ClInclude Include="ModelCatalogue.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="ModelDownloadPolicy.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="ModelManagerDlg.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="WindowsModelDownloader.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="AppState.h">
       <Filter>Header Files</Filter>
@@ -153,6 +154,7 @@
     <ClCompile Include="LoadModelDlg.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="ModelManagerDlg.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="AppState.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

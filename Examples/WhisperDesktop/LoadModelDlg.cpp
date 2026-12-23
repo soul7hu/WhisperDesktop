@@ -4,6 +4,7 @@
 #include "Utils/miscUtils.h"
 #include "Utils/logger.h"
 #include "ModelAdvancedDlg.h"
+#include "ModelManagerDlg.h"
 
 namespace
 {
@@ -168,7 +169,7 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 	}
 	editorsWindows = {
 		engineSelector, modelPath, GetDlgItem( IDC_BROWSE ), cbModelType,
-		GetDlgItem( IDC_MODEL_ADV ), crispBackendSelector, crispOptionsButton,
+		GetDlgItem( IDC_MODEL_ADV ), GetDlgItem( IDC_MODEL_MANAGER ), crispBackendSelector, crispOptionsButton,
 		GetDlgItem( IDC_LOAD_BACKEND_LABEL ), GetDlgItem( IDC_MODEL_HINT ),
 		GetDlgItem( IDC_MODEL_PATH_LABEL ), GetDlgItem( IDC_MODEL_IMPL_LABEL ),
 		GetDlgItem( IDC_HYPERLINKS ), GetDlgItem( IDOK ), GetDlgItem( IDCANCEL )
@@ -423,6 +424,14 @@ void LoadModelDlg::onModelAdvanced()
 	dlg.show( m_hWnd );
 }
 
+void LoadModelDlg::onModelManager()
+{
+	CString selectedPath;
+	ModelManagerDlg dlg{ appState };
+	if( dlg.show( m_hWnd, selectedPath ) && !selectedPath.IsEmpty() )
+		modelPath.SetWindowText( selectedPath );
+}
+
 void LoadModelDlg::updateCrispModelHint()
 {
 	CString backend;
@@ -456,6 +465,7 @@ void LoadModelDlg::updateEngineControls()
 	::ShowWindow( GetDlgItem( IDC_MODEL_IMPL_LABEL ), showWhisper );
 	cbModelType.ShowWindow( showWhisper );
 	::ShowWindow( GetDlgItem( IDC_MODEL_ADV ), showWhisper );
+	::ShowWindow( GetDlgItem( IDC_MODEL_MANAGER ), showWhisper );
 	::ShowWindow( GetDlgItem( IDC_HYPERLINKS ), showWhisper );
 	::SetWindowTextW( m_hWnd, L"Choose Engine and Model" );
 	if( crispAsrOnly )

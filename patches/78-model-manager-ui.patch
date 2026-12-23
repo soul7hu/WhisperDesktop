@@ -1,0 +1,3678 @@
+diff --git a/Examples/WhisperDesktop/LoadModelDlg.h b/Examples/WhisperDesktop/LoadModelDlg.h
+--- a/Examples/WhisperDesktop/LoadModelDlg.h
++++ b/Examples/WhisperDesktop/LoadModelDlg.h
+@@ -1,87 +1,91 @@
+-#pragma once
+-#include "AppState.h"
+-#include "Utils/WTL/atlddx.h"
+-#include "Utils/miscUtils.h"
+-
+-class LoadModelDlg:
+-	public CDialogImpl<LoadModelDlg>,
+-	public CWinDataExchange<LoadModelDlg>,
+-	public iThreadPoolCallback
+-{
+-	AppState& appState;
+-	bool crispAsrOnly = false;
+-public:
+-	static constexpr UINT IDD = IDD_OPEN_MODEL;
+-	static constexpr UINT WM_CALLBACK_STATUS = WM_APP + 1;
+-
+-	LoadModelDlg( AppState& app ) : appState( app ) { }
+-
+-	HRESULT show();
+-
+-	BEGIN_MSG_MAP( LoadModelDlg )
+-		MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
+-		ON_BUTTON_CLICK( IDC_CONSOLE, cbConsole.click )
+-		COMMAND_ID_HANDLER( IDCANCEL, OnCommand )
+-		COMMAND_ID_HANDLER( IDOK, OnOk )
+-		COMMAND_ID_HANDLER( IDC_BROWSE, OnBrowse )
+-		MESSAGE_HANDLER( WM_CALLBACK_STATUS, OnCallbackStatus )
+-		NOTIFY_ID_HANDLER( IDC_HYPERLINKS, OnHyperlink )
+-		ON_BUTTON_CLICK( IDC_MODEL_ADV, onModelAdvanced )
+-		ON_BUTTON_CLICK( IDC_CRISP_OPTIONS, onCrispAsrOptions )
+-		COMMAND_HANDLER( IDC_LOAD_ENGINE, CBN_SELCHANGE, OnEngineChange )
+-		COMMAND_HANDLER( IDC_LOAD_BACKEND, CBN_SELCHANGE, OnBackendChange )
+-	END_MSG_MAP()
+-
+-	BEGIN_DDX_MAP( LoadModelDlg )
+-		DDX_CONTROL_HANDLE( IDC_PATH, modelPath )
+-		DDX_CONTROL_HANDLE( IDC_MODEL_TYPE, cbModelType )
+-		DDX_CONTROL_HANDLE( IDC_PROGRESS, progressBar );
+-		DDX_CONTROL_HANDLE( IDC_LOAD_ENGINE, engineSelector )
+-		DDX_CONTROL_HANDLE( IDC_LOAD_BACKEND, crispBackendSelector )
+-		DDX_CONTROL_HANDLE( IDC_CRISP_OPTIONS, crispOptionsButton )
+-	END_DDX_MAP()
+-
+-private:
+-	std::vector<HWND> editorsWindows;
+-	std::vector<HWND> pendingWindows;
+-	void setPending( bool nowPending );
+-
+-	LRESULT OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
+-	LRESULT OnCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled );
+-
+-	LRESULT OnCommand( UINT, INT nIdentifier, HWND, BOOL& bHandled )
+-	{
+-		ATLVERIFY( EndDialog( nIdentifier ) );
+-		return 0;
+-	}
+-	LRESULT OnBrowse( UINT, INT, HWND, BOOL& bHandled );
+-	LRESULT OnOk( UINT, INT, HWND, BOOL& bHandled );
+-
+-	ConsoleCheckbox cbConsole;
+-	CComboBox engineSelector;
+-	CComboBox crispBackendSelector;
+-	CButton crispOptionsButton;
+-	CComboBox cbModelType;
+-	CEdit modelPath;
+-	CProgressBarCtrl progressBar;
+-
+-	LRESULT validationError( LPCTSTR message );
+-	LRESULT validationError( LPCTSTR message, HRESULT hr );
+-
+-	ThreadPoolWork work;
+-	CString path;
+-	Whisper::eModelImplementation impl;
+-	CString loadError;
+-	void __stdcall poolCallback() noexcept override final;
+-
+-	LRESULT OnHyperlink( int idCtrl, LPNMHDR pnmh, BOOL& bHandled );
+-
+-	static HRESULT __stdcall progressCallback( double val, void* pv ) noexcept;
+-
+-	void onModelAdvanced();
+-	void updateEngineControls();
+-	void updateCrispModelHint();
+-	LRESULT OnEngineChange( UINT, INT, HWND, BOOL& );
+-	LRESULT OnBackendChange( UINT, INT, HWND, BOOL& );
+-	void onCrispAsrOptions();
+-};
++#pragma once
++#include "AppState.h"
++#include "Utils/WTL/atlddx.h"
++#include "Utils/miscUtils.h"
++
++class LoadModelDlg:
++	public CDialogImpl<LoadModelDlg>,
++	public CWinDataExchange<LoadModelDlg>,
++	public iThreadPoolCallback
++{
++	AppState& appState;
++	bool crispAsrOnly = false;
++public:
++	static constexpr UINT IDD = IDD_OPEN_MODEL;
++	static constexpr UINT WM_CALLBACK_STATUS = WM_APP + 1;
++
++	LoadModelDlg( AppState& app ) : appState( app ) { }
++
++	HRESULT show();
++
++	BEGIN_MSG_MAP( LoadModelDlg )
++		MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
++		ON_BUTTON_CLICK( IDC_CONSOLE, cbConsole.click )
++		COMMAND_ID_HANDLER( IDCANCEL, OnCommand )
++		COMMAND_ID_HANDLER( IDOK, OnOk )
++		COMMAND_ID_HANDLER( IDC_BROWSE, OnBrowse )
++		MESSAGE_HANDLER( WM_CALLBACK_STATUS, OnCallbackStatus )
++		NOTIFY_ID_HANDLER( IDC_HYPERLINKS, OnHyperlink )
++		ON_BUTTON_CLICK( IDC_MODEL_ADV, onModelAdvanced )
++		ON_BUTTON_CLICK( IDC_MODEL_MANAGER, onModelManager )
++		ON_BUTTON_CLICK( IDC_CRISP_OPTIONS, onCrispAsrOptions )
++		COMMAND_HANDLER( IDC_LOAD_ENGINE, CBN_SELCHANGE, OnEngineChange )
++		COMMAND_HANDLER( IDC_LOAD_BACKEND, CBN_SELCHANGE, OnBackendChange )
++	END_MSG_MAP()
++
++	BEGIN_DDX_MAP( LoadModelDlg )
++		DDX_CONTROL_HANDLE( IDC_PATH, modelPath )
++		DDX_CONTROL_HANDLE( IDC_MODEL_TYPE, cbModelType )
++		DDX_CONTROL_HANDLE( IDC_PROGRESS, progressBar );
++		DDX_CONTROL_HANDLE( IDC_LOAD_ENGINE, engineSelector )
++		DDX_CONTROL_HANDLE( IDC_LOAD_BACKEND, crispBackendSelector )
++		DDX_CONTROL_HANDLE( IDC_CRISP_OPTIONS, crispOptionsButton )
++		DDX_CONTROL_HANDLE( IDC_MODEL_MANAGER, modelManagerButton )
++	END_DDX_MAP()
++
++private:
++	std::vector<HWND> editorsWindows;
++	std::vector<HWND> pendingWindows;
++	void setPending( bool nowPending );
++
++	LRESULT OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
++	LRESULT OnCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled );
++
++	LRESULT OnCommand( UINT, INT nIdentifier, HWND, BOOL& bHandled )
++	{
++		ATLVERIFY( EndDialog( nIdentifier ) );
++		return 0;
++	}
++	LRESULT OnBrowse( UINT, INT, HWND, BOOL& bHandled );
++	LRESULT OnOk( UINT, INT, HWND, BOOL& bHandled );
++
++	ConsoleCheckbox cbConsole;
++	CComboBox engineSelector;
++	CComboBox crispBackendSelector;
++	CButton crispOptionsButton;
++	CButton modelManagerButton;
++	CComboBox cbModelType;
++	CEdit modelPath;
++	CProgressBarCtrl progressBar;
++
++	LRESULT validationError( LPCTSTR message );
++	LRESULT validationError( LPCTSTR message, HRESULT hr );
++
++	ThreadPoolWork work;
++	CString path;
++	Whisper::eModelImplementation impl;
++	CString loadError;
++	void __stdcall poolCallback() noexcept override final;
++
++	LRESULT OnHyperlink( int idCtrl, LPNMHDR pnmh, BOOL& bHandled );
++
++	static HRESULT __stdcall progressCallback( double val, void* pv ) noexcept;
++
++	void onModelAdvanced();
++	void onModelManager();
++	void updateEngineControls();
++	void updateCrispModelHint();
++	LRESULT OnEngineChange( UINT, INT, HWND, BOOL& );
++	LRESULT OnBackendChange( UINT, INT, HWND, BOOL& );
++	void onCrispAsrOptions();
++};
+diff --git a/Examples/WhisperDesktop/LoadModelDlg.cpp b/Examples/WhisperDesktop/LoadModelDlg.cpp
+--- a/Examples/WhisperDesktop/LoadModelDlg.cpp
++++ b/Examples/WhisperDesktop/LoadModelDlg.cpp
+@@ -1,484 +1,494 @@
+-#include "stdafx.h"
+-#include "LoadModelDlg.h"
+-#include "CrispAsrOptions.h"
+-#include "Utils/miscUtils.h"
+-#include "Utils/logger.h"
+-#include "ModelAdvancedDlg.h"
+-
+-namespace
+-{
+-	static CString crispReadText( HWND parent, int id )
+-	{
+-		HWND control = ::GetDlgItem( parent, id );
+-		if( !control ) return CString();
+-		const int length = ::GetWindowTextLengthW( control );
+-		CString value;
+-		::GetWindowTextW( control, value.GetBuffer( length + 1 ), length + 1 );
+-		value.ReleaseBuffer();
+-		return value;
+-	}
+-	static void crispWriteText( HWND parent, int id, const CString& value )
+-	{
+-		::SetDlgItemTextW( parent, id, value );
+-	}
+-	static void crispPopulateCombo( HWND parent, int id, const wchar_t* const* items, size_t count, const CString& selected )
+-	{
+-		for( size_t i = 0; i < count; ++i )
+-			::SendDlgItemMessageW( parent, id, CB_ADDSTRING, 0, (LPARAM)items[i] );
+-		int index = (int)::SendDlgItemMessageW( parent, id, CB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)(LPCWSTR)selected );
+-		if( index == CB_ERR )
+-			index = (int)::SendDlgItemMessageW( parent, id, CB_ADDSTRING, 0, (LPARAM)(LPCWSTR)selected );
+-		::SendDlgItemMessageW( parent, id, CB_SETCURSEL, index, 0 );
+-	}
+-	class CrispAsrOptionsDlg : public CDialogImpl<CrispAsrOptionsDlg>
+-	{
+-		AppState& appState;
+-	public:
+-		static constexpr UINT IDD = IDD_CRISP_OPTIONS;
+-		explicit CrispAsrOptionsDlg( AppState& state ) : appState( state ) { }
+-		BEGIN_MSG_MAP( CrispAsrOptionsDlg )
+-			MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
+-			COMMAND_ID_HANDLER( IDOK, OnOk )
+-			COMMAND_ID_HANDLER( IDCANCEL, OnCancel )
+-		END_MSG_MAP()
+-		LRESULT OnInitDialog( UINT, WPARAM, LPARAM, BOOL& )
+-		{
+-			static const wchar_t* quants[] = { L"default", L"q4_k", L"q8_0", L"f16" };
+-			static const wchar_t* gpuBackends[] = { L"auto", L"vulkan", L"cpu" };
+-			CString quant=appState.stringLoad(L"crispAsrQuant"); if(quant.IsEmpty()) quant=L"default";
+-			CString gpu=appState.stringLoad(L"crispAsrGpu"); if(gpu.IsEmpty()) gpu=L"auto";
+-			static const wchar_t* languages[] = { L"auto", L"fa", L"en", L"de", L"fr", L"es", L"it", L"tr", L"ar", L"ru", L"ja", L"zh" };
+-			CString language=appState.stringLoad(L"crispAsrLanguage"); if(language.IsEmpty()) language=L"auto";
+-			crispPopulateCombo(m_hWnd,IDC_CASR_LANGUAGE,languages,_countof(languages),language);
+-			crispPopulateCombo(m_hWnd,IDC_CASR_QUANT,quants,_countof(quants),quant);
+-			crispPopulateCombo(m_hWnd,IDC_CASR_GPU,gpuBackends,_countof(gpuBackends),gpu);
+-			CString threads=appState.stringLoad(L"crispAsrThreads"); if(threads.IsEmpty()) threads=L"4";
+-			crispWriteText(m_hWnd,IDC_CASR_THREADS,threads);
+-			crispWriteText(m_hWnd,IDC_CASR_DEVICE,appState.stringLoad(L"crispAsrDevice"));
+-			crispWriteText(m_hWnd,IDC_CASR_ALIGNER,appState.stringLoad(L"crispAsrAligner"));
+-			crispWriteText(m_hWnd,IDC_CASR_CHUNK_SECONDS,appState.stringLoad(L"crispAsrChunkSeconds"));
+-			crispWriteText(m_hWnd,IDC_CASR_BEAM_SIZE,appState.stringLoad(L"crispAsrBeamSize"));
+-			crispWriteText(m_hWnd,IDC_CASR_TEMPERATURE,appState.stringLoad(L"crispAsrTemperature"));
+-			crispWriteText(m_hWnd,IDC_CASR_VAD_MODEL,appState.stringLoad(L"crispAsrVadModel"));
+-			crispWriteText(m_hWnd,IDC_CASR_HOTWORDS,appState.stringLoad(L"crispAsrHotwords"));
+-			crispWriteText(m_hWnd,IDC_CASR_EXTRA_FLAGS,appState.stringLoad(L"crispAsrExtraFlags"));
+-			::CheckDlgButton(m_hWnd,IDC_CASR_AUTO_DOWNLOAD,appState.dwordLoad( L"crispAsrAutoDownload", 0u )?BST_CHECKED:BST_UNCHECKED);
+-			::CheckDlgButton(m_hWnd,IDC_CASR_VAD,appState.dwordLoad(L"crispAsrVad",0u)?BST_CHECKED:BST_UNCHECKED);
+-			::CheckDlgButton(m_hWnd,IDC_CASR_SPLIT_PUNCT,appState.dwordLoad(L"crispAsrSplitPunct",1u)?BST_CHECKED:BST_UNCHECKED);
+-			::CheckDlgButton(m_hWnd,IDC_CASR_WARMUP,appState.dwordLoad(L"crispAsrWarmup",0u)?BST_CHECKED:BST_UNCHECKED);
+-			::CheckDlgButton(m_hWnd,IDC_CASR_FORCE_ALIGNER,appState.dwordLoad(L"crispAsrForceAligner",0u)?BST_CHECKED:BST_UNCHECKED);
+-			::CheckDlgButton(m_hWnd,IDC_CASR_NO_FALLBACK,appState.dwordLoad(L"crispAsrNoFallback",0u)?BST_CHECKED:BST_UNCHECKED);
+-			::CheckDlgButton(m_hWnd,IDC_CASR_FLASH_ATTN,appState.dwordLoad(L"crispAsrFlashAttention",0u)?BST_CHECKED:BST_UNCHECKED);
+-			::CheckDlgButton(m_hWnd,IDC_CASR_STRICT_PIPELINE,appState.dwordLoad(L"crispAsrStrictPipeline",0u)?BST_CHECKED:BST_UNCHECKED);
+-			::CheckDlgButton(m_hWnd,IDC_CASR_VERBOSE,appState.dwordLoad(L"crispAsrVerbose",0u)?BST_CHECKED:BST_UNCHECKED);
+-			::CheckDlgButton(m_hWnd,IDC_CASR_NO_GPU,appState.dwordLoad(L"crispAsrNoGpu",0u)?BST_CHECKED:BST_UNCHECKED);
+-			CenterWindow(GetParent());
+-			return TRUE;
+-		}
+-		LRESULT OnOk( UINT, INT, HWND, BOOL& )
+-		{
+-			appState.stringStore(L"crispAsrQuant",crispReadText(m_hWnd,IDC_CASR_QUANT));
+-			appState.stringStore(L"crispAsrLanguage",crispReadText(m_hWnd,IDC_CASR_LANGUAGE));
+-			appState.stringStore(L"crispAsrThreads",crispReadText(m_hWnd,IDC_CASR_THREADS));
+-			appState.stringStore(L"crispAsrGpu",crispReadText(m_hWnd,IDC_CASR_GPU));
+-			appState.stringStore(L"crispAsrDevice",crispReadText(m_hWnd,IDC_CASR_DEVICE));
+-			appState.stringStore(L"crispAsrAligner",crispReadText(m_hWnd,IDC_CASR_ALIGNER));
+-			appState.stringStore(L"crispAsrChunkSeconds",crispReadText(m_hWnd,IDC_CASR_CHUNK_SECONDS));
+-			appState.stringStore(L"crispAsrBeamSize",crispReadText(m_hWnd,IDC_CASR_BEAM_SIZE));
+-			appState.stringStore(L"crispAsrTemperature",crispReadText(m_hWnd,IDC_CASR_TEMPERATURE));
+-			appState.stringStore(L"crispAsrVadModel",crispReadText(m_hWnd,IDC_CASR_VAD_MODEL));
+-			appState.stringStore(L"crispAsrHotwords",crispReadText(m_hWnd,IDC_CASR_HOTWORDS));
+-			appState.stringStore(L"crispAsrExtraFlags",crispReadText(m_hWnd,IDC_CASR_EXTRA_FLAGS));
+-			appState.dwordStore(L"crispAsrAutoDownload",::IsDlgButtonChecked(m_hWnd,IDC_CASR_AUTO_DOWNLOAD)==BST_CHECKED?1u:0u);
+-			appState.dwordStore(L"crispAsrVad",::IsDlgButtonChecked(m_hWnd,IDC_CASR_VAD)==BST_CHECKED?1u:0u);
+-			appState.dwordStore(L"crispAsrSplitPunct",::IsDlgButtonChecked(m_hWnd,IDC_CASR_SPLIT_PUNCT)==BST_CHECKED?1u:0u);
+-			appState.dwordStore(L"crispAsrWarmup",::IsDlgButtonChecked(m_hWnd,IDC_CASR_WARMUP)==BST_CHECKED?1u:0u);
+-			appState.dwordStore(L"crispAsrForceAligner",::IsDlgButtonChecked(m_hWnd,IDC_CASR_FORCE_ALIGNER)==BST_CHECKED?1u:0u);
+-			appState.dwordStore(L"crispAsrNoFallback",::IsDlgButtonChecked(m_hWnd,IDC_CASR_NO_FALLBACK)==BST_CHECKED?1u:0u);
+-			appState.dwordStore(L"crispAsrFlashAttention",::IsDlgButtonChecked(m_hWnd,IDC_CASR_FLASH_ATTN)==BST_CHECKED?1u:0u);
+-			appState.dwordStore(L"crispAsrStrictPipeline",::IsDlgButtonChecked(m_hWnd,IDC_CASR_STRICT_PIPELINE)==BST_CHECKED?1u:0u);
+-			appState.dwordStore(L"crispAsrVerbose",::IsDlgButtonChecked(m_hWnd,IDC_CASR_VERBOSE)==BST_CHECKED?1u:0u);
+-			appState.dwordStore(L"crispAsrNoGpu",::IsDlgButtonChecked(m_hWnd,IDC_CASR_NO_GPU)==BST_CHECKED?1u:0u);
+-			EndDialog(IDOK);
+-			return 0;
+-		}
+-		LRESULT OnCancel( UINT, INT, HWND, BOOL& )
+-		{
+-			EndDialog(IDCANCEL);
+-			return 0;
+-		}
+-	};
+-}
+-
+-void showCrispAsrOptions( AppState& state, HWND owner )
+-{
+-	CrispAsrOptionsDlg dialog{ state };
+-	dialog.DoModal( owner );
+-}
+-
+-constexpr int progressMaxInteger = 1024 * 8;
+-
+-HRESULT LoadModelDlg::show()
+-{
+-	auto res = DoModal( nullptr );
+-	if( res == -1 )
+-		return HRESULT_FROM_WIN32( GetLastError() );
+-	if( res == IDOK )
+-	{
+-		if( crispAsrOnly )
+-			return SCREEN_TRANSCRIBE;
+-		HRESULT hr = appState.lastScreenLoad();
+-		switch( hr )
+-		{
+-		case SCREEN_TRANSCRIBE:
+-		case SCREEN_CAPTURE:
+-			return hr;
+-		default:
+-			return SCREEN_TRANSCRIBE;
+-		}
+-	}
+-	return S_OK;
+-}
+-
+-LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
+-{
+-	DoDataExchange( false );
+-	cbConsole.initialize( m_hWnd, IDC_CONSOLE, appState );
+-	implPopulateCombobox( cbModelType, appState.source.impl );
+-	engineSelector.AddString( L"WhisperDesktop (built-in)" );
+-	engineSelector.AddString( L"CrispASR" );
+-	crispAsrOnly = WhisperDesktop::modelScreenPrefersCrispAsr(
+-		appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu ),
+-		appState.dwordLoad( L"transcribeEngine", 0u ) );
+-	engineSelector.SetCurSel( crispAsrOnly ? 1 : 0 );
+-	static const wchar_t* backends[] = {
+-		L"auto", L"parakeet", L"whisper", L"thewhisper", L"quds", L"canary", L"qwen3",
+-		L"voxtral", L"cohere", L"granite", L"funasr", L"fun-asr-mlt-nano"
+-	};
+-	CString backend = appState.stringLoad( L"crispAsrBackend" );
+-	if( backend.IsEmpty() ) backend = L"parakeet";
+-	crispPopulateCombo( m_hWnd, IDC_LOAD_BACKEND, backends, _countof( backends ), backend );
+-	HRESULT hr = work.create( this );
+-	if( FAILED( hr ) )
+-	{
+-		CString text = L"CreateThreadpoolWork failed\n";
+-		text += formatErrorMessage( hr );
+-		::MessageBox( m_hWnd, text, L"Unable to load the model", MB_OK | MB_ICONWARNING );
+-		return TRUE;
+-	}
+-	editorsWindows = {
+-		engineSelector, modelPath, GetDlgItem( IDC_BROWSE ), cbModelType,
+-		GetDlgItem( IDC_MODEL_ADV ), crispBackendSelector, crispOptionsButton,
+-		GetDlgItem( IDC_LOAD_BACKEND_LABEL ), GetDlgItem( IDC_MODEL_HINT ),
+-		GetDlgItem( IDC_MODEL_PATH_LABEL ), GetDlgItem( IDC_MODEL_IMPL_LABEL ),
+-		GetDlgItem( IDC_HYPERLINKS ), GetDlgItem( IDOK ), GetDlgItem( IDCANCEL )
+-	};
+-	pendingWindows = { GetDlgItem( IDC_PENDING_TEXT ), progressBar };
+-	progressBar.SetRange32( 0, progressMaxInteger );
+-	progressBar.SetStep( 1 );
+-	appState.setupIcon( this );
+-	updateEngineControls();
+-	ATLVERIFY( CenterWindow() );
+-	// Always show the engine/model landing page with the last choices preselected.
+-	return 0;
+-}
+-
+-LRESULT LoadModelDlg::OnBrowse( UINT, INT, HWND, BOOL& bHandled )
+-{
+-	bHandled = TRUE;
+-	CString selectedPath;
+-	modelPath.GetWindowText( selectedPath );
+-	LPCTSTR filter = L"All supported model files (*.gguf;*.bin)\0*.gguf;*.bin\0All files (*.*)\0*.*\0\0";
+-	LPCTSTR title = L"Select a CrispASR model file";
+-	if( crispAsrOnly )
+-	{
+-		CString backend;
+-		crispBackendSelector.GetWindowText( backend );
+-		if( backend.CompareNoCase( L"whisper" ) == 0 )
+-		{
+-			filter = L"Whisper GGML models (*.bin)\0*.bin\0All files (*.*)\0*.*\0\0";
+-			title = L"Select a legacy Whisper GGML model (.bin)";
+-		}
+-		else if( backend.CompareNoCase( L"auto" ) != 0 )
+-		{
+-			filter = L"GGUF model files (*.gguf)\0*.gguf\0All files (*.*)\0*.*\0\0";
+-			title = L"Select a CrispASR GGUF model";
+-		}
+-	}
+-	else
+-	{
+-		filter = L"Whisper model files (*.bin;*.gguf)\0*.bin;*.gguf\0All files (*.*)\0*.*\0\0";
+-		title = L"Select a Whisper model file";
+-	}
+-	if( !getOpenFileName( m_hWnd, title, filter, selectedPath ) )
+-		return 0;
+-	modelPath.SetWindowText( selectedPath );
+-	return 0;
+-}
+-
+-LRESULT LoadModelDlg::validationError( LPCTSTR message )
+-{
+-	reportError( m_hWnd, message, L"Unable to load the model" );
+-	return 0;
+-}
+-
+-LRESULT LoadModelDlg::validationError( LPCTSTR message, HRESULT hr )
+-{
+-	reportError( m_hWnd, message, L"Unable to load the model", hr );
+-	return 0;
+-}
+-
+-void LoadModelDlg::setPending( bool nowPending )
+-{
+-	const BOOL enable = nowPending ? FALSE : TRUE;
+-	for( HWND w : editorsWindows )
+-		::EnableWindow( w, enable );
+-
+-	const int show = nowPending ? SW_NORMAL : SW_HIDE;
+-	for( HWND w : pendingWindows )
+-		::ShowWindow( w, show );
+-
+-	if( nowPending )
+-		progressBar.SetMarquee( TRUE, 0 );
+-	else
+-		progressBar.SetMarquee( FALSE, 0 );
+-}
+-
+-LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
+-{
+-	modelPath.GetWindowText( path );
+-	path.Trim();
+-	crispAsrOnly = engineSelector.GetCurSel() == 1;
+-	if( crispAsrOnly )
+-	{
+-		CString backend;
+-		crispBackendSelector.GetWindowText( backend );
+-		if( backend.IsEmpty() ) backend = L"parakeet";
+-		if( path.IsEmpty() || path.CompareNoCase( L"auto" ) == 0 )
+-		{
+-			if( appState.dwordLoad( L"crispAsrAutoDownload", 0u ) == 0u )
+-				return validationError( L"Select a local model or enable automatic model downloads in CrispASR options." );
+-			appState.stringStore( L"crispAsrModel", L"auto" );
+-		}
+-		else
+-		{
+-			const CString extension = ::PathFindExtension( path );
+-			if( backend.CompareNoCase( L"whisper" ) == 0 && extension.CompareNoCase( L".gguf" ) == 0 )
+-				return validationError( L"The standard Whisper backend expects a legacy Whisper GGML .bin model. This GGUF file cannot be loaded by that backend. Choose Auto or a matching GGUF backend if the model family is supported." );
+-			if( backend.CompareNoCase( L"thewhisper" ) == 0 && extension.CompareNoCase( L".gguf" ) != 0 )
+-				return validationError( L"TheWhisper requires a GGUF model. For auto-download, leave the model path blank; for a local model, choose TheStageAI/thewhisper-large-v3-turbo." );
+-			CAtlFile file;
+-			HRESULT hr = file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING );
+-			if( FAILED( hr ) )
+-				return validationError( L"Unable to open the CrispASR model file", hr );
+-			appState.stringStore( L"crispAsrModel", path );
+-		}
+-		appState.stringStore( L"crispAsrBackend", backend );
+-		const auto transition = WhisperDesktop::planEngineChoiceTransition(
+-			appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu ),
+-			appState.dwordLoad( L"lastWhisperEngineChoice", 0xFFFFFFFFu ),
+-			WhisperDesktop::EngineChoice::CrispAsr,
+-			appState.dwordLoad( L"vulkanEngineEnabled", 0u ) != 0u );
+-		appState.dwordStore( L"transcribeEngine", transition.transcribeEngineEnabled ? 1u : 0u );
+-		appState.dwordStore( L"lastWhisperEngineChoice", transition.lastWhisperChoice );
+-		appState.dwordStore( L"transcriptionEngineChoice", transition.selectedChoice );
+-		EndDialog( IDOK );
+-		return 0;
+-	}
+-	if( path.GetLength() <= 0 )
+-		return validationError( L"Please select a Whisper model file (.bin or .gguf)" );
+-	{
+-		CAtlFile file;
+-		HRESULT hr = file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING );
+-		if( FAILED( hr ) )
+-			return validationError( L"Unable to open the Whisper model file", hr );
+-		ULONGLONG cb = 0;
+-		file.GetSize( cb );
+-		appState.source.sizeInBytes = cb;
+-	}
+-	impl = implGetValue( cbModelType );
+-	if( impl == (Whisper::eModelImplementation)0 )
+-		return validationError( L"Please select a Whisper model implementation" );
+-	appState.dwordStore( L"transcribeEngine", 0u );
+-	setPending( true );
+-	work.post();
+-	return 0;
+-}
+-
+-static HRESULT loadModel( const wchar_t* path, Whisper::sModelSetup setup, const Whisper::sLoadModelCallbacks* callbacks, Whisper::iModel** pp )
+-{
+-	constexpr bool dbgTestClone = false;
+-
+-	if constexpr( dbgTestClone )
+-		setup.flags |= (uint32_t)Whisper::eGpuModelFlags::Cloneable;
+-
+-	CComPtr<Whisper::iModel> res;
+-	CHECK( Whisper::loadModel( path, setup, callbacks, &res ) );
+-
+-	if constexpr( dbgTestClone )
+-	{
+-		CComPtr<Whisper::iModel> clone;
+-		CHECK( res->clone( &clone ) );
+-		*pp = clone.Detach();
+-		return S_OK;
+-	}
+-	else
+-	{
+-		*pp = res.Detach();
+-		return S_OK;
+-	}
+-}
+-
+-void __stdcall LoadModelDlg::poolCallback() noexcept
+-{
+-	CComPtr<Whisper::iModel> model;
+-	clearLastError();
+-	loadError = L"";
+-	Whisper::sLoadModelCallbacks lmcb;
+-	lmcb.cancel = nullptr;
+-	lmcb.progress = &LoadModelDlg::progressCallback;
+-	lmcb.pv = this;
+-	Whisper::sModelSetup setup;
+-	setup.impl = impl;
+-	setup.flags = appState.gpuFlagsLoad();
+-	CString adapter = appState.stringLoad( L"gpu" );
+-	setup.adapter = adapter;
+-	HRESULT hr = ::loadModel( path, setup, &lmcb, &model );
+-	if( SUCCEEDED( hr ) )
+-		appState.model = model;
+-	else
+-		getLastError( loadError );
+-
+-	this->PostMessage( WM_CALLBACK_STATUS, (WPARAM)hr );
+-}
+-
+-HRESULT __stdcall LoadModelDlg::progressCallback( double val, void* pv ) noexcept
+-{
+-	LoadModelDlg& dialog = *(LoadModelDlg*)pv;
+-	constexpr double mul = progressMaxInteger;
+-	int pos = lround( mul * val );
+-	dialog.progressBar.PostMessage( PBM_SETPOS, pos, 0 );
+-	return S_OK;
+-}
+-
+-LRESULT LoadModelDlg::OnCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled )
+-{
+-	setPending( false );
+-
+-	bHandled = TRUE;
+-	const HRESULT hr = (HRESULT)wParam;
+-	if( FAILED( hr ) )
+-	{
+-		LPCTSTR failMessage = L"Error loading the model";
+-		if( loadError.GetLength() > 0 )
+-		{
+-			CString tmp = failMessage;
+-			tmp += L"\n";
+-			tmp += loadError;
+-			return validationError( tmp, hr );
+-		}
+-		else
+-			return validationError( failMessage, hr );
+-	}
+-
+-	appState.source.path = path;
+-	appState.source.impl = impl;
+-	appState.dwordStore( L"transcribeEngine", 0u );
+-	if( appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu ) ==
+-		static_cast<uint32_t>( WhisperDesktop::EngineChoice::CrispAsr ) )
+-	{
+-		const auto restoredChoice = WhisperDesktop::restoreWhisperEngineChoiceAfterCrispAsr(
+-			appState.dwordLoad( L"lastWhisperEngineChoice", 0xFFFFFFFFu ),
+-			appState.dwordLoad( L"vulkanEngineEnabled", 0u ) != 0u );
+-		appState.dwordStore( L"transcriptionEngineChoice", restoredChoice );
+-	}
+-	appState.saveModelSource();
+-
+-	EndDialog( IDOK );
+-	return 0;
+-}
+-
+-LRESULT LoadModelDlg::OnHyperlink( int idCtrl, LPNMHDR pnmh, BOOL& bHandled )
+-{
+-	const UINT code = pnmh->code;
+-	switch( code )
+-	{
+-	case NM_CLICK:
+-	case NM_RETURN:
+-		break;
+-	default:
+-		return 0;
+-	}
+-
+-	PNMLINK pNMLink = (PNMLINK)pnmh;
+-	LPCTSTR url = pNMLink->item.szUrl;
+-	ShellExecute( NULL, L"open", url, NULL, NULL, SW_SHOW );
+-	bHandled = TRUE;
+-	return 0;
+-}
+-
+-void LoadModelDlg::onModelAdvanced()
+-{
+-	ModelAdvancedDlg dlg{ appState };
+-	dlg.show( m_hWnd );
+-}
+-
+-void LoadModelDlg::updateCrispModelHint()
+-{
+-	CString backend;
+-	crispBackendSelector.GetWindowText( backend );
+-	LPCTSTR hint = L"Choose a backend-compatible GGUF model, or leave the model blank to download its default.";
+-	if( backend.CompareNoCase( L"auto" ) == 0 )
+-		hint = L"Auto detects the backend for a local model. With a blank model, CrispASR downloads the default Parakeet model.";
+-	else if( backend.CompareNoCase( L"parakeet" ) == 0 )
+-		hint = L"Use CrispASR's NeMo-derived Parakeet GGUF. Parakeet files exported by transcribe.cpp use a different, unsupported layout.";
+-	else if( backend.CompareNoCase( L"whisper" ) == 0 )
+-		hint = L"The standard Whisper backend requires a legacy GGML .bin model, not a GGUF file.";
+-	else if( backend.CompareNoCase( L"thewhisper" ) == 0 )
+-		hint = L"TheWhisper is specifically for TheStageAI/thewhisper-large-v3-turbo GGUF; it is not a generic Whisper GGUF backend.";
+-	::SetDlgItemTextW( m_hWnd, IDC_MODEL_HINT, hint );
+-}
+-
+-LRESULT LoadModelDlg::OnBackendChange( UINT, INT, HWND, BOOL& )
+-{
+-	updateCrispModelHint();
+-	return 0;
+-}
+-
+-void LoadModelDlg::updateEngineControls()
+-{
+-	crispAsrOnly = engineSelector.GetCurSel() == 1;
+-	const int showCrisp = crispAsrOnly ? SW_SHOW : SW_HIDE;
+-	const int showWhisper = crispAsrOnly ? SW_HIDE : SW_SHOW;
+-	::ShowWindow( GetDlgItem( IDC_LOAD_BACKEND_LABEL ), showCrisp );
+-	crispBackendSelector.ShowWindow( showCrisp );
+-	crispOptionsButton.ShowWindow( showCrisp );
+-	::ShowWindow( GetDlgItem( IDC_MODEL_IMPL_LABEL ), showWhisper );
+-	cbModelType.ShowWindow( showWhisper );
+-	::ShowWindow( GetDlgItem( IDC_MODEL_ADV ), showWhisper );
+-	::ShowWindow( GetDlgItem( IDC_HYPERLINKS ), showWhisper );
+-	::SetWindowTextW( m_hWnd, L"Choose Engine and Model" );
+-	if( crispAsrOnly )
+-	{
+-		updateCrispModelHint();
+-		::SetDlgItemTextW( m_hWnd, IDC_MODEL_PATH_LABEL, L"CrispASR model:" );
+-		CString value = appState.stringLoad( L"crispAsrModel" );
+-		if( value.CompareNoCase( L"auto" ) == 0 ) value.Empty();
+-		modelPath.SetWindowText( value );
+-	}
+-	else
+-	{
+-		::SetDlgItemTextW( m_hWnd, IDC_MODEL_HINT, L"Choose a Whisper model and its implementation." );
+-		::SetDlgItemTextW( m_hWnd, IDC_MODEL_PATH_LABEL, L"Whisper model:" );
+-		modelPath.SetWindowText( appState.source.path );
+-	}
+-}
+-LRESULT LoadModelDlg::OnEngineChange( UINT, INT, HWND, BOOL& )
+-{
+-	updateEngineControls();
+-	return 0;
+-}
+-void LoadModelDlg::onCrispAsrOptions()
+-{
+-	showCrispAsrOptions( appState, m_hWnd );
+-}
++#include "stdafx.h"
++#include "LoadModelDlg.h"
++#include "CrispAsrOptions.h"
++#include "Utils/miscUtils.h"
++#include "Utils/logger.h"
++#include "ModelAdvancedDlg.h"
++#include "ModelManagerDlg.h"
++
++namespace
++{
++	static CString crispReadText( HWND parent, int id )
++	{
++		HWND control = ::GetDlgItem( parent, id );
++		if( !control ) return CString();
++		const int length = ::GetWindowTextLengthW( control );
++		CString value;
++		::GetWindowTextW( control, value.GetBuffer( length + 1 ), length + 1 );
++		value.ReleaseBuffer();
++		return value;
++	}
++	static void crispWriteText( HWND parent, int id, const CString& value )
++	{
++		::SetDlgItemTextW( parent, id, value );
++	}
++	static void crispPopulateCombo( HWND parent, int id, const wchar_t* const* items, size_t count, const CString& selected )
++	{
++		for( size_t i = 0; i < count; ++i )
++			::SendDlgItemMessageW( parent, id, CB_ADDSTRING, 0, (LPARAM)items[i] );
++		int index = (int)::SendDlgItemMessageW( parent, id, CB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)(LPCWSTR)selected );
++		if( index == CB_ERR )
++			index = (int)::SendDlgItemMessageW( parent, id, CB_ADDSTRING, 0, (LPARAM)(LPCWSTR)selected );
++		::SendDlgItemMessageW( parent, id, CB_SETCURSEL, index, 0 );
++	}
++	class CrispAsrOptionsDlg : public CDialogImpl<CrispAsrOptionsDlg>
++	{
++		AppState& appState;
++	public:
++		static constexpr UINT IDD = IDD_CRISP_OPTIONS;
++		explicit CrispAsrOptionsDlg( AppState& state ) : appState( state ) { }
++		BEGIN_MSG_MAP( CrispAsrOptionsDlg )
++			MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
++			COMMAND_ID_HANDLER( IDOK, OnOk )
++			COMMAND_ID_HANDLER( IDCANCEL, OnCancel )
++		END_MSG_MAP()
++		LRESULT OnInitDialog( UINT, WPARAM, LPARAM, BOOL& )
++		{
++			static const wchar_t* quants[] = { L"default", L"q4_k", L"q8_0", L"f16" };
++			static const wchar_t* gpuBackends[] = { L"auto", L"vulkan", L"cpu" };
++			CString quant=appState.stringLoad(L"crispAsrQuant"); if(quant.IsEmpty()) quant=L"default";
++			CString gpu=appState.stringLoad(L"crispAsrGpu"); if(gpu.IsEmpty()) gpu=L"auto";
++			static const wchar_t* languages[] = { L"auto", L"fa", L"en", L"de", L"fr", L"es", L"it", L"tr", L"ar", L"ru", L"ja", L"zh" };
++			CString language=appState.stringLoad(L"crispAsrLanguage"); if(language.IsEmpty()) language=L"auto";
++			crispPopulateCombo(m_hWnd,IDC_CASR_LANGUAGE,languages,_countof(languages),language);
++			crispPopulateCombo(m_hWnd,IDC_CASR_QUANT,quants,_countof(quants),quant);
++			crispPopulateCombo(m_hWnd,IDC_CASR_GPU,gpuBackends,_countof(gpuBackends),gpu);
++			CString threads=appState.stringLoad(L"crispAsrThreads"); if(threads.IsEmpty()) threads=L"4";
++			crispWriteText(m_hWnd,IDC_CASR_THREADS,threads);
++			crispWriteText(m_hWnd,IDC_CASR_DEVICE,appState.stringLoad(L"crispAsrDevice"));
++			crispWriteText(m_hWnd,IDC_CASR_ALIGNER,appState.stringLoad(L"crispAsrAligner"));
++			crispWriteText(m_hWnd,IDC_CASR_CHUNK_SECONDS,appState.stringLoad(L"crispAsrChunkSeconds"));
++			crispWriteText(m_hWnd,IDC_CASR_BEAM_SIZE,appState.stringLoad(L"crispAsrBeamSize"));
++			crispWriteText(m_hWnd,IDC_CASR_TEMPERATURE,appState.stringLoad(L"crispAsrTemperature"));
++			crispWriteText(m_hWnd,IDC_CASR_VAD_MODEL,appState.stringLoad(L"crispAsrVadModel"));
++			crispWriteText(m_hWnd,IDC_CASR_HOTWORDS,appState.stringLoad(L"crispAsrHotwords"));
++			crispWriteText(m_hWnd,IDC_CASR_EXTRA_FLAGS,appState.stringLoad(L"crispAsrExtraFlags"));
++			::CheckDlgButton(m_hWnd,IDC_CASR_AUTO_DOWNLOAD,appState.dwordLoad( L"crispAsrAutoDownload", 0u )?BST_CHECKED:BST_UNCHECKED);
++			::CheckDlgButton(m_hWnd,IDC_CASR_VAD,appState.dwordLoad(L"crispAsrVad",0u)?BST_CHECKED:BST_UNCHECKED);
++			::CheckDlgButton(m_hWnd,IDC_CASR_SPLIT_PUNCT,appState.dwordLoad(L"crispAsrSplitPunct",1u)?BST_CHECKED:BST_UNCHECKED);
++			::CheckDlgButton(m_hWnd,IDC_CASR_WARMUP,appState.dwordLoad(L"crispAsrWarmup",0u)?BST_CHECKED:BST_UNCHECKED);
++			::CheckDlgButton(m_hWnd,IDC_CASR_FORCE_ALIGNER,appState.dwordLoad(L"crispAsrForceAligner",0u)?BST_CHECKED:BST_UNCHECKED);
++			::CheckDlgButton(m_hWnd,IDC_CASR_NO_FALLBACK,appState.dwordLoad(L"crispAsrNoFallback",0u)?BST_CHECKED:BST_UNCHECKED);
++			::CheckDlgButton(m_hWnd,IDC_CASR_FLASH_ATTN,appState.dwordLoad(L"crispAsrFlashAttention",0u)?BST_CHECKED:BST_UNCHECKED);
++			::CheckDlgButton(m_hWnd,IDC_CASR_STRICT_PIPELINE,appState.dwordLoad(L"crispAsrStrictPipeline",0u)?BST_CHECKED:BST_UNCHECKED);
++			::CheckDlgButton(m_hWnd,IDC_CASR_VERBOSE,appState.dwordLoad(L"crispAsrVerbose",0u)?BST_CHECKED:BST_UNCHECKED);
++			::CheckDlgButton(m_hWnd,IDC_CASR_NO_GPU,appState.dwordLoad(L"crispAsrNoGpu",0u)?BST_CHECKED:BST_UNCHECKED);
++			CenterWindow(GetParent());
++			return TRUE;
++		}
++		LRESULT OnOk( UINT, INT, HWND, BOOL& )
++		{
++			appState.stringStore(L"crispAsrQuant",crispReadText(m_hWnd,IDC_CASR_QUANT));
++			appState.stringStore(L"crispAsrLanguage",crispReadText(m_hWnd,IDC_CASR_LANGUAGE));
++			appState.stringStore(L"crispAsrThreads",crispReadText(m_hWnd,IDC_CASR_THREADS));
++			appState.stringStore(L"crispAsrGpu",crispReadText(m_hWnd,IDC_CASR_GPU));
++			appState.stringStore(L"crispAsrDevice",crispReadText(m_hWnd,IDC_CASR_DEVICE));
++			appState.stringStore(L"crispAsrAligner",crispReadText(m_hWnd,IDC_CASR_ALIGNER));
++			appState.stringStore(L"crispAsrChunkSeconds",crispReadText(m_hWnd,IDC_CASR_CHUNK_SECONDS));
++			appState.stringStore(L"crispAsrBeamSize",crispReadText(m_hWnd,IDC_CASR_BEAM_SIZE));
++			appState.stringStore(L"crispAsrTemperature",crispReadText(m_hWnd,IDC_CASR_TEMPERATURE));
++			appState.stringStore(L"crispAsrVadModel",crispReadText(m_hWnd,IDC_CASR_VAD_MODEL));
++			appState.stringStore(L"crispAsrHotwords",crispReadText(m_hWnd,IDC_CASR_HOTWORDS));
++			appState.stringStore(L"crispAsrExtraFlags",crispReadText(m_hWnd,IDC_CASR_EXTRA_FLAGS));
++			appState.dwordStore(L"crispAsrAutoDownload",::IsDlgButtonChecked(m_hWnd,IDC_CASR_AUTO_DOWNLOAD)==BST_CHECKED?1u:0u);
++			appState.dwordStore(L"crispAsrVad",::IsDlgButtonChecked(m_hWnd,IDC_CASR_VAD)==BST_CHECKED?1u:0u);
++			appState.dwordStore(L"crispAsrSplitPunct",::IsDlgButtonChecked(m_hWnd,IDC_CASR_SPLIT_PUNCT)==BST_CHECKED?1u:0u);
++			appState.dwordStore(L"crispAsrWarmup",::IsDlgButtonChecked(m_hWnd,IDC_CASR_WARMUP)==BST_CHECKED?1u:0u);
++			appState.dwordStore(L"crispAsrForceAligner",::IsDlgButtonChecked(m_hWnd,IDC_CASR_FORCE_ALIGNER)==BST_CHECKED?1u:0u);
++			appState.dwordStore(L"crispAsrNoFallback",::IsDlgButtonChecked(m_hWnd,IDC_CASR_NO_FALLBACK)==BST_CHECKED?1u:0u);
++			appState.dwordStore(L"crispAsrFlashAttention",::IsDlgButtonChecked(m_hWnd,IDC_CASR_FLASH_ATTN)==BST_CHECKED?1u:0u);
++			appState.dwordStore(L"crispAsrStrictPipeline",::IsDlgButtonChecked(m_hWnd,IDC_CASR_STRICT_PIPELINE)==BST_CHECKED?1u:0u);
++			appState.dwordStore(L"crispAsrVerbose",::IsDlgButtonChecked(m_hWnd,IDC_CASR_VERBOSE)==BST_CHECKED?1u:0u);
++			appState.dwordStore(L"crispAsrNoGpu",::IsDlgButtonChecked(m_hWnd,IDC_CASR_NO_GPU)==BST_CHECKED?1u:0u);
++			EndDialog(IDOK);
++			return 0;
++		}
++		LRESULT OnCancel( UINT, INT, HWND, BOOL& )
++		{
++			EndDialog(IDCANCEL);
++			return 0;
++		}
++	};
++}
++
++void showCrispAsrOptions( AppState& state, HWND owner )
++{
++	CrispAsrOptionsDlg dialog{ state };
++	dialog.DoModal( owner );
++}
++
++constexpr int progressMaxInteger = 1024 * 8;
++
++HRESULT LoadModelDlg::show()
++{
++	auto res = DoModal( nullptr );
++	if( res == -1 )
++		return HRESULT_FROM_WIN32( GetLastError() );
++	if( res == IDOK )
++	{
++		if( crispAsrOnly )
++			return SCREEN_TRANSCRIBE;
++		HRESULT hr = appState.lastScreenLoad();
++		switch( hr )
++		{
++		case SCREEN_TRANSCRIBE:
++		case SCREEN_CAPTURE:
++			return hr;
++		default:
++			return SCREEN_TRANSCRIBE;
++		}
++	}
++	return S_OK;
++}
++
++LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
++{
++	DoDataExchange( false );
++	cbConsole.initialize( m_hWnd, IDC_CONSOLE, appState );
++	implPopulateCombobox( cbModelType, appState.source.impl );
++	engineSelector.AddString( L"WhisperDesktop (built-in)" );
++	engineSelector.AddString( L"CrispASR" );
++	crispAsrOnly = WhisperDesktop::modelScreenPrefersCrispAsr(
++		appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu ),
++		appState.dwordLoad( L"transcribeEngine", 0u ) );
++	engineSelector.SetCurSel( crispAsrOnly ? 1 : 0 );
++	static const wchar_t* backends[] = {
++		L"auto", L"parakeet", L"whisper", L"thewhisper", L"quds", L"canary", L"qwen3",
++		L"voxtral", L"cohere", L"granite", L"funasr", L"fun-asr-mlt-nano"
++	};
++	CString backend = appState.stringLoad( L"crispAsrBackend" );
++	if( backend.IsEmpty() ) backend = L"parakeet";
++	crispPopulateCombo( m_hWnd, IDC_LOAD_BACKEND, backends, _countof( backends ), backend );
++	HRESULT hr = work.create( this );
++	if( FAILED( hr ) )
++	{
++		CString text = L"CreateThreadpoolWork failed\n";
++		text += formatErrorMessage( hr );
++		::MessageBox( m_hWnd, text, L"Unable to load the model", MB_OK | MB_ICONWARNING );
++		return TRUE;
++	}
++	editorsWindows = {
++		engineSelector, modelPath, GetDlgItem( IDC_BROWSE ), cbModelType,
++		GetDlgItem( IDC_MODEL_ADV ), GetDlgItem( IDC_MODEL_MANAGER ), crispBackendSelector, crispOptionsButton,
++		GetDlgItem( IDC_LOAD_BACKEND_LABEL ), GetDlgItem( IDC_MODEL_HINT ),
++		GetDlgItem( IDC_MODEL_PATH_LABEL ), GetDlgItem( IDC_MODEL_IMPL_LABEL ),
++		GetDlgItem( IDC_HYPERLINKS ), GetDlgItem( IDOK ), GetDlgItem( IDCANCEL )
++	};
++	pendingWindows = { GetDlgItem( IDC_PENDING_TEXT ), progressBar };
++	progressBar.SetRange32( 0, progressMaxInteger );
++	progressBar.SetStep( 1 );
++	appState.setupIcon( this );
++	updateEngineControls();
++	ATLVERIFY( CenterWindow() );
++	// Always show the engine/model landing page with the last choices preselected.
++	return 0;
++}
++
++LRESULT LoadModelDlg::OnBrowse( UINT, INT, HWND, BOOL& bHandled )
++{
++	bHandled = TRUE;
++	CString selectedPath;
++	modelPath.GetWindowText( selectedPath );
++	LPCTSTR filter = L"All supported model files (*.gguf;*.bin)\0*.gguf;*.bin\0All files (*.*)\0*.*\0\0";
++	LPCTSTR title = L"Select a CrispASR model file";
++	if( crispAsrOnly )
++	{
++		CString backend;
++		crispBackendSelector.GetWindowText( backend );
++		if( backend.CompareNoCase( L"whisper" ) == 0 )
++		{
++			filter = L"Whisper GGML models (*.bin)\0*.bin\0All files (*.*)\0*.*\0\0";
++			title = L"Select a legacy Whisper GGML model (.bin)";
++		}
++		else if( backend.CompareNoCase( L"auto" ) != 0 )
++		{
++			filter = L"GGUF model files (*.gguf)\0*.gguf\0All files (*.*)\0*.*\0\0";
++			title = L"Select a CrispASR GGUF model";
++		}
++	}
++	else
++	{
++		filter = L"Whisper model files (*.bin;*.gguf)\0*.bin;*.gguf\0All files (*.*)\0*.*\0\0";
++		title = L"Select a Whisper model file";
++	}
++	if( !getOpenFileName( m_hWnd, title, filter, selectedPath ) )
++		return 0;
++	modelPath.SetWindowText( selectedPath );
++	return 0;
++}
++
++LRESULT LoadModelDlg::validationError( LPCTSTR message )
++{
++	reportError( m_hWnd, message, L"Unable to load the model" );
++	return 0;
++}
++
++LRESULT LoadModelDlg::validationError( LPCTSTR message, HRESULT hr )
++{
++	reportError( m_hWnd, message, L"Unable to load the model", hr );
++	return 0;
++}
++
++void LoadModelDlg::setPending( bool nowPending )
++{
++	const BOOL enable = nowPending ? FALSE : TRUE;
++	for( HWND w : editorsWindows )
++		::EnableWindow( w, enable );
++
++	const int show = nowPending ? SW_NORMAL : SW_HIDE;
++	for( HWND w : pendingWindows )
++		::ShowWindow( w, show );
++
++	if( nowPending )
++		progressBar.SetMarquee( TRUE, 0 );
++	else
++		progressBar.SetMarquee( FALSE, 0 );
++}
++
++LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
++{
++	modelPath.GetWindowText( path );
++	path.Trim();
++	crispAsrOnly = engineSelector.GetCurSel() == 1;
++	if( crispAsrOnly )
++	{
++		CString backend;
++		crispBackendSelector.GetWindowText( backend );
++		if( backend.IsEmpty() ) backend = L"parakeet";
++		if( path.IsEmpty() || path.CompareNoCase( L"auto" ) == 0 )
++		{
++			if( appState.dwordLoad( L"crispAsrAutoDownload", 0u ) == 0u )
++				return validationError( L"Select a local model or enable automatic model downloads in CrispASR options." );
++			appState.stringStore( L"crispAsrModel", L"auto" );
++		}
++		else
++		{
++			const CString extension = ::PathFindExtension( path );
++			if( backend.CompareNoCase( L"whisper" ) == 0 && extension.CompareNoCase( L".gguf" ) == 0 )
++				return validationError( L"The standard Whisper backend expects a legacy Whisper GGML .bin model. This GGUF file cannot be loaded by that backend. Choose Auto or a matching GGUF backend if the model family is supported." );
++			if( backend.CompareNoCase( L"thewhisper" ) == 0 && extension.CompareNoCase( L".gguf" ) != 0 )
++				return validationError( L"TheWhisper requires a GGUF model. For auto-download, leave the model path blank; for a local model, choose TheStageAI/thewhisper-large-v3-turbo." );
++			CAtlFile file;
++			HRESULT hr = file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING );
++			if( FAILED( hr ) )
++				return validationError( L"Unable to open the CrispASR model file", hr );
++			appState.stringStore( L"crispAsrModel", path );
++		}
++		appState.stringStore( L"crispAsrBackend", backend );
++		const auto transition = WhisperDesktop::planEngineChoiceTransition(
++			appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu ),
++			appState.dwordLoad( L"lastWhisperEngineChoice", 0xFFFFFFFFu ),
++			WhisperDesktop::EngineChoice::CrispAsr,
++			appState.dwordLoad( L"vulkanEngineEnabled", 0u ) != 0u );
++		appState.dwordStore( L"transcribeEngine", transition.transcribeEngineEnabled ? 1u : 0u );
++		appState.dwordStore( L"lastWhisperEngineChoice", transition.lastWhisperChoice );
++		appState.dwordStore( L"transcriptionEngineChoice", transition.selectedChoice );
++		EndDialog( IDOK );
++		return 0;
++	}
++	if( path.GetLength() <= 0 )
++		return validationError( L"Please select a Whisper model file (.bin or .gguf)" );
++	{
++		CAtlFile file;
++		HRESULT hr = file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING );
++		if( FAILED( hr ) )
++			return validationError( L"Unable to open the Whisper model file", hr );
++		ULONGLONG cb = 0;
++		file.GetSize( cb );
++		appState.source.sizeInBytes = cb;
++	}
++	impl = implGetValue( cbModelType );
++	if( impl == (Whisper::eModelImplementation)0 )
++		return validationError( L"Please select a Whisper model implementation" );
++	appState.dwordStore( L"transcribeEngine", 0u );
++	setPending( true );
++	work.post();
++	return 0;
++}
++
++static HRESULT loadModel( const wchar_t* path, Whisper::sModelSetup setup, const Whisper::sLoadModelCallbacks* callbacks, Whisper::iModel** pp )
++{
++	constexpr bool dbgTestClone = false;
++
++	if constexpr( dbgTestClone )
++		setup.flags |= (uint32_t)Whisper::eGpuModelFlags::Cloneable;
++
++	CComPtr<Whisper::iModel> res;
++	CHECK( Whisper::loadModel( path, setup, callbacks, &res ) );
++
++	if constexpr( dbgTestClone )
++	{
++		CComPtr<Whisper::iModel> clone;
++		CHECK( res->clone( &clone ) );
++		*pp = clone.Detach();
++		return S_OK;
++	}
++	else
++	{
++		*pp = res.Detach();
++		return S_OK;
++	}
++}
++
++void __stdcall LoadModelDlg::poolCallback() noexcept
++{
++	CComPtr<Whisper::iModel> model;
++	clearLastError();
++	loadError = L"";
++	Whisper::sLoadModelCallbacks lmcb;
++	lmcb.cancel = nullptr;
++	lmcb.progress = &LoadModelDlg::progressCallback;
++	lmcb.pv = this;
++	Whisper::sModelSetup setup;
++	setup.impl = impl;
++	setup.flags = appState.gpuFlagsLoad();
++	CString adapter = appState.stringLoad( L"gpu" );
++	setup.adapter = adapter;
++	HRESULT hr = ::loadModel( path, setup, &lmcb, &model );
++	if( SUCCEEDED( hr ) )
++		appState.model = model;
++	else
++		getLastError( loadError );
++
++	this->PostMessage( WM_CALLBACK_STATUS, (WPARAM)hr );
++}
++
++HRESULT __stdcall LoadModelDlg::progressCallback( double val, void* pv ) noexcept
++{
++	LoadModelDlg& dialog = *(LoadModelDlg*)pv;
++	constexpr double mul = progressMaxInteger;
++	int pos = lround( mul * val );
++	dialog.progressBar.PostMessage( PBM_SETPOS, pos, 0 );
++	return S_OK;
++}
++
++LRESULT LoadModelDlg::OnCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled )
++{
++	setPending( false );
++
++	bHandled = TRUE;
++	const HRESULT hr = (HRESULT)wParam;
++	if( FAILED( hr ) )
++	{
++		LPCTSTR failMessage = L"Error loading the model";
++		if( loadError.GetLength() > 0 )
++		{
++			CString tmp = failMessage;
++			tmp += L"\n";
++			tmp += loadError;
++			return validationError( tmp, hr );
++		}
++		else
++			return validationError( failMessage, hr );
++	}
++
++	appState.source.path = path;
++	appState.source.impl = impl;
++	appState.dwordStore( L"transcribeEngine", 0u );
++	if( appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu ) ==
++		static_cast<uint32_t>( WhisperDesktop::EngineChoice::CrispAsr ) )
++	{
++		const auto restoredChoice = WhisperDesktop::restoreWhisperEngineChoiceAfterCrispAsr(
++			appState.dwordLoad( L"lastWhisperEngineChoice", 0xFFFFFFFFu ),
++			appState.dwordLoad( L"vulkanEngineEnabled", 0u ) != 0u );
++		appState.dwordStore( L"transcriptionEngineChoice", restoredChoice );
++	}
++	appState.saveModelSource();
++
++	EndDialog( IDOK );
++	return 0;
++}
++
++LRESULT LoadModelDlg::OnHyperlink( int idCtrl, LPNMHDR pnmh, BOOL& bHandled )
++{
++	const UINT code = pnmh->code;
++	switch( code )
++	{
++	case NM_CLICK:
++	case NM_RETURN:
++		break;
++	default:
++		return 0;
++	}
++
++	PNMLINK pNMLink = (PNMLINK)pnmh;
++	LPCTSTR url = pNMLink->item.szUrl;
++	ShellExecute( NULL, L"open", url, NULL, NULL, SW_SHOW );
++	bHandled = TRUE;
++	return 0;
++}
++
++void LoadModelDlg::onModelAdvanced()
++{
++	ModelAdvancedDlg dlg{ appState };
++	dlg.show( m_hWnd );
++}
++
++void LoadModelDlg::onModelManager()
++{
++	CString selectedPath;
++	ModelManagerDlg dlg{ appState };
++	if( dlg.show( m_hWnd, selectedPath ) && !selectedPath.IsEmpty() )
++		modelPath.SetWindowText( selectedPath );
++}
++
++void LoadModelDlg::updateCrispModelHint()
++{
++	CString backend;
++	crispBackendSelector.GetWindowText( backend );
++	LPCTSTR hint = L"Choose a backend-compatible GGUF model, or leave the model blank to download its default.";
++	if( backend.CompareNoCase( L"auto" ) == 0 )
++		hint = L"Auto detects the backend for a local model. With a blank model, CrispASR downloads the default Parakeet model.";
++	else if( backend.CompareNoCase( L"parakeet" ) == 0 )
++		hint = L"Use CrispASR's NeMo-derived Parakeet GGUF. Parakeet files exported by transcribe.cpp use a different, unsupported layout.";
++	else if( backend.CompareNoCase( L"whisper" ) == 0 )
++		hint = L"The standard Whisper backend requires a legacy GGML .bin model, not a GGUF file.";
++	else if( backend.CompareNoCase( L"thewhisper" ) == 0 )
++		hint = L"TheWhisper is specifically for TheStageAI/thewhisper-large-v3-turbo GGUF; it is not a generic Whisper GGUF backend.";
++	::SetDlgItemTextW( m_hWnd, IDC_MODEL_HINT, hint );
++}
++
++LRESULT LoadModelDlg::OnBackendChange( UINT, INT, HWND, BOOL& )
++{
++	updateCrispModelHint();
++	return 0;
++}
++
++void LoadModelDlg::updateEngineControls()
++{
++	crispAsrOnly = engineSelector.GetCurSel() == 1;
++	const int showCrisp = crispAsrOnly ? SW_SHOW : SW_HIDE;
++	const int showWhisper = crispAsrOnly ? SW_HIDE : SW_SHOW;
++	::ShowWindow( GetDlgItem( IDC_LOAD_BACKEND_LABEL ), showCrisp );
++	crispBackendSelector.ShowWindow( showCrisp );
++	crispOptionsButton.ShowWindow( showCrisp );
++	::ShowWindow( GetDlgItem( IDC_MODEL_IMPL_LABEL ), showWhisper );
++	cbModelType.ShowWindow( showWhisper );
++	::ShowWindow( GetDlgItem( IDC_MODEL_ADV ), showWhisper );
++	::ShowWindow( GetDlgItem( IDC_MODEL_MANAGER ), showWhisper );
++	::ShowWindow( GetDlgItem( IDC_HYPERLINKS ), showWhisper );
++	::SetWindowTextW( m_hWnd, L"Choose Engine and Model" );
++	if( crispAsrOnly )
++	{
++		updateCrispModelHint();
++		::SetDlgItemTextW( m_hWnd, IDC_MODEL_PATH_LABEL, L"CrispASR model:" );
++		CString value = appState.stringLoad( L"crispAsrModel" );
++		if( value.CompareNoCase( L"auto" ) == 0 ) value.Empty();
++		modelPath.SetWindowText( value );
++	}
++	else
++	{
++		::SetDlgItemTextW( m_hWnd, IDC_MODEL_HINT, L"Choose a Whisper model and its implementation." );
++		::SetDlgItemTextW( m_hWnd, IDC_MODEL_PATH_LABEL, L"Whisper model:" );
++		modelPath.SetWindowText( appState.source.path );
++	}
++}
++LRESULT LoadModelDlg::OnEngineChange( UINT, INT, HWND, BOOL& )
++{
++	updateEngineControls();
++	return 0;
++}
++void LoadModelDlg::onCrispAsrOptions()
++{
++	showCrispAsrOptions( appState, m_hWnd );
++}
+diff --git a/Examples/WhisperDesktop/Resource.h b/Examples/WhisperDesktop/Resource.h
+--- a/Examples/WhisperDesktop/Resource.h
++++ b/Examples/WhisperDesktop/Resource.h
+@@ -1,129 +1,142 @@
+-//{{NO_DEPENDENCIES}}
+-// Microsoft Visual C++ generated include file.
+-// Used by WhisperDesktop.rc
+-//
+-#define IDC_MYICON                      2
+-#define IDD_WHISPERDESKTOP_DIALOG       102
+-#define IDM_ABOUT                       104
+-#define IDI_WHISPERDESKTOP              107
+-#define IDI_SMALL                       108
+-#define IDR_MAINFRAME                   128
+-#define IDD_OPEN_MODEL                  129
+-#define IDD_MAIN_DIALOG                 130
+-#define IDD_TRANSCRIBE_DIALOG           130
+-#define IDD_CAPTURE_DIALOG              131
+-#define IDD_MODEL_ADV                   132
+-#define IDD_TRANSCRIPT_EDITOR            134
+-#define IDR_TRANSCRIPT_EDITOR             135
+-#define IDC_PATH                        1000
+-#define IDC_BROWSE                      1001
+-#define IDC_MODEL_TYPE                  1002
+-#define IDC_PATH_RESULT                 1002
+-#define IDC_PROGRESS                    1003
+-#define IDC_BROWSE_RESULT               1003
+-#define IDC_SYSLINK1                    1004
+-#define IDC_HYPERLINKS                  1004
+-#define IDC_TRANSCRIBE_PROGRESS         1004
+-#define IDC_PENDING_TEXT                1005
+-#define IDC_MODEL_DESC                  1006
+-#define IDC_LANGUAGE                    1007
+-#define IDC_OUTPUT_FORMAT               1008
+-#define IDC_PATH_MEDIA                  1009
+-#define IDC_DEVICE                      1009
+-#define IDC_BROWSE_MEDIA                1010
+-#define IDC_TRANSCRIBE                  1011
+-#define IDC_BACK                        1012
+-#define IDC_CHECK1                      1013
+-#define IDC_CONSOLE                     1013
+-#define IDC_CAPTURE                     1014
+-#define IDC_DEV_REFRESH                 1015
+-#define IDC_SAVE_TEXT                   1016
+-#define IDC_SAVE_APPEND                 1017
+-#define IDC_SAVE_TIMESTAMPS             1018
+-#define IDC_RUN_CAPTURE                 1019
+-#define IDC_VOICE_ACTIVITY              1020
+-#define IDC_VOICE_ACTIVITY_LBL          1021
+-#define IDC_TRANS_STATUS                1022
+-#define IDC_TRANS_LBL                   1023
+-#define IDC_STALL_STATUS                1024
+-#define IDC_STALL_LBL                   1025
+-#define IDC_TRANSLATE                   1026
+-#define IDC_MODEL_ADV                   1027
+-#define IDC_WAVE                        1028
+-#define IDC_RESHAPED_MAT_MUL            1029
+-#define IDC_CHECK2                      1029
+-#define IDC_USE_INPUT_FOLDER            1029
+-#define IDC_RESHAPED_MAT_MUL2           1030
+-#define IDC_GPU                         1030
+-#define IDC_VAD_ENABLE                  1035
+-#define IDC_VAD_MODEL                   1036
+-#define IDC_VAD_BROWSE                  1037
+-#define IDC_VULKAN_ENABLE               1044
+-#define IDC_REFINE_TERMS                1045
+-#define IDD_REFINE_REVIEW                133
+-#define IDC_REFINEMENT_LIST              1046
+-#define IDC_REFINEMENT_SELECT_ALL        1047
+-#define IDC_REFINEMENT_SELECT_NONE       1048
+-#define IDC_REFINEMENT_COUNT             1049
+-#define IDC_REFINEMENT_TRANSCRIPT        1050
+-#define IDC_REFINEMENT_EDIT_ORIGINAL     1051
+-#define IDC_REFINEMENT_RESET             1052
+-#define IDD_CRISP_OPTIONS                136
+-#define IDC_CASR_QUANT                  1064
+-#define IDC_CASR_THREADS                 1065
+-#define IDC_CASR_GPU                     1066
+-#define IDC_CASR_DEVICE                  1067
+-#define IDC_CASR_AUTO_DOWNLOAD           1068
+-#define IDC_CASR_VAD                     1069
+-#define IDC_CASR_SPLIT_PUNCT             1070
+-#define IDC_CASR_WARMUP                  1071
+-#define IDC_CASR_ALIGNER                 1072
+-#define IDC_CASR_FORCE_ALIGNER           1073
+-#define IDC_CASR_CHUNK_SECONDS           1074
+-#define IDC_CASR_BEAM_SIZE               1075
+-#define IDC_CASR_TEMPERATURE             1076
+-#define IDC_CASR_VAD_MODEL               1077
+-#define IDC_CASR_HOTWORDS                1078
+-#define IDC_CASR_NO_FALLBACK             1079
+-#define IDC_CASR_FLASH_ATTN              1080
+-#define IDC_CASR_STRICT_PIPELINE         1081
+-#define IDC_CASR_VERBOSE                 1082
+-#define IDC_CASR_NO_GPU                  1083
+-#define IDC_CASR_EXTRA_FLAGS             1084
+-#define IDC_CASR_LANGUAGE                1085
+-#define IDC_MODEL_HINT                   1086
+-#define IDC_MODEL_PATH_LABEL             1087
+-#define IDC_MODEL_IMPL_LABEL             1088
+-#define IDC_LOAD_ENGINE                  1089
+-#define IDC_LOAD_BACKEND                 1090
+-#define IDC_CRISP_OPTIONS                1091
+-#define IDC_LOAD_BACKEND_LABEL           1092
+-#define IDC_RESULT_SUMMARY              1093
+-#define IDC_OPEN_RESULT                 1094
+-#define IDC_RESULT_GROUP                1095
+-#define IDD_AUDIO_REVIEW                 137
+-#define IDC_AUDIO_REVIEW_LIST           1096
+-#define IDC_AUDIO_REVIEW_DETAIL         1097
+-#define IDC_AUDIO_REVIEW_PLAY_A         1098
+-#define IDC_AUDIO_REVIEW_PLAY_B         1099
+-#define IDC_AUDIO_REVIEW_STOP           1100
+-#define IDC_REVIEW_AUDIO                1101
+-#define IDC_ENGINE_SELECTION            1102
+-#define IDD_VULKAN_OPTIONS               138
+-#define IDC_VULKAN_OPTIONS               1103
+-#define IDC_VULKAN_THREADS               1104
+-#define IDC_VULKAN_DEVICE                1105
+-#define IDC_ENGINE_READINESS              1106
+-#define IDC_STATIC                      -1
+-
+-// Next default values for new objects
+-//
+-#ifdef APSTUDIO_INVOKED
+-#ifndef APSTUDIO_READONLY_SYMBOLS
+-#define _APS_NO_MFC                     1
+-#define _APS_NEXT_RESOURCE_VALUE        139
+-#define _APS_NEXT_COMMAND_VALUE         32771
+-#define _APS_NEXT_CONTROL_VALUE        1107
+-#define _APS_NEXT_SYMED_VALUE           110
+-#endif
+-#endif
++//{{NO_DEPENDENCIES}}
++// Microsoft Visual C++ generated include file.
++// Used by WhisperDesktop.rc
++//
++#define IDC_MYICON                      2
++#define IDD_WHISPERDESKTOP_DIALOG       102
++#define IDM_ABOUT                       104
++#define IDI_WHISPERDESKTOP              107
++#define IDI_SMALL                       108
++#define IDR_MAINFRAME                   128
++#define IDD_OPEN_MODEL                  129
++#define IDD_MAIN_DIALOG                 130
++#define IDD_TRANSCRIBE_DIALOG           130
++#define IDD_CAPTURE_DIALOG              131
++#define IDD_MODEL_ADV                   132
++#define IDD_TRANSCRIPT_EDITOR            134
++#define IDR_TRANSCRIPT_EDITOR             135
++#define IDC_PATH                        1000
++#define IDC_BROWSE                      1001
++#define IDC_MODEL_TYPE                  1002
++#define IDC_PATH_RESULT                 1002
++#define IDC_PROGRESS                    1003
++#define IDC_BROWSE_RESULT               1003
++#define IDC_SYSLINK1                    1004
++#define IDC_HYPERLINKS                  1004
++#define IDC_TRANSCRIBE_PROGRESS         1004
++#define IDC_PENDING_TEXT                1005
++#define IDC_MODEL_DESC                  1006
++#define IDC_LANGUAGE                    1007
++#define IDC_OUTPUT_FORMAT               1008
++#define IDC_PATH_MEDIA                  1009
++#define IDC_DEVICE                      1009
++#define IDC_BROWSE_MEDIA                1010
++#define IDC_TRANSCRIBE                  1011
++#define IDC_BACK                        1012
++#define IDC_CHECK1                      1013
++#define IDC_CONSOLE                     1013
++#define IDC_CAPTURE                     1014
++#define IDC_DEV_REFRESH                 1015
++#define IDC_SAVE_TEXT                   1016
++#define IDC_SAVE_APPEND                 1017
++#define IDC_SAVE_TIMESTAMPS             1018
++#define IDC_RUN_CAPTURE                 1019
++#define IDC_VOICE_ACTIVITY              1020
++#define IDC_VOICE_ACTIVITY_LBL          1021
++#define IDC_TRANS_STATUS                1022
++#define IDC_TRANS_LBL                   1023
++#define IDC_STALL_STATUS                1024
++#define IDC_STALL_LBL                   1025
++#define IDC_TRANSLATE                   1026
++#define IDC_MODEL_ADV                   1027
++#define IDC_WAVE                        1028
++#define IDC_RESHAPED_MAT_MUL            1029
++#define IDC_CHECK2                      1029
++#define IDC_USE_INPUT_FOLDER            1029
++#define IDC_RESHAPED_MAT_MUL2           1030
++#define IDC_GPU                         1030
++#define IDC_VAD_ENABLE                  1035
++#define IDC_VAD_MODEL                   1036
++#define IDC_VAD_BROWSE                  1037
++#define IDC_VULKAN_ENABLE               1044
++#define IDC_REFINE_TERMS                1045
++#define IDD_REFINE_REVIEW                133
++#define IDC_REFINEMENT_LIST              1046
++#define IDC_REFINEMENT_SELECT_ALL        1047
++#define IDC_REFINEMENT_SELECT_NONE       1048
++#define IDC_REFINEMENT_COUNT             1049
++#define IDC_REFINEMENT_TRANSCRIPT        1050
++#define IDC_REFINEMENT_EDIT_ORIGINAL     1051
++#define IDC_REFINEMENT_RESET             1052
++#define IDD_CRISP_OPTIONS                136
++#define IDC_CASR_QUANT                  1064
++#define IDC_CASR_THREADS                 1065
++#define IDC_CASR_GPU                     1066
++#define IDC_CASR_DEVICE                  1067
++#define IDC_CASR_AUTO_DOWNLOAD           1068
++#define IDC_CASR_VAD                     1069
++#define IDC_CASR_SPLIT_PUNCT             1070
++#define IDC_CASR_WARMUP                  1071
++#define IDC_CASR_ALIGNER                 1072
++#define IDC_CASR_FORCE_ALIGNER           1073
++#define IDC_CASR_CHUNK_SECONDS           1074
++#define IDC_CASR_BEAM_SIZE               1075
++#define IDC_CASR_TEMPERATURE             1076
++#define IDC_CASR_VAD_MODEL               1077
++#define IDC_CASR_HOTWORDS                1078
++#define IDC_CASR_NO_FALLBACK             1079
++#define IDC_CASR_FLASH_ATTN              1080
++#define IDC_CASR_STRICT_PIPELINE         1081
++#define IDC_CASR_VERBOSE                 1082
++#define IDC_CASR_NO_GPU                  1083
++#define IDC_CASR_EXTRA_FLAGS             1084
++#define IDC_CASR_LANGUAGE                1085
++#define IDC_MODEL_HINT                   1086
++#define IDC_MODEL_PATH_LABEL             1087
++#define IDC_MODEL_IMPL_LABEL             1088
++#define IDC_LOAD_ENGINE                  1089
++#define IDC_LOAD_BACKEND                 1090
++#define IDC_CRISP_OPTIONS                1091
++#define IDC_LOAD_BACKEND_LABEL           1092
++#define IDC_RESULT_SUMMARY              1093
++#define IDC_OPEN_RESULT                 1094
++#define IDC_RESULT_GROUP                1095
++#define IDD_AUDIO_REVIEW                 137
++#define IDC_AUDIO_REVIEW_LIST           1096
++#define IDC_AUDIO_REVIEW_DETAIL         1097
++#define IDC_AUDIO_REVIEW_PLAY_A         1098
++#define IDC_AUDIO_REVIEW_PLAY_B         1099
++#define IDC_AUDIO_REVIEW_STOP           1100
++#define IDC_REVIEW_AUDIO                1101
++#define IDC_ENGINE_SELECTION            1102
++#define IDD_VULKAN_OPTIONS               138
++#define IDD_MODEL_MANAGER                 139
++#define IDC_VULKAN_OPTIONS               1103
++#define IDC_VULKAN_THREADS               1104
++#define IDC_VULKAN_DEVICE                1105
++#define IDC_ENGINE_READINESS              1106
++#define IDC_MODEL_MANAGER              1107
++#define IDC_MM_MODELS                   1108
++#define IDC_MM_DETAILS                  1109
++#define IDC_MM_SOURCE                   1110
++#define IDC_MM_LICENSE                  1111
++#define IDC_MM_DOWNLOAD                 1112
++#define IDC_MM_CANCEL_DOWNLOAD          1113
++#define IDC_MM_USE                      1114
++#define IDC_MM_REMOVE                   1115
++#define IDC_MM_PROGRESS                 1116
++#define IDC_MM_STATUS                   1117
++#define IDC_MM_PROGRESS_TEXT            1118
++#define IDC_STATIC                      -1
++
++// Next default values for new objects
++//
++#ifdef APSTUDIO_INVOKED
++#ifndef APSTUDIO_READONLY_SYMBOLS
++#define _APS_NO_MFC                     1
++#define _APS_NEXT_RESOURCE_VALUE        140
++#define _APS_NEXT_COMMAND_VALUE         32771
++#define _APS_NEXT_CONTROL_VALUE        1119
++#define _APS_NEXT_SYMED_VALUE           110
++#endif
++#endif
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.rc b/Examples/WhisperDesktop/WhisperDesktop.rc
+--- a/Examples/WhisperDesktop/WhisperDesktop.rc
++++ b/Examples/WhisperDesktop/WhisperDesktop.rc
+@@ -1,385 +1,406 @@
+-﻿// Microsoft Visual C++ generated resource script.
+-//
+-#include "resource.h"
+-
+-#define APSTUDIO_READONLY_SYMBOLS
+-/////////////////////////////////////////////////////////////////////////////
+-//
+-// Generated from the TEXTINCLUDE 2 resource.
+-//
+-#ifndef APSTUDIO_INVOKED
+-#include "targetver.h"
+-#endif
+-#define APSTUDIO_HIDDEN_SYMBOLS
+-#include "windows.h"
+-#undef APSTUDIO_HIDDEN_SYMBOLS
+-
+-/////////////////////////////////////////////////////////////////////////////
+-#undef APSTUDIO_READONLY_SYMBOLS
+-
+-/////////////////////////////////////////////////////////////////////////////
+-// English (United States) resources
+-
+-#if !defined(AFX_RESOURCE_DLL) || defined(AFX_TARG_ENU)
+-LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+-
+-/////////////////////////////////////////////////////////////////////////////
+-//
+-// Icon
+-//
+-
+-// Icon with lowest ID value placed first to ensure application icon
+-// remains consistent on all systems.
+-IDI_WHISPERDESKTOP      ICON                    "sunflower.ico"
+-
+-
+-/////////////////////////////////////////////////////////////////////////////
+-//
+-// Dialog
+-//
+-
+-IDD_OPEN_MODEL DIALOGEX 0, 0, 400, 205
+-STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
+-CAPTION "Choose Engine and Model"
+-FONT 10, "Segoe UI", 400, 0, 0x0
+-BEGIN
+-    LTEXT           "Choose your transcription engine and its model.",IDC_MODEL_HINT,7,8,330,10
+-    CONTROL         "Debug Console",IDC_CONSOLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,327,7,66,10
+-    LTEXT           "Engine:",IDC_STATIC,7,27,42,10
+-    COMBOBOX        IDC_LOAD_ENGINE,58,24,155,100,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+-    LTEXT           "Backend:",IDC_LOAD_BACKEND_LABEL,225,27,43,10
+-    COMBOBOX        IDC_LOAD_BACKEND,270,24,123,100,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+-    PUSHBUTTON      "CrispASR options...",IDC_CRISP_OPTIONS,270,45,123,15
+-    LTEXT           "Model path:",IDC_MODEL_PATH_LABEL,7,75,60,10
+-    EDITTEXT        IDC_PATH,7,90,360,14,ES_AUTOHSCROLL
+-    PUSHBUTTON      "...",IDC_BROWSE,372,89,21,16
+-    CONTROL         "You can download Whisper models from <a href=""https://huggingface.co/ggerganov/whisper.cpp/tree/main"">Hugging Face</a>, or <a href=""https://github.com/ggerganov/whisper.cpp/tree/master/models"">generate</a> them from OpenAI's Python models.",IDC_HYPERLINKS,
+-                    "SysLink",WS_TABSTOP,7,111,386,16
+-    LTEXT           "Whisper implementation:",IDC_MODEL_IMPL_LABEL,7,137,104,10
+-    COMBOBOX        IDC_MODEL_TYPE,116,134,96,65,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+-    PUSHBUTTON      "Advanced...",IDC_MODEL_ADV,220,133,75,16
+-    LTEXT           "Preparing model, please wait...",IDC_PENDING_TEXT,7,158,180,10,NOT WS_VISIBLE | WS_TABSTOP
+-    CONTROL         "",IDC_PROGRESS,"msctls_progress32",PBS_SMOOTH | NOT WS_VISIBLE | WS_BORDER,7,172,386,6
+-    DEFPUSHBUTTON   "Continue",IDOK,282,184,53,15
+-    PUSHBUTTON      "Cancel",IDCANCEL,341,184,52,15
+-END
+-
+-IDD_TRANSCRIBE_DIALOG DIALOGEX 0, 0, 470, 390
+-STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+-CAPTION "Transcribe Audio File"
+-FONT 9, "Segoe UI", 400, 0, 0x0
+-BEGIN
+-    LTEXT           "",IDC_MODEL_DESC,7,7,355,10
+-    CONTROL         "Debug Console",IDC_CONSOLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,397,7,66,10
+-    LTEXT           "Language:",IDC_STATIC,7,22,34,10
+-    COMBOBOX        IDC_LANGUAGE,49,19,80,120,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+-    CONTROL         "Translate",IDC_TRANSLATE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,138,20,56,10
+-    GROUPBOX        "Transcribe File",IDC_STATIC,7,39,456,95
+-    EDITTEXT        IDC_PATH_MEDIA,14,52,430,12,ES_AUTOHSCROLL
+-    PUSHBUTTON      "...",IDC_BROWSE_MEDIA,448,51,15,12
+-    LTEXT           "Output Format:",IDC_STATIC,15,70,53,10
+-    COMBOBOX        IDC_OUTPUT_FORMAT,74,68,132,120,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+-    CONTROL         "Place that file to the input folder",IDC_USE_INPUT_FOLDER,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,220,68,225,10
+-    EDITTEXT        IDC_PATH_RESULT,14,85,430,12,ES_AUTOHSCROLL | WS_DISABLED
+-    PUSHBUTTON      "...",IDC_BROWSE_RESULT,448,84,15,12,WS_DISABLED
+-    LTEXT           "Transcribing the audio, please wait…",IDC_PENDING_TEXT,15,108,185,10,NOT WS_VISIBLE
+-    PUSHBUTTON      "Refine existing output...",IDC_REFINE_TERMS,300,101,102,14
+-    PUSHBUTTON      "Transcribe",IDC_TRANSCRIBE,408,101,55,14
+-    CONTROL         "",IDC_TRANSCRIBE_PROGRESS,"msctls_progress32",PBS_SMOOTH | NOT WS_VISIBLE | WS_BORDER,14,122,442,6
+-    GROUPBOX        "Silero Speech Detection (Whisper and Vulkan engines)",IDC_STATIC,7,137,456,80
+-    CONTROL         "Use Silero VAD (experimental; speech only)",IDC_VAD_ENABLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,154,430,10
+-    LTEXT           "ONNX model:",IDC_STATIC,14,177,49,10
+-    EDITTEXT        IDC_VAD_MODEL,67,174,370,12,ES_AUTOHSCROLL
+-    PUSHBUTTON      "...",IDC_VAD_BROWSE,448,173,15,14
+-    LTEXT           "May miss singing/music; regular mode is safer for songs.",IDC_STATIC,14,196,430,10
+-    LTEXT           "Engine:",IDC_STATIC,14,220,35,10
+-    COMBOBOX        IDC_ENGINE_SELECTION,52,217,248,100,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+-    PUSHBUTTON      "Vulkan engine options...",IDC_VULKAN_OPTIONS,307,216,150,16,NOT WS_VISIBLE
+-    PUSHBUTTON      "CrispASR options...",IDC_CRISP_OPTIONS,307,216,150,16,NOT WS_VISIBLE
+-    LTEXT           "",IDC_ENGINE_READINESS,14,237,442,26
+-    GROUPBOX        "Last result",IDC_RESULT_GROUP,7,267,456,84
+-    EDITTEXT        IDC_RESULT_SUMMARY,14,281,439,47,ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL
+-    PUSHBUTTON      "Review audio checks",IDC_REVIEW_AUDIO,238,331,113,15,WS_DISABLED | NOT WS_VISIBLE
+-    PUSHBUTTON      "Open transcript",IDC_OPEN_RESULT,359,331,94,15,WS_DISABLED | NOT WS_VISIBLE
+-    PUSHBUTTON      "Back",IDC_BACK,7,363,50,16
+-    PUSHBUTTON      "Audio Capture",IDC_CAPTURE,198,363,72,16
+-    PUSHBUTTON      "Close",IDCANCEL,408,363,55,16
+-END
+-
+-
+-
+-
+-IDD_VULKAN_OPTIONS DIALOGEX 0, 0, 300, 120
+-STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+-CAPTION "Vulkan Engine Options"
+-FONT 9, "Segoe UI", 400, 0, 0x0
+-BEGIN
+-    GROUPBOX        "Runtime and GPU",IDC_STATIC,7,7,286,80
+-    LTEXT           "CPU threads (0 = tool default):",IDC_STATIC,14,24,132,10
+-    EDITTEXT        IDC_VULKAN_THREADS,150,21,48,14,ES_NUMBER | ES_AUTOHSCROLL
+-    LTEXT           "GPU device index (-1 = automatic):",IDC_STATIC,14,46,132,10
+-    EDITTEXT        IDC_VULKAN_DEVICE,150,43,48,14,ES_AUTOHSCROLL
+-    LTEXT           "Use -1 for automatic selection; numeric indexes match the Vulkan device list.",IDC_STATIC,14,66,272,18
+-    DEFPUSHBUTTON   "OK",IDOK,184,96,50,16
+-    PUSHBUTTON      "Cancel",IDCANCEL,241,96,50,16
+-END
+-
+-IDD_CRISP_OPTIONS DIALOGEX 0, 0, 470, 450
+-STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+-CAPTION "CrispASR Engine Options"
+-FONT 9, "Segoe UI", 400, 0, 0x0
+-BEGIN
+-    GROUPBOX        "Recognition options",IDC_STATIC,7,7,456,76
+-    LTEXT           "Quantization:",IDC_STATIC,14,25,48,10
+-    COMBOBOX        IDC_CASR_QUANT,65,22,150,65,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+-    LTEXT           "Language (-l):",IDC_STATIC,14,51,48,10
+-    COMBOBOX        IDC_CASR_LANGUAGE,65,48,150,65,CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
+-    LTEXT           "auto detects language; or enter a code such as fa or en.",IDC_STATIC,228,50,224,12
+-    GROUPBOX        "Runtime and GPU",IDC_STATIC,7,88,456,77
+-    LTEXT           "Threads:",IDC_STATIC,14,104,42,10
+-    EDITTEXT        IDC_CASR_THREADS,65,101,42,13,ES_AUTOHSCROLL
+-    LTEXT           "GPU backend:",IDC_STATIC,123,104,48,10
+-    COMBOBOX        IDC_CASR_GPU,174,101,95,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+-    LTEXT           "Device:",IDC_STATIC,281,104,39,10
+-    EDITTEXT        IDC_CASR_DEVICE,325,101,42,13,ES_AUTOHSCROLL
+-    CONTROL         "Allow model downloads",IDC_CASR_AUTO_DOWNLOAD,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,132,125,10
+-    CONTROL         "Use CrispASR VAD",IDC_CASR_VAD,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,148,132,110,10
+-    CONTROL         "Split subtitles on punctuation",IDC_CASR_SPLIT_PUNCT,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,262,132,145,10
+-    CONTROL         "Warm up model",IDC_CASR_WARMUP,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,148,105,10
+-    GROUPBOX        "Segmentation and alignment",IDC_STATIC,7,170,456,89
+-    LTEXT           "Aligner (-am):",IDC_STATIC,14,187,55,10
+-    EDITTEXT        IDC_CASR_ALIGNER,72,184,190,13,ES_AUTOHSCROLL
+-    CONTROL         "Force aligner",IDC_CASR_FORCE_ALIGNER,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,278,186,100,10
+-    LTEXT           "Chunk sec:",IDC_STATIC,14,212,48,10
+-    EDITTEXT        IDC_CASR_CHUNK_SECONDS,65,209,44,13,ES_AUTOHSCROLL
+-    LTEXT           "Beam:",IDC_STATIC,125,212,34,10
+-    EDITTEXT        IDC_CASR_BEAM_SIZE,164,209,42,13,ES_AUTOHSCROLL
+-    LTEXT           "Temperature:",IDC_STATIC,220,212,58,10
+-    EDITTEXT        IDC_CASR_TEMPERATURE,281,209,55,13,ES_AUTOHSCROLL
+-    CONTROL         "Disable fallback",IDC_CASR_NO_FALLBACK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,350,212,100,10
+-    LTEXT           "VAD model path (leave empty for automatic):",IDC_STATIC,14,237,210,10
+-    EDITTEXT        IDC_CASR_VAD_MODEL,220,234,230,13,ES_AUTOHSCROLL
+-    GROUPBOX        "Advanced options",IDC_STATIC,7,264,456,145
+-    LTEXT           "Hotwords (one per line):",IDC_STATIC,14,281,108,10
+-    EDITTEXT        IDC_CASR_HOTWORDS,125,278,325,34,ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP
+-    CONTROL         "Flash attention",IDC_CASR_FLASH_ATTN,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,319,105,10
+-    CONTROL         "Strict pipeline",IDC_CASR_STRICT_PIPELINE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,125,319,100,10
+-    CONTROL         "Verbose output",IDC_CASR_VERBOSE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,235,319,100,10
+-    CONTROL         "Disable GPU",IDC_CASR_NO_GPU,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,345,319,100,10
+-    LTEXT           "Additional CLI flags (advanced):",IDC_STATIC,14,342,170,10
+-    EDITTEXT        IDC_CASR_EXTRA_FLAGS,14,355,436,43,ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP
+-    DEFPUSHBUTTON   "OK",IDOK,348,422,54,16
+-    PUSHBUTTON      "Cancel",IDCANCEL,408,422,55,16
+-END
+-
+-IDD_REFINE_REVIEW DIALOGEX 0, 0, 720, 360
+-STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+-CAPTION "Review terminology suggestions"
+-FONT 10, "Calibri", 400, 0, 0x0
+-BEGIN
+-    LTEXT           "Select the changes you want to apply, or open the complete transcript.",IDC_REFINEMENT_COUNT,7,7,706,14
+-    PUSHBUTTON      "Select all",IDC_REFINEMENT_SELECT_ALL,7,27,55,22
+-    PUSHBUTTON      "Select none",IDC_REFINEMENT_SELECT_NONE,67,27,62,22
+-    PUSHBUTTON      "Edit transcript",IDC_REFINEMENT_EDIT_ORIGINAL,137,27,94,22
+-    DEFPUSHBUTTON   "Apply selected",IDOK,548,27,96,22
+-    PUSHBUTTON      "Cancel",IDCANCEL,650,27,63,22
+-    CONTROL         "",IDC_REFINEMENT_LIST,"SysListView32",LVS_REPORT | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP,7,55,706,295
+-END
+-
+-IDD_TRANSCRIPT_EDITOR DIALOGEX 0, 0, 900, 620
+-STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MAXIMIZEBOX
+-CAPTION "Review and edit transcript"
+-FONT 9, "Segoe UI", 400, 0, 0x0
+-BEGIN
+-END
+-
+-IDR_TRANSCRIPT_EDITOR RCDATA "TranscriptEditor.html"
+-
+-
+-IDD_AUDIO_REVIEW DIALOGEX 0, 0, 720, 400
+-STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+-CAPTION "Review audio verification"
+-FONT 9, "Segoe UI", 400, 0, 0x0
+-BEGIN
+-    GROUPBOX        "Review items",IDC_STATIC,7,7,218,360
+-    LISTBOX         IDC_AUDIO_REVIEW_LIST,14,20,204,340,LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_BORDER | WS_VSCROLL | WS_TABSTOP
+-    GROUPBOX        "Evidence and transcript text",IDC_STATIC,231,7,482,360
+-    EDITTEXT        IDC_AUDIO_REVIEW_DETAIL,239,20,466,282,ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL
+-    PUSHBUTTON      "Play A / interval",IDC_AUDIO_REVIEW_PLAY_A,239,311,92,21,WS_DISABLED
+-    PUSHBUTTON      "Play B",IDC_AUDIO_REVIEW_PLAY_B,338,311,70,21,WS_DISABLED
+-    PUSHBUTTON      "Stop audio",IDC_AUDIO_REVIEW_STOP,415,311,76,21
+-    DEFPUSHBUTTON   "Close",IDOK,650,373,63,18
+-END
+-
+-IDD_CAPTURE_DIALOG DIALOGEX 0, 0, 310, 160
+-STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+-CAPTION "Capture Audio"
+-FONT 11, "Calibri", 400, 0, 0x0
+-BEGIN
+-    LTEXT           "",IDC_MODEL_DESC,7,7,227,8
+-    CONTROL         "Debug Console",IDC_CONSOLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,237,7,66,10
+-    LTEXT           "Language:",-1,7,21,34,8
+-    COMBOBOX        IDC_LANGUAGE,49,20,76,137,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+-    CONTROL         "Translate",IDC_TRANSLATE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,136,20,51,10
+-    LTEXT           "Capture device:",-1,7,39,53,8
+-    COMBOBOX        IDC_DEVICE,67,38,194,137,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+-    PUSHBUTTON      "refresh",IDC_DEV_REFRESH,265,38,38,11
+-    CONTROL         "Save to text file",IDC_SAVE_TEXT,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,7,65,67,10
+-    CONTROL         "Append to that file",IDC_SAVE_APPEND,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,88,65,78,10
+-    CONTROL         "Include timestamps",IDC_SAVE_TIMESTAMPS,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,176,65,81,10
+-    EDITTEXT        IDC_PATH_RESULT,7,79,279,12,ES_AUTOHSCROLL
+-    PUSHBUTTON      "...",IDC_BROWSE_RESULT,289,79,15,12
+-    LTEXT           "",IDC_VOICE_ACTIVITY,22,100,13,10,NOT WS_VISIBLE | NOT WS_GROUP
+-    LTEXT           "voice activity",IDC_VOICE_ACTIVITY_LBL,38,102,43,8,NOT WS_VISIBLE
+-    LTEXT           "",IDC_TRANS_STATUS,91,100,13,10,NOT WS_VISIBLE | NOT WS_GROUP
+-    LTEXT           "transcribing",IDC_TRANS_LBL,107,102,40,8,NOT WS_VISIBLE
+-    LTEXT           "",IDC_STALL_STATUS,162,100,13,10,NOT WS_VISIBLE | NOT WS_GROUP
+-    LTEXT           "stalled",IDC_STALL_LBL,178,102,23,8,NOT WS_VISIBLE
+-    PUSHBUTTON      "Capture",IDC_RUN_CAPTURE,253,99,50,14
+-    CONTROL         "",IDC_TRANSCRIBE_PROGRESS,"msctls_progress32",PBS_SMOOTH | PBS_MARQUEE | NOT WS_VISIBLE | WS_BORDER,7,121,296,6
+-    PUSHBUTTON      "Back",IDC_BACK,7,139,50,14
+-    PUSHBUTTON      "Transcribe File",IDC_TRANSCRIBE,121,139,72,14
+-    PUSHBUTTON      "Close",IDCANCEL,253,139,50,14
+-END
+-
+-IDD_MODEL_ADV DIALOGEX 0, 0, 215, 81
+-STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
+-CAPTION "Advanced GPU Settings"
+-FONT 11, "Calibri", 400, 0, 0x0
+-BEGIN
+-    LTEXT           "Compute shaders:",IDC_STATIC,9,8,62,8
+-    COMBOBOX        IDC_WAVE,103,7,105,30,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+-    LTEXT           "Reshaped matrix multiply:",IDC_STATIC,9,25,88,8
+-    COMBOBOX        IDC_RESHAPED_MAT_MUL,103,24,105,30,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+-    LTEXT           "Graphics adapter:",IDC_STATIC,9,43,60,8
+-    COMBOBOX        IDC_GPU,74,42,134,30,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+-    DEFPUSHBUTTON   "OK",IDOK,104,60,50,14
+-    PUSHBUTTON      "Cancel",IDCANCEL,158,60,50,14
+-END
+-
+-
+-/////////////////////////////////////////////////////////////////////////////
+-//
+-// DESIGNINFO
+-//
+-
+-#ifdef APSTUDIO_INVOKED
+-GUIDELINES DESIGNINFO
+-BEGIN
+-    IDD_OPEN_MODEL, DIALOG
+-    BEGIN
+-        LEFTMARGIN, 7
+-        RIGHTMARGIN, 303
+-        TOPMARGIN, 7
+-        BOTTOMMARGIN, 153
+-    END
+-
+-    IDD_TRANSCRIBE_DIALOG, DIALOG
+-    BEGIN
+-        LEFTMARGIN, 7
+-        RIGHTMARGIN, 303
+-        TOPMARGIN, 7
+-        BOTTOMMARGIN, 319
+-    END
+-
+-    IDD_CAPTURE_DIALOG, DIALOG
+-    BEGIN
+-        LEFTMARGIN, 7
+-        RIGHTMARGIN, 303
+-        TOPMARGIN, 7
+-        BOTTOMMARGIN, 153
+-    END
+-
+-    IDD_MODEL_ADV, DIALOG
+-    BEGIN
+-        LEFTMARGIN, 7
+-        RIGHTMARGIN, 208
+-        TOPMARGIN, 7
+-        BOTTOMMARGIN, 74
+-    END
+-END
+-#endif    // APSTUDIO_INVOKED
+-
+-
+-#ifdef APSTUDIO_INVOKED
+-/////////////////////////////////////////////////////////////////////////////
+-//
+-// TEXTINCLUDE
+-//
+-
+-1 TEXTINCLUDE
+-BEGIN
+-    "resource.h\0"
+-END
+-
+-2 TEXTINCLUDE
+-BEGIN
+-    "#ifndef APSTUDIO_INVOKED\r\n"
+-    "#include ""targetver.h""\r\n"
+-    "#endif\r\n"
+-    "#define APSTUDIO_HIDDEN_SYMBOLS\r\n"
+-    "#include ""windows.h""\r\n"
+-    "#undef APSTUDIO_HIDDEN_SYMBOLS\r\n"
+-    "\0"
+-END
+-
+-3 TEXTINCLUDE
+-BEGIN
+-    "\r\n"
+-    "\0"
+-END
+-
+-#endif    // APSTUDIO_INVOKED
+-
+-
+-/////////////////////////////////////////////////////////////////////////////
+-//
+-// Version
+-//
+-
+-VS_VERSION_INFO VERSIONINFO
+- FILEVERSION 1,0,0,0
+- PRODUCTVERSION 1,0,0,0
+- FILEFLAGSMASK 0x3fL
+-#ifdef _DEBUG
+- FILEFLAGS 0x1L
+-#else
+- FILEFLAGS 0x0L
+-#endif
+- FILEOS 0x40004L
+- FILETYPE 0x2L
+- FILESUBTYPE 0x0L
+-BEGIN
+-    BLOCK "StringFileInfo"
+-    BEGIN
+-        BLOCK "040904b0"
+-        BEGIN
+-            VALUE "CompanyName", "const.me"
+-            VALUE "FileDescription", "OpenAI's Whisper automatic speech recognition (ASR) model"
+-            VALUE "FileVersion", "1.0.0.0"
+-            VALUE "InternalName", "Whisper.dll"
+-            VALUE "LegalCopyright", "Copyright © const.me, 2022-2023"
+-            VALUE "OriginalFilename", "WhisperDesktop.exe"
+-            VALUE "ProductVersion", "1.0.0.0"
+-        END
+-    END
+-    BLOCK "VarFileInfo"
+-    BEGIN
+-        VALUE "Translation", 0x409, 1200
+-    END
+-END
+-
+-#endif    // English (United States) resources
+-/////////////////////////////////////////////////////////////////////////////
+-
+-
+-
+-#ifndef APSTUDIO_INVOKED
+-/////////////////////////////////////////////////////////////////////////////
+-//
+-// Generated from the TEXTINCLUDE 3 resource.
+-//
+-
+-
+-/////////////////////////////////////////////////////////////////////////////
+-#endif    // not APSTUDIO_INVOKED
++﻿// Microsoft Visual C++ generated resource script.
++//
++#include "resource.h"
++
++#define APSTUDIO_READONLY_SYMBOLS
++/////////////////////////////////////////////////////////////////////////////
++//
++// Generated from the TEXTINCLUDE 2 resource.
++//
++#ifndef APSTUDIO_INVOKED
++#include "targetver.h"
++#endif
++#define APSTUDIO_HIDDEN_SYMBOLS
++#include "windows.h"
++#undef APSTUDIO_HIDDEN_SYMBOLS
++
++/////////////////////////////////////////////////////////////////////////////
++#undef APSTUDIO_READONLY_SYMBOLS
++
++/////////////////////////////////////////////////////////////////////////////
++// English (United States) resources
++
++#if !defined(AFX_RESOURCE_DLL) || defined(AFX_TARG_ENU)
++LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
++
++/////////////////////////////////////////////////////////////////////////////
++//
++// Icon
++//
++
++// Icon with lowest ID value placed first to ensure application icon
++// remains consistent on all systems.
++IDI_WHISPERDESKTOP      ICON                    "sunflower.ico"
++
++
++/////////////////////////////////////////////////////////////////////////////
++//
++// Dialog
++//
++
++IDD_OPEN_MODEL DIALOGEX 0, 0, 400, 205
++STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
++CAPTION "Choose Engine and Model"
++FONT 10, "Segoe UI", 400, 0, 0x0
++BEGIN
++    LTEXT           "Choose your transcription engine and its model.",IDC_MODEL_HINT,7,8,330,10
++    CONTROL         "Debug Console",IDC_CONSOLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,327,7,66,10
++    LTEXT           "Engine:",IDC_STATIC,7,27,42,10
++    COMBOBOX        IDC_LOAD_ENGINE,58,24,155,100,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
++    LTEXT           "Backend:",IDC_LOAD_BACKEND_LABEL,225,27,43,10
++    COMBOBOX        IDC_LOAD_BACKEND,270,24,123,100,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
++    PUSHBUTTON      "CrispASR options...",IDC_CRISP_OPTIONS,270,45,123,15
++    LTEXT           "Model path:",IDC_MODEL_PATH_LABEL,7,75,60,10
++    EDITTEXT        IDC_PATH,7,90,360,14,ES_AUTOHSCROLL
++    PUSHBUTTON      "...",IDC_BROWSE,372,89,21,16
++    CONTROL         "You can download Whisper models from <a href=""https://huggingface.co/ggerganov/whisper.cpp/tree/main"">Hugging Face</a>, or <a href=""https://github.com/ggerganov/whisper.cpp/tree/master/models"">generate</a> them from OpenAI's Python models.",IDC_HYPERLINKS,
++                    "SysLink",WS_TABSTOP,7,111,386,16
++    LTEXT           "Whisper implementation:",IDC_MODEL_IMPL_LABEL,7,137,104,10
++    COMBOBOX        IDC_MODEL_TYPE,116,134,96,65,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
++    PUSHBUTTON      "Advanced...",IDC_MODEL_ADV,220,133,75,16
++    PUSHBUTTON      "Manage Models...",IDC_MODEL_MANAGER,300,133,93,16
++    LTEXT           "Preparing model, please wait...",IDC_PENDING_TEXT,7,158,180,10,NOT WS_VISIBLE | WS_TABSTOP
++    CONTROL         "",IDC_PROGRESS,"msctls_progress32",PBS_SMOOTH | NOT WS_VISIBLE | WS_BORDER,7,172,386,6
++    DEFPUSHBUTTON   "Continue",IDOK,282,184,53,15
++    PUSHBUTTON      "Cancel",IDCANCEL,341,184,52,15
++END
++
++IDD_MODEL_MANAGER DIALOGEX 0, 0, 485, 290
++STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
++CAPTION "Whisper Model Manager"
++FONT 9, "Segoe UI", 400, 0, 0x0
++BEGIN
++    LTEXT           "Checksum-verified Whisper models. Manual GGUF and Persian model files remain untouched.",IDC_STATIC,7,7,470,12
++    LISTBOX         IDC_MM_MODELS,7,25,190,185,LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP
++    LTEXT           "",IDC_MM_DETAILS,205,25,273,120,SS_LEFT | SS_NOPREFIX
++    PUSHBUTTON      "Open source",IDC_MM_SOURCE,205,151,82,17
++    PUSHBUTTON      "License",IDC_MM_LICENSE,294,151,70,17
++    PUSHBUTTON      "Download",IDC_MM_DOWNLOAD,205,177,78,18
++    PUSHBUTTON      "Cancel download",IDC_MM_CANCEL_DOWNLOAD,289,177,100,18,NOT WS_VISIBLE
++    PUSHBUTTON      "Verify and Use",IDC_MM_USE,395,177,83,18
++    PUSHBUTTON      "Remove managed file",IDC_MM_REMOVE,205,202,112,18
++    CONTROL         "",IDC_MM_PROGRESS,"msctls_progress32",PBS_SMOOTH | WS_BORDER,7,222,471,9
++    LTEXT           "",IDC_MM_PROGRESS_TEXT,7,235,471,12
++    LTEXT           "",IDC_MM_STATUS,7,251,395,28
++    PUSHBUTTON      "Close",IDCANCEL,425,265,53,17
++END
++
++IDD_TRANSCRIBE_DIALOG DIALOGEX 0, 0, 470, 390
++STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
++CAPTION "Transcribe Audio File"
++FONT 9, "Segoe UI", 400, 0, 0x0
++BEGIN
++    LTEXT           "",IDC_MODEL_DESC,7,7,355,10
++    CONTROL         "Debug Console",IDC_CONSOLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,397,7,66,10
++    LTEXT           "Language:",IDC_STATIC,7,22,34,10
++    COMBOBOX        IDC_LANGUAGE,49,19,80,120,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
++    CONTROL         "Translate",IDC_TRANSLATE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,138,20,56,10
++    GROUPBOX        "Transcribe File",IDC_STATIC,7,39,456,95
++    EDITTEXT        IDC_PATH_MEDIA,14,52,430,12,ES_AUTOHSCROLL
++    PUSHBUTTON      "...",IDC_BROWSE_MEDIA,448,51,15,12
++    LTEXT           "Output Format:",IDC_STATIC,15,70,53,10
++    COMBOBOX        IDC_OUTPUT_FORMAT,74,68,132,120,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
++    CONTROL         "Place that file to the input folder",IDC_USE_INPUT_FOLDER,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,220,68,225,10
++    EDITTEXT        IDC_PATH_RESULT,14,85,430,12,ES_AUTOHSCROLL | WS_DISABLED
++    PUSHBUTTON      "...",IDC_BROWSE_RESULT,448,84,15,12,WS_DISABLED
++    LTEXT           "Transcribing the audio, please wait…",IDC_PENDING_TEXT,15,108,185,10,NOT WS_VISIBLE
++    PUSHBUTTON      "Refine existing output...",IDC_REFINE_TERMS,300,101,102,14
++    PUSHBUTTON      "Transcribe",IDC_TRANSCRIBE,408,101,55,14
++    CONTROL         "",IDC_TRANSCRIBE_PROGRESS,"msctls_progress32",PBS_SMOOTH | NOT WS_VISIBLE | WS_BORDER,14,122,442,6
++    GROUPBOX        "Silero Speech Detection (Whisper and Vulkan engines)",IDC_STATIC,7,137,456,80
++    CONTROL         "Use Silero VAD (experimental; speech only)",IDC_VAD_ENABLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,154,430,10
++    LTEXT           "ONNX model:",IDC_STATIC,14,177,49,10
++    EDITTEXT        IDC_VAD_MODEL,67,174,370,12,ES_AUTOHSCROLL
++    PUSHBUTTON      "...",IDC_VAD_BROWSE,448,173,15,14
++    LTEXT           "May miss singing/music; regular mode is safer for songs.",IDC_STATIC,14,196,430,10
++    LTEXT           "Engine:",IDC_STATIC,14,220,35,10
++    COMBOBOX        IDC_ENGINE_SELECTION,52,217,248,100,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
++    PUSHBUTTON      "Vulkan engine options...",IDC_VULKAN_OPTIONS,307,216,150,16,NOT WS_VISIBLE
++    PUSHBUTTON      "CrispASR options...",IDC_CRISP_OPTIONS,307,216,150,16,NOT WS_VISIBLE
++    LTEXT           "",IDC_ENGINE_READINESS,14,237,442,26
++    GROUPBOX        "Last result",IDC_RESULT_GROUP,7,267,456,84
++    EDITTEXT        IDC_RESULT_SUMMARY,14,281,439,47,ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL
++    PUSHBUTTON      "Review audio checks",IDC_REVIEW_AUDIO,238,331,113,15,WS_DISABLED | NOT WS_VISIBLE
++    PUSHBUTTON      "Open transcript",IDC_OPEN_RESULT,359,331,94,15,WS_DISABLED | NOT WS_VISIBLE
++    PUSHBUTTON      "Back",IDC_BACK,7,363,50,16
++    PUSHBUTTON      "Audio Capture",IDC_CAPTURE,198,363,72,16
++    PUSHBUTTON      "Close",IDCANCEL,408,363,55,16
++END
++
++
++
++
++IDD_VULKAN_OPTIONS DIALOGEX 0, 0, 300, 120
++STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
++CAPTION "Vulkan Engine Options"
++FONT 9, "Segoe UI", 400, 0, 0x0
++BEGIN
++    GROUPBOX        "Runtime and GPU",IDC_STATIC,7,7,286,80
++    LTEXT           "CPU threads (0 = tool default):",IDC_STATIC,14,24,132,10
++    EDITTEXT        IDC_VULKAN_THREADS,150,21,48,14,ES_NUMBER | ES_AUTOHSCROLL
++    LTEXT           "GPU device index (-1 = automatic):",IDC_STATIC,14,46,132,10
++    EDITTEXT        IDC_VULKAN_DEVICE,150,43,48,14,ES_AUTOHSCROLL
++    LTEXT           "Use -1 for automatic selection; numeric indexes match the Vulkan device list.",IDC_STATIC,14,66,272,18
++    DEFPUSHBUTTON   "OK",IDOK,184,96,50,16
++    PUSHBUTTON      "Cancel",IDCANCEL,241,96,50,16
++END
++
++IDD_CRISP_OPTIONS DIALOGEX 0, 0, 470, 450
++STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
++CAPTION "CrispASR Engine Options"
++FONT 9, "Segoe UI", 400, 0, 0x0
++BEGIN
++    GROUPBOX        "Recognition options",IDC_STATIC,7,7,456,76
++    LTEXT           "Quantization:",IDC_STATIC,14,25,48,10
++    COMBOBOX        IDC_CASR_QUANT,65,22,150,65,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
++    LTEXT           "Language (-l):",IDC_STATIC,14,51,48,10
++    COMBOBOX        IDC_CASR_LANGUAGE,65,48,150,65,CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
++    LTEXT           "auto detects language; or enter a code such as fa or en.",IDC_STATIC,228,50,224,12
++    GROUPBOX        "Runtime and GPU",IDC_STATIC,7,88,456,77
++    LTEXT           "Threads:",IDC_STATIC,14,104,42,10
++    EDITTEXT        IDC_CASR_THREADS,65,101,42,13,ES_AUTOHSCROLL
++    LTEXT           "GPU backend:",IDC_STATIC,123,104,48,10
++    COMBOBOX        IDC_CASR_GPU,174,101,95,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
++    LTEXT           "Device:",IDC_STATIC,281,104,39,10
++    EDITTEXT        IDC_CASR_DEVICE,325,101,42,13,ES_AUTOHSCROLL
++    CONTROL         "Allow model downloads",IDC_CASR_AUTO_DOWNLOAD,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,132,125,10
++    CONTROL         "Use CrispASR VAD",IDC_CASR_VAD,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,148,132,110,10
++    CONTROL         "Split subtitles on punctuation",IDC_CASR_SPLIT_PUNCT,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,262,132,145,10
++    CONTROL         "Warm up model",IDC_CASR_WARMUP,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,148,105,10
++    GROUPBOX        "Segmentation and alignment",IDC_STATIC,7,170,456,89
++    LTEXT           "Aligner (-am):",IDC_STATIC,14,187,55,10
++    EDITTEXT        IDC_CASR_ALIGNER,72,184,190,13,ES_AUTOHSCROLL
++    CONTROL         "Force aligner",IDC_CASR_FORCE_ALIGNER,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,278,186,100,10
++    LTEXT           "Chunk sec:",IDC_STATIC,14,212,48,10
++    EDITTEXT        IDC_CASR_CHUNK_SECONDS,65,209,44,13,ES_AUTOHSCROLL
++    LTEXT           "Beam:",IDC_STATIC,125,212,34,10
++    EDITTEXT        IDC_CASR_BEAM_SIZE,164,209,42,13,ES_AUTOHSCROLL
++    LTEXT           "Temperature:",IDC_STATIC,220,212,58,10
++    EDITTEXT        IDC_CASR_TEMPERATURE,281,209,55,13,ES_AUTOHSCROLL
++    CONTROL         "Disable fallback",IDC_CASR_NO_FALLBACK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,350,212,100,10
++    LTEXT           "VAD model path (leave empty for automatic):",IDC_STATIC,14,237,210,10
++    EDITTEXT        IDC_CASR_VAD_MODEL,220,234,230,13,ES_AUTOHSCROLL
++    GROUPBOX        "Advanced options",IDC_STATIC,7,264,456,145
++    LTEXT           "Hotwords (one per line):",IDC_STATIC,14,281,108,10
++    EDITTEXT        IDC_CASR_HOTWORDS,125,278,325,34,ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP
++    CONTROL         "Flash attention",IDC_CASR_FLASH_ATTN,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,319,105,10
++    CONTROL         "Strict pipeline",IDC_CASR_STRICT_PIPELINE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,125,319,100,10
++    CONTROL         "Verbose output",IDC_CASR_VERBOSE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,235,319,100,10
++    CONTROL         "Disable GPU",IDC_CASR_NO_GPU,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,345,319,100,10
++    LTEXT           "Additional CLI flags (advanced):",IDC_STATIC,14,342,170,10
++    EDITTEXT        IDC_CASR_EXTRA_FLAGS,14,355,436,43,ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP
++    DEFPUSHBUTTON   "OK",IDOK,348,422,54,16
++    PUSHBUTTON      "Cancel",IDCANCEL,408,422,55,16
++END
++
++IDD_REFINE_REVIEW DIALOGEX 0, 0, 720, 360
++STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
++CAPTION "Review terminology suggestions"
++FONT 10, "Calibri", 400, 0, 0x0
++BEGIN
++    LTEXT           "Select the changes you want to apply, or open the complete transcript.",IDC_REFINEMENT_COUNT,7,7,706,14
++    PUSHBUTTON      "Select all",IDC_REFINEMENT_SELECT_ALL,7,27,55,22
++    PUSHBUTTON      "Select none",IDC_REFINEMENT_SELECT_NONE,67,27,62,22
++    PUSHBUTTON      "Edit transcript",IDC_REFINEMENT_EDIT_ORIGINAL,137,27,94,22
++    DEFPUSHBUTTON   "Apply selected",IDOK,548,27,96,22
++    PUSHBUTTON      "Cancel",IDCANCEL,650,27,63,22
++    CONTROL         "",IDC_REFINEMENT_LIST,"SysListView32",LVS_REPORT | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP,7,55,706,295
++END
++
++IDD_TRANSCRIPT_EDITOR DIALOGEX 0, 0, 900, 620
++STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MAXIMIZEBOX
++CAPTION "Review and edit transcript"
++FONT 9, "Segoe UI", 400, 0, 0x0
++BEGIN
++END
++
++IDR_TRANSCRIPT_EDITOR RCDATA "TranscriptEditor.html"
++
++
++IDD_AUDIO_REVIEW DIALOGEX 0, 0, 720, 400
++STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
++CAPTION "Review audio verification"
++FONT 9, "Segoe UI", 400, 0, 0x0
++BEGIN
++    GROUPBOX        "Review items",IDC_STATIC,7,7,218,360
++    LISTBOX         IDC_AUDIO_REVIEW_LIST,14,20,204,340,LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_BORDER | WS_VSCROLL | WS_TABSTOP
++    GROUPBOX        "Evidence and transcript text",IDC_STATIC,231,7,482,360
++    EDITTEXT        IDC_AUDIO_REVIEW_DETAIL,239,20,466,282,ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL
++    PUSHBUTTON      "Play A / interval",IDC_AUDIO_REVIEW_PLAY_A,239,311,92,21,WS_DISABLED
++    PUSHBUTTON      "Play B",IDC_AUDIO_REVIEW_PLAY_B,338,311,70,21,WS_DISABLED
++    PUSHBUTTON      "Stop audio",IDC_AUDIO_REVIEW_STOP,415,311,76,21
++    DEFPUSHBUTTON   "Close",IDOK,650,373,63,18
++END
++
++IDD_CAPTURE_DIALOG DIALOGEX 0, 0, 310, 160
++STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
++CAPTION "Capture Audio"
++FONT 11, "Calibri", 400, 0, 0x0
++BEGIN
++    LTEXT           "",IDC_MODEL_DESC,7,7,227,8
++    CONTROL         "Debug Console",IDC_CONSOLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,237,7,66,10
++    LTEXT           "Language:",-1,7,21,34,8
++    COMBOBOX        IDC_LANGUAGE,49,20,76,137,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
++    CONTROL         "Translate",IDC_TRANSLATE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,136,20,51,10
++    LTEXT           "Capture device:",-1,7,39,53,8
++    COMBOBOX        IDC_DEVICE,67,38,194,137,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
++    PUSHBUTTON      "refresh",IDC_DEV_REFRESH,265,38,38,11
++    CONTROL         "Save to text file",IDC_SAVE_TEXT,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,7,65,67,10
++    CONTROL         "Append to that file",IDC_SAVE_APPEND,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,88,65,78,10
++    CONTROL         "Include timestamps",IDC_SAVE_TIMESTAMPS,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,176,65,81,10
++    EDITTEXT        IDC_PATH_RESULT,7,79,279,12,ES_AUTOHSCROLL
++    PUSHBUTTON      "...",IDC_BROWSE_RESULT,289,79,15,12
++    LTEXT           "",IDC_VOICE_ACTIVITY,22,100,13,10,NOT WS_VISIBLE | NOT WS_GROUP
++    LTEXT           "voice activity",IDC_VOICE_ACTIVITY_LBL,38,102,43,8,NOT WS_VISIBLE
++    LTEXT           "",IDC_TRANS_STATUS,91,100,13,10,NOT WS_VISIBLE | NOT WS_GROUP
++    LTEXT           "transcribing",IDC_TRANS_LBL,107,102,40,8,NOT WS_VISIBLE
++    LTEXT           "",IDC_STALL_STATUS,162,100,13,10,NOT WS_VISIBLE | NOT WS_GROUP
++    LTEXT           "stalled",IDC_STALL_LBL,178,102,23,8,NOT WS_VISIBLE
++    PUSHBUTTON      "Capture",IDC_RUN_CAPTURE,253,99,50,14
++    CONTROL         "",IDC_TRANSCRIBE_PROGRESS,"msctls_progress32",PBS_SMOOTH | PBS_MARQUEE | NOT WS_VISIBLE | WS_BORDER,7,121,296,6
++    PUSHBUTTON      "Back",IDC_BACK,7,139,50,14
++    PUSHBUTTON      "Transcribe File",IDC_TRANSCRIBE,121,139,72,14
++    PUSHBUTTON      "Close",IDCANCEL,253,139,50,14
++END
++
++IDD_MODEL_ADV DIALOGEX 0, 0, 215, 81
++STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
++CAPTION "Advanced GPU Settings"
++FONT 11, "Calibri", 400, 0, 0x0
++BEGIN
++    LTEXT           "Compute shaders:",IDC_STATIC,9,8,62,8
++    COMBOBOX        IDC_WAVE,103,7,105,30,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
++    LTEXT           "Reshaped matrix multiply:",IDC_STATIC,9,25,88,8
++    COMBOBOX        IDC_RESHAPED_MAT_MUL,103,24,105,30,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
++    LTEXT           "Graphics adapter:",IDC_STATIC,9,43,60,8
++    COMBOBOX        IDC_GPU,74,42,134,30,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
++    DEFPUSHBUTTON   "OK",IDOK,104,60,50,14
++    PUSHBUTTON      "Cancel",IDCANCEL,158,60,50,14
++END
++
++
++/////////////////////////////////////////////////////////////////////////////
++//
++// DESIGNINFO
++//
++
++#ifdef APSTUDIO_INVOKED
++GUIDELINES DESIGNINFO
++BEGIN
++    IDD_OPEN_MODEL, DIALOG
++    BEGIN
++        LEFTMARGIN, 7
++        RIGHTMARGIN, 303
++        TOPMARGIN, 7
++        BOTTOMMARGIN, 153
++    END
++
++    IDD_TRANSCRIBE_DIALOG, DIALOG
++    BEGIN
++        LEFTMARGIN, 7
++        RIGHTMARGIN, 303
++        TOPMARGIN, 7
++        BOTTOMMARGIN, 319
++    END
++
++    IDD_CAPTURE_DIALOG, DIALOG
++    BEGIN
++        LEFTMARGIN, 7
++        RIGHTMARGIN, 303
++        TOPMARGIN, 7
++        BOTTOMMARGIN, 153
++    END
++
++    IDD_MODEL_ADV, DIALOG
++    BEGIN
++        LEFTMARGIN, 7
++        RIGHTMARGIN, 208
++        TOPMARGIN, 7
++        BOTTOMMARGIN, 74
++    END
++END
++#endif    // APSTUDIO_INVOKED
++
++
++#ifdef APSTUDIO_INVOKED
++/////////////////////////////////////////////////////////////////////////////
++//
++// TEXTINCLUDE
++//
++
++1 TEXTINCLUDE
++BEGIN
++    "resource.h\0"
++END
++
++2 TEXTINCLUDE
++BEGIN
++    "#ifndef APSTUDIO_INVOKED\r\n"
++    "#include ""targetver.h""\r\n"
++    "#endif\r\n"
++    "#define APSTUDIO_HIDDEN_SYMBOLS\r\n"
++    "#include ""windows.h""\r\n"
++    "#undef APSTUDIO_HIDDEN_SYMBOLS\r\n"
++    "\0"
++END
++
++3 TEXTINCLUDE
++BEGIN
++    "\r\n"
++    "\0"
++END
++
++#endif    // APSTUDIO_INVOKED
++
++
++/////////////////////////////////////////////////////////////////////////////
++//
++// Version
++//
++
++VS_VERSION_INFO VERSIONINFO
++ FILEVERSION 1,0,0,0
++ PRODUCTVERSION 1,0,0,0
++ FILEFLAGSMASK 0x3fL
++#ifdef _DEBUG
++ FILEFLAGS 0x1L
++#else
++ FILEFLAGS 0x0L
++#endif
++ FILEOS 0x40004L
++ FILETYPE 0x2L
++ FILESUBTYPE 0x0L
++BEGIN
++    BLOCK "StringFileInfo"
++    BEGIN
++        BLOCK "040904b0"
++        BEGIN
++            VALUE "CompanyName", "const.me"
++            VALUE "FileDescription", "OpenAI's Whisper automatic speech recognition (ASR) model"
++            VALUE "FileVersion", "1.0.0.0"
++            VALUE "InternalName", "Whisper.dll"
++            VALUE "LegalCopyright", "Copyright © const.me, 2022-2023"
++            VALUE "OriginalFilename", "WhisperDesktop.exe"
++            VALUE "ProductVersion", "1.0.0.0"
++        END
++    END
++    BLOCK "VarFileInfo"
++    BEGIN
++        VALUE "Translation", 0x409, 1200
++    END
++END
++
++#endif    // English (United States) resources
++/////////////////////////////////////////////////////////////////////////////
++
++
++
++#ifndef APSTUDIO_INVOKED
++/////////////////////////////////////////////////////////////////////////////
++//
++// Generated from the TEXTINCLUDE 3 resource.
++//
++
++
++/////////////////////////////////////////////////////////////////////////////
++#endif    // not APSTUDIO_INVOKED
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+@@ -1,200 +1,202 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+-  <ItemGroup Label="ProjectConfigurations">
+-    <ProjectConfiguration Include="Debug|x64">
+-      <Configuration>Debug</Configuration>
+-      <Platform>x64</Platform>
+-    </ProjectConfiguration>
+-    <ProjectConfiguration Include="Release|x64">
+-      <Configuration>Release</Configuration>
+-      <Platform>x64</Platform>
+-    </ProjectConfiguration>
+-  </ItemGroup>
+-  <PropertyGroup Label="Globals">
+-    <VCProjectVersion>16.0</VCProjectVersion>
+-    <Keyword>Win32Proj</Keyword>
+-    <ProjectGuid>{cd9e49f0-75a3-4f91-ac71-336109ee39c6}</ProjectGuid>
+-    <RootNamespace>WhisperDesktop</RootNamespace>
+-    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+-  </PropertyGroup>
+-  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+-    <ConfigurationType>Application</ConfigurationType>
+-    <UseDebugLibraries>true</UseDebugLibraries>
+-    <PlatformToolset>v145</PlatformToolset>
+-    <CharacterSet>Unicode</CharacterSet>
+-  </PropertyGroup>
+-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+-    <ConfigurationType>Application</ConfigurationType>
+-    <UseDebugLibraries>false</UseDebugLibraries>
+-    <PlatformToolset>v145</PlatformToolset>
+-    <WholeProgramOptimization>true</WholeProgramOptimization>
+-    <CharacterSet>Unicode</CharacterSet>
+-  </PropertyGroup>
+-  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+-  <ImportGroup Label="ExtensionSettings">
+-  </ImportGroup>
+-  <ImportGroup Label="Shared">
+-  </ImportGroup>
+-  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+-    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+-  </ImportGroup>
+-  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+-    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+-  </ImportGroup>
+-  <PropertyGroup Label="UserMacros">
+-    <WebView2LoaderPreference>Static</WebView2LoaderPreference>
+-  </PropertyGroup>
+-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+-    <IncludePath>$(ProjectDir);$(SolutionDir)Whisper\API\;$(SolutionDir)packages\onnxruntime\include;$(IncludePath)</IncludePath>
+-  </PropertyGroup>
+-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+-    <IncludePath>$(ProjectDir);$(SolutionDir)Whisper\API\;$(SolutionDir)packages\onnxruntime\include;$(IncludePath)</IncludePath>
+-  </PropertyGroup>
+-  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+-    <ClCompile>
+-      <WarningLevel>Level3</WarningLevel>
+-      <SDLCheck>true</SDLCheck>
+-      <PreprocessorDefinitions>_DEBUG;_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+-      <ConformanceMode>true</ConformanceMode>
+-      <PrecompiledHeader>Use</PrecompiledHeader>
+-      <LanguageStandard>stdcpp20</LanguageStandard>
+-      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+-      <EnableEnhancedInstructionSet>AdvancedVectorExtensions</EnableEnhancedInstructionSet>
+-    </ClCompile>
+-    <Link>
+-      <AdditionalLibraryDirectories>$(SolutionDir)packages\onnxruntime\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+-      <AdditionalDependencies>onnxruntime.lib;delayimp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+-      <DelayLoadDLLs>onnxruntime.dll</DelayLoadDLLs>
+-      <SubSystem>Windows</SubSystem>
+-      <GenerateDebugInformation>true</GenerateDebugInformation>
+-      <ManifestFile>WhisperDesktop.manifest</ManifestFile>
+-    </Link>
+-  </ItemDefinitionGroup>
+-  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+-    <ClCompile>
+-      <WarningLevel>Level3</WarningLevel>
+-      <FunctionLevelLinking>true</FunctionLevelLinking>
+-      <IntrinsicFunctions>true</IntrinsicFunctions>
+-      <SDLCheck>true</SDLCheck>
+-      <PreprocessorDefinitions>NDEBUG;_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+-      <ConformanceMode>true</ConformanceMode>
+-      <PrecompiledHeader>Use</PrecompiledHeader>
+-      <LanguageStandard>stdcpp20</LanguageStandard>
+-      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+-      <FavorSizeOrSpeed>Size</FavorSizeOrSpeed>
+-      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+-      <EnableEnhancedInstructionSet>AdvancedVectorExtensions</EnableEnhancedInstructionSet>
+-    </ClCompile>
+-    <Link>
+-      <AdditionalLibraryDirectories>$(SolutionDir)packages\onnxruntime\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+-      <AdditionalDependencies>onnxruntime.lib;delayimp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+-      <DelayLoadDLLs>onnxruntime.dll</DelayLoadDLLs>
+-      <SubSystem>Windows</SubSystem>
+-      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+-      <OptimizeReferences>true</OptimizeReferences>
+-      <GenerateDebugInformation>true</GenerateDebugInformation>
+-      <ManifestFile>WhisperDesktop.manifest</ManifestFile>
+-      <LinkTimeCodeGeneration>UseLinkTimeCodeGeneration</LinkTimeCodeGeneration>
+-    </Link>
+-  </ItemDefinitionGroup>
+-  <ItemGroup>
+-    <ClInclude Include="CircleIndicator.h" />
+-    <ClInclude Include="AppState.h" />
+-    <ClInclude Include="ModelCatalogue.h" />
+-    <ClInclude Include="ModelDownloadPolicy.h" />
+-    <ClInclude Include="WindowsModelDownloader.h" />
+-    <ClInclude Include="CaptureDlg.h" />
+-    <ClInclude Include="ModelAdvancedDlg.h" />
+-    <ClInclude Include="Utils\TranslateCheckbox.h" />
+-    <ClInclude Include="Utils\DebugConsole.h" />
+-    <ClInclude Include="framework.h" />
+-    <ClInclude Include="Utils\logger.h" />
+-    <ClInclude Include="Utils\PendingState.h" />
+-    <ClInclude Include="Utils\LanguageDropdown.h" />
+-    <ClInclude Include="LoadModelDlg.h" />
+-    <ClInclude Include="TranscribeDlg.h" />
+-    <ClInclude Include="EngineDispatcher.h" />
+-    <ClInclude Include="CrispAsrProcessAdapter.h" />
+-    <ClInclude Include="VulkanChunkRunner.h" />
+-    <ClInclude Include="VulkanEngineProcess.h" />
+-    <ClInclude Include="WhisperCppVulkanEngine.h" />
+-    <ClInclude Include="TranscribeCppVulkanEngine.h" />
+-    <ClInclude Include="BuiltinVadTimeline.h" />
+-    <ClInclude Include="BuiltinVadPolicy.h" />
+-    <ClInclude Include="BuiltinWhisperAudioBuffer.h" />
+-    <ClInclude Include="BuiltinWhisperParams.h" />
+-    <ClInclude Include="TranscriptModel.h" />
+-    <ClInclude Include="TranscriptSerializer.h" />
+-    <ClInclude Include="TranscriptEditor.h" />
+-    <ClInclude Include="OutputPath.h" />
+-    <ClInclude Include="OutputTransaction.h" />
+-    <ClInclude Include="TranscriptionOutcome.h" />
+-    <ClInclude Include="EngineManifest.h" />
+-    <ClInclude Include="WindowsFileHash.h" />
+-    <ClInclude Include="WindowsEngineManifest.h" />
+-    <ClInclude Include="TechnicalRefinement.h" />
+-    <ClInclude Include="SileroVad.h" />
+-    <ClInclude Include="Utils\miscUtils.h" />
+-    <ClInclude Include="stdafx.h" />
+-    <ClInclude Include="Resource.h" />
+-    <ClInclude Include="targetver.h" />
+-    <ClInclude Include="Utils\WTL\atlapp.h" />
+-    <ClInclude Include="Utils\WTL\atlcrack.h" />
+-    <ClInclude Include="Utils\WTL\atlctrls.h" />
+-    <ClInclude Include="Utils\WTL\atlddx.h" />
+-    <ClInclude Include="Utils\WTL\atlgdi.h" />
+-    <ClInclude Include="Utils\WTL\atlres.h" />
+-    <ClInclude Include="Utils\WTL\atluser.h" />
+-    <ClInclude Include="Utils\WTL\atlwinx.h" />
+-  </ItemGroup>
+-  <ItemGroup>
+-    <ClCompile Include="CircleIndicator.cpp" />
+-    <ClCompile Include="AppState.cpp" />
+-    <ClCompile Include="CaptureDlg.cpp" />
+-    <ClCompile Include="ModelAdvancedDlg.cpp" />
+-    <ClCompile Include="useDiscreteGpu.c">
+-      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+-    </ClCompile>
+-    <ClCompile Include="Utils\TranslateCheckbox.cpp" />
+-    <ClCompile Include="Utils\DebugConsole.cpp" />
+-    <ClCompile Include="Utils\logger.cpp" />
+-    <ClCompile Include="Utils\PendingState.cpp" />
+-    <ClCompile Include="Utils\LanguageDropdown.cpp" />
+-    <ClCompile Include="LoadModelDlg.cpp" />
+-    <ClCompile Include="TranscribeDlg.cpp" />
+-    <ClCompile Include="TranscriptEditor.cpp" />
+-    <ClCompile Include="SileroVad.cpp" />
+-    <ClCompile Include="Utils\miscUtils.cpp" />
+-    <ClCompile Include="stdafx.cpp">
+-      <PrecompiledHeader>Create</PrecompiledHeader>
+-    </ClCompile>
+-    <ClCompile Include="WhisperDesktop.cpp" />
+-  </ItemGroup>
+-  <ItemGroup>
+-    <ResourceCompile Include="WhisperDesktop.rc" />
+-  </ItemGroup>
+-  <ItemGroup>
+-    <Image Include="sunflower.ico" />
+-  </ItemGroup>
+-  <ItemGroup>
+-    <Manifest Include="WhisperDesktop.manifest" />
+-  </ItemGroup>
+-  <ItemGroup>
+-    <ProjectReference Include="..\..\Whisper\Whisper.vcxproj">
+-      <Project>{701df8c8-e4a5-43ec-9c6b-747bbf4d8e71}</Project>
+-    </ProjectReference>
+-  </ItemGroup>
+-  <ItemGroup>
+-    <None Include="packages.config" />
+-    <None Include="TranscriptEditor.html" />
+-  </ItemGroup>
+-  <ItemGroup>
+-    <Text Include="Readme.txt" />
+-  </ItemGroup>
+-  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+-  <ImportGroup Label="ExtensionTargets">
+-    <Import Project="$(SolutionDir)packages\Microsoft.Web.WebView2.1.0.4402.50\build\native\Microsoft.Web.WebView2.targets"
+-             Condition="Exists('$(SolutionDir)packages\Microsoft.Web.WebView2.1.0.4402.50\build\native\Microsoft.Web.WebView2.targets')" />
+-  </ImportGroup>
+-</Project>
++<?xml version="1.0" encoding="utf-8"?>
++<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
++  <ItemGroup Label="ProjectConfigurations">
++    <ProjectConfiguration Include="Debug|x64">
++      <Configuration>Debug</Configuration>
++      <Platform>x64</Platform>
++    </ProjectConfiguration>
++    <ProjectConfiguration Include="Release|x64">
++      <Configuration>Release</Configuration>
++      <Platform>x64</Platform>
++    </ProjectConfiguration>
++  </ItemGroup>
++  <PropertyGroup Label="Globals">
++    <VCProjectVersion>16.0</VCProjectVersion>
++    <Keyword>Win32Proj</Keyword>
++    <ProjectGuid>{cd9e49f0-75a3-4f91-ac71-336109ee39c6}</ProjectGuid>
++    <RootNamespace>WhisperDesktop</RootNamespace>
++    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
++  </PropertyGroup>
++  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
++  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
++    <ConfigurationType>Application</ConfigurationType>
++    <UseDebugLibraries>true</UseDebugLibraries>
++    <PlatformToolset>v145</PlatformToolset>
++    <CharacterSet>Unicode</CharacterSet>
++  </PropertyGroup>
++  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
++    <ConfigurationType>Application</ConfigurationType>
++    <UseDebugLibraries>false</UseDebugLibraries>
++    <PlatformToolset>v145</PlatformToolset>
++    <WholeProgramOptimization>true</WholeProgramOptimization>
++    <CharacterSet>Unicode</CharacterSet>
++  </PropertyGroup>
++  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
++  <ImportGroup Label="ExtensionSettings">
++  </ImportGroup>
++  <ImportGroup Label="Shared">
++  </ImportGroup>
++  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
++    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
++  </ImportGroup>
++  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
++    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
++  </ImportGroup>
++  <PropertyGroup Label="UserMacros">
++    <WebView2LoaderPreference>Static</WebView2LoaderPreference>
++  </PropertyGroup>
++  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
++    <IncludePath>$(ProjectDir);$(SolutionDir)Whisper\API\;$(SolutionDir)packages\onnxruntime\include;$(IncludePath)</IncludePath>
++  </PropertyGroup>
++  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
++    <IncludePath>$(ProjectDir);$(SolutionDir)Whisper\API\;$(SolutionDir)packages\onnxruntime\include;$(IncludePath)</IncludePath>
++  </PropertyGroup>
++  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
++    <ClCompile>
++      <WarningLevel>Level3</WarningLevel>
++      <SDLCheck>true</SDLCheck>
++      <PreprocessorDefinitions>_DEBUG;_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
++      <ConformanceMode>true</ConformanceMode>
++      <PrecompiledHeader>Use</PrecompiledHeader>
++      <LanguageStandard>stdcpp20</LanguageStandard>
++      <MultiProcessorCompilation>true</MultiProcessorCompilation>
++      <EnableEnhancedInstructionSet>AdvancedVectorExtensions</EnableEnhancedInstructionSet>
++    </ClCompile>
++    <Link>
++      <AdditionalLibraryDirectories>$(SolutionDir)packages\onnxruntime\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
++      <AdditionalDependencies>onnxruntime.lib;delayimp.lib;%(AdditionalDependencies)</AdditionalDependencies>
++      <DelayLoadDLLs>onnxruntime.dll</DelayLoadDLLs>
++      <SubSystem>Windows</SubSystem>
++      <GenerateDebugInformation>true</GenerateDebugInformation>
++      <ManifestFile>WhisperDesktop.manifest</ManifestFile>
++    </Link>
++  </ItemDefinitionGroup>
++  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
++    <ClCompile>
++      <WarningLevel>Level3</WarningLevel>
++      <FunctionLevelLinking>true</FunctionLevelLinking>
++      <IntrinsicFunctions>true</IntrinsicFunctions>
++      <SDLCheck>true</SDLCheck>
++      <PreprocessorDefinitions>NDEBUG;_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
++      <ConformanceMode>true</ConformanceMode>
++      <PrecompiledHeader>Use</PrecompiledHeader>
++      <LanguageStandard>stdcpp20</LanguageStandard>
++      <MultiProcessorCompilation>true</MultiProcessorCompilation>
++      <FavorSizeOrSpeed>Size</FavorSizeOrSpeed>
++      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
++      <EnableEnhancedInstructionSet>AdvancedVectorExtensions</EnableEnhancedInstructionSet>
++    </ClCompile>
++    <Link>
++      <AdditionalLibraryDirectories>$(SolutionDir)packages\onnxruntime\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
++      <AdditionalDependencies>onnxruntime.lib;delayimp.lib;%(AdditionalDependencies)</AdditionalDependencies>
++      <DelayLoadDLLs>onnxruntime.dll</DelayLoadDLLs>
++      <SubSystem>Windows</SubSystem>
++      <EnableCOMDATFolding>true</EnableCOMDATFolding>
++      <OptimizeReferences>true</OptimizeReferences>
++      <GenerateDebugInformation>true</GenerateDebugInformation>
++      <ManifestFile>WhisperDesktop.manifest</ManifestFile>
++      <LinkTimeCodeGeneration>UseLinkTimeCodeGeneration</LinkTimeCodeGeneration>
++    </Link>
++  </ItemDefinitionGroup>
++  <ItemGroup>
++    <ClInclude Include="CircleIndicator.h" />
++    <ClInclude Include="AppState.h" />
++    <ClInclude Include="ModelCatalogue.h" />
++    <ClInclude Include="ModelDownloadPolicy.h" />
++    <ClInclude Include="ModelManagerDlg.h" />
++    <ClInclude Include="WindowsModelDownloader.h" />
++    <ClInclude Include="CaptureDlg.h" />
++    <ClInclude Include="ModelAdvancedDlg.h" />
++    <ClInclude Include="Utils\TranslateCheckbox.h" />
++    <ClInclude Include="Utils\DebugConsole.h" />
++    <ClInclude Include="framework.h" />
++    <ClInclude Include="Utils\logger.h" />
++    <ClInclude Include="Utils\PendingState.h" />
++    <ClInclude Include="Utils\LanguageDropdown.h" />
++    <ClInclude Include="LoadModelDlg.h" />
++    <ClInclude Include="TranscribeDlg.h" />
++    <ClInclude Include="EngineDispatcher.h" />
++    <ClInclude Include="CrispAsrProcessAdapter.h" />
++    <ClInclude Include="VulkanChunkRunner.h" />
++    <ClInclude Include="VulkanEngineProcess.h" />
++    <ClInclude Include="WhisperCppVulkanEngine.h" />
++    <ClInclude Include="TranscribeCppVulkanEngine.h" />
++    <ClInclude Include="BuiltinVadTimeline.h" />
++    <ClInclude Include="BuiltinVadPolicy.h" />
++    <ClInclude Include="BuiltinWhisperAudioBuffer.h" />
++    <ClInclude Include="BuiltinWhisperParams.h" />
++    <ClInclude Include="TranscriptModel.h" />
++    <ClInclude Include="TranscriptSerializer.h" />
++    <ClInclude Include="TranscriptEditor.h" />
++    <ClInclude Include="OutputPath.h" />
++    <ClInclude Include="OutputTransaction.h" />
++    <ClInclude Include="TranscriptionOutcome.h" />
++    <ClInclude Include="EngineManifest.h" />
++    <ClInclude Include="WindowsFileHash.h" />
++    <ClInclude Include="WindowsEngineManifest.h" />
++    <ClInclude Include="TechnicalRefinement.h" />
++    <ClInclude Include="SileroVad.h" />
++    <ClInclude Include="Utils\miscUtils.h" />
++    <ClInclude Include="stdafx.h" />
++    <ClInclude Include="Resource.h" />
++    <ClInclude Include="targetver.h" />
++    <ClInclude Include="Utils\WTL\atlapp.h" />
++    <ClInclude Include="Utils\WTL\atlcrack.h" />
++    <ClInclude Include="Utils\WTL\atlctrls.h" />
++    <ClInclude Include="Utils\WTL\atlddx.h" />
++    <ClInclude Include="Utils\WTL\atlgdi.h" />
++    <ClInclude Include="Utils\WTL\atlres.h" />
++    <ClInclude Include="Utils\WTL\atluser.h" />
++    <ClInclude Include="Utils\WTL\atlwinx.h" />
++  </ItemGroup>
++  <ItemGroup>
++    <ClCompile Include="CircleIndicator.cpp" />
++    <ClCompile Include="AppState.cpp" />
++    <ClCompile Include="CaptureDlg.cpp" />
++    <ClCompile Include="ModelAdvancedDlg.cpp" />
++    <ClCompile Include="useDiscreteGpu.c">
++      <PrecompiledHeader>NotUsing</PrecompiledHeader>
++    </ClCompile>
++    <ClCompile Include="Utils\TranslateCheckbox.cpp" />
++    <ClCompile Include="Utils\DebugConsole.cpp" />
++    <ClCompile Include="Utils\logger.cpp" />
++    <ClCompile Include="Utils\PendingState.cpp" />
++    <ClCompile Include="Utils\LanguageDropdown.cpp" />
++    <ClCompile Include="LoadModelDlg.cpp" />
++    <ClCompile Include="ModelManagerDlg.cpp" />
++    <ClCompile Include="TranscribeDlg.cpp" />
++    <ClCompile Include="TranscriptEditor.cpp" />
++    <ClCompile Include="SileroVad.cpp" />
++    <ClCompile Include="Utils\miscUtils.cpp" />
++    <ClCompile Include="stdafx.cpp">
++      <PrecompiledHeader>Create</PrecompiledHeader>
++    </ClCompile>
++    <ClCompile Include="WhisperDesktop.cpp" />
++  </ItemGroup>
++  <ItemGroup>
++    <ResourceCompile Include="WhisperDesktop.rc" />
++  </ItemGroup>
++  <ItemGroup>
++    <Image Include="sunflower.ico" />
++  </ItemGroup>
++  <ItemGroup>
++    <Manifest Include="WhisperDesktop.manifest" />
++  </ItemGroup>
++  <ItemGroup>
++    <ProjectReference Include="..\..\Whisper\Whisper.vcxproj">
++      <Project>{701df8c8-e4a5-43ec-9c6b-747bbf4d8e71}</Project>
++    </ProjectReference>
++  </ItemGroup>
++  <ItemGroup>
++    <None Include="packages.config" />
++    <None Include="TranscriptEditor.html" />
++  </ItemGroup>
++  <ItemGroup>
++    <Text Include="Readme.txt" />
++  </ItemGroup>
++  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
++  <ImportGroup Label="ExtensionTargets">
++    <Import Project="$(SolutionDir)packages\Microsoft.Web.WebView2.1.0.4402.50\build\native\Microsoft.Web.WebView2.targets"
++             Condition="Exists('$(SolutionDir)packages\Microsoft.Web.WebView2.1.0.4402.50\build\native\Microsoft.Web.WebView2.targets')" />
++  </ImportGroup>
++</Project>
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+@@ -1,214 +1,216 @@
+-﻿<?xml version="1.0" encoding="utf-8"?>
+-<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+-  <ItemGroup>
+-    <Filter Include="Source Files">
+-      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+-      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+-    </Filter>
+-    <Filter Include="Header Files">
+-      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
+-      <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
+-    </Filter>
+-    <Filter Include="Resource Files">
+-      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
+-      <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
+-    </Filter>
+-  </ItemGroup>
+-  <ItemGroup>
+-    <ClInclude Include="framework.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="targetver.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Resource.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="stdafx.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="LoadModelDlg.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="ModelCatalogue.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="ModelDownloadPolicy.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="WindowsModelDownloader.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="AppState.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\miscUtils.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\WTL\atlapp.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\WTL\atlddx.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\WTL\atlctrls.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\WTL\atlgdi.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\WTL\atlres.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\WTL\atluser.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\WTL\atlwinx.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="TranscribeDlg.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="EngineDispatcher.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="CrispAsrProcessAdapter.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="VulkanChunkRunner.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="VulkanEngineProcess.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="WhisperCppVulkanEngine.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="TranscribeCppVulkanEngine.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="BuiltinVadTimeline.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="BuiltinVadPolicy.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="BuiltinWhisperAudioBuffer.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="BuiltinWhisperParams.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="TranscriptModel.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="TranscriptSerializer.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="TranscriptEditor.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="OutputPath.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="OutputTransaction.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="EngineManifest.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="WindowsFileHash.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="WindowsEngineManifest.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="TranscriptionOutcome.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="TechnicalRefinement.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\LanguageDropdown.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\PendingState.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\DebugConsole.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\logger.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="CaptureDlg.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="CircleIndicator.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\WTL\atlcrack.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\TranslateCheckbox.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="ModelAdvancedDlg.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-  </ItemGroup>
+-  <ItemGroup>
+-    <ClCompile Include="WhisperDesktop.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="stdafx.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="LoadModelDlg.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="AppState.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="Utils\miscUtils.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="TranscribeDlg.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="TranscriptEditor.cpp"><Filter>Source Files</Filter></ClCompile>
+-    <ClCompile Include="Utils\LanguageDropdown.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="Utils\PendingState.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="Utils\DebugConsole.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="Utils\logger.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="CaptureDlg.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="CircleIndicator.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="Utils\TranslateCheckbox.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="ModelAdvancedDlg.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="useDiscreteGpu.c">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-  </ItemGroup>
+-  <ItemGroup>
+-    <ResourceCompile Include="WhisperDesktop.rc">
+-      <Filter>Resource Files</Filter>
+-    </ResourceCompile>
+-  </ItemGroup>
+-  <ItemGroup>
+-    <Image Include="sunflower.ico">
+-      <Filter>Resource Files</Filter>
+-    </Image>
+-  </ItemGroup>
+-  <ItemGroup>
+-    <Manifest Include="WhisperDesktop.manifest" />
+-  </ItemGroup>
+-  <ItemGroup>
+-    <None Include="packages.config"><Filter>Resource Files</Filter></None>
+-    <None Include="TranscriptEditor.html"><Filter>Resource Files</Filter></None>
+-  </ItemGroup>
+-  <ItemGroup>
+-    <Text Include="Readme.txt" />
+-  </ItemGroup>
+-</Project>
++﻿<?xml version="1.0" encoding="utf-8"?>
++<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
++  <ItemGroup>
++    <Filter Include="Source Files">
++      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
++      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
++    </Filter>
++    <Filter Include="Header Files">
++      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
++      <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
++    </Filter>
++    <Filter Include="Resource Files">
++      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
++      <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
++    </Filter>
++  </ItemGroup>
++  <ItemGroup>
++    <ClInclude Include="framework.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="targetver.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Resource.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="stdafx.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="LoadModelDlg.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="ModelCatalogue.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="ModelDownloadPolicy.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="ModelManagerDlg.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="WindowsModelDownloader.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="AppState.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\miscUtils.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\WTL\atlapp.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\WTL\atlddx.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\WTL\atlctrls.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\WTL\atlgdi.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\WTL\atlres.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\WTL\atluser.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\WTL\atlwinx.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="TranscribeDlg.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="EngineDispatcher.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="CrispAsrProcessAdapter.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="VulkanChunkRunner.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="VulkanEngineProcess.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="WhisperCppVulkanEngine.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="TranscribeCppVulkanEngine.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="BuiltinVadTimeline.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="BuiltinVadPolicy.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="BuiltinWhisperAudioBuffer.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="BuiltinWhisperParams.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="TranscriptModel.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="TranscriptSerializer.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="TranscriptEditor.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="OutputPath.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="OutputTransaction.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="EngineManifest.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="WindowsFileHash.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="WindowsEngineManifest.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="TranscriptionOutcome.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="TechnicalRefinement.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\LanguageDropdown.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\PendingState.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\DebugConsole.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\logger.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="CaptureDlg.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="CircleIndicator.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\WTL\atlcrack.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\TranslateCheckbox.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="ModelAdvancedDlg.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++  </ItemGroup>
++  <ItemGroup>
++    <ClCompile Include="WhisperDesktop.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="stdafx.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="LoadModelDlg.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="ModelManagerDlg.cpp"><Filter>Source Files</Filter></ClCompile>
++    <ClCompile Include="AppState.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="Utils\miscUtils.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="TranscribeDlg.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="TranscriptEditor.cpp"><Filter>Source Files</Filter></ClCompile>
++    <ClCompile Include="Utils\LanguageDropdown.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="Utils\PendingState.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="Utils\DebugConsole.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="Utils\logger.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="CaptureDlg.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="CircleIndicator.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="Utils\TranslateCheckbox.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="ModelAdvancedDlg.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="useDiscreteGpu.c">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++  </ItemGroup>
++  <ItemGroup>
++    <ResourceCompile Include="WhisperDesktop.rc">
++      <Filter>Resource Files</Filter>
++    </ResourceCompile>
++  </ItemGroup>
++  <ItemGroup>
++    <Image Include="sunflower.ico">
++      <Filter>Resource Files</Filter>
++    </Image>
++  </ItemGroup>
++  <ItemGroup>
++    <Manifest Include="WhisperDesktop.manifest" />
++  </ItemGroup>
++  <ItemGroup>
++    <None Include="packages.config"><Filter>Resource Files</Filter></None>
++    <None Include="TranscriptEditor.html"><Filter>Resource Files</Filter></None>
++  </ItemGroup>
++  <ItemGroup>
++    <Text Include="Readme.txt" />
++  </ItemGroup>
++</Project>
+diff --git a/Examples/WhisperDesktop/ModelManagerDlg.h b/Examples/WhisperDesktop/ModelManagerDlg.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/ModelManagerDlg.h
+@@ -0,0 +1,94 @@
++#pragma once
++#include "AppState.h"
++#include "Utils/WTL/atlddx.h"
++#include "Utils/miscUtils.h"
++#include "WindowsModelDownloader.h"
++#include <atomic>
++#include <string>
++
++class ModelManagerDlg :
++	public CDialogImpl<ModelManagerDlg>,
++	public CWinDataExchange<ModelManagerDlg>,
++	public iThreadPoolCallback
++{
++	enum class Task : std::uint8_t { None, Download, Verify };
++	AppState& appState;
++	ThreadPoolWork work;
++	std::atomic<bool> cancellationFlag{ false };
++	std::atomic<int> lastProgressPercent{ -1 };
++	std::atomic<ULONGLONG> lastProgressTick{ 0 };
++	Task task = Task::None;
++	std::string taskModelId;
++	std::wstring verificationPath;
++	WhisperDesktop::WindowsModelDownloader::Result downloadResult;
++	HRESULT verificationResult = E_PENDING;
++	std::uint64_t verifiedBytes = 0;
++	WhisperDesktop::ModelCatalogue::Verification verification =
++		WhisperDesktop::ModelCatalogue::Verification::InvalidCatalogueEntry;
++	bool busy = false;
++	bool closeWhenDone = false;
++	CString chosenPath;
++	CListBox modelList;
++	CStatic detailsText, statusText, progressText;
++	CProgressBarCtrl progressBar;
++	CButton sourceButton, licenseButton, downloadButton, cancelDownloadButton, useButton, removeButton;
++public:
++	static constexpr UINT IDD = IDD_MODEL_MANAGER;
++	static constexpr UINT WM_MODEL_PROGRESS = WM_APP + 20;
++	static constexpr UINT WM_MODEL_COMPLETE = WM_APP + 21;
++	explicit ModelManagerDlg( AppState& state ) : appState( state ) { }
++	bool show( HWND owner, CString& selectedPath );
++
++	BEGIN_MSG_MAP( ModelManagerDlg )
++		MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
++		MESSAGE_HANDLER( WM_MODEL_PROGRESS, OnProgress )
++		MESSAGE_HANDLER( WM_MODEL_COMPLETE, OnWorkerComplete )
++		MESSAGE_HANDLER( WM_CLOSE, OnClose )
++		COMMAND_ID_HANDLER( IDCANCEL, OnCancel )
++		COMMAND_HANDLER( IDC_MM_MODELS, LBN_SELCHANGE, OnSelectionChanged )
++		ON_BUTTON_CLICK( IDC_MM_SOURCE, onOpenSource )
++		ON_BUTTON_CLICK( IDC_MM_LICENSE, onOpenLicense )
++		ON_BUTTON_CLICK( IDC_MM_DOWNLOAD, onDownload )
++		ON_BUTTON_CLICK( IDC_MM_CANCEL_DOWNLOAD, onCancelDownload )
++		ON_BUTTON_CLICK( IDC_MM_USE, onUse )
++		ON_BUTTON_CLICK( IDC_MM_REMOVE, onRemove )
++	END_MSG_MAP()
++
++	BEGIN_DDX_MAP( ModelManagerDlg )
++		DDX_CONTROL_HANDLE( IDC_MM_MODELS, modelList )
++		DDX_CONTROL_HANDLE( IDC_MM_DETAILS, detailsText )
++		DDX_CONTROL_HANDLE( IDC_MM_STATUS, statusText )
++		DDX_CONTROL_HANDLE( IDC_MM_PROGRESS_TEXT, progressText )
++		DDX_CONTROL_HANDLE( IDC_MM_PROGRESS, progressBar )
++		DDX_CONTROL_HANDLE( IDC_MM_SOURCE, sourceButton )
++		DDX_CONTROL_HANDLE( IDC_MM_LICENSE, licenseButton )
++		DDX_CONTROL_HANDLE( IDC_MM_DOWNLOAD, downloadButton )
++		DDX_CONTROL_HANDLE( IDC_MM_CANCEL_DOWNLOAD, cancelDownloadButton )
++		DDX_CONTROL_HANDLE( IDC_MM_USE, useButton )
++		DDX_CONTROL_HANDLE( IDC_MM_REMOVE, removeButton )
++	END_DDX_MAP()
++private:
++	LRESULT OnInitDialog( UINT, WPARAM, LPARAM, BOOL& );
++	LRESULT OnProgress( UINT, WPARAM, LPARAM, BOOL& );
++	LRESULT OnWorkerComplete( UINT, WPARAM, LPARAM, BOOL& );
++	LRESULT OnClose( UINT, WPARAM, LPARAM, BOOL& );
++	LRESULT OnCancel( UINT, INT, HWND, BOOL& );
++	LRESULT OnSelectionChanged( UINT, INT, HWND, BOOL& );
++	void onOpenSource();
++	void onOpenLicense();
++	void onDownload();
++	void onCancelDownload();
++	void onUse();
++	void onRemove();
++	void __stdcall poolCallback() noexcept override final;
++	static bool progressCallback( std::uint64_t, std::uint64_t, bool, void* ) noexcept;
++	const WhisperDesktop::ModelCatalogue::Record* selectedRecord();
++	bool managedPathFor( const WhisperDesktop::ModelCatalogue::Record&, std::wstring& ) const;
++	bool isActiveModelPath( const std::wstring& ) const;
++	void refreshInventory();
++	void updateDetails();
++	void updateControls();
++	void setStatus( LPCTSTR );
++	void startDownload( const WhisperDesktop::ModelCatalogue::Record& );
++	void startVerification( const WhisperDesktop::ModelCatalogue::Record&, const std::wstring& );
++};
+diff --git a/Examples/WhisperDesktop/ModelManagerDlg.cpp b/Examples/WhisperDesktop/ModelManagerDlg.cpp
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/ModelManagerDlg.cpp
+@@ -0,0 +1,500 @@
++#include "stdafx.h"
++#include "ModelManagerDlg.h"
++#include <shellapi.h>
++#include <algorithm>
++#include <vector>
++
++using WhisperDesktop::ModelCatalogue::Record;
++using WhisperDesktop::ModelCatalogue::Verification;
++using WhisperDesktop::WindowsModelDownloader::Status;
++
++namespace
++{
++	CString sizeText( std::uint64_t bytes )
++	{
++		CString value;
++		value.Format( L"%.0f MiB", static_cast<double>( bytes ) / ( 1024.0 * 1024.0 ) );
++		return value;
++	}
++	CString verificationText( Verification result )
++	{
++		switch( result )
++		{
++		case Verification::Verified: return L"Verified";
++		case Verification::InvalidCatalogueEntry: return L"invalid catalogue entry";
++		case Verification::FileTooSmall: return L"file is smaller than the approved range";
++		case Verification::FileTooLarge: return L"file is larger than the approved range";
++		case Verification::FormatMismatch: return L"file format mismatch";
++		case Verification::HashMismatch: return L"SHA-256 mismatch";
++		default: return L"unknown verification result";
++		}
++	}
++	std::wstring absolutePath( const std::wstring& value )
++	{
++		if( value.empty() ) return {};
++		const DWORD required = GetFullPathNameW( value.c_str(), 0, nullptr, nullptr );
++		if( required == 0 ) return {};
++		std::vector<wchar_t> buffer( static_cast<std::size_t>( required ) + 1 );
++		const DWORD length = GetFullPathNameW( value.c_str(), static_cast<DWORD>( buffer.size() ), buffer.data(), nullptr );
++		if( length == 0 || length >= buffer.size() ) return {};
++		std::wstring result( buffer.data(), length );
++		while( result.size() > 3 && result.back() == L'\\' ) result.pop_back();
++		return result;
++	}
++	bool samePath( const std::wstring& a, const std::wstring& b )
++	{
++		const auto left = absolutePath( a ), right = absolutePath( b );
++		return !left.empty() && !right.empty() &&
++			CompareStringOrdinal( left.c_str(), -1, right.c_str(), -1, TRUE ) == CSTR_EQUAL;
++	}
++	bool inspectFile( const std::wstring& path, bool& exists, bool& regular )
++	{
++		exists = regular = false;
++		const DWORD attributes = GetFileAttributesW( path.c_str() );
++		if( attributes == INVALID_FILE_ATTRIBUTES )
++		{
++			const DWORD error = GetLastError();
++			return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
++		}
++		exists = true;
++		regular = ( attributes & ( FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT ) ) == 0;
++		return true;
++	}
++	void openPage( HWND owner, const char* url )
++	{
++		std::wstring wide;
++		if( !WhisperDesktop::WindowsModelDownloader::toWideUtf8( url, wide ) )
++		{
++			reportError( owner, L"Unable to read the model catalogue URL.", L"Model Manager" );
++			return;
++		}
++		const HINSTANCE result = ShellExecuteW( owner, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL );
++		if( reinterpret_cast<INT_PTR>( result ) <= 32 )
++			reportError( owner, L"Unable to open the model information page.", L"Model Manager",
++				HRESULT_FROM_WIN32( ERROR_ACCESS_DENIED ) );
++	}
++}
++
++bool ModelManagerDlg::show( HWND owner, CString& selectedPath )
++{
++	const INT_PTR result = DoModal( owner );
++	if( result != IDOK || chosenPath.IsEmpty() ) return false;
++	selectedPath = chosenPath;
++	return true;
++}
++
++LRESULT ModelManagerDlg::OnInitDialog( UINT, WPARAM, LPARAM, BOOL& )
++{
++	DoDataExchange( false );
++	progressBar.SetRange32( 0, 100 );
++	progressBar.SetPos( 0 );
++	progressBar.SetMarquee( FALSE, 0 );
++	cancelDownloadButton.ShowWindow( SW_HIDE );
++	const HRESULT hr = work.create( this );
++	if( FAILED( hr ) )
++	{
++		CString message = L"Unable to create the model worker.\n";
++		message += formatErrorMessage( hr );
++		::MessageBoxW( m_hWnd, message, L"Model Manager", MB_OK | MB_ICONWARNING );
++		EndDialog( IDCANCEL );
++		return TRUE;
++	}
++	refreshInventory();
++	CenterWindow( GetParent() );
++	return TRUE;
++}
++
++const Record* ModelManagerDlg::selectedRecord()
++{
++	const int row = modelList.GetCurSel();
++	if( row == LB_ERR ) return nullptr;
++	const DWORD_PTR item = modelList.GetItemData( row );
++	if( item >= WhisperDesktop::ModelCatalogue::records.size() ) return nullptr;
++	return &WhisperDesktop::ModelCatalogue::records[ static_cast<std::size_t>( item ) ];
++}
++
++bool ModelManagerDlg::managedPathFor( const Record& record, std::wstring& path ) const
++{
++	path.clear();
++	std::wstring directory;
++	if( FAILED( WhisperDesktop::WindowsModelDownloader::modelDirectory( directory ) ) ) return false;
++	const std::string leaf = WhisperDesktop::ModelCatalogue::managedFileName( record );
++	std::wstring wideLeaf;
++	if( leaf.empty() || !WhisperDesktop::WindowsModelDownloader::toWideUtf8( leaf, wideLeaf ) ) return false;
++	if( !directory.empty() && directory.back() != L'\\' ) directory.push_back( L'\\' );
++	path = directory + wideLeaf;
++	return true;
++}
++
++bool ModelManagerDlg::isActiveModelPath( const std::wstring& path ) const
++{
++	if( appState.source.path.IsEmpty() ) return appState.model.p != nullptr;
++	return samePath( path, std::wstring( appState.source.path.GetString() ) );
++}
++
++void ModelManagerDlg::refreshInventory()
++{
++	const int previous = modelList.GetCurSel();
++	modelList.ResetContent();
++	const auto& records = WhisperDesktop::ModelCatalogue::records;
++	for( std::size_t i = 0; i < records.size(); ++i )
++	{
++		CString name, state = L"Unavailable";
++		makeUtf16( name, records[i].displayName );
++		std::wstring path;
++		if( managedPathFor( records[i], path ) )
++		{
++			bool exists = false, regular = false;
++			if( inspectFile( path, exists, regular ) )
++				state = !exists ? L"Not installed" : ( regular ? L"Installed - verify before use" : L"Path conflict" );
++		}
++		CString label = name + L"  [" + state + L"]";
++		const int row = modelList.AddString( label );
++		if( row != LB_ERR && row != LB_ERRSPACE ) modelList.SetItemData( row, static_cast<DWORD_PTR>( i ) );
++	}
++	if( modelList.GetCount() > 0 )
++		modelList.SetCurSel( previous >= 0 && previous < modelList.GetCount() ? previous : 0 );
++	updateDetails();
++	updateControls();
++}
++
++void ModelManagerDlg::updateDetails()
++{
++	const Record* record = selectedRecord();
++	if( record == nullptr )
++	{
++		detailsText.SetWindowText( L"Select a model to inspect its size, source, licence and installation status." );
++		return;
++	}
++	CString name, format, revision, digest, license;
++	makeUtf16( name, record->displayName );
++	makeUtf16( format, record->formatLabel );
++	makeUtf16( revision, record->sourceRevision );
++	makeUtf16( digest, record->sha256 );
++	makeUtf16( license, record->licenseId );
++	const CString minSize = sizeText( record->minimumBytes ), maxSize = sizeText( record->maximumBytes );
++	CString details;
++	details.Format( L"%s\nFormat: %s\nApproximate size: %s - %s\nPinned source revision: %s\nSHA-256: %s\nLicence: %s\n\nOnly the exact managed copy can be removed.",
++		name.GetString(), format.GetString(), minSize.GetString(), maxSize.GetString(),
++		revision.GetString(), digest.GetString(), license.GetString() );
++	detailsText.SetWindowText( details );
++}
++
++void ModelManagerDlg::updateControls()
++{
++	const Record* record = selectedRecord();
++	bool valid = false, exists = false, regular = false;
++	std::wstring path;
++	if( record && managedPathFor( *record, path ) ) valid = inspectFile( path, exists, regular );
++	const bool canSelect = record != nullptr;
++	const bool canUse = !busy && valid && exists && regular;
++	modelList.EnableWindow( !busy );
++	sourceButton.EnableWindow( canSelect && !busy );
++	licenseButton.EnableWindow( canSelect && !busy );
++	downloadButton.EnableWindow( !busy && valid && !exists );
++	useButton.EnableWindow( canUse );
++	removeButton.EnableWindow( canUse && !isActiveModelPath( path ) );
++	const bool downloading = busy && task == Task::Download;
++	cancelDownloadButton.ShowWindow( downloading ? SW_SHOW : SW_HIDE );
++	cancelDownloadButton.EnableWindow( downloading && !cancellationFlag.load( std::memory_order_acquire ) );
++}
++
++void ModelManagerDlg::setStatus( LPCTSTR message )
++{
++	statusText.SetWindowText( message );
++}
++
++void ModelManagerDlg::onOpenSource()
++{
++	const Record* record = selectedRecord();
++	if( record ) openPage( m_hWnd, record->sourcePageUrl );
++}
++void ModelManagerDlg::onOpenLicense()
++{
++	const Record* record = selectedRecord();
++	if( record ) openPage( m_hWnd, record->licenseUrl );
++}
++
++void ModelManagerDlg::startDownload( const Record& record )
++{
++	std::wstring path;
++	if( !managedPathFor( record, path ) )
++	{
++		setStatus( L"Unable to access the managed model folder." );
++		return;
++	}
++	bool exists = false, regular = false;
++	if( !inspectFile( path, exists, regular ) || exists )
++	{
++		setStatus( L"A file or path already exists for this catalogue entry. Inspect or remove the managed file first." );
++		refreshInventory();
++		return;
++	}
++	CString name;
++	makeUtf16( name, record.displayName );
++	const CString minSize = sizeText( record.minimumBytes ), maxSize = sizeText( record.maximumBytes );
++	CString prompt;
++	prompt.Format( L"Download %s from its pinned HTTPS source?\n\nExpected size: %s - %s.\nThe file is SHA-256 verified before installation.",
++		name.GetString(), minSize.GetString(), maxSize.GetString() );
++	if( ::MessageBoxW( m_hWnd, prompt, L"Download Whisper model", MB_OKCANCEL | MB_ICONINFORMATION ) != IDOK ) return;
++
++	task = Task::Download;
++	taskModelId = record.id;
++	verificationPath.clear();
++	downloadResult = {};
++	cancellationFlag.store( false, std::memory_order_release );
++	lastProgressPercent.store( -1, std::memory_order_relaxed );
++	lastProgressTick.store( 0, std::memory_order_relaxed );
++	busy = true;
++	closeWhenDone = false;
++	progressBar.SetPos( 0 );
++	progressBar.SetMarquee( FALSE, 0 );
++	progressText.SetWindowText( L"Preparing secure download..." );
++	setStatus( L"Downloading after explicit confirmation. The partial file is cleaned up if cancelled." );
++	updateControls();
++	const HRESULT hr = work.post();
++	if( FAILED( hr ) )
++	{
++		busy = false; task = Task::None;
++		setStatus( L"Unable to start the download worker." );
++		reportError( m_hWnd, L"Unable to start model download.", L"Model Manager", hr );
++		updateControls();
++	}
++}
++
++void ModelManagerDlg::startVerification( const Record& record, const std::wstring& path )
++{
++	task = Task::Verify;
++	taskModelId = record.id;
++	verificationPath = path;
++	verificationResult = E_PENDING;
++	verifiedBytes = 0;
++	verification = Verification::InvalidCatalogueEntry;
++	cancellationFlag.store( false, std::memory_order_release );
++	busy = true;
++	closeWhenDone = false;
++	progressBar.SetMarquee( TRUE, 30 );
++	progressText.SetWindowText( L"Verifying full SHA-256 and model format..." );
++	setStatus( L"The file is not selected for loading until verification succeeds." );
++	updateControls();
++	const HRESULT hr = work.post();
++	if( FAILED( hr ) )
++	{
++		busy = false; task = Task::None;
++		progressBar.SetMarquee( FALSE, 0 );
++		reportError( m_hWnd, L"Unable to start model verification.", L"Model Manager", hr );
++		updateControls();
++	}
++}
++
++void ModelManagerDlg::onDownload()
++{
++	const Record* record = selectedRecord();
++	if( record ) startDownload( *record );
++}
++void ModelManagerDlg::onCancelDownload()
++{
++	if( busy && task == Task::Download )
++	{
++		cancellationFlag.store( true, std::memory_order_release );
++		cancelDownloadButton.EnableWindow( FALSE );
++		setStatus( L"Cancellation requested. The temporary file is cleaned up before completion." );
++	}
++}
++void ModelManagerDlg::onUse()
++{
++	const Record* record = selectedRecord();
++	if( !record ) return;
++	std::wstring path;
++	bool exists = false, regular = false;
++	if( !managedPathFor( *record, path ) || !inspectFile( path, exists, regular ) || !exists || !regular )
++	{
++		setStatus( L"No regular managed model file is available to verify." );
++		refreshInventory();
++		return;
++	}
++	startVerification( *record, path );
++}
++
++void ModelManagerDlg::onRemove()
++{
++	const Record* record = selectedRecord();
++	if( !record ) return;
++	std::wstring path;
++	bool exists = false, regular = false;
++	if( !managedPathFor( *record, path ) || !inspectFile( path, exists, regular ) || !exists || !regular )
++	{
++		setStatus( L"Only a regular catalogue-managed file can be removed." );
++		refreshInventory();
++		return;
++	}
++	if( isActiveModelPath( path ) )
++	{
++		::MessageBoxW( m_hWnd, L"This is the active or selected model. Choose another model first; it cannot be removed.",
++			L"Model is in use", MB_OK | MB_ICONWARNING );
++		return;
++	}
++	CString name, prompt;
++	makeUtf16( name, record->displayName );
++	prompt.Format( L"Remove only the managed copy of %s?\n\nManual model paths and files outside the WhisperDesktop Models folder are not touched.",
++		name.GetString() );
++	if( ::MessageBoxW( m_hWnd, prompt, L"Remove managed model", MB_OKCANCEL | MB_ICONWARNING ) != IDOK ) return;
++	if( !DeleteFileW( path.c_str() ) )
++	{
++		reportError( m_hWnd, L"Unable to remove the managed model file.", L"Model Manager",
++			HRESULT_FROM_WIN32( GetLastError() ) );
++		return;
++	}
++	setStatus( L"The managed model file was removed." );
++	refreshInventory();
++}
++
++LRESULT ModelManagerDlg::OnSelectionChanged( UINT, INT, HWND, BOOL& )
++{
++	updateDetails(); updateControls(); return 0;
++}
++LRESULT ModelManagerDlg::OnProgress( UINT, WPARAM wParam, LPARAM lParam, BOOL& )
++{
++	if( !busy || task != Task::Download ) return 0;
++	const std::uint64_t done = static_cast<std::uint64_t>( wParam );
++	const std::uint64_t total = static_cast<std::uint64_t>( lParam );
++	if( total )
++	{
++		const unsigned int percent = static_cast<unsigned int>(
++			( std::min )( std::uint64_t( 100 ), done * 100 / total ) );
++		progressBar.SetMarquee( FALSE, 0 );
++		progressBar.SetRange32( 0, 100 );
++		progressBar.SetPos( static_cast<int>( percent ) );
++		CString d = sizeText( done ), t = sizeText( total ), text;
++		text.Format( L"Downloaded %s of %s (%u%%)", d.GetString(), t.GetString(), percent );
++		progressText.SetWindowText( text );
++	}
++	else
++	{
++		progressBar.SetMarquee( TRUE, 30 );
++		CString d = sizeText( done ), text;
++		text.Format( L"Downloaded %s (total size unavailable)", d.GetString() );
++		progressText.SetWindowText( text );
++	}
++	return 0;
++}
++
++LRESULT ModelManagerDlg::OnWorkerComplete( UINT, WPARAM, LPARAM, BOOL& )
++{
++	work.wait();
++	const Task finished = task;
++	busy = false; task = Task::None;
++	progressBar.SetMarquee( FALSE, 0 );
++	if( closeWhenDone ) { EndDialog( IDCANCEL ); return 0; }
++	if( finished == Task::Download )
++	{
++		if( downloadResult.status == Status::Installed || downloadResult.status == Status::AlreadyInstalled )
++		{
++			setStatus( L"Download passed full checksum and format verification. Select Verify and Use to choose it." );
++			progressText.SetWindowText( L"Model installed." );
++		}
++		else if( downloadResult.status == Status::Cancelled )
++		{
++			setStatus( L"Download cancelled. Any partial file has been removed." );
++			progressText.SetWindowText( L"Cancelled." );
++		}
++		else
++		{
++			CString message = L"Model download or verification failed.\n";
++			message += formatErrorMessage( downloadResult.error );
++			setStatus( message ); progressText.SetWindowText( L"Download failed." );
++		}
++	}
++	else if( finished == Task::Verify )
++	{
++		if( SUCCEEDED( verificationResult ) && verification == Verification::Verified )
++		{
++			chosenPath = verificationPath.c_str();
++			setStatus( L"Verified. Continue in the model chooser to load using the selected Whisper implementation." );
++			EndDialog( IDOK );
++			return 0;
++		}
++		CString message = L"Model verification failed: ";
++		message += verificationText( verification );
++		if( FAILED( verificationResult ) ) { message += L"\n"; message += formatErrorMessage( verificationResult ); }
++		setStatus( message ); progressText.SetWindowText( L"Verification failed." );
++	}
++	refreshInventory();
++	updateControls();
++	return 0;
++}
++
++LRESULT ModelManagerDlg::OnCancel( UINT, INT, HWND, BOOL& )
++{
++	if( busy )
++	{
++		closeWhenDone = true;
++		cancellationFlag.store( true, std::memory_order_release );
++		setStatus( L"Closing after the operation has stopped and its worker has returned..." );
++		updateControls();
++		return 0;
++	}
++	EndDialog( IDCANCEL ); return 0;
++}
++LRESULT ModelManagerDlg::OnClose( UINT, WPARAM, LPARAM, BOOL& )
++{
++	if( busy )
++	{
++		closeWhenDone = true;
++		cancellationFlag.store( true, std::memory_order_release );
++		setStatus( L"Closing after the operation has stopped and its worker has returned..." );
++		updateControls();
++		return 0;
++	}
++	EndDialog( IDCANCEL ); return 0;
++}
++
++void __stdcall ModelManagerDlg::poolCallback() noexcept
++{
++	try
++	{
++		if( task == Task::Download )
++			downloadResult = WhisperDesktop::WindowsModelDownloader::downloadAndInstall(
++				taskModelId, WhisperDesktop::CancellationToken( cancellationFlag ),
++				&ModelManagerDlg::progressCallback, this );
++		else if( task == Task::Verify )
++		{
++			const Record* record = WhisperDesktop::ModelCatalogue::findById( taskModelId );
++			verificationResult = record ? WhisperDesktop::WindowsModelDownloader::verifyFile(
++				*record, verificationPath, verifiedBytes, verification ) : E_INVALIDARG;
++		}
++		else verificationResult = E_UNEXPECTED;
++	}
++	catch( ... )
++	{
++		verificationResult = E_UNEXPECTED;
++		downloadResult.status = Status::Failed;
++		downloadResult.error = E_UNEXPECTED;
++	}
++	if( !PostMessage( WM_MODEL_COMPLETE, 0, 0 ) )
++		OutputDebugStringW( L"WhisperDesktop Model Manager: unable to post worker completion.\n" );
++}
++
++bool ModelManagerDlg::progressCallback( std::uint64_t received, std::uint64_t expected,
++	bool expectedKnown, void* context ) noexcept
++{
++	ModelManagerDlg& dlg = *static_cast<ModelManagerDlg*>( context );
++	if( dlg.cancellationFlag.load( std::memory_order_acquire ) ) return false;
++	bool post = false;
++	if( expectedKnown && expected )
++	{
++		const int percent = static_cast<int>( ( std::min )( std::uint64_t( 100 ), received * 100 / expected ) );
++		post = dlg.lastProgressPercent.exchange( percent, std::memory_order_relaxed ) != percent;
++	}
++	else
++	{
++		const ULONGLONG now = GetTickCount64();
++		ULONGLONG last = dlg.lastProgressTick.load( std::memory_order_relaxed );
++		if( now >= last + 250 && dlg.lastProgressTick.compare_exchange_strong( last, now, std::memory_order_relaxed ) )
++			post = true;
++	}
++	if( !post ) return !dlg.cancellationFlag.load( std::memory_order_acquire );
++	if( !dlg.PostMessage( WM_MODEL_PROGRESS, static_cast<WPARAM>( received ),
++		expectedKnown ? static_cast<LPARAM>( expected ) : 0 ) ) return false;
++	return !dlg.cancellationFlag.load( std::memory_order_acquire );
++}

@@ -103,6 +103,7 @@
     <ClInclude Include="AppState.h" />
     <ClInclude Include="ModelCatalogue.h" />
     <ClInclude Include="ModelDownloadPolicy.h" />
+    <ClInclude Include="ModelManagerDlg.h" />
     <ClInclude Include="WindowsModelDownloader.h" />
     <ClInclude Include="CaptureDlg.h" />
     <ClInclude Include="ModelAdvancedDlg.h" />
@@ -162,6 +163,7 @@
     <ClCompile Include="Utils\PendingState.cpp" />
     <ClCompile Include="Utils\LanguageDropdown.cpp" />
     <ClCompile Include="LoadModelDlg.cpp" />
+    <ClCompile Include="ModelManagerDlg.cpp" />
     <ClCompile Include="TranscribeDlg.cpp" />
     <ClCompile Include="TranscriptEditor.cpp" />
     <ClCompile Include="SileroVad.cpp" />
