@@ -1778,3 +1778,13 @@ Define and test the portable engine-backend capability/readiness contract before
 - This diagnosis is based on the branch source line positions: the Patch 80 test begins at line 545, its function body ends immediately before the existing `main()` at line 585, so removing that 40-line addition places `main()` at line 545 in the Patch-79-only tree.
 - Build Examples [#44](https://github.com/soul7hu/WhisperDesktop/actions/runs/51441398097) was still running at this checkpoint and must be checked independently.
 - Patch 80 remains unvalidated until a fresh Reliability run passes clean replay, source parity, Windows/MSVC and Linux sanitizer checks, and Build Examples succeeds. Do not start Patch 81 before then.
+
+
+## Patch 80 sixth replay failure and two-sided hunk-coordinate correction — December 23, 2026
+
+- Reliability #423 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51442183034) again failed during Windows clean replay at Patch 80's Tools/PortableTests/ManagementLayerTests.cpp:545. Patches 01–79 applied successfully. Linux ASan/UBSan passed 14/14. Windows source parity and MSVC compilation were not reached.
+- The previous correction fixed only the old-file coordinate. Patch 80 edits this same test file in two hunks: the first hunk inserts EngineBackendSelection.h into the include list, adding one line at the top; therefore the later test hunk's new-file coordinate must be one greater than its old-file coordinate.
+- Correct hunk header: @@ -545,3 +546,44 @@. The old-side anchor remains 545; the new-side anchor advances to 546 to account for the earlier include insertion. The prior @@ -545,3 +545,44 @@ was internally inconsistent even though its old-side location was correct.
+- This is a patch-coordinate-only correction. No C++ implementation or test logic changes. Re-run the full clean replay; Patch 80 remains unvalidated until clean replay, source parity, Windows/MSVC build and Linux sanitizer checks all pass.
+- Build Examples #45 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51442183077) was still in progress at this checkpoint. The main application and ComputeShaders steps had passed; the whisper.cpp Vulkan build was still running. Check its final result independently.
+- Do not begin Patch 81 before Patch 80 is fully validated.
