@@ -1,0 +1,756 @@
+diff --git a/Examples/WhisperDesktop/AppState.cpp b/Examples/WhisperDesktop/AppState.cpp
+--- a/Examples/WhisperDesktop/AppState.cpp
++++ b/Examples/WhisperDesktop/AppState.cpp
+@@ -1,5 +1,6 @@
+ #include "stdafx.h"
+ #include "AppState.h"
++#include "WindowsModelDownloader.h"
+ #include "Utils/miscUtils.h"
+ #include <commctrl.h>
+ #pragma comment(lib, "Comctl32.lib")
+diff --git a/Examples/WhisperDesktop/ModelDownloadPolicy.h b/Examples/WhisperDesktop/ModelDownloadPolicy.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/ModelDownloadPolicy.h
+@@ -0,0 +1,43 @@
++#pragma once
++// Portable size/cancellation-response rules for explicit model downloads.
++#include "ModelCatalogue.h"
++#include <cstdint>
++
++namespace WhisperDesktop::ModelDownloadPolicy
++{
++	enum class ContentCheck : std::uint8_t
++	{
++		Accepted, DeclaredTooSmall, DeclaredTooLarge,
++		ReceivedTooLarge, BeyondDeclaredLength, FinalLengthMismatch
++	};
++
++	inline ContentCheck validateDeclaredLength(
++		const ModelCatalogue::Record& record, bool known, std::uint64_t contentLength ) noexcept
++	{
++		if( !known ) return ContentCheck::Accepted;
++		if( contentLength < record.minimumBytes ) return ContentCheck::DeclaredTooSmall;
++		if( contentLength > record.maximumBytes ) return ContentCheck::DeclaredTooLarge;
++		return ContentCheck::Accepted;
++	}
++
++	inline ContentCheck validateReceivedBytes(
++		const ModelCatalogue::Record& record, std::uint64_t received,
++		bool lengthKnown, std::uint64_t expectedLength ) noexcept
++	{
++		if( received > record.maximumBytes ) return ContentCheck::ReceivedTooLarge;
++		if( lengthKnown && received > expectedLength ) return ContentCheck::BeyondDeclaredLength;
++		return ContentCheck::Accepted;
++	}
++
++	inline ContentCheck validateCompletedBytes(
++		const ModelCatalogue::Record& record, std::uint64_t received,
++		bool lengthKnown, std::uint64_t expectedLength ) noexcept
++	{
++		const auto progress = validateReceivedBytes(record, received, lengthKnown, expectedLength);
++		if( progress != ContentCheck::Accepted ) return progress;
++		if( lengthKnown && received != expectedLength ) return ContentCheck::FinalLengthMismatch;
++		if( received < record.minimumBytes ) return ContentCheck::DeclaredTooSmall;
++		if( received > record.maximumBytes ) return ContentCheck::ReceivedTooLarge;
++		return ContentCheck::Accepted;
++	}
++}
+diff --git a/Examples/WhisperDesktop/Readme.txt b/Examples/WhisperDesktop/Readme.txt
+--- a/Examples/WhisperDesktop/Readme.txt
++++ b/Examples/WhisperDesktop/Readme.txt
+@@ -2,59 +2,70 @@ This example shows how to consume the DLL from a C++ GUI application.
+ 
+ The GUI is implemented with ATL and WTL libraries.
+ 
+-Engine packaging
+-----------------
+-
+-The standard Windows x64 package includes WhisperDesktop.exe, Whisper.dll, the
+-original MPL-2.0 LICENSE file, the pinned ONNX Runtime DLLs, the pinned Silero
+-VAD model, third-party notices, and the optional Vulkan command-line engines
+-when their pinned builds succeed. The companion main.zip also includes the
+-original LICENSE file.
+-The included engine binaries are listed in engines.manifest and checked by
+-SHA-256 before use. If an optional CLI build is unavailable, the application
+-keeps the built-in Whisper path and uses its configured fallback behavior.
++Bundled engines and models
++--------------------------
++
++The standard Windows x64 package has three first-class Whisper engine paths:
++
++1. Built-in Whisper, using the existing in-process DirectCompute/GPU engine.
++2. Classic whisper.cpp Vulkan, using the optional "vulkan/whisper-cli.exe"
++   command-line engine for classic GGML .bin models.
++3. transcribe.cpp Vulkan, using the optional "gguf-vulkan/transcribe-cli.exe"
++   command-line engine for GGUF models.
++
++The three choices are exposed in the same engine selector. Their settings and
++readiness are handled independently; Auto Vulkan is a selection policy for the
++two Vulkan engines, not a fourth engine. The optional CLI files are listed in
++engines.manifest and checked by SHA-256 before use. If an optional CLI was not
++built for a package, that engine is unavailable; the built-in Whisper path
++remains available.
++
++No transcription weights or VAD model files are bundled. The package contains
++no .bin, .gguf or .onnx model files. Choose a local Whisper model now; Model
++Manager downloads, when available, will require an explicit user action.
++Models are stored separately from the application and are never downloaded
++silently. Custom GGUF and Persian-tuned model paths remain supported.
++
++Silero VAD is optional and is not supplied with a model. The ONNX Runtime DLLs
++are runtime libraries only. To use Silero VAD, select the VAD option and browse
++to a local, compatible Silero ONNX model file. The application validates that
++the selected file exists before starting a job.
++
++The package includes the original MPL-2.0 LICENSE file, Whisper.dll, the
++required ONNX Runtime runtime DLLs, third-party notices and the optional
++Vulkan engine binaries when their pinned builds succeed. The companion
++main.zip also includes the original LICENSE file.
+ 
+ Classic whisper.cpp Vulkan
+ --------------------------
+ 
+-The optional classic whisper.cpp executable is located in the "vulkan" folder
+-next to WhisperDesktop.exe. It supports classic GGML .bin models. The Vulkan
+-runtime is supplied by the GPU driver; no CUDA runtime is bundled.
++The classic whisper.cpp executable is located in the "vulkan" folder next to
++WhisperDesktop.exe. It supports classic GGML .bin models. The Vulkan runtime
++is supplied by the GPU driver; no CUDA runtime is bundled.
+ 
+ GGUF transcribe.cpp Vulkan
+ --------------------------
+ 
+-The optional transcribe.cpp executable is located in "gguf-vulkan" next to
+-WhisperDesktop.exe. It is a separate engine from the built-in GGUF loader and
+-from classic whisper.cpp. It is included only when its pinned Windows build
+-succeeds.
++The transcribe.cpp executable is located in "gguf-vulkan" next to
++WhisperDesktop.exe. It is an independent GGUF/Vulkan engine, distinct from
++the built-in Whisper model loader and the classic whisper.cpp engine.
+ 
+ Visual C++ runtime for optional engines
+ ---------------------------------------
+ 
+-The optional whisper.cpp and transcribe.cpp command-line tools are built with
+-Microsoft Visual C++ and require the Microsoft Visual C++ 2015–2022
+-Redistributable (x64) if it is not already installed. This requirement applies
+-only to these optional command-line engines; the Built-in Whisper DirectCompute
+-path remains separate. The Vulkan loader itself is provided by the GPU driver.
++The two optional Vulkan command-line tools are built with Microsoft Visual C++
++and require the Microsoft Visual C++ 2015–2022 Redistributable (x64) if it is
++not already installed. This requirement applies only to these command-line
++engines; the Built-in Whisper DirectCompute path remains separate. The Vulkan
++loader itself is provided by the GPU driver.
+ 
+ Microsoft download:
+ https://aka.ms/vs/17/release/vc_redist.x64.exe
+ 
+-CrispASR (optional external engine)
+------------------------------------
+-
+-CrispASR is not included in the standard WhisperDesktop.zip. To enable it,
+-download the official Windows x86-64 Vulkan distribution from:
+-
+-https://github.com/CrispStrobe/CrispASR/releases
+-
+-Extract it next to WhisperDesktop.exe so the executable is available at
+-"CrispASR\crispasr.exe" (the application also recognizes the lowercase
+-"crispasr" folder). The engine is separate from the Whisper and Vulkan CLI
+-engines. Models are downloaded separately and are not bundled. Model licenses
+-vary; in particular, Quds v4 is CC-BY-NC-4.0 and is restricted to
+-non-commercial use.
++CrispASR compatibility
++----------------------
+ 
+-See docs/CRISPASR_UPDATING.md for maintainer instructions about the pinned
+-CrispASR distribution.
++CrispASR is not part of the standard package. Existing external CrispASR
++integration and saved settings are retained for compatibility, but no
++CrispASR executable or model is bundled. The supported bundled engine set is
++limited to the three Whisper paths listed above.
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -567,7 +567,15 @@ void TranscribeDlg::updateVadControls()
+ 		vadEnabled.SetWindowText( L"Silero VAD unavailable (onnxruntime.dll missing)" );
+ 	}
+ 	else
+-		vadEnabled.SetWindowText( L"Use Silero VAD (experimental; speech only)" );
++	{
++		CString selectedModel;
++		vadModelPath.GetWindowText( selectedModel );
++		selectedModel.Trim();
++		if( selectedModel.IsEmpty() || !PathFileExists( selectedModel ) )
++			vadEnabled.SetWindowText( L"Use Silero VAD (select a local ONNX model; none bundled)" );
++		else
++			vadEnabled.SetWindowText( L"Use Silero VAD (experimental; speech only)" );
++	}
+ 
+ 	const BOOL enabled = runtimeAvailable && isChecked( vadEnabled ) ? TRUE : FALSE;
+ 	vadEnabled.EnableWindow( runtimeAvailable ? TRUE : FALSE );
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+@@ -102,6 +102,8 @@
+     <ClInclude Include="CircleIndicator.h" />
+     <ClInclude Include="AppState.h" />
+     <ClInclude Include="ModelCatalogue.h" />
++    <ClInclude Include="ModelDownloadPolicy.h" />
++    <ClInclude Include="WindowsModelDownloader.h" />
+     <ClInclude Include="CaptureDlg.h" />
+     <ClInclude Include="ModelAdvancedDlg.h" />
+     <ClInclude Include="Utils\TranslateCheckbox.h" />
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+@@ -31,6 +31,8 @@
+       <Filter>Header Files</Filter>
+     </ClInclude>
+     <ClInclude Include="ModelCatalogue.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="ModelDownloadPolicy.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="WindowsModelDownloader.h"><Filter>Header Files</Filter></ClInclude>
+     <ClInclude Include="AppState.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
+diff --git a/Examples/WhisperDesktop/WindowsModelDownloader.h b/Examples/WhisperDesktop/WindowsModelDownloader.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/WindowsModelDownloader.h
+@@ -0,0 +1,492 @@
++#pragma once
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#include <winhttp.h>
++#include <shlobj.h>
++#include <objbase.h>
++#include <array>
++#include <cerrno>
++#include <cstdint>
++#include <cwchar>
++#include <limits>
++#include <new>
++#include <string>
++#include <string_view>
++#include "ManagementLayer.h"
++#include "ModelCatalogue.h"
++#include "ModelDownloadPolicy.h"
++#include "WindowsFileHash.h"
++
++#pragma comment(lib, "winhttp.lib")
++#pragma comment(lib, "shell32.lib")
++#pragma comment(lib, "ole32.lib")
++
++namespace WhisperDesktop::WindowsModelDownloader
++{
++	enum class Status : std::uint8_t { Installed, AlreadyInstalled, Cancelled, Failed };
++
++	struct Result
++	{
++		Status status = Status::Failed;
++		HRESULT error = E_FAIL;
++		std::wstring path;
++		std::uint64_t bytes = 0;
++		ModelCatalogue::Verification verification = ModelCatalogue::Verification::InvalidCatalogueEntry;
++	};
++
++	using ProgressCallback = bool (*)( std::uint64_t received, std::uint64_t expected,
++		bool expectedKnown, void* context ) noexcept;
++
++	struct InternetHandle
++	{
++		HINTERNET value = nullptr;
++		InternetHandle() = default;
++		explicit InternetHandle( HINTERNET handle ) noexcept : value( handle ) { }
++		InternetHandle( const InternetHandle& ) = delete;
++		InternetHandle& operator=( const InternetHandle& ) = delete;
++		~InternetHandle() { if( value ) WinHttpCloseHandle( value ); }
++	};
++
++	struct TemporaryFile
++	{
++		HANDLE value = INVALID_HANDLE_VALUE;
++		std::wstring path;
++		bool keep = false;
++		~TemporaryFile()
++		{
++			if( value != INVALID_HANDLE_VALUE ) CloseHandle( value );
++			if( !keep && !path.empty() ) DeleteFileW( path.c_str() );
++		}
++	};
++
++	inline HRESULT lastError() noexcept
++	{
++		const DWORD error = GetLastError();
++		return HRESULT_FROM_WIN32( error == ERROR_SUCCESS ? ERROR_GEN_FAILURE : error );
++	}
++
++	inline bool createDirectory( const std::wstring& path, HRESULT& error ) noexcept
++	{
++		if( CreateDirectoryW( path.c_str(), nullptr ) ) return true;
++		const DWORD code = GetLastError();
++		if( code == ERROR_ALREADY_EXISTS )
++		{
++			const DWORD attributes = GetFileAttributesW( path.c_str() );
++			if( attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 )
++				return true;
++			error = HRESULT_FROM_WIN32( ERROR_DIRECTORY );
++			return false;
++		}
++		error = HRESULT_FROM_WIN32( code );
++		return false;
++	}
++
++	inline HRESULT modelDirectory( std::wstring& directory ) noexcept
++	{
++		directory.clear();
++		PWSTR knownFolder = nullptr;
++		const HRESULT hr = SHGetKnownFolderPath( FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &knownFolder );
++		if( FAILED(hr) ) return hr;
++		try
++		{
++			directory.assign( knownFolder );
++			CoTaskMemFree( knownFolder );
++			knownFolder = nullptr;
++			if( !directory.empty() && directory.back() != L'\\' ) directory.push_back( L'\\' );
++			directory += L"WhisperDesktop";
++			HRESULT error = S_OK;
++			if( !createDirectory( directory, error ) ) return error;
++			directory += L"\\Models";
++			if( !createDirectory( directory, error ) ) return error;
++			return S_OK;
++		}
++		catch( ... )
++		{
++			if( knownFolder ) CoTaskMemFree( knownFolder );
++			directory.clear();
++			return E_OUTOFMEMORY;
++		}
++	}
++
++	inline bool toWideUtf8( std::string_view value, std::wstring& result ) noexcept
++	{
++		result.clear();
++		if( value.empty() || value.size() > static_cast<std::size_t>((std::numeric_limits<int>::max)()) )
++			return false;
++		const int inputLength = static_cast<int>( value.size() );
++		const int required = MultiByteToWideChar( CP_UTF8, MB_ERR_INVALID_CHARS,
++			value.data(), inputLength, nullptr, 0 );
++		if( required <= 0 ) return false;
++		try
++		{
++			result.resize( static_cast<std::size_t>(required) );
++			if( MultiByteToWideChar( CP_UTF8, MB_ERR_INVALID_CHARS, value.data(),
++				inputLength, result.data(), required ) != required )
++			{
++				result.clear();
++				return false;
++			}
++			return true;
++		}
++		catch( ... ) { result.clear(); return false; }
++	}
++
++	inline HRESULT verifyFile( const ModelCatalogue::Record& record,
++		const std::wstring& path, std::uint64_t& bytes,
++		ModelCatalogue::Verification& verification ) noexcept
++	{
++		bytes = 0;
++		verification = ModelCatalogue::Verification::InvalidCatalogueEntry;
++		HANDLE file = CreateFileW( path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
++			OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr );
++		if( file == INVALID_HANDLE_VALUE ) return lastError();
++		LARGE_INTEGER size{};
++		if( !GetFileSizeEx( file, &size ) || size.QuadPart < 0 )
++		{
++			const HRESULT hr = lastError();
++			CloseHandle( file );
++			return hr;
++		}
++		bytes = static_cast<std::uint64_t>( size.QuadPart );
++		if( bytes < record.minimumBytes )
++		{
++			verification = ModelCatalogue::Verification::FileTooSmall;
++			CloseHandle( file );
++			return HRESULT_FROM_WIN32( ERROR_FILE_INVALID );
++		}
++		if( bytes > record.maximumBytes )
++		{
++			verification = ModelCatalogue::Verification::FileTooLarge;
++			CloseHandle( file );
++			return HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
++		}
++		std::uint32_t magic = 0;
++		DWORD read = 0;
++		const BOOL readOk = ReadFile( file, &magic, sizeof(magic), &read, nullptr );
++		const DWORD readError = readOk ? ERROR_SUCCESS : GetLastError();
++		CloseHandle( file );
++		if( !readOk ) return HRESULT_FROM_WIN32( readError );
++		if( read != sizeof(magic) )
++		{
++			verification = ModelCatalogue::Verification::FileTooSmall;
++			return HRESULT_FROM_WIN32( ERROR_BAD_FORMAT );
++		}
++		std::string digest;
++		const HRESULT hashHr = WindowsFileHash::sha256File( path, digest );
++		if( FAILED(hashHr) ) return hashHr;
++		verification = ModelCatalogue::verifyDownloadedModel( record, bytes, magic, digest );
++		if( verification != ModelCatalogue::Verification::Verified )
++			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
++		return S_OK;
++	}
++
++	inline HRESULT makeTemporaryFile( const std::wstring& target,
++		TemporaryFile& temporary )
++	{
++		for( unsigned attempt = 0; attempt < 8; ++attempt )
++		{
++			GUID guid{};
++			const HRESULT hr = CoCreateGuid( &guid );
++			if( FAILED(hr) ) return hr;
++			wchar_t guidText[40]{};
++			if( StringFromGUID2( guid, guidText, static_cast<int>(_countof(guidText)) ) == 0 )
++				return HRESULT_FROM_WIN32( ERROR_GEN_FAILURE );
++			temporary.path = target + L".part-" + guidText;
++			temporary.value = CreateFileW( temporary.path.c_str(), GENERIC_WRITE, 0,
++				nullptr, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_SEQUENTIAL_SCAN, nullptr );
++			if( temporary.value != INVALID_HANDLE_VALUE ) return S_OK;
++			const DWORD error = GetLastError();
++			if( error != ERROR_FILE_EXISTS && error != ERROR_ALREADY_EXISTS )
++				return HRESULT_FROM_WIN32( error );
++		}
++		return HRESULT_FROM_WIN32( ERROR_FILE_EXISTS );
++	}
++
++	inline HRESULT queryContentLength( HINTERNET request,
++		bool& known, std::uint64_t& expected ) noexcept
++	{
++		known = false;
++		expected = 0;
++		wchar_t header[64]{};
++		DWORD bytes = sizeof(header);
++		if( !WinHttpQueryHeaders( request, WINHTTP_QUERY_CONTENT_LENGTH,
++			WINHTTP_HEADER_NAME_BY_INDEX, header, &bytes, WINHTTP_NO_HEADER_INDEX ) )
++		{
++			const DWORD error = GetLastError();
++			if( error == ERROR_WINHTTP_HEADER_NOT_FOUND ) return S_OK;
++			return HRESULT_FROM_WIN32( error );
++		}
++		errno = 0;
++		wchar_t* end = nullptr;
++		const unsigned long long parsed = std::wcstoull( header, &end, 10 );
++		if( errno == ERANGE || end == header || end == nullptr || *end != 0 )
++			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
++		expected = static_cast<std::uint64_t>( parsed );
++		known = true;
++		return S_OK;
++	}
++
++	inline HRESULT writeChunk( HANDLE file, const BYTE* data, DWORD count ) noexcept
++	{
++		DWORD written = 0;
++		if( !WriteFile( file, data, count, &written, nullptr ) )
++			return lastError();
++		if( written != count ) return HRESULT_FROM_WIN32( ERROR_WRITE_FAULT );
++		return S_OK;
++	}
++
++	// Downloads only an immutable ModelCatalogue entry. The caller cannot supply a
++	// network URL or destination and an existing target is never replaced.
++	inline Result downloadAndInstall( std::string_view modelId,
++		const CancellationToken& cancellation, ProgressCallback progress = nullptr,
++		void* progressContext = nullptr ) noexcept
++	{
++		Result result;
++		try
++		{
++			const ModelCatalogue::Record* record = ModelCatalogue::findById( modelId );
++			if( record == nullptr || !ModelCatalogue::isValidRecord( *record ) ||
++				!ModelCatalogue::validateCatalogue() )
++			{
++				result.error = E_INVALIDARG;
++				return result;
++			}
++			if( cancellation.requested() )
++			{
++				result.status = Status::Cancelled;
++				result.error = HRESULT_FROM_WIN32( ERROR_CANCELLED );
++				return result;
++			}
++
++			std::wstring directory;
++			result.error = modelDirectory( directory );
++			if( FAILED(result.error) ) return result;
++			const std::string managedName = ModelCatalogue::managedFileName( *record );
++			std::wstring fileName;
++			if( managedName.empty() || !toWideUtf8( managedName, fileName ) )
++			{
++				result.error = E_INVALIDARG;
++				return result;
++			}
++			result.path = directory;
++			if( !result.path.empty() && result.path.back() != L'\\' )
++				result.path.push_back( L'\\' );
++			result.path += fileName;
++
++			const DWORD targetAttributes = GetFileAttributesW( result.path.c_str() );
++			if( targetAttributes != INVALID_FILE_ATTRIBUTES )
++			{
++				result.error = verifyFile( *record, result.path, result.bytes, result.verification );
++				if( SUCCEEDED(result.error) )
++				{
++					result.status = Status::AlreadyInstalled;
++					return result;
++				}
++				result.error = HRESULT_FROM_WIN32( ERROR_FILE_EXISTS );
++				return result;
++			}
++			const DWORD targetError = GetLastError();
++			if( targetError != ERROR_FILE_NOT_FOUND && targetError != ERROR_PATH_NOT_FOUND )
++			{
++				result.error = HRESULT_FROM_WIN32( targetError );
++				return result;
++			}
++
++			TemporaryFile temporary;
++			result.error = makeTemporaryFile( result.path, temporary );
++			if( FAILED(result.error) ) return result;
++
++			const std::string_view url( record->downloadUrl );
++			constexpr std::string_view trustedOrigin = "https://huggingface.co";
++			if( url.substr( 0, trustedOrigin.size() ) != trustedOrigin ||
++				url.size() <= trustedOrigin.size() || url[trustedOrigin.size()] != '/' )
++			{
++				result.error = E_INVALIDARG;
++				return result;
++			}
++			std::wstring requestPath;
++			if( !toWideUtf8( url.substr( trustedOrigin.size() ), requestPath ) )
++			{
++				result.error = HRESULT_FROM_WIN32( ERROR_NO_UNICODE_TRANSLATION );
++				return result;
++			}
++
++			InternetHandle session( WinHttpOpen( L"WhisperDesktop-ModelManager/1.0",
++				WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
++				WINHTTP_NO_PROXY_BYPASS, 0 ) );
++			if( !session.value ) { result.error = lastError(); return result; }
++			if( !WinHttpSetTimeouts( session.value, 15000, 15000, 10000, 10000 ) )
++			{
++				result.error = lastError();
++				return result;
++			}
++			DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
++			if( !WinHttpSetOption( session.value, WINHTTP_OPTION_REDIRECT_POLICY,
++				&redirectPolicy, sizeof(redirectPolicy) ) )
++			{
++				result.error = lastError();
++				return result;
++			}
++			InternetHandle connection( WinHttpConnect( session.value, L"huggingface.co",
++				INTERNET_DEFAULT_HTTPS_PORT, 0 ) );
++			if( !connection.value ) { result.error = lastError(); return result; }
++			InternetHandle request( WinHttpOpenRequest( connection.value, L"GET",
++				requestPath.c_str(), nullptr, WINHTTP_NO_REFERER,
++				WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE ) );
++			if( !request.value ) { result.error = lastError(); return result; }
++			const wchar_t headers[] = L"Accept: application/octet-stream\r\nAccept-Encoding: identity\r\n";
++			if( !WinHttpSendRequest( request.value, headers, static_cast<DWORD>(-1L),
++				WINHTTP_NO_REQUEST_DATA, 0, 0, 0 ) ||
++				!WinHttpReceiveResponse( request.value, nullptr ) )
++			{
++				result.error = lastError();
++				return result;
++			}
++
++			DWORD statusCode = 0;
++			DWORD statusBytes = sizeof(statusCode);
++			if( !WinHttpQueryHeaders( request.value,
++				WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
++				WINHTTP_HEADER_NAME_BY_INDEX, &statusCode, &statusBytes,
++				WINHTTP_NO_HEADER_INDEX ) )
++			{
++				result.error = lastError();
++				return result;
++			}
++			if( statusCode != HTTP_STATUS_OK )
++			{
++				result.error = HRESULT_FROM_WIN32( ERROR_BAD_NET_RESP );
++				return result;
++			}
++
++			bool lengthKnown = false;
++			std::uint64_t expectedLength = 0;
++			result.error = queryContentLength( request.value, lengthKnown, expectedLength );
++			if( FAILED(result.error) ) return result;
++			const auto declaredCheck = ModelDownloadPolicy::validateDeclaredLength(
++				*record, lengthKnown, expectedLength );
++			if( declaredCheck != ModelDownloadPolicy::ContentCheck::Accepted )
++			{
++				result.error = HRESULT_FROM_WIN32( ERROR_FILE_INVALID );
++				return result;
++			}
++			if( progress && !progress( 0, expectedLength, lengthKnown, progressContext ) )
++			{
++				result.status = Status::Cancelled;
++				result.error = HRESULT_FROM_WIN32( ERROR_CANCELLED );
++				return result;
++			}
++
++			std::array<BYTE, 256 * 1024> buffer{};
++			std::uint64_t received = 0;
++			for( ;; )
++			{
++				if( cancellation.requested() )
++				{
++					result.status = Status::Cancelled;
++					result.error = HRESULT_FROM_WIN32( ERROR_CANCELLED );
++					return result;
++				}
++				DWORD read = 0;
++				if( !WinHttpReadData( request.value, buffer.data(),
++					static_cast<DWORD>(buffer.size()), &read ) )
++				{
++					result.error = lastError();
++					return result;
++				}
++				if( read == 0 ) break;
++				if( received > (std::numeric_limits<std::uint64_t>::max)() - read )
++				{
++					result.error = HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
++					return result;
++				}
++				const std::uint64_t nextReceived = received + read;
++				const auto receivedCheck = ModelDownloadPolicy::validateReceivedBytes(
++					*record, nextReceived, lengthKnown, expectedLength );
++				if( receivedCheck != ModelDownloadPolicy::ContentCheck::Accepted )
++				{
++					result.error = HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
++					return result;
++				}
++				result.error = writeChunk( temporary.value, buffer.data(), read );
++				if( FAILED(result.error) ) return result;
++				received = nextReceived;
++				result.bytes = received;
++				if( progress && !progress( received, expectedLength, lengthKnown, progressContext ) )
++				{
++					result.status = Status::Cancelled;
++					result.error = HRESULT_FROM_WIN32( ERROR_CANCELLED );
++					return result;
++				}
++			}
++			const auto finalCheck = ModelDownloadPolicy::validateCompletedBytes(
++				*record, received, lengthKnown, expectedLength );
++			if( finalCheck != ModelDownloadPolicy::ContentCheck::Accepted )
++			{
++				result.error = HRESULT_FROM_WIN32( ERROR_HANDLE_EOF );
++				return result;
++			}
++			if( cancellation.requested() )
++			{
++				result.status = Status::Cancelled;
++				result.error = HRESULT_FROM_WIN32( ERROR_CANCELLED );
++				return result;
++			}
++			if( !FlushFileBuffers( temporary.value ) )
++			{
++				result.error = lastError();
++				return result;
++			}
++			CloseHandle( temporary.value );
++			temporary.value = INVALID_HANDLE_VALUE;
++
++			result.error = verifyFile( *record, temporary.path, result.bytes, result.verification );
++			if( FAILED(result.error) ) return result;
++			if( cancellation.requested() )
++			{
++				result.status = Status::Cancelled;
++				result.error = HRESULT_FROM_WIN32( ERROR_CANCELLED );
++				return result;
++			}
++			if( !MoveFileExW( temporary.path.c_str(), result.path.c_str(), MOVEFILE_WRITE_THROUGH ) )
++			{
++				const DWORD moveError = GetLastError();
++				if( moveError == ERROR_FILE_EXISTS || moveError == ERROR_ALREADY_EXISTS )
++				{
++					std::uint64_t existingBytes = 0;
++					ModelCatalogue::Verification existingVerification{};
++					const HRESULT existingHr = verifyFile(
++						*record, result.path, existingBytes, existingVerification );
++					if( SUCCEEDED(existingHr) )
++					{
++						result.status = Status::AlreadyInstalled;
++						result.bytes = existingBytes;
++						result.verification = existingVerification;
++						result.error = S_OK;
++						return result;
++					}
++				}
++				result.error = HRESULT_FROM_WIN32( moveError );
++				return result;
++			}
++			temporary.keep = true;
++			result.status = Status::Installed;
++			result.error = S_OK;
++			return result;
++		}
++		catch( const std::bad_alloc& )
++		{
++			result.status = Status::Failed;
++			result.error = E_OUTOFMEMORY;
++			return result;
++		}
++		catch( ... )
++		{
++			result.status = Status::Failed;
++			result.error = E_UNEXPECTED;
++			return result;
++		}
++	}
++}
+diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
+--- a/Tools/PortableTests/ManagementLayerTests.cpp
++++ b/Tools/PortableTests/ManagementLayerTests.cpp
+@@ -5,6 +5,7 @@
+ #include "../../Examples/WhisperDesktop/WhisperCppVulkanEngine.h"
+ #include "../../Examples/WhisperDesktop/TranscribeCppVulkanEngine.h"
+ #include "../../Examples/WhisperDesktop/ModelCatalogue.h"
++#include "../../Examples/WhisperDesktop/ModelDownloadPolicy.h"
+ #include <atomic>
+ #include <cstdio>
+ #include <string>
+@@ -464,9 +465,32 @@ static void testModelCatalogue()
+ 	CHECK(managedFileName(badPath).empty());
+ }
+ 
++
++static void testModelDownloadPolicy()
++{
++	using namespace WhisperDesktop::ModelCatalogue;
++	using namespace WhisperDesktop::ModelDownloadPolicy;
++	const Record& medium = *findById("whisper.medium");
++	CHECK( validateDeclaredLength(medium, false, 0) == ContentCheck::Accepted );
++	CHECK( validateDeclaredLength(medium, true, medium.minimumBytes) == ContentCheck::Accepted );
++	CHECK( validateDeclaredLength(medium, true, medium.maximumBytes) == ContentCheck::Accepted );
++	CHECK( validateDeclaredLength(medium, true, medium.minimumBytes - 1) == ContentCheck::DeclaredTooSmall );
++	CHECK( validateDeclaredLength(medium, true, medium.maximumBytes + 1) == ContentCheck::DeclaredTooLarge );
++	CHECK( validateReceivedBytes(medium, medium.maximumBytes, false, 0) == ContentCheck::Accepted );
++	CHECK( validateReceivedBytes(medium, medium.maximumBytes + 1, false, 0) == ContentCheck::ReceivedTooLarge );
++	CHECK( validateReceivedBytes(medium, 101, true, 100) == ContentCheck::BeyondDeclaredLength );
++	CHECK( validateCompletedBytes(medium, medium.minimumBytes, false, 0) == ContentCheck::Accepted );
++	CHECK( validateCompletedBytes(medium, medium.minimumBytes, true, medium.minimumBytes) == ContentCheck::Accepted );
++	CHECK( validateCompletedBytes(medium, medium.minimumBytes - 1, false, 0) == ContentCheck::DeclaredTooSmall );
++	CHECK( validateCompletedBytes(medium, medium.minimumBytes, true, medium.minimumBytes + 1) == ContentCheck::FinalLengthMismatch );
++	CHECK( validateCompletedBytes(medium, medium.maximumBytes + 1, false, 0) == ContentCheck::ReceivedTooLarge );
++}
++
+ int main()
+ {
+ 
++	testModelDownloadPolicy();
++
+ 	testModelCatalogue();
+ 	testCrispAsrProcessAdapter();
+ 	testVulkanEngineProcessAdapters();
