@@ -1699,3 +1699,13 @@ When resuming after a conversation interruption, first read the entire `ARCHITEC
 ### Next step
 
 Define and test the portable engine-backend capability/readiness contract before touching the Windows UI or process launch. Then prototype a separately built classic whisper.cpp CUDA CLI with the pinned v1.9.6 source, CUDA 12.4 and architecture 86. Validate actual GPU execution, runtime imports, manifest integrity and performance against the existing Vulkan CLI on identical audio/model/settings. Keep transcribe.cpp Windows CUDA deferred until proved. This audit changed documentation only; no CUDA implementation or GPU test is claimed.
+
+
+## Patch 79 — portable engine/backend capability contract (CI pending)
+
+- Added `Examples/WhisperDesktop/EngineBackend.h`, a WTL-free C++17 contract separating the three first-class engine families from compute backends and target platform. It deliberately does not reorder or alter persisted `EngineKind` / `EngineChoice` values.
+- Audited Windows capability matrix: Built-in Whisper = DirectCompute only; classic whisper.cpp = CPU/Vulkan/CUDA candidate; transcribe.cpp = CPU/Vulkan, with CUDA not supported for the Windows product path by the pinned upstream docs. Linux transcribe.cpp CUDA is represented as source-supported, not as a Windows app feature. CrispASR is excluded.
+- Runtime readiness states distinguish unsupported, missing binary, incompatible model, missing runtime, missing driver and missing device. CPU does not require GPU runtime/driver/device. The contract does not perform backend selection or fallback.
+- Added portable tests for the capability matrix and readiness outcomes. Registered the header in the Windows app project and filters; added it to `patches/expected-files.txt`; added Patch 79 to ordered clean replay.
+- Patch 79 source diff: `patches/79-engine-backend-capability-contract.patch`. No app UI, engine invocation, runtime DLL loading, Vulkan/DirectCompute behavior, default selection or package output was changed.
+- Validation is pending. The next step after CI is to connect build-manifest capability facts and live runtime probes to this contract, then prototype a separate pinned classic whisper.cpp CUDA CLI. Do not mark CUDA implemented until a Windows CUDA build and actual GPU inference pass.

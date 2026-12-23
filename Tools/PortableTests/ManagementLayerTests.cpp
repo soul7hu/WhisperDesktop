@@ -1,4 +1,5 @@
 #include "../../Examples/WhisperDesktop/ManagementLayer.h"
+#include "../../Examples/WhisperDesktop/EngineBackend.h"
 #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
 #include "../../Examples/WhisperDesktop/CrispAsrCommand.h"
 #include "../../Examples/WhisperDesktop/CrispAsrProcessAdapter.h"
@@ -486,8 +487,63 @@ static void testModelDownloadPolicy()
 	CHECK( validateCompletedBytes(medium, medium.maximumBytes + 1, false, 0) == ContentCheck::ReceivedTooLarge );
 }
 
+static void testEngineBackendCapabilityContract()
+{
+	using namespace WhisperDesktop::EngineBackend;
+	const auto windows = TargetPlatform::Windows;
+	const auto linux = TargetPlatform::Linux;
+
+	CHECK( supports( EngineFamily::BuiltinWhisper, ComputeBackend::DirectCompute, windows ) );
+	CHECK( !supports( EngineFamily::BuiltinWhisper, ComputeBackend::Cuda, windows ) );
+	CHECK( !supports( EngineFamily::BuiltinWhisper, ComputeBackend::Vulkan, windows ) );
+	CHECK( !supports( EngineFamily::BuiltinWhisper, ComputeBackend::Cpu, windows ) );
+	CHECK( supports( EngineFamily::WhisperCpp, ComputeBackend::Cpu, windows ) );
+	CHECK( supports( EngineFamily::WhisperCpp, ComputeBackend::Vulkan, windows ) );
+	CHECK( supports( EngineFamily::WhisperCpp, ComputeBackend::Cuda, windows ) );
+	CHECK( supports( EngineFamily::TranscribeCpp, ComputeBackend::Cpu, windows ) );
+	CHECK( supports( EngineFamily::TranscribeCpp, ComputeBackend::Vulkan, windows ) );
+	CHECK( !supports( EngineFamily::TranscribeCpp, ComputeBackend::Cuda, windows ) );
+	CHECK( supports( EngineFamily::TranscribeCpp, ComputeBackend::Cuda, linux ) );
+
+	CHECK( isGpuBackend( ComputeBackend::DirectCompute ) );
+	CHECK( !isGpuBackend( ComputeBackend::Cpu ) );
+	CHECK( isGpuBackend( ComputeBackend::Vulkan ) );
+	CHECK( isGpuBackend( ComputeBackend::Cuda ) );
+
+	Probe ready;
+	ready.binaryBuilt = true;
+	ready.runtimePresent = true;
+	ready.driverPresent = true;
+	ready.devicePresent = true;
+	ready.modelCompatible = true;
+	CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cuda, windows, ready ) == Readiness::Ready );
+
+	Probe missing = ready;
+	missing.binaryBuilt = false;
+	CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cuda, windows, missing ) == Readiness::BinaryMissing );
+	missing = ready; missing.modelCompatible = false;
+	CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cuda, windows, missing ) == Readiness::ModelIncompatible );
+	missing = ready; missing.runtimePresent = false;
+	CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cuda, windows, missing ) == Readiness::RuntimeMissing );
+	missing = ready; missing.driverPresent = false;
+	CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cuda, windows, missing ) == Readiness::DriverMissing );
+	missing = ready; missing.devicePresent = false;
+	CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cuda, windows, missing ) == Readiness::DeviceMissing );
+	CHECK( evaluate( EngineFamily::TranscribeCpp, ComputeBackend::Cuda, windows, ready ) == Readiness::Unsupported );
+
+	// CPU needs neither a GPU driver nor a GPU runtime/device.
+	Probe cpu; cpu.binaryBuilt = true; cpu.modelCompatible = true;
+	CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cpu, windows, cpu ) == Readiness::Ready );
+
+	// Built-in DirectCompute is still a separate, Windows-only backend.
+	Probe directCompute = ready; directCompute.driverPresent = false;
+	CHECK( evaluate( EngineFamily::BuiltinWhisper, ComputeBackend::DirectCompute, windows, directCompute ) == Readiness::DriverMissing );
+	CHECK( evaluate( EngineFamily::BuiltinWhisper, ComputeBackend::DirectCompute, linux, ready ) == Readiness::Unsupported );
+}
+
 int main()
 {
+	testEngineBackendCapabilityContract();
 
 	testModelDownloadPolicy();
 

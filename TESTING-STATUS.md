@@ -812,3 +812,11 @@ Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/ru
 - The subsequent CUDA feasibility review inspected the pinned upstream CMake/build configuration and current engine source/build/locator paths. It is source-review evidence only, not a build or GPU test.
 - Finding: classic whisper.cpp v1.9.6 has a credible Windows/MSVC CUDA path through `GGML_CUDA`; CUDA 12.4 with architecture 86 is a plausible RTX 3050 Ti prototype target. Built-in Whisper is DirectCompute-only. Pinned transcribe.cpp exposes `TRANSCRIBE_CUDA` but explicitly documents Linux + nvcc; its Windows guide covers CPU/Vulkan only, so Windows CUDA remains unproven and must not be presented as ready.
 - No application code, workflow build flags, package contents, engine defaults or runtime loading behavior changed during this audit. Next validation must be a separate classic whisper.cpp CUDA prototype while preserving the existing Vulkan binary.
+
+
+## Patch 79 — portable engine/backend capability contract (validation pending)
+
+- Added WTL-free capability/readiness matrix tests for the three first-class engines and their platform/backend combinations.
+- Tests cover unsupported engine/backend pairs, missing executable, model incompatibility, missing runtime, missing driver, missing device, and CPU readiness without GPU dependencies.
+- Added the new header to the Windows app project and filters; clean replay applies Patch 79 after Patch 78.
+- No CUDA build or GPU inference is part of Patch 79. Await Reliability workflow clean replay, source parity, Windows/MSVC and Linux ASan/UBSan results before accepting the contract.

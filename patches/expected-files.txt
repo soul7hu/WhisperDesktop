@@ -21,6 +21,7 @@ Examples/WhisperDesktop/CrispAsrCommand.h
 Examples/WhisperDesktop/CrispAsrEngineLocator.h
 Examples/WhisperDesktop/CrispAsrOptions.h
 Examples/WhisperDesktop/CrispAsrProcessAdapter.h
+Examples/WhisperDesktop/EngineBackend.h
 Examples/WhisperDesktop/EngineDispatcher.h
 Examples/WhisperDesktop/EngineManifest.h
 Examples/WhisperDesktop/ExternalProcessRunner.h

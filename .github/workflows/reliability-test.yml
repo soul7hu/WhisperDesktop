@@ -193,6 +193,7 @@ jobs:
           Apply-Patch 'patches/76-managed-model-catalogue.patch'
           Apply-Patch 'patches/77-managed-model-download-and-no-model-bundle.patch'
           Apply-Patch 'patches/78-model-manager-ui.patch'
+          Apply-Patch 'patches/79-engine-backend-capability-contract.patch'
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force

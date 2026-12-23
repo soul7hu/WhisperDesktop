@@ -1,0 +1,198 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH] Add portable engine backend capability contract
+
+diff --git a/Examples/WhisperDesktop/EngineBackend.h b/Examples/WhisperDesktop/EngineBackend.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/EngineBackend.h
+@@ -0,0 +1,95 @@
++#pragma once
++// Portable source-of-truth for which compute backends each first-class engine
++// can support, separate from whether a particular binary/runtime/device is ready.
++#include <cstdint>
++
++namespace WhisperDesktop { namespace EngineBackend
++{
++	enum class EngineFamily : std::uint8_t
++	{
++		BuiltinWhisper, WhisperCpp, TranscribeCpp
++	};
++
++	enum class ComputeBackend : std::uint8_t
++	{
++		DirectCompute, Cpu, Vulkan, Cuda
++	};
++
++	enum class TargetPlatform : std::uint8_t
++	{
++		Windows, Linux
++	};
++
++	enum class Readiness : std::uint8_t
++	{
++		Ready, Unsupported, BinaryMissing, ModelIncompatible,
++		RuntimeMissing, DriverMissing, DeviceMissing
++	};
++
++	struct Probe
++	{
++		bool binaryBuilt = false;
++		bool runtimePresent = false;
++		bool driverPresent = false;
++		bool devicePresent = false;
++		bool modelCompatible = false;
++	};
++
++	// This is the audited upstream/build capability matrix, not a runtime probe.
++	// CrispASR is legacy external compatibility and deliberately is not an engine family.
++	constexpr bool supports(
++		EngineFamily engine, ComputeBackend backend, TargetPlatform platform ) noexcept
++	{
++		if( engine == EngineFamily::BuiltinWhisper )
++			return platform == TargetPlatform::Windows &&
++				backend == ComputeBackend::DirectCompute;
++
++		if( backend == ComputeBackend::Cpu || backend == ComputeBackend::Vulkan )
++			return true;
++
++		if( backend == ComputeBackend::Cuda )
++		{
++			if( engine == EngineFamily::WhisperCpp )
++				return true;
++			// The pinned transcribe.cpp source documents CUDA as Linux + nvcc only.
++			return engine == EngineFamily::TranscribeCpp &&
++				platform == TargetPlatform::Linux;
++		}
++
++		return false;
++	}
++
++	constexpr bool isGpuBackend( ComputeBackend backend ) noexcept
++	{
++		return backend == ComputeBackend::DirectCompute ||
++			backend == ComputeBackend::Vulkan || backend == ComputeBackend::Cuda;
++	}
++
++	// Readiness is evaluated only after an engine/backend pair has been selected.
++	// This function never chooses a different backend or silently falls back.
++	constexpr Readiness evaluate(
++		EngineFamily engine, ComputeBackend backend, TargetPlatform platform,
++		const Probe& probe ) noexcept
++	{
++		if( !supports( engine, backend, platform ) )
++			return Readiness::Unsupported;
++		if( !probe.modelCompatible )
++			return Readiness::ModelIncompatible;
++		if( !probe.binaryBuilt )
++			return Readiness::BinaryMissing;
++
++		if( backend == ComputeBackend::Cpu )
++			return Readiness::Ready;
++
++		if( backend == ComputeBackend::Vulkan || backend == ComputeBackend::Cuda )
++		{
++			if( !probe.runtimePresent )
++				return Readiness::RuntimeMissing;
++		}
++		if( !probe.driverPresent )
++			return Readiness::DriverMissing;
++		if( !probe.devicePresent )
++			return Readiness::DeviceMissing;
++		return Readiness::Ready;
++	}
++} }
+diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
+--- a/Tools/PortableTests/ManagementLayerTests.cpp
++++ b/Tools/PortableTests/ManagementLayerTests.cpp
+@@ -1,4 +1,5 @@
+ #include "../../Examples/WhisperDesktop/ManagementLayer.h"
++#include "../../Examples/WhisperDesktop/EngineBackend.h"
+ #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
+ #include "../../Examples/WhisperDesktop/CrispAsrCommand.h"
+ #include "../../Examples/WhisperDesktop/CrispAsrProcessAdapter.h"
+@@ -486,8 +487,63 @@
+ 	CHECK( validateCompletedBytes(medium, medium.maximumBytes + 1, false, 0) == ContentCheck::ReceivedTooLarge );
+ }
+ 
++static void testEngineBackendCapabilityContract()
++{
++	using namespace WhisperDesktop::EngineBackend;
++	const auto windows = TargetPlatform::Windows;
++	const auto linux = TargetPlatform::Linux;
++
++	CHECK( supports( EngineFamily::BuiltinWhisper, ComputeBackend::DirectCompute, windows ) );
++	CHECK( !supports( EngineFamily::BuiltinWhisper, ComputeBackend::Cuda, windows ) );
++	CHECK( !supports( EngineFamily::BuiltinWhisper, ComputeBackend::Vulkan, windows ) );
++	CHECK( !supports( EngineFamily::BuiltinWhisper, ComputeBackend::Cpu, windows ) );
++	CHECK( supports( EngineFamily::WhisperCpp, ComputeBackend::Cpu, windows ) );
++	CHECK( supports( EngineFamily::WhisperCpp, ComputeBackend::Vulkan, windows ) );
++	CHECK( supports( EngineFamily::WhisperCpp, ComputeBackend::Cuda, windows ) );
++	CHECK( supports( EngineFamily::TranscribeCpp, ComputeBackend::Cpu, windows ) );
++	CHECK( supports( EngineFamily::TranscribeCpp, ComputeBackend::Vulkan, windows ) );
++	CHECK( !supports( EngineFamily::TranscribeCpp, ComputeBackend::Cuda, windows ) );
++	CHECK( supports( EngineFamily::TranscribeCpp, ComputeBackend::Cuda, linux ) );
++
++	CHECK( isGpuBackend( ComputeBackend::DirectCompute ) );
++	CHECK( !isGpuBackend( ComputeBackend::Cpu ) );
++	CHECK( isGpuBackend( ComputeBackend::Vulkan ) );
++	CHECK( isGpuBackend( ComputeBackend::Cuda ) );
++
++	Probe ready;
++	ready.binaryBuilt = true;
++	ready.runtimePresent = true;
++	ready.driverPresent = true;
++	ready.devicePresent = true;
++	ready.modelCompatible = true;
++	CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cuda, windows, ready ) == Readiness::Ready );
++
++	Probe missing = ready;
++	missing.binaryBuilt = false;
++	CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cuda, windows, missing ) == Readiness::BinaryMissing );
++	missing = ready; missing.modelCompatible = false;
++	CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cuda, windows, missing ) == Readiness::ModelIncompatible );
++	missing = ready; missing.runtimePresent = false;
++	CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cuda, windows, missing ) == Readiness::RuntimeMissing );
++	missing = ready; missing.driverPresent = false;
++	CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cuda, windows, missing ) == Readiness::DriverMissing );
++	missing = ready; missing.devicePresent = false;
++	CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cuda, windows, missing ) == Readiness::DeviceMissing );
++	CHECK( evaluate( EngineFamily::TranscribeCpp, ComputeBackend::Cuda, windows, ready ) == Readiness::Unsupported );
++
++	// CPU needs neither a GPU driver nor a GPU runtime/device.
++	Probe cpu; cpu.binaryBuilt = true; cpu.modelCompatible = true;
++	CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cpu, windows, cpu ) == Readiness::Ready );
++
++	// Built-in DirectCompute is still a separate, Windows-only backend.
++	Probe directCompute = ready; directCompute.driverPresent = false;
++	CHECK( evaluate( EngineFamily::BuiltinWhisper, ComputeBackend::DirectCompute, windows, directCompute ) == Readiness::DriverMissing );
++	CHECK( evaluate( EngineFamily::BuiltinWhisper, ComputeBackend::DirectCompute, linux, ready ) == Readiness::Unsupported );
++}
++
+ int main()
+ {
++	testEngineBackendCapabilityContract();
+ 
+ 	testModelDownloadPolicy();
+ 
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+@@ -115,6 +115,7 @@
+     <ClInclude Include="Utils\LanguageDropdown.h" />
+     <ClInclude Include="LoadModelDlg.h" />
+     <ClInclude Include="TranscribeDlg.h" />
++    <ClInclude Include="EngineBackend.h" />
+     <ClInclude Include="EngineDispatcher.h" />
+     <ClInclude Include="CrispAsrProcessAdapter.h" />
+     <ClInclude Include="VulkanChunkRunner.h" />
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+@@ -64,6 +64,7 @@
+     <ClInclude Include="TranscribeDlg.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
++    <ClInclude Include="EngineBackend.h"><Filter>Header Files</Filter></ClInclude>
+     <ClInclude Include="EngineDispatcher.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
