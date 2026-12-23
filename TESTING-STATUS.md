@@ -742,3 +742,17 @@ Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/ru
 - Windows was still building the optional whisper.cpp Vulkan CLI at the last check. The GGUF transcribe.cpp CLI, final binary collection/upload, and terminal workflow conclusion are pending. Do not mark Patch 75 fully CI-verified until every required job and step finishes successfully.
 - Build Examples workflow #17 also ran against this candidate: its main application build had passed, while the optional whisper.cpp Vulkan build was still running at the last check.
 - Initial Reliability #394 replay failure and its cause are retained above; #395 is the corrected candidate run.
+
+
+## Patch 75 — fully CI-validated
+
+- Reliability workflow [#395](https://github.com/soul7hu/WhisperDesktop/actions/runs/51307923041) passed its Windows x64 job (28/28 steps) and Linux ASan/UBSan job (14/14 steps) against corrected candidate `1243e06fb9e2f8a832e846900ee17e7e30f01058`.
+- Build Examples [#17](https://github.com/soul7hu/WhisperDesktop/actions/runs/51307923026) passed all 20 steps, including main app, both optional Vulkan CLIs, ZIP verification and release artifact upload.
+- Patch 75 engine readiness is now hosted-CI validated; live device/GPU/audio testing remains separate.
+
+## Patch 76 — model catalogue verification tests (CI pending)
+
+- Added the WTL-free `ModelCatalogue.h` with seven immutable GGML catalogue entries pinned to a single Hugging Face revision, full SHA-256 values, source attribution and MIT licence metadata.
+- Management-layer tests cover uniqueness, record integrity, pinned URL/revision enforcement, valid file naming, file-size bounds, magic/format checks, full digest matching and rejection of invalid records.
+- Windows app project/filter registration and clean-patch replay were updated. The reliability workflow applies Patch 76 after Patch 75.
+- CI must pass clean replay, source parity, Windows/MSVC and Linux ASan/UBSan before this foundation is accepted. No download/install/UI/removal result is claimed yet.

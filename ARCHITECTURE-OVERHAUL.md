@@ -725,3 +725,21 @@ This status supersedes earlier dated "Next stage" / "pending" notes when they co
 - Reliability workflow #394 (51306980922) passed the full Linux ASan/UBSan job, including the expanded management-layer preflight matrix.
 - Its Windows job passed the portable regression suite and tool setup, then stopped at the clean-source replay of Patch 75: the second TranscribeDlg.cpp hunk could not be matched after the preceding helper insertion. No Windows application compilation was reached, so this was a patch-replay failure, not a confirmed product compile failure.
 - Corrected patches/75-engine-readiness-preflight.patch by merging the helper insertion and the adjacent control-refresh edit into one contiguous hunk. The remaining Patch 75 hunks and source changes are preserved. A new full reliability run is required before this item can be marked validated.
+
+
+## Patch 75 closeout — engine readiness preflight (December 23, 2026)
+
+- Patch 75 corrected source candidate: `1243e06fb9e2f8a832e846900ee17e7e30f01058`.
+- Reliability workflow [#395](https://github.com/soul7hu/WhisperDesktop/actions/runs/51307923041) completed successfully. Windows job `158499286604` passed all 28 steps; Linux ASan/UBSan job `158499287220` passed all 14 steps.
+- The Windows run replayed patches 01–75 from the pinned clean baseline, passed exact source parity, the portable/DTW/ATL/DirectCompute/editor suites, application and interop builds, both optional Vulkan CLI builds, and uploaded both source and x64 artifacts.
+- Build Examples workflow [#17](https://github.com/soul7hu/WhisperDesktop/actions/runs/51307923026) also completed successfully (20 steps), including the app, both optional Vulkan CLI builds, package verification and release-ready artifact upload.
+- Patch 75 is now fully hosted-CI validated. Real Windows UI behavior, the physical GPU runtime, and representative real-audio inference remain separate device acceptance checks.
+
+## Patch 76 — checksum-pinned model catalogue contract (implementation candidate)
+
+- Added `Examples/WhisperDesktop/ModelCatalogue.h`, a WTL-free C++17 metadata and integrity contract. The first catalogue contains seven Whisper GGML entries: Tiny English-only, Base, Base Q5_1, Small, Small Q8_0, Medium, and Medium Q5_0.
+- Every source URL is pinned to Hugging Face repository revision `0b364b566045a405be7225ee1e415a073e04da77`; entries include stable IDs, source attribution, MIT licence metadata, SHA-256, expected file-format magic and conservative file-size bounds.
+- The portable validation rejects unsafe filenames, mutable/unapproved download URLs, changed revisions or licence metadata, malformed digests, duplicate catalogue identities, truncated/oversized files, wrong model format and mismatched SHA-256. Managed filenames include a digest prefix to avoid overwriting unrelated model versions.
+- Added management-layer regression tests and Visual Studio project/filter registration. The clean reliability workflow now applies `patches/76-managed-model-catalogue.patch` after Patch 75.
+- Scope boundary: this is catalogue metadata and a portable verification contract only. It does not download, install, remove or change the selected model yet. Existing manual GGUF/Persian-tuned model paths remain outside the starter catalogue; CrispASR keeps its current separate opt-in download settings.
+- Next Model Manager increments: safe cancellable download to a sibling temporary file, full SHA-256 and GGML/GGUF validation, atomic first-install publication, managed inventory/removal that never touches manually selected paths or the active model, and a Windows UI to inspect/use/import managed models. Do not start that lifecycle wiring until this patch passes clean replay, source parity, Windows/MSVC and Linux ASan/UBSan.

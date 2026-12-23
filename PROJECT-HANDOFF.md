@@ -1525,3 +1525,20 @@ Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/511
 - The existing `WhisperModel` loader performs the real GGML/GGUF parsing and model validation; the application-level format probe only checks file magic. The engine manifest validates packaged CLI executables, not model files. Do not mistake either for a model catalogue or a full downloaded-model checksum.
 - No unified installed-model catalogue, metadata/licence index, atomic model installer, or managed model update/removal UI was found in the current tree. The next implementation should define stable model IDs and metadata, catalog installed/manual paths without moving them, and add explicit opt-in download/provisioning with checksum/format verification and staged atomic install. Keep model catalogue persistence isolated from the existing per-engine selection settings.
 - Do not begin the model-manager product patch until Reliability #395 is terminal and passes. The full roadmap remains mandatory first reading for every later stage.
+
+
+## Patch 75 — final CI closeout (December 23, 2026)
+
+- Corrected product candidate: `1243e06fb9e2f8a832e846900ee17e7e30f01058`.
+- Reliability run [#395](https://github.com/soul7hu/WhisperDesktop/actions/runs/51307923041) is terminal success. Windows job `158499286604`: 28/28 steps succeeded, including clean replay through Patch 75, exact source parity, native app/interop builds, both optional Vulkan CLIs and both artifact uploads. Linux job `158499287220`: 14/14 steps succeeded under ASan/UBSan.
+- Build Examples [#17](https://github.com/soul7hu/WhisperDesktop/actions/runs/51307923026) is terminal success, all 20 steps. Main app, classic whisper.cpp Vulkan CLI, GGUF transcribe.cpp Vulkan CLI, package verification and release artifact upload all completed.
+- The initial Patch 75 replay-only failure remains historical; the corrected #395 result is authoritative. No merge, tag or release publication was performed.
+
+## Model Manager — Patch 76 catalogue foundation
+
+- Product source chain: initial catalogue commit `1f6b77fb866ce69ca641ebd29a8a68952f1ce912`, validator hardening `d619edca8dc283150b2d6bb8e6e801b6e7d78262`, duplicate-declaration cleanup `253d477c8fe48d2318a3706ddc0b05d5721f6565`. The branch candidate's final patch/handoff commit is recorded after CI starts.
+- `ModelCatalogue.h` defines seven stable, pinned Whisper GGML entries with a full SHA-256, model-format magic, source revision/page, MIT licence ID/link, and minimum/maximum accepted size. Pinned file URLs cannot drift silently to a newer model; a hash mismatch rejects the file.
+- Added portable tests covering catalogue uniqueness, URL/revision/licence checks, safe filenames, the seven catalogue IDs, case-insensitive digest verification, wrong magic/format, truncated and oversized files, bad digests and deterministic digest-qualified managed filenames.
+- The file is registered in the Windows app project/filter and in `patches/expected-files.txt`; Patch 76's numbered replay patch deliberately omits the expected-files manifest mutation because the workflow stages the candidate manifest before applying patches.
+- This is the catalogue/integrity foundation only. Do not claim that downloading, installation, UI, inventory or removal has been implemented. Those are the next Model Manager increments after Patch 76 is green.
+- Preserve the user's currently selected `modelPath/modelImpl`, arbitrary manually selected GGUF/Persian model paths, and CrispASR model/backend/auto-download settings. The starter catalogue only describes verified official Whisper GGML assets.
