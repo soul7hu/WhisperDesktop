@@ -2,11 +2,12 @@ diff --git a/Examples/WhisperDesktop/ModelCatalogue.h b/Examples/WhisperDesktop/
 new file mode 100644
 --- /dev/null
 +++ b/Examples/WhisperDesktop/ModelCatalogue.h
-@@ -0,0 +1,185 @@
+@@ -0,0 +1,186 @@
 +#pragma once
 +// Immutable, checksum-pinned model catalogue metadata and portable install checks.
 +// The actual model parser remains Whisper::loadModel; this file never loads weights.
 +#include <array>
++#include <cstddef>
 +#include <cstdint>
 +#include <string>
 +#include <string_view>
