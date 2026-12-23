@@ -1823,3 +1823,11 @@ Define and test the portable engine-backend capability/readiness contract before
 ## Patch 80 replay-parity correction — 2026-12-23
 
 Reliability run #440 (`51449234148`, diagnostic commit `b85167538bb3b970870d9d3c6a2ae0e24da710a9`) confirmed the clean replay mismatch was confined to `Tools/PortableTests/ManagementLayerTests.cpp`: branch line 545 contained the 40-line `testEngineBackendSelectionMapping()` function while clean replay had `int main()` at that location (branch 1269 lines vs replay 1228). Patch 80 had already moved equivalent regression coverage into compile-time `static_assert` checks in `EngineBackendSelection.h`, but the obsolete runtime function and its `main()` call remained in the branch and were not part of the patch. Removed that duplicate function and registration in commit `1385382634a6b54481f194a9a6dc5ac1c49dc693`. The compile-time assertions remain the authoritative mapping regression coverage. Run #440's Linux ASan/UBSan job passed; Windows failed only at source parity before MSVC build. Patch 80 is still pending a fresh full replay/parity/build validation on the corrected and docs-updated HEAD. Patch 81 remains blocked.
+
+
+## Patch 80 validation completed — 2026-12-23
+
+After removing the obsolete duplicate runtime mapping test, final validation at commit `6212a3fb549e5a802cc75c53efa5ea0bd5afa66c` passed:
+- Reliability run #441: https://github.com/soul7hu/WhisperDesktop/actions/runs/51449809626 — overall **success**. Windows clean-source patch replay/parity and validation/build job **passed**; Windows portable tests passed; Linux AddressSanitizer/UBSan job **passed**, including portable, management-layer, Stage 3 and engine-manifest tests.
+- Build Examples #62: https://github.com/soul7hu/WhisperDesktop/actions/runs/51449809705 — overall **success**. Release x64 app build and bundled whisper.cpp Vulkan + transcribe.cpp GGUF Vulkan build/package checks passed; release artifacts were uploaded.
+Patch 80's replay mismatch is resolved. Patch 80 is validated on this commit. No runtime engine mapping behavior was changed by the cleanup; mapping regression checks remain compile-time assertions. Note: this CI result is a clean build/test validation, not real-device CUDA/Vulkan inference acceptance. Patch 81 may proceed according to the roadmap.
