@@ -1,5 +1,6 @@
 #include "../../Examples/WhisperDesktop/ManagementLayer.h"
 #include "../../Examples/WhisperDesktop/EngineBackend.h"
+#include "../../Examples/WhisperDesktop/EngineBackendSelection.h"
 #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
 #include "../../Examples/WhisperDesktop/CrispAsrCommand.h"
 #include "../../Examples/WhisperDesktop/CrispAsrProcessAdapter.h"
@@ -541,9 +542,50 @@ static void testEngineBackendCapabilityContract()
 	CHECK( evaluate( EngineFamily::BuiltinWhisper, ComputeBackend::DirectCompute, linux, ready ) == Readiness::Unsupported );
 }
 
+static void testEngineBackendSelectionMapping()
+{
+	using namespace WhisperDesktop;
+	using namespace EngineBackend;
+	using namespace EngineBackendSelection;
+	const auto windows = TargetPlatform::Windows;
+	const auto linux = TargetPlatform::Linux;
+
+	const Mapping builtin = mapEngineKind( EngineKind::BuiltinWhisper );
+	CHECK( builtin.mapped() && builtin.engine == EngineFamily::BuiltinWhisper && builtin.backend == ComputeBackend::DirectCompute );
+	const Mapping classic = mapEngineKind( EngineKind::WhisperCppVulkan );
+	CHECK( classic.mapped() && classic.engine == EngineFamily::WhisperCpp && classic.backend == ComputeBackend::Vulkan );
+	const Mapping gguf = mapEngineKind( EngineKind::TranscribeCppVulkan );
+	CHECK( gguf.mapped() && gguf.engine == EngineFamily::TranscribeCpp && gguf.backend == ComputeBackend::Vulkan );
+	CHECK( mapEngineKind( EngineKind::CrispAsr ).status == MappingStatus::ExternalEngine );
+	CHECK( mapEngineKind( EngineKind::Count ).status == MappingStatus::InvalidEngine );
+
+	CHECK( mapEngineChoice( EngineChoice::BuiltinWhisper ).mapped() );
+	CHECK( mapEngineChoice( EngineChoice::WhisperCppVulkan ).backend == ComputeBackend::Vulkan );
+	CHECK( mapEngineChoice( EngineChoice::TranscribeCppVulkan ).engine == EngineFamily::TranscribeCpp );
+	CHECK( mapEngineChoice( EngineChoice::AutoVulkan ).status == MappingStatus::EnginePolicyRequiresPlanning );
+	CHECK( mapEngineChoice( EngineChoice::CrispAsr ).status == MappingStatus::ExternalEngine );
+	CHECK( mapEngineChoice( EngineChoice::Legacy ).status == MappingStatus::LegacyChoiceRequiresResolution );
+
+	CHECK( mapBackendRequest( EngineFamily::WhisperCpp, BackendRequest::Automatic, windows ).status == MappingStatus::BackendPolicyRequiresResolution );
+	const Mapping cuda = mapBackendRequest( EngineFamily::WhisperCpp, BackendRequest::Cuda, windows );
+	CHECK( cuda.mapped() && cuda.backend == ComputeBackend::Cuda );
+	CHECK( mapBackendRequest( EngineFamily::TranscribeCpp, BackendRequest::Cuda, windows ).status == MappingStatus::UnsupportedBackend );
+	CHECK( mapBackendRequest( EngineFamily::TranscribeCpp, BackendRequest::Cuda, linux ).mapped() );
+	CHECK( mapBackendRequest( EngineFamily::BuiltinWhisper, BackendRequest::Cpu, windows ).status == MappingStatus::UnsupportedBackend );
+	CHECK( mapBackendRequest( EngineFamily::BuiltinWhisper, BackendRequest::DirectCompute, windows ).mapped() );
+
+	// Persisted registry values are unchanged by this mapping layer.
+	CHECK( static_cast<std::uint8_t>( EngineChoice::BuiltinWhisper ) == 0 );
+	CHECK( static_cast<std::uint8_t>( EngineChoice::AutoVulkan ) == 1 );
+	CHECK( static_cast<std::uint8_t>( EngineChoice::WhisperCppVulkan ) == 2 );
+	CHECK( static_cast<std::uint8_t>( EngineChoice::TranscribeCppVulkan ) == 3 );
+	CHECK( static_cast<std::uint8_t>( EngineChoice::CrispAsr ) == 4 );
+}
+
 int main()
 {
 	testEngineBackendCapabilityContract();
+	testEngineBackendSelectionMapping();
 
 	testModelDownloadPolicy();
 

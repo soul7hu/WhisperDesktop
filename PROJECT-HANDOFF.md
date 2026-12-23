@@ -1720,3 +1720,13 @@ Define and test the portable engine-backend capability/readiness contract before
 - Next planned patch: portable mapping from existing engine choices to engine family + compute backend, preserving persisted enum values and keeping Auto Vulkan (engine-selection policy) separate from compute-backend Auto. Add tests for mapping, unsupported combinations, and explicit backend readiness failure/no silent fallback. After that, prototype a separate Windows CUDA-enabled classic whisper.cpp executable; do not disturb the current Vulkan binary.
 - Runtime DLL discovery must scan the selected CUDA root and relevant subdirectories, identify architecture/version, and recursively resolve only DLLs required by the actual executable's imports. Do not load every DLL. Do not copy or bundle the NVIDIA driver interface. CUDA 12.4 / architecture 86 remains a plausible prototype target, not a validated local build.
 - Resume only after rereading the complete architecture roadmap, this handoff and audit record; inspect branch HEAD and latest CI. Keep every implementation and validation outcome in these documents. No need to wait for user prompting between safe, independently verifiable steps.
+
+
+## Patch 80 — engine/backend selection mapping (December 23, 2026; CI pending)
+
+- Added EngineBackendSelection.h as a pure C++17 mapping layer. It maps concrete existing engine kinds and persisted choices to the Patch 79 engine/backend contract without changing registry values or runtime execution.
+- Built-in → DirectCompute; classic whisper.cpp → Vulkan; transcribe.cpp → Vulkan. CrispASR is marked external, outside the three first-class bundled engines.
+- AutoVulkan is an engine-planning policy; it is not a backend. Legacy must be resolved by existing migration logic. Backend Automatic is deliberately unresolved. Explicit unsupported requests return a distinct status; no fallback is performed.
+- Added portable tests for mappings, policy statuses, unsupported pairs and unchanged persisted numeric values. Registered the header in the Windows project and filters; added it to expected source files and ordered clean replay as Patch 80.
+- CI pending: Reliability clean replay/source parity, Windows/MSVC and Linux ASan/UBSan; Build Examples. Do not wire this into UI or dispatch until these pass.
+- Next: add a pure readiness-aware backend selection policy consuming per-binary build capability and live probes, then prototype a separate classic whisper.cpp CUDA CLI. Keep current DirectCompute/Vulkan paths untouched.

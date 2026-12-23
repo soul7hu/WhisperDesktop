@@ -829,3 +829,11 @@ Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/ru
 - Build Examples [#38](https://github.com/soul7hu/WhisperDesktop/actions/runs/51430508704): 20 successful steps; one conditional step was skipped; no failures. Main release x64 build and optional whisper.cpp Vulkan build completed.
 - Patch 79 is CI-validated. This is not a CUDA build, runtime scan, GPU inference or performance result. Existing Vulkan and Built-in DirectCompute paths were not modified by the capability contract.
 - Next implementation needs dedicated mapping tests, backend-specific CUDA process parsing/device selection, backend-aware checkpoint identity and child-process-only runtime environment. Real RTX 3050 Ti inference and same-input CUDA/Vulkan benchmark remain mandatory before any default change.
+
+
+## Patch 80 — engine/backend mapping tests (CI pending)
+
+- Added portable tests for concrete engine-kind and persisted-choice mappings into the Patch 79 engine-family/backend types.
+- Tests verify Built-in/DirectCompute, classic whisper.cpp/Vulkan, transcribe.cpp/Vulkan, external CrispASR exclusion, AutoVulkan policy separation, Legacy resolution requirement, backend Automatic separation, unsupported Windows transcribe.cpp CUDA and unsupported Built-in CPU.
+- Asserted persisted EngineChoice values remain 0–4. No registry migration or UI/runtime dispatch changed.
+- Reliability and Build Examples must pass clean patch replay, exact source parity, Windows/MSVC and Linux ASan/UBSan before Patch 80 is accepted.

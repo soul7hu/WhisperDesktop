@@ -843,3 +843,11 @@ This status supersedes earlier dated "Next stage" / "pending" notes when they co
 - The engine locator and package manifest currently identify Vulkan binaries at fixed paths. Add a backend-aware manifest/locator mapping while preserving SHA-256 verification and keeping the Vulkan executable/package path unchanged.
 - Next implementation slice: introduce a portable explicit engine-choice-to-(engine family, compute backend) mapping and backend-aware executable identity. Preserve legacy persisted engine choice values; keep Auto Vulkan policy distinct from compute-backend Auto. Add deterministic tests for unsupported choices and explicit-backend failure without silent fallback. Then build a separate pinned classic whisper.cpp CUDA CLI and derive its runtime dependency closure from the actual PE imports.
 - No CUDA scanner, CUDA executable, CUDA UI, CUDA runtime loader, real-device inference or benchmark is implemented by Patch 79 or this review. Keep transcribe.cpp Windows CUDA deferred; preserve Built-in DirectCompute and both Vulkan paths.
+
+
+## Patch 80 — engine/backend selection mapping (CI pending)
+
+- Added a WTL-free mapping layer between existing concrete engine choices and the Patch 79 engine-family/compute-backend contract.
+- Built-in Whisper maps to DirectCompute; classic whisper.cpp maps to Vulkan; transcribe.cpp maps to Vulkan. CrispASR is explicitly external and outside the three-engine bundled contract.
+- AutoVulkan remains an engine-planning policy, not a backend. Legacy choices require existing settings resolution. Backend Automatic remains unresolved for a separate readiness-aware policy. Explicit unsupported requests return UnsupportedBackend and never fall back.
+- Persisted EngineChoice values are unchanged. This mapping is not wired into UI, dispatch, runtime probes or process launch. Patch 80 CI is pending.
