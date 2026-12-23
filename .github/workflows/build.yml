@@ -2,7 +2,7 @@ name: Build Examples
 
 on:
   push:
-    branches: [ master ]
+    branches: [ master, test/reliability-patches ]
   workflow_dispatch:
   release:
     types: [ published ]
@@ -18,12 +18,13 @@ env:
 
 jobs:
   build:
-    name: Build WhisperDesktop & main (Release x64)
+    name: Build and package WhisperDesktop (Release x64)
     runs-on: windows-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Setup .NET SDK (for CompressShaders tool)
         uses: actions/setup-dotnet@v6
@@ -35,50 +36,225 @@ jobs:
         with:
           vs-version: 'latest'
 
-      - name: Build ComputeShaders project
+      - name: Restore native WebView2 SDK
         shell: pwsh
-        run: msbuild ComputeShaders\ComputeShaders.vcxproj /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m
+        run: |
+          nuget restore Examples\WhisperDesktop\packages.config -PackagesDirectory packages -NonInteractive
+          if ($LASTEXITCODE -ne 0) { throw 'NuGet restore for the WebView2 native SDK failed.' }
 
-      - name: Run CompressShaders tool
-        shell: pwsh
-        run: dotnet run --project Tools\CompressShaders\CompressShaders.csproj -c Release
-
-      - name: Build WhisperDesktop and main examples
-        shell: pwsh
-        run: >
-          msbuild ${{ env.SOLUTION }}
-          /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m
-          '/t:Examples\WhisperDesktop;Examples\main'
-          /p:BuildProjectReferences=true
-
-      - name: Collect binaries
+      - name: Download and verify ONNX Runtime and Silero VAD
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $out = "${{ github.workspace }}\artifacts"
+          $upstream = Get-Content (Join-Path $env:GITHUB_WORKSPACE '.github/upstream-sources.json') -Raw | ConvertFrom-Json
+          $onnxPin = $upstream.buildPins.onnxRuntime
+          $vadPin = $upstream.buildPins.sileroVad
+          $packageDir = Join-Path $env:GITHUB_WORKSPACE 'packages\onnxruntime'
+          $extractDir = Join-Path $env:RUNNER_TEMP 'onnxruntime-sdk'
+          $archive = Join-Path $env:RUNNER_TEMP ([string]$onnxPin.asset)
+          $onnxUrl = "https://github.com/$($onnxPin.repository)/releases/download/v$($onnxPin.version)/$($onnxPin.asset)"
+          Invoke-WebRequest $onnxUrl -OutFile $archive
+          $archiveSize = (Get-Item -LiteralPath $archive).Length
+          if ($archiveSize -ne [long]$onnxPin.assetSizeBytes) { throw "ONNX Runtime archive size mismatch: $archiveSize" }
+          $expectedSdkHash = ([string]$onnxPin.sha256).ToLowerInvariant()
+          $actualSdkHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSdkHash -ne $expectedSdkHash) { throw "ONNX Runtime SDK SHA-256 mismatch: $actualSdkHash" }
+          Remove-Item $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
+          Expand-Archive -LiteralPath $archive -DestinationPath $extractDir -Force
+
+          $header = Get-ChildItem -LiteralPath $extractDir -Filter 'onnxruntime_cxx_api.h' -Recurse -File | Select-Object -First 1
+          $importLib = Get-ChildItem -LiteralPath $extractDir -Filter 'onnxruntime.lib' -Recurse -File | Select-Object -First 1
+          $runtimeDll = Get-ChildItem -LiteralPath $extractDir -Filter 'onnxruntime.dll' -Recurse -File | Select-Object -First 1
+          if ($null -eq $header -or $null -eq $importLib -or $null -eq $runtimeDll) {
+            throw 'The downloaded ONNX Runtime SDK is missing its C++ header, import library, or runtime DLL.'
+          }
+
+          $includeDir = $header.Directory.FullName
+          $libDir = $importLib.Directory.FullName
+          New-Item -ItemType Directory -Force -Path $packageDir | Out-Null
+          $normalizedInclude = Join-Path $packageDir 'include'
+          $normalizedLib = Join-Path $packageDir 'lib'
+          New-Item -ItemType Directory -Force -Path $normalizedInclude, $normalizedLib | Out-Null
+          Copy-Item (Join-Path $includeDir '*') $normalizedInclude -Recurse -Force
+          Copy-Item $importLib.FullName $normalizedLib -Force
+          Get-ChildItem -LiteralPath $libDir -Filter '*.dll' -File | Copy-Item -Destination $normalizedLib -Force
+
+          if (-not (Test-Path (Join-Path $normalizedInclude 'onnxruntime_cxx_api.h')) -or
+              -not (Test-Path (Join-Path $normalizedLib 'onnxruntime.lib')) -or
+              -not (Test-Path (Join-Path $normalizedLib 'onnxruntime.dll'))) {
+            throw 'Normalized ONNX Runtime SDK files are incomplete.'
+          }
+
+          $vadModel = Join-Path $env:RUNNER_TEMP 'silero_vad.onnx'
+          $vadUrl = "https://raw.githubusercontent.com/$($vadPin.repository)/$($vadPin.tag)/$($vadPin.modelPath)"
+          Invoke-WebRequest $vadUrl -OutFile $vadModel
+          $expectedVadHash = ([string]$vadPin.sha256).ToLowerInvariant()
+          $actualVadHash = (Get-FileHash -LiteralPath $vadModel -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualVadHash -ne $expectedVadHash) { throw "Silero model SHA-256 mismatch: $actualVadHash" }
+          Write-Host "Verified ONNX Runtime $($onnxPin.version) and Silero VAD $($vadPin.tag)."
+
+      - name: Build ComputeShaders project
+        shell: pwsh
+        run: |
+          msbuild ComputeShaders\ComputeShaders.vcxproj /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m
+          if ($LASTEXITCODE -ne 0) { throw 'ComputeShaders build failed.' }
+
+      - name: Run CompressShaders tool
+        shell: pwsh
+        run: |
+          dotnet run --project Tools\CompressShaders\CompressShaders.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'CompressShaders failed.' }
+
+      - name: Build WhisperDesktop and main examples
+        shell: pwsh
+        run: |
+          msbuild ${{ env.SOLUTION }} /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m '/t:Examples\WhisperDesktop;Examples\main' /p:BuildProjectReferences=true
+          if ($LASTEXITCODE -ne 0) { throw 'WhisperDesktop or main example build failed.' }
+
+      - name: Build whisper.cpp Vulkan tool (optional engine)
+        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/test/reliability-patches'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manifest = Get-Content (Join-Path $env:GITHUB_WORKSPACE '.github/upstream-sources.json') -Raw | ConvertFrom-Json
+          $pin = $manifest.buildPins.whisperCpp
+          $repository = [string]$pin.repository
+          $tag = [string]$pin.tag
+          $expectedCommit = [string]$pin.commit
+          $dest = Join-Path $env:RUNNER_TEMP 'vulkan-engine'
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          choco install vulkan-sdk -y --no-progress
+          $sdk = Get-ChildItem 'C:\VulkanSDK' -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          if ($null -eq $sdk) { throw 'Vulkan SDK was not installed' }
+          $env:VULKAN_SDK = $sdk.FullName
+          $env:Path = "$($sdk.FullName)\Bin;$env:Path"
+          $src = Join-Path $env:RUNNER_TEMP 'whisper.cpp'
+          git clone --depth 1 --branch $tag "https://github.com/$repository.git" $src
+          if ($LASTEXITCODE -ne 0) { throw 'Could not clone the pinned whisper.cpp release' }
+          Set-Location $src
+          $actualCommit = (git rev-parse HEAD).Trim()
+          if ($actualCommit -ne $expectedCommit) { throw "Unexpected whisper.cpp commit: $actualCommit" }
+          cmake -B build -A x64 -DGGML_VULKAN=ON -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_EXAMPLES=ON -DWHISPER_BUILD_TESTS=OFF -DGGML_NATIVE=OFF -DGGML_AVX512=OFF -DGGML_AVX2=OFF -DGGML_AVX=OFF -DGGML_SSE42=OFF
+          if ($LASTEXITCODE -ne 0) { throw 'whisper.cpp CMake configure failed' }
+          cmake --build build --config Release --target whisper-cli -j 4
+          if ($LASTEXITCODE -ne 0) { throw 'whisper.cpp CLI build failed' }
+          $exe = Get-ChildItem build -Recurse -Filter whisper-cli.exe | Select-Object -First 1
+          if ($null -eq $exe) { throw 'whisper-cli.exe not found' }
+          Copy-Item $exe.FullName $dest -Force
+          Copy-Item (Join-Path $src 'LICENSE') (Join-Path $dest 'LICENSE-whisper.cpp.txt') -Force
+          Get-ChildItem $dest | Select-Object Name, Length
+
+      - name: Build isolated transcribe.cpp Vulkan CLI
+        id: gguf
+        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/test/reliability-patches'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manifest = Get-Content (Join-Path $env:GITHUB_WORKSPACE '.github/upstream-sources.json') -Raw | ConvertFrom-Json
+          $pin = $manifest.buildPins.transcribeCpp
+          $repository = [string]$pin.repository
+          $commitPin = [string]$pin.commit
+          $src = Join-Path $env:RUNNER_TEMP 'transcribe-src'
+          $sdk = Get-ChildItem 'C:\VulkanSDK' -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          if (!$sdk) { throw 'No Vulkan SDK' }
+          $env:VULKAN_SDK = $sdk.FullName
+          $env:Path = "$($sdk.FullName)\Bin;$env:Path"
+          git init $src
+          Set-Location $src
+          git fetch --depth 1 "https://github.com/$repository.git" $commitPin
+          if ($LASTEXITCODE) { throw 'transcribe.cpp fetch failed' }
+          git checkout --detach FETCH_HEAD
+          if ((git rev-parse HEAD).Trim() -ne $commitPin) { throw 'Unexpected transcribe.cpp revision' }
+          cmake -S . -B build -A x64 -DTRANSCRIBE_VULKAN=ON -DTRANSCRIBE_BUILD_SHARED=OFF -DTRANSCRIBE_BUILD_EXAMPLES=ON -DTRANSCRIBE_BUILD_TESTS=OFF -DGGML_NATIVE=OFF
+          if ($LASTEXITCODE) { throw 'transcribe.cpp CMake configure failed' }
+          cmake --build build --config Release --target transcribe-cli -j 4
+          if ($LASTEXITCODE) { throw 'transcribe.cpp CLI build failed' }
+          $exe = Get-ChildItem build -Recurse -Filter transcribe-cli.exe | Select-Object -First 1
+          if (!$exe) { throw 'transcribe-cli.exe not found' }
+          $dir = Join-Path $env:RUNNER_TEMP 'gguf-vulkan'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Copy-Item $exe.FullName $dir
+          Copy-Item LICENSE,THIRD-PARTY-LICENSES.md $dir
+          Copy-Item ggml/LICENSE (Join-Path $dir 'LICENSE-ggml')
+          & (Join-Path $dir 'transcribe-cli.exe') --help
+          if ($LASTEXITCODE) { throw 'transcribe.cpp CLI smoke test failed' }
+
+      - name: Collect Windows x64 binaries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $searchRoot = $env:GITHUB_WORKSPACE
+          $out = Join-Path $env:GITHUB_WORKSPACE 'artifacts'
+          Remove-Item -LiteralPath $out -Recurse -Force -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path "$out\WhisperDesktop", "$out\main" | Out-Null
 
-          function Find-Binary( [string] $name ) {
-            $found = Get-ChildItem -Path "${{ github.workspace }}" -Recurse -Filter $name |
-              Where-Object { $_.FullName -notlike "*\artifacts\*" } |
+          function Find-Binary([string] $name) {
+            $found = Get-ChildItem -Path $searchRoot -Recurse -Filter $name |
+              Where-Object { $_.FullName -notlike '*\artifacts\*' -and $_.FullName -notlike '*\WhisperDesktop.zip*' } |
               Select-Object -First 1
-            if( $null -eq $found ) { throw "$name not found" }
+            if ($null -eq $found) { throw "$name not found" }
             return $found.FullName
           }
 
-          Copy-Item ( Find-Binary 'WhisperDesktop.exe' ) "$out\WhisperDesktop\"
-          Copy-Item "Examples\WhisperDesktop\Readme.txt" "$out\WhisperDesktop\"
-          Copy-Item ( Find-Binary 'main.exe' ) "$out\main\"
-          Copy-Item "Examples\main\Readme.txt" "$out\main\"
-
+          $app = Join-Path $out 'WhisperDesktop'
+          $main = Join-Path $out 'main'
+          Copy-Item (Find-Binary 'WhisperDesktop.exe') $app
+          Copy-Item 'Examples\WhisperDesktop\Readme.txt' $app
+          Copy-Item (Find-Binary 'main.exe') $main
+          Copy-Item 'Examples\main\Readme.txt' $main
           $whisperDll = Find-Binary 'Whisper.dll'
-          Copy-Item $whisperDll "$out\WhisperDesktop\"
-          Copy-Item $whisperDll "$out\main\"
+          Copy-Item $whisperDll $app
+          Copy-Item $whisperDll $main
 
-          Write-Host "=== Collected files ==="
-          Get-ChildItem $out -Recurse -File | Select-Object FullName, Length
+          $onnxDllDir = Join-Path $env:GITHUB_WORKSPACE 'packages\onnxruntime\lib'
+          $onnxDlls = @(Get-ChildItem -LiteralPath $onnxDllDir -Filter '*.dll' -File)
+          if ($onnxDlls.Count -eq 0 -or -not ($onnxDlls.Name -contains 'onnxruntime.dll')) {
+            throw 'Required ONNX Runtime DLLs were not staged.'
+          }
+          $onnxDlls | Copy-Item -Destination $app -Force
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'silero_vad.onnx') $app
+          Copy-Item 'THIRD_PARTY_NOTICES.md' $app
 
-      - name: Upload WhisperDesktop artifact
+          # CrispASR remains a separately installed optional engine; it is not redistributed in this ZIP.
+          Write-Host 'CrispASR is external and optional. See Readme.txt for installation instructions.'
+
+          $vulkanEngine = Join-Path $env:RUNNER_TEMP 'vulkan-engine'
+          if (Test-Path -LiteralPath (Join-Path $vulkanEngine 'whisper-cli.exe') -PathType Leaf) {
+            $vulkanOut = Join-Path $app 'vulkan'
+            New-Item -ItemType Directory -Force -Path $vulkanOut | Out-Null
+            Copy-Item (Join-Path $vulkanEngine '*') $vulkanOut -Force
+          } else {
+            Write-Warning 'The classic whisper.cpp Vulkan CLI was not built; omitting it from the package.'
+          }
+
+          if ('${{ steps.gguf.outcome }}' -eq 'success') {
+            $ggufSource = Join-Path $env:RUNNER_TEMP 'gguf-vulkan'
+            if (-not (Test-Path -LiteralPath (Join-Path $ggufSource 'transcribe-cli.exe') -PathType Leaf)) {
+              throw 'The GGUF build reported success but transcribe-cli.exe is missing.'
+            }
+            Copy-Item $ggufSource (Join-Path $app 'gguf-vulkan') -Recurse -Force
+          } else {
+            Write-Warning 'The transcribe.cpp Vulkan CLI was not built; built-in GGUF remains available.'
+          }
+
+          $tab = [char]9
+          $newline = [char]10
+          $manifestLines = @("WHEM" + $tab + "1")
+          foreach ($relative in @('vulkan/whisper-cli.exe', 'gguf-vulkan/transcribe-cli.exe')) {
+            $candidate = Join-Path $app ($relative -replace '/', '\')
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+              $sha = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
+              $manifestLines += ($relative + $tab + $sha)
+            }
+          }
+          $manifestText = ($manifestLines -join $newline) + $newline
+          [IO.File]::WriteAllText((Join-Path $app 'engines.manifest'), $manifestText, [Text.UTF8Encoding]::new($false))
+          Get-ChildItem -LiteralPath $out -Recurse -File | Select-Object FullName, Length
+
+      - name: Upload WhisperDesktop files
         uses: actions/upload-artifact@v7
         with:
           name: WhisperDesktop-x64
@@ -86,7 +262,7 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-      - name: Upload main artifact
+      - name: Upload main files
         uses: actions/upload-artifact@v7
         with:
           name: main-x64
@@ -94,14 +270,69 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-      - name: Package for release
-        if: github.event_name == 'release'
+      - name: Package and verify release ZIPs
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Compress-Archive -Path "artifacts\WhisperDesktop\*" -DestinationPath "WhisperDesktop.zip" -Force
-          Compress-Archive -Path "artifacts\main\*" -DestinationPath "main.zip" -Force
-          Get-Item "WhisperDesktop.zip", "main.zip" | Select-Object Name, Length
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          Compress-Archive -Path 'artifacts\WhisperDesktop\*' -DestinationPath 'WhisperDesktop.zip' -Force
+          Compress-Archive -Path 'artifacts\main\*' -DestinationPath 'main.zip' -Force
+
+          $zip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $env:GITHUB_WORKSPACE 'WhisperDesktop.zip'))
+          try {
+            $names = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
+            $required = @('WhisperDesktop.exe', 'Whisper.dll', 'Readme.txt', 'onnxruntime.dll', 'silero_vad.onnx', 'THIRD_PARTY_NOTICES.md', 'engines.manifest')
+            foreach ($name in $required) {
+              if ($names -notcontains $name) { throw "Release ZIP is missing required file: $name" }
+            }
+          } finally {
+            $zip.Dispose()
+          }
+
+          $manifestPath = Join-Path $env:GITHUB_WORKSPACE 'artifacts\WhisperDesktop\engines.manifest'
+          $manifestLines = @(Get-Content -LiteralPath $manifestPath)
+          if ($manifestLines.Count -eq 0 -or $manifestLines[0] -ne ("WHEM" + [char]9 + "1")) { throw 'Engine manifest header is invalid.' }
+          foreach ($line in ($manifestLines | Select-Object -Skip 1)) {
+            if ([string]::IsNullOrWhiteSpace($line)) { continue }
+            $parts = $line.Split([char]9)
+            if ($parts.Length -ne 2 -or $parts[1] -notmatch '^[0-9a-f]{64}$') { throw "Invalid engine manifest entry: $line" }
+            $enginePath = Join-Path 'artifacts\WhisperDesktop' ($parts[0] -replace '/', '\')
+            if (-not (Test-Path -LiteralPath $enginePath -PathType Leaf)) { throw "Manifest engine file is missing: $enginePath" }
+            $actual = (Get-FileHash -LiteralPath $enginePath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $parts[1]) { throw "Manifest SHA-256 mismatch: $enginePath" }
+          }
+
+          $mainZip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $env:GITHUB_WORKSPACE 'main.zip'))
+          try {
+            $mainNames = @($mainZip.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
+            foreach ($name in @('main.exe', 'Whisper.dll', 'Readme.txt')) {
+              if ($mainNames -notcontains $name) { throw "main.zip is missing required file: $name" }
+            }
+          } finally {
+            $mainZip.Dispose()
+          }
+
+          $checksumFiles = @('WhisperDesktop.zip', 'main.zip')
+          $checksumLines = foreach ($file in $checksumFiles) {
+            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $file"
+          }
+          [IO.File]::WriteAllText(
+            (Join-Path $env:GITHUB_WORKSPACE 'SHA256SUMS.txt'),
+            ($checksumLines -join [Environment]::NewLine) + [Environment]::NewLine,
+            [Text.UTF8Encoding]::new($false))
+          Get-Item 'WhisperDesktop.zip', 'main.zip', 'SHA256SUMS.txt' | Select-Object Name, Length
+
+      - name: Upload release-ready ZIPs
+        uses: actions/upload-artifact@v7
+        with:
+          name: WhisperDesktop-release-x64
+          path: |
+            WhisperDesktop.zip
+            main.zip
+            SHA256SUMS.txt
+          retention-days: 30
+          if-no-files-found: error
 
       - name: Attach binaries to release
         if: github.event_name == 'release'
@@ -110,3 +341,4 @@ jobs:
           files: |
             WhisperDesktop.zip
             main.zip
+            SHA256SUMS.txt

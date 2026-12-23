@@ -1,32 +1,46 @@
 This example shows how to consume the DLL from a C++ GUI application.
 
 The GUI is implemented with ATL and WTL libraries.
-Optional Vulkan engine for long recordings
 
-If the "vulkan" folder with whisper-cli.exe is next to WhisperDesktop.exe, the Transcribe screen offers
-"Use the Vulkan engine for long files". Recordings over 5 minutes are then transcribed by whisper.cpp
-running on the GPU through Vulkan: no CUDA files, the Vulkan runtime comes with the graphics driver.
-The built-in engine is unloaded from the video memory while it runs and loaded again afterwards.
-The tool reads classic ggml .bin models only, not GGUF. If it fails, or the model is GGUF, the built-in
-engine does the job. The tool writes its result at the end, so Stop
-saves nothing in this mode. The word-level output format gives one word per subtitle.
+Engine packaging
+----------------
 
-CrispASR engine (optional bundled engine)
+The standard Windows x64 package includes WhisperDesktop.exe, Whisper.dll, the
+pinned ONNX Runtime DLLs, the pinned Silero VAD model, third-party notices, and
+the optional Vulkan command-line engines when their pinned builds succeed.
+The included engine binaries are listed in engines.manifest and checked by
+SHA-256 before use. If an optional CLI build is unavailable, the application
+keeps the built-in Whisper path and uses its configured fallback behavior.
 
-The Transcribe screen now offers both the original WhisperDesktop engine and CrispASR.
-Choose CrispASR from the Engine selector; its options dialog exposes backend, model,
-quantization, GPU/device, automatic downloads, VAD, subtitle splitting, alignment,
-chunking, decoding controls, hotwords and additional CLI flags. The extra flags field
-accepts other CrispASR command-line options not represented as individual controls.
+Classic whisper.cpp Vulkan
+--------------------------
 
-The Load Model screen also has a "Use CrispASR only" button. This starts the CrispASR
-workflow without loading a Whisper model. If a Whisper model is already loaded, both
-engines remain available.
+The optional classic whisper.cpp executable is located in the "vulkan" folder
+next to WhisperDesktop.exe. It supports classic GGML .bin models. The Vulkan
+runtime is supplied by the GPU driver; no CUDA runtime is bundled.
 
-The Windows test package contains the official CrispASR Windows x86-64 Vulkan
-distribution pinned in `.github/crispasr.lock.json`. Its SHA-256 digest is checked
-before packaging. Models are downloaded separately on first use and are not bundled.
-Model licenses vary independently of the engine license. In particular, Quds v4 is
-CC-BY-NC-4.0 and is restricted to non-commercial use.
+GGUF transcribe.cpp Vulkan
+--------------------------
 
-See `docs/CRISPASR_UPDATING.md` for the one-command release update procedure.
+The optional transcribe.cpp executable is located in "gguf-vulkan" next to
+WhisperDesktop.exe. It is a separate engine from the built-in GGUF loader and
+from classic whisper.cpp. It is included only when its pinned Windows build
+succeeds.
+
+CrispASR (optional external engine)
+-----------------------------------
+
+CrispASR is not included in the standard WhisperDesktop.zip. To enable it,
+download the official Windows x86-64 Vulkan distribution from:
+
+https://github.com/CrispStrobe/CrispASR/releases
+
+Extract it next to WhisperDesktop.exe so the executable is available at
+"CrispASR\crispasr.exe" (the application also recognizes the lowercase
+"crispasr" folder). The engine is separate from the Whisper and Vulkan CLI
+engines. Models are downloaded separately and are not bundled. Model licenses
+vary; in particular, Quds v4 is CC-BY-NC-4.0 and is restricted to
+non-commercial use.
+
+See docs/CRISPASR_UPDATING.md for maintainer instructions about the pinned
+CrispASR distribution.

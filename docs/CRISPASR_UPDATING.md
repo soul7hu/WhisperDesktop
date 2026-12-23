@@ -1,56 +1,50 @@
-# Updating the bundled CrispASR engine
+# Managing the optional CrispASR runtime
 
-The application uses CrispASR as a separate command-line process. The Windows test
-package deliberately uses the upstream **Windows x86-64 Vulkan** distribution; it
-does not bundle CUDA runtimes or model weights.
+CrispASR is an optional external command-line engine. The standard
+WhisperDesktop Windows package does not bundle it. The application looks
+for CrispASR\crispasr.exe (or crispasr\crispasr.exe) beside
+WhisperDesktop.exe.
 
-## Normal release update
+The lock file .github/crispasr.lock.json records the upstream Windows
+x86-64 Vulkan distribution reviewed for this integration. The lock is a pin
+for controlled provisioning; its presence does not mean the runtime is
+included in every build.
 
-From the repository root, run this PowerShell 7 command with the version you want:
+## Provisioning a pinned copy
 
-```powershell
-pwsh -NoProfile -File .\tools\update-crispasr.ps1 -Version v0.8.62
-```
+From the repository root, run PowerShell 7 with the version in the lock file:
 
-Replace `v0.8.62` with the actual published stable release tag. The script:
+    pwsh -NoProfile -File .\tools\update-crispasr.ps1 -Version v0.8.61
 
-1. Checks the official CrispASR GitHub release.
-2. Requires the Windows x86-64 Vulkan ZIP asset.
-3. Reads the SHA-256 digest published by GitHub.
-4. Updates only `.github/crispasr.lock.json` with the tag, asset size, and digest.
+The script checks the official CrispASR GitHub release, requires the Windows
+x86-64 Vulkan ZIP asset, reads its published SHA-256 digest, and updates only
+.github/crispasr.lock.json. Review the resulting lock-file change before
+committing it.
 
-Review and commit the updated lock file. Do not edit the download URL or version in
-the workflow by hand.
+For a local runtime installation, download the pinned
+crispasr-windows-x86_64-vulkan.zip asset from
+https://github.com/CrispStrobe/CrispASR/releases and extract its contents into
+a folder named CrispASR next to WhisperDesktop.exe. Confirm that
+CrispASR\crispasr.exe exists. Keep the upstream license file with the
+distribution. Model weights are downloaded separately and keep their own
+licenses; the CrispASR engine's MIT license does not apply to model weights.
 
-## What CI checks
+## Update policy
 
-The test-branch workflow downloads the exact asset recorded in the lock file, checks
-both its byte size and SHA-256 digest, extracts it, and verifies that `crispasr.exe`
-starts and lists its backends. It then packages the runtime under
-`WhisperDesktop/CrispASR` and includes an `UPSTREAM_VERSION.txt` receipt.
+Use the exact published stable tag. Update the version, release tag, asset size,
+and SHA-256 in .github/crispasr.lock.json through the updater script, then
+review the lock diff. Do not edit download URLs or version values in workflow
+files by hand.
 
-This protects against a missing, truncated, or unexpected release asset. It also
-makes the exact CrispASR build in a test package easy to identify later.
+Any change to the executable name or package layout, command-line options,
+subtitle output, model downloads, or backend listing requires a corresponding
+integration review. Run the application-level engine tests and a real
+transcription test after changing the pinned runtime.
 
-## When a code change is needed
+## Compatibility and licensing notes
 
-A normal compatible release update should require only the lock-file update above.
-The C++ integration does not need to change just because the CrispASR version number
-changed.
-
-Review `patches/14-crispasr-engine.patch` only when upstream changes something the
-application depends on, such as:
-
-- the executable name or package layout;
-- command-line option names or accepted values;
-- SRT, VTT, CSV, or text output behavior;
-- model download behavior or the backend-list command.
-
-If any of those contracts change, update the CrispASR argument construction and
-related UI/defaults, then run the full test-branch workflow and a real transcription
-test before treating the new version as usable.
-
-Keep the Vulkan asset selected unless there is a specific reason to change GPU
-runtime. Do not replace it with a CUDA archive as a routine version update. Models
-remain separate downloads and keep their own model-card licenses; the CrispASR
-engine's MIT license does not override those licenses.
+The Windows Vulkan distribution is selected so end users do not need a bundled
+CUDA runtime. The Vulkan loader is provided by the system graphics driver.
+Models remain independent downloads. In particular, Quds v4 is CC-BY-NC-4.0
+and is restricted to non-commercial use; check each selected model card before
+using or redistributing model files.
