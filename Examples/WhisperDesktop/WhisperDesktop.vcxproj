@@ -117,6 +117,7 @@
     <ClInclude Include="TranscribeDlg.h" />
     <ClInclude Include="EngineBackend.h" />
     <ClInclude Include="EngineBackendSelection.h" />
+    <ClInclude Include="EngineBinaryIdentity.h" />
     <ClInclude Include="EngineDispatcher.h" />
     <ClInclude Include="CrispAsrProcessAdapter.h" />
     <ClInclude Include="VulkanChunkRunner.h" />

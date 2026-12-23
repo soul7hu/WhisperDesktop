@@ -1,4 +1,5 @@
 #include "../../Examples/WhisperDesktop/EngineManifest.h"
+#include "../../Examples/WhisperDesktop/EngineBinaryIdentity.h"
 #include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
 #include "../../Examples/WhisperDesktop/VulkanProcessOutput.h"
 #include <cstdio>
