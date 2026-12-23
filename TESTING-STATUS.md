@@ -773,3 +773,12 @@ Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/ru
 - README and VAD UI explain that local VAD model selection is required. ONNX Runtime runtime DLLs remain. The three bundled engine paths are first-class peers: built-in DirectCompute, classic whisper.cpp Vulkan and transcribe.cpp GGUF/Vulkan.
 - Await clean replay/source parity, Linux ASan/UBSan, Windows/MSVC, release ZIP content checks and artifact upload. No UI/download claim is made; user-triggered manager controls follow.
 
+
+
+## Patch 77 replay diagnostic — README BOM mismatch
+
+- Reliability #397 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51386605083): Linux ASan/UBSan passed all 14 steps, including the new ModelDownloadPolicy tests. Windows clean replay applied patches 01–76, then Patch 77 stopped at the Readme.txt hunk before any Windows compilation.
+- Cause: the pinned clean baseline stores Readme.txt with a UTF-8 BOM, while the current branch package README is BOM-free. The numbered patch generated against the current branch therefore cannot apply to the pinned baseline's first line. This is a packaging/documentation overlay mismatch, not a C++ or downloader compile failure.
+- Correction: the reliability workflow now copies the branch's exact Examples/WhisperDesktop/Readme.txt into the clean worktree before numbered patch application. README is packaging documentation, not source code, so it is intentionally excluded from Patch 77's generated diff. The clean source parity check still compares the resulting README against the branch version.
+- Retry with the corrected workflow and regenerated Patch 77. The previous #397 result remains recorded as a replay-only failure.
+

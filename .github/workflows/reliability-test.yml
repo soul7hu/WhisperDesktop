@@ -85,6 +85,8 @@ jobs:
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'scripts\regenerate_patches.py') $scriptDir -Force
 
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'scripts/analyze_srt.py') $scriptDir -Force
+          # Readme.txt is package documentation, not a numbered source patch; stage the exact branch version.
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force
           $githubDir = Join-Path $buildDir '.github\workflows'
           New-Item -ItemType Directory -Force -Path $githubDir | Out-Null
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE '.github\workflows\reliability-test.yml') $githubDir -Force

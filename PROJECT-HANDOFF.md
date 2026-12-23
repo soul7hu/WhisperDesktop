@@ -1561,3 +1561,12 @@ Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/511
 - Existing custom model paths, selected model implementation, Persian-tuned local model paths and CrispASR compatibility settings are not changed. No default automatic model downloads are introduced.
 - Current Patch 77 candidate and workflow IDs will be recorded after the numbered replay patch and the new workflow runs are committed.
 
+
+
+## Patch 77 replay diagnostic — README BOM mismatch
+
+- Reliability #397 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51386605083): Linux ASan/UBSan passed all 14 steps, including the new ModelDownloadPolicy tests. Windows clean replay applied patches 01–76, then Patch 77 stopped at the Readme.txt hunk before any Windows compilation.
+- Cause: the pinned clean baseline stores Readme.txt with a UTF-8 BOM, while the current branch package README is BOM-free. The numbered patch generated against the current branch therefore cannot apply to the pinned baseline's first line. This is a packaging/documentation overlay mismatch, not a C++ or downloader compile failure.
+- Correction: the reliability workflow now copies the branch's exact Examples/WhisperDesktop/Readme.txt into the clean worktree before numbered patch application. README is packaging documentation, not source code, so it is intentionally excluded from Patch 77's generated diff. The clean source parity check still compares the resulting README against the branch version.
+- Retry with the corrected workflow and regenerated Patch 77. The previous #397 result remains recorded as a replay-only failure.
+
