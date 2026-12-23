@@ -903,3 +903,15 @@ Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/ru
 - Regression checks are now compile-time `static_assert`s in `EngineBackendSelection.h`; the portable management-layer test includes that header, so its normal compile validates mappings, policy statuses, Windows CUDA support boundaries and persisted choice values without modifying `main()`.
 - Redesign commit: `4d7fbcfb4f189d9461e0652f13aac95709967986`. No runtime behavior or mapping semantics changed.
 - Fresh Reliability replay and independent Build Examples are required. Patch 80 remains unvalidated; Patch 81 remains blocked.
+
+
+## Reliability #440 — Patch 80 parity diagnosis and correction (2026-12-23)
+
+- Run: https://github.com/soul7hu/WhisperDesktop/actions/runs/51449234148
+- Diagnostic instrumentation commit: `b85167538bb3b970870d9d3c6a2ae0e24da710a9`
+- Linux AddressSanitizer/UBSan: **passed**.
+- Windows portable tests: passed earlier in the job; clean-source parity then failed.
+- Exact mismatch: `Tools/PortableTests/ManagementLayerTests.cpp`, first differing line 545. Branch had `static void testEngineBackendSelectionMapping()`; replay had `int main()`. Branch had 1269 lines; replay had 1228.
+- Root cause: Patch 80 had moved mapping coverage to compile-time `static_assert` checks in `EngineBackendSelection.h`, but the now-redundant 40-line runtime test and its `main()` registration were accidentally left in the branch and not represented in the patch replay.
+- Correction: removed the redundant function and call in commit `1385382634a6b54481f194a9a6dc5ac1c49dc693`. The compile-time assertions remain; runtime behavior is unchanged.
+- Status: **Patch 80 not yet validated.** A new full Reliability run and Build Examples validation must pass on the final docs-updated HEAD. Patch 81 remains blocked.
