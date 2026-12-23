@@ -221,10 +221,7 @@ namespace WhisperDesktop::WindowsModelDownloader
 		errno = 0;
 		wchar_t* end = nullptr;
 		const unsigned long long parsed = std::wcstoull( header, &end, 10 );
-		if( errno == ERANGE || end == header )
-			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
 		if( errno == ERANGE || end == header || end == nullptr || *end != 0 )
-			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
 			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
 		expected = static_cast<std::uint64_t>( parsed );
 		known = true;
