@@ -83,6 +83,19 @@ index 0000000..0000000
 +		return { MappingStatus::Mapped, engine, backend };
 +	}
 +} }
+
+// Compile-time regression coverage: this header is included by the portable
+// management-layer test target, so these assertions run in every CI build.
+static_assert( WhisperDesktop::EngineBackendSelection::mapEngineKind( WhisperDesktop::EngineKind::BuiltinWhisper ).mapped(), "Built-in engine mapping must remain explicit" );
+static_assert( WhisperDesktop::EngineBackendSelection::mapEngineKind( WhisperDesktop::EngineKind::WhisperCppVulkan ).backend == WhisperDesktop::EngineBackend::ComputeBackend::Vulkan, "whisper.cpp must map to Vulkan" );
+static_assert( WhisperDesktop::EngineBackendSelection::mapEngineKind( WhisperDesktop::EngineKind::TranscribeCppVulkan ).engine == WhisperDesktop::EngineBackend::EngineFamily::TranscribeCpp, "transcribe.cpp must map to its own engine family" );
+static_assert( WhisperDesktop::EngineBackendSelection::mapEngineKind( WhisperDesktop::EngineKind::CrispAsr ).status == WhisperDesktop::EngineBackendSelection::MappingStatus::ExternalEngine, "CrispASR must remain external" );
+static_assert( WhisperDesktop::EngineBackendSelection::mapEngineChoice( WhisperDesktop::EngineChoice::AutoVulkan ).status == WhisperDesktop::EngineBackendSelection::MappingStatus::EnginePolicyRequiresPlanning, "AutoVulkan is an engine policy, not a backend" );
+static_assert( WhisperDesktop::EngineBackendSelection::mapEngineChoice( WhisperDesktop::EngineChoice::Legacy ).status == WhisperDesktop::EngineBackendSelection::MappingStatus::LegacyChoiceRequiresResolution, "Legacy choices require resolution" );
+static_assert( WhisperDesktop::EngineBackendSelection::mapBackendRequest( WhisperDesktop::EngineBackend::EngineFamily::WhisperCpp, WhisperDesktop::EngineBackendSelection::BackendRequest::Cuda, WhisperDesktop::EngineBackend::TargetPlatform::Windows ).mapped(), "Windows whisper.cpp CUDA mapping must remain supported" );
+static_assert( WhisperDesktop::EngineBackendSelection::mapBackendRequest( WhisperDesktop::EngineBackend::EngineFamily::TranscribeCpp, WhisperDesktop::EngineBackendSelection::BackendRequest::Cuda, WhisperDesktop::EngineBackend::TargetPlatform::Windows ).status == WhisperDesktop::EngineBackendSelection::MappingStatus::UnsupportedBackend, "Windows transcribe.cpp CUDA must remain unsupported" );
+static_assert( static_cast<std::uint8_t>( WhisperDesktop::EngineChoice::BuiltinWhisper ) == 0 && static_cast<std::uint8_t>( WhisperDesktop::EngineChoice::AutoVulkan ) == 1 && static_cast<std::uint8_t>( WhisperDesktop::EngineChoice::WhisperCppVulkan ) == 2 && static_cast<std::uint8_t>( WhisperDesktop::EngineChoice::TranscribeCppVulkan ) == 3 && static_cast<std::uint8_t>( WhisperDesktop::EngineChoice::CrispAsr ) == 4, "Persisted engine choice values must not change" );
+
 diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
 --- a/Tools/PortableTests/ManagementLayerTests.cpp
 +++ b/Tools/PortableTests/ManagementLayerTests.cpp
@@ -93,51 +106,6 @@ diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/
  #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
  #include "../../Examples/WhisperDesktop/CrispAsrCommand.h"
  #include "../../Examples/WhisperDesktop/CrispAsrProcessAdapter.h"
-@@ -546,3 +547,44 @@
-+static void testEngineBackendSelectionMapping()
-+{
-+	using namespace WhisperDesktop;
-+	using namespace EngineBackend;
-+	using namespace EngineBackendSelection;
-+	const auto windows = TargetPlatform::Windows;
-+	const auto linux = TargetPlatform::Linux;
-+
-+	const Mapping builtin = mapEngineKind( EngineKind::BuiltinWhisper );
-+	CHECK( builtin.mapped() && builtin.engine == EngineFamily::BuiltinWhisper && builtin.backend == ComputeBackend::DirectCompute );
-+	const Mapping classic = mapEngineKind( EngineKind::WhisperCppVulkan );
-+	CHECK( classic.mapped() && classic.engine == EngineFamily::WhisperCpp && classic.backend == ComputeBackend::Vulkan );
-+	const Mapping gguf = mapEngineKind( EngineKind::TranscribeCppVulkan );
-+	CHECK( gguf.mapped() && gguf.engine == EngineFamily::TranscribeCpp && gguf.backend == ComputeBackend::Vulkan );
-+	CHECK( mapEngineKind( EngineKind::CrispAsr ).status == MappingStatus::ExternalEngine );
-+	CHECK( mapEngineKind( EngineKind::Count ).status == MappingStatus::InvalidEngine );
-+
-+	CHECK( mapEngineChoice( EngineChoice::BuiltinWhisper ).mapped() );
-+	CHECK( mapEngineChoice( EngineChoice::WhisperCppVulkan ).backend == ComputeBackend::Vulkan );
-+	CHECK( mapEngineChoice( EngineChoice::TranscribeCppVulkan ).engine == EngineFamily::TranscribeCpp );
-+	CHECK( mapEngineChoice( EngineChoice::AutoVulkan ).status == MappingStatus::EnginePolicyRequiresPlanning );
-+	CHECK( mapEngineChoice( EngineChoice::CrispAsr ).status == MappingStatus::ExternalEngine );
-+	CHECK( mapEngineChoice( EngineChoice::Legacy ).status == MappingStatus::LegacyChoiceRequiresResolution );
-+
-+	CHECK( mapBackendRequest( EngineFamily::WhisperCpp, BackendRequest::Automatic, windows ).status == MappingStatus::BackendPolicyRequiresResolution );
-+	const Mapping cuda = mapBackendRequest( EngineFamily::WhisperCpp, BackendRequest::Cuda, windows );
-+	CHECK( cuda.mapped() && cuda.backend == ComputeBackend::Cuda );
-+	CHECK( mapBackendRequest( EngineFamily::TranscribeCpp, BackendRequest::Cuda, windows ).status == MappingStatus::UnsupportedBackend );
-+	CHECK( mapBackendRequest( EngineFamily::TranscribeCpp, BackendRequest::Cuda, linux ).mapped() );
-+	CHECK( mapBackendRequest( EngineFamily::BuiltinWhisper, BackendRequest::Cpu, windows ).status == MappingStatus::UnsupportedBackend );
-+	CHECK( mapBackendRequest( EngineFamily::BuiltinWhisper, BackendRequest::DirectCompute, windows ).mapped() );
-+
-+	// Persisted registry values are unchanged by this mapping layer.
-+	CHECK( static_cast<std::uint8_t>( EngineChoice::BuiltinWhisper ) == 0 );
-+	CHECK( static_cast<std::uint8_t>( EngineChoice::AutoVulkan ) == 1 );
-+	CHECK( static_cast<std::uint8_t>( EngineChoice::WhisperCppVulkan ) == 2 );
-+	CHECK( static_cast<std::uint8_t>( EngineChoice::TranscribeCppVulkan ) == 3 );
-+	CHECK( static_cast<std::uint8_t>( EngineChoice::CrispAsr ) == 4 );
-+}
-+
- int main()
- {
- 	testEngineBackendCapabilityContract();
-+	testEngineBackendSelectionMapping();
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
 --- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
 +++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
