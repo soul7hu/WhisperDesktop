@@ -1666,3 +1666,6 @@ When resuming after a conversation interruption, first read the entire `ARCHITEC
 - Correction: resolve the manifest from `$env:GITHUB_WORKSPACE/.github/upstream-sources.json`, validate that the file exists with a clear error, and then read the pinned Silero VAD SHA-256 from it. This keeps the clean source tree minimal and uses the authoritative checked-out manifest.
 - No application source or engine behavior changed. No model contents or pin values changed.
 - Validation status: workflow correction committed; the new Reliability workflow run must complete before this packaging fix is considered CI-verified.
+
+
+- Follow-up correction: the first manifest-path fix was inserted without preserving the PowerShell block's YAML indentation. GitHub therefore rejected the workflow before creating jobs (runs #408 and #409; no job execution occurred). The same path fix is now correctly indented inside the existing `run: |` block. This was a workflow syntax issue introduced by the repair, not a new application or test failure. Await the next workflow run for validation.
