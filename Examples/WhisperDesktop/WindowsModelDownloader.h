@@ -223,9 +223,8 @@ namespace WhisperDesktop::WindowsModelDownloader
 		const unsigned long long parsed = std::wcstoull( header, &end, 10 );
 		if( errno == ERANGE || end == header )
 			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
-		while( end && (*end == L' ' || *end == L'\\t' || *end == L'\\r' || *end == L'\\n') )
-			++end;
-		if( end == nullptr || *end != L'\\0' )
+		if( errno == ERANGE || end == header || end == nullptr || *end != 0 )
+			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
 			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
 		expected = static_cast<std::uint64_t>( parsed );
 		known = true;
@@ -340,7 +339,7 @@ namespace WhisperDesktop::WindowsModelDownloader
 				requestPath.c_str(), nullptr, WINHTTP_NO_REFERER,
 				WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE ) );
 			if( !request.value ) { result.error = lastError(); return result; }
-			const wchar_t headers[] = L"Accept: application/octet-stream\\r\\nAccept-Encoding: identity\\r\\n";
+			const wchar_t headers[] = L"Accept: application/octet-stream\r\nAccept-Encoding: identity\r\n";
 			if( !WinHttpSendRequest( request.value, headers, static_cast<DWORD>(-1L),
 				WINHTTP_NO_REQUEST_DATA, 0, 0, 0 ) ||
 				!WinHttpReceiveResponse( request.value, nullptr ) )
