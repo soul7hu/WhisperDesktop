@@ -718,3 +718,10 @@ This status supersedes earlier dated "Next stage" / "pending" notes when they co
 - Executable integrity checks are cached while the user edits input/output fields and refreshed when the selected explicit Vulkan engine is about to launch.
 - Added portable regression coverage for additional GGUF and Auto-planner missing-model, missing-tool, format, output and word-timestamp outcomes.
 - Patch 75 is appended after patch 74 in the clean-source replay workflow. Full Windows/MSVC and Linux ASan/UBSan validation is pending; no physical-GPU or real-audio result is implied.
+
+
+### Patch 75 replay correction — December 23, 2026
+
+- Reliability workflow #394 (51306980922) passed the full Linux ASan/UBSan job, including the expanded management-layer preflight matrix.
+- Its Windows job passed the portable regression suite and tool setup, then stopped at the clean-source replay of Patch 75: the second TranscribeDlg.cpp hunk could not be matched after the preceding helper insertion. No Windows application compilation was reached, so this was a patch-replay failure, not a confirmed product compile failure.
+- Corrected patches/75-engine-readiness-preflight.patch by merging the helper insertion and the adjacent control-refresh edit into one contiguous hunk. The remaining Patch 75 hunks and source changes are preserved. A new full reliability run is required before this item can be marked validated.

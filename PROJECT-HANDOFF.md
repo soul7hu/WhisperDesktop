@@ -1497,3 +1497,12 @@ Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/511
 - The new incremental patch file is `patches/75-engine-readiness-preflight.patch`; the reliability workflow applies it after Patch 74. `patches/expected-files.txt` already contains all five edited source paths, so the manifest needs no new entries.
 - **Validation state:** awaiting Reliability workflow on this candidate. Until it passes, do not mark Patch 75 complete or start the model-manager stage.
 - **Next action:** inspect the Patch 75 workflow, review Windows/MSVC and Linux ASan/UBSan results, and update this handoff plus `TESTING-STATUS.md`. Real Windows UI and GPU smoke testing remains a separate user-device acceptance step.
+
+
+## Patch 75 first CI result and replay repair — December 23, 2026
+
+- Reliability workflow #394: Linux ASan/UBSan passed all 12 steps, including compilation and execution of the expanded management-layer planner tests, serializer parity, engine manifest tests, Stage 3 tests, and existing portable tests.
+- Windows job #394 passed the portable logic tests and MSBuild setup, then failed while applying Patch 75 during clean-source replay. The failing hunk was the second TranscribeDlg.cpp hunk at the end of updateEngineSelectionControls(), after the same patch had inserted the readiness helper above that function. The app/MSVC build and source-parity steps were not reached.
+- This is classified as a patch replay/reproducibility failure; do not describe it as a product compile failure or as a passing Windows build.
+- The numbered Patch 75 was corrected by merging those two nearby changes into a single contiguous TranscribeDlg.cpp hunk. The engine readiness implementation, strict pre-job Vulkan guard, portable tests and other patch hunks are unchanged.
+- Corrected Patch 75 blob: 1693bce3575e0542405c4d9e6f20a6a8d7d274f1. The branch commit that records this repair must be followed by a fresh full reliability workflow. Do not start the model-manager stage until clean replay, source parity, Windows/MSVC and Linux sanitizer jobs are green.

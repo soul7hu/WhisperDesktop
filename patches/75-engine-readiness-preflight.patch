@@ -88,7 +88,7 @@ index c05bbe33deadf477f0ded5c93566b28f0ae5ee7e..8eb611e723b52bf1367d6694a0fe51a6
  
  
  static const LPCTSTR vadModelFilter =
-@@ -1159,8 +1166,225 @@
+@@ -1159,32 +1166,250 @@
  		WhisperDesktop::VulkanOptionsProfile::TranscribeCpp;
  }
  
@@ -316,24 +316,34 @@ index c05bbe33deadf477f0ded5c93566b28f0ae5ee7e..8eb611e723b52bf1367d6694a0fe51a6
  	const bool crisp = isCrispAsr();
  	const BOOL whisperControls = crisp ? FALSE : TRUE;
  	::EnableWindow( GetDlgItem( IDC_LANGUAGE ), whisperControls );
-@@ -1182,11 +1406,12 @@
+ 	::EnableWindow( GetDlgItem( IDC_TRANSLATE ), whisperControls );
+ 	::EnableWindow( GetDlgItem( IDC_REFINE_TERMS ), appState.model && !crisp ? TRUE : FALSE );
+ 	::EnableWindow( GetDlgItem( IDC_CAPTURE ), appState.model && !crisp ? TRUE : FALSE );
+ 	const auto choice = selectedEngineChoice();
+ 	const auto modelFormat = inspectWhisperModelFormat( appState.source.path );
+ 	const auto optionsProfile = WhisperDesktop::resolveVulkanOptionsProfile( choice, modelFormat );
+ 	const bool ggufVulkanAvailable =
+ 		optionsProfile == WhisperDesktop::VulkanOptionsProfile::TranscribeCpp;
+ 	const bool showVulkanOptions =
+ 		optionsProfile != WhisperDesktop::VulkanOptionsProfile::None;
+ 	HWND vulkanOptions = GetDlgItem( IDC_VULKAN_OPTIONS );
+ 	::SetWindowTextW( vulkanOptions,
+ 		ggufVulkanAvailable ? L"transcribe.cpp options..." : L"whisper.cpp options..." );
+ 	::ShowWindow( vulkanOptions, showVulkanOptions ? SW_SHOW : SW_HIDE );
+ 	::EnableWindow( vulkanOptions, showVulkanOptions ? TRUE : FALSE );
  	HWND crispOptions = GetDlgItem( IDC_CRISP_OPTIONS );
  	::ShowWindow( crispOptions, crisp ? SW_SHOW : SW_HIDE );
  	::EnableWindow( crispOptions, crisp ? TRUE : FALSE );
 -	updateVadControls();
 -	printModelDescription();
 -}
--
--LRESULT TranscribeDlg::onEngineSelectionChange
 +	updateVadControls();
 +	printModelDescription();
 +	updateEngineReadiness();
 +}
-+
-+LRESULT TranscribeDlg::onEngineSelectionChange
+ 
+ LRESULT TranscribeDlg::onEngineSelectionChange( UINT, INT, HWND, BOOL& bHandled )
  {
- 	bHandled = TRUE;
- 	const int previousFormat = transcribeOutFormat.GetCurSel();
 @@ -1523,8 +1748,26 @@
  	if( !transcribeArgs.useCrispAsr && isInvalidTranslate( m_hWnd, transcribeArgs.language, transcribeArgs.translate ) )
  		return;

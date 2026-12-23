@@ -722,3 +722,13 @@ Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/ru
 - Runs #393 and #15 validate the documentation-only handoff revision; the product source under test is unchanged from the previously green candidate. Run #392 and release #14 were superseded by branch concurrency and are not failures.
 - The complete architecture roadmap is not finished. See `ARCHITECTURE-OVERHAUL.md` → `Current overhaul roadmap reconciliation`: pre-launch engine readiness UX audit, model manager, multi-job queue, drag-and-drop, headless jobs, optional measured chunk-process optimization, and exact new-package Windows installation/acceptance remain open. Stages 0–3 core foundations and most Stage 4 user-facing engine/result/review functionality are implemented; hosted CI alone does not close real-device acceptance.
 - No public tag/release or merge to `master` was created. Continue on `test/reliability-patches`; preserve Built-in Whisper DirectCompute and the established independent engine settings.
+
+## Patch 75 — first CI result and patch-replay correction (December 23, 2026)
+
+- Candidate commit: afc38697355f3c319ab147b4f456927bb0d46395.
+- Reliability workflow #394: https://github.com/soul7hu/WhisperDesktop/actions/runs/51306980922.
+- Linux ASan/UBSan job 158496049593: passed all 12 steps, including the newly expanded management-layer planner matrix.
+- Windows job 158496049009: portable tests and .NET/MSBuild setup passed; clean-source preparation failed while applying patches/75-engine-readiness-preflight.patch. The failure was an unmatched second hunk in Examples/WhisperDesktop/TranscribeDlg.cpp after the preceding helper insertion. Windows source-parity and application build steps were not reached.
+- Classification: patch packaging/replay failure only. There is no Windows app-build result for this candidate.
+- Repair: merged the readiness-helper insertion and the following updateEngineSelectionControls() refresh into one contiguous unified-diff hunk. Corrected Patch 75 blob: 1693bce3575e0542405c4d9e6f20a6a8d7d274f1. The follow-up commit must receive a fresh reliability run before Patch 75 can be accepted.
+- The Build Examples run #16 (51306945632) was still in progress at the time of this log update; its result must be inspected separately.
