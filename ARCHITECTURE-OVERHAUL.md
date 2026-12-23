@@ -876,3 +876,8 @@ Reliability #422 confirmed Patch 80 still failed while applying its test-file hu
 ## Patch 80 sixth replay failure — paired hunk-coordinate correction (December 23, 2026)
 
 Reliability #423 applied Patches 01–79, passed Linux ASan/UBSan 14/14, then failed at Patch 80's ManagementLayerTests.cpp:545 hunk. The old-side line anchor was correct, but the patch had first inserted one include line at the top of the same file. Unified-diff coordinates on the new side therefore had to advance by one. Corrected @@ -545,3 +545,44 @@ to @@ -545,3 +546,44 @@. This changes patch coordinates only, not C++ logic. Patch 80 remains pending full replay/parity/MSVC/Linux validation; Build Examples #45 must be checked separately. Do not start Patch 81 yet.
+
+
+## Patch 80 seventh replay failure — corrected post-Patch-79 coordinates (December 23, 2026)
+
+Reliability #427 applied Patches 01–79 and passed the Windows portable tests plus Linux ASan/UBSan, but Patch 80 still failed at `ManagementLayerTests.cpp:545`. The prior paired-coordinate diagnosis was incomplete: the final tree's `main()` is at line 585; Patch 80 contributes 40 lines before `main()` for its new test and one line at the top for its include. Removing both Patch 80 changes places `main()` at line 544 in the post-Patch-79 target tree. The new-side coordinate is 545 after the include insertion. Corrected the hunk to `@@ -544,3 +545,44 @@`. No C++ logic changed. Require fresh full replay/parity/MSVC/Linux validation and Build Examples success. Do not start Patch 81.
