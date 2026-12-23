@@ -314,7 +314,27 @@ jobs:
           }
           if ($contentMismatches.Count -gt 0) {
             Write-Host 'Patched source contents do not match the PR checkout:'
-            $contentMismatches | ForEach-Object { Write-Host "  mismatch: $_" }
+            foreach ($relative in $contentMismatches) {
+              Write-Host "  mismatch: $relative"
+              $prPath = Join-Path $env:GITHUB_WORKSPACE $relative
+              $buildPath = Join-Path $env:BUILD_DIR $relative
+              if ((Test-Path -LiteralPath $prPath -PathType Leaf) -and (Test-Path -LiteralPath $buildPath -PathType Leaf)) {
+                $prLines = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($prPath)).TrimStart([char]0xFEFF).Replace(([string][char]13 + [char]10), [string][char]10).Replace([string][char]13, [string][char]10).Split([char]10)
+                $buildLines = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($buildPath)).TrimStart([char]0xFEFF).Replace(([string][char]13 + [char]10), [string][char]10).Replace([string][char]13, [string][char]10).Split([char]10)
+                $maxLines = [Math]::Max($prLines.Length, $buildLines.Length)
+                for ($line = 0; $line -lt $maxLines; $line++) {
+                  $prLine = if ($line -lt $prLines.Length) { $prLines[$line] } else { '<EOF>' }
+                  $buildLine = if ($line -lt $buildLines.Length) { $buildLines[$line] } else { '<EOF>' }
+                  if ($prLine -cne $buildLine) {
+                    Write-Host "  first differing line: $($line + 1)"
+                    Write-Host "  branch: $prLine"
+                    Write-Host "  replay: $buildLine"
+                    Write-Host "  branch lines: $($prLines.Length); replay lines: $($buildLines.Length)"
+                    break
+                  }
+                }
+              }
+            }
           }
           if ($missingFromManifest.Count -gt 0 -or $unexpectedInManifest.Count -gt 0 -or
               $missingFromPatches.Count -gt 0 -or $unexpectedPatchFiles.Count -gt 0 -or
