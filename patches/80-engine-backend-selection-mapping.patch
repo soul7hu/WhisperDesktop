@@ -93,7 +93,7 @@ diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/
  #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
  #include "../../Examples/WhisperDesktop/CrispAsrCommand.h"
  #include "../../Examples/WhisperDesktop/CrispAsrProcessAdapter.h"
-@@ -544,3 +545,44 @@
+@@ -546,3 +547,44 @@
 +static void testEngineBackendSelectionMapping()
 +{
 +	using namespace WhisperDesktop;
