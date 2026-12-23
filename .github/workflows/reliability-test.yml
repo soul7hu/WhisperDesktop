@@ -734,10 +734,10 @@ jobs:
             throw 'The required bundled Silero VAD model is missing from the test package.'
           }
           $vadManifestPath = Join-Path $env:GITHUB_WORKSPACE '.github/upstream-sources.json'
-if (-not (Test-Path -LiteralPath $vadManifestPath -PathType Leaf)) {
-  throw "The pinned upstream manifest is missing from the checkout: $vadManifestPath"
-}
-$vadPin = (Get-Content -LiteralPath $vadManifestPath -Raw | ConvertFrom-Json).buildPins.sileroVad
+          if (-not (Test-Path -LiteralPath $vadManifestPath -PathType Leaf)) {
+            throw "The pinned upstream manifest is missing from the checkout: $vadManifestPath"
+          }
+          $vadPin = (Get-Content -LiteralPath $vadManifestPath -Raw | ConvertFrom-Json).buildPins.sileroVad
           $vadPackagedHash = (Get-FileHash -LiteralPath $vadPackagedPath -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($vadPackagedHash -ne ([string]$vadPin.sha256).ToLowerInvariant()) {
             throw "Packaged Silero VAD SHA-256 mismatch: $vadPackagedHash"
