@@ -869,3 +869,11 @@ Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/ru
 - Root cause: the insertion hunk used line 585 from the final branch tree, where the 40-line new mapping test already precedes `main()`. In the Patch-79-only clean replay tree, `main()` is at line 545. Context lines were correct; the pre-change line anchor was wrong by 40 lines.
 - Corrected the hunk header to `@@ -545,3 +545,44 @@`. This is a patch coordinate correction only; no C++ behavior changed.
 - Build Examples #44 was still running at this checkpoint; its result must be checked separately. Fresh Reliability replay remains mandatory.
+
+
+## Patch 80 sixth replay failure and coordinate fix (December 23, 2026)
+
+- Reliability #423 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51442183034): Windows clean replay applied Patches 01–79, then failed applying Patch 80 at Tools/PortableTests/ManagementLayerTests.cpp:545. Linux ASan/UBSan passed 14/14; Windows parity/build were not reached.
+- Root cause: Patch 80 first inserts one additional include line at the top of this same file (hunk @@ -1,5 +1,6 @@). The later hunk therefore needs different old/new coordinates. Its old-side coordinate is 545, but its new-side coordinate must be 546. The prior correction changed the old-side anchor to 545 but left the new-side anchor at 545.
+- Corrected the header to @@ -545,3 +546,44 @@. No C++ logic changed. Require a fresh clean replay, source parity, Windows/MSVC build, Linux sanitizer pass and independent Build Examples result before accepting Patch 80.
+- Build Examples #45 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51442183077) was still running; app and ComputeShaders builds had passed, while whisper.cpp Vulkan was in progress.
