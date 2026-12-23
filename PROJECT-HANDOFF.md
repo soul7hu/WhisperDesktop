@@ -1506,3 +1506,22 @@ Reliability run #377 (https://github.com/soul7hu/WhisperDesktop/actions/runs/511
 - This is classified as a patch replay/reproducibility failure; do not describe it as a product compile failure or as a passing Windows build.
 - The numbered Patch 75 was corrected by merging those two nearby changes into a single contiguous TranscribeDlg.cpp hunk. The engine readiness implementation, strict pre-job Vulkan guard, portable tests and other patch hunks are unchanged.
 - Corrected Patch 75 blob: 1693bce3575e0542405c4d9e6f20a6a8d7d274f1. The branch commit that records this repair must be followed by a fresh full reliability workflow. Do not start the model-manager stage until clean replay, source parity, Windows/MSVC and Linux sanitizer jobs are green.
+
+
+## Patch 75 corrected candidate verification checkpoint — December 23, 2026
+
+- Patch-replay fix commit: `1243e06fb9e2f8a832e846900ee17e7e30f01058` (current branch head at this checkpoint).
+- Reliability workflow #395: https://github.com/soul7hu/WhisperDesktop/actions/runs/51307923041.
+- Confirmed green so far: clean-source application of patches 01–75; exact reconstructed-source parity; serializer benchmark smoke; both DTW regression suites; ATL/CComObject lifetime smoke; ONNX Runtime/VAD setup; DirectCompute shader compilation and embedded shader regeneration; WebView2 restore; embedded transcript-editor JavaScript validation; WhisperDesktop and main examples MSVC build; managed interop wrappers; source ZIP staging; Linux ASan/UBSan job and all portable management tests.
+- At the last checkpoint, Windows was building the optional whisper.cpp Vulkan tool. The following GGUF transcribe.cpp CLI, binary collection, artifact upload and workflow terminal conclusion were not yet verified. Do not mark the full reliability workflow complete until run #395 is terminal and all jobs succeed.
+- Build Examples workflow #17: https://github.com/soul7hu/WhisperDesktop/actions/runs/51307923026. Its main application build was green; its optional whisper.cpp Vulkan build was still running at the last checkpoint.
+- Patch 75's original CI run #394 and its replay failure remain recorded above; the corrected run #395 is the candidate verification run. Do not confuse the failed first replay with the corrected run.
+ 
+## Model-manager inventory for the next roadmap stage
+
+- Whisper's active model is currently represented by `AppState::ModelSource` (`path`, `impl`, `found`, `sizeInBytes`) and saved under the existing registry values `modelPath` and `modelImpl`. `AppState::findModelSource`, `saveModelSource`, and `reloadModel` own discovery, persistence and loading.
+- The model landing screen currently imports one local Whisper `.bin` or `.gguf` path and separately chooses the built-in Whisper or CrispASR engine. Keep this manual import path working.
+- CrispASR's model and backend are separate registry settings (`crispAsrModel`, `crispAsrBackend`). Its optional automatic model download remains opt-in via `crispAsrAutoDownload`; the model manager must not enable it silently or overwrite the user's current settings.
+- The existing `WhisperModel` loader performs the real GGML/GGUF parsing and model validation; the application-level format probe only checks file magic. The engine manifest validates packaged CLI executables, not model files. Do not mistake either for a model catalogue or a full downloaded-model checksum.
+- No unified installed-model catalogue, metadata/licence index, atomic model installer, or managed model update/removal UI was found in the current tree. The next implementation should define stable model IDs and metadata, catalog installed/manual paths without moving them, and add explicit opt-in download/provisioning with checksum/format verification and staged atomic install. Keep model catalogue persistence isolated from the existing per-engine selection settings.
+- Do not begin the model-manager product patch until Reliability #395 is terminal and passes. The full roadmap remains mandatory first reading for every later stage.

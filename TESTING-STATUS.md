@@ -732,3 +732,13 @@ Reliability workflow [#378](https://github.com/soul7hu/WhisperDesktop/actions/ru
 - Classification: patch packaging/replay failure only. There is no Windows app-build result for this candidate.
 - Repair: merged the readiness-helper insertion and the following updateEngineSelectionControls() refresh into one contiguous unified-diff hunk. Corrected Patch 75 blob: 1693bce3575e0542405c4d9e6f20a6a8d7d274f1. The follow-up commit must receive a fresh reliability run before Patch 75 can be accepted.
 - The Build Examples run #16 (51306945632) was still in progress at the time of this log update; its result must be inspected separately.
+
+
+## Patch 75 corrected replay verification — December 23, 2026
+
+- Current candidate commit: `1243e06fb9e2f8a832e846900ee17e7e30f01058`.
+- Reliability workflow #395: https://github.com/soul7hu/WhisperDesktop/actions/runs/51307923041.
+- Passed at the last check: clean replay of all numbered patches through Patch 75; exact reconstructed source parity; serializer benchmark; DTW capture layout and reference/word-boundary regressions; ATL/CComObject lifetime smoke; ONNX Runtime and Silero VAD setup; DirectCompute shader compile; embedded shader regeneration; WebView2 restore; transcript editor JavaScript validation; WhisperDesktop and main examples build; managed interop; package source ZIP staging; Linux ASan/UBSan and all Linux portable tests.
+- Windows was still building the optional whisper.cpp Vulkan CLI at the last check. The GGUF transcribe.cpp CLI, final binary collection/upload, and terminal workflow conclusion are pending. Do not mark Patch 75 fully CI-verified until every required job and step finishes successfully.
+- Build Examples workflow #17 also ran against this candidate: its main application build had passed, while the optional whisper.cpp Vulkan build was still running at the last check.
+- Initial Reliability #394 replay failure and its cause are retained above; #395 is the corrected candidate run.
