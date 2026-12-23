@@ -1669,3 +1669,33 @@ When resuming after a conversation interruption, first read the entire `ARCHITEC
 
 
 - Follow-up correction: the first manifest-path fix was inserted without preserving the PowerShell block's YAML indentation. GitHub therefore rejected the workflow before creating jobs (runs #408 and #409; no job execution occurred). The same path fix is now correctly indented inside the existing `run: |` block. This was a workflow syntax issue introduced by the repair, not a new application or test failure. Await the next workflow run for validation.
+
+
+## CUDA feasibility audit and CI closeout — December 23, 2026
+
+### Previous packaging fix is now validated
+
+- Branch HEAD before this audit: `c8f88857b2c6a6e8513b9d1cb379a535cc8dca01` (`test/reliability-patches`).
+- Reliability workflow [#411](https://github.com/soul7hu/WhisperDesktop/actions/runs/51424829643) completed successfully: Windows x64 job passed 29/29 steps and Linux AddressSanitizer/UBSan passed 14/14 steps.
+- Build Examples [#33](https://github.com/soul7hu/WhisperDesktop/actions/runs/51424829723) completed successfully: 20 successful steps; the remaining conditional step was skipped. The corrected manifest path/package validation passed.
+- The earlier runs #407–#409 and the indentation correction are retained above as failure history. They are superseded by the successful #411 result; do not report the packaging fix as pending.
+
+### CUDA source feasibility matrix
+
+| Engine | Source finding | Windows decision |
+|---|---|---|
+| Built-in Whisper DirectCompute | `Whisper/ML/Device.cpp` uses the existing Direct3D compute device/shader path. No CUDA backend/build option is present. | No CUDA option for Built-in; preserve the current implementation. |
+| Classic whisper.cpp GGML | Pinned v1.9.6 (`96ec4d9823e9d0211944172da35f9f29134af990`) exposes `GGML_CUDA`; ggml CUDA CMake includes MSVC/Windows linkage; upstream documents Windows/MSVC support and CUDA configuration. | First viable Windows CUDA prototype candidate. Build as a separate backend variant; do not replace the Vulkan CLI. |
+| transcribe.cpp GGUF | Pinned `fcdf11ce393741db1bf7a84c9d3b6d74c6684866` exposes `TRANSCRIBE_CUDA` and maps it to `GGML_CUDA`, but labels it “Linux + nvcc”. README describes CUDA for Linux; Windows build guide documents CPU and Vulkan. | Windows CUDA is not established. Keep GGUF Vulkan; require a dedicated proof build and upstream-supported Windows evidence before advertising CUDA. |
+
+### Practical implications
+
+- The pinned whisper.cpp CUDA CMake identifies compute capability 8.6 as the RTX 3000 family; CUDA 12.4 is a plausible toolkit for an explicit `CMAKE_CUDA_ARCHITECTURES=86` prototype. This is not a claim that the user's local build has been tested.
+- The Windows ggml CUDA link path uses static CUDA runtime plus dynamic cuBLAS/cuBLASLt. Inspect the built executable's full transitive PE imports to determine the exact DLL set; do not guess or copy the NVIDIA driver DLL.
+- Existing workflows currently build only Vulkan variants. Current locator paths are fixed to `vulkan/whisper-cli.exe` and `gguf-vulkan/transcribe-cli.exe`; existing manifest/hash verification must be retained for any added CUDA variant.
+- `ExternalProcessRunner.h` calls `CreateProcessW` with a null environment pointer. A child-only environment/DLL search strategy will be needed for a user-selected CUDA runtime folder; do not mutate global PATH or load all toolkit DLLs into the GUI process.
+- Preserve exactly three first-class engines. Separate engine identity from backend capability; CUDA is a backend for a compatible engine, not a fourth engine. Keep Vulkan and DirectCompute intact and make Auto deterministic/transparent.
+
+### Next step
+
+Define and test the portable engine-backend capability/readiness contract before touching the Windows UI or process launch. Then prototype a separately built classic whisper.cpp CUDA CLI with the pinned v1.9.6 source, CUDA 12.4 and architecture 86. Validate actual GPU execution, runtime imports, manifest integrity and performance against the existing Vulkan CLI on identical audio/model/settings. Keep transcribe.cpp Windows CUDA deferred until proved. This audit changed documentation only; no CUDA implementation or GPU test is claimed.
