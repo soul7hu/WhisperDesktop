@@ -1798,3 +1798,13 @@ Define and test the portable engine-backend capability/readiness contract before
 - The corrected patch was committed as `ec9202e14060a10d2f5145093bf4ca8ca1bf98a2`. Fresh Reliability replay is required. Patch 80 remains unvalidated until clean replay, source parity, Windows/MSVC build, Linux sanitizer and independent Build Examples all pass.
 - Build Examples #46 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51443304125) passed on the preceding patch commit. Build Examples #49 was running against the pre-correction commit at the time of this note; check the new run against the corrected patch separately.
 - Do not begin Patch 81 before Patch 80 is fully validated.
+
+
+## Patch 80 eighth replay failure and exact Patch-79 tree anchor — December 23, 2026
+
+- Reliability #431 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51445634133) failed during Windows clean-source replay at `Tools/PortableTests/ManagementLayerTests.cpp:544`. Patches 01–79 applied. Windows portable tests passed, including management-layer tests; Linux ASan/UBSan passed. Source parity and MSVC compilation were not reached.
+- This time, inspected the actual source tree at Patch 79's implementation commit `677befe61d0b3ef09c57d39c3468767e7b8c1ea8`, rather than deriving the anchor from the final branch. In that exact post-Patch-79 tree, `int main()` is line 546 and is preceded by the closing brace and blank line. Patch 80 adds one include before the test hunk, so the new-side main context begins at line 547.
+- Corrected the test hunk from `@@ -544,3 +545,44 @@` to `@@ -546,3 +547,44 @@`. This is a patch-coordinate-only correction. The exact source commit is now the anchor evidence; do not infer coordinates from the final branch file.
+- Patch correction commit: `ddd444ae4c00428224ca33326d98794b9a1c9040`. A fresh Reliability run is required against the final documented HEAD.
+- Build Examples #53 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51445634108) was still building the optional whisper.cpp Vulkan tool at this checkpoint; the main application and ComputeShaders had passed. Its final result must be checked independently.
+- Patch 80 remains unvalidated. Patch 81 remains blocked until clean replay, source parity, Windows/MSVC, Linux ASan/UBSan and independent Build Examples all pass.
