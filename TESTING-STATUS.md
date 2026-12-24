@@ -1103,3 +1103,11 @@ Patch 86 replay failure and correction (2026-12-24)
 - Corrective replay: removed a duplicate `patches/expected-files.txt` hunk because Patch 86 already added `TranscribeDeviceProbeState.h`; the full replay/parity run then passed.
 - Patch 87 is **CI-validated**. This includes Patch 86 in the full replay stack.
 - Limits: no real-device inference or performance test is implied. whisper.cpp Vulkan remains unprobed because its pinned CLI has no verified standalone device-list option. Built-in DirectCompute probing remains separate. CUDA build/runtime/inference remains unvalidated.
+
+
+## Patch 88 — DirectCompute evidence replay correction (validation pending)
+
+- Reliability run [#523](https://github.com/soul7hu/WhisperDesktop/actions/runs/51684742118), commit `9f22c3d4e4905f3c274f88d1f1a4c2c498234526`, failed during Windows clean-source replay while applying Patch 88 to `Examples/WhisperDesktop/TranscribeDlg.cpp`; the exact error was `patch failed: ...:1400`. It did not reach the Windows compile. Linux ASan/UBSan passed all portable, management, engine-manifest and Stage 3 tests. Build Examples [#145](https://github.com/soul7hu/WhisperDesktop/actions/runs/51684742114) passed Release x64.
+- Root cause: Patch 88's Auto-readiness hunk used the wrong pre-Patch-88 line anchor after accounting for Patch 87 and the earlier Patch 88 built-in-readiness hunk. The previous hunk-count-only correction fixed syntax but not source alignment.
+- Corrected Patch 88 in commit `2425f5a1c08e629d54892aced4fcae62419b15c4`: merged the two small Auto-branch hunks into one context-rich hunk, anchored at pre-change line 1398 and post-change line 1402, including the existing `transcribeProbePassed` lines as context. No application logic changed beyond adding the built-in DirectCompute evidence argument.
+- **Pending:** a fresh Reliability run must prove clean replay and Windows build, and a fresh Build Examples run must validate the corrected patch. Patch 88 is not accepted until both pass. The corrected commit currently has no associated workflow run recorded.
