@@ -936,3 +936,8 @@ Added `EngineReadiness.h` as a portable C++17 contract with distinct evidence st
 ### Patch 83 replay status update — 2026-12-24
 
 The latest-head Reliability run #51475280058 passed the complete Linux ASan/UBSan suite but failed Windows clean-source replay at Patch 83 line 143. A recount exposed two remaining malformed hunk headers in the numbered patch (the include insertion and portable test insertion). Both were corrected in patch commit `2f68794753265dc27aa37623f49378625ce147d8`; all five hunk headers were programmatically checked against their actual body line counts. This second correction supersedes the insufficient first correction `923504c...`. The readiness design and scope are unchanged. Patch 83 remains validation-pending until fresh full replay/parity, Windows build, sanitizer and Build Examples workflows pass on the corrected HEAD.
+
+
+### Patch 83 replay correction — blank context lines (2026-12-24)
+
+A further Windows replay failure (#51476173628) showed that Patch 83 still contained two unprefixed empty lines inside the final test hunk; Git rejected the patch at line 148. The prior hunk recount had omitted these blank context lines and the final context line, leading to an incorrect 5/53 count. Restored both blank lines as unified-diff context and corrected the hunk to `@@ -249,7 +249,55 @@`. Programmatic recount now confirms all five hunk headers match their actual body counts. Correction commit: `cbb9ffffb0f7885c3d0ea77107f5b7b723da9ff4`. This changes patch serialization only; no readiness behavior or tests changed. Validation is still pending on the fresh Reliability and Build Examples runs triggered by this commit.

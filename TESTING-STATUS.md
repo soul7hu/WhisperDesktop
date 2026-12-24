@@ -960,3 +960,13 @@ Conclusion: Patch 80 is **validated** at this tested commit. This does not claim
 - Patch-file correction commit: `2f68794753265dc27aa37623f49378625ce147d8`. A programmatic audit verified all five hunk headers now exactly match their body counts.
 - The earlier correction commit `923504c77ec8b1e3d8393c5cbad79a70908d349c` was insufficient; retain both failures/corrections in the history.
 - Patch 83 remains **not validated**. Require a fresh Reliability run and Build Examples run on the latest corrected/docs-updated HEAD. Do not infer success from the green sanitizer sub-job alone.
+
+
+### Patch 83 replay correction — blank context lines (2026-12-24)
+
+- Reliability run #51476173628 on HEAD `9159dd266522bbb97b79b0e0dc3d4d90db3b42aa`: Linux ASan/UBSan job **passed**; Windows clean-source replay **failed** at `corrupt patch at patches/83-evidence-based-engine-readiness.patch:148`.
+- Root cause: two empty lines inside the final test hunk lacked the required leading context-space. The preceding 5/53 recount also excluded these context lines and the trailing context line.
+- Corrected both blank lines to unified-diff context lines and set the hunk header to `@@ -249,7 +249,55 @@`. Programmatic audit confirms all five Patch 83 hunk headers match their actual old/new body counts.
+- Patch-only correction commit: `cbb9ffffb0f7885c3d0ea77107f5b7b723da9ff4`; no product logic or test behavior changed.
+- Fresh Reliability #51476817929 and Build Examples #51476817970 were triggered on this commit. At documentation time, Reliability was queued/running and Build Examples was in progress; results not yet known.
+- Patch 83 remains **not validated** until the fresh full Reliability run (clean-source replay, source parity, Windows/MSVC, Linux sanitizers) and Build Examples both pass on the final documented HEAD.
