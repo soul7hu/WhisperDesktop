@@ -77,7 +77,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +				plan.selected == WhisperDesktop::EngineKind::BuiltinWhisper &&
 +				WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice(
 +					appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) );
-@@ -1404,4 +1408,4 @@
+@@ -1404,3 +1408,3 @@
  			const auto readiness = assessEngineReadiness(
  				plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
 -				transcribeProbePassed );
