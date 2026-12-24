@@ -1571,6 +1571,15 @@ LRESULT TranscribeDlg::onDeviceProbeComplete(
 	return 0;
 }
 
+LRESULT TranscribeDlg::onDeviceProbeDestroy( UINT, WPARAM, LPARAM, BOOL& handled )
+{
+	handled = FALSE;
+	// WM_DESTROY runs while the dialog object and its HWND are still valid.
+	// Cancel the bounded child and join before the dialog can be torn down.
+	cancelTranscribeDeviceProbe();
+	return 0;
+}
+
 void TranscribeDlg::updateEngineSelectionControls()
 {
 	const bool crisp = isCrispAsr();

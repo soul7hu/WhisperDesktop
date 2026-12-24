@@ -58,6 +58,7 @@ public:
 		MESSAGE_HANDLER( WM_CALLBACK_STATUS, onCallbackStatus )
 		MESSAGE_HANDLER( WM_CALLBACK_STAGE, onCallbackStage )
 		MESSAGE_HANDLER( WM_DEVICE_PROBE, onDeviceProbeComplete )
+		MESSAGE_HANDLER( WM_DESTROY, onDeviceProbeDestroy )
 		MSG_WM_CLOSE( onWmClose )
 	END_MSG_MAP()
 
@@ -151,6 +152,7 @@ private:
 		void invalidateTranscribeDeviceProbe() noexcept;
 		void cancelTranscribeDeviceProbe() noexcept;
 		LRESULT onDeviceProbeComplete( UINT, WPARAM generation, LPARAM confirmed, BOOL& handled );
+		LRESULT onDeviceProbeDestroy( UINT, WPARAM, LPARAM, BOOL& handled );
 		void updateEngineSelectionControls();
 		bool selectedVulkanUsesGguf() const;
 		LRESULT onEngineSelectionChange( UINT, INT, HWND, BOOL& bHandled );
