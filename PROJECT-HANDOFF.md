@@ -1991,3 +1991,18 @@ Patch 86 replay failure and correction (2026-12-24)
 Reliability #486 on `4ba26253b03504731ef26342b8addf93b17a3aa5` failed only at clean-source exact parity. The portable tests and ASan/UBSan job passed; patches 01–86 all applied. The mismatch was `Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters`: Patch 86's generated replay hunk duplicated the existing `TranscribeCppVulkanEngine.h` filter block and left a stray filter/closing element after the new entry. The product project file was correct; the replay patch was malformed.
 
 Corrected the hunk in `patches/86-bounded-transcribe-device-probe-runner.patch` to add exactly one `TranscribeDeviceProbeRunner.h` Header Files entry between `TranscribeCppVulkanEngine.h` and `BuiltinVadTimeline.h`. Correction commit: `9b4b79b2f53d1dc7fa1037dc90ab489df21b6665`. No application source or runtime behavior changed. Patch 86 is still **validation-pending**; rerun clean replay and Build Examples on the corrected commit before starting Patch 87.
+
+
+## 2026-12-24 — Patch 87 validated; next readiness slice
+
+Patch 87 is CI-validated on `19377a6832b884d4e2b13d6102c358e784364c24`.
+
+- Reliability #501 (`51603517199`) passed both Windows clean replay/parity/MSVC build and Linux AddressSanitizer/UBSan tests.
+- Build Examples #123 (`51603517142`) passed Release x64 build and packaging.
+- The implementation runs the transcribe.cpp `--list-devices` query on a background worker, bounded by the 10-second runner, and applies positive evidence only for successful Vulkan GPU/IGPU enumeration.
+- Worker notifications are generation-safe. Engine changes and CrispASR selection invalidate stale probe state; dialog close cancels and joins the worker.
+- Corrective history retained: explicit `::PostMessageW` to avoid ATL overload resolution; CrispASR invalidation; removal of Patch 87's redundant `expected-files.txt` replay hunk because Patch 86 already registered the shared state header.
+- No inference, fallback, model-selection, or default-engine behavior changed.
+- Patch 86 is also covered by the successful full-stack replay/parity in Reliability #501.
+
+Next: investigate a source-backed built-in Whisper DirectCompute readiness signal. Audit the existing DirectCompute initialization and device-selection implementation first. Do not treat DXGI enumeration or DLL presence as proof of a functioning DirectCompute device. Keep the GUI isolated from arbitrary GPU DLL loading, and keep evidence Unknown unless the selected engine's actual required compute path is positively verified. This is separate from the pinned whisper.cpp Vulkan path, whose CLI has no verified standalone device-list command, and separate from CUDA.
