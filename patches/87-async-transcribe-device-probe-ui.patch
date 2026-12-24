@@ -79,7 +79,15 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	return EngineReadiness::evaluate( mapping.engine, mapping.backend,
  		EngineBackend::TargetPlatform::Windows, evidence );
  }
-@@ -1280,7 +1289,13 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail,
+@@ -1241,6 +1250,7 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail,
+ 
+ 		if( choice == WhisperDesktop::EngineChoice::CrispAsr )
+ 		{
++			invalidateTranscribeDeviceProbe();
+ 			CString executable;
+ 			engineReadinessProbeAvailable = findCrispAsrEngine( executable );
+ 			if( !engineReadinessProbeAvailable )
+@@ -1280,7 +1290,13 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail,
  							? L"Expected gguf-vulkan\\transcribe-cli.exe beside WhisperDesktop.exe."
  							: L"Expected vulkan\\whisper-cli.exe beside WhisperDesktop.exe.";
  				}
@@ -93,7 +101,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		}
  	}
  
-@@ -1323,6 +1338,9 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail,
+@@ -1323,6 +1339,9 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail,
  
  void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
  {
@@ -103,7 +111,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	const int outputFormat = transcribeOutFormat.GetCurSel();
  	if( outputFormat > 0 )
  	{
-@@ -1371,9 +1389,18 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
+@@ -1371,9 +1390,18 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
  		{
  		case WhisperDesktop::EngineFallback::None:
  		{
@@ -124,7 +132,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  				status.Format( L"Auto: %s passed all readiness checks. Media duration is checked at job start; Vulkan is eligible at 5+ minutes.",
  					engineReadinessName( plan.selected ) );
  			else
-@@ -1403,9 +1430,18 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
+@@ -1403,9 +1431,18 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
  	}
  	else if( plan.fallback == WhisperDesktop::EngineFallback::None )
  	{
@@ -145,7 +153,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  			status.Format( L"Ready: %s; all required runtime and device checks passed.",
  				engineReadinessName( plan.selected ) );
  		else
-@@ -1439,6 +1475,111 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
+@@ -1439,6 +1476,111 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
  	engineReadiness.SetWindowText( status );
  }
  
