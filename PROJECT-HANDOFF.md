@@ -1911,3 +1911,13 @@ Reliability #51476930257 on documented HEAD `878110d681832ef62b8a428e116b63afad2
 - Corrective change: remove the redundant leading added blank line from the Patch 83 test hunk and change its new-line count from 53 to 52. Keep exact source parity enforcement unchanged.
 - Linux sanitizer tests passed. Windows test build was skipped after parity failed. Build Examples run [#51479998468](https://github.com/soul7hu/WhisperDesktop/actions/runs/51479998468) was still in progress at the time of this correction; it is not acceptance evidence until completed.
 - Patch 83 remains pending fresh Reliability and Build Examples validation on the corrected commit.
+
+
+## Patch 83 — final CI validation (2026-12-24)
+
+- Final implementation commit tested: `a06d7778ec281836a4ed1d16363a0aac82dc307f`.
+- Reliability run [#51481173505](https://github.com/soul7hu/WhisperDesktop/actions/runs/51481173505): **success**. Linux AddressSanitizer/UBSan portable, management-layer, Stage 3 and engine-manifest test suites all passed. Windows clean-source patch replay passed; exact branch/source parity passed; Windows validation and MSVC application/engine build passed.
+- Build Examples run [#51481173420](https://github.com/soul7hu/WhisperDesktop/actions/runs/51481173420): **success**. Release x64 WhisperDesktop build, whisper.cpp Vulkan tool build, transcribe.cpp GGUF Vulkan CLI build, artifact collection, packaging and release ZIP verification all passed.
+- Both workflows tested the same commit, `a06d7778ec281836a4ed1d16363a0aac82dc307f`. Patch 83 is **CI-validated** at that commit.
+- Final replay correction removed one redundant blank line and corrected the hunk count to 1 old / 52 new. The source-parity checker and readiness assertions were not weakened or changed.
+- Scope caveat: this validates patch reconstruction, portable tests/sanitizers, Windows compilation and release packaging. It does not validate real-device CUDA/Vulkan inference, runtime DLL discovery/loading, GPU performance, or real-audio transcription quality; those remain separate acceptance work.
