@@ -6,6 +6,7 @@
 
 #include "ExternalProcessRunner.h"
 #include "TranscribeDeviceProbe.h"
+#include "TranscribeDeviceProbeState.h"
 
 namespace WhisperDesktop { namespace TranscribeDeviceProbeRunner
 {
@@ -20,7 +21,8 @@ namespace WhisperDesktop { namespace TranscribeDeviceProbeRunner
 
 		bool hasVulkanDevice() const noexcept
 		{
-			return processStatus == S_OK && exitCode == 0 && parser.hasVulkanDevice();
+			return TranscribeDeviceProbeState::confirmsVulkanDevice(
+				processStatus == S_OK, static_cast<int>( exitCode ), parser.hasVulkanDevice() );
 		}
 	};
 

@@ -2,6 +2,7 @@
 #include <atomic>
 #include <cstddef>
 #include <string>
+#include <thread>
 #include <vector>
 #include <atlfile.h>
 #include "AudioReview.h"
@@ -25,6 +26,7 @@ public:
 	static constexpr UINT IDD = IDD_TRANSCRIBE_DIALOG;
 	static constexpr UINT WM_CALLBACK_STATUS = WM_APP + 1;
 	static constexpr UINT WM_CALLBACK_STAGE = WM_APP + 2;
+	static constexpr UINT WM_DEVICE_PROBE = WM_APP + 3;
 
 	TranscribeDlg( AppState& app ) : appState( app ) { }
 	~TranscribeDlg();
@@ -55,6 +57,7 @@ public:
 		COMMAND_HANDLER( IDC_PATH_RESULT, EN_CHANGE, onOutputChange )
 		MESSAGE_HANDLER( WM_CALLBACK_STATUS, onCallbackStatus )
 		MESSAGE_HANDLER( WM_CALLBACK_STAGE, onCallbackStage )
+		MESSAGE_HANDLER( WM_DEVICE_PROBE, onDeviceProbeComplete )
 		MSG_WM_CLOSE( onWmClose )
 	END_MSG_MAP()
 
@@ -86,6 +89,13 @@ private:
 	WhisperDesktop::ModelFormat engineReadinessProbeModelFormat = WhisperDesktop::ModelFormat::Unknown;
 	bool engineReadinessProbeAvailable = false;
 	CString engineReadinessProbeReason;
+	std::thread transcribeDeviceProbeWorker;
+	std::atomic<bool> transcribeDeviceProbeCancel{ false };
+	std::atomic<bool> transcribeDeviceProbeRunning{ false };
+	uint64_t transcribeDeviceProbeGeneration = 0;
+	bool transcribeDeviceProbeComplete = false;
+	bool transcribeDeviceProbeConfirmed = false;
+	CString transcribeDeviceProbeExecutable;
 	HANDLE resumeWorkspaceLease = INVALID_HANDLE_VALUE;
 	std::wstring resumeWorkspaceDirectory;
 	// UI-thread close request state. A status message can arrive inside the close confirmation dialog.
@@ -137,6 +147,10 @@ private:
 		CStatic engineReadiness;
 		WhisperDesktop::EnginePlan engineReadinessPlan( CString& detail, bool refreshProbe = false );
 		void updateEngineReadiness( bool refreshProbe = false );
+	void scheduleTranscribeDeviceProbe( const CString& executable );
+	void invalidateTranscribeDeviceProbe() noexcept;
+	void cancelTranscribeDeviceProbe() noexcept;
+	LRESULT onDeviceProbeComplete( UINT, WPARAM generation, LPARAM confirmed, BOOL& handled );
 		void updateEngineSelectionControls();
 		bool selectedVulkanUsesGguf() const;
 		LRESULT onEngineSelectionChange( UINT, INT, HWND, BOOL& bHandled );

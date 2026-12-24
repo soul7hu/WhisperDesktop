@@ -141,3 +141,4 @@ WhisperNet/API/eLanguage.cs
 WhisperNet/Internal/iTranscribeResult.cs
 WhisperPS/Internal/iTranscribeResult.cs
 Examples/WhisperDesktop/TranscribeDeviceProbeRunner.h
+Examples/WhisperDesktop/TranscribeDeviceProbeState.h

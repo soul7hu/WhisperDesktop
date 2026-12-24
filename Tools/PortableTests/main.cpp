@@ -11,6 +11,7 @@
 #include "../../Examples/WhisperDesktop/TranscriptModel.h"
 #include "../../Examples/WhisperDesktop/TranscriptSerializer.h"
 #include "../../Examples/WhisperDesktop/OutputPath.h"
+#include "../../Examples/WhisperDesktop/TranscribeDeviceProbeState.h"
 #include "../../Examples/WhisperDesktop/TranscriptionOutcome.h"
 #include "AudioVerifyTests.h"
 #include <cstdio>
@@ -987,6 +988,15 @@ int main()
 		e = suggest( u8"VPN and وی پی ان", Format::Text );
 		CHECK_TRUE( e.size() == 1 && e[0].observed && !e[0].dictionary );
 	}
+
+	using WhisperDesktop::TranscribeDeviceProbeState::confirmsVulkanDevice;
+	using WhisperDesktop::TranscribeDeviceProbeState::isCurrentGeneration;
+	CHECK_TRUE( confirmsVulkanDevice( true, 0, true ) );
+	CHECK_TRUE( !confirmsVulkanDevice( false, 0, true ) );
+	CHECK_TRUE( !confirmsVulkanDevice( true, 1, true ) );
+	CHECK_TRUE( !confirmsVulkanDevice( true, 0, false ) );
+	CHECK_TRUE( isCurrentGeneration( 42, 42 ) );
+	CHECK_TRUE( !isCurrentGeneration( 42, 43 ) );
 
 	std::printf( failures ? "%d failures\n" : "All portable tests passed\n", failures );
 	return failures ? 1 : 0;

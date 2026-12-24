@@ -76,6 +76,7 @@ HRESULT TranscribeDlg::show()
 
 TranscribeDlg::~TranscribeDlg()
 {
+	cancelTranscribeDeviceProbe();
 	clearAudioReview();
 	if( resumeWorkspaceLease != INVALID_HANDLE_VALUE )
 		WhisperDesktop::JobWorkspace::releaseLease( resumeWorkspaceLease );
@@ -1205,7 +1206,8 @@ static const wchar_t* engineReadinessModelFormat( WhisperDesktop::ModelFormat fo
 }
 
 static WhisperDesktop::EngineReadiness::Assessment assessEngineReadiness(
-	WhisperDesktop::EngineKind engine, bool modelCompatible, bool binaryVerified )
+	WhisperDesktop::EngineKind engine, bool modelCompatible, bool binaryVerified,
+	bool transcribeVulkanProbePassed = false )
 {
 	using namespace WhisperDesktop;
 	const auto mapping = EngineBackendSelection::mapEngineKind( engine );
@@ -1216,7 +1218,14 @@ static WhisperDesktop::EngineReadiness::Assessment assessEngineReadiness(
 	evidence.binary = binaryVerified
 		? EngineReadiness::Evidence::Present
 		: EngineReadiness::Evidence::Missing;
-	// These remain Unknown until a backend-specific probe supplies real evidence.
+	// The bounded transcribe.cpp --list-devices probe proves Vulkan runtime,
+	// driver and GPU enumeration together. Other backends remain Unknown.
+	if( engine == EngineKind::TranscribeCppVulkan && transcribeVulkanProbePassed )
+	{
+		evidence.runtime = EngineReadiness::Evidence::Present;
+		evidence.driver = EngineReadiness::Evidence::Present;
+		evidence.device = EngineReadiness::Evidence::Present;
+	}
 	return EngineReadiness::evaluate( mapping.engine, mapping.backend,
 		EngineBackend::TargetPlatform::Windows, evidence );
 }
@@ -1280,7 +1289,13 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, 
 							? L"Expected gguf-vulkan\\transcribe-cli.exe beside WhisperDesktop.exe."
 							: L"Expected vulkan\\whisper-cli.exe beside WhisperDesktop.exe.";
 				}
+				if( gguf && engineReadinessProbeAvailable )
+					scheduleTranscribeDeviceProbe( executable );
+				else
+					invalidateTranscribeDeviceProbe();
 			}
+			else
+				invalidateTranscribeDeviceProbe();
 		}
 	}
 
@@ -1371,9 +1386,18 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 		{
 		case WhisperDesktop::EngineFallback::None:
 		{
+			const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
+				transcribeDeviceProbeComplete && transcribeDeviceProbeConfirmed;
 			const auto readiness = assessEngineReadiness(
-				plan.selected, appState.model != nullptr, engineReadinessProbeAvailable );
-			if( readiness.ready() )
+				plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
+				transcribeProbePassed );
+			if( plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
+				!transcribeDeviceProbeComplete )
+				status = L"Auto: checking transcribe.cpp Vulkan runtime, driver and GPU device asynchronously...";
+			else if( plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
+				transcribeDeviceProbeComplete && !transcribeDeviceProbeConfirmed )
+				status = L"Auto: transcribe.cpp executable and model are verified, but the bounded probe did not confirm a Vulkan GPU. GPU readiness remains unknown; Auto selection and fallback behavior are unchanged.";
+			else if( readiness.ready() )
 				status.Format( L"Auto: %s passed all readiness checks. Media duration is checked at job start; Vulkan is eligible at 5+ minutes.",
 					engineReadinessName( plan.selected ) );
 			else
@@ -1403,9 +1427,18 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 	}
 	else if( plan.fallback == WhisperDesktop::EngineFallback::None )
 	{
+		const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
+			transcribeDeviceProbeComplete && transcribeDeviceProbeConfirmed;
 		const auto readiness = assessEngineReadiness(
-			plan.selected, appState.model != nullptr, engineReadinessProbeAvailable );
-		if( readiness.ready() )
+			plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
+			transcribeProbePassed );
+		if( plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
+			!transcribeDeviceProbeComplete )
+			status = L"Checking transcribe.cpp Vulkan runtime, driver and GPU device asynchronously...";
+		else if( plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
+			transcribeDeviceProbeComplete && !transcribeDeviceProbeConfirmed )
+			status = L"Preflight passed: transcribe.cpp executable integrity and model format are verified, but the bounded probe did not confirm a Vulkan GPU. Readiness remains unknown.";
+		else if( readiness.ready() )
 			status.Format( L"Ready: %s; all required runtime and device checks passed.",
 				engineReadinessName( plan.selected ) );
 		else
@@ -1437,6 +1470,101 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 		status += CA2W( WhisperDesktop::engineFallbackReason( plan.fallback ), CP_UTF8 );
 	}
 	engineReadiness.SetWindowText( status );
+}
+
+void TranscribeDlg::scheduleTranscribeDeviceProbe( const CString& executable )
+{
+	if( executable.IsEmpty() )
+	{
+		invalidateTranscribeDeviceProbe();
+		return;
+	}
+	if( transcribeDeviceProbeWorker.joinable() )
+	{
+		if( transcribeDeviceProbeRunning.load( std::memory_order_acquire ) )
+		{
+			if( transcribeDeviceProbeExecutable.CompareNoCase( executable ) == 0 &&
+				!transcribeDeviceProbeCancel.load( std::memory_order_acquire ) )
+				return;
+			transcribeDeviceProbeCancel.store( true, std::memory_order_release );
+			return;
+		}
+		transcribeDeviceProbeWorker.join();
+	}
+	if( transcribeDeviceProbeComplete &&
+		transcribeDeviceProbeExecutable.CompareNoCase( executable ) == 0 )
+		return;
+
+	transcribeDeviceProbeExecutable = executable;
+	transcribeDeviceProbeCancel.store( false, std::memory_order_release );
+	transcribeDeviceProbeComplete = false;
+	transcribeDeviceProbeConfirmed = false;
+	const uint64_t generation = ++transcribeDeviceProbeGeneration;
+	const std::wstring path( (LPCWSTR)executable,
+		static_cast<std::size_t>( executable.GetLength() ) );
+	const HWND target = m_hWnd;
+	transcribeDeviceProbeRunning.store( true, std::memory_order_release );
+	try
+	{
+		transcribeDeviceProbeWorker = std::thread(
+			[this, target, generation, path]()
+			{
+				bool confirmed = false;
+				try
+				{
+					const auto result = WhisperDesktop::TranscribeDeviceProbeRunner::run(
+						path, transcribeDeviceProbeCancel );
+					confirmed = result.hasVulkanDevice();
+				}
+				catch( ... )
+				{
+					confirmed = false;
+				}
+				transcribeDeviceProbeRunning.store( false, std::memory_order_release );
+				PostMessage( target, WM_DEVICE_PROBE,
+					static_cast<WPARAM>( generation ), confirmed ? 1 : 0 );
+			} );
+	}
+	catch( ... )
+	{
+		transcribeDeviceProbeRunning.store( false, std::memory_order_release );
+		transcribeDeviceProbeComplete = true;
+		transcribeDeviceProbeConfirmed = false;
+	}
+}
+
+void TranscribeDlg::invalidateTranscribeDeviceProbe() noexcept
+{
+	++transcribeDeviceProbeGeneration;
+	transcribeDeviceProbeCancel.store( true, std::memory_order_release );
+	transcribeDeviceProbeComplete = false;
+	transcribeDeviceProbeConfirmed = false;
+}
+
+void TranscribeDlg::cancelTranscribeDeviceProbe() noexcept
+{
+	invalidateTranscribeDeviceProbe();
+	if( transcribeDeviceProbeWorker.joinable() )
+		transcribeDeviceProbeWorker.join();
+	transcribeDeviceProbeRunning.store( false, std::memory_order_release );
+}
+
+LRESULT TranscribeDlg::onDeviceProbeComplete(
+	UINT, WPARAM generation, LPARAM confirmed, BOOL& handled )
+{
+	handled = TRUE;
+	if( transcribeDeviceProbeWorker.joinable() )
+		transcribeDeviceProbeWorker.join();
+	transcribeDeviceProbeRunning.store( false, std::memory_order_release );
+	if( static_cast<uint64_t>( generation ) != transcribeDeviceProbeGeneration )
+	{
+		updateEngineReadiness();
+		return 0;
+	}
+	transcribeDeviceProbeComplete = true;
+	transcribeDeviceProbeConfirmed = confirmed != 0;
+	updateEngineReadiness();
+	return 0;
 }
 
 void TranscribeDlg::updateEngineSelectionControls()
