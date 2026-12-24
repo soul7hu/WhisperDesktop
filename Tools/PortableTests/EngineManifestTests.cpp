@@ -2,6 +2,7 @@
 #include "../../Examples/WhisperDesktop/EngineBinaryIdentity.h"
 #include "../../Examples/WhisperDesktop/EngineBinaryLocator.h"
 #include "../../Examples/WhisperDesktop/EngineReadiness.h"
+#include "../../Examples/WhisperDesktop/BuiltinDirectComputeEvidence.h"
 #include "../../Examples/WhisperDesktop/TranscribeDeviceProbe.h"
 #include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
 #include "../../Examples/WhisperDesktop/VulkanProcessOutput.h"
@@ -347,6 +348,16 @@ int main()
 		CHECK( failedEvidence.runtime == EngineReadiness::Evidence::Unknown );
 		CHECK( failedEvidence.driver == EngineReadiness::Evidence::Unknown );
 		CHECK( failedEvidence.device == EngineReadiness::Evidence::Unknown );
+	}
+
+	{
+		using WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice;
+		using Whisper::eModelImplementation;
+		CHECK( !confirmsInitializedDevice( false, eModelImplementation::GPU ) );
+		CHECK( confirmsInitializedDevice( true, eModelImplementation::GPU ) );
+		CHECK( confirmsInitializedDevice( true, eModelImplementation::Hybrid ) );
+		CHECK( !confirmsInitializedDevice( true, eModelImplementation::Reference ) );
+		CHECK( !confirmsInitializedDevice( true, static_cast<eModelImplementation>( 0 ) ) );
 	}
 
 	std::printf(failures ? "%d engine manifest tests failed\n" : "All engine manifest tests passed\n", failures);
