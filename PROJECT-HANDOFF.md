@@ -1984,3 +1984,10 @@ Next slice is backend-specific readiness probing. Exact pinned-source audit esta
 Patch 85 passed Reliability #485 and Build Examples #107 on the same commit `12bf761c714be12506f8b4b909dfc7da2b3e4d6c`.
 
 Patch 86 adds a bounded child-process adapter for the pinned transcribe.cpp `--list-devices` command. It reuses the existing hidden-process Job Object containment and adds an optional timeout to the generic process runner; existing callers keep the previous default behavior. The probe adapter defaults to 10 seconds and reports positive evidence only after a normal exit and a parsed Vulkan GPU/IGPU result. It is compiled into the Windows app but deliberately not yet called from the UI. Next: add a dedicated asynchronous worker, generation-safe UI notification, cancellation/teardown, and apply evidence only to transcribe.cpp Vulkan (including Auto with GGUF). Whisper.cpp and built-in DirectCompute remain Unknown until independently supported.
+
+
+Patch 86 replay failure and correction (2026-12-24)
+
+Reliability #486 on `4ba26253b03504731ef26342b8addf93b17a3aa5` failed only at clean-source exact parity. The portable tests and ASan/UBSan job passed; patches 01–86 all applied. The mismatch was `Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters`: Patch 86's generated replay hunk duplicated the existing `TranscribeCppVulkanEngine.h` filter block and left a stray filter/closing element after the new entry. The product project file was correct; the replay patch was malformed.
+
+Corrected the hunk in `patches/86-bounded-transcribe-device-probe-runner.patch` to add exactly one `TranscribeDeviceProbeRunner.h` Header Files entry between `TranscribeCppVulkanEngine.h` and `BuiltinVadTimeline.h`. Correction commit: `9b4b79b2f53d1dc7fa1037dc90ab489df21b6665`. No application source or runtime behavior changed. Patch 86 is still **validation-pending**; rerun clean replay and Build Examples on the corrected commit before starting Patch 87.
