@@ -134,13 +134,13 @@ diff --git a/Tools/PortableTests/EngineManifestTests.cpp b/Tools/PortableTests/E
 index 0000000..0000000 100644
 --- a/Tools/PortableTests/EngineManifestTests.cpp
 +++ b/Tools/PortableTests/EngineManifestTests.cpp
-@@ -2,5 +2,6 @@
+@@ -2,4 +2,5 @@
  #include "../../Examples/WhisperDesktop/EngineBinaryIdentity.h"
  #include "../../Examples/WhisperDesktop/EngineBinaryLocator.h"
 +#include "../../Examples/WhisperDesktop/EngineReadiness.h"
  #include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
  #include "../../Examples/WhisperDesktop/VulkanProcessOutput.h"
-@@ -249,7 +249,55 @@
+@@ -249,5 +249,53 @@
  		CHECK( parseSrtResult( "1\n00:00:00,000 --> 00:00:01,000\nHello\n", srtCues ) );
  		CHECK( srtCues.size() == 1 && srtCues[0].text == "Hello" );
  	}
