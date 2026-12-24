@@ -68,6 +68,7 @@
     <ClInclude Include="EngineBackendSelection.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="EngineBinaryIdentity.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="EngineBinaryLocator.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="EngineReadiness.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="WindowsEngineBinaryLocator.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="EngineDispatcher.h">
       <Filter>Header Files</Filter>
