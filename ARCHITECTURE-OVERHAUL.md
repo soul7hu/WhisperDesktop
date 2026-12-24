@@ -1048,4 +1048,25 @@ Patch 86 validation correction — clean replay (2026-12-24)
 - Reliability #486 failed at the exact-source parity step after all earlier patches, including Patch 86, applied successfully. Portable tests and the sanitizer job passed.
 - Root cause was isolated to the generated Patch 86 hunk for `WhisperDesktop.vcxproj.filters`: it duplicated the existing `TranscribeCppVulkanEngine.h` filter block and misplaced the following `<Filter>`/`</ClInclude>` lines. The committed product `.filters` file itself is correctly structured.
 - Corrected `patches/86-bounded-transcribe-device-probe-runner.patch` to insert only the `TranscribeDeviceProbeRunner.h` entry between the existing transcribe.cpp and BuiltinVad entries. No product source, runtime behavior, or test strictness was changed.
-- Correction commit: `9b4b79b2f53d1dc7fa1037dc90ab489df21b6665`. Patch 86 remains validation-pending until clean replay/source parity and Build Examples both pass on a commit containing this corrected patch file.
+- Correction commit: `9b4b79b2f53d1dc7fa1037dc90ab489df21b6665`. The corrected Patch 86 is included in the fully replayed and source-parity-verified stack through Patch 87; see the Patch 87 acceptance record below.
+
+## Patch 87 — asynchronous transcribe.cpp device-probe UI integration (2026-12-24)
+
+- Added a dedicated background-worker integration for the bounded Patch 86 `--list-devices` probe. The UI thread does not run the process or wait for GPU initialization.
+- Probe scope is limited to transcribe.cpp Vulkan/GGUF, including Auto when the selected model routes to transcribe.cpp. It does not claim readiness for classic whisper.cpp or built-in DirectCompute.
+- Results are generation-tagged; changing the engine invalidates older probe results. Selecting CrispASR explicitly invalidates/cancels the transcribe.cpp probe so a stale result cannot update the current engine's readiness.
+- Closing the dialog cancels the probe and waits for worker teardown. A positive result requires normal process completion, exit code 0, and a parsed Vulkan GPU/IGPU device. Timeout, cancellation, nonzero exit, missing executable, parse failure, and no device do not become positive evidence.
+- The worker uses Patch 86's bounded hidden-process runner and Job Object containment. Probe integration does not alter engine selection, inference, fallback, model selection, or defaults.
+- Added portable tests for generation/state mapping and stale-result rejection.
+- Initial Windows build found an ATL overload-resolution issue with the worker notification. The call was corrected to explicit `::PostMessageW(...)` to avoid ATL's `CWindow::PostMessage` overload.
+- A follow-up review found that switching to CrispASR also had to invalidate an outstanding transcribe.cpp probe. That invalidation was added.
+- The first corrected replay attempt failed because Patch 87 redundantly re-added `TranscribeDeviceProbeState.h` to `patches/expected-files.txt`, although Patch 86 had already registered it. The redundant replay hunk was removed; product source and tests were unchanged by this replay-only correction.
+- Final branch commit: `19377a6832b884d4e2b13d6102c358e784364c24`.
+- Reliability [#501](https://github.com/soul7hu/WhisperDesktop/actions/runs/51603517199): **success**. Windows clean patch replay, exact source parity and MSVC build passed; Linux AddressSanitizer/UBSan portable tests passed.
+- Build Examples [#123](https://github.com/soul7hu/WhisperDesktop/actions/runs/51603517142): **success**. Release x64 application build and packaging passed.
+- Both workflows tested the same final implementation commit. Patch 87 is **CI-validated**. Because Reliability replays the full numbered patch stack, the corrected Patch 86 and Patch 87 replay are both covered.
+- Acceptance boundary: CI does not prove a real Vulkan device on every machine or validate actual inference/GPU performance. The transcribe.cpp probe is the only preflight device probe currently wired. whisper.cpp Vulkan remains Unknown until a safe method is proven for its pinned CLI; built-in DirectCompute probing remains a separate future task. CUDA remains separate and unimplemented.
+
+### Next implementation slice
+
+Proceed with a source-backed design for built-in Whisper DirectCompute readiness evidence. First inspect the actual DirectCompute initialization/device-selection path and its Windows API contracts. Do not equate DXGI adapter enumeration, a driver DLL, or a registry entry with a working DirectCompute device. Prefer a small isolated probe or a narrowly exposed result from the actual engine initialization path; keep unknown evidence Unknown, avoid loading GPU runtime DLLs into the GUI, and do not change inference/fallback behavior. Implement only after the evidence source can prove driver initialization and a compatible compute device.
