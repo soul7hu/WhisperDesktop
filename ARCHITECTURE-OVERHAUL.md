@@ -931,3 +931,8 @@ Added `EngineReadiness.h` as a portable C++17 contract with distinct evidence st
 **Current limitation:** this is a readiness assessment contract, not yet a real probe implementation. Existing UI readiness has not yet been replaced/wired to actual Windows runtime/device evidence. Do not display this contract as proof of GPU availability until concrete probes feed it.
 
 **Validation history:** initial commit `6810523e88881a04b152bc3e8607f65b2620c650` passed the Linux sanitizer job but failed Windows clean-source replay because the Patch 83 test hunk counts were malformed (`corrupt patch` at line 143). Corrected patch-file hunk counts in `923504c77ec8b1e3d8393c5cbad79a70908d349c`. Reliability #51475209466 was queued on that corrected commit; full validation remains pending.
+
+
+### Patch 83 replay status update — 2026-12-24
+
+The latest-head Reliability run #51475280058 passed the complete Linux ASan/UBSan suite but failed Windows clean-source replay at Patch 83 line 143. A recount exposed two remaining malformed hunk headers in the numbered patch (the include insertion and portable test insertion). Both were corrected in patch commit `2f68794753265dc27aa37623f49378625ce147d8`; all five hunk headers were programmatically checked against their actual body line counts. This second correction supersedes the insufficient first correction `923504c...`. The readiness design and scope are unchanged. Patch 83 remains validation-pending until fresh full replay/parity, Windows build, sanitizer and Build Examples workflows pass on the corrected HEAD.
