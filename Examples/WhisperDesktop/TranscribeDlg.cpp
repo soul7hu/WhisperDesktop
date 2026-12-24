@@ -1524,7 +1524,7 @@ void TranscribeDlg::scheduleTranscribeDeviceProbe( const CString& executable )
 					confirmed = false;
 				}
 				transcribeDeviceProbeRunning.store( false, std::memory_order_release );
-				PostMessage( target, WM_DEVICE_PROBE,
+				::PostMessageW( target, WM_DEVICE_PROBE,
 					static_cast<WPARAM>( generation ), confirmed ? 1 : 0 );
 			} );
 	}
