@@ -1005,3 +1005,14 @@ Patch 84 connects the Patch 83 assessment contract to the existing Windows prefl
 - Reliability #51488116373 and Build Examples #51488116437 are running on the corrected commit at the time of this entry. Patch 84 remains **validation-pending** until clean replay, exact source parity, Windows/MSVC, Linux sanitizers and Build Examples pass.
 - The Release app compile in the first Build Examples run #51487800484 succeeded before packaging/optional engine builds completed. This is partial build evidence only.
 - No backend runtime/driver/device probe was added. This patch makes the current UI honest about unknown evidence; actual device probing remains the next implementation slice.
+
+
+## Patch 85 — pinned transcribe.cpp device-probe protocol contract (2026-12-24)
+
+- Exact upstream pin reviewed: `handy-computer/transcribe.cpp` commit `fcdf11ce393741db1bf7a84c9d3b6d74c6684866`.
+- Its pinned `examples/cli/main.cpp` explicitly implements `--list-devices` as a standalone query: it requires no model or audio, calls `transcribe_init_backends_default()`, and prints each registered device's `name`, `kind`, and `type`. Vulkan GPU/IGPU devices are labeled `kind=vulkan` and `type=gpu|igpu`.
+- Added WTL-free `TranscribeDeviceProbe.h` to parse that exact output and map only a successful, positive Vulkan GPU/IGPU enumeration to Present runtime/driver/device evidence. CPU-only output, a failed process, malformed lines, and absence of a Vulkan device leave all three fields Unknown; the parser never guesses which layer is missing.
+- Added portable regression coverage for discrete/integrated Vulkan devices, CPU filtering, and failed/no-device evidence. This patch is a protocol/parser contract only; it does not yet launch the probe or change the UI.
+- Exact whisper.cpp pin reviewed: `ggml-org/whisper.cpp` commit `96ec4d9823e9d0211944172da35f9f29134af990`. Its pinned CLI has no `--list-devices` option; `--help`/`--version` exit before backend/model initialization. Do not invent a flag or use full model transcription as a cheap preflight probe. Keep whisper.cpp Vulkan evidence Unknown until safe, pinned-binary behavior is proven or actual engine startup supplies positive evidence.
+- Built-in DirectCompute probing remains a separate future slice. No CUDA runtime scanner/loader or inference behavior is changed.
+- CI validation is pending. Next integration slice: run the transcribe.cpp probe in a bounded, isolated child process without blocking the UI, consume this parser, and preserve Unknown for engines/probe layers that cannot be positively established.

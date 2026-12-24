@@ -2,6 +2,7 @@
 #include "../../Examples/WhisperDesktop/EngineBinaryIdentity.h"
 #include "../../Examples/WhisperDesktop/EngineBinaryLocator.h"
 #include "../../Examples/WhisperDesktop/EngineReadiness.h"
+#include "../../Examples/WhisperDesktop/TranscribeDeviceProbe.h"
 #include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
 #include "../../Examples/WhisperDesktop/VulkanProcessOutput.h"
 #include <cstdio>
@@ -301,6 +302,53 @@ int main()
 			TargetPlatform::Windows, e ).status == Status::Unsupported );
 		CHECK( std::string( message( Status::RuntimeUnknown ) ).find( "not been checked" ) != std::string::npos );
 	}
+	{
+		using namespace WhisperDesktop;
+		TranscribeDeviceProbe::Parser probe;
+		probe.consumeLine( "2 compute device(s):" );
+		probe.consumeLine( "  [0] Intel UHD Graphics" );
+		probe.consumeLine( "      name=Vulkan0 kind=vulkan type=igpu id=intel-0 uuid=none" );
+		probe.consumeLine( "  [1] NVIDIA GeForce RTX 3050 Ti Laptop GPU" );
+		probe.consumeLine( "      name=Vulkan1 kind=vulkan type=gpu id=nvidia-0 uuid=none" );
+		probe.consumeLine( "  [2] CPU" );
+		probe.consumeLine( "      name=CPU kind=cpu type=cpu id=none uuid=none" );
+		CHECK( probe.finish( 0 ) );
+		CHECK( probe.hasVulkanDevice() && probe.devices().size() == 2 );
+		CHECK( probe.devices()[0].index == 0 && probe.devices()[0].type == "igpu" );
+		CHECK( probe.devices()[0].description == "Intel UHD Graphics" );
+		CHECK( probe.devices()[1].index == 1 && probe.devices()[1].type == "gpu" );
+		CHECK( probe.devices()[1].description == "NVIDIA GeForce RTX 3050 Ti Laptop GPU" );
+
+		EngineReadiness::EvidenceSet evidence;
+		evidence.modelCompatible = true;
+		evidence.binary = EngineReadiness::Evidence::Present;
+		probe.applyEvidence( evidence );
+		CHECK( evidence.runtime == EngineReadiness::Evidence::Present );
+		CHECK( evidence.driver == EngineReadiness::Evidence::Present );
+		CHECK( evidence.device == EngineReadiness::Evidence::Present );
+
+		TranscribeDeviceProbe::Parser cpuOnly;
+		cpuOnly.consumeLine( "1 compute device(s):" );
+		cpuOnly.consumeLine( "  [0] CPU" );
+		cpuOnly.consumeLine( "      name=CPU kind=cpu type=cpu id=none uuid=none" );
+		CHECK( cpuOnly.finish( 0 ) && !cpuOnly.hasVulkanDevice() );
+		EngineReadiness::EvidenceSet unknown;
+		cpuOnly.applyEvidence( unknown );
+		CHECK( unknown.runtime == EngineReadiness::Evidence::Unknown );
+		CHECK( unknown.driver == EngineReadiness::Evidence::Unknown );
+		CHECK( unknown.device == EngineReadiness::Evidence::Unknown );
+
+		TranscribeDeviceProbe::Parser failed;
+		failed.consumeLine( "  [0] NVIDIA GPU" );
+		failed.consumeLine( "      name=Vulkan0 kind=vulkan type=gpu id=nvidia-0 uuid=none" );
+		CHECK( !failed.finish( 1 ) && !failed.hasVulkanDevice() );
+		EngineReadiness::EvidenceSet failedEvidence;
+		failed.applyEvidence( failedEvidence );
+		CHECK( failedEvidence.runtime == EngineReadiness::Evidence::Unknown );
+		CHECK( failedEvidence.driver == EngineReadiness::Evidence::Unknown );
+		CHECK( failedEvidence.device == EngineReadiness::Evidence::Unknown );
+	}
+
 	std::printf(failures ? "%d engine manifest tests failed\n" : "All engine manifest tests passed\n", failures);
 	return failures ? 1 : 0;
 }

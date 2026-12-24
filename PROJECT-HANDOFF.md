@@ -1951,3 +1951,14 @@ No product code was changed in this audit. Patch 83 remains CI-validated; real r
 - Replay correction commit: `e5cb9329a312c01c53fcdf8c0b62ef3d41b24ecc`. All four hunk counts were independently checked.
 - Corrected Reliability #51488116373 and Build Examples #51488116437 are running; do not mark Patch 84 validated until both pass. The first Build Examples run #51487800484 compiled the application successfully, but packaging and optional engine builds were still in progress at the time of this note.
 - Next: complete CI acceptance, then implement backend-specific runtime/device probing based only on verified behavior of the exact pinned engine builds. Do not treat a DLL's presence or current-upstream CLI documentation as proof of pinned-binary device support.
+
+
+## 2026-12-24 — Patch 84 accepted; Patch 85 probe contract started
+
+Patch 84 is CI-validated on documented HEAD `0f02f981115f8ca873277973d840825bf845398c`: Reliability #51488248734 and Build Examples #51488248740 both succeeded on that same commit.
+
+Next slice is backend-specific readiness probing. Exact pinned-source audit established:
+- transcribe.cpp `fcdf11ce393741db1bf7a84c9d3b6d74c6684866` has a standalone, no-model/no-audio `--list-devices` command, which initializes registered backends and prints typed device metadata.
+- whisper.cpp `96ec4d9823e9d0211944172da35f9f29134af990` has no `--list-devices` option in its pinned CLI. Do not guess flags or run a full transcription as a preflight shortcut.
+- Patch 85 adds a portable parser/evidence contract for the transcribe.cpp protocol. A positive Vulkan GPU/IGPU listing after successful process exit is positive runtime/driver/device evidence; all negative/ambiguous outcomes remain Unknown.
+- Patch 85 does not yet launch the probe or change UI behavior. The following slice must add bounded child-process execution and nonblocking UI integration. Built-in DirectCompute probing remains separate. No CUDA behavior is implied.

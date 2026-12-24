@@ -47,6 +47,7 @@ Examples/WhisperDesktop/SileroVad.cpp
 Examples/WhisperDesktop/SileroVad.h
 Examples/WhisperDesktop/TechnicalRefinement.h
 Examples/WhisperDesktop/TranscribeCppVulkanEngine.h
+Examples/WhisperDesktop/TranscribeDeviceProbe.h
 Examples/WhisperDesktop/TranscribeDlg.cpp
 Examples/WhisperDesktop/TranscribeDlg.h
 Examples/WhisperDesktop/TranscriptEditor.cpp

@@ -1043,3 +1043,12 @@ Implementation commit: `07a6a9333d8e9e43a5f1ad31dfac563548faa764`.
 - Corrected Reliability [#51488116373](https://github.com/soul7hu/WhisperDesktop/actions/runs/51488116373) and Build Examples [#51488116437](https://github.com/soul7hu/WhisperDesktop/actions/runs/51488116437) were running at the time of this update. Patch 84 is **not yet validated**.
 - Build Examples [#51487800484](https://github.com/soul7hu/WhisperDesktop/actions/runs/51487800484) on the implementation commit successfully compiled WhisperDesktop and the main examples; optional CLI builds and packaging were not yet complete when checked. Treat this as partial build evidence only.
 - No real Vulkan/DirectCompute runtime, driver or device probe was implemented in Patch 84. Those remain future validation work.
+
+
+## Patch 85 — transcribe.cpp device-probe parser (2026-12-24)
+
+- Added `Examples/WhisperDesktop/TranscribeDeviceProbe.h`, a WTL-free parser for the exact pinned transcribe.cpp `--list-devices` output.
+- Positive Vulkan GPU/IGPU enumeration after process exit code 0 maps runtime, driver, and device evidence to Present. CPU-only output, failed process exit, or no Vulkan device leaves evidence Unknown; no negative layer is inferred.
+- Added portable tests for integrated/discrete devices, CPU-only filtering, and failed probe evidence.
+- The parser is not yet invoked by the application; asynchronous bounded process integration and UI display remain pending.
+- Reliability and Build Examples validation are pending on the Patch 85 commit.
