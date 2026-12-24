@@ -1016,3 +1016,10 @@ Patch 84 connects the Patch 83 assessment contract to the existing Windows prefl
 - Exact whisper.cpp pin reviewed: `ggml-org/whisper.cpp` commit `96ec4d9823e9d0211944172da35f9f29134af990`. Its pinned CLI has no `--list-devices` option; `--help`/`--version` exit before backend/model initialization. Do not invent a flag or use full model transcription as a cheap preflight probe. Keep whisper.cpp Vulkan evidence Unknown until safe, pinned-binary behavior is proven or actual engine startup supplies positive evidence.
 - Built-in DirectCompute probing remains a separate future slice. No CUDA runtime scanner/loader or inference behavior is changed.
 - CI validation is pending. Next integration slice: run the transcribe.cpp probe in a bounded, isolated child process without blocking the UI, consume this parser, and preserve Unknown for engines/probe layers that cannot be positively established.
+
+
+### Patch 85 code-review correction — allocation safety (2026-12-24)
+
+- Review found that the portable parser's `field()` and `parseHeading()` helpers allocate `std::string` storage, so declaring them `noexcept` could terminate the process on allocation failure.
+- Removed the incorrect `noexcept` qualifiers from those allocating helpers in both the product header and its replay patch. Parsing semantics and evidence policy are unchanged.
+- The initial Patch 85 CI runs on `00ef28a04e7caa2f5b6806ea4838c86de826b905` are superseded for acceptance; validate the corrected HEAD instead.

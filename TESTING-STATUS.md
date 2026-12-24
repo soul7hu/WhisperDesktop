@@ -1052,3 +1052,10 @@ Implementation commit: `07a6a9333d8e9e43a5f1ad31dfac563548faa764`.
 - Added portable tests for integrated/discrete devices, CPU-only filtering, and failed probe evidence.
 - The parser is not yet invoked by the application; asynchronous bounded process integration and UI display remain pending.
 - Reliability and Build Examples validation are pending on the Patch 85 commit.
+
+
+### Patch 85 code-review correction — allocation safety (2026-12-24)
+
+- Review found that the portable parser's `field()` and `parseHeading()` helpers allocate `std::string` storage, so declaring them `noexcept` could terminate the process on allocation failure.
+- Removed the incorrect `noexcept` qualifiers from those allocating helpers in both the product header and its replay patch. Parsing semantics and evidence policy are unchanged.
+- The initial Patch 85 CI runs on `00ef28a04e7caa2f5b6806ea4838c86de826b905` are superseded for acceptance; validate the corrected HEAD instead.

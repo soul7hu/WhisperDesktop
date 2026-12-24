@@ -36,7 +36,7 @@ namespace WhisperDesktop { namespace TranscribeDeviceProbe
 			return value;
 		}
 
-		static bool field( std::string_view line, std::string_view key, std::string_view& value ) noexcept
+		static bool field( std::string_view line, std::string_view key, std::string_view& value )
 		{
 			std::string token;
 			token.reserve( key.size() + 1 );
@@ -56,7 +56,7 @@ namespace WhisperDesktop { namespace TranscribeDeviceProbe
 			return true;
 		}
 
-		bool parseHeading( std::string_view line ) noexcept
+		bool parseHeading( std::string_view line )
 		{
 			line = trim( line );
 			if( line.size() < 3 || line.front() != '[' )

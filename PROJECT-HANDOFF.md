@@ -1962,3 +1962,10 @@ Next slice is backend-specific readiness probing. Exact pinned-source audit esta
 - whisper.cpp `96ec4d9823e9d0211944172da35f9f29134af990` has no `--list-devices` option in its pinned CLI. Do not guess flags or run a full transcription as a preflight shortcut.
 - Patch 85 adds a portable parser/evidence contract for the transcribe.cpp protocol. A positive Vulkan GPU/IGPU listing after successful process exit is positive runtime/driver/device evidence; all negative/ambiguous outcomes remain Unknown.
 - Patch 85 does not yet launch the probe or change UI behavior. The following slice must add bounded child-process execution and nonblocking UI integration. Built-in DirectCompute probing remains separate. No CUDA behavior is implied.
+
+
+### Patch 85 code-review correction — allocation safety (2026-12-24)
+
+- Review found that the portable parser's `field()` and `parseHeading()` helpers allocate `std::string` storage, so declaring them `noexcept` could terminate the process on allocation failure.
+- Removed the incorrect `noexcept` qualifiers from those allocating helpers in both the product header and its replay patch. Parsing semantics and evidence policy are unchanged.
+- The initial Patch 85 CI runs on `00ef28a04e7caa2f5b6806ea4838c86de826b905` are superseded for acceptance; validate the corrected HEAD instead.
