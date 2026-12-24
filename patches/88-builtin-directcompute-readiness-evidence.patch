@@ -2,7 +2,7 @@ diff --git a/Examples/WhisperDesktop/BuiltinDirectComputeEvidence.h b/Examples/W
 new file mode 100644
 --- /dev/null
 +++ b/Examples/WhisperDesktop/BuiltinDirectComputeEvidence.h
-@@ -0,0 +1,14 @@
+@@ -0,0 +1,15 @@
 +#pragma once
 +#include "../../Whisper/API/sModelSetup.h"
 +
@@ -35,7 +35,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +	bool transcribeVulkanProbePassed = false,
 +	bool builtinDirectComputeConfirmed = false )
  {
-@@ -1223,7 +1225,12 @@
+@@ -1223,8 +1225,13 @@
  	if( engine == EngineKind::TranscribeCppVulkan && transcribeVulkanProbePassed )
  	{
  		evidence.runtime = EngineReadiness::Evidence::Present;
@@ -49,7 +49,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +	}
  	return EngineReadiness::evaluate( mapping.engine, mapping.backend,
  		EngineBackend::TargetPlatform::Windows, evidence );
-@@ -1378,9 +1385,11 @@
+@@ -1378,9 +1385,13 @@
  	else if( choice == WhisperDesktop::EngineChoice::BuiltinWhisper )
  	{
 +		const bool directComputeConfirmed =
@@ -66,7 +66,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 -			status = L"Model loaded; DirectCompute driver/device readiness has not yet been independently verified. The engine will confirm availability when it initializes.";
 +			status = L"Model loaded, but its selected implementation has not confirmed a usable DirectCompute device.";
  	}
-@@ -1391,7 +1400,9 @@
+@@ -1391,7 +1402,11 @@
  		case WhisperDesktop::EngineFallback::None:
  		{
  			const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
@@ -79,7 +79,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  				plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
 -				transcribeProbePassed );
 +				transcribeProbePassed, builtinDirectComputeConfirmed );
-@@ -1432,7 +1444,9 @@
+@@ -1432,7 +1447,11 @@
  	else if( plan.fallback == WhisperDesktop::EngineFallback::None )
  	{
  		const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
@@ -130,7 +130,7 @@ diff --git a/Tools/PortableTests/EngineManifestTests.cpp b/Tools/PortableTests/E
  #include "../../Examples/WhisperDesktop/TranscribeDeviceProbe.h"
  #include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
  #include "../../Examples/WhisperDesktop/VulkanProcessOutput.h"
-@@ -350,5 +351,14 @@
+@@ -350,5 +351,15 @@
  	}
  
 +	{
