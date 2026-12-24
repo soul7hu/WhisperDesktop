@@ -1085,3 +1085,21 @@ Patch 86 replay failure and correction (2026-12-24)
 - Corrected only the Patch 86 replay hunk in `patches/86-bounded-transcribe-device-probe-runner.patch`. Correction commit: `9b4b79b2f53d1dc7fa1037dc90ab489df21b6665`.
 - Build Examples #108 (`51500017227`) had successfully compiled WhisperDesktop and the main examples; optional whisper.cpp Vulkan build was still running when checked. This is not a completed workflow result.
 - Patch 86 remains **validation-pending** until corrected clean replay/parity and Build Examples both pass on the same corrected commit. Do not start Patch 87 before that acceptance gate.
+
+
+## Patch 87 — asynchronous transcribe.cpp readiness probe integration (2026-12-24)
+
+- Final implementation/replay commit: `19377a6832b884d4e2b13d6102c358e784364c24`.
+- Reliability [#501](https://github.com/soul7hu/WhisperDesktop/actions/runs/51603517199): **success**.
+  - Windows job `159497865422`: passed clean numbered-patch replay, exact source parity, validation and MSVC application/engine build.
+  - Linux job `159497865660`: passed portable tests with AddressSanitizer and UBSan.
+- Build Examples [#123](https://github.com/soul7hu/WhisperDesktop/actions/runs/51603517142): **success**.
+  - Release x64 application build and packaging job `159497864426` passed.
+- Both workflows completed successfully on the same final commit.
+- Patch 87 integrates Patch 86's bounded `--list-devices` runner through a dedicated background worker. It is limited to transcribe.cpp Vulkan/GGUF, including Auto when GGUF selects that engine.
+- Generation checks prevent stale results from applying after engine changes. CrispASR selection invalidates the probe; dialog close cancels and waits for worker teardown.
+- Positive readiness requires normal exit, exit code 0 and parsed Vulkan GPU/IGPU. Timeout, cancellation, nonzero exit, missing executable, parser failure and no Vulkan device do not count as positive.
+- Corrective implementation: worker notification now calls explicit `::PostMessageW` to avoid ATL overload resolution. CrispASR engine selection also invalidates the outstanding probe.
+- Corrective replay: removed a duplicate `patches/expected-files.txt` hunk because Patch 86 already added `TranscribeDeviceProbeState.h`; the full replay/parity run then passed.
+- Patch 87 is **CI-validated**. This includes Patch 86 in the full replay stack.
+- Limits: no real-device inference or performance test is implied. whisper.cpp Vulkan remains unprobed because its pinned CLI has no verified standalone device-list option. Built-in DirectCompute probing remains separate. CUDA build/runtime/inference remains unvalidated.
