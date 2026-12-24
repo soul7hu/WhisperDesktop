@@ -1015,3 +1015,19 @@ Conclusion: Patch 80 is **validated** at this tested commit. This does not claim
 - Both workflows tested the same commit, `a06d7778ec281836a4ed1d16363a0aac82dc307f`. Patch 83 is **CI-validated** at that commit.
 - Final replay correction removed one redundant blank line and corrected the hunk count to 1 old / 52 new. The source-parity checker and readiness assertions were not weakened or changed.
 - Scope caveat: this validates patch reconstruction, portable tests/sanitizers, Windows compilation and release packaging. It does not validate real-device CUDA/Vulkan inference, runtime DLL discovery/loading, GPU performance, or real-audio transcription quality; those remain separate acceptance work.
+
+
+## Patch 83 readiness integration audit — 2026-12-24
+
+Patch 83's CI result remains valid on implementation commit `a06d7778ec281836a4ed1d16363a0aac82dc307f` (Reliability #51481173505 and Build Examples #51481173420 both succeeded). This is compile/replay/portable-test/package validation, not a real GPU readiness test.
+
+A fresh review of current `test/reliability-patches` source found that the Windows UI has not yet consumed the new evidence contract:
+- The preflight cache checks model format and external executable/manifest integrity.
+- The explicit Vulkan status can still say **Ready** after package checks, while runtime/device is deferred to launch.
+- Built-in Whisper can still say **Ready** based on model-loaded state alone.
+- Vulkan device enumeration is currently parsed from actual `ggml_vulkan` process output during engine execution, not from preflight.
+- The generic Windows locator does not test Vulkan loader, ICD, driver or physical-device availability.
+
+**Testing implication:** do not interpret the existing UI's Ready label as proof of runtime/driver/device availability. The next implementation should wire evidence into the UI and represent unprobed layers as Unknown. A device-probe implementation must be tested against the exact pinned upstream CLI versions; do not assume that a current upstream `--list-devices` option or output protocol exists in the pinned binaries. A DLL-presence check alone is not device acceptance.
+
+No code or tests were changed in this audit. Required future acceptance remains: portable tests for evidence mapping, Windows/MSVC build and patch replay, then real-device Vulkan smoke tests on supported hardware. CUDA build/runtime/inference remains unimplemented and unvalidated.

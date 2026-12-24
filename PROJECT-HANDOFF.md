@@ -1921,3 +1921,21 @@ Reliability #51476930257 on documented HEAD `878110d681832ef62b8a428e116b63afad2
 - Both workflows tested the same commit, `a06d7778ec281836a4ed1d16363a0aac82dc307f`. Patch 83 is **CI-validated** at that commit.
 - Final replay correction removed one redundant blank line and corrected the hunk count to 1 old / 52 new. The source-parity checker and readiness assertions were not weakened or changed.
 - Scope caveat: this validates patch reconstruction, portable tests/sanitizers, Windows compilation and release packaging. It does not validate real-device CUDA/Vulkan inference, runtime DLL discovery/loading, GPU performance, or real-audio transcription quality; those remain separate acceptance work.
+
+
+## Next stage audit — Patch 83 readiness must be wired to the UI (2026-12-24)
+
+Current branch at start of this work: `test/reliability-patches` → `cbd8d7212b8481f311eb7cc9475659ca102c686b`. Patch 83's implementation was tested successfully on parent implementation commit `a06d7778ec281836a4ed1d16363a0aac82dc307f`; the branch head is a later documentation-only commit recording that result.
+
+Fresh source review found an integration gap:
+- `TranscribeDlg::engineReadinessPlan()` currently caches model-format and external executable/manifest checks.
+- `updateEngineReadiness()` reports explicit Vulkan as **Ready** when the executable and package hash pass, even though its own message says runtime/device support is checked only at launch.
+- Built-in Whisper can be reported **Ready** when a model is loaded, without a fresh DirectCompute driver/device assessment.
+- `VulkanProcessOutput` parses `ggml_vulkan` device enumeration from actual engine output, but this is launch-time evidence, not preflight evidence.
+- `WindowsEngineBinaryLocator` verifies packaged binary identity/integrity only; it does not probe runtime, driver or device.
+
+Decision: the next code slice should connect the Patch 83 evidence contract to the UI and stop overclaiming readiness. Show package/model checks independently from runtime/driver/device status. Preserve Unknown until a real probe supplies evidence. Do not block a user's explicitly selected engine solely because a probe is not yet implemented, but make the unverified state clear and surface actual startup failures; do not silently change the explicit engine.
+
+Before writing any engine-specific device probe, inspect the exact pinned upstream revisions and prove the CLI flag/output protocol at those revisions. Current upstream documentation is not sufficient evidence for a pinned older binary. Prefer short-lived child-process enumeration over loading GPU stacks into the GUI. A loader DLL's presence alone must not count as a driver/device. Keep CUDA DLL discovery/loading separate and dependency-driven.
+
+No product code was changed in this audit. Patch 83 remains CI-validated; real runtime/device probing and truthful UI wiring remain pending. The three bundled engines remain built-in DirectCompute Whisper, classic whisper.cpp Vulkan/GGML, and transcribe.cpp Vulkan/GGUF; no models or additional engines are bundled.

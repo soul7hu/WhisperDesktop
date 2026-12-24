@@ -974,3 +974,21 @@ Reliability #51479169765 showed that the context-only replay hunk fix let Patch 
 - Both workflows tested the same commit, `a06d7778ec281836a4ed1d16363a0aac82dc307f`. Patch 83 is **CI-validated** at that commit.
 - Final replay correction removed one redundant blank line and corrected the hunk count to 1 old / 52 new. The source-parity checker and readiness assertions were not weakened or changed.
 - Scope caveat: this validates patch reconstruction, portable tests/sanitizers, Windows compilation and release packaging. It does not validate real-device CUDA/Vulkan inference, runtime DLL discovery/loading, GPU performance, or real-audio transcription quality; those remain separate acceptance work.
+
+
+## Readiness integration audit — next implementation slice (2026-12-24)
+
+Patch 83 is CI-validated, but its portable assessment contract is not yet connected to the Windows preflight UI. Review of the current branch found that `TranscribeDlg::engineReadinessPlan()` still caches the selected external executable's presence and manifest/hash verification, then `updateEngineReadiness()` can describe an explicit Vulkan engine as **Ready** after those package checks while explicitly deferring runtime/device support until launch. The built-in path can also say **Ready** merely because a model is loaded. These messages overstate what has actually been measured.
+
+The current Vulkan process-output parser does recognize `ggml_vulkan` device-enumeration lines, but those observations arrive from an actual child-engine run; they are not currently a preflight probe. The generic binary locator proves only that the expected packaged executable exists and passes the optional manifest check. Neither fact proves that a Vulkan ICD/driver initialized or that a compatible physical device was registered.
+
+**Confirmed next-step decision:** wire Patch 83's evidence model into the UI/preflight flow before attempting backend-specific runtime probing. Report package/model evidence separately from runtime, driver and device evidence. Unknown must remain visibly unknown; do not label an engine GPU-ready based only on its executable or on a loaded model. Do not silently substitute another explicitly selected engine. Auto Vulkan may retain its existing documented planning policy, but its displayed explanation must distinguish policy choice from measured GPU readiness.
+
+**Probe implementation constraints:**
+- Audit the exact pinned CLI revisions before relying on any device-list command or output format. Do not copy flags from current upstream documentation into the pinned binaries without verification.
+- Prefer an engine-specific, short-lived child-process probe where the pinned CLI supports a safe device enumeration mode. Keep GPU initialization isolated from the GUI process.
+- Keep Vulkan loader/runtime, driver initialization and actual compatible-device enumeration as separate evidence where the underlying API permits it. A loader DLL being present is not proof of an ICD or physical device.
+- If a layer cannot yet be probed reliably, keep it Unknown and explain that it will be confirmed during engine startup. Do not manufacture Present evidence from DXGI adapter presence, registry entries, filenames or package manifests.
+- The CUDA runtime scanner/loader remains a separate future slice. It must use actual CUDA-capable engine build evidence and a dependency closure derived from the built PE imports; no global PATH changes or blind DLL loading.
+
+This is a staged correction to readiness truthfulness, not a change to the three-engine package policy or to inference/fallback behavior. Real-device Vulkan/CUDA acceptance remains separate from CI compilation and portable tests.
