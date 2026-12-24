@@ -1831,3 +1831,18 @@ After removing the obsolete duplicate runtime mapping test, final validation at 
 - Reliability run #441: https://github.com/soul7hu/WhisperDesktop/actions/runs/51449809626 — overall **success**. Windows clean-source patch replay/parity and validation/build job **passed**; Windows portable tests passed; Linux AddressSanitizer/UBSan job **passed**, including portable, management-layer, Stage 3 and engine-manifest tests.
 - Build Examples #62: https://github.com/soul7hu/WhisperDesktop/actions/runs/51449809705 — overall **success**. Release x64 app build and bundled whisper.cpp Vulkan + transcribe.cpp GGUF Vulkan build/package checks passed; release artifacts were uploaded.
 Patch 80's replay mismatch is resolved. Patch 80 is validated on this commit. No runtime engine mapping behavior was changed by the cleanup; mapping regression checks remain compile-time assertions. Note: this CI result is a clean build/test validation, not real-device CUDA/Vulkan inference acceptance. Patch 81 may proceed according to the roadmap.
+
+## Patch 82 — backend-aware executable discovery integration (validated 2026-12-24)
+
+- Implementation commit: `546c594ea846aac0c5328f686a2b1546e47537e8`; patch file: `patches/82-engine-binary-locator-integration.patch`.
+- Patch 82 adds a portable generic `EngineBinaryLocator.h` policy and a Windows filesystem/manifest wrapper, then integrates the generic locator into `TranscribeDlg.cpp` for the two currently bundled Vulkan CLI identities.
+- Existing identities resolve to `vulkan/whisper-cli.exe` (classic whisper.cpp Vulkan) and `gguf-vulkan/transcribe-cli.exe` (transcribe.cpp Vulkan). Existing optional-engine SHA-256 manifest verification is retained.
+- Only identities marked Bundled are probed. Planned-but-not-bundled CUDA and unsupported engine/backend combinations are rejected before filesystem probing, with explicit reasons. The locator clears the output path for unbundled identities.
+- Portable tests cover both bundled Vulkan paths, planned whisper.cpp Windows CUDA rejection, unsupported transcribe.cpp Windows CUDA rejection, and empty app-root rejection.
+- Initial Reliability #449 failed in clean-source replay because Patch 82 redundantly included changes to `patches/expected-files.txt` and `.github/workflows/reliability-test.yml`, which are already branch-side replay harness inputs. Removed those two diff blocks from Patch 82; no product source or test logic was changed by the correction.
+- Patch-file correction commit: `a55208e41ca425e6994d09c851c2edf7aeb6450b`.
+- Final validation on that exact HEAD:
+  - Reliability #450: https://github.com/soul7hu/WhisperDesktop/actions/runs/51466339514 — **success**. Linux ASan/UBSan and Windows clean-source replay/parity/validation/build jobs passed.
+  - Build Examples #72: https://github.com/soul7hu/WhisperDesktop/actions/runs/51466339492 — **success**. Release x64 app build and packaging passed.
+- Patch 82 is validated. It does not implement a CUDA executable, CUDA runtime scanner/loader, CUDA process parser/device selection, CUDA UI, or GPU inference. Those remain future roadmap work; do not imply CUDA is currently available.
+- Next: update the architecture roadmap to mark generic binary discovery integrated, then implement runtime/build-capability readiness probing using the identity/locator contract. Preserve backend-specific CUDA work as a separate future slice and keep the three bundled engines unchanged.
