@@ -4,18 +4,22 @@ new file mode 100644
 +++ b/Examples/WhisperDesktop/BuiltinDirectComputeEvidence.h
 @@ -0,0 +1,15 @@
 +#pragma once
-+#include "../../Whisper/API/sModelSetup.h"
++#include <cstdint>
 +
 +namespace WhisperDesktop { namespace BuiltinDirectComputeEvidence
 +{
++	// Values match Whisper::eModelImplementation in Whisper/API/sModelSetup.h.
++	constexpr std::uint32_t gpuImplementation = 1;
++	constexpr std::uint32_t hybridImplementation = 2;
++
 +	// A successfully loaded GPU/Hybrid model has already initialized the engine's
 +	// D3D11 device, required compute shaders, lookup tables and constant buffer.
 +	constexpr bool confirmsInitializedDevice(
-+		bool modelLoaded, Whisper::eModelImplementation implementation ) noexcept
++		bool modelLoaded, std::uint32_t implementation ) noexcept
 +	{
 +		return modelLoaded &&
-+			( implementation == Whisper::eModelImplementation::GPU ||
-+			  implementation == Whisper::eModelImplementation::Hybrid );
++			( implementation == gpuImplementation ||
++			  implementation == hybridImplementation );
 +	}
 +} }
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
@@ -54,7 +58,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	{
 +		const bool directComputeConfirmed =
 +			WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice(
-+				appState.model != nullptr, appState.source.impl );
++				appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) );
  		const auto readiness = assessEngineReadiness(
 -			WhisperDesktop::EngineKind::BuiltinWhisper, appState.model != nullptr, true );
 +			WhisperDesktop::EngineKind::BuiltinWhisper, appState.model != nullptr, true,
@@ -74,7 +78,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +			const bool builtinDirectComputeConfirmed =
 +				plan.selected == WhisperDesktop::EngineKind::BuiltinWhisper &&
 +				WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice(
-+					appState.model != nullptr, appState.source.impl );
++					appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) );
  			const auto readiness = assessEngineReadiness(
  				plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
 -				transcribeProbePassed );
@@ -87,7 +91,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +		const bool builtinDirectComputeConfirmed =
 +			plan.selected == WhisperDesktop::EngineKind::BuiltinWhisper &&
 +			WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice(
-+				appState.model != nullptr, appState.source.impl );
++				appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) );
  		const auto readiness = assessEngineReadiness(
  			plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
 -			transcribeProbePassed );
@@ -135,12 +139,13 @@ diff --git a/Tools/PortableTests/EngineManifestTests.cpp b/Tools/PortableTests/E
  
 +	{
 +		using WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice;
-+		using Whisper::eModelImplementation;
-+		CHECK( !confirmsInitializedDevice( false, eModelImplementation::GPU ) );
-+		CHECK( confirmsInitializedDevice( true, eModelImplementation::GPU ) );
-+		CHECK( confirmsInitializedDevice( true, eModelImplementation::Hybrid ) );
-+		CHECK( !confirmsInitializedDevice( true, eModelImplementation::Reference ) );
-+		CHECK( !confirmsInitializedDevice( true, static_cast<eModelImplementation>( 0 ) ) );
++		using WhisperDesktop::BuiltinDirectComputeEvidence::gpuImplementation;
++		using WhisperDesktop::BuiltinDirectComputeEvidence::hybridImplementation;
++		CHECK( !confirmsInitializedDevice( false, gpuImplementation ) );
++		CHECK( confirmsInitializedDevice( true, gpuImplementation ) );
++		CHECK( confirmsInitializedDevice( true, hybridImplementation ) );
++		CHECK( !confirmsInitializedDevice( true, 3 ) ); // Reference CPU implementation
++		CHECK( !confirmsInitializedDevice( true, 0 ) ); // Unknown implementation
 +	}
 +
  	std::printf(failures ? "%d engine manifest tests failed\n" : "All engine manifest tests passed\n", failures);
