@@ -940,3 +940,13 @@ Conclusion: Patch 80 is **validated** at this tested commit. This does not claim
 - Reliability #450: https://github.com/soul7hu/WhisperDesktop/actions/runs/51466339514 — **success**. Linux ASan/UBSan job and Windows clean-source patch replay/source parity/validation/build job passed.
 - Build Examples #72: https://github.com/soul7hu/WhisperDesktop/actions/runs/51466339492 — **success**. Release x64 application build and packaging passed.
 - Patch 82 is CI-validated on the correction commit. Validation covers clean patch reconstruction, portable tests/sanitizers, Windows build and release packaging. It does not cover real-device Vulkan inference, CUDA build/runtime, or GPU performance.
+
+## Patch 83 — initial validation failure and patch correction (2026-12-24)
+
+- Initial implementation commit: `6810523e88881a04b152bc3e8607f65b2620c650`.
+- Reliability run #51474842755: Linux **AddressSanitizer/UBSan job passed**. Windows clean-source replay failed while applying Patch 83, before source parity and MSVC build.
+- Exact log: Git reported `error: corrupt patch at patches/83-evidence-based-engine-readiness.patch:143`. Patches 01–82 had applied successfully. This was a unified-diff hunk-count defect in the new patch's portable test insertion, not a C++ compiler/test failure.
+- Corrected the hunk count from `@@ -249,5 +249,57 @@` to `@@ -249,7 +249,55 @@` in commit `923504c77ec8b1e3d8393c5cbad79a70908d349c`.
+- Reliability #51475209466 was queued against the corrected commit at the time of this update. Do not mark Patch 83 complete until clean replay/parity, Windows build, Linux sanitizer suite and independent Build Examples all pass.
+- Build Examples #51474842702 was still running against the previous commit `6810523e...`; its result must be checked separately and does not validate the corrected patch.
+- No readiness implementation semantics were intentionally changed by the correction; it only repairs patch metadata/hunk counts.

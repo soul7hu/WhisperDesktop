@@ -1846,3 +1846,24 @@ Patch 80's replay mismatch is resolved. Patch 80 is validated on this commit. No
   - Build Examples #72: https://github.com/soul7hu/WhisperDesktop/actions/runs/51466339492 — **success**. Release x64 app build and packaging passed.
 - Patch 82 is validated. It does not implement a CUDA executable, CUDA runtime scanner/loader, CUDA process parser/device selection, CUDA UI, or GPU inference. Those remain future roadmap work; do not imply CUDA is currently available.
 - Next: update the architecture roadmap to mark generic binary discovery integrated, then implement runtime/build-capability readiness probing using the identity/locator contract. Preserve backend-specific CUDA work as a separate future slice and keep the three bundled engines unchanged.
+
+
+## Project continuity and decision-recording rule — 2026-12-24
+
+The user explicitly requires that every meaningful WhisperDesktop decision and project change be recorded, not merely acknowledged in chat. Treat this as a standing project process requirement:
+
+- Record confirmed architectural/product decisions, constraints, implementation changes, patch/commit identifiers, test results, failures and root causes, corrective actions, unresolved questions, and next steps.
+- Keep this handoff, the architecture roadmap, and testing status synchronized. Put each fact in the document where it belongs; cross-reference related records where useful.
+- Distinguish confirmed decisions from proposals, implementation-in-progress, and validated outcomes. Never promote pending CI or a partial test to “passed”.
+- Preserve historical failures and corrections rather than silently overwriting them.
+- Before ending a substantial work slice or handing over to another conversation, update the relevant project documents and verify the resulting commit/branch head.
+- A chat response or memory update alone is not a substitute for repository documentation.
+
+### Patch 83 checkpoint — evidence-based readiness (2026-12-24)
+
+- Patch: `patches/83-evidence-based-engine-readiness.patch`; product header: `Examples/WhisperDesktop/EngineReadiness.h`.
+- Initial implementation commit: `6810523e88881a04b152bc3e8607f65b2620c650`.
+- CI found a malformed unified-diff hunk in Patch 83 at line 143. The Linux ASan/UBSan job passed, but the Windows clean-source replay failed before source parity/MSVC because Git reported `corrupt patch`. This was a patch-file formatting/count issue, not a C++ compile or test failure.
+- Corrected the test hunk counts in commit `923504c77ec8b1e3d8393c5cbad79a70908d349c`. Reliability run #? `51475209466` was queued against this correction at the time of this entry. Do not mark Patch 83 validated until its replay, Windows build, Linux sanitizer suite, and independent Build Examples workflow pass on a suitable final HEAD.
+- The separate Build Examples run `51474842702` was still running against the preceding commit `6810523e...`; it is not evidence that Patch 83 is validated.
+- Root cause and correction must remain in the testing record. The current patch still adds an evidence-based portable readiness contract; it does not yet wire actual Windows Vulkan runtime/driver/device probes into the UI.

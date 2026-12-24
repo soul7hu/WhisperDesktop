@@ -916,3 +916,18 @@ This validates CI compilation, portable tests, patch reconstruction, and packagi
 - Reliability #450 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51466339514) and Build Examples #72 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51466339492) both passed on commit `a55208e41ca425e6994d09c851c2edf7aeb6450b`. The first Patch 82 replay attempt failed because its numbered patch redundantly modified branch-side replay-harness files; those two redundant hunks were removed without changing product code, then full replay/build validation passed.
 - Status: generic backend-aware binary discovery is integrated and CI-validated. This is not CUDA implementation or GPU acceptance.
 - Next architectural slice: connect per-engine build capability and runtime/device probe results to readiness, distinguishing unsupported, binary missing, runtime missing, driver missing and device missing. Keep explicit backend failures visible and never silently fall back. After this contract is wired, implement the classic whisper.cpp Windows CUDA build and derive its required runtime DLL closure from actual PE imports; keep transcribe.cpp Windows CUDA unsupported unless a real Windows build and GPU inference prove otherwise.
+
+## Patch 83 — evidence-based readiness contract (2026-12-24; validation pending)
+
+Added `EngineReadiness.h` as a portable C++17 contract with distinct evidence states (not required, unknown, present, missing) and readiness outcomes. The intended invariant is that unknown evidence is never treated as present.
+
+- Bundled executable identities must have a verified binary and compatible model.
+- Vulkan/CUDA additionally require positive runtime evidence.
+- GPU backends require positive driver and device evidence; in-process DirectCompute does not require a separate runtime.
+- Planned Windows whisper.cpp CUDA remains Planned; Windows transcribe.cpp CUDA remains Unsupported.
+- Portable regression tests cover unknown/present/missing Vulkan runtime, unknown driver/device, model incompatibility, in-process DirectCompute, and both Windows CUDA boundaries.
+- The header is registered in the Windows project and filters, and the numbered patch is replayed after Patch 82.
+
+**Current limitation:** this is a readiness assessment contract, not yet a real probe implementation. Existing UI readiness has not yet been replaced/wired to actual Windows runtime/device evidence. Do not display this contract as proof of GPU availability until concrete probes feed it.
+
+**Validation history:** initial commit `6810523e88881a04b152bc3e8607f65b2620c650` passed the Linux sanitizer job but failed Windows clean-source replay because the Patch 83 test hunk counts were malformed (`corrupt patch` at line 143). Corrected patch-file hunk counts in `923504c77ec8b1e3d8393c5cbad79a70908d349c`. Reliability #51475209466 was queued on that corrected commit; full validation remains pending.
