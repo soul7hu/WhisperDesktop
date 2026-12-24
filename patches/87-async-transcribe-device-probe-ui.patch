@@ -370,11 +370,3 @@ diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
  	std::printf( failures ? "%d failures\n" : "All portable tests passed\n", failures );
  	return failures ? 1 : 0;
  }
-diff --git a/patches/expected-files.txt b/patches/expected-files.txt
---- a/patches/expected-files.txt
-+++ b/patches/expected-files.txt
-@@ -141,3 +141,4 @@ WhisperNet/API/eLanguage.cs
- WhisperNet/Internal/iTranscribeResult.cs
- WhisperPS/Internal/iTranscribeResult.cs
- Examples/WhisperDesktop/TranscribeDeviceProbeRunner.h
-+Examples/WhisperDesktop/TranscribeDeviceProbeState.h
