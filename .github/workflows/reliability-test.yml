@@ -198,6 +198,7 @@ jobs:
           Apply-Patch 'patches/81-backend-aware-engine-binary-identity.patch'
           Apply-Patch 'patches/82-engine-binary-locator-integration.patch'
           Apply-Patch 'patches/83-evidence-based-engine-readiness.patch'
+          Apply-Patch 'patches/84-wire-evidence-readiness-to-ui.patch'
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force
