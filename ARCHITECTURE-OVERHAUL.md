@@ -1023,3 +1023,11 @@ Patch 84 connects the Patch 83 assessment contract to the existing Windows prefl
 - Review found that the portable parser's `field()` and `parseHeading()` helpers allocate `std::string` storage, so declaring them `noexcept` could terminate the process on allocation failure.
 - Removed the incorrect `noexcept` qualifiers from those allocating helpers in both the product header and its replay patch. Parsing semantics and evidence policy are unchanged.
 - The initial Patch 85 CI runs on `00ef28a04e7caa2f5b6806ea4838c86de826b905` are superseded for acceptance; validate the corrected HEAD instead.
+
+
+### Patch 85 clean-replay correction — test include anchor (2026-12-24)
+
+- Reliability run #51491324916 on the initial Patch 85 correction commit failed while checking Patch 85 against the clean source tree at the first hunk in `Tools/PortableTests/EngineManifestTests.cpp`, before compilation.
+- Root cause: the generated include hunk placed the new header after `VulkanEngineLocator.h`, while the committed branch source places it immediately after `EngineReadiness.h`. The diff hunk also carried placeholder zero blob IDs for an existing file.
+- Corrected the include hunk order to match the committed source exactly and removed placeholder index metadata. No parser logic, test assertions, or strict parity checks were changed.
+- Recounted all Patch 85 hunks; clean replay and source parity must pass on the next HEAD before this patch can be accepted.

@@ -1,6 +1,5 @@
 diff --git a/Examples/WhisperDesktop/TranscribeDeviceProbe.h b/Examples/WhisperDesktop/TranscribeDeviceProbe.h
 new file mode 100644
-index 0000000..0000000
 --- /dev/null
 +++ b/Examples/WhisperDesktop/TranscribeDeviceProbe.h
 @@ -0,0 +1,139 @@
@@ -144,7 +143,6 @@ index 0000000..0000000
 +	};
 +} }
 diff --git a/Tools/PortableTests/EngineManifestTests.cpp b/Tools/PortableTests/EngineManifestTests.cpp
-index 0000000..0000000 100644
 --- a/Tools/PortableTests/EngineManifestTests.cpp
 +++ b/Tools/PortableTests/EngineManifestTests.cpp
 @@ -1,5 +1,6 @@
@@ -152,8 +150,8 @@ index 0000000..0000000 100644
  #include "../../Examples/WhisperDesktop/EngineBinaryIdentity.h"
  #include "../../Examples/WhisperDesktop/EngineBinaryLocator.h"
  #include "../../Examples/WhisperDesktop/EngineReadiness.h"
- #include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
 +#include "../../Examples/WhisperDesktop/TranscribeDeviceProbe.h"
+ #include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
 @@ -302,4 +302,51 @@
  		CHECK( std::string( message( Status::RuntimeUnknown ) ).find( "not been checked" ) != std::string::npos );
  	}
