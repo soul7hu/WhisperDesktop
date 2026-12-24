@@ -951,3 +951,8 @@ Reliability #51476930257 on documented HEAD `878110d681832ef62b8a428e116b63afad2
 ## Patch 83 replay-context correction (2026-12-24)
 
 Patch 83's Windows clean-source replay failure on Reliability #51478291826 was caused by a stale insertion context in `Tools/PortableTests/EngineManifestTests.cpp`: Patch 82 had already reorganized the test body, invalidating Patch 83's older SRT-test context. The readiness test block itself was retained unchanged. Its insertion is now anchored to the stable final engine-manifest test summary line, with a minimal 1-old/49-new hunk. This is a patch-stack compatibility correction, not a change to readiness behavior. Patch 83 remains pending full clean replay, source parity, Windows/MSVC, Linux sanitizer and independent Build Examples validation.
+
+
+## Patch 83 exact source-parity repair (2026-12-24)
+
+Reliability #51479169765 showed that the context-only replay hunk fix let Patch 83 apply, but its reconstructed test block did not exactly reproduce `Tools/PortableTests/EngineManifestTests.cpp`: the replay omitted the blank separator and one line of the DirectCompute explanation, causing a three-line source-parity mismatch at line 284. The hunk is now regenerated from the exact branch file, retaining the complete block and blank separator (1-old/53-new). The source-parity test remains strict. Patch 83 is still pending full Reliability and Build Examples success.

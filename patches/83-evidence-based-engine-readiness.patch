@@ -140,7 +140,8 @@ index 0000000..0000000 100644
 +#include "../../Examples/WhisperDesktop/EngineReadiness.h"
  #include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
  #include "../../Examples/WhisperDesktop/VulkanProcessOutput.h"
-@@ -256,1 +256,49 @@
+@@ -256,1 +256,53 @@
++
 +	{
 +		using namespace WhisperDesktop;
 +		using namespace EngineBackend;
@@ -172,7 +173,9 @@ index 0000000..0000000 100644
 +		e.modelCompatible = false;
 +		CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Vulkan,
 +			TargetPlatform::Windows, e ).status == Status::ModelIncompatible );
-+		// Built-in Whisper is in-process; DirectCompute has no separate runtime.
++
++		// Built-in Whisper is in-process: no separate runtime is required,
++		// but its DirectCompute driver and device must be positively verified.
 +		e.modelCompatible = true;
 +		e.runtime = Evidence::Unknown;
 +		e.driver = Evidence::Present;
@@ -182,6 +185,7 @@ index 0000000..0000000 100644
 +		e.device = Evidence::Unknown;
 +		CHECK( evaluate( EngineFamily::BuiltinWhisper, ComputeBackend::DirectCompute,
 +			TargetPlatform::Windows, e ).status == Status::DeviceUnknown );
++
 +		e.device = Evidence::Present;
 +		CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cuda,
 +			TargetPlatform::Windows, e ).status == Status::Planned );
