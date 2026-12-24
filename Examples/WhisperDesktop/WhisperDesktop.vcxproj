@@ -129,6 +129,7 @@
     <ClInclude Include="TranscribeCppVulkanEngine.h" />
     <ClInclude Include="TranscribeDeviceProbeRunner.h" />
     <ClInclude Include="TranscribeDeviceProbeState.h" />
+    <ClInclude Include="BuiltinDirectComputeEvidence.h" />
     <ClInclude Include="BuiltinVadTimeline.h" />
     <ClInclude Include="BuiltinVadPolicy.h" />
     <ClInclude Include="BuiltinWhisperAudioBuffer.h" />
