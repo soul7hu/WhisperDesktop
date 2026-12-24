@@ -202,6 +202,7 @@ jobs:
           Apply-Patch 'patches/85-transcribe-device-probe-contract.patch'
           Apply-Patch 'patches/86-bounded-transcribe-device-probe-runner.patch'
           Apply-Patch 'patches/87-async-transcribe-device-probe-ui.patch'
+          Apply-Patch 'patches/88-builtin-directcompute-readiness-evidence.patch'
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force
