@@ -147,10 +147,10 @@ private:
 		CStatic engineReadiness;
 		WhisperDesktop::EnginePlan engineReadinessPlan( CString& detail, bool refreshProbe = false );
 		void updateEngineReadiness( bool refreshProbe = false );
-	void scheduleTranscribeDeviceProbe( const CString& executable );
-	void invalidateTranscribeDeviceProbe() noexcept;
-	void cancelTranscribeDeviceProbe() noexcept;
-	LRESULT onDeviceProbeComplete( UINT, WPARAM generation, LPARAM confirmed, BOOL& handled );
+		void scheduleTranscribeDeviceProbe( const CString& executable );
+		void invalidateTranscribeDeviceProbe() noexcept;
+		void cancelTranscribeDeviceProbe() noexcept;
+		LRESULT onDeviceProbeComplete( UINT, WPARAM generation, LPARAM confirmed, BOOL& handled );
 		void updateEngineSelectionControls();
 		bool selectedVulkanUsesGguf() const;
 		LRESULT onEngineSelectionChange( UINT, INT, HWND, BOOL& bHandled );

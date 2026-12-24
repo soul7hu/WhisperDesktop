@@ -1289,7 +1289,7 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, 
 							? L"Expected gguf-vulkan\\transcribe-cli.exe beside WhisperDesktop.exe."
 							: L"Expected vulkan\\whisper-cli.exe beside WhisperDesktop.exe.";
 				}
-				if( gguf && engineReadinessProbeAvailable )
+				if( gguf && modelFormat == WhisperDesktop::ModelFormat::Gguf && engineReadinessProbeAvailable )
 					scheduleTranscribeDeviceProbe( executable );
 				else
 					invalidateTranscribeDeviceProbe();
@@ -1338,6 +1338,9 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, 
 
 void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 {
+	// Start the optional device probe even while the output-path warning is shown.
+	CString probeDetail;
+	engineReadinessPlan( probeDetail, refreshProbe );
 	const int outputFormat = transcribeOutFormat.GetCurSel();
 	if( outputFormat > 0 )
 	{
@@ -1556,7 +1559,8 @@ LRESULT TranscribeDlg::onDeviceProbeComplete(
 	if( transcribeDeviceProbeWorker.joinable() )
 		transcribeDeviceProbeWorker.join();
 	transcribeDeviceProbeRunning.store( false, std::memory_order_release );
-	if( static_cast<uint64_t>( generation ) != transcribeDeviceProbeGeneration )
+	if( !WhisperDesktop::TranscribeDeviceProbeState::isCurrentGeneration(
+		static_cast<uint64_t>( generation ), transcribeDeviceProbeGeneration ) )
 	{
 		updateEngineReadiness();
 		return 0;
