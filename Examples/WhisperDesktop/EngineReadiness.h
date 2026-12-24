@@ -54,6 +54,8 @@ namespace WhisperDesktop { namespace EngineReadiness
 			return { Status::Planned, identity.availability };
 		if( identity.availability == Availability::SupportedNotBundled )
 			return { Status::NotBundled, identity.availability };
+		// InProcess is a valid packaged application engine; its implementation
+		// is verified by the application build rather than an external executable.
 		if( !evidence.modelCompatible )
 			return { Status::ModelIncompatible, identity.availability };
 
