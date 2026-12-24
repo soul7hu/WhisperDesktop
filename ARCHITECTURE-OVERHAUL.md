@@ -906,3 +906,13 @@ Patch 80 is now **validated** after the replay-parity cleanup. Final tested comm
 - The duplicate `testEngineBackendSelectionMapping()` runtime function and registration were removed in `1385382634a6b54481f194a9a6dc5ac1c49dc693`; equivalent mapping checks remain as compile-time assertions in `EngineBackendSelection.h`.
 
 This validates CI compilation, portable tests, patch reconstruction, and packaging. It does not replace real-hardware GPU inference, CUDA runtime, or real-audio acceptance tests, which remain separate roadmap work.
+
+## Patch 82 — backend-aware executable discovery integrated (validated 2026-12-24)
+
+- Added a portable generic executable locator policy plus a Windows filesystem/manifest wrapper. The dialog's current bundled Vulkan CLI discovery now uses this generic locator rather than the Vulkan-only locator entry point.
+- The two bundled executable identities resolve to the existing package paths: classic whisper.cpp Vulkan at `vulkan/whisper-cli.exe`; transcribe.cpp Vulkan at `gguf-vulkan/transcribe-cli.exe`.
+- Discovery is gated by the identity's Bundled status. Planned whisper.cpp Windows CUDA and unsupported transcribe.cpp Windows CUDA are rejected before probing; no fake or missing CUDA executable is advertised. Existing optional-engine SHA-256 verification is preserved.
+- Portable regression coverage includes both bundled paths, both CUDA non-bundled/unsupported boundaries, and empty app-root handling.
+- Reliability #450 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51466339514) and Build Examples #72 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51466339492) both passed on commit `a55208e41ca425e6994d09c851c2edf7aeb6450b`. The first Patch 82 replay attempt failed because its numbered patch redundantly modified branch-side replay-harness files; those two redundant hunks were removed without changing product code, then full replay/build validation passed.
+- Status: generic backend-aware binary discovery is integrated and CI-validated. This is not CUDA implementation or GPU acceptance.
+- Next architectural slice: connect per-engine build capability and runtime/device probe results to readiness, distinguishing unsupported, binary missing, runtime missing, driver missing and device missing. Keep explicit backend failures visible and never silently fall back. After this contract is wired, implement the classic whisper.cpp Windows CUDA build and derive its required runtime DLL closure from actual PE imports; keep transcribe.cpp Windows CUDA unsupported unless a real Windows build and GPU inference prove otherwise.
