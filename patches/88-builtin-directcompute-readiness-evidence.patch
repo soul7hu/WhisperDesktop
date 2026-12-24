@@ -2,7 +2,7 @@ diff --git a/Examples/WhisperDesktop/BuiltinDirectComputeEvidence.h b/Examples/W
 new file mode 100644
 --- /dev/null
 +++ b/Examples/WhisperDesktop/BuiltinDirectComputeEvidence.h
-@@ -0,0 +1,15 @@
+@@ -0,0 +1,19 @@
 +#pragma once
 +#include <cstdint>
 +
@@ -134,7 +134,7 @@ diff --git a/Tools/PortableTests/EngineManifestTests.cpp b/Tools/PortableTests/E
  #include "../../Examples/WhisperDesktop/TranscribeDeviceProbe.h"
  #include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
  #include "../../Examples/WhisperDesktop/VulkanProcessOutput.h"
-@@ -350,5 +351,15 @@
+@@ -350,5 +351,16 @@
  	}
  
 +	{
