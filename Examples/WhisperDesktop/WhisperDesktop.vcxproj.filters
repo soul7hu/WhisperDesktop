@@ -94,6 +94,9 @@
     <ClInclude Include="TranscribeDeviceProbeState.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="BuiltinDirectComputeEvidence.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="BuiltinVadTimeline.h">
       <Filter>Header Files</Filter>
     </ClInclude>
