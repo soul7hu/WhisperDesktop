@@ -57,12 +57,21 @@ index dd6b677c57e8f729cb1ee7e8f4b6b254d7799c95..0000000 100644
  WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, bool refreshProbe )
  {
  	detail.Empty();
-@@ -1336,8 +1355,15 @@
+@@ -1336,17 +1355,32 @@
  	}
  	else if( plan.fallback == WhisperDesktop::EngineFallback::MissingModel )
  		status = L"Not ready: no Whisper model is loaded. Press Back to load one, or choose CrispASR.";
 -	else if( choice == WhisperDesktop::EngineChoice::BuiltinWhisper )
 -		status = L"Ready: the built-in Whisper model is loaded; the existing DirectCompute/GPU path will be used.";
+-	else if( choice == WhisperDesktop::EngineChoice::AutoVulkan )
+-	{
+-		switch( plan.fallback )
+-		{
+-		case WhisperDesktop::EngineFallback::None:
+-			status.Format(
+-				L"Auto: %s passed packaged-file integrity checks. Media duration is checked at job start; Vulkan is eligible at 5+ minutes. Other jobs use built-in Whisper.",
+-				engineReadinessName( plan.selected ) );
+-			break;
 +	else if( choice == WhisperDesktop::EngineChoice::BuiltinWhisper )
 +	{
 +		const auto readiness = assessEngineReadiness(
@@ -72,18 +81,10 @@ index dd6b677c57e8f729cb1ee7e8f4b6b254d7799c95..0000000 100644
 +		else
 +			status = L"Model loaded; DirectCompute driver/device readiness has not yet been independently verified. The engine will confirm availability when it initializes.";
 +	}
- 	else if( choice == WhisperDesktop::EngineChoice::AutoVulkan )
- 	{
- 		switch( plan.fallback )
-@@ -1342,11 +1368,19 @@
- 	{
- 		switch( plan.fallback )
- 		{
--		case WhisperDesktop::EngineFallback::None:
--			status.Format(
--				L"Auto: %s passed packaged-file integrity checks. Media duration is checked at job start; Vulkan is eligible at 5+ minutes. Other jobs use built-in Whisper.",
--				engineReadinessName( plan.selected ) );
--			break;
++	else if( choice == WhisperDesktop::EngineChoice::AutoVulkan )
++	{
++		switch( plan.fallback )
++		{
 +		case WhisperDesktop::EngineFallback::None:
 +		{
 +			const auto readiness = assessEngineReadiness(
