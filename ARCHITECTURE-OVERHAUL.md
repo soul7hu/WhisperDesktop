@@ -1070,3 +1070,10 @@ Patch 86 validation correction — clean replay (2026-12-24)
 ### Next implementation slice
 
 Proceed with a source-backed design for built-in Whisper DirectCompute readiness evidence. First inspect the actual DirectCompute initialization/device-selection path and its Windows API contracts. Do not equate DXGI adapter enumeration, a driver DLL, or a registry entry with a working DirectCompute device. Prefer a small isolated probe or a narrowly exposed result from the actual engine initialization path; keep unknown evidence Unknown, avoid loading GPU runtime DLLs into the GUI, and do not change inference/fallback behavior. Implement only after the evidence source can prove driver initialization and a compatible compute device.
+
+
+## Patch 88 validation checkpoint — replay correction pending
+
+Patch 88's purpose remains to report positive DirectCompute readiness only when a loaded built-in Whisper model's implementation is GPU or Hybrid, reflecting successful D3D11 device/shader initialization. It does not change inference or fallback behavior. Portable tests cover unloaded GPU, loaded GPU/Hybrid, CPU-reference and unknown implementations.
+
+The latest Reliability run #523 failed before compilation during clean replay of Patch 88 at `TranscribeDlg.cpp:1400`; Linux ASan/UBSan passed. Build Examples #145 passed Release x64 but is not evidence of clean replay. The failure was a hunk-position/context mismatch, not an application compile/test failure. Commit `2425f5a1c08e629d54892aced4fcae62419b15c4` consolidates the Auto-readiness insertion and call-site argument change into one context-rich hunk anchored at old line 1398/new line 1402, accounting for the four-line insertion in the earlier explicit built-in readiness hunk. This correction is awaiting fresh Reliability and Build Examples validation. Patch 88 remains pending; do not advance based on the earlier green sanitizer/build-only results.
