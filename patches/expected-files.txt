@@ -25,6 +25,7 @@ Examples/WhisperDesktop/EngineBackend.h
 Examples/WhisperDesktop/EngineBackendSelection.h
 Examples/WhisperDesktop/EngineBinaryIdentity.h
 Examples/WhisperDesktop/EngineBinaryLocator.h
+Examples/WhisperDesktop/EngineReadiness.h
 Examples/WhisperDesktop/EngineDispatcher.h
 Examples/WhisperDesktop/EngineManifest.h
 Examples/WhisperDesktop/ExternalProcessRunner.h
