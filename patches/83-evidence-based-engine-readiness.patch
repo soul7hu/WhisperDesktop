@@ -116,7 +116,7 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
 index 0000000..0000000 100644
 --- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
 +++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
-@@ -119,6 +119,7 @@
+@@ -119,3 +119,4 @@
      <ClInclude Include="EngineBinaryIdentity.h" />
      <ClInclude Include="EngineBinaryLocator.h" />
 +    <ClInclude Include="EngineReadiness.h" />
@@ -125,7 +125,7 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
 index 0000000..0000000 100644
 --- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 +++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
-@@ -68,6 +68,7 @@
+@@ -68,3 +68,4 @@
      <ClInclude Include="EngineBinaryIdentity.h"><Filter>Header Files</Filter></ClInclude>
      <ClInclude Include="EngineBinaryLocator.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="EngineReadiness.h"><Filter>Header Files</Filter></ClInclude>
@@ -134,13 +134,13 @@ diff --git a/Tools/PortableTests/EngineManifestTests.cpp b/Tools/PortableTests/E
 index 0000000..0000000 100644
 --- a/Tools/PortableTests/EngineManifestTests.cpp
 +++ b/Tools/PortableTests/EngineManifestTests.cpp
-@@ -2,6 +2,7 @@
+@@ -2,5 +2,6 @@
  #include "../../Examples/WhisperDesktop/EngineBinaryIdentity.h"
  #include "../../Examples/WhisperDesktop/EngineBinaryLocator.h"
 +#include "../../Examples/WhisperDesktop/EngineReadiness.h"
  #include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
  #include "../../Examples/WhisperDesktop/VulkanProcessOutput.h"
-@@ -249,6 +249,58 @@
+@@ -249,5 +249,57 @@
  		CHECK( parseSrtResult( "1\n00:00:00,000 --> 00:00:01,000\nHello\n", srtCues ) );
  		CHECK( srtCues.size() == 1 && srtCues[0].text == "Hello" );
  	}
