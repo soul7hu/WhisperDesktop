@@ -1076,3 +1076,12 @@ Implementation commit: `07a6a9333d8e9e43a5f1ad31dfac563548faa764`.
 - Only normal exit code 0 plus parsed Vulkan GPU/IGPU is positive. Timeout and all other failures remain non-ready/unknown.
 - Header is registered in the Windows project and included for compile validation. UI invocation remains pending.
 - Reliability and Build Examples validation pending.
+
+
+Patch 86 replay failure and correction (2026-12-24)
+
+- Reliability #486 (`51500017228`) on `4ba26253b03504731ef26342b8addf93b17a3aa5` failed at `Verify the patch set reproduces the branch`, not during compilation. All 86 patches applied; portable logic tests and the separate AddressSanitizer/UBSan job passed.
+- Exact mismatch: `Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters`, first difference at line 94. The replay contained an extra duplicate filter block for `TranscribeCppVulkanEngine.h`, causing the following `BuiltinVadTimeline.h` entry to be displaced.
+- Corrected only the Patch 86 replay hunk in `patches/86-bounded-transcribe-device-probe-runner.patch`. Correction commit: `9b4b79b2f53d1dc7fa1037dc90ab489df21b6665`.
+- Build Examples #108 (`51500017227`) had successfully compiled WhisperDesktop and the main examples; optional whisper.cpp Vulkan build was still running when checked. This is not a completed workflow result.
+- Patch 86 remains **validation-pending** until corrected clean replay/parity and Build Examples both pass on the same corrected commit. Do not start Patch 87 before that acceptance gate.
