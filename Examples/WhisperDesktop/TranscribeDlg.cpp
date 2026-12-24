@@ -1250,6 +1250,7 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, 
 
 		if( choice == WhisperDesktop::EngineChoice::CrispAsr )
 		{
+			invalidateTranscribeDeviceProbe();
 			CString executable;
 			engineReadinessProbeAvailable = findCrispAsrEngine( executable );
 			if( !engineReadinessProbeAvailable )
