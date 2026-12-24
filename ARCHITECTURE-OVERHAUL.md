@@ -1041,3 +1041,11 @@ Patch 84 connects the Patch 83 assessment contract to the existing Windows prefl
 - The adapter is compiled into the Windows application but is not yet scheduled asynchronously or wired into the readiness UI. That is the next patch; the function's contract explicitly requires a worker thread.
 - No transcription command, engine selection, fallback, model loading, or CUDA behavior changes.
 - CI validation is pending.
+
+
+Patch 86 validation correction — clean replay (2026-12-24)
+
+- Reliability #486 failed at the exact-source parity step after all earlier patches, including Patch 86, applied successfully. Portable tests and the sanitizer job passed.
+- Root cause was isolated to the generated Patch 86 hunk for `WhisperDesktop.vcxproj.filters`: it duplicated the existing `TranscribeCppVulkanEngine.h` filter block and misplaced the following `<Filter>`/`</ClInclude>` lines. The committed product `.filters` file itself is correctly structured.
+- Corrected `patches/86-bounded-transcribe-device-probe-runner.patch` to insert only the `TranscribeDeviceProbeRunner.h` entry between the existing transcribe.cpp and BuiltinVad entries. No product source, runtime behavior, or test strictness was changed.
+- Correction commit: `9b4b79b2f53d1dc7fa1037dc90ab489df21b6665`. Patch 86 remains validation-pending until clean replay/source parity and Build Examples both pass on a commit containing this corrected patch file.
