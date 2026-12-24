@@ -1031,3 +1031,15 @@ A fresh review of current `test/reliability-patches` source found that the Windo
 **Testing implication:** do not interpret the existing UI's Ready label as proof of runtime/driver/device availability. The next implementation should wire evidence into the UI and represent unprobed layers as Unknown. A device-probe implementation must be tested against the exact pinned upstream CLI versions; do not assume that a current upstream `--list-devices` option or output protocol exists in the pinned binaries. A DLL-presence check alone is not device acceptance.
 
 No code or tests were changed in this audit. Required future acceptance remains: portable tests for evidence mapping, Windows/MSVC build and patch replay, then real-device Vulkan smoke tests on supported hardware. CUDA build/runtime/inference remains unimplemented and unvalidated.
+
+
+## Patch 84 — readiness UI wiring and replay correction (2026-12-24)
+
+Implementation commit: `07a6a9333d8e9e43a5f1ad31dfac563548faa764`.
+
+- The app UI now consumes Patch 83's evidence assessment. Model/package checks are distinguished from GPU runtime/driver/device evidence, which remains Unknown pending real probes.
+- The first Reliability run [#51487800588](https://github.com/soul7hu/WhisperDesktop/actions/runs/51487800588) failed at Patch 84 clean-source application: `TranscribeDlg.cpp:1342`. Patches 01–83 had applied. The failure was caused by overlapping context ranges in two adjacent Patch 84 hunks, not a C++ compile or test failure.
+- Correction: combine the built-in and Auto Vulkan UI edits into a single hunk. Corrected patch commit: `e5cb9329a312c01c53fcdf8c0b62ef3d41b24ecc`. All four unified-diff hunk counts were programmatically checked against their bodies.
+- Corrected Reliability [#51488116373](https://github.com/soul7hu/WhisperDesktop/actions/runs/51488116373) and Build Examples [#51488116437](https://github.com/soul7hu/WhisperDesktop/actions/runs/51488116437) were running at the time of this update. Patch 84 is **not yet validated**.
+- Build Examples [#51487800484](https://github.com/soul7hu/WhisperDesktop/actions/runs/51487800484) on the implementation commit successfully compiled WhisperDesktop and the main examples; optional CLI builds and packaging were not yet complete when checked. Treat this as partial build evidence only.
+- No real Vulkan/DirectCompute runtime, driver or device probe was implemented in Patch 84. Those remain future validation work.

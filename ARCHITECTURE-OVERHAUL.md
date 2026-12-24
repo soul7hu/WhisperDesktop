@@ -992,3 +992,16 @@ The current Vulkan process-output parser does recognize `ggml_vulkan` device-enu
 - The CUDA runtime scanner/loader remains a separate future slice. It must use actual CUDA-capable engine build evidence and a dependency closure derived from the built PE imports; no global PATH changes or blind DLL loading.
 
 This is a staged correction to readiness truthfulness, not a change to the three-engine package policy or to inference/fallback behavior. Real-device Vulkan/CUDA acceptance remains separate from CI compilation and portable tests.
+
+
+## Patch 84 — wire evidence-based readiness into preflight UI (implementation in validation)
+
+Patch 84 connects the Patch 83 assessment contract to the existing Windows preflight display. The selected engine is mapped through `EngineBackendSelection`; verified package/model evidence is passed to `EngineReadiness`; runtime, driver and device remain Unknown until a real backend-specific probe supplies them. The built-in Whisper UI no longer calls DirectCompute ready based only on a loaded model, and explicit/Auto Vulkan UI no longer calls GPU readiness proven based only on executable integrity and model format. This does not change inference execution or fallback policy.
+
+- Implementation commit: `07a6a9333d8e9e43a5f1ad31dfac563548faa764`.
+- Patch: `patches/84-wire-evidence-readiness-to-ui.patch`.
+- First Reliability run #51487800588 failed during clean-source patch replay because two nearby UI hunks overlapped in their context ranges. The failure occurred before source parity and MSVC compilation; it was not a compiler/test failure.
+- Corrective commit: `e5cb9329a312c01c53fcdf8c0b62ef3d41b24ecc`. The built-in and Auto Vulkan changes are now one combined hunk. All four Patch 84 hunk counts were programmatically recounted and match their bodies.
+- Reliability #51488116373 and Build Examples #51488116437 are running on the corrected commit at the time of this entry. Patch 84 remains **validation-pending** until clean replay, exact source parity, Windows/MSVC, Linux sanitizers and Build Examples pass.
+- The Release app compile in the first Build Examples run #51487800484 succeeded before packaging/optional engine builds completed. This is partial build evidence only.
+- No backend runtime/driver/device probe was added. This patch makes the current UI honest about unknown evidence; actual device probing remains the next implementation slice.

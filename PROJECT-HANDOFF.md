@@ -1939,3 +1939,15 @@ Decision: the next code slice should connect the Patch 83 evidence contract to t
 Before writing any engine-specific device probe, inspect the exact pinned upstream revisions and prove the CLI flag/output protocol at those revisions. Current upstream documentation is not sufficient evidence for a pinned older binary. Prefer short-lived child-process enumeration over loading GPU stacks into the GUI. A loader DLL's presence alone must not count as a driver/device. Keep CUDA DLL discovery/loading separate and dependency-driven.
 
 No product code was changed in this audit. Patch 83 remains CI-validated; real runtime/device probing and truthful UI wiring remain pending. The three bundled engines remain built-in DirectCompute Whisper, classic whisper.cpp Vulkan/GGML, and transcribe.cpp Vulkan/GGUF; no models or additional engines are bundled.
+
+
+## Patch 84 checkpoint — readiness assessment wired into preflight UI (2026-12-24; validation pending)
+
+- Implementation commit: `07a6a9333d8e9e43a5f1ad31dfac563548faa764`; patch: `patches/84-wire-evidence-readiness-to-ui.patch`.
+- `TranscribeDlg.cpp` now maps the selected engine through `EngineBackendSelection` and calls `EngineReadiness::evaluate` using verified package/model evidence. Runtime, driver and device remain Unknown because no real backend-specific probes exist yet.
+- Built-in Whisper no longer reports DirectCompute ready merely because a model is loaded. Explicit Vulkan no longer reports GPU-ready merely because the executable/hash and model format pass. Auto Vulkan distinguishes its planner decision from GPU readiness evidence.
+- Inference execution, engine selection and existing fallback policy were not changed.
+- First Reliability #51487800588 failed clean-source replay at `TranscribeDlg.cpp:1342`. Root cause: two adjacent Patch 84 hunks overlapped in their context ranges; the code itself had not reached compilation. Corrected by combining the built-in and Auto Vulkan UI edits into one hunk.
+- Replay correction commit: `e5cb9329a312c01c53fcdf8c0b62ef3d41b24ecc`. All four hunk counts were independently checked.
+- Corrected Reliability #51488116373 and Build Examples #51488116437 are running; do not mark Patch 84 validated until both pass. The first Build Examples run #51487800484 compiled the application successfully, but packaging and optional engine builds were still in progress at the time of this note.
+- Next: complete CI acceptance, then implement backend-specific runtime/device probing based only on verified behavior of the exact pinned engine builds. Do not treat a DLL's presence or current-upstream CLI documentation as proof of pinned-binary device support.
