@@ -981,3 +981,11 @@ Conclusion: Patch 80 is **validated** at this tested commit. This does not claim
 - Post-correction audit: all five hunk headers exactly match actual old/new body counts; no malformed patch lines; file terminates with newline.
 - New runs #51478168923 (Reliability) and #51478168969 (Build Examples) were triggered by the intermediate commit `ddfa4b42...`; they do **not** validate the final newline fix. Await fresh runs on final documented HEAD.
 - Patch 83 remains **not validated** until the final-head Reliability workflow completes clean-source replay, parity, Windows/MSVC and Linux sanitizer checks, and Build Examples passes.
+
+
+### Patch 83 clean-replay context correction — 2026-12-24
+
+- Latest documented HEAD `186a0782edcb03a87e7040953116adb3fa68ef88` Reliability run [#51478291826](https://github.com/soul7hu/WhisperDesktop/actions/runs/51478291826): Linux ASan/UBSan passed; Windows clean-source replay failed while applying Patch 83 at `Tools/PortableTests/EngineManifestTests.cpp:249`. Windows source parity and MSVC build were not reached.
+- Root cause: Patch 83's test-insertion hunk was anchored to pre-Patch-82 test-file context. Patch 82 already reorganizes the engine-manifest tests, so the old surrounding SRT-test context no longer exists in the replay tree. The prior EOF-newline correction was valid but did not address this separate context mismatch.
+- Correction: retain all 48 Patch 83 readiness assertions, but anchor the insertion to the stable final `std::printf(...engine manifest tests...)` line after Patch 82. The hunk is now `@@ -256,1 +256,49 @@`; its old/new line counts were independently recounted. No readiness logic or assertion semantics changed.
+- Patch 83 remains **not validated**. Require a fresh full Reliability run (clean replay, exact source parity, Windows/MSVC and Linux sanitizer jobs) plus independent Build Examples success on the corrected final HEAD. The Build Examples run [#51478291964](https://github.com/soul7hu/WhisperDesktop/actions/runs/51478291964) was still in progress at the time of this note and is not acceptance evidence yet.

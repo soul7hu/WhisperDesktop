@@ -140,12 +140,7 @@ index 0000000..0000000 100644
 +#include "../../Examples/WhisperDesktop/EngineReadiness.h"
  #include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
  #include "../../Examples/WhisperDesktop/VulkanProcessOutput.h"
-@@ -249,7 +249,55 @@
- 		CHECK( parseSrtResult( "1\n00:00:00,000 --> 00:00:01,000\nHello\n", srtCues ) );
- 		CHECK( srtCues.size() == 1 && srtCues[0].text == "Hello" );
- 	}
- 
- 
+@@ -256,1 +256,49 @@
 +	{
 +		using namespace WhisperDesktop;
 +		using namespace EngineBackend;
@@ -194,5 +189,4 @@ index 0000000..0000000 100644
 +			TargetPlatform::Windows, e ).status == Status::Unsupported );
 +		CHECK( std::string( message( Status::RuntimeUnknown ) ).find( "not been checked" ) != std::string::npos );
 +	}
- 
  	std::printf(failures ? "%d engine manifest tests failed\n" : "All engine manifest tests passed\n", failures);
