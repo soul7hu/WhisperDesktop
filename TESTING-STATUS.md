@@ -931,3 +931,12 @@ Final tested HEAD: `6212a3fb549e5a802cc75c53efa5ea0bd5afa66c`.
   - Release artifacts uploaded.
 
 Conclusion: Patch 80 is **validated** at this tested commit. This does not claim real-device GPU inference or CUDA runtime validation; those remain outstanding acceptance work.
+
+## Patch 82 — backend-aware executable locator validation (2026-12-24)
+
+- Product implementation: `546c594ea846aac0c5328f686a2b1546e47537e8`.
+- Patch 82 initially failed Reliability #449 during clean-source replay because its numbered patch redundantly contained changes to the branch-side `patches/expected-files.txt` and `.github/workflows/reliability-test.yml` files. These are replay-harness inputs already updated directly on the branch; they must not be replayed as product-source patch hunks.
+- Removed only those two redundant diff blocks from `patches/82-engine-binary-locator-integration.patch`; correction commit: `a55208e41ca425e6994d09c851c2edf7aeb6450b`. Product C++ source and regression tests were unchanged.
+- Reliability #450: https://github.com/soul7hu/WhisperDesktop/actions/runs/51466339514 — **success**. Linux ASan/UBSan job and Windows clean-source patch replay/source parity/validation/build job passed.
+- Build Examples #72: https://github.com/soul7hu/WhisperDesktop/actions/runs/51466339492 — **success**. Release x64 application build and packaging passed.
+- Patch 82 is CI-validated on the correction commit. Validation covers clean patch reconstruction, portable tests/sanitizers, Windows build and release packaging. It does not cover real-device Vulkan inference, CUDA build/runtime, or GPU performance.
