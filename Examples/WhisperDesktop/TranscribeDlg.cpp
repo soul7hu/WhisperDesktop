@@ -18,6 +18,7 @@
 #include "WindowsEngineBinaryLocator.h"
 #include "EngineBackendSelection.h"
 #include "EngineReadiness.h"
+#include "TranscribeDeviceProbeRunner.h"
 #include "VulkanProcessOutput.h"
 #include "VulkanChunkRunner.h"
 #include "WhisperCppVulkanEngine.h"

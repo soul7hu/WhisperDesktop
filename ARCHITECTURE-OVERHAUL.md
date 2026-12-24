@@ -1031,3 +1031,13 @@ Patch 84 connects the Patch 83 assessment contract to the existing Windows prefl
 - Root cause: the generated include hunk placed the new header after `VulkanEngineLocator.h`, while the committed branch source places it immediately after `EngineReadiness.h`. The diff hunk also carried placeholder zero blob IDs for an existing file.
 - Corrected the include hunk order to match the committed source exactly and removed placeholder index metadata. No parser logic, test assertions, or strict parity checks were changed.
 - Recounted all Patch 85 hunks; clean replay and source parity must pass on the next HEAD before this patch can be accepted.
+
+
+## Patch 86 — bounded transcribe.cpp device-probe process adapter (2026-12-24)
+
+- Extended the shared hidden child-process runner with an optional timeout; existing transcription callers retain their previous unlimited duration by default.
+- Added `TranscribeDeviceProbeRunner.h`, which invokes only the pinned transcribe.cpp CLI's standalone `--list-devices` command, in its executable directory, with a 10-second default deadline and the existing kill-on-close Job Object isolation.
+- Timeout, cancellation, nonzero exit, and missing Vulkan device never become positive readiness evidence. Only a normally exited process with a parsed Vulkan GPU/IGPU result is accepted.
+- The adapter is compiled into the Windows application but is not yet scheduled asynchronously or wired into the readiness UI. That is the next patch; the function's contract explicitly requires a worker thread.
+- No transcription command, engine selection, fallback, model loading, or CUDA behavior changes.
+- CI validation is pending.

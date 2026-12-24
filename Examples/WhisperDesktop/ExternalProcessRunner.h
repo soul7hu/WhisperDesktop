@@ -38,7 +38,8 @@ namespace WhisperDesktop { namespace ExternalProcess
 	// Returns S_FALSE for a stopped child and S_OK when the process exits normally.
 	template<class OnLine>
 	HRESULT runHiddenProcess( const std::wstring& commandLine, const wchar_t* directory,
-		const std::atomic<bool>& cancel, DWORD& exitCode, OnLine&& onLine )
+		const std::atomic<bool>& cancel, DWORD& exitCode, OnLine&& onLine,
+		DWORD timeoutMs = INFINITE )
 	{
 		exitCode = 0;
 		ScopedHandle job( CreateJobObjectW( nullptr, nullptr ) );
@@ -94,6 +95,7 @@ namespace WhisperDesktop { namespace ExternalProcess
 			return hr;
 		}
 		pipeWrite.close();
+		const ULONGLONG startedAt = GetTickCount64();
 
 		std::string pending;
 		char buffer[ 4096 ];
@@ -101,6 +103,13 @@ namespace WhisperDesktop { namespace ExternalProcess
 		bool stopped = false;
 		while( true )
 		{
+			if( timeoutMs != INFINITE && GetTickCount64() - startedAt >= timeoutMs )
+			{
+				TerminateProcess( process.get(), ERROR_TIMEOUT );
+				WaitForSingleObject( process.get(), 5000 );
+				GetExitCodeProcess( process.get(), &exitCode );
+				return HRESULT_FROM_WIN32( ERROR_TIMEOUT );
+			}
 			const std::size_t scanned = pending.size();
 			bool gotData = false;
 			DWORD available = 0;

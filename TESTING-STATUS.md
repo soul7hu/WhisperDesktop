@@ -1067,3 +1067,12 @@ Implementation commit: `07a6a9333d8e9e43a5f1ad31dfac563548faa764`.
 - Root cause: the generated include hunk placed the new header after `VulkanEngineLocator.h`, while the committed branch source places it immediately after `EngineReadiness.h`. The diff hunk also carried placeholder zero blob IDs for an existing file.
 - Corrected the include hunk order to match the committed source exactly and removed placeholder index metadata. No parser logic, test assertions, or strict parity checks were changed.
 - Recounted all Patch 85 hunks; clean replay and source parity must pass on the next HEAD before this patch can be accepted.
+
+
+## Patch 86 — bounded transcribe.cpp probe runner (2026-12-24)
+
+- Added optional timeout support to `ExternalProcess::runHiddenProcess`; default `INFINITE` preserves all existing transcription process behavior.
+- Added `TranscribeDeviceProbeRunner.h`: invokes quoted executable path plus `--list-devices`, uses executable directory as working directory, 10-second default timeout, and existing kill-on-close Job Object containment.
+- Only normal exit code 0 plus parsed Vulkan GPU/IGPU is positive. Timeout and all other failures remain non-ready/unknown.
+- Header is registered in the Windows project and included for compile validation. UI invocation remains pending.
+- Reliability and Build Examples validation pending.

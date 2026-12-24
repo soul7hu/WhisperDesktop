@@ -1977,3 +1977,10 @@ Next slice is backend-specific readiness probing. Exact pinned-source audit esta
 - Root cause: the generated include hunk placed the new header after `VulkanEngineLocator.h`, while the committed branch source places it immediately after `EngineReadiness.h`. The diff hunk also carried placeholder zero blob IDs for an existing file.
 - Corrected the include hunk order to match the committed source exactly and removed placeholder index metadata. No parser logic, test assertions, or strict parity checks were changed.
 - Recounted all Patch 85 hunks; clean replay and source parity must pass on the next HEAD before this patch can be accepted.
+
+
+## 2026-12-24 — Patch 85 validated; Patch 86 bounded runner prepared
+
+Patch 85 passed Reliability #485 and Build Examples #107 on the same commit `12bf761c714be12506f8b4b909dfc7da2b3e4d6c`.
+
+Patch 86 adds a bounded child-process adapter for the pinned transcribe.cpp `--list-devices` command. It reuses the existing hidden-process Job Object containment and adds an optional timeout to the generic process runner; existing callers keep the previous default behavior. The probe adapter defaults to 10 seconds and reports positive evidence only after a normal exit and a parsed Vulkan GPU/IGPU result. It is compiled into the Windows app but deliberately not yet called from the UI. Next: add a dedicated asynchronous worker, generation-safe UI notification, cancellation/teardown, and apply evidence only to transcribe.cpp Vulkan (including Auto with GGUF). Whisper.cpp and built-in DirectCompute remain Unknown until independently supported.
