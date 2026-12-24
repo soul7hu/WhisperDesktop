@@ -970,3 +970,14 @@ Conclusion: Patch 80 is **validated** at this tested commit. This does not claim
 - Patch-only correction commit: `cbb9ffffb0f7885c3d0ea77107f5b7b723da9ff4`; no product logic or test behavior changed.
 - Fresh Reliability #51476817929 and Build Examples #51476817970 were triggered on this commit. At documentation time, Reliability was queued/running and Build Examples was in progress; results not yet known.
 - Patch 83 remains **not validated** until the fresh full Reliability run (clean-source replay, source parity, Windows/MSVC, Linux sanitizers) and Build Examples both pass on the final documented HEAD.
+
+
+### Patch 83 replay correction — missing terminal newline (2026-12-24)
+
+- Reliability run #51476930257 on HEAD `878110d681832ef62b8a428e116b63afad27e199`: Linux ASan/UBSan suite **passed**; Windows clean-source replay **failed** at Patch 83 line 198.
+- Root cause: Patch 83's final hunk counts were already correct (7 old / 55 new), but the patch file ended immediately after its final context line without a terminating newline. This caused Git to report a corrupt patch at EOF. This was not a further hunk-count mismatch.
+- A temporary edit changed the final hunk to 6/54; a full recount showed this was wrong. It was immediately reverted. Final patch keeps `@@ -249,7 +249,55 @@` and adds the required final newline.
+- Temporary commit: `ddfa4b42d776887dc9e64515c4837761a6a16aa5`; final patch correction: `e9b870f7fcc071cacb3eb1b92a161b9694bbdf18`.
+- Post-correction audit: all five hunk headers exactly match actual old/new body counts; no malformed patch lines; file terminates with newline.
+- New runs #51478168923 (Reliability) and #51478168969 (Build Examples) were triggered by the intermediate commit `ddfa4b42...`; they do **not** validate the final newline fix. Await fresh runs on final documented HEAD.
+- Patch 83 remains **not validated** until the final-head Reliability workflow completes clean-source replay, parity, Windows/MSVC and Linux sanitizer checks, and Build Examples passes.
