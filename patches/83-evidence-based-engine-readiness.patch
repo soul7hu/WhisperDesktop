@@ -140,7 +140,7 @@ index 0000000..0000000 100644
 +#include "../../Examples/WhisperDesktop/EngineReadiness.h"
  #include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
  #include "../../Examples/WhisperDesktop/VulkanProcessOutput.h"
-@@ -249,6 +249,54 @@
+@@ -249,7 +249,55 @@
  		CHECK( parseSrtResult( "1\n00:00:00,000 --> 00:00:01,000\nHello\n", srtCues ) );
  		CHECK( srtCues.size() == 1 && srtCues[0].text == "Hello" );
  	}
