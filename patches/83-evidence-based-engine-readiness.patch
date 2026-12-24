@@ -140,8 +140,7 @@ index 0000000..0000000 100644
 +#include "../../Examples/WhisperDesktop/EngineReadiness.h"
  #include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
  #include "../../Examples/WhisperDesktop/VulkanProcessOutput.h"
-@@ -256,1 +256,53 @@
-+
+@@ -256,1 +256,52 @@
 +	{
 +		using namespace WhisperDesktop;
 +		using namespace EngineBackend;
