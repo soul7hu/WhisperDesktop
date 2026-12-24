@@ -1,6 +1,7 @@
 #include "../../Examples/WhisperDesktop/EngineManifest.h"
 #include "../../Examples/WhisperDesktop/EngineBinaryIdentity.h"
 #include "../../Examples/WhisperDesktop/EngineBinaryLocator.h"
+#include "../../Examples/WhisperDesktop/EngineReadiness.h"
 #include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
 #include "../../Examples/WhisperDesktop/VulkanProcessOutput.h"
 #include <cstdio>
@@ -249,6 +250,57 @@ int main()
 		CHECK( srtCues.size() == 1 && srtCues[0].text == "Hello" );
 	}
 
+	{
+		using namespace WhisperDesktop;
+		using namespace EngineBackend;
+		using namespace EngineReadiness;
+		EvidenceSet e;
+		e.modelCompatible = true;
+		e.binary = Evidence::Present;
+		e.runtime = Evidence::Unknown;
+		e.driver = Evidence::Present;
+		e.device = Evidence::Present;
+		auto a = evaluate( EngineFamily::WhisperCpp, ComputeBackend::Vulkan,
+			TargetPlatform::Windows, e );
+		CHECK( a.status == Status::RuntimeUnknown && !a.ready() );
+		e.runtime = Evidence::Present;
+		CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Vulkan,
+			TargetPlatform::Windows, e ).ready() );
+		e.runtime = Evidence::Missing;
+		CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Vulkan,
+			TargetPlatform::Windows, e ).status == Status::RuntimeMissing );
+		e.runtime = Evidence::Present;
+		e.driver = Evidence::Unknown;
+		CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Vulkan,
+			TargetPlatform::Windows, e ).status == Status::DriverUnknown );
+		e.driver = Evidence::Present;
+		e.device = Evidence::Unknown;
+		CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Vulkan,
+			TargetPlatform::Windows, e ).status == Status::DeviceUnknown );
+		e.device = Evidence::Present;
+		e.modelCompatible = false;
+		CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Vulkan,
+			TargetPlatform::Windows, e ).status == Status::ModelIncompatible );
+
+		// Built-in Whisper is in-process: no separate runtime is required,
+		// but its DirectCompute driver and device must be positively verified.
+		e.modelCompatible = true;
+		e.runtime = Evidence::Unknown;
+		e.driver = Evidence::Present;
+		e.device = Evidence::Present;
+		CHECK( evaluate( EngineFamily::BuiltinWhisper, ComputeBackend::DirectCompute,
+			TargetPlatform::Windows, e ).ready() );
+		e.device = Evidence::Unknown;
+		CHECK( evaluate( EngineFamily::BuiltinWhisper, ComputeBackend::DirectCompute,
+			TargetPlatform::Windows, e ).status == Status::DeviceUnknown );
+
+		e.device = Evidence::Present;
+		CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cuda,
+			TargetPlatform::Windows, e ).status == Status::Planned );
+		CHECK( evaluate( EngineFamily::TranscribeCpp, ComputeBackend::Cuda,
+			TargetPlatform::Windows, e ).status == Status::Unsupported );
+		CHECK( std::string( message( Status::RuntimeUnknown ) ).find( "not been checked" ) != std::string::npos );
+	}
 	std::printf(failures ? "%d engine manifest tests failed\n" : "All engine manifest tests passed\n", failures);
 	return failures ? 1 : 0;
 }
