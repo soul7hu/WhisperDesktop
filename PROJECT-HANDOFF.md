@@ -1867,3 +1867,13 @@ The user explicitly requires that every meaningful WhisperDesktop decision and p
 - Corrected the test hunk counts in commit `923504c77ec8b1e3d8393c5cbad79a70908d349c`. Reliability run #? `51475209466` was queued against this correction at the time of this entry. Do not mark Patch 83 validated until its replay, Windows build, Linux sanitizer suite, and independent Build Examples workflow pass on a suitable final HEAD.
 - The separate Build Examples run `51474842702` was still running against the preceding commit `6810523e...`; it is not evidence that Patch 83 is validated.
 - Root cause and correction must remain in the testing record. The current patch still adds an evidence-based portable readiness contract; it does not yet wire actual Windows Vulkan runtime/driver/device probes into the UI.
+
+
+### Patch 83 replay correction — second count audit (2026-12-24)
+
+The corrected-patch Reliability run did not resolve the replay failure. Latest-head Reliability #51475280058 failed again at the same line 143. A programmatic recount of every unified-diff hunk in Patch 83 found that two headers still did not match their actual body counts:
+
+- Include insertion hunk: declared 5 old / 6 new lines, but contained 4 old / 5 new lines. Corrected to `@@ -2,4 +2,5 @@`.
+- Test insertion hunk: declared 7 old / 55 new lines, but contained 5 old / 53 new lines. Corrected to `@@ -249,5 +249,53 @@`.
+
+The other three Patch 83 hunks were also recounted and match. Patch-file correction commit: `2f68794753265dc27aa37623f49378625ce147d8`. A script verified all five hunk headers against their actual old/new line counts before the file was committed. This is the second patch-format correction; the earlier correction `923504c...` was insufficient. Reliability #51475280058 also confirms all Linux ASan/UBSan tests passed, while Windows replay stopped at Patch 83 before parity/MSVC. Await fresh Reliability and Build Examples runs on the new correction HEAD; Patch 83 remains unvalidated.
