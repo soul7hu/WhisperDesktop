@@ -1386,7 +1386,7 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 	{
 		const bool directComputeConfirmed =
 			WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice(
-				appState.model != nullptr, appState.source.impl );
+				appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) );
 		const auto readiness = assessEngineReadiness(
 			WhisperDesktop::EngineKind::BuiltinWhisper, appState.model != nullptr, true,
 			false, directComputeConfirmed );
@@ -1406,7 +1406,7 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 			const bool builtinDirectComputeConfirmed =
 				plan.selected == WhisperDesktop::EngineKind::BuiltinWhisper &&
 				WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice(
-					appState.model != nullptr, appState.source.impl );
+					appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) );
 			const auto readiness = assessEngineReadiness(
 				plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
 				transcribeProbePassed, builtinDirectComputeConfirmed );
@@ -1451,7 +1451,7 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 		const bool builtinDirectComputeConfirmed =
 			plan.selected == WhisperDesktop::EngineKind::BuiltinWhisper &&
 			WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice(
-				appState.model != nullptr, appState.source.impl );
+				appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) );
 		const auto readiness = assessEngineReadiness(
 			plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
 			transcribeProbePassed, builtinDirectComputeConfirmed );
