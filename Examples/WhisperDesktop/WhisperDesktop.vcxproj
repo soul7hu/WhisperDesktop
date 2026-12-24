@@ -119,6 +119,7 @@
     <ClInclude Include="EngineBackendSelection.h" />
     <ClInclude Include="EngineBinaryIdentity.h" />
     <ClInclude Include="EngineBinaryLocator.h" />
+    <ClInclude Include="EngineReadiness.h" />
     <ClInclude Include="WindowsEngineBinaryLocator.h" />
     <ClInclude Include="EngineDispatcher.h" />
     <ClInclude Include="CrispAsrProcessAdapter.h" />
