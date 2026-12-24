@@ -2006,3 +2006,11 @@ Patch 87 is CI-validated on `19377a6832b884d4e2b13d6102c358e784364c24`.
 - Patch 86 is also covered by the successful full-stack replay/parity in Reliability #501.
 
 Next: investigate a source-backed built-in Whisper DirectCompute readiness signal. Audit the existing DirectCompute initialization and device-selection implementation first. Do not treat DXGI enumeration or DLL presence as proof of a functioning DirectCompute device. Keep the GUI isolated from arbitrary GPU DLL loading, and keep evidence Unknown unless the selected engine's actual required compute path is positively verified. This is separate from the pinned whisper.cpp Vulkan path, whose CLI has no verified standalone device-list command, and separate from CUDA.
+
+
+## Patch 88 — current replay failure and correction
+
+- Latest checked Reliability run: [#523](https://github.com/soul7hu/WhisperDesktop/actions/runs/51684742118), commit `9f22c3d4e4905f3c274f88d1f1a4c2c498234526`. Linux ASan/UBSan passed; Windows failed during clean replay at Patch 88, `TranscribeDlg.cpp:1400`, before compilation. Build Examples [#145](https://github.com/soul7hu/WhisperDesktop/actions/runs/51684742114) passed Release x64; it does not validate clean patch replay.
+- The previous Patch 88 corrections (commits `b79a0be89bb654dbb5be603037846822fca2b71e`, `c6dde1a8c55e460ff796c41f86b062e7f98250ac`, `9bc12c62dd57d2cde97c27aee0f27f4b44f70fd1`, `61d33c5b5bbc728c28a587b76beaa43e0d6d21f6`, and `9f22c3d4e4905f3c274f88d1f1a4c2c498234526`) did not resolve the actual Auto-branch context mismatch; #522 also exposed and corrected a malformed hunk count.
+- New correction commit: `2425f5a1c08e629d54892aced4fcae62419b15c4`. Patch 88's two Auto-readiness hunks are now one seven-line-context hunk with old/new anchors 1398/1402. This accounts for the earlier built-in readiness hunk adding four lines before the Auto branch. This is a patch replay correction only; no intended runtime behavior changed.
+- Validation remains pending. Do not mark Patch 88 accepted or advance the architecture stage until a new clean Reliability replay/build and Build Examples pass are recorded.
