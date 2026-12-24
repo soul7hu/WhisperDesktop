@@ -352,12 +352,13 @@ int main()
 
 	{
 		using WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice;
-		using Whisper::eModelImplementation;
-		CHECK( !confirmsInitializedDevice( false, eModelImplementation::GPU ) );
-		CHECK( confirmsInitializedDevice( true, eModelImplementation::GPU ) );
-		CHECK( confirmsInitializedDevice( true, eModelImplementation::Hybrid ) );
-		CHECK( !confirmsInitializedDevice( true, eModelImplementation::Reference ) );
-		CHECK( !confirmsInitializedDevice( true, static_cast<eModelImplementation>( 0 ) ) );
+		using WhisperDesktop::BuiltinDirectComputeEvidence::gpuImplementation;
+		using WhisperDesktop::BuiltinDirectComputeEvidence::hybridImplementation;
+		CHECK( !confirmsInitializedDevice( false, gpuImplementation ) );
+		CHECK( confirmsInitializedDevice( true, gpuImplementation ) );
+		CHECK( confirmsInitializedDevice( true, hybridImplementation ) );
+		CHECK( !confirmsInitializedDevice( true, 3 ) ); // Reference CPU implementation
+		CHECK( !confirmsInitializedDevice( true, 0 ) ); // Unknown implementation
 	}
 
 	std::printf(failures ? "%d engine manifest tests failed\n" : "All engine manifest tests passed\n", failures);
