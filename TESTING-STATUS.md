@@ -950,3 +950,13 @@ Conclusion: Patch 80 is **validated** at this tested commit. This does not claim
 - Reliability #51475209466 was queued against the corrected commit at the time of this update. Do not mark Patch 83 complete until clean replay/parity, Windows build, Linux sanitizer suite and independent Build Examples all pass.
 - Build Examples #51474842702 was still running against the previous commit `6810523e...`; its result must be checked separately and does not validate the corrected patch.
 - No readiness implementation semantics were intentionally changed by the correction; it only repairs patch metadata/hunk counts.
+
+
+## Patch 83 second replay correction — 2026-12-24
+
+- Latest-head Reliability #51475280058: **failed**. Linux ASan/UBSan job: **passed** all portable, management-layer, engine-manifest and Stage 3 tests. Windows job: **failed** at clean-source patch replay, before source parity or MSVC compilation.
+- Exact failure remained `error: corrupt patch at patches/83-evidence-based-engine-readiness.patch:143`.
+- Recounting the patch found two still-invalid hunk headers: the include hunk declared 5/6 lines but contained 4/5; the test hunk declared 7/55 but contained 5/53. Corrected to `@@ -2,4 +2,5 @@` and `@@ -249,5 +249,53 @@` respectively.
+- Patch-file correction commit: `2f68794753265dc27aa37623f49378625ce147d8`. A programmatic audit verified all five hunk headers now exactly match their body counts.
+- The earlier correction commit `923504c77ec8b1e3d8393c5cbad79a70908d349c` was insufficient; retain both failures/corrections in the history.
+- Patch 83 remains **not validated**. Require a fresh Reliability run and Build Examples run on the latest corrected/docs-updated HEAD. Do not infer success from the green sanitizer sub-job alone.
