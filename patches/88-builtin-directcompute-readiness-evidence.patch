@@ -607,10 +607,11 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  }
  
  void TranscribeDlg::transcribeError( LPCTSTR text, HRESULT hr )
-@@ -1889,6 +2353,11 @@
+@@ -1889,6 +2353,12 @@
  	{
  		if( jobCoordinator.requestCancel( transcribeArgs.jobId ) )
  		{
++			if( activeExecutionContext ) activeExecutionContext->requestCancellation();
 +			if( activeQueueItemId != 0 )
 +			{
 +				jobQueue.cancelPending();
@@ -619,7 +620,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  			auto expected = eVisualState::Running;
  			if( transcribeArgs.visualState.compare_exchange_strong(
  				expected, eVisualState::Stopping, std::memory_order_acq_rel, std::memory_order_acquire ) )
-@@ -1973,30 +2442,35 @@
+@@ -1973,30 +2443,35 @@
  			transcribeError( L"Please select an output text file" );
  			return;
  		}
@@ -677,7 +678,39 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		}
  		appState.stringStore( regValOutPath, transcribeArgs.pathOutput );
  	}
-@@ -2060,90 +2534,69 @@
+@@ -2054,96 +2529,102 @@
+ 	::SetWindowText( GetDlgItem( IDC_PENDING_TEXT ), L"Starting transcription..." );
+ 	progressBar.PostMessage( PBM_SETPOS, 0, 0 );
+ 	transcribeArgs.visualState.store( eVisualState::Running, std::memory_order_relaxed );
++	WhisperDesktop::EngineExecutionConfiguration executionConfiguration;
++	executionConfiguration.jobId = transcribeArgs.jobId;
++	executionConfiguration.inputPath = std::wstring( (LPCWSTR)transcribeArgs.pathMedia );
++	executionConfiguration.outputPath = std::wstring( (LPCWSTR)transcribeArgs.pathOutput );
++	executionConfiguration.finalOutputPath = std::wstring( (LPCWSTR)transcribeArgs.pathFinalOutput );
++	executionConfiguration.language = transcribeArgs.language;
++	executionConfiguration.translate = transcribeArgs.translate;
++	executionConfiguration.useVad = transcribeArgs.useVad;
++	executionConfiguration.verifyAudio = appState.dwordLoad( L"audioVerify", 1u ) != 0;
++	executionConfiguration.replaceExistingOutput = transcribeArgs.replaceOutput;
++	switch( transcribeArgs.engineChoice )
++	{
++	case WhisperDesktop::EngineChoice::WhisperCppVulkan:
++		executionConfiguration.backend = WhisperDesktop::EngineExecutionBackend::WhisperCppVulkan; break;
++	case WhisperDesktop::EngineChoice::TranscribeCppVulkan:
++		executionConfiguration.backend = WhisperDesktop::EngineExecutionBackend::TranscribeCppVulkan; break;
++	default: executionConfiguration.backend = WhisperDesktop::EngineExecutionBackend::BuiltinWhisper; break;
++	}
++	activeExecutionContext.reset( new WhisperDesktop::EngineExecutionContext(
++		std::move( executionConfiguration ), static_cast<WhisperDesktop::IEngineExecutionEvents*>( this ) ) );
++	if( !activeExecutionContext->start() )
++	{
++		transcribeArgs.visualState.store( eVisualState::Idle, std::memory_order_relaxed );
++		transcribeError( L"Could not initialize the engine execution context." );
++		return;
++	}
+ 	transcribeButton.SetWindowText( L"Stop" );
+ 	work.post();
+ }
  
  void __stdcall TranscribeDlg::poolCallback() noexcept
  {
@@ -768,6 +801,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +	};
 +	services.onCommitBoundary = [ & ]()
 +	{
++		if( activeExecutionContext ) activeExecutionContext->beginCommit();
  		auto expected = eVisualState::Running;
 -		const bool commitPermit = jobCoordinator.beginCommit( transcribeArgs.jobId ) &&
 -			transcribeArgs.visualState.compare_exchange_strong(
@@ -821,7 +855,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		if( resumeWorkspaceLease != INVALID_HANDLE_VALUE )
  		{
  			WhisperDesktop::JobWorkspace::releaseLease( resumeWorkspaceLease );
-@@ -2151,16 +2604,39 @@
+@@ -2151,16 +2632,39 @@
  				WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( resumeWorkspaceDirectory );
  			resumeWorkspaceDirectory.clear();
  		}
@@ -870,7 +904,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  }
  
  
-@@ -2206,24 +2682,36 @@
+@@ -2206,24 +2710,36 @@
  	}
  	work.wait();
  	setPending( false );
@@ -909,28 +943,28 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	if( FAILED( hr ) )
  	{
  		CString failureSummary = L"Transcription failed.";
-@@ -3808,9 +4296,9 @@
+@@ -3808,9 +4324,9 @@
  		transcribeArgs.translate,
  		format == eOutputFormat::SubRipWords,
  		&newSegmentCallbackStatic,
 -		this,
-+		static_cast<WhisperDesktop::IEngineExecutionEvents*>( this ),
++		static_cast<WhisperDesktop::IEngineExecutionEvents*>( activeExecutionContext.get() ),
  		&encoderBeginCallback,
 -		this
-+		static_cast<WhisperDesktop::IEngineExecutionEvents*>( this )
++		static_cast<WhisperDesktop::IEngineExecutionEvents*>( activeExecutionContext.get() )
  	};
  	CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
  	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
-@@ -4051,7 +4539,7 @@
+@@ -4051,7 +4567,7 @@
  fullFileTranscription:
  	// VAD is only an optional accelerator. This original full-file Whisper path
  	// remains the authority whenever VAD returns no reliable transcription.
 -	sProgressSink progressSink{ &progressCallbackStatic, this };
-+	sProgressSink progressSink{ &progressCallbackStatic, static_cast<WhisperDesktop::IEngineExecutionEvents*>( this ) };
++	sProgressSink progressSink{ &progressCallbackStatic, static_cast<WhisperDesktop::IEngineExecutionEvents*>( activeExecutionContext.get() ) };
  	HRESULT transcriptionHr = S_OK;
  	if( format == eOutputFormat::SubRipWords )
  	{
-@@ -4120,8 +4608,10 @@
+@@ -4120,8 +4636,10 @@
  
  HRESULT __cdecl TranscribeDlg::progressCallbackStatic( double p, Whisper::iContext* ctx, void* pv ) noexcept
  {
@@ -943,7 +977,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  }
  
  namespace
-@@ -4336,26 +4826,52 @@
+@@ -4336,26 +4854,52 @@
  	return logNewSegments( result, n_new );
  }
  
@@ -1007,7 +1041,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	default:
  		return E_UNEXPECTED;
  	}
-@@ -4365,6 +4881,7 @@
+@@ -4365,6 +4909,7 @@
  {
  	if( transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Idle )
  	{
@@ -1015,7 +1049,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		EndDialog( IDCANCEL );
  		return;
  	}
-@@ -4379,6 +4896,8 @@
+@@ -4379,6 +4924,8 @@
  
  	if( res == IDYES )
  	{
