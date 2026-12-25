@@ -1543,3 +1543,38 @@ Sequential hunk isolation shows Patch 88's first four TranscribeDlg.cpp hunks ap
 
 ### Next step — Patch 91
 Implement multi-file Windows Explorer drag-and-drop into this same sequential queue. Supported audio/media files become one immutable queue item each, inheriting the current visible settings. Derive a per-input output filename (input folder when selected, otherwise the selected output directory), use deterministic numbered names for existing or queued collisions, never silently overwrite, reject directories/unsupported files, and impose a bounded per-drop count. Keep CrispASR excluded from queue intake and do not add parallel inference. Add portable policy tests and a Windows UI smoke-test checklist.
+
+
+## December 25, 2026 — Patch 91 acceptance and current branch reconciliation
+
+- Patch 91 product source was validated on `6a839370bda85ddf1ebf99da1dd3d9b2ae590729`: Reliability [#628](https://github.com/soul7hu/WhisperDesktop/actions/runs/51830204319) and Build Examples [#249](https://github.com/soul7hu/WhisperDesktop/actions/runs/51830204295) both succeeded on that exact SHA.
+- The reliability run passed clean patch reconstruction/source parity, Windows portable/DTW/ATL/DirectCompute/editor/app/interop checks, both Vulkan CLI builds, packaging and uploads; Linux ASan/UBSan portable, management-layer, engine-manifest and Stage 3 tests passed. Build Examples passed Release x64 app, both CLIs and ZIP verification.
+- Current branch head before this handoff update is `4406841d4f0d0948ef7de662f646b2b4f146bf2e`, parent `6a839370...`. GitHub compare confirms the only change in this one-commit advance is the canonical generated Patch 88 artifact. The #628 run generated, hash-checked and applied those exact canonical bytes in its clean worktree; the documentation commit that follows triggers validation of the committed artifact at the new head.
+- Patch 91 behavior and validation are recorded in `ARCHITECTURE-OVERHAUL.md` and `TESTING-STATUS.md`. The earlier #246 compile failure was caused by the missing `QueueDropPolicy.h` include; the correction was made before #247/#248 and final #628/#249 success. #625–#627 were cancelled by newer pushes, not failed tests.
+- Downloaded package inspection independently verified the outer release artifact digest, both nested ZIP checksums, and both engine executable hashes against `engines.manifest`. Artifact IDs, digests and expiry dates are recorded in the architecture/testing logs.
+- **Still pending:** manual Explorer drag-and-drop smoke test on Windows. Do not mark the UI behavior manually accepted based on CI.
+
+## Patch 92 — headless transcription jobs: source audit and implementation plan
+
+Confirmed source facts:
+- `Examples/WhisperDesktop/WhisperDesktop.cpp`: `wWinMain` ignores `lpCmdLine`; after ATL/AppState startup it always enters the model-selection/transcription/capture dialog loop.
+- `AppState::startup()` initializes COM, registry/settings migration, Media Foundation and logging. Saved model source and GPU configuration are registry-backed; `reloadModel()` reloads the model from that saved source.
+- `TranscribeDlg::show()` is modal. The UI controls currently supply all per-job settings. `onTranscribe()` performs UI validation, registry persistence, overwrite prompts, JobCoordinator start and ThreadPoolWork submission.
+- `poolCallback()` owns OutputTransaction, calls the dialog member `transcribe()`, then posts HWND status/stage messages. `onCallbackStatus()` waits for worker completion and updates dialog/queue state.
+- `transcribe()` creates Media Foundation readers/buffers, runs EnginePlanner/EngineDispatch and builds adapters whose callbacks capture the dialog. The concrete engine methods still read/write dialog-owned `transcribeArgs` and call dialog progress helpers.
+- Reusable contracts already present: JobCoordinator, EnginePlanner, EngineAdapterRegistry/EngineDispatch, SequentialJobQueue, VulkanChunkRunner and OutputTransaction. Queue UI currently routes jobs back through `onTranscribe()`; it is not a headless execution host.
+
+Required design:
+- Introduce an immutable WTL-free request, a reusable job runner/runtime host, and a progress/diagnostic/result event contract.
+- Both GUI and headless entry points must call the same runner. Do not create a second inference implementation, hidden-dialog workaround, parallel GPU path, or separate output writer.
+- Move cancellation-vs-commit arbitration and OutputTransaction lifecycle into the shared runner. Preserve model restoration, audio verification, Vulkan chunk checkpoints/resume, engine selection/fallback reasons, output collision behavior and current three-engine packaging policy.
+- Headless mode must not display dialogs or MessageBoxes, must not download models automatically, and must return deterministic process exit codes. Default model configuration may come from saved settings; explicit model override is a deliberate user argument.
+- Initial scope: one job per process. Batch CLI scheduling comes later after one shared job is stable. CrispASR remains legacy manual GUI compatibility and is not added to the standard bundled/headless engine set.
+
+Implementation order:
+1. Patch 92A: WTL-free immutable request and strict wide-argument parser, with portable tests for valid options, missing values, duplicates, unknown flags, conflicts and invalid combinations.
+2. Patch 92B: extract worker execution, event reporting, cancellation/commit boundary, result classification and output transaction into a reusable runner.
+3. Patch 92C: add the `wWinMain` headless branch, explicit runtime/model initialization, console progress/diagnostics and deterministic exit codes.
+4. Patch 92D: fake-adapter integration tests for success, cancellation, failure, no-cue output and preservation of existing output; then manual Windows/model/GPU/audio checks.
+
+Do not implement Patch 92 until the documentation-validation workflows pass on the current exact branch head. The Explorer manual test remains independently pending.

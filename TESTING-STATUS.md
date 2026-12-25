@@ -1571,3 +1571,46 @@ Artifacts from Reliability #623:
 
 ### Next implementation stage — Patch 91
 Multi-file Explorer drag-and-drop into the sequential queue. Use the same queue request snapshot and transcription path, deterministic per-input output naming, collision auto-numbering, bounded file count, supported media extension filtering, and no silent overwrite. Keep one active inference job and exclude CrispASR from queued intake. Add portable policy tests and retain a manual Windows Explorer smoke test as a separate acceptance gate.
+
+
+## December 25, 2026 — Patch 91 final validation (accepted)
+
+| Workflow | Run | Tested source SHA | Result |
+| --- | --- | --- | --- |
+| Reliability test build | [#628](https://github.com/soul7hu/WhisperDesktop/actions/runs/51830204319) | `6a839370bda85ddf1ebf99da1dd3d9b2ae590729` | Passed |
+| Build Examples | [#249](https://github.com/soul7hu/WhisperDesktop/actions/runs/51830204295) | `6a839370bda85ddf1ebf99da1dd3d9b2ae590729` | Passed |
+
+Reliability #628 passed clean reconstruction and ordered patch replay, exact source parity, Windows portable logic, DTW, ATL/CComObject, DirectCompute shader compile/regeneration, editor JavaScript, app and managed interop builds, classic whisper.cpp Vulkan CLI, transcribe.cpp GGUF/Vulkan CLI, source/binary packaging and uploads. Linux portable, management-layer, engine-manifest and Stage 3 suites passed under ASan/UBSan. Build Examples #249 independently passed the Release x64 application, both optional Vulkan CLIs, collection, release ZIP assembly and ZIP verification.
+
+### Patch 91 failure/cancellation history
+
+- Build Examples #246 on intermediate commit `c570b7cd6717ac9ad4954385520d880dce6acc13` failed at the native app compile. Root cause: `TranscribeDlg.cpp` used `maxQueueDropFiles`, `isSupportedQueueDropMediaPath` and `makeQueueDropOutputPath` without including `QueueDropPolicy.h`; MSVC reported C2039/C2065/C3861. This was a real compile failure, not an external download failure.
+- Commit `7837b75089db436cb619a7bd5bae5a7f4955a4ec` added the missing helper include and corrected synchronous drop-message forwarding. Build Examples #247 passed on that intermediate source.
+- Build Examples #248 passed on `9259e1e77efe88a05feb8b19e6e0aeb47f74f3a8`.
+- Reliability #625, #626 and #627 were cancelled as newer commits superseded them. They are not failed test runs.
+- Final #628/#249 passed on the same source SHA. The current branch's following commit `4406841d4f0d0948ef7de662f646b2b4f146bf2e` changes only the canonical Patch 88 artifact. #628 generated, hash-checked and applied the canonical bytes in its clean replay. The handoff documentation commit is being used to trigger validation of that committed artifact at the exact current head.
+
+### Patch 91 artifacts
+
+Reliability #628:
+- Windows x64 artifact ID `17866540771`, 39,555,210 bytes, SHA-256 `42c706c1ceef9e120ab5c02db8f01f457eca578fd68bf31f343c61b3529b2b4a`.
+- Patched source artifact ID `17865787717`, 14,300,075 bytes, SHA-256 `452ebf7f73822fddbcc3dbd32c00d963daff58b128a5d4cafa374ae4758d4a10`.
+- Patch 88 preparation evidence ID `17865574342`, 125,457 bytes, SHA-256 `1b3c5496b0f7f63a347756646770686993d0d297e918f6e3669c8ee189b803d8`.
+
+Build Examples #249:
+- Windows x64 artifact ID `17866741198`, 39,555,232 bytes, SHA-256 `e949d3519c809212c19afcdc470241a613fad946fed8feb5d6f1c6a9b74edb46`.
+- Release-ready bundle ID `17866123936`, 39,700,534 bytes, SHA-256 `1744f692ec28b4369bff32728456d35427626dae054cf5f175fc4fe0580abb14`.
+- Companion main artifact ID `17866048327`, 502,160 bytes, SHA-256 `74c2aa8dffafd4feab11123703217d49bbd23e4e92d01333de9270af178309b2`.
+- Artifacts expire January 24, 2027.
+
+The release-ready outer ZIP was downloaded and inspected. `SHA256SUMS.txt` matches `WhisperDesktop.zip` SHA-256 `7106ef589f730c3789b59aeaecbada2013a65ab1ae5934d3ba749ce94192869e` and `main.zip` SHA-256 `d856021e5d99dc0c279a89d7c6369662245cdb7f1fa7b8ce9a500b5276c0bd4a`. The packaged classic CLI hash `522aa3e5c8d4f6e6adab6bbe20de723588e75d761fff09bf457f10264a1b86f6` and GGUF CLI hash `3c80de946bbaa45e56ce95a60208b1f770e2e90bbf907302a1ff6cb7972c924f` match `engines.manifest`.
+
+**Manual UI gate remains open:** test Explorer drag-and-drop on Windows, including multi-file intake, FIFO execution, per-input outputs, numbered collision avoidance, unsupported files/folders, active-job rejection and existing-output preservation. CI cannot certify the shell interaction.
+
+## Patch 92 — headless transcription jobs (audit complete; implementation not started)
+
+The current entry point has no command-line handling: `wWinMain` ignores `lpCmdLine` and always enters the model-selection dialog loop. `AppState::startup()` owns COM, registry/settings migration, Media Foundation and logging. `TranscribeDlg` owns settings collection and validation, interactive overwrite prompts, ThreadPoolWork, worker result messages, and the worker-side OutputTransaction; `transcribe()` and its engine adapter callbacks still depend on dialog-owned state. A hidden-dialog shortcut would preserve these dependencies rather than provide a real headless host.
+
+Patch 92 must first create a WTL-free immutable job request and strict argument parser, then extract a shared runner/event contract used by both GUI and headless execution. The shared runner must retain JobCoordinator cancellation/commit arbitration, the current OutputTransaction, engine planner/adapters, audio verification, Vulkan chunk/resume, model restoration and one-active-GPU-job policy. The first CLI release should run one job per process, use saved model settings unless an explicit model override is provided, never auto-download, avoid MessageBoxes, and return deterministic exit codes. CrispASR remains legacy GUI compatibility and is not added to the first-class bundled/headless engine set.
+
+Planned slices: 92A request/parser + portable tests; 92B shared runner extraction; 92C headless startup/console reporting/exit codes; 92D fake-adapter integration tests and manual Windows/model/GPU/audio validation.
