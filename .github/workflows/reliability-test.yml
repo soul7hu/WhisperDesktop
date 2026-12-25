@@ -130,67 +130,6 @@ jobs:
                 $recountOutput = & git apply --recount --ignore-whitespace --check $path 2>&1
                 $recountOutput | ForEach-Object { Write-Host $_ }
                 Write-Host ('PATCH 88 DIAGNOSTIC: recount exit code {0}' -f $LASTEXITCODE)
-                Write-Host 'PATCH 88 DIAGNOSTIC: sequential TranscribeDlg.cpp hunk isolation'
-                $patchText = [IO.File]::ReadAllText((Resolve-Path $path))
-                $patchLines = $patchText -split "`r?`n"
-                $fileDiffStart = -1
-                for ($i = 0; $i -lt $patchLines.Length; $i++) {
-                  if ($patchLines[$i] -eq 'diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp') {
-                    $fileDiffStart = $i
-                    break
-                  }
-                }
-                if ($fileDiffStart -ge 0) {
-                  $fileDiffEnd = $patchLines.Length
-                  for ($i = $fileDiffStart + 1; $i -lt $patchLines.Length; $i++) {
-                    if ($patchLines[$i].StartsWith('diff --git ')) { $fileDiffEnd = $i; break }
-                  }
-                  $fileHeader = @($patchLines[$fileDiffStart], '--- a/Examples/WhisperDesktop/TranscribeDlg.cpp', '+++ b/Examples/WhisperDesktop/TranscribeDlg.cpp')
-                  $hunks = @()
-                  $current = @()
-                  for ($i = $fileDiffStart + 1; $i -lt $fileDiffEnd; $i++) {
-                    if ($patchLines[$i].StartsWith('@@ ')) {
-                      if ($current.Count -gt 0) { $hunks += ,$current }
-                      $current = @($patchLines[$i])
-                    } elseif ($current.Count -gt 0) {
-                      $current += $patchLines[$i]
-                    }
-                  }
-                  if ($current.Count -gt 0) { $hunks += ,$current }
-                  $target = Join-Path $buildDir 'Examples/WhisperDesktop/TranscribeDlg.cpp'
-                  $originalBytes = [IO.File]::ReadAllBytes($target)
-                  $failedIndex = -1
-                  for ($h = 0; $h -lt $hunks.Count; $h++) {
-                    $fragment = Join-Path $env:RUNNER_TEMP ('patch88-transcribedlg-hunk-{0}.patch' -f ($h + 1))
-                    [IO.File]::WriteAllText($fragment, (($fileHeader + $hunks[$h]) -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
-                    Write-Host ('PATCH 88 DIAGNOSTIC: sequential hunk {0}: {1}' -f ($h + 1), $hunks[$h][0])
-                    & git apply --ignore-whitespace --check $fragment
-                    if ($LASTEXITCODE -ne 0) {
-                      Write-Host ('PATCH 88 DIAGNOSTIC: sequential hunk {0} failed' -f ($h + 1))
-                      $failedIndex = $h
-                      break
-                    }
-                    & git apply --ignore-whitespace $fragment
-                    if ($LASTEXITCODE -ne 0) {
-                      Write-Host ('PATCH 88 DIAGNOSTIC: sequential hunk {0} application failed' -f ($h + 1))
-                      $failedIndex = $h
-                      break
-                    }
-                    Write-Host ('PATCH 88 DIAGNOSTIC: sequential hunk {0} passed' -f ($h + 1))
-                  }
-                  [IO.File]::WriteAllBytes($target, $originalBytes)
-                  if ($failedIndex -ge 0) {
-                    Write-Host 'PATCH 88 DIAGNOSTIC: test failing hunk alone against pristine post-Patch-87 source'
-                    $isolated = Join-Path $env:RUNNER_TEMP 'patch88-transcribedlg-failing-hunk-alone.patch'
-                    [IO.File]::WriteAllText($isolated, (($fileHeader + $hunks[$failedIndex]) -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
-                    & git apply --ignore-whitespace --check $isolated
-                    Write-Host ('PATCH 88 DIAGNOSTIC: isolated hunk exit code {0}' -f $LASTEXITCODE)
-                  } else {
-                    Write-Host 'PATCH 88 DIAGNOSTIC: all TranscribeDlg.cpp hunks passed sequentially'
-                  }
-                } else {
-                  Write-Host 'PATCH 88 DIAGNOSTIC: TranscribeDlg.cpp diff section not found'
-                }
               }
               throw "Patch check failed: $path"
             }
