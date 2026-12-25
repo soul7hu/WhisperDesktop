@@ -2056,3 +2056,11 @@ Next: investigate a source-backed built-in Whisper DirectCompute readiness signa
 - Exact comparison against the clean Patch 87 source (`993db3719604791d027e211d2c37cd224234ec25`) found the precise defect: the earlier Patch 88 hunk changes 9 old lines into 13 new lines (+4), so the following Auto hunk must start at new-side line `+1394`, not `+1400`. That Auto hunk itself adds 4 lines, so the subsequent explicit-engine hunk must start at `+1440`, not `+1447`. The previous correction used incorrect cumulative new-side offsets.
 - Correction: update those two new-side hunk coordinates to `+1394` and `+1440`. No source behavior or runtime policy changed.
 - Fresh Reliability and Build Examples runs are required on the corrected head. Patch 88 remains unaccepted until both pass.
+
+
+### Patch 88 replay failure — Reliability #539 (2026-12-25)
+- Reliability #539 (run ID `51695893045`), commit `9eb82945a9acd208a7888ad93389e2dfe864da6e`: portable ASan/UBSan job `159805341527` passed; Windows clean replay job `159805341861` failed while applying Patch 88 at `TranscribeDlg.cpp:1390`, before compilation. Patches 01–87 applied successfully.
+- Build Examples #161 (run ID `51695893079`, job `159805341011`) had completed the main Release x64 application build and was still building the optional whisper.cpp Vulkan tool when checked; final packaging result is pending.
+- Re-inspection of the exact clean Patch 87 source (`993db3719604791d027e211d2c37cd224234ec25`) exposed a more basic hunk-header error missed by the previous cumulative-offset correction: the Auto hunk's body begins at old source line 1392 (not 1390), and its new-side position is 1396 after the earlier +4-line insertion. The explicit-engine hunk body begins at old source line 1433 (not 1432), and its new-side position is 1441 after both preceding +4-line insertions.
+- Corrected hunk headers: `@@ -1392,5 +1396,9 @@` and `@@ -1433,7 +1441,11 @@`. The previous correction changed only new-side coordinates and left both old-side starts misaligned with the first context line. This is the actual reason clean replay continued to fail.
+- No application logic or readiness policy changed. Fresh Reliability and Build Examples runs on the corrected commit are required; Patch 88 remains unaccepted.
