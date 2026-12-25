@@ -454,9 +454,43 @@ jobs:
           $manifestPatch92B2B2A = Join-Path $env:GITHUB_WORKSPACE 'patches\92b2b2a-context-callback-router.patch'
           $manifestPaths92B2B2A = @()
           foreach ($line in Get-Content -LiteralPath $manifestPatch92B2B2A) {
-            if ($line -match '^diff --git a/(.+) b/(.+)
-
-
+            if ($line -match '^diff --git a/(.+) b/(.+)$') {
+              if ($Matches[1] -ne $Matches[2]) { throw "Unexpected rename in Patch 92B2B2A manifest: $line" }
+              $manifestPaths92B2B2A += $Matches[1]
+            }
+          }
+          if ($manifestPaths92B2B2A.Count -eq 0) { throw 'Patch 92B2B2A manifest contains no source paths.' }
+          $patch92B2B2AAlreadyIncluded = $true
+          foreach ($relative in $manifestPaths92B2B2A) {
+            $replayPath = Join-Path $buildDir $relative
+            $targetPath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayPath -PathType Leaf) -or
+                -not (Test-Path -LiteralPath $targetPath -PathType Leaf)) {
+              $patch92B2B2AAlreadyIncluded = $false
+              break
+            }
+            $replayHash = (Get-FileHash -LiteralPath $replayPath -Algorithm SHA256).Hash
+            $targetHash = (Get-FileHash -LiteralPath $targetPath -Algorithm SHA256).Hash
+            if ($replayHash -ne $targetHash) {
+              $patch92B2B2AAlreadyIncluded = $false
+              break
+            }
+          }
+          if ($patch92B2B2AAlreadyIncluded) {
+            Write-Host 'Patch 92B2B2A is already represented by the preceding replay stage on every manifest path; recording the verified no-op.'
+            @{ patch = '92B2B2A'; result = 'already-represented-by-prior-overlapping-manifest'; compared_paths = $manifestPaths92B2B2A } |
+              ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $generationReport92B2B2A -Encoding utf8
+          }
+          else {
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $manifestPatch92B2B2A --output $generatedPatch92B2B2A --report $generationReport92B2B2A
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 92B2B2A from the exact post-Patch-92B2B1 source tree.' }
+            Copy-Item $generatedPatch92B2B2A (Join-Path $evidenceDir '92b2b2a-generated-from-post92b2b1.patch') -Force
+            git apply --ignore-whitespace --check $generatedPatch92B2B2A
+            if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 92B2B2A does not apply to the clean post-Patch-92B2B1 worktree.' }
+            git apply --ignore-whitespace $generatedPatch92B2B2A
+            if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 92B2B2A.' }
+            Write-Host 'Applied generated Patch 92B2B2A from the exact post-Patch-92B2B1 source tree.'
+          }
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force
