@@ -9,6 +9,7 @@
 #include "BuiltinVadPolicy.h"
 #include "BuiltinWhisperAudioBuffer.h"
 #include "BuiltinWhisperParams.h"
+#include "BuiltinWhisperSession.h"
 #include "GgufCli.h"
 #include "CrispAsrCommand.h"
 #include "CrispAsrProcessAdapter.h"
@@ -4315,10 +4316,6 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 	using namespace Whisper;
 	postJobStage( transcribeStageBuiltin );
 	CHECK_EX( appState.reloadModel() );
-	CComPtr<iContext> context;
-	CHECK_EX( appState.model->createContext( &context ) );
-
-	sFullParams fullParams;
 	const WhisperDesktop::BuiltinWhisperParams::Configuration fullParamsConfig{
 		transcribeArgs.language,
 		transcribeArgs.translate,
@@ -4328,19 +4325,17 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 		&encoderBeginCallback,
 		static_cast<WhisperDesktop::IEngineExecutionEvents*>( activeExecutionContext.get() )
 	};
-	CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
+	WhisperDesktop::BuiltinWhisperSession session;
+	CHECK_EX( session.initialize( appState.model, fullParamsConfig ) );
 	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
 		return S_OK;
-	WhisperDesktop::BuiltinWhisperParams::apply( fullParams, fullParamsConfig );
+	CComPtr<iContext>& context = session.context();
+	sFullParams& fullParams = session.params();
 
 	auto resetContext = [ & ]() -> HRESULT
 	{
-		// A fresh context forgets the state of the failed attempt
-		context.Release();
-		CHECK_EX( appState.model->createContext( &context ) );
-		CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
-		WhisperDesktop::BuiltinWhisperParams::apply( fullParams, fullParamsConfig );
-		return S_OK;
+		// A fresh context forgets the state of the failed attempt.
+		return session.reset();
 	};
 
 	// Optional audio check of the finished subtitles (registry value audioVerify, on by default). The word
