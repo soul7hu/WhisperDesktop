@@ -1572,3 +1572,17 @@ Initial headless scope is one job per process. Batch/multi-file command-line sch
 - Reliability workflow now reconstructs Patch 92A from the exact clean post-Patch-91 tree using the committed path manifest, applies it, and includes the new source files in source parity checks.
 - Patch 92A does not implement a runner, touch the current GUI transcription lifecycle, or add command-line startup. Next: validate parser and patch replay on both workflows, then record exact evidence before 92B.
 
+
+
+## December 25, 2026 — Patch 92A accepted; parser and clean replay validation complete
+
+- Patch 92A source commit under test: `c4e92a962afb88bce1972cb818fcedf95b65978b`.
+- Reliability [#633](https://github.com/soul7hu/WhisperDesktop/actions/runs/51836364377) passed on that exact SHA. Windows portable tests, clean patch reconstruction/application, source parity, application build, both optional Vulkan CLI builds, package collection and Linux ASan/UBSan management tests completed successfully.
+- Build Examples [#254](https://github.com/soul7hu/WhisperDesktop/actions/runs/51836364374) passed on the same SHA, including the Release x64 app, both Vulkan CLI builds, release bundle collection and ZIP verification.
+- Reliability artifacts: Windows x64 ID `17867999306` (39,555,210 bytes); patched source ID `17867879788` (14,314,845 bytes); Patch 88 preparation evidence ID `17867509776` (128,895 bytes). Build Examples artifacts: release bundle ID `17868821392` (39,700,413 bytes); main x64 ID `17868063355` (502,158 bytes); Windows x64 ID `17867848956` (39,555,232 bytes). They expire January 24, 2027.
+- Failure history: Reliability on intermediate commit `836f67819f7cb4f2c0f129c17ab346a644ec668a` failed in the new no-output/format parser test because its fixture also supplied `--output`, making the parser's `ConflictingOptions` response correct. The fixture was corrected to isolate `--format` plus `--no-output`; the final #633 run passed. A later superseded run was cancelled by a newer push; it is not counted as a product failure. Build Examples on the earlier intermediate source passed, but only #254 is the paired final evidence.
+- The current branch subsequently advanced to `1857f21355d47b497500988481a57b715517dba0`. GitHub compare confirms that this single commit changes only the canonical generated Patch 88 artifact, not Patch 92A product source. No workflow had yet run on this exact branch head when this checkpoint was prepared; the documentation update therefore triggers exact-head validation before 92B begins.
+
+### Next step — Patch 92B: extract the shared transcription runner
+
+After the exact-head documentation-validation workflows pass, extract the existing worker execution and output lifecycle behind a reusable runner/host contract. This is a structural extraction, not a second transcription implementation. GUI and future headless mode must both use the same runner, engine planner/adapters, JobCoordinator cancellation/commit arbitration, OutputTransaction publication, audio verification and Vulkan chunk/resume behavior. Preserve one active inference job, the current three-engine first-class policy and legacy GUI-only CrispASR behavior. Introduce a WTL-free job context plus progress/diagnostic/result events; keep HWND notifications in the GUI event consumer only. Add fake/injected-adapter tests for runner success, failure, cancellation, output collision and commit arbitration before wiring headless startup in 92C. Do not instantiate a hidden dialog or bypass the existing worker/transaction safety.

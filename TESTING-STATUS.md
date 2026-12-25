@@ -1626,3 +1626,21 @@ Patch 92A adds a WTL-free request/parser contract and tests to ManagementLayerTe
 
 Reliability workflow now generates the candidate patch against the clean post-Patch-91 worktree and applies it before exact source parity. Both Reliability and Build Examples must pass on the same commit before this stage is accepted. Parser tests do not imply that the headless runtime is implemented.
 
+
+
+## December 25, 2026 — Patch 92A final validation and next action
+
+| Workflow | Run | Tested source SHA | Result |
+| --- | --- | --- | --- |
+| Reliability test build | [#633](https://github.com/soul7hu/WhisperDesktop/actions/runs/51836364377) | `c4e92a962afb88bce1972cb818fcedf95b65978b` | Passed |
+| Build Examples | [#254](https://github.com/soul7hu/WhisperDesktop/actions/runs/51836364374) | `c4e92a962afb88bce1972cb818fcedf95b65978b` | Passed |
+
+Reliability passed parser/management tests, clean patch replay, exact source parity, Windows app and managed interop builds, classic whisper.cpp Vulkan CLI, transcribe.cpp GGUF/Vulkan CLI, package collection and Linux ASan/UBSan suites. Build Examples independently passed the Release x64 app, both optional Vulkan CLIs, release artifact collection and ZIP verification.
+
+The initial parser test failure on `836f67819f7cb4f2c0f129c17ab346a644ec668a` was a test-fixture error: the fixture combined `--output` with `--no-output`, so `ConflictingOptions` was correct. The fixture was narrowed to the intended `--format` plus `--no-output` conflict, and #633 passed. Superseded cancellation is not classified as a test failure.
+
+Reliability artifacts: `17867999306` Windows x64 (39,555,210 bytes), `17867879788` patched source (14,314,845 bytes), `17867509776` preparation evidence (128,895 bytes). Build Examples artifacts: `17868821392` release bundle (39,700,413 bytes), `17868063355` main x64 (502,158 bytes), `17867848956` Windows x64 (39,555,232 bytes). Expiry: January 24, 2027.
+
+**Current branch before this documentation commit:** `1857f21355d47b497500988481a57b715517dba0`. It is one commit ahead of the tested Patch 92A SHA and changes only the canonical Patch 88 generated artifact. The documentation commit must pass both workflows on its exact new head before 92B implementation begins.
+
+**Next milestone — Patch 92B:** extract worker execution, cancellation/commit arbitration, OutputTransaction ownership, result classification and progress/diagnostic events behind a reusable runner. GUI and headless hosts must share this runner. Preserve JobCoordinator, EnginePlanner/adapters, audio verification, Vulkan chunk/resume, model restoration, transactional publication and the one-active-GPU-job rule. Add fake-adapter runner tests; do not add CLI startup yet (92C), a hidden-dialog shortcut, a second inference path or an alternate output writer.

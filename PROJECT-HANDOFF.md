@@ -1589,3 +1589,12 @@ Do not implement Patch 92 until the documentation-validation workflows pass on t
 - Reliability workflow has been extended to generate/apply Patch 92A from the exact post-Patch-91 tree and include it in clean source parity.
 - Do not begin 92B until Reliability and Build Examples pass on the same exact source SHA. Patch 92A itself does not change the app startup or GUI worker lifecycle.
 
+
+
+## December 25, 2026 — Patch 92A accepted and 92B queued
+
+Patch 92A has passed its paired final workflows on exact source SHA `c4e92a962afb88bce1972cb818fcedf95b65978b`: Reliability [#633](https://github.com/soul7hu/WhisperDesktop/actions/runs/51836364377) and Build Examples [#254](https://github.com/soul7hu/WhisperDesktop/actions/runs/51836364374). The parser's portable tests, clean patch replay/source parity, Windows application build, optional classic and GGUF Vulkan CLI builds, Linux ASan/UBSan management tests, package collection and ZIP verification passed. Artifact IDs and the corrected parser-test failure history are recorded in `ARCHITECTURE-OVERHAUL.md`.
+
+The branch then advanced to `1857f21355d47b497500988481a57b715517dba0` with only the canonical Patch 88 artifact changed; no product source changed. This checkpoint updates the handoff before 92B and triggers exact-head validation on the canonicalized branch.
+
+**Next:** Patch 92B extracts a shared runner boundary around existing worker execution, cancellation/commit arbitration, OutputTransaction ownership and progress/result events. Both GUI and headless modes must consume the same runner. Preserve the existing JobCoordinator, EnginePlanner/adapters, Vulkan chunk/resume, audio verification, model restoration and one-active-GPU-job rule. No hidden dialog, duplicate inference implementation, parallel worker or alternate output writer. Begin implementation only after this documentation commit passes both required workflows.
