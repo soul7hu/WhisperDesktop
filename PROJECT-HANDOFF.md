@@ -2021,3 +2021,13 @@ Next: investigate a source-backed built-in Whisper DirectCompute readiness signa
 - Reliability #527 failed at `TranscribeDlg.cpp:1398` while applying Patch 88 during clean replay; the sanitizer suite passed. Build Examples #149 passed. The failure remained a patch-context/replay issue, before Windows compilation.
 - Commit `78da9c7adf6d0aaca0e769ad9c48552851188da5` changes the Auto-readiness portion of Patch 88 from one broad hunk to two minimal hunks: insert the built-in DirectCompute evidence calculation adjacent to the existing readiness call, then change only the readiness call's final argument. This avoids depending on the larger Patch 87 context block.
 - Validation is pending. Do not mark Patch 88 accepted or advance the roadmap until the newest Reliability clean replay/Windows build and Build Examples run both pass.
+
+
+## Patch 88 — Reliability #531 failure and replay correction (2026-12-25)
+
+- Reliability [#531](https://github.com/soul7hu/WhisperDesktop/actions/runs/51692201195), head `f5b30f3d7a176c89a00884414efda7aabd54a954`: Linux ASan/UBSan job `159793110121` passed. Windows clean-replay job `159793110437` failed while applying Patch 88 to `Examples/WhisperDesktop/TranscribeDlg.cpp:1404`, before Windows compilation. The log confirms patches 01–87 applied; Patch 88's Auto-readiness hunk did not.
+- This disproves the prior two-minimal-hunk correction `78da9c7adf6d0aaca0e769ad9c48552851188da5`. Root cause is still replay-context alignment: the Auto branch had already been changed by Patch 87, and Patch 88's hunk was not anchored to that exact post-Patch-87 block. Do not infer a product-code compile defect from this failure.
+- Correction commit `3f54843947b7fcd2bb4fb734aefca9b6c96f4a01` rewrites the Auto change as one hunk anchored on the distinctive Patch 87 context: the `EngineFallback::None` case, `transcribeProbePassed` calculation, and following readiness call. It inserts the built-in DirectCompute evidence calculation and passes it as the additional readiness argument. Intended runtime behavior is unchanged.
+- Build Examples #153 (`51692201280`) was still running at the last check, building the optional whisper.cpp Vulkan tool; no final conclusion is recorded here. It is not the same commit as the latest correction.
+- Correction commit `3f548439...` triggered Reliability #532 (run ID `51692632757`) and Build Examples #154 (run ID `51692632738`); both were queued at the last check.
+- **Pending:** inspect #532 clean replay/Windows build and #154 Release x64 build/package. Patch 88 remains unaccepted until both pass on the same correction commit. Do not advance the roadmap yet.
