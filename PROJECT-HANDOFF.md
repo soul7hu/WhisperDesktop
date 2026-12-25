@@ -1495,3 +1495,11 @@ Sequential hunk isolation shows Patch 88's first four TranscribeDlg.cpp hunks ap
 - Added Examples/WhisperDesktop/JobQueue.h with immutable QueueJobSpec snapshots, stable queue IDs, FIFO activation, one-active-item enforcement, progress updates, terminal states, pending cancellation and duplicate-output reservation checks.
 - Added portable management-layer tests and registered the header in the Windows project/filter list. Added Patch 90 to the clean replay pipeline after generated Patch 89.
 - **Not yet accepted:** require Reliability and Build Examples to pass on the same commit, including generated Patch 90 application, exact source parity, Windows/MSVC and Linux ASan/UBSan.
+
+
+## December 25, 2026 — Patch 90A first CI findings and corrections
+
+- Reliability #608 on intermediate commit a4eb2199ecb41b7df79169eebd948fd8a7c29dc2 failed before source replay because the Git data API commit was initially created without the prior root tree. Root cause was commit construction: the new tree contained only the changed paths. Recovery commit 3fc769d8ac515ee0b72945d1452399dae83cfe2e rebuilt the commit tree using the full prior tree plus the intended changes. The active branch now contains the complete 778-entry repository tree; the main Whisper source and all workflow files were verified present.
+- Reliability #610 on recovery commit 3fc769d8ac515ee0b72945d1452399dae83cfe2e exposed a queue-test fixture error: test items left outputFormat at 0 (the documented no-output mode), so the queue correctly did not reserve/check transcript output destinations. The test nevertheless expected duplicate-output rejection and two-item inventory. Corrected the fixture to select a real transcript output format before asserting collision behavior. This is a test setup correction; queue policy remains unchanged.
+- The Linux management-layer sanitizer job was compiling the same test suite when this correction was prepared; the overall #610 result must be checked before recording its final conclusion. Build Examples #611 was still running at this checkpoint.
+- Next gate: validate the corrected test fixture and Patch 90 clean replay/source parity on the new head. Patch 90A remains pending.

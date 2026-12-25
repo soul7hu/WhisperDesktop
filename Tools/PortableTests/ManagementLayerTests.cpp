@@ -644,6 +644,7 @@ int main()
 	queuedA.inputPath = L"C:\\audio\\one.wav";
 	queuedA.outputPath = L"C:\\audio\\one.srt";
 	queuedA.outputPathKey = L"c:\\audio\\one.srt";
+	queuedA.outputFormat = 3;
 	queuedA.language = 7;
 	QueueJobSpec queuedB = queuedA;
 	queuedB.inputPath = L"C:\\audio\\two.wav";

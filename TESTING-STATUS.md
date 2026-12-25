@@ -1525,3 +1525,11 @@ Patch 86 replay failure and correction (2026-12-24)
 - Patch 90A adds WTL-free sequential queue state and portable tests. It has not yet been validated. The workflow now generates and applies Patch 90 from the exact clean post-Patch-89 source tree; source parity must include Examples/WhisperDesktop/JobQueue.h, project/filter registration and management-layer tests.
 - Required next gate: inspect the new Reliability and Build Examples runs on one exact commit. If either fails, inspect the failing step/log, fix the root cause and rerun. Do not mark Patch 90A accepted until both are green.
 - Scope boundary: Patch 90A is queue state only. Native UI/dispatch is Patch 90B; drag-and-drop follows the validated queue; headless execution follows the shared queue/job contract. No parallel inference.
+
+
+## December 25, 2026 — Patch 90A first CI findings and corrections
+
+- Reliability #608 on intermediate commit a4eb2199ecb41b7df79169eebd948fd8a7c29dc2 failed before source replay because the Git data API commit was initially created without the prior root tree. Root cause was commit construction: the new tree contained only the changed paths. Recovery commit 3fc769d8ac515ee0b72945d1452399dae83cfe2e rebuilt the commit tree using the full prior tree plus the intended changes. The active branch now contains the complete 778-entry repository tree; the main Whisper source and all workflow files were verified present.
+- Reliability #610 on recovery commit 3fc769d8ac515ee0b72945d1452399dae83cfe2e exposed a queue-test fixture error: test items left outputFormat at 0 (the documented no-output mode), so the queue correctly did not reserve/check transcript output destinations. The test nevertheless expected duplicate-output rejection and two-item inventory. Corrected the fixture to select a real transcript output format before asserting collision behavior. This is a test setup correction; queue policy remains unchanged.
+- The Linux management-layer sanitizer job was compiling the same test suite when this correction was prepared; the overall #610 result must be checked before recording its final conclusion. Build Examples #611 was still running at this checkpoint.
+- Next gate: validate the corrected test fixture and Patch 90 clean replay/source parity on the new head. Patch 90A remains pending.
