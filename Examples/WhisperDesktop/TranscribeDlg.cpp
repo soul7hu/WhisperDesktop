@@ -4296,9 +4296,9 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 		transcribeArgs.translate,
 		format == eOutputFormat::SubRipWords,
 		&newSegmentCallbackStatic,
-		this,
+		static_cast<WhisperDesktop::IEngineExecutionEvents*>( this ),
 		&encoderBeginCallback,
-		this
+		static_cast<WhisperDesktop::IEngineExecutionEvents*>( this )
 	};
 	CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
 	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
@@ -4539,7 +4539,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 fullFileTranscription:
 	// VAD is only an optional accelerator. This original full-file Whisper path
 	// remains the authority whenever VAD returns no reliable transcription.
-	sProgressSink progressSink{ &progressCallbackStatic, this };
+	sProgressSink progressSink{ &progressCallbackStatic, static_cast<WhisperDesktop::IEngineExecutionEvents*>( this ) };
 	HRESULT transcriptionHr = S_OK;
 	if( format == eOutputFormat::SubRipWords )
 	{
