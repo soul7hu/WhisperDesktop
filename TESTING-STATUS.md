@@ -1331,3 +1331,14 @@ Patch 86 replay failure and correction (2026-12-24)
 - Patch 88 cumulative new-side coordinates are corrected in commit `c52e4a69b0ddb4fd6da9fbeceac093bc7ae2913b`: AutoVulkan hunk `+1404`, explicit-engine hunk `+1452`.
 - The correction was committed together with the architecture, handoff, and testing-status reconciliation. This status-only follow-up commit is intended to trigger one fresh CI pair after the batched update; it contains no product-source changes.
 - Do not accept Patch 88 until a fresh Reliability clean replay and Build Examples package both pass on the same resulting commit.
+
+
+## Patch 88 source-parity and unique-anchor correction — Reliability #568 (2026-12-25)
+
+- Reliability [#568](https://github.com/soul7hu/WhisperDesktop/actions/runs/51759159518), candidate head `23493de3ff351233299cada62ed17053e9582f6c`: Linux ASan/UBSan passed. Windows clean replay still failed at Patch 88's AutoVulkan hunk, before compilation. The previous new-side coordinate adjustment alone did not resolve the context failure.
+- A direct comparison of the current branch's `TranscribeDlg.cpp` with Patch 88 exposed a second, independent artifact defect: the branch source declares a local `builtinDirectComputeConfirmed` variable in both AutoVulkan and explicit-engine readiness blocks, while the patch artifact had inlined the evidence expression into each call. Even if that hunk applied, exact branch/source parity would fail.
+- Corrected both TranscribeDlg hunks to reproduce the actual branch implementation, including the local variable declarations, and expanded their context to unique branch anchors: AutoVulkan `case EngineFallback::None` and explicit-engine `else if( plan.fallback == EngineFallback::None )`.
+- Recomputed the exact unified-diff coordinates from all prior per-file changes: before the AutoVulkan hunk, earlier hunks add 11 lines, so old line 1391 maps to new line 1402. The AutoVulkan hunk adds four net lines, so old line 1432 maps to new line 1447. Correct headers: `@@ -1391,7 +1402,11 @@` and `@@ -1432,7 +1447,11 @@`.
+- This patch-artifact correction changes no product source; it restores agreement between the patch stack and the already-committed branch source. It also avoids the duplicate narrow readiness-call context that has repeatedly made Patch 88 fragile.
+- Build Examples #190 (run `51759159478`) was still in progress at last check on this same pre-correction candidate. It is not proof of clean replay and must be checked separately.
+- Patch 88 remains **not accepted**. Require a fresh same-commit Reliability run to pass clean replay, source parity, all Windows regression tests, and a fresh Build Examples run to complete both Vulkan CLI builds and packaging.

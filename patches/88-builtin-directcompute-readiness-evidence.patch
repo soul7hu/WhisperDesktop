@@ -70,22 +70,32 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 -			status = L"Model loaded; DirectCompute driver/device readiness has not yet been independently verified. The engine will confirm availability when it initializes.";
 +			status = L"Model loaded, but its selected implementation has not confirmed a usable DirectCompute device.";
  	}
-@@ -1393,5 +1404,8 @@
+@@ -1391,7 +1402,11 @@
+ 		case WhisperDesktop::EngineFallback::None:
+ 		{
  			const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
  				transcribeDeviceProbeComplete && transcribeDeviceProbeConfirmed;
++			const bool builtinDirectComputeConfirmed =
++				plan.selected == WhisperDesktop::EngineKind::BuiltinWhisper &&
++				WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice(
++					appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) );
  			const auto readiness = assessEngineReadiness(
  				plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
 -				transcribeProbePassed );
-+				transcribeProbePassed,
-+				plan.selected == WhisperDesktop::EngineKind::BuiltinWhisper &&
-+				WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice(
-+					appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) ) );
-@@ -1438,1 +1452,4 @@
--			transcribeProbePassed );
-+			transcribeProbePassed,
++				transcribeProbePassed, builtinDirectComputeConfirmed );
+@@ -1432,7 +1447,11 @@
+ 	else if( plan.fallback == WhisperDesktop::EngineFallback::None )
+ 	{
+ 		const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
+ 			transcribeDeviceProbeComplete && transcribeDeviceProbeConfirmed;
++		const bool builtinDirectComputeConfirmed =
 +			plan.selected == WhisperDesktop::EngineKind::BuiltinWhisper &&
 +			WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice(
-+				appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) ) );
++				appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) );
++		const auto readiness = assessEngineReadiness(
++			plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
+-			transcribeProbePassed );
++			transcribeProbePassed, builtinDirectComputeConfirmed );
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
 --- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
 +++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
