@@ -53,7 +53,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +	}
  	return EngineReadiness::evaluate( mapping.engine, mapping.backend,
  		EngineBackend::TargetPlatform::Windows, evidence );
-@@ -1378,9 +1385,13 @@
+@@ -1378,61 +1385,73 @@
  	else if( choice == WhisperDesktop::EngineChoice::BuiltinWhisper )
  	{
 +		const bool directComputeConfirmed =
@@ -70,28 +70,64 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 -			status = L"Model loaded; DirectCompute driver/device readiness has not yet been independently verified. The engine will confirm availability when it initializes.";
 +			status = L"Model loaded, but its selected implementation has not confirmed a usable DirectCompute device.";
  	}
-@@ -1391,7 +1402,11 @@
+ 	else if( choice == WhisperDesktop::EngineChoice::AutoVulkan )
+ 	{
+ 		switch( plan.fallback )
+ 		{
  		case WhisperDesktop::EngineFallback::None:
  		{
- 			const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
- 				transcribeDeviceProbeComplete && transcribeDeviceProbeConfirmed;
 +			const bool builtinDirectComputeConfirmed =
 +				plan.selected == WhisperDesktop::EngineKind::BuiltinWhisper &&
 +				WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice(
 +					appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) );
+ 			const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
+ 				transcribeDeviceProbeComplete && transcribeDeviceProbeConfirmed;
  			const auto readiness = assessEngineReadiness(
  				plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
 -				transcribeProbePassed );
 +				transcribeProbePassed, builtinDirectComputeConfirmed );
-@@ -1432,7 +1447,11 @@
+ 			if( plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
+ 				!transcribeDeviceProbeComplete )
+ 				status = L"Auto: checking transcribe.cpp Vulkan runtime, driver and GPU device asynchronously...";
+ 			else if( plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
+ 				transcribeDeviceProbeComplete && !transcribeDeviceProbeConfirmed )
+ 				status = L"Auto: transcribe.cpp executable and model are verified, but the bounded probe did not confirm a Vulkan GPU. GPU readiness remains unknown; Auto selection and fallback behavior are unchanged.";
+ 			else if( readiness.ready() )
+ 				status.Format( L"Auto: %s passed all readiness checks. Media duration is checked at job start; Vulkan is eligible at 5+ minutes.",
+ 					engineReadinessName( plan.selected ) );
+ 			else
+ 				status.Format(
+ 					L"Auto: %s passed model/package checks; GPU runtime, driver and device are not independently verified yet. Media duration is checked at job start; Vulkan is eligible at 5+ minutes. Startup will confirm GPU availability.",
+ 					engineReadinessName( plan.selected ) );
+ 			break;
+ 		}
+ 		case WhisperDesktop::EngineFallback::OutputRequired:
+ 			status = L"Auto: Vulkan needs a transcript file; this job will use built-in Whisper.";
+ 			break;
+ 		case WhisperDesktop::EngineFallback::WordTimestampsRequireBuiltin:
+ 			status = L"Auto: word-level SubRip timestamps require built-in Whisper; Auto will use it.";
+ 			break;
+ 		case WhisperDesktop::EngineFallback::EngineUnavailable:
+ 			status = L"Auto: ";
+ 			status += detail.IsEmpty() ? L"The matching Vulkan tool is unavailable." : (LPCTSTR)detail;
+ 			status += L" Built-in Whisper remains available and will be used.";
+ 			break;
+ 		case WhisperDesktop::EngineFallback::UnknownModelFormat:
+ 			status = L"Auto: the model format is not recognized by the Vulkan tools; built-in Whisper will be used.";
+ 			break;
+ 		default:
+ 			status = L"Auto: built-in Whisper will be used for this job. The reason is checked again when media is opened.";
+ 			break;
+ 		}
+ 	}
  	else if( plan.fallback == WhisperDesktop::EngineFallback::None )
  	{
- 		const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
- 			transcribeDeviceProbeComplete && transcribeDeviceProbeConfirmed;
 +		const bool builtinDirectComputeConfirmed =
 +			plan.selected == WhisperDesktop::EngineKind::BuiltinWhisper &&
 +			WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice(
 +				appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) );
+ 		const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
+ 			transcribeDeviceProbeComplete && transcribeDeviceProbeConfirmed;
  		const auto readiness = assessEngineReadiness(
  			plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
 -			transcribeProbePassed );

@@ -1282,3 +1282,12 @@ Sequential hunk isolation shows Patch 88's first four TranscribeDlg.cpp hunks ap
 - Corrected those two lines to context markers. All 11 Patch 88 hunks now pass the local old/new body-count audit. This is a patch-format correction only; no product source was changed.
 - Reliability #569 on commit `d0ffdb85b4d4749f56abf9f4325ee45241a60e8a` was still running when this correction was made and is superseded by the new candidate; do not treat it as a pass or failure.
 - Patch 88 remains unaccepted until the next fresh Reliability run proves clean replay and exact source parity, followed by all Windows tests; Build Examples must also finish on the same candidate SHA.
+
+
+## Patch 88 consolidated TranscribeDlg replay hunk — Reliability #570 (2026-12-25)
+
+- Reliability [#570](https://github.com/soul7hu/WhisperDesktop/actions/runs/51759975823), candidate `d3a8950ce4ae5d8453dd687441ab944ca4063720`: all Linux ASan/UBSan suites passed, and Windows portable logic tests passed. Windows clean replay still failed at the first AutoVulkan context hunk before compilation.
+- The diagnostic confirms the post-Patch-87 source block itself is intact. Repeatedly splitting this one logical UI change across three nearby hunks has made Git's sequential hunk matching fragile, despite correct individual counts and visible context.
+- Replaced the three separate TranscribeDlg UI hunks (built-in choice, AutoVulkan readiness, explicit-engine readiness) with one contiguous hunk spanning old lines 1378–1438 and new lines 1385–1457. It carries the exact post-Patch-87 source context and all three existing branch changes together. The combined body is verified as 61 old lines / 73 new lines; its new start 1385 accounts for the +7 lines inserted by the earlier include/signature/evidence hunks.
+- This changes only the patch artifact, not product source. All Patch 88 unified-diff hunk counts pass the local parser audit. The next Reliability run must establish whether the single contiguous hunk resolves the clean replay failure; do not mark Patch 88 accepted yet.
+- Build Examples #192 (run `51759975827`) is on the same pre-consolidation source candidate and must be checked separately; it does not validate this patch-artifact correction.
