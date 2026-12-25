@@ -1726,6 +1726,7 @@ void TranscribeDlg::onAddToQueue()
 	request.inputPath.assign( (LPCWSTR)input, (size_t)input.GetLength() );
 	request.language = language;
 	request.translate = translate;
+	request.verifyAudio = appState.dwordLoad( L"audioVerify", 1u ) != 0;
 	request.outputFormat = static_cast<std::uint32_t>( formatIndex );
 	request.engineChoice = choice;
 	request.useVad = vadEnabled.GetCheck() == BST_CHECKED;
@@ -1831,6 +1832,7 @@ void TranscribeDlg::startNextQueuedJob()
 		vadEnabled.SetCheck( item.request.useVad ? BST_CHECKED : BST_UNCHECKED );
 		vadModelPath.SetWindowText( item.request.vadModelPath.c_str() );
 		queuedReplaceOutput = item.request.replaceOutput;
+		appState.dwordStore( L"audioVerify", item.request.verifyAudio ? 1u : 0u );
 		const auto profile = WhisperDesktop::resolveVulkanOptionsProfile(
 			item.request.engineChoice, inspectWhisperModelFormat( appState.source.path ) );
 		if( const wchar_t* key = WhisperDesktop::vulkanThreadsSettingKey( profile ) )
@@ -2107,6 +2109,11 @@ void TranscribeDlg::onTranscribe()
 	{
 		if( jobCoordinator.requestCancel( transcribeArgs.jobId ) )
 		{
+			if( activeQueueItemId != 0 )
+			{
+				jobQueue.cancelPending();
+				refreshQueueList();
+			}
 			auto expected = eVisualState::Running;
 			if( transcribeArgs.visualState.compare_exchange_strong(
 				expected, eVisualState::Stopping, std::memory_order_acq_rel, std::memory_order_acquire ) )

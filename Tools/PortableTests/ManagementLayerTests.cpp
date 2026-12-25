@@ -666,6 +666,7 @@ int main()
 	queuedA.vadModelPath = L"C:\\models\\silero_vad.onnx";
 	queuedA.vulkanThreads = 8;
 	queuedA.vulkanDevice = 1;
+	queuedA.verifyAudio = false;
 	SequentialJobQueue settingsQueue;
 	std::uint64_t settingsId = 0;
 	CHECK( settingsQueue.enqueue( queuedA, settingsId ) );
@@ -674,6 +675,11 @@ int main()
 	CHECK( settingsItem.request.useVad );
 	CHECK( settingsItem.request.vadModelPath == L"C:\\models\\silero_vad.onnx" );
 	CHECK( settingsItem.request.vulkanThreads == 8 && settingsItem.request.vulkanDevice == 1 );
+	CHECK( !settingsItem.request.verifyAudio );
+	QueueJobSpec invalidLanguage = queuedA;
+	invalidLanguage.language = UINT32_MAX;
+	std::uint64_t rejectedLanguageId = 0;
+	CHECK( !settingsQueue.enqueue( invalidLanguage, rejectedLanguageId ) && rejectedLanguageId == 0 );
 	QueueJobSpec missingVad = queuedA;
 	missingVad.vadModelPath.clear();
 	std::uint64_t rejectedVadId = 0;
@@ -700,6 +706,9 @@ int main()
 	CHECK( queueFinished[0].state == QueueItemState::Completed );
 	CHECK( queueFinished[1].state == QueueItemState::Cancelled );
 	CHECK( isQueueTerminal( QueueItemState::Cancelled ) );
+	std::uint64_t rerunId = 0;
+	CHECK( queue.enqueue( queuedA, rerunId ) && rerunId > queueB );
+	CHECK( queue.pendingCount() == 1 );
 
 
 	EngineRequest request;

@@ -11,7 +11,7 @@ struct QueueJobSpec {
  std::uint32_t language=0, outputFormat=0, vulkanThreads=0;
  std::int32_t vulkanDevice=-1;
  EngineChoice engineChoice=EngineChoice::BuiltinWhisper;
- bool translate=false, useVad=false, replaceOutput=false;
+ bool translate=false, useVad=false, replaceOutput=false, verifyAudio=true;
 };
 struct QueueItem { std::uint64_t id=0; QueueJobSpec request; QueueItemState state=QueueItemState::Pending; double progress=0.0; std::uint32_t stage=0; std::wstring status; };
 class SequentialJobQueue {
@@ -22,7 +22,7 @@ public:
  bool enqueue(const QueueJobSpec& r,std::uint64_t& id) {
   id=0; if(r.inputPath.empty()||r.language==UINT32_MAX||static_cast<std::uint32_t>(r.engineChoice)>static_cast<std::uint32_t>(EngineChoice::CrispAsr)||r.engineChoice==EngineChoice::CrispAsr||(r.useVad&&r.vadModelPath.empty())||r.vulkanThreads>256u||r.vulkanDevice < -1||r.vulkanDevice>127||(r.outputFormat!=0&&(r.outputPath.empty()||r.outputPathKey.empty()))) return false;
   std::lock_guard<std::mutex> lock(mutex_); if(nextId_==0) return false;
-  if(r.outputFormat!=0) for(const auto& x:items_) if(x.state!=QueueItemState::Cancelled&&x.request.outputFormat!=0&&x.request.outputPathKey==r.outputPathKey) return false;
+  if(r.outputFormat!=0) for(const auto& x:items_) if((x.state==QueueItemState::Pending||x.state==QueueItemState::Running)&&x.request.outputFormat!=0&&x.request.outputPathKey==r.outputPathKey) return false;
   QueueItem x; x.id=nextId_++; x.request=r; items_.push_back(std::move(x)); id=items_.back().id; return true;
  }
  bool start(){std::lock_guard<std::mutex> lock(mutex_); if(activeId_!=0||!hasPendingLocked()) return false; started_=true; return true;}
