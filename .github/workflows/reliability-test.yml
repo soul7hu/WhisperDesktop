@@ -420,6 +420,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 92B.' }
           Write-Host 'Applied generated Patch 92B from the exact post-Patch-92A source tree.'
 
+          # Patch 92B2A introduces the host-neutral engine callback seam.
+          # Replay it after the shared runner and before exact source parity.
+          $generatedPatch92B2A = Join-Path $env:RUNNER_TEMP 'patch92b2a-generated.patch'
+          $generationReport92B2A = Join-Path $evidenceDir 'patch92b2a-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\\92b2-engine-execution-events.patch') --output $generatedPatch92B2A --report $generationReport92B2A
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 92B2A from the exact post-Patch-92B source tree.' }
+          Copy-Item $generatedPatch92B2A (Join-Path $evidenceDir '92b2a-generated-from-post92b.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch92B2A
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 92B2A does not apply to the clean post-Patch-92B worktree.' }
+          git apply --ignore-whitespace $generatedPatch92B2A
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 92B2A.' }
+          Write-Host 'Applied generated Patch 92B2A from the exact post-Patch-92B source tree.'
+
 
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
