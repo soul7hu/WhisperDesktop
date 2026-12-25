@@ -250,19 +250,27 @@ jobs:
           if ($committedHash -ne $generatedHash) {
             if ($env:GITHUB_EVENT_NAME -ne 'push') { throw 'Patch 88 mismatch detected outside a push event; refusing to write to the branch.' }
             Write-Warning 'Committed Patch 88 differs from the deterministic post-Patch-87 diff. Repairing the artifact against the latest branch tip.'
-            git config user.name 'github-actions[bot]'
-            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git -C $env:GITHUB_WORKSPACE config user.name 'github-actions[bot]'
+            git -C $env:GITHUB_WORKSPACE config user.email '41898282+github-actions[bot]@users.noreply.github.com'
 
             $repairSucceeded = $false
             for ($attempt = 1; $attempt -le 3; $attempt++) {
               Write-Host "Patch 88 repair attempt $attempt of 3."
+              # Earlier Windows regression tests run in GITHUB_WORKSPACE and can
+              # leave tracked or ignored outputs. Preserve them while syncing the
+              # branch; otherwise rebase rejects a dirty checkout.
+              git -C $env:GITHUB_WORKSPACE stash push --all -m "patch88-repair-$env:GITHUB_RUN_ID-$attempt"
+              if ($LASTEXITCODE -ne 0) { throw 'Could not preserve workspace changes before Patch 88 repair.' }
               git -C $env:GITHUB_WORKSPACE fetch origin "$env:GITHUB_REF_NAME"
               if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the latest reliability branch before Patch 88 repair.' }
               git -C $env:GITHUB_WORKSPACE rebase "origin/$env:GITHUB_REF_NAME"
               if ($LASTEXITCODE -ne 0) {
                 git -C $env:GITHUB_WORKSPACE rebase --abort
+                git -C $env:GITHUB_WORKSPACE stash pop
                 throw 'Could not rebase the Patch 88 repair onto the latest reliability branch.'
               }
+              git -C $env:GITHUB_WORKSPACE stash pop
+              if ($LASTEXITCODE -ne 0) { throw 'Could not restore workspace changes after Patch 88 branch synchronization.' }
 
               # Regenerate after rebasing so the artifact always represents the
               # latest branch target, not a possibly stale checkout from job start.
