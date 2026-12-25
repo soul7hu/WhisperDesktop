@@ -40,7 +40,14 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  #include "TranscribeDeviceProbeRunner.h"
  #include "VulkanProcessOutput.h"
  #include "VulkanChunkRunner.h"
-@@ -38,6 +40,8 @@
+@@ -32,12 +34,15 @@
+ #include "OutputPath.h"
+ #include "OutputTransaction.h"
+ #include "TranscriptionOutcome.h"
++#include "TranscriptionJobRunner.h"
+ #include "TechnicalRefinement.h"
+ #include "TranscriptEditor.h"
+ #include <deque>
  #include <new>
  #include <cstdio>
  #include <shellapi.h>
@@ -49,7 +56,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  #include <mmsystem.h>
  #pragma comment(lib, "Shell32.lib")
  #pragma comment(lib, "Winmm.lib")
-@@ -48,6 +52,23 @@
+@@ -48,6 +53,23 @@
  
  namespace
  {
@@ -73,7 +80,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	HRESULT writeTranscriptModelCues(
  		const WhisperDesktop::TranscriptModel::Cue* cues, size_t length, CAtlFile& file,
  		WhisperDesktop::TranscriptSerializer::Format format );
-@@ -244,6 +265,13 @@
+@@ -244,6 +266,13 @@
  {
  	// First DDX call, hooks up variables to controls.
  	DoDataExchange( false );
@@ -87,7 +94,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	engineSelector.AddString( L"Built-in Whisper" );
  	engineSelector.AddString( L"Auto Vulkan (files over 5 minutes)" );
  	engineSelector.AddString( L"whisper.cpp Vulkan (GGML)" );
-@@ -324,6 +352,7 @@
+@@ -324,6 +353,7 @@
  	::EnableWindow( GetDlgItem( IDC_REFINE_TERMS ), appState.model ? TRUE : FALSE );
  	::EnableWindow( GetDlgItem( IDC_CAPTURE ), appState.model ? TRUE : FALSE );
  	updateEngineSelectionControls();
@@ -95,7 +102,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  
  	appState.lastScreenSave( SCREEN_TRANSCRIBE );
  	appState.setupIcon( this );
-@@ -1207,7 +1236,8 @@
+@@ -1207,7 +1237,8 @@
  
  static WhisperDesktop::EngineReadiness::Assessment assessEngineReadiness(
  	WhisperDesktop::EngineKind engine, bool modelCompatible, bool binaryVerified,
@@ -105,7 +112,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  {
  	using namespace WhisperDesktop;
  	const auto mapping = EngineBackendSelection::mapEngineKind( engine );
-@@ -1223,6 +1253,11 @@
+@@ -1223,6 +1254,11 @@
  	if( engine == EngineKind::TranscribeCppVulkan && transcribeVulkanProbePassed )
  	{
  		evidence.runtime = EngineReadiness::Evidence::Present;
@@ -117,7 +124,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		evidence.driver = EngineReadiness::Evidence::Present;
  		evidence.device = EngineReadiness::Evidence::Present;
  	}
-@@ -1377,12 +1412,16 @@
+@@ -1377,12 +1413,16 @@
  		status = L"Not ready: no Whisper model is loaded. Press Back to load one, or choose CrispASR.";
  	else if( choice == WhisperDesktop::EngineChoice::BuiltinWhisper )
  	{
@@ -137,7 +144,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	}
  	else if( choice == WhisperDesktop::EngineChoice::AutoVulkan )
  	{
-@@ -1392,9 +1431,13 @@
+@@ -1392,9 +1432,13 @@
  		{
  			const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
  				transcribeDeviceProbeComplete && transcribeDeviceProbeConfirmed;
@@ -152,7 +159,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  			if( plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
  				!transcribeDeviceProbeComplete )
  				status = L"Auto: checking transcribe.cpp Vulkan runtime, driver and GPU device asynchronously...";
-@@ -1433,9 +1476,13 @@
+@@ -1433,9 +1477,13 @@
  	{
  		const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
  			transcribeDeviceProbeComplete && transcribeDeviceProbeConfirmed;
@@ -167,7 +174,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		if( plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
  			!transcribeDeviceProbeComplete )
  			status = L"Checking transcribe.cpp Vulkan runtime, driver and GPU device asynchronously...";
-@@ -1575,6 +1622,12 @@
+@@ -1575,6 +1623,12 @@
  LRESULT TranscribeDlg::onDeviceProbeDestroy( UINT, WPARAM, LPARAM, BOOL& handled )
  {
  	handled = FALSE;
@@ -180,7 +187,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	// WM_DESTROY runs while the dialog object and its HWND are still valid.
  	// Cancel the bounded child and join before the dialog can be torn down.
  	cancelTranscribeDeviceProbe();
-@@ -1645,9 +1698,419 @@
+@@ -1645,9 +1699,419 @@
  	showCrispAsrOptions( appState, m_hWnd );
  }
  
@@ -600,7 +607,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  }
  
  void TranscribeDlg::transcribeError( LPCTSTR text, HRESULT hr )
-@@ -1889,6 +2352,11 @@
+@@ -1889,6 +2353,11 @@
  	{
  		if( jobCoordinator.requestCancel( transcribeArgs.jobId ) )
  		{
@@ -612,7 +619,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  			auto expected = eVisualState::Running;
  			if( transcribeArgs.visualState.compare_exchange_strong(
  				expected, eVisualState::Stopping, std::memory_order_acq_rel, std::memory_order_acquire ) )
-@@ -1973,30 +2441,35 @@
+@@ -1973,30 +2442,35 @@
  			transcribeError( L"Please select an output text file" );
  			return;
  		}
@@ -670,7 +677,200 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		}
  		appState.stringStore( regValOutPath, transcribeArgs.pathOutput );
  	}
-@@ -2206,24 +2679,36 @@
+@@ -2060,90 +2534,69 @@
+ 
+ void __stdcall TranscribeDlg::poolCallback() noexcept
+ {
+-	// Keep every worker-owned resource inside this scope. The UI is notified only after
+-	// OutputTransaction has closed and removed any uncommitted staging files.
+-	const HRESULT result = [ this ]() noexcept -> HRESULT
+-	{
+-		const bool hasOutput = transcribeArgs.format != eOutputFormat::None;
+-		bool transcriptPublished = false;
+-		WhisperDesktop::OutputTransaction transaction;
+-		CAtlFile unusedOutput;
+-		CString finalPath;
+-		HRESULT hr = S_OK;
+-
+-		try
+-		{
+-			finalPath = transcribeArgs.pathOutput;
+-			transcribeArgs.pathFinalOutput = finalPath;
+-			if( hasOutput )
+-			{
+-				const std::wstring destination( (LPCWSTR)finalPath, (size_t)finalPath.GetLength() );
+-				hr = transaction.begin( destination );
+-				if( FAILED( hr ) )
+-					transcribeArgs.errorMessage = L"Could not create a unique temporary output file.";
+-				else
+-					transcribeArgs.pathOutput = CString( transaction.stagingPath().c_str() );
+-			}
+-			if( SUCCEEDED( hr ) )
+-				hr = transcribe( hasOutput ? transaction.file() : unusedOutput );
+-		}
++	try
++	{
++	const bool hasOutput = transcribeArgs.format != eOutputFormat::None;
++	WhisperDesktop::OutputTransaction transaction;
++	CAtlFile unusedOutput;
++	CString finalPath;
++	WhisperDesktop::RunnerServices services;
++	services.beginOutput = [ & ]() -> std::int32_t
++	{
++		finalPath = transcribeArgs.pathOutput;
++		transcribeArgs.pathFinalOutput = finalPath;
++		if( !hasOutput ) return S_OK;
++		const std::wstring destination( (LPCWSTR)finalPath, (size_t)finalPath.GetLength() );
++		const HRESULT hr = transaction.begin( destination );
++		if( SUCCEEDED( hr ) )
++			transcribeArgs.pathOutput = CString( transaction.stagingPath().c_str() );
++		else
++			transcribeArgs.errorMessage = L"Could not create a unique temporary output file.";
++		return hr;
++	};
++	services.execute = [ & ]() -> std::int32_t
++	{
++		try { return transcribe( hasOutput ? transaction.file() : unusedOutput ); }
+ 		catch( const std::bad_alloc& )
+ 		{
+-			hr = E_OUTOFMEMORY;
+ 			transcribeArgs.errorMessage = L"Not enough memory to complete the transcription job.";
++			return E_OUTOFMEMORY;
+ 		}
+ 		catch( ... )
+ 		{
+-			hr = E_FAIL;
+ 			transcribeArgs.errorMessage = L"An unexpected error interrupted the transcription job.";
+-		}
+-
+-		// This CAS is the cancellation/commit boundary: Stop wins before this point,
+-		// otherwise the UI can no longer cancel the final publication.
++			return E_FAIL;
++		}
++	};
++	services.outputUnits = [ & ] { return transcribeArgs.outputUnits; };
++	services.publishOutput = [ & ]( bool replaceExisting ) -> std::int32_t
++	{
++		const HRESULT hr = transaction.publishTranscript( replaceExisting );
++		if( FAILED( hr ) )
++			transcribeArgs.errorMessage = L"Transcription finished, but the completed output could not be published.";
++		return hr;
++	};
++	services.publishAudit = [ & ]() -> std::int32_t
++	{
++		const HRESULT hr = transaction.publishAuditReport();
++		if( FAILED( hr ) )
++		{
++			if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"\n";
++			transcribeArgs.vadNote += L"Warning: the transcript was saved, but its audio-verification report could not be published.";
++		}
++		return hr;
++	};
++	services.onCommitBoundary = [ & ]()
++	{
+ 		auto expected = eVisualState::Running;
+-		const bool commitPermit = jobCoordinator.beginCommit( transcribeArgs.jobId ) &&
+-			transcribeArgs.visualState.compare_exchange_strong(
+-				expected, eVisualState::Committing, std::memory_order_acq_rel, std::memory_order_acquire );
+-		const bool cancellationWon = transcribeArgs.cancelRequested.load( std::memory_order_acquire );
+-		const auto outcome = cancellationWon
+-			? WhisperDesktop::TranscriptionOutcome::Stopped
+-			: ( commitPermit ? WhisperDesktop::classifyTranscriptionOutcome( SUCCEEDED( hr ), false )
+-				: WhisperDesktop::TranscriptionOutcome::Failed );
+-		if( commitPermit )
+-			PostMessage( WM_CALLBACK_STAGE, transcribeStageCommitting, (LPARAM)transcribeArgs.jobId );
+-
++		transcribeArgs.visualState.compare_exchange_strong(
++			expected, eVisualState::Committing, std::memory_order_acq_rel, std::memory_order_acquire );
++		PostMessage( WM_CALLBACK_STAGE, transcribeStageCommitting, (LPARAM)transcribeArgs.jobId );
++	};
++	services.releaseResources = [ & ]( bool transcriptPublished )
++	{
+ 		if( hasOutput )
+-		{
+-			const WhisperDesktop::TranscriptionResult result{ outcome, transcribeArgs.outputUnits };
+-			if( WhisperDesktop::shouldPublish( result ) )
+-			{
+-				const HRESULT publishHr = transaction.publishTranscript( transcribeArgs.replaceOutput );
+-				if( FAILED( publishHr ) )
+-				{
+-					hr = publishHr;
+-					transcribeArgs.errorMessage = L"Transcription finished, but the completed output could not be published.";
+-				}
+-				else
+-				{
+-					transcriptPublished = true;
+-					const HRESULT auditHr = transaction.publishAuditReport();
+-					if( FAILED( auditHr ) )
+-					{
+-						if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"\n";
+-						transcribeArgs.vadNote += L"Warning: the transcript was saved, but its audio-verification report could not be published.";
+-					}
+-				}
+-			}
+-			else if( outcome == WhisperDesktop::TranscriptionOutcome::Completed )
+-			{
+-				hr = HRESULT_FROM_WIN32( ERROR_NO_DATA );
+-				transcribeArgs.errorMessage = L"No transcript cues were produced. No output file was published, and any existing transcript was preserved.";
+-			}
+-			else if( outcome == WhisperDesktop::TranscriptionOutcome::Stopped )
+-				hr = S_OK;
+-
+ 			transcribeArgs.pathOutput = finalPath;
+-		}
+ 		if( resumeWorkspaceLease != INVALID_HANDLE_VALUE )
+ 		{
+ 			WhisperDesktop::JobWorkspace::releaseLease( resumeWorkspaceLease );
+@@ -2151,16 +2604,39 @@
+ 				WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( resumeWorkspaceDirectory );
+ 			resumeWorkspaceDirectory.clear();
+ 		}
+-		const WhisperDesktop::JobState terminal = outcome == WhisperDesktop::TranscriptionOutcome::Completed
+-			? WhisperDesktop::JobState::Completed :
+-			( outcome == WhisperDesktop::TranscriptionOutcome::Stopped
+-				? WhisperDesktop::JobState::Stopped : WhisperDesktop::JobState::Failed );
+-		jobCoordinator.finishJob( transcribeArgs.jobId, terminal );
+-		return hr;
+-	}();
+-
+-	// The transaction and file handles have been destroyed before the UI can close the dialog.
++	};
++	services.onEvent = [ & ]( const WhisperDesktop::JobEvent& event )
++	{
++		if( event.kind == WhisperDesktop::JobEventKind::Diagnostic &&
++			transcribeArgs.errorMessage.IsEmpty() && event.message == "transcription produced no output cues" )
++			transcribeArgs.errorMessage = L"No transcript cues were produced. No output file was published, and any existing transcript was preserved.";
++	};
++	const WhisperDesktop::RunnerResult run = WhisperDesktop::TranscriptionJobRunner::run(
++		jobCoordinator, transcribeArgs.jobId, WhisperDesktop::CancellationToken( transcribeArgs.cancelRequested ),
++		hasOutput, transcribeArgs.replaceOutput, services );
++	HRESULT result = static_cast<HRESULT>( run.code );
++	if( run.status == WhisperDesktop::RunnerStatus::Stopped )
++		result = S_OK;
++	else if( run.status == WhisperDesktop::RunnerStatus::Failed && SUCCEEDED( result ) )
++		result = E_FAIL;
++	if( FAILED( result ) && transcribeArgs.errorMessage.IsEmpty() )
++		transcribeArgs.errorMessage = L"The transcription job could not be completed.";
++	// The transaction and file handles are destroyed before the UI can close the dialog.
+ 	PostMessage( WM_CALLBACK_STATUS, (WPARAM)result, (LPARAM)transcribeArgs.jobId );
++	}
++	catch( ... )
++	{
++		jobCoordinator.finishJob( transcribeArgs.jobId, WhisperDesktop::JobState::Failed );
++		if( resumeWorkspaceLease != INVALID_HANDLE_VALUE )
++		{
++			WhisperDesktop::JobWorkspace::releaseLease( resumeWorkspaceLease );
++			resumeWorkspaceDirectory.clear();
++		}
++		if( !transcribeArgs.pathFinalOutput.IsEmpty() )
++			transcribeArgs.pathOutput = transcribeArgs.pathFinalOutput;
++		transcribeArgs.errorMessage = L"An unexpected error interrupted the transcription job.";
++		PostMessage( WM_CALLBACK_STATUS, (WPARAM)E_FAIL, (LPARAM)transcribeArgs.jobId );
++	}
+ }
+ 
+ 
+@@ -2206,24 +2682,36 @@
  	}
  	work.wait();
  	setPending( false );
@@ -709,7 +909,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	if( FAILED( hr ) )
  	{
  		CString failureSummary = L"Transcription failed.";
-@@ -4365,6 +4850,7 @@
+@@ -4365,6 +4853,7 @@
  {
  	if( transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Idle )
  	{
@@ -717,7 +917,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		EndDialog( IDCANCEL );
  		return;
  	}
-@@ -4379,6 +4865,8 @@
+@@ -4379,6 +4868,8 @@
  
  	if( res == IDYES )
  	{
@@ -738,17 +938,18 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
      <ClInclude Include="ModelManagerDlg.h" />
      <ClInclude Include="WindowsModelDownloader.h" />
      <ClInclude Include="CaptureDlg.h" />
-@@ -114,6 +116,9 @@
+@@ -114,6 +116,10 @@
      <ClInclude Include="Utils\PendingState.h" />
      <ClInclude Include="Utils\LanguageDropdown.h" />
      <ClInclude Include="LoadModelDlg.h" />
 +    <ClInclude Include="JobQueue.h" />
 +    <ClInclude Include="QueueDropPolicy.h" />
 +    <ClInclude Include="HeadlessJobRequest.h" />
++    <ClInclude Include="TranscriptionJobRunner.h" />
      <ClInclude Include="TranscribeDlg.h" />
      <ClInclude Include="EngineBackend.h" />
      <ClInclude Include="EngineBackendSelection.h" />
-@@ -129,6 +134,7 @@
+@@ -129,6 +135,7 @@
      <ClInclude Include="TranscribeCppVulkanEngine.h" />
      <ClInclude Include="TranscribeDeviceProbeRunner.h" />
      <ClInclude Include="TranscribeDeviceProbeState.h" />
@@ -768,17 +969,18 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
      <ClInclude Include="ModelManagerDlg.h"><Filter>Header Files</Filter></ClInclude>
      <ClInclude Include="WindowsModelDownloader.h"><Filter>Header Files</Filter></ClInclude>
      <ClInclude Include="AppState.h">
-@@ -61,6 +63,9 @@
+@@ -61,6 +63,10 @@
      <ClInclude Include="Utils\WTL\atlwinx.h">
        <Filter>Header Files</Filter>
      </ClInclude>
 +    <ClInclude Include="JobQueue.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="QueueDropPolicy.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="HeadlessJobRequest.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="TranscriptionJobRunner.h"><Filter>Header Files</Filter></ClInclude>
      <ClInclude Include="TranscribeDlg.h">
        <Filter>Header Files</Filter>
      </ClInclude>
-@@ -94,6 +99,9 @@
+@@ -94,6 +100,9 @@
      <ClInclude Include="TranscribeDeviceProbeState.h">
        <Filter>Header Files</Filter>
      </ClInclude>
