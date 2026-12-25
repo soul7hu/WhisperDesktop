@@ -1094,3 +1094,12 @@ Correction commit `78da9c7adf6d0aaca0e769ad9c48552851188da5` splits that change 
 - Build Examples #153 (`51692201280`) was still running at the last check, building the optional whisper.cpp Vulkan tool; no final conclusion is recorded here. It is not the same commit as the latest correction.
 - Correction commit `3f548439...` triggered Reliability #532 (run ID `51692632757`) and Build Examples #154 (run ID `51692632738`); both were queued at the last check.
 - **Pending:** inspect #532 clean replay/Windows build and #154 Release x64 build/package. Patch 88 remains unaccepted until both pass on the same correction commit. Do not advance the roadmap yet.
+
+
+## Patch 88 — Reliability #535 failure and reduced-context correction (2026-12-25)
+
+- Reliability #535 (run ID `51692674917`), head `f5fc4c7f34b7d0db5acbe3c98d53f0fc8aac1579`: portable ASan/UBSan job `159794677293` passed; Windows job `159794676933` failed during clean patch replay, before compilation. Patches 01–87 applied; Patch 88 failed at `Examples/WhisperDesktop/TranscribeDlg.cpp:1390`.
+- The second context-rich correction (`3f54843947b7fcd2bb4fb734aefca9b6c96f4a01`) therefore did not resolve the replay mismatch. This is not evidence of a DirectCompute implementation or MSVC compile failure.
+- New correction commit `725450f9cc74b289fcb2d5b53995de1c61d61aee` reduces both Auto-readiness hunks to the exact adjacent Patch 87 statements: the `transcribeProbePassed` calculation and following `assessEngineReadiness` call. It avoids depending on the surrounding switch/case block. Intended runtime behavior is unchanged.
+- Build Examples #157 (run ID `51692674675`) was still building the optional whisper.cpp Vulkan tool at the last check; no conclusion recorded.
+- **Pending:** validate the reduced-context correction on a single final branch head with both Reliability clean replay/Windows build and Build Examples Release x64. Patch 88 remains unaccepted; do not advance the roadmap until both pass.
