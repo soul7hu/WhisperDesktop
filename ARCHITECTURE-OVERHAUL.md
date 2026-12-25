@@ -1103,3 +1103,11 @@ Correction commit `78da9c7adf6d0aaca0e769ad9c48552851188da5` splits that change 
 - New correction commit `725450f9cc74b289fcb2d5b53995de1c61d61aee` reduces both Auto-readiness hunks to the exact adjacent Patch 87 statements: the `transcribeProbePassed` calculation and following `assessEngineReadiness` call. It avoids depending on the surrounding switch/case block. Intended runtime behavior is unchanged.
 - Build Examples #157 (run ID `51692674675`) was still building the optional whisper.cpp Vulkan tool at the last check; no conclusion recorded.
 - **Pending:** validate the reduced-context correction on a single final branch head with both Reliability clean replay/Windows build and Build Examples Release x64. Patch 88 remains unaccepted; do not advance the roadmap until both pass.
+
+
+### Patch 88 clean-replay correction — Reliability #537
+- Reliability #537 (run ID `51693285993`) failed in the Windows clean-source replay at Patch 88, `TranscribeDlg.cpp:1390`; its portable ASan/UBSan job passed (job `159796815680`).
+- Build Examples #159 (run ID `51693285965`, job `159796709390`) passed Release x64.
+- Root cause identified by comparing Patch 88 against the exact Patch 87 implementation source (`993db3719604791d027e211d2c37cd224234ec25`): Patch 88's Auto-readiness hunk used an incorrect new-side line coordinate after earlier hunks had added lines, and the patch contained a redundant overlapping hunk for the same readiness block. The failure was in unified-diff structure/coordinates, not in the DirectCompute evidence helper or its portable tests.
+- Correction: move the Auto-readiness hunk's new-side start from `+1390` to `+1400`, and remove the duplicate overlapping hunk. Preserve the distinct explicit-engine readiness hunk. No application behavior or engine policy changed.
+- Corrected patch is pending a fresh Reliability and Build Examples run on the same branch head. Patch 88 remains unaccepted until both pass.
