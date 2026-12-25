@@ -1111,3 +1111,10 @@ Patch 86 replay failure and correction (2026-12-24)
 - Root cause: Patch 88's Auto-readiness hunk used the wrong pre-Patch-88 line anchor after accounting for Patch 87 and the earlier Patch 88 built-in-readiness hunk. The previous hunk-count-only correction fixed syntax but not source alignment.
 - Corrected Patch 88 in commit `2425f5a1c08e629d54892aced4fcae62419b15c4`: merged the two small Auto-branch hunks into one context-rich hunk, anchored at pre-change line 1398 and post-change line 1402, including the existing `transcribeProbePassed` lines as context. No application logic changed beyond adding the built-in DirectCompute evidence argument.
 - **Pending:** a fresh Reliability run must prove clean replay and Windows build, and a fresh Build Examples run must validate the corrected patch. Patch 88 is not accepted until both pass. The corrected commit currently has no associated workflow run recorded.
+
+
+## Patch 88 — second Auto-hunk replay correction
+
+- Reliability [#527](https://github.com/soul7hu/WhisperDesktop/actions/runs/51690207783), commit `457f1aa5fca8b007926825a70baf652bc95eb74c`, failed at the clean replay step while applying Patch 88 to `TranscribeDlg.cpp:1398`. All portable ASan/UBSan tests passed. Build Examples [#149](https://github.com/soul7hu/WhisperDesktop/actions/runs/51690207766) passed Release x64. The previous combined context-rich hunk therefore did not solve the replay mismatch.
+- Correction commit `78da9c7adf6d0aaca0e769ad9c48552851188da5` narrows the Auto branch change into two minimal hunks: insert the DirectCompute evidence calculation immediately before the existing readiness call, then update only the existing `transcribeProbePassed` argument line. This removes the broader surrounding context that failed in #527. No intended runtime behavior changed.
+- **Pending:** fresh clean replay and Windows build, plus Build Examples. Patch 88 remains unaccepted until both required workflows pass.
