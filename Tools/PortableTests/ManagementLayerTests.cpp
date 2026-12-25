@@ -659,7 +659,34 @@ int main()
 	CHECK( queue.start() );
 	QueueItem activeQueueItem;
 	CHECK( queue.beginNext( activeQueueItem ) && activeQueueItem.id == queueA );
+
 	CHECK( activeQueueItem.request.language == 7 );
+	// Every execution-affecting option travels with its own immutable queue request.
+	queuedA.useVad = true;
+	queuedA.vadModelPath = L"C:\\models\\silero_vad.onnx";
+	queuedA.vulkanThreads = 8;
+	queuedA.vulkanDevice = 1;
+	SequentialJobQueue settingsQueue;
+	std::uint64_t settingsId = 0;
+	CHECK( settingsQueue.enqueue( queuedA, settingsId ) );
+	QueueItem settingsItem;
+	CHECK( settingsQueue.start() && settingsQueue.beginNext( settingsItem ) );
+	CHECK( settingsItem.request.useVad );
+	CHECK( settingsItem.request.vadModelPath == L"C:\\models\\silero_vad.onnx" );
+	CHECK( settingsItem.request.vulkanThreads == 8 && settingsItem.request.vulkanDevice == 1 );
+	QueueJobSpec missingVad = queuedA;
+	missingVad.vadModelPath.clear();
+	std::uint64_t rejectedVadId = 0;
+	CHECK( !settingsQueue.enqueue( missingVad, rejectedVadId ) && rejectedVadId == 0 );
+	QueueJobSpec invalidVulkan = queuedA;
+	invalidVulkan.vulkanThreads = 257;
+	std::uint64_t rejectedVulkanId = 0;
+	CHECK( !settingsQueue.enqueue( invalidVulkan, rejectedVulkanId ) && rejectedVulkanId == 0 );
+	QueueJobSpec crispQueue = queuedA;
+	crispQueue.engineChoice = EngineChoice::CrispAsr;
+	std::uint64_t rejectedCrispId = 0;
+	CHECK( !settingsQueue.enqueue( crispQueue, rejectedCrispId ) && rejectedCrispId == 0 );
+	CHECK( settingsQueue.finish( settingsId, QueueItemState::Completed, L"Saved" ) );
 	CHECK( !queue.beginNext( activeQueueItem ) ); // single active item
 	CHECK( queue.updateProgress( queueA, 0.42, 3, L"Transcribing" ) );
 	const auto queueSnapshot = queue.snapshot();
