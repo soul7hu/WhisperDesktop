@@ -8,6 +8,7 @@
 #include "../../Examples/WhisperDesktop/TranscribeCppVulkanEngine.h"
 #include "../../Examples/WhisperDesktop/ModelCatalogue.h"
 #include "../../Examples/WhisperDesktop/ModelDownloadPolicy.h"
+#include "../../Examples/WhisperDesktop/LocalModelImportPolicy.h"
 #include <atomic>
 #include <cstdio>
 #include <string>
@@ -1221,6 +1222,23 @@ int main()
 	CHECK( profileValues.crispBackend == L"parakeet" );
 	CHECK( profileValues.crispModel == L"parakeet-stateful-test" );
 	CHECK( !profileValues.crispAutoDownload );
+
+ // Local import accepts only the matching GGML/GGUF extension and magic.
+ {using namespace LocalModelImportPolicy;using ModelCatalogue::FileFormat;FileFormat f{};
+ CHECK(inspect(".bin",ModelCatalogue::classicGgmlMagic,f)==Check::Accepted);CHECK(f==FileFormat::ClassicGgml);
+ CHECK(inspect(".gguf",ModelCatalogue::ggufMagic,f)==Check::Accepted);CHECK(f==FileFormat::Gguf);
+ CHECK(inspect(".BIN",ModelCatalogue::classicGgmlMagic,f)==Check::Accepted);
+ CHECK(inspect(".bin",ModelCatalogue::ggufMagic,f)==Check::ExtensionMismatch);
+ CHECK(inspect(".gguf",ModelCatalogue::classicGgmlMagic,f)==Check::ExtensionMismatch);
+ CHECK(inspect(".txt",ModelCatalogue::classicGgmlMagic,f)==Check::UnsupportedExtension);
+ CHECK(inspect(".bin",0u,f)==Check::InvalidMagic);
+ const std::string digest(64,'a');CHECK(validDigest(digest));CHECK(!validDigest("not-a-sha256"));
+ CHECK(managedFileName(digest,FileFormat::ClassicGgml)=="local-"+digest+".bin");
+ CHECK(managedFileName(digest,FileFormat::Gguf)=="local-"+digest+".gguf");
+ std::string parsed;CHECK(parseManagedFileName("local-"+digest+".gguf",parsed,f));CHECK(parsed==digest&&f==FileFormat::Gguf);
+ CHECK(parseManagedFileName("local-"+digest+".bin",parsed,f));CHECK(f==FileFormat::ClassicGgml);
+ CHECK(!parseManagedFileName("local-"+digest+".exe",parsed,f));CHECK(!parseManagedFileName("local-"+std::string(64,'z')+".bin",parsed,f));
+ CHECK(!parseManagedFileName("local-"+std::string(63,'a')+".bin",parsed,f));}
 
 	std::printf( failures ? "%d management tests failed\n" : "All management-layer tests passed\n", failures );
 	return failures ? 1 : 0;

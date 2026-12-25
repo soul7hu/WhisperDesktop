@@ -70,15 +70,16 @@ STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Whisper Model Manager"
 FONT 9, "Segoe UI", 400, 0, 0x0
 BEGIN
-    LTEXT           "Checksum-verified Whisper models. Manual GGUF and Persian model files remain untouched.",IDC_STATIC,7,7,470,12
+    LTEXT           "Manage catalogue models or import local GGML/GGUF copies. Original files are never modified.",IDC_STATIC,7,7,470,12
     LISTBOX         IDC_MM_MODELS,7,25,190,185,LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP
     LTEXT           "",IDC_MM_DETAILS,205,25,273,120,SS_LEFT | SS_NOPREFIX
     PUSHBUTTON      "Open source",IDC_MM_SOURCE,205,151,82,17
     PUSHBUTTON      "License",IDC_MM_LICENSE,294,151,70,17
     PUSHBUTTON      "Download",IDC_MM_DOWNLOAD,205,177,78,18
-    PUSHBUTTON      "Cancel download",IDC_MM_CANCEL_DOWNLOAD,289,177,100,18,NOT WS_VISIBLE
+    PUSHBUTTON      "Cancel operation",IDC_MM_CANCEL_DOWNLOAD,289,177,100,18,NOT WS_VISIBLE
     PUSHBUTTON      "Verify and Use",IDC_MM_USE,395,177,83,18
-    PUSHBUTTON      "Remove managed file",IDC_MM_REMOVE,205,202,112,18
+    PUSHBUTTON      "Import local...",IDC_MM_IMPORT,205,202,78,18
+    PUSHBUTTON      "Remove managed copy",IDC_MM_REMOVE,289,202,125,18
     CONTROL         "",IDC_MM_PROGRESS,"msctls_progress32",PBS_SMOOTH | WS_BORDER,7,222,471,9
     LTEXT           "",IDC_MM_PROGRESS_TEXT,7,235,471,12
     LTEXT           "",IDC_MM_STATUS,7,251,395,28

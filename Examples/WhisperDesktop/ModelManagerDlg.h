@@ -3,6 +3,8 @@
 #include "Utils/WTL/atlddx.h"
 #include "Utils/miscUtils.h"
 #include "WindowsModelDownloader.h"
+#include "WindowsModelImporter.h"
+#include <vector>
 #include <atomic>
 #include <string>
 
@@ -11,7 +13,7 @@ class ModelManagerDlg :
 	public CWinDataExchange<ModelManagerDlg>,
 	public iThreadPoolCallback
 {
-	enum class Task : std::uint8_t { None, Download, Verify };
+	enum class Task : std::uint8_t { None, Download, Import, VerifyCatalogue, VerifyLocal };
 	AppState& appState;
 	ThreadPoolWork work;
 	std::atomic<bool> cancellationFlag{ false };
@@ -20,6 +22,13 @@ class ModelManagerDlg :
 	Task task = Task::None;
 	std::string taskModelId;
 	std::wstring verificationPath;
+	std::wstring importSourcePath;
+	std::string localVerificationDigest;
+	WhisperDesktop::ModelCatalogue::FileFormat localVerificationFormat = WhisperDesktop::ModelCatalogue::FileFormat::ClassicGgml;
+	HRESULT localVerificationResult = E_PENDING;
+	WhisperDesktop::WindowsModelImporter::Result importResult;
+	struct LocalModelEntry { std::wstring path; std::wstring displayName; std::string digest; WhisperDesktop::ModelCatalogue::FileFormat format; };
+	std::vector<LocalModelEntry> localModels;
 	WhisperDesktop::WindowsModelDownloader::Result downloadResult;
 	HRESULT verificationResult = E_PENDING;
 	std::uint64_t verifiedBytes = 0;
@@ -31,7 +40,7 @@ class ModelManagerDlg :
 	CListBox modelList;
 	CStatic detailsText, statusText, progressText;
 	CProgressBarCtrl progressBar;
-	CButton sourceButton, licenseButton, downloadButton, cancelDownloadButton, useButton, removeButton;
+	CButton sourceButton, licenseButton, downloadButton, cancelDownloadButton, useButton, removeButton, importButton;
 public:
 	static constexpr UINT IDD = IDD_MODEL_MANAGER;
 	static constexpr UINT WM_MODEL_PROGRESS = WM_APP + 20;
@@ -52,6 +61,7 @@ public:
 		ON_BUTTON_CLICK( IDC_MM_CANCEL_DOWNLOAD, onCancelDownload )
 		ON_BUTTON_CLICK( IDC_MM_USE, onUse )
 		ON_BUTTON_CLICK( IDC_MM_REMOVE, onRemove )
+		ON_BUTTON_CLICK( IDC_MM_IMPORT, onImport )
 	END_MSG_MAP()
 
 	BEGIN_DDX_MAP( ModelManagerDlg )
@@ -66,6 +76,7 @@ public:
 		DDX_CONTROL_HANDLE( IDC_MM_CANCEL_DOWNLOAD, cancelDownloadButton )
 		DDX_CONTROL_HANDLE( IDC_MM_USE, useButton )
 		DDX_CONTROL_HANDLE( IDC_MM_REMOVE, removeButton )
+		DDX_CONTROL_HANDLE( IDC_MM_IMPORT, importButton )
 	END_DDX_MAP()
 private:
 	LRESULT OnInitDialog( UINT, WPARAM, LPARAM, BOOL& );
@@ -80,9 +91,11 @@ private:
 	void onCancelDownload();
 	void onUse();
 	void onRemove();
+	void onImport();
 	void __stdcall poolCallback() noexcept override final;
 	static bool progressCallback( std::uint64_t, std::uint64_t, bool, void* ) noexcept;
 	const WhisperDesktop::ModelCatalogue::Record* selectedRecord();
+	const LocalModelEntry* selectedLocalModel();
 	bool managedPathFor( const WhisperDesktop::ModelCatalogue::Record&, std::wstring& ) const;
 	bool isActiveModelPath( const std::wstring& ) const;
 	void refreshInventory();
@@ -91,4 +104,5 @@ private:
 	void setStatus( LPCTSTR );
 	void startDownload( const WhisperDesktop::ModelCatalogue::Record& );
 	void startVerification( const WhisperDesktop::ModelCatalogue::Record&, const std::wstring& );
+	void startLocalVerification( const LocalModelEntry& );
 };

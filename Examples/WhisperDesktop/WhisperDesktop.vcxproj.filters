@@ -32,6 +32,8 @@
     </ClInclude>
     <ClInclude Include="ModelCatalogue.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="ModelDownloadPolicy.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="LocalModelImportPolicy.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="WindowsModelImporter.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="ModelManagerDlg.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="WindowsModelDownloader.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="AppState.h">

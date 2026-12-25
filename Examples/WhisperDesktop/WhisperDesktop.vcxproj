@@ -103,6 +103,8 @@
     <ClInclude Include="AppState.h" />
     <ClInclude Include="ModelCatalogue.h" />
     <ClInclude Include="ModelDownloadPolicy.h" />
+    <ClInclude Include="LocalModelImportPolicy.h" />
+    <ClInclude Include="WindowsModelImporter.h" />
     <ClInclude Include="ModelManagerDlg.h" />
     <ClInclude Include="WindowsModelDownloader.h" />
     <ClInclude Include="CaptureDlg.h" />
