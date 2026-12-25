@@ -47,15 +47,16 @@ namespace WhisperDesktop
 
 	// Owns the execution state used by engine callbacks. Cancellation and commit race
 	// through one atomic state transition: exactly one of Stopping or Committing wins.
-	class EngineExecutionContext final
+	class EngineExecutionContext final : public IEngineExecutionEvents
 	{
 		const EngineExecutionConfiguration configuration_;
 		std::atomic<EngineExecutionState> state_{ EngineExecutionState::Idle };
 		std::atomic<bool> cancellationRequested_{ false };
+		IEngineExecutionEvents* const eventSink_;
 
 	public:
-		explicit EngineExecutionContext( EngineExecutionConfiguration configuration )
-			: configuration_( std::move( configuration ) ) { }
+		explicit EngineExecutionContext( EngineExecutionConfiguration configuration, IEngineExecutionEvents* eventSink = nullptr )
+			: configuration_( std::move( configuration ) ), eventSink_( eventSink ) { }
 
 		EngineExecutionContext( const EngineExecutionContext& ) = delete;
 		EngineExecutionContext& operator=( const EngineExecutionContext& ) = delete;
@@ -111,5 +112,23 @@ namespace WhisperDesktop
 		{
 			return state() == EngineExecutionState::Committing && !cancellationRequested();
 		}
+
+		std::int32_t onNewSegments( Whisper::iContext* context, std::uint32_t count ) noexcept override
+		{
+			const auto decision = engineCallbackDecision( state() );
+			if( decision == EngineCallbackDecision::Stop ) return 1;
+			if( decision != EngineCallbackDecision::Allow ) return -1;
+			return eventSink_ ? eventSink_->onNewSegments( context, count ) : -1;
+		}
+
+		std::int32_t onProgress( double fraction ) noexcept override
+		{
+			const auto decision = engineCallbackDecision( state() );
+			if( decision == EngineCallbackDecision::Stop ) return 1;
+			if( decision != EngineCallbackDecision::Allow ) return -1;
+			return eventSink_ ? eventSink_->onProgress( fraction ) : -1;
+		}
+
+		EngineExecutionState executionState() const noexcept override { return state(); }
 	};
 }

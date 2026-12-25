@@ -1,0 +1,4 @@
+diff --git a/Examples/WhisperDesktop/EngineExecutionContext.h b/Examples/WhisperDesktop/EngineExecutionContext.h
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.h b/Examples/WhisperDesktop/TranscribeDlg.h
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp

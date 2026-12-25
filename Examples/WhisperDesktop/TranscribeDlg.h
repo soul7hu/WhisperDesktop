@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -15,6 +16,7 @@
 #include "Utils/PendingState.h"
 #include "ManagementLayer.h"
 #include "EngineExecutionEvents.h"
+#include "EngineExecutionContext.h"
 #include "JobQueue.h"
 
 class TranscribeDlg :
@@ -94,6 +96,7 @@ public:
 
 private:
 	WhisperDesktop::JobCoordinator jobCoordinator;
+	std::unique_ptr<WhisperDesktop::EngineExecutionContext> activeExecutionContext;
 	WhisperDesktop::SequentialJobQueue jobQueue;
 	std::uint64_t activeQueueItemId = 0;
 	bool queueDispatching = false;

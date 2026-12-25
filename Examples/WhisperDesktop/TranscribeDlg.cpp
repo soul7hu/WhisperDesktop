@@ -2353,6 +2353,7 @@ void TranscribeDlg::onTranscribe()
 	{
 		if( jobCoordinator.requestCancel( transcribeArgs.jobId ) )
 		{
+			if( activeExecutionContext ) activeExecutionContext->requestCancellation();
 			if( activeQueueItemId != 0 )
 			{
 				jobQueue.cancelPending();
@@ -2528,6 +2529,32 @@ void TranscribeDlg::onTranscribe()
 	::SetWindowText( GetDlgItem( IDC_PENDING_TEXT ), L"Starting transcription..." );
 	progressBar.PostMessage( PBM_SETPOS, 0, 0 );
 	transcribeArgs.visualState.store( eVisualState::Running, std::memory_order_relaxed );
+	WhisperDesktop::EngineExecutionConfiguration executionConfiguration;
+	executionConfiguration.jobId = transcribeArgs.jobId;
+	executionConfiguration.inputPath = std::wstring( (LPCWSTR)transcribeArgs.pathMedia );
+	executionConfiguration.outputPath = std::wstring( (LPCWSTR)transcribeArgs.pathOutput );
+	executionConfiguration.finalOutputPath = std::wstring( (LPCWSTR)transcribeArgs.pathFinalOutput );
+	executionConfiguration.language = transcribeArgs.language;
+	executionConfiguration.translate = transcribeArgs.translate;
+	executionConfiguration.useVad = transcribeArgs.useVad;
+	executionConfiguration.verifyAudio = appState.dwordLoad( L"audioVerify", 1u ) != 0;
+	executionConfiguration.replaceExistingOutput = transcribeArgs.replaceOutput;
+	switch( transcribeArgs.engineChoice )
+	{
+	case WhisperDesktop::EngineChoice::WhisperCppVulkan:
+		executionConfiguration.backend = WhisperDesktop::EngineExecutionBackend::WhisperCppVulkan; break;
+	case WhisperDesktop::EngineChoice::TranscribeCppVulkan:
+		executionConfiguration.backend = WhisperDesktop::EngineExecutionBackend::TranscribeCppVulkan; break;
+	default: executionConfiguration.backend = WhisperDesktop::EngineExecutionBackend::BuiltinWhisper; break;
+	}
+	activeExecutionContext.reset( new WhisperDesktop::EngineExecutionContext(
+		std::move( executionConfiguration ), static_cast<WhisperDesktop::IEngineExecutionEvents*>( this ) ) );
+	if( !activeExecutionContext->start() )
+	{
+		transcribeArgs.visualState.store( eVisualState::Idle, std::memory_order_relaxed );
+		transcribeError( L"Could not initialize the engine execution context." );
+		return;
+	}
 	transcribeButton.SetWindowText( L"Stop" );
 	work.post();
 }
@@ -2588,6 +2615,7 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 	};
 	services.onCommitBoundary = [ & ]()
 	{
+		if( activeExecutionContext ) activeExecutionContext->beginCommit();
 		auto expected = eVisualState::Running;
 		transcribeArgs.visualState.compare_exchange_strong(
 			expected, eVisualState::Committing, std::memory_order_acq_rel, std::memory_order_acquire );
@@ -4296,9 +4324,9 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 		transcribeArgs.translate,
 		format == eOutputFormat::SubRipWords,
 		&newSegmentCallbackStatic,
-		static_cast<WhisperDesktop::IEngineExecutionEvents*>( this ),
+		static_cast<WhisperDesktop::IEngineExecutionEvents*>( activeExecutionContext.get() ),
 		&encoderBeginCallback,
-		static_cast<WhisperDesktop::IEngineExecutionEvents*>( this )
+		static_cast<WhisperDesktop::IEngineExecutionEvents*>( activeExecutionContext.get() )
 	};
 	CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
 	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
@@ -4539,7 +4567,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 fullFileTranscription:
 	// VAD is only an optional accelerator. This original full-file Whisper path
 	// remains the authority whenever VAD returns no reliable transcription.
-	sProgressSink progressSink{ &progressCallbackStatic, static_cast<WhisperDesktop::IEngineExecutionEvents*>( this ) };
+	sProgressSink progressSink{ &progressCallbackStatic, static_cast<WhisperDesktop::IEngineExecutionEvents*>( activeExecutionContext.get() ) };
 	HRESULT transcriptionHr = S_OK;
 	if( format == eOutputFormat::SubRipWords )
 	{

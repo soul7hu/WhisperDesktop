@@ -709,6 +709,24 @@ static void testEngineExecutionContext()
 	CHECK( cancellable.cancellationRequested() );
 	CHECK( !cancellable.beginCommit() );
 	CHECK( !cancellable.mayPublishOutput() );
+
+	class Sink final : public IEngineExecutionEvents
+	{
+	public:
+		int segments = 0;
+		int progress = 0;
+		std::int32_t onNewSegments( Whisper::iContext*, std::uint32_t ) noexcept override { ++segments; return 7; }
+		std::int32_t onProgress( double ) noexcept override { ++progress; return 9; }
+		EngineExecutionState executionState() const noexcept override { return EngineExecutionState::Running; }
+	} sink;
+	EngineExecutionConfiguration routedConfiguration;
+	EngineExecutionContext routed( std::move( routedConfiguration ), &sink );
+	CHECK( routed.start() );
+	CHECK( routed.executionState() == EngineExecutionState::Running );
+	CHECK( routed.onNewSegments( nullptr, 3 ) == 7 && sink.segments == 1 );
+	CHECK( routed.onProgress( 0.5 ) == 9 && sink.progress == 1 );
+	CHECK( routed.requestCancellation() );
+	CHECK( routed.onNewSegments( nullptr, 1 ) == 1 && sink.segments == 1 );
 }
 
 class FakeEngineExecutionEvents final : public IEngineExecutionEvents
