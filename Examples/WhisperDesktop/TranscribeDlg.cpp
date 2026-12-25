@@ -2627,6 +2627,13 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 	catch( ... )
 	{
 		jobCoordinator.finishJob( transcribeArgs.jobId, WhisperDesktop::JobState::Failed );
+		if( resumeWorkspaceLease != INVALID_HANDLE_VALUE )
+		{
+			WhisperDesktop::JobWorkspace::releaseLease( resumeWorkspaceLease );
+			resumeWorkspaceDirectory.clear();
+		}
+		if( !transcribeArgs.pathFinalOutput.IsEmpty() )
+			transcribeArgs.pathOutput = transcribeArgs.pathFinalOutput;
 		transcribeArgs.errorMessage = L"An unexpected error interrupted the transcription job.";
 		PostMessage( WM_CALLBACK_STATUS, (WPARAM)E_FAIL, (LPARAM)transcribeArgs.jobId );
 	}
