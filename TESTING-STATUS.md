@@ -1660,3 +1660,19 @@ The implementation's first validation exposed an empty-transcript HRESULT issue;
 The branch subsequently advanced to `bd2b4e1e6511cb760e1c9ffec8a050e5391ba36b`. Compare confirms the single intervening commit changes only `patches/88-builtin-directcompute-readiness-evidence.patch`, with no product source changes. No workflow was triggered for this bot-authored push. This documentation commit must be validated by both workflows on its exact new head before 92C begins.
 
 **Next:** Patch 92C adds a real `wWinMain` headless branch, explicit runtime/model initialization, console progress/diagnostics and deterministic exit codes. It must route one job per process through the shared runner and immutable request. No hidden dialog, MessageBoxes, automatic model downloads, silent engine substitution, parallel inference or alternate output writer. Patch 92D adds fake-adapter integration tests. Manual Windows Explorer drag-and-drop testing from Patch 91 remains pending separately.
+
+
+## December 25, 2026 — Patch 92B source audit and 92B2 prerequisite
+
+The shared runner implementation passed Reliability [#638](https://github.com/soul7hu/WhisperDesktop/actions/runs/51844013465) and Build Examples [#259](https://github.com/soul7hu/WhisperDesktop/actions/runs/51844013172) on exact implementation SHA `65b72c26b42e854fbbb1eb0ea97c8e207c0cd399`. These results validate the orchestration/lifecycle boundary and its portable tests.
+
+A follow-up code audit found the remaining host coupling:
+- `RunnerServices::execute` is still supplied by a lambda that calls `TranscribeDlg::transcribe()`.
+- The first-class engine implementations and their callbacks still read/write dialog-owned `transcribeArgs` and capture the dialog.
+- The GUI's OutputTransaction, commit-boundary, workspace-lease cleanup and diagnostic/event callbacks also close over dialog state and HWND notifications.
+
+This means 92B is an accepted orchestration slice, but not yet sufficient for headless execution. **Patch 92B2 is required before 92C:** create a job-scoped execution context and dialog-independent host for built-in, classic Vulkan and GGUF Vulkan; replace engine-to-dialog callbacks with host-neutral events/cancellation; move job resources and workspace ownership out of incidental dialog members; keep GUI as event consumer. Preserve legacy manual CrispASR GUI support but do not include CrispASR in headless mode. Add fake-host tests plus GUI regression tests.
+
+The current branch advanced beyond the tested implementation through canonical Patch 88 artifact and documentation-only commits. The automated canonicalization commit was a one-file patch-artifact change, but no paired workflows were observed for the later exact branch heads. Validate the next code commit with both Reliability and Build Examples and inspect clean replay/source parity before acceptance. Manual Patch 91 Explorer drag-and-drop smoke test remains outstanding.
+
+**Next milestone:** Patch 92B2 execution-host extraction. 92C command-line startup remains blocked until that host exists and is validated.

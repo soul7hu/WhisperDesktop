@@ -1608,3 +1608,12 @@ Current branch head is `bd2b4e1e6511cb760e1c9ffec8a050e5391ba36b`, one commit af
 
 ### Next action — Patch 92C
 Add real command-line startup in `wWinMain`, explicit runtime/model initialization and validation, console progress/diagnostics, and deterministic exit codes. One job per process. Route the parsed immutable request through the same shared runner as GUI mode. No hidden dialog, MessageBoxes, model auto-download, silent engine substitution, parallel inference or alternate output writer. Keep saved model settings as defaults and require an explicit path for model override. After 92C, add fake-adapter integration coverage in 92D; manual Explorer drag-and-drop testing remains a separate outstanding Patch 91 UI gate.
+
+
+## December 25, 2026 — 92B follow-up audit and revised next step
+
+Patch 92B's paired tests passed on implementation SHA `65b72c26b42e854fbbb1eb0ea97c8e207c0cd399` (Reliability #638 and Build Examples #259). However, a source audit found the execution callback still calls `TranscribeDlg::transcribe()`, and the engine methods/callbacks continue to capture dialog-owned state. The runner is reusable orchestration, not yet a dialog-independent transcription host. The GUI's transaction, workspace and event callbacks also still close over dialog members.
+
+**Do not start 92C headless startup yet.** The next step is Patch 92B2: extract first-class engine execution into a job-scoped host/context independent of WTL and HWND. Give it host-neutral progress/diagnostic/stage/cancellation events; keep OutputTransaction, JobCoordinator commit arbitration, audio-review publication, Vulkan resume workspace and model restoration in explicit job-scoped ownership. The GUI becomes an event consumer/host adapter. Preserve manual legacy CrispASR GUI behavior but exclude CrispASR from headless first-class engines. No hidden dialog and no second inference implementation.
+
+Current branch head at this handoff update: `20b072a138ee83fc15cba73ecf235e2aedc6f234`. The two Patch 92B workflows passed on parent implementation SHA `65b72c26b42e854fbbb1eb0ea97c8e207c0cd399`; automated canonical Patch 88 artifact and documentation-only commits after that source SHA have not yet been validated on their exact new head. The next code change should trigger a full paired validation; do not treat the documentation commit as tested.

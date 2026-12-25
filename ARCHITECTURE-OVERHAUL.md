@@ -1605,3 +1605,21 @@ After those runs, the branch advanced by one automated canonicalization commit, 
 ### Next — Patch 92C: real headless startup
 
 Implement the `wWinMain` command-line branch before any dialog is created. Initialize only the runtime services needed for a headless job, resolve saved model/GPU settings or an explicit model override, validate all files and engine prerequisites before starting, and execute one immutable `HeadlessJobRequest` through the same shared runner used by the GUI. Provide console progress/diagnostics and documented deterministic exit codes. Headless mode must not show MessageBoxes, create a hidden dialog, download models automatically, silently change engines or bypass OutputTransaction/JobCoordinator safety. Preserve one active inference job and the three first-class bundled engines. Follow with 92D fake-adapter integration tests and manual Windows/model/GPU/audio validation.
+
+
+## December 25, 2026 — Post-92B architecture audit: execution-host extraction required
+
+A follow-up source audit found that Patch 92B provides a reusable lifecycle/orchestration shell but does not yet detach the actual engine execution from the GUI dialog. `TranscriptionJobRunner` accepts a `RunnerServices::execute` callback; the current GUI callback invokes `TranscribeDlg::transcribe()`. That method and its engine callbacks still read/write dialog-owned `transcribeArgs` and capture the dialog. The current `poolCallback()` also supplies transaction, commit-boundary, workspace cleanup and diagnostic callbacks that capture dialog state and post HWND messages.
+
+Therefore, do not claim that a headless host can safely execute a transcription yet. Do not implement 92C by creating a hidden dialog, invoking dialog member functions without a visible window, or duplicating the inference pipeline.
+
+### Required prerequisite slice — Patch 92B2: dialog-independent execution host
+
+1. Define a per-job execution context with immutable request/configuration and separately owned mutable runtime state; do not copy the existing atomic/vector-heavy `TranscribeArgs` wholesale.
+2. Move first-class built-in, classic whisper.cpp Vulkan and transcribe.cpp GGUF/Vulkan execution behind a dialog-independent host/service boundary. Preserve the existing planner/adapters and their GPU behavior.
+3. Replace engine-to-dialog progress/error callbacks with host-neutral progress, diagnostic, stage and cancellation interfaces. The GUI translates those events into HWND messages; a future console host writes them to stdout/stderr.
+4. Keep OutputTransaction, commit arbitration, audio-verification reports, Vulkan resume workspace leases and model restoration under explicit job-scoped ownership, not incidental dialog members.
+5. Keep legacy manual CrispASR GUI compatibility isolated; CrispASR is not added to the headless first-class engine list.
+6. Add fake-host/adapter tests and retain all existing GUI, queue, cancellation and output-preservation behavior.
+
+Only after 92B2 is reviewed and validated should Patch 92C add the `wWinMain` headless branch. The current runner orchestration tests on implementation SHA `65b72c26b42e854fbbb1eb0ea97c8e207c0cd399` remain valid evidence for that slice, but do not validate this missing host extraction. The later automated canonicalization commit and documentation commits have not yet received paired workflow results on their exact branch heads; verify the exact head as part of the next implementation validation.
