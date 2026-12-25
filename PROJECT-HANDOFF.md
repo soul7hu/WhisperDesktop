@@ -2238,3 +2238,11 @@ Next: investigate a source-backed built-in Whisper DirectCompute readiness signa
 - This patch-artifact correction changes no product source; it restores agreement between the patch stack and the already-committed branch source. It also avoids the duplicate narrow readiness-call context that has repeatedly made Patch 88 fragile.
 - Build Examples #190 (run `51759159478`) was still in progress at last check on this same pre-correction candidate. It is not proof of clean replay and must be checked separately.
 - Patch 88 remains **not accepted**. Require a fresh same-commit Reliability run to pass clean replay, source parity, all Windows regression tests, and a fresh Build Examples run to complete both Vulkan CLI builds and packaging.
+
+
+## Patch 88 hunk-count self-audit — 2026-12-25
+
+- Before the next replay attempt, an independent parser counted every unified-diff hunk in Patch 88 against its declared old/new line counts. It found the second readiness hunk had two unchanged call-context lines incorrectly marked as additions; the header declared 7 old / 11 new lines while the body actually contained 5 old / 11 new lines.
+- Corrected those two lines to context markers. All 11 Patch 88 hunks now pass the local old/new body-count audit. This is a patch-format correction only; no product source was changed.
+- Reliability #569 on commit `d0ffdb85b4d4749f56abf9f4325ee45241a60e8a` was still running when this correction was made and is superseded by the new candidate; do not treat it as a pass or failure.
+- Patch 88 remains unaccepted until the next fresh Reliability run proves clean replay and exact source parity, followed by all Windows tests; Build Examples must also finish on the same candidate SHA.
