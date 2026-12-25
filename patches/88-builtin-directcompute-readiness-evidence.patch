@@ -92,8 +92,16 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  				status = L"Auto: checking transcribe.cpp Vulkan runtime, driver and GPU device asynchronously...";
 @@ -1433,9 +1448,13 @@
  	{
- $	const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
+ 		const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
  			transcribeDeviceProbeComplete && transcribeDeviceProbeConfirmed;
 +		const bool builtinDirectComputeConfirmed =
 +			plan.selected == WhisperDesktop::EngineKind::BuiltinWhisper &&
-+			WhisperDesktop::BuiltinDirectComputeE
++			WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice(
++				appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) );
+ 		const auto readiness = assessEngineReadiness(
+ 			plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
+-			transcribeProbePassed );
++			transcribeProbePassed, builtinDirectComputeConfirmed );
+ 		if( plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
+ 			!transcribeDeviceProbeComplete )
+ 			status = L"Checking transcribe.cpp Vulkan runtime, driver and GPU device asynchronously...";
