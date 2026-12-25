@@ -1304,3 +1304,12 @@ Patch 86 replay failure and correction (2026-12-24)
 - Root cause is now confirmed in Patch 88 itself: the restored AutoVulkan hunk declared `@@ -1393,5 +1404,9 @@` but its body contained four context lines plus one removed line and four added lines. Its context lines were also missing the required leading unified-diff context marker. Git therefore rejected the patch as corrupt before trying to match source lines. This supersedes the earlier hypothesis that the remaining problem was only duplicate one-line anchors.
 - Corrected the hunk to `@@ -1393,5 +1404,8 @@`, marked all four unchanged context lines correctly, and retained the later explicit-engine hunk after it. Patch-file correction commit: `24450cb83153876b0a5444faf7adb7be54f57d42`.
 - This fixes the diagnosed patch-format defect, but has not yet been validated by a fresh clean replay. Patch 88 remains **not accepted** until Reliability and Build Examples pass on the same resulting commit, including Windows clean replay and tests.
+
+
+## Patch 88 follow-up — clean replay failure on 2026-12-25
+
+- Reliability run #562 (`51757297511`) on `9ed3ab269291acb648c39a7d26e8164e95ae4ce7`: Linux ASan/UBSan passed; Windows clean replay failed while applying Patch 88, before Windows build/test steps.
+- Exact failure: `git apply --check` could not match the AutoVulkan `TranscribeDlg.cpp` hunk at old line 1393. The earlier malformed-hunk issue is fixed; this is a separate hunk-position/context failure.
+- The post-Patch-87 diagnostic shows the first AutoVulkan readiness block at lines 1393–1397 and the explicit-engine block at 1434–1438. Patch 88's preceding BuiltinWhisper hunk adds four lines and the AutoVulkan hunk adds three. The following hunk new-file coordinates were overstated (`+1404` and `+1453`) relative to those cumulative additions.
+- Follow-up commit `f99a03569def45a3de61e653aabf9790532ef7f0` adjusts those new-file hunk coordinates to `+1397` and `+1445`. This is a targeted patch-artifact correction, not yet validated.
+- Patch 88 remains unaccepted. Next: rerun Reliability and Build Examples on the new branch head; inspect the exact clean replay result. Do not advance the roadmap until both same-commit workflows pass.
