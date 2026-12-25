@@ -1278,3 +1278,11 @@ Patch 86 replay failure and correction (2026-12-24)
 - Do not repeat another isolated line-number tweak without proving the post-previous-hunks line position. Better correction: merge the generic readiness-call argument change into a single contextual hunk whose location is calculated after earlier Patch 88 insertions, or redesign the helper so the call-site change is unnecessary. Keep both EngineFallback::None readiness call sites in view; the diagnostic shows two structurally similar calls.
 - Build Examples #174 (https://github.com/soul7hu/WhisperDesktop/actions/runs/51707063964): PASSED. Main Release x64 app/examples, classic whisper.cpp Vulkan tool, isolated transcribe.cpp Vulkan CLI, binary collection, release ZIP packaging and uploads all succeeded. Release attachment step was skipped by workflow design.
 - Patch 88 remains NOT ACCEPTED. Fresh Reliability and Build Examples runs are required on the eventual corrected implementation commit.
+
+
+### Patch 88 replay-coordinate correction — Reliability #552 follow-up (2026-12-25)
+
+- Investigation of Reliability [#552](https://github.com/soul7hu/WhisperDesktop/actions/runs/51707063862) now confirms the exact defect in the final `TranscribeDlg.cpp` hunk. Its old-side anchor at line 1438 is correct, but its new-side coordinate was incorrectly left at 1438 even though earlier hunks in the same file insert 11 lines before it.
+- Exact cumulative delta in Patch 88's `TranscribeDlg.cpp` diff: the include hunk adds 1 line; the readiness-function signature hunk adds 1; the readiness-evidence hunk adds 5; and the explicit built-in readiness branch adds 4. Total prior insertion = +11. Therefore the final one-line replacement must be `@@ -1438,1 +1449,4 @@`, not `@@ -1438,1 +1438,4 @@`.
+- Corrected only that unified-diff new-side coordinate. No application code, readiness semantics, tests, or engine behavior changed. This is a proven cumulative-offset correction from the actual committed hunk bodies, not a speculative line-number adjustment.
+- Validation is pending on the corrected commit. Patch 88 remains unaccepted until clean replay and complete Build Examples both pass on the same implementation commit.
