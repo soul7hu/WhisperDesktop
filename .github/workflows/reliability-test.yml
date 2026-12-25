@@ -396,6 +396,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 91.' }
           Write-Host 'Applied generated Patch 91 from the exact post-Patch-90 source tree.'
 
+          # Patch 92A adds a WTL-free immutable request and strict argument parser.
+          $generatedPatch92 = Join-Path $env:RUNNER_TEMP 'patch92-generated.patch'
+          $generationReport92 = Join-Path $evidenceDir 'patch92-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\\92-headless-job-request-and-cli-parser.patch') --output $generatedPatch92 --report $generationReport92
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 92A from the exact post-Patch-91 source tree.' }
+          Copy-Item $generatedPatch92 (Join-Path $evidenceDir '92-generated-from-post91.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch92
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 92A does not apply to the clean post-Patch-91 worktree.' }
+          git apply --ignore-whitespace $generatedPatch92
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 92A.' }
+          Write-Host 'Applied generated Patch 92A from the exact post-Patch-91 source tree.'
+
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force

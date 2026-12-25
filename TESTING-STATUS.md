@@ -1614,3 +1614,15 @@ The current entry point has no command-line handling: `wWinMain` ignores `lpCmdL
 Patch 92 must first create a WTL-free immutable job request and strict argument parser, then extract a shared runner/event contract used by both GUI and headless execution. The shared runner must retain JobCoordinator cancellation/commit arbitration, the current OutputTransaction, engine planner/adapters, audio verification, Vulkan chunk/resume, model restoration and one-active-GPU-job policy. The first CLI release should run one job per process, use saved model settings unless an explicit model override is provided, never auto-download, avoid MessageBoxes, and return deterministic exit codes. CrispASR remains legacy GUI compatibility and is not added to the first-class bundled/headless engine set.
 
 Planned slices: 92A request/parser + portable tests; 92B shared runner extraction; 92C headless startup/console reporting/exit codes; 92D fake-adapter integration tests and manual Windows/model/GPU/audio validation.
+
+
+## December 25, 2026 — Patch 92A parser tests and replay validation
+
+Patch 92A adds a WTL-free request/parser contract and tests to ManagementLayerTests:
+- Success/default contract; output file and no-output selection.
+- All existing output formats and the four supported first-class engines.
+- Language normalization, translation, explicit model override, custom/disabled VAD, and audio-verification overrides.
+- Help handling, missing required values, unknown options, positional arguments, duplicate flags, paired-option conflicts, invalid formats/engines/languages/paths, CrispASR rejection, input/output path identity, and invalid no-output/replacement combinations.
+
+Reliability workflow now generates the candidate patch against the clean post-Patch-91 worktree and applies it before exact source parity. Both Reliability and Build Examples must pass on the same commit before this stage is accepted. Parser tests do not imply that the headless runtime is implemented.
+

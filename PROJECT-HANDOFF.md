@@ -1578,3 +1578,14 @@ Implementation order:
 4. Patch 92D: fake-adapter integration tests for success, cancellation, failure, no-cue output and preservation of existing output; then manual Windows/model/GPU/audio checks.
 
 Do not implement Patch 92 until the documentation-validation workflows pass on the current exact branch head. The Explorer manual test remains independently pending.
+
+
+## December 25, 2026 — Patch 92A implementation checkpoint
+
+- Patch 92A source is committed in `aacab375...` descendant commits as `HeadlessJobRequest.h`, with portable tests and project registration. It is a pure request/parser layer, not a headless execution path yet.
+- The parser supports explicit input and either output file or no-output, five existing output formats, the four first-class engines, two/three-letter language codes, translation, explicit model override, saved/disabled/custom VAD choice, saved/enabled/disabled audio verification, and explicit replacement.
+- It rejects CrispASR as a headless engine, duplicate/conflicting options, missing values, unknown flags, positional arguments, invalid paths/language/format/engine, same input/output path, and invalid no-output combinations.
+- It preserves saved settings as defaults where the user did not override them and does not download models. Runtime existence/compatibility checks are deliberately deferred to 92C/92D.
+- Reliability workflow has been extended to generate/apply Patch 92A from the exact post-Patch-91 tree and include it in clean source parity.
+- Do not begin 92B until Reliability and Build Examples pass on the same exact source SHA. Patch 92A itself does not change the app startup or GUI worker lifecycle.
+

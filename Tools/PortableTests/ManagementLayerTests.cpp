@@ -1,6 +1,7 @@
 #include "../../Examples/WhisperDesktop/ManagementLayer.h"
 #include "../../Examples/WhisperDesktop/JobQueue.h"
 #include "../../Examples/WhisperDesktop/QueueDropPolicy.h"
+#include "../../Examples/WhisperDesktop/HeadlessJobRequest.h"
 #include "../../Examples/WhisperDesktop/EngineBackend.h"
 #include "../../Examples/WhisperDesktop/EngineBackendSelection.h"
 #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
@@ -13,6 +14,7 @@
 #include "../../Examples/WhisperDesktop/LocalModelImportPolicy.h"
 #include <atomic>
 #include <cstdio>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -1344,6 +1346,103 @@ int main()
 	CHECK( makeQueueDropOutputPath( L"D:\\Audio.Files\\song.live.wav", L"C:\\Out\\chosen.srt", true, L".vtt" ) == L"D:\\Audio.Files\\song.live.vtt" );
 	CHECK( makeQueueDropOutputPath( L"song.wav", L"chosen.srt", false, L"txt" ) == L"song.txt" );
 	CHECK( makeQueueDropOutputPath( L"C:\\Audio\\.hidden.wav", L"C:\\Out\\chosen.srt", false, L".txt" ) == L"C:\\Out\\.hidden.txt" );
+
+	// Patch 92A: the headless request parser is WTL-free and rejects ambiguous options.
+	{
+		using namespace WhisperDesktop::HeadlessJob;
+		auto parse = []( std::initializer_list<const wchar_t*> args, Request& request )
+		{
+			std::vector<const wchar_t*> argv;
+			argv.push_back( L"WhisperDesktop.exe" );
+			argv.insert( argv.end(), args.begin(), args.end() );
+			return parseArguments( static_cast<int>( argv.size() ), argv.data(), request );
+		};
+		Request request;
+		auto result = parse( { L"--input", L"C:\\Audio\\meeting.wav", L"--output", L"C:\\Out\\meeting.srt" }, request );
+		CHECK( result.status == ParseStatus::Success && result.error == ParseError::None );
+		CHECK( request.inputPath == L"C:\\Audio\\meeting.wav" );
+		CHECK( request.outputPath == L"C:\\Out\\meeting.srt" );
+		CHECK( request.outputMode == OutputMode::File && request.outputFormat == OutputFormat::SubRip );
+		CHECK( request.engine == Engine::BuiltinWhisper && request.languageCode == L"en" );
+		CHECK( request.vadMode == VadMode::SavedDefault );
+		CHECK( request.audioVerification == AudioVerification::SavedDefault );
+		CHECK( !request.translate && !request.replaceOutput && request.modelPathOverride.empty() );
+
+		result = parse( { L"--input", L"voice.wav", L"--no-output", L"--engine", L"transcribecpp-vulkan",
+			L"--language", L"FA", L"--translate", L"--no-vad", L"--no-audio-verification" }, request );
+		CHECK( result.status == ParseStatus::Success );
+		CHECK( request.outputMode == OutputMode::None && request.outputPath.empty() );
+		CHECK( request.engine == Engine::TranscribeCppVulkan && request.engineSpecified );
+		CHECK( request.languageCode == L"fa" && request.languageSpecified && request.translate );
+		CHECK( request.vadMode == VadMode::Disabled && request.audioVerification == AudioVerification::Disabled );
+
+		result = parse( { L"--input", L"voice.wav", L"--output", L"voice.vtt", L"--format", L"vtt",
+			L"--engine", L"whispercpp-vulkan", L"--model", L"D:\\Models\\medium.bin",
+			L"--vad-model", L"D:\\Models\\silero_vad.onnx", L"--verify-audio", L"--replace-output" }, request );
+		CHECK( result.status == ParseStatus::Success );
+		CHECK( request.outputFormat == OutputFormat::WebVtt && request.engine == Engine::WhisperCppVulkan );
+		CHECK( request.modelPathOverride == L"D:\\Models\\medium.bin" );
+		CHECK( request.vadMode == VadMode::ExplicitModel && request.vadModelPath == L"D:\\Models\\silero_vad.onnx" );
+		CHECK( request.audioVerification == AudioVerification::Enabled && request.replaceOutput );
+
+		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--format", L"text" }, request );
+		CHECK( result.status == ParseStatus::Success && request.outputFormat == OutputFormat::Text );
+		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--format", L"text-timestamps" }, request );
+		CHECK( result.status == ParseStatus::Success && request.outputFormat == OutputFormat::TextTimestamps );
+		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--format", L"srt-words" }, request );
+		CHECK( result.status == ParseStatus::Success && request.outputFormat == OutputFormat::SubRipWords );
+		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--engine", L"auto-vulkan" }, request );
+		CHECK( result.status == ParseStatus::Success && request.engine == Engine::AutoVulkan );
+
+		result = parse( { L"--help" }, request );
+		CHECK( result.status == ParseStatus::HelpRequested );
+		result = parse( { L"--help", L"--input", L"a.wav" }, request );
+		CHECK( result.error == ParseError::HelpWithOtherArguments );
+		result = parse( { L"--input", L"a.wav" }, request );
+		CHECK( result.error == ParseError::MissingOutputChoice );
+		result = parse( { L"--output", L"a.srt" }, request );
+		CHECK( result.error == ParseError::MissingInput );
+		result = parse( { L"--input", L"a.wav", L"--output" }, request );
+		CHECK( result.error == ParseError::MissingOptionValue );
+		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--mystery" }, request );
+		CHECK( result.error == ParseError::UnknownOption );
+		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"extra" }, request );
+		CHECK( result.error == ParseError::UnexpectedArgument );
+		result = parse( { L"--input", L"a.wav", L"--input", L"b.wav", L"--output", L"b.srt" }, request );
+		CHECK( result.error == ParseError::DuplicateOption );
+		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--no-output" }, request );
+		CHECK( result.error == ParseError::ConflictingOptions );
+		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--translate", L"--no-translate" }, request );
+		CHECK( result.error == ParseError::ConflictingOptions );
+		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--vad-model", L"vad.onnx", L"--no-vad" }, request );
+		CHECK( result.error == ParseError::ConflictingOptions );
+		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--verify-audio", L"--no-audio-verification" }, request );
+		CHECK( result.error == ParseError::ConflictingOptions );
+		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--format", L"none" }, request );
+		CHECK( result.error == ParseError::InvalidFormat );
+		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--engine", L"crispasr" }, request );
+		CHECK( result.error == ParseError::UnsupportedEngine );
+		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--engine", L"cuda" }, request );
+		CHECK( result.error == ParseError::InvalidEngine );
+		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--language", L"fa-IR" }, request );
+		CHECK( result.error == ParseError::InvalidLanguage );
+		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--language", L"1n" }, request );
+		CHECK( result.error == ParseError::InvalidLanguage );
+		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--format", L"srt", L"--no-output" }, request );
+		CHECK( result.error == ParseError::InvalidCombination );
+		result = parse( { L"--input", L"a.wav", L"--no-output", L"--replace-output" }, request );
+		CHECK( result.error == ParseError::InvalidCombination );
+		result = parse( { L"--input", L"a.wav", L"--output", L"a.wav" }, request );
+		CHECK( result.error == ParseError::InputAndOutputAreSame );
+		result = parse( { L"--input", L"C:/Audio/a.wav", L"--output", L"c:\\audio\\A.WAV" }, request );
+		CHECK( result.error == ParseError::InputAndOutputAreSame );
+		result = parse( { L"--input", L"bad|path.wav", L"--output", L"out.srt" }, request );
+		CHECK( result.error == ParseError::InvalidPath );
+		result = parse( { L"--input", L"a.wav", L"--output", L"out.srt", L"--format", L"srt", L"--format", L"vtt" }, request );
+		CHECK( result.error == ParseError::DuplicateOption );
+		result = parse( { L"--input", L"a.wav", L"--output", L"out.srt", L"--model", L"" }, request );
+		CHECK( result.error == ParseError::MissingOptionValue );
+	}
 
 	std::printf( failures ? "%d management tests failed\n" : "All management-layer tests passed\n", failures );
 	return failures ? 1 : 0;

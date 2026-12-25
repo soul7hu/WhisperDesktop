@@ -65,6 +65,7 @@
     </ClInclude>
     <ClInclude Include="JobQueue.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="QueueDropPolicy.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="HeadlessJobRequest.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="TranscribeDlg.h">
       <Filter>Header Files</Filter>
     </ClInclude>

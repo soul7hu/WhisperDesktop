@@ -1558,3 +1558,17 @@ The target is a real non-interactive execution path that reuses the same product
 4. **92D — integration validation:** use fake/injected adapters for deterministic request, progress, cancellation, failure, empty-output and publication tests; add Windows command-line startup/build tests. Real model, real audio and physical GPU checks remain separate manual gates.
 
 Initial headless scope is one job per process. Batch/multi-file command-line scheduling can follow only after one headless job shares the GUI runner safely. Keep the three first-class bundled engines (built-in DirectCompute, classic whisper.cpp Vulkan/GGML, transcribe.cpp Vulkan/GGUF); do not add CrispASR to the standard package or headless first-class engine list. Preserve the existing manual legacy CrispASR GUI path. Do not start implementation until this audit and sequence are reflected in the current branch and the exact-head documentation-validation workflows pass.
+
+
+## December 25, 2026 — Patch 92A implementation: immutable headless request and parser
+
+- Patch 92A introduces `HeadlessJobRequest.h`, a WTL-free C++17 request contract and strict wide-argument parser. It is not yet connected to `wWinMain`; that belongs to the later runtime integration slice.
+- Request captures input/output selection, output format, engine, language, translation, model-path override, VAD choice/model path, audio-verification override and explicit output replacement.
+- Defaults are deliberate: built-in engine, English, SubRip output, saved VAD preference, saved audio-verification preference, translation off, no model override, and no replacement. The caller must explicitly choose either `--output` or `--no-output`.
+- Supported first-class engine names: `builtin`, `auto-vulkan`, `whispercpp-vulkan`, `transcribecpp-vulkan`. CrispASR is explicitly rejected from headless first-class mode; legacy GUI support is unchanged.
+- Supported formats: `text`, `text-timestamps`, `srt`, `vtt`, `srt-words`. `--model` is an explicit path override only; the request contract contains no model-download action.
+- Conflicting, duplicate, unknown, missing-value, malformed language/path, input-equals-output and invalid no-output/replacement combinations are rejected before execution. Parser does not claim that paths exist or that the selected engine/model is compatible; runtime validation remains required.
+- Portable management tests cover success/defaults, all formats/engines, language normalization, explicit model/VAD/audio settings, help, unknown/positional arguments, duplicate and conflicting options, unsupported CrispASR, invalid language/path, output collisions and no-output conflicts.
+- Reliability workflow now reconstructs Patch 92A from the exact clean post-Patch-91 tree using the committed path manifest, applies it, and includes the new source files in source parity checks.
+- Patch 92A does not implement a runner, touch the current GUI transcription lifecycle, or add command-line startup. Next: validate parser and patch replay on both workflows, then record exact evidence before 92B.
+

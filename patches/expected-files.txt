@@ -152,3 +152,7 @@ Examples/WhisperDesktop/Utils/TranslateCheckbox.cpp
 Examples/WhisperDesktop/Utils/LanguageDropdown.h
 
 Examples/WhisperDesktop/QueueDropPolicy.h
+Examples/WhisperDesktop/HeadlessJobRequest.h
+Examples/WhisperDesktop/WhisperDesktop.vcxproj
+Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+Tools/PortableTests/ManagementLayerTests.cpp
