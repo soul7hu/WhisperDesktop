@@ -1438,3 +1438,11 @@ Sequential hunk isolation shows Patch 88's first four TranscribeDlg.cpp hunks ap
 - Build Examples [#222](https://github.com/soul7hu/WhisperDesktop/actions/runs/51800539854) passed on `14702bb31694a56e527a8a106d0817be1cf448a6`.
 - The same #600 preparation run also pushed the canonical Patch 88 generated from the expanded five-file path list. Its follow-up reliability run must validate that committed artifact.
 - Patch 88 remains **not accepted** until a fresh reliability run passes source parity, all Windows regression/build/package checks, and Linux sanitizers, with Build Examples green on the same resulting head.
+
+
+## December 25, 2026 — Follow-up correction to BUILD_DIR workflow fix
+
+- The attempted workflow-scope expression `${{ runner.temp }}` was invalid because the `runner` context is not available in workflow-level `env`. GitHub rejected the workflow before starting the normal reliability job; run [#601](https://github.com/soul7hu/WhisperDesktop/actions/runs/51802911204) failed as a workflow-definition run on commit `f3c3ac6724a5f3274721a4e7257aab0a7215cbf1`.
+- Corrected approach: remove the invalid workflow-level variable and stop relying on `GITHUB_ENV` for `BUILD_DIR`. All later path references now derive directly from `$env:RUNNER_TEMP` plus the fixed `WhisperDesktop-clean-build` folder. This is available inside each running step and avoids cross-step environment propagation.
+- The previous #600 root cause remains: `$env:BUILD_DIR` was null in source parity. No source-replay result was established by #600.
+- Patch 88 remains **not accepted**. Validate the corrected workflow on the new head before interpreting any replay/build results.

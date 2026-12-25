@@ -18,7 +18,6 @@ permissions:
 env:
   CONFIGURATION: Release
   DOTNET_VERSION: 10.0.404
-  BUILD_DIR: ${{ runner.temp }}\\WhisperDesktop-clean-build
 
 jobs:
   build:
@@ -324,7 +323,6 @@ jobs:
           if ($versionResource.Contains('1,11,0,0') -or $versionResource.Contains('1.11.0.0')) {
             throw 'Legacy 1.11.0 version metadata remains in WhisperDesktop.rc.'
           }
-          Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8
 
       - name: Upload Patch 88 preparation evidence
         if: always()
@@ -366,7 +364,7 @@ jobs:
 
           # The build worktree contains temporary patch files and copied docs.
           # Filter by source extension so those helper files do not count as source edits.
-          $buildRoot = $env:BUILD_DIR
+          $buildRoot = (Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build')
           if (-not (Test-Path -LiteralPath (Join-Path $buildRoot '.git'))) {
             throw "Clean build worktree is missing or invalid: $buildRoot"
           }
