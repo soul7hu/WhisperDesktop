@@ -2153,3 +2153,12 @@ Next: investigate a source-backed built-in Whisper DirectCompute readiness signa
 - Correction: remove only that misplaced fifth line. Keep the zero-context hunk at `@@ -1394,0 +1405,4 @@` with exactly four inserted lines. The later hunk remains responsible for changing the readiness call to pass both `transcribeProbePassed` and `builtinDirectComputeConfirmed`. No application logic or tests changed; this fixes the patch file's structure.
 - Build Examples [#171](https://github.com/soul7hu/WhisperDesktop/actions/runs/51705176700), same head, had completed the main Release x64 app/examples and was building the optional classic whisper.cpp Vulkan tool at last check. Final CLI builds and packaging remain pending.
 - Fresh Reliability and Build Examples runs are required on the corrected commit. Patch 88 remains **not accepted** until both pass on the same commit.
+
+
+### Patch 88 replay failure — Reliability #550 (2026-12-25)
+
+- Reliability [#550](https://github.com/soul7hu/WhisperDesktop/actions/runs/51705870235), head `a0b1b0bce065b7f16d94b6085030b82f0245828f`: Windows clean replay failed at Patch 88; Linux ASan/UBSan job `159838027479` passed every portable, management-layer, engine-manifest and Stage 3 suite.
+- The verbose Git diagnostic proves the previous zero-context hunk `@@ -1394,0 +1405,4 @@` was not safe: it applied at line 4406, an offset of 3001 lines, rather than near the intended readiness block. The following contextual hunk then failed to find its expected source block. This is the actual root cause of #550; the earlier explanation that the issue was only a malformed line count was incomplete.
+- Correction: remove the zero-context insertion entirely. Fold the DirectCompute evidence variable into the existing readiness-call hunk, anchored narrowly on the exact source block beginning at `const bool transcribeProbePassed`, verified by the #550 diagnostic at source lines 1434–1438. New hunk header is `@@ -1434,5 +1434,9 @@`; it adds the four-line variable and updates the readiness call in one contextual hunk. No separate unanchored insertion remains.
+- Reliability #550 Windows clean replay failed before compilation; the sanitizer job passed. Build Examples [#172](https://github.com/soul7hu/WhisperDesktop/actions/runs/51705870206) was still in progress at the time of this correction; it must be checked separately.
+- Fresh Reliability and Build Examples runs are required on the corrected commit. Patch 88 remains **not accepted** until both pass on the same commit.
