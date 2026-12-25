@@ -738,16 +738,17 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
      <ClInclude Include="ModelManagerDlg.h" />
      <ClInclude Include="WindowsModelDownloader.h" />
      <ClInclude Include="CaptureDlg.h" />
-@@ -114,6 +116,8 @@
+@@ -114,6 +116,9 @@
      <ClInclude Include="Utils\PendingState.h" />
      <ClInclude Include="Utils\LanguageDropdown.h" />
      <ClInclude Include="LoadModelDlg.h" />
 +    <ClInclude Include="JobQueue.h" />
 +    <ClInclude Include="QueueDropPolicy.h" />
++    <ClInclude Include="HeadlessJobRequest.h" />
      <ClInclude Include="TranscribeDlg.h" />
      <ClInclude Include="EngineBackend.h" />
      <ClInclude Include="EngineBackendSelection.h" />
-@@ -129,6 +133,7 @@
+@@ -129,6 +134,7 @@
      <ClInclude Include="TranscribeCppVulkanEngine.h" />
      <ClInclude Include="TranscribeDeviceProbeRunner.h" />
      <ClInclude Include="TranscribeDeviceProbeState.h" />
@@ -767,16 +768,17 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
      <ClInclude Include="ModelManagerDlg.h"><Filter>Header Files</Filter></ClInclude>
      <ClInclude Include="WindowsModelDownloader.h"><Filter>Header Files</Filter></ClInclude>
      <ClInclude Include="AppState.h">
-@@ -61,6 +63,8 @@
+@@ -61,6 +63,9 @@
      <ClInclude Include="Utils\WTL\atlwinx.h">
        <Filter>Header Files</Filter>
      </ClInclude>
 +    <ClInclude Include="JobQueue.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="QueueDropPolicy.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="HeadlessJobRequest.h"><Filter>Header Files</Filter></ClInclude>
      <ClInclude Include="TranscribeDlg.h">
        <Filter>Header Files</Filter>
      </ClInclude>
-@@ -94,6 +98,9 @@
+@@ -94,6 +99,9 @@
      <ClInclude Include="TranscribeDeviceProbeState.h">
        <Filter>Header Files</Filter>
      </ClInclude>
