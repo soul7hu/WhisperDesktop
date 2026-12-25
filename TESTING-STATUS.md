@@ -1,6 +1,6 @@
 # WhisperDesktop — current testing status
 
-Last reconciled: 2026-12-22  
+Last reconciled: 2026-12-25  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
 Last fully verified source commit: `9e02868c647dde489ae6ea8580a159ff3baa31c0` (Patch 64; workflow #368 succeeded).
@@ -1313,3 +1313,14 @@ Patch 86 replay failure and correction (2026-12-24)
 - The post-Patch-87 diagnostic shows the first AutoVulkan readiness block at lines 1393–1397 and the explicit-engine block at 1434–1438. Patch 88's preceding BuiltinWhisper hunk adds four lines and the AutoVulkan hunk adds three. The following hunk new-file coordinates were overstated (`+1404` and `+1453`) relative to those cumulative additions.
 - Follow-up commit `f99a03569def45a3de61e653aabf9790532ef7f0` adjusts those new-file hunk coordinates to `+1397` and `+1445`. This is a targeted patch-artifact correction, not yet validated.
 - Patch 88 remains unaccepted. Next: rerun Reliability and Build Examples on the new branch head; inspect the exact clean replay result. Do not advance the roadmap until both same-commit workflows pass.
+
+
+## Patch 88 cumulative-offset root cause — Reliability #566 (2026-12-25)
+
+- Reliability [#566](https://github.com/soul7hu/WhisperDesktop/actions/runs/51757690839), candidate head `9b6a703d3213efdd4dc2fd245b3d934e80b2893b`: Windows clean replay failed at Patch 88; Linux portable tests and all ASan/UBSan suites passed. The failure occurred before Windows source-parity, regression, or application-build steps.
+- Exact Git diagnostic: the AutoVulkan hunk failed at `TranscribeDlg.cpp:1393`. The old-side context itself is present. The actual defect was the new-side coordinate: Patch 88's earlier hunks in the same file add 11 lines before this hunk, but its header declared new line 1397 instead of 1404.
+- Verified cumulative accounting: include +1; readiness signature +1; readiness evidence block +5; explicit built-in readiness branch +4 = +11 before old line 1393. The AutoVulkan hunk changes 5 old lines to 8 new lines (+3). Therefore the following explicit-engine hunk at old line 1438 must be new line 1452 (+14 total), not 1445.
+- Corrected Patch 88 headers to `@@ -1393,5 +1404,8 @@` and `@@ -1438,1 +1452,4 @@`. This is a unified-diff coordinate correction only; no application code or readiness behavior changed.
+- The failure pattern exposed a process weakness: Patch 88's hunk coordinates were being edited manually without recomputing the cumulative per-file delta from every preceding hunk. The next step is to validate the full stack from the pinned baseline, and then replace this manual maintenance with deterministic patch regeneration/verification for future source patches.
+- Build Examples [#188](https://github.com/soul7hu/WhisperDesktop/actions/runs/51757690750), same pre-correction head, had passed the main Release x64 app/examples and classic whisper.cpp Vulkan build; isolated transcribe.cpp Vulkan CLI and packaging were still in progress at the time of this record. It does not validate Patch 88 clean replay.
+- Patch 88 remains **not accepted** until Reliability clean replay, all Windows regression tests, both Vulkan CLI builds, and full packaging pass on one identical candidate SHA.
