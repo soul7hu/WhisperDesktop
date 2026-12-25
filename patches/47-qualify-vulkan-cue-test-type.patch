@@ -1,7 +1,0 @@
-diff --git a/Tools/PortableTests/EngineManifestTests.cpp b/Tools/PortableTests/EngineManifestTests.cpp
---- a/Tools/PortableTests/EngineManifestTests.cpp
-+++ b/Tools/PortableTests/EngineManifestTests.cpp
-@@ -199,2 +199,2 @@
--		std::vector<VulkanCli::Cue> srtCues;
-+		std::vector<WhisperDesktop::VulkanCli::Cue> srtCues;
- 		CHECK( parseSrtResult( "", srtCues ) && srtCues.empty() );

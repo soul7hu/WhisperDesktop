@@ -1468,3 +1468,22 @@ Sequential hunk isolation shows Patch 88's first four TranscribeDlg.cpp hunks ap
 - Build Examples #228 (run `51811445196`) reached the main application compile and found three concrete MSVC errors in the new Patch 89 code: `StringFromGUID2` requires a GUID reference, not a pointer; two `makeUtf16` calls passed `std::string` instead of `const char*`. Corrected these exact call sites in the follow-up commit.
 - The Linux management-layer suite passed with the new import-policy tests. No Windows application build or full patch replay is yet accepted.
 - Next gate: run Reliability and Build Examples on the same updated head. Verify canonical Patch 88 replay/parity first, then generated Patch 89 application/parity, and continue through all Windows build/package and Linux sanitizer steps. Patch 89 remains pending.
+
+
+## December 25, 2026 — Patch 89 accepted; sequential queue foundation begins
+
+- Patch 89 is **accepted** on branch test/reliability-patches, commit ef4a947776e80d706de7f3522fd845fac75d3895.
+- Reliability [#607](https://github.com/soul7hu/WhisperDesktop/actions/runs/51811845958) passed both Windows x64 and Linux ASan/UBSan jobs. Windows validated committed Patch 88 replay, generated Patch 89 application, exact source parity, portable/DTW/ATL/shader/editor/application/interop/Vulkan/package checks. Linux ASan/UBSan passed portable, management-layer, engine-manifest and Stage 3 suites.
+- Build Examples [#229](https://github.com/soul7hu/WhisperDesktop/actions/runs/51811845866) passed on the same exact SHA. Patch 89 local .bin/.gguf import, digest-based managed inventory, asynchronous integrity verification and managed-copy-only removal are CI-validated. Full model structure, publisher authenticity and physical GPU loading remain outside that guarantee.
+- The Model Manager lifecycle gate is complete: catalogue download/cancel/use, managed-only removal, explicit local import/verify/use, and manual Browse preservation are implemented. No model is downloaded silently; model weights remain outside the application package.
+- **Next roadmap item:** sequential multi-job queue. Keep one inference job active at a time; each queued item must own an immutable settings snapshot, stable queue identity, independent pending/cancelled/completed/failed status and a reserved output destination. Reuse the existing JobCoordinator, OutputTransaction, engine planner, verification and publication path. Do not introduce parallel GPU jobs or a second transcription implementation.
+- Drag-and-drop is the next intake feature after the queue is integrated and validated. Headless execution follows the same shared job contracts. Windows installation and physical GPU/real-audio validation remain separate release gates.
+
+## Patch 90A — WTL-free sequential queue state foundation (CI pending)
+
+- Add SequentialJobQueue as a WTL-free queue-state model. Each item owns a copied QueueJobSpec; queue IDs are stable UI identities and remain separate from the active JobCoordinator worker ID.
+- Enforce one active queue item, FIFO activation, progress updates scoped to the active queue ID, terminal state transitions, cancellation of pending items and rejection of duplicate output reservations.
+- Keep the existing single-job JobCoordinator as the sole owner of cancellation-versus-commit synchronization. The queue only decides which immutable request is activated next.
+- Portable tests cover FIFO order, exclusive activation, settings snapshot preservation, progress routing, duplicate destination rejection, pending cancellation and terminal states.
+- This is the queue foundation only, not the finished UI queue or crash-recovery journal. Patch 90B will integrate queue capture, UI list/status, sequential dispatch and safe close/cancel behavior. Drag-and-drop remains a later patch.
+- Reliability must regenerate/apply Patch 90 from the exact post-Patch-89 clean tree and prove exact source parity; Linux sanitizer and Windows application/build checks remain pending until the workflow completes.

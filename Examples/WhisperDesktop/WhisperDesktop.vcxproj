@@ -116,6 +116,7 @@
     <ClInclude Include="Utils\PendingState.h" />
     <ClInclude Include="Utils\LanguageDropdown.h" />
     <ClInclude Include="LoadModelDlg.h" />
+    <ClInclude Include="JobQueue.h" />
     <ClInclude Include="TranscribeDlg.h" />
     <ClInclude Include="EngineBackend.h" />
     <ClInclude Include="EngineBackendSelection.h" />

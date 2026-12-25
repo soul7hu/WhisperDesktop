@@ -314,6 +314,19 @@ jobs:
           git apply --ignore-whitespace $generatedPatch89
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 89.' }
           Write-Host 'Applied generated Patch 89 from the exact post-Patch-88 source tree.'
+          
+          # Generate Patch 90 against the exact clean post-Patch-89 tree.
+          $generatedPatch90 = Join-Path $env:RUNNER_TEMP 'patch90-generated.patch'
+          $generationReport90 = Join-Path $evidenceDir 'patch90-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\90-sequential-job-queue-foundation.patch') --output $generatedPatch90 --report $generationReport90
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 90 from the exact post-Patch-89 worktree.' }
+          Copy-Item $generatedPatch90 (Join-Path $evidenceDir '90-generated-from-post89.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch90
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 90 does not apply to the clean post-Patch-89 worktree.' }
+          git apply --ignore-whitespace $generatedPatch90
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 90.' }
+          Write-Host 'Applied generated Patch 90 from the exact post-Patch-89 source tree.'
+
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force

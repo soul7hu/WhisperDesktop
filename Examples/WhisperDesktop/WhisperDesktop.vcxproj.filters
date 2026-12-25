@@ -63,6 +63,7 @@
     <ClInclude Include="Utils\WTL\atlwinx.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="JobQueue.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="TranscribeDlg.h">
       <Filter>Header Files</Filter>
     </ClInclude>

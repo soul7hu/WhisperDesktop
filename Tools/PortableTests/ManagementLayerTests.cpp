@@ -1,4 +1,5 @@
 #include "../../Examples/WhisperDesktop/ManagementLayer.h"
+#include "../../Examples/WhisperDesktop/JobQueue.h"
 #include "../../Examples/WhisperDesktop/EngineBackend.h"
 #include "../../Examples/WhisperDesktop/EngineBackendSelection.h"
 #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
@@ -635,6 +636,43 @@ int main()
 	CHECK( jobs.finishJob( second.id, JobState::Completed ) );
 	CHECK( jobs.snapshot().state == JobState::Completed );
 	CHECK( !jobs.transition( first.id, JobState::Running ) ); // stale events cannot change a newer job
+
+	// Sequential queue snapshots settings per item, rejects destination collisions,
+	// and never exposes two active items.
+	SequentialJobQueue queue;
+	QueueJobSpec queuedA;
+	queuedA.inputPath = L"C:\\audio\\one.wav";
+	queuedA.outputPath = L"C:\\audio\\one.srt";
+	queuedA.outputPathKey = L"c:\\audio\\one.srt";
+	queuedA.language = 7;
+	QueueJobSpec queuedB = queuedA;
+	queuedB.inputPath = L"C:\\audio\\two.wav";
+	queuedB.outputPath = L"C:\\audio\\two.srt";
+	queuedB.outputPathKey = L"c:\\audio\\two.srt";
+	QueueJobSpec duplicateOutput = queuedB;
+	duplicateOutput.inputPath = L"C:\\audio\\other.wav";
+	std::uint64_t queueA = 0, queueB = 0, duplicateId = 0;
+	CHECK( queue.enqueue( queuedA, queueA ) && queueA != 0 );
+	CHECK( queue.enqueue( queuedB, queueB ) && queueB > queueA );
+	CHECK( !queue.enqueue( duplicateOutput, duplicateId ) && duplicateId == 0 );
+	CHECK( queue.start() );
+	QueueItem activeQueueItem;
+	CHECK( queue.beginNext( activeQueueItem ) && activeQueueItem.id == queueA );
+	CHECK( activeQueueItem.request.language == 7 );
+	CHECK( !queue.beginNext( activeQueueItem ) ); // single active item
+	CHECK( queue.updateProgress( queueA, 0.42, 3, L"Transcribing" ) );
+	const auto queueSnapshot = queue.snapshot();
+	CHECK( queueSnapshot.size() == 2 && queueSnapshot[0].progress == 0.42 );
+	CHECK( queue.cancelPending( queueB ) );
+	CHECK( !queue.cancelPending( queueA ) );
+	CHECK( queue.finish( queueA, QueueItemState::Completed, L"Saved" ) );
+	CHECK( queue.activeId() == 0 && queue.pendingCount() == 0 );
+	CHECK( !queue.beginNext( activeQueueItem ) );
+	const auto queueFinished = queue.snapshot();
+	CHECK( queueFinished[0].state == QueueItemState::Completed );
+	CHECK( queueFinished[1].state == QueueItemState::Cancelled );
+	CHECK( isQueueTerminal( QueueItemState::Cancelled ) );
+
 
 	EngineRequest request;
 	request.useVulkan = true;

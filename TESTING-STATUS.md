@@ -1516,3 +1516,12 @@ Patch 86 replay failure and correction (2026-12-24)
 - Build Examples #228 (run `51811445196`) reached the main application compile and found three concrete MSVC errors in the new Patch 89 code: `StringFromGUID2` requires a GUID reference, not a pointer; two `makeUtf16` calls passed `std::string` instead of `const char*`. Corrected these exact call sites in the follow-up commit.
 - The Linux management-layer suite passed with the new import-policy tests. No Windows application build or full patch replay is yet accepted.
 - Next gate: run Reliability and Build Examples on the same updated head. Verify canonical Patch 88 replay/parity first, then generated Patch 89 application/parity, and continue through all Windows build/package and Linux sanitizer steps. Patch 89 remains pending.
+
+
+## December 25, 2026 — Patch 89 accepted; Patch 90A validation pending
+
+- Reliability [#607](https://github.com/soul7hu/WhisperDesktop/actions/runs/51811845958) passed on exact commit ef4a947776e80d706de7f3522fd845fac75d3895: Windows clean Patch 88 replay, generated Patch 89 application, exact source parity, portable logic, DTW, ATL lifetime, DirectCompute shader, transcript editor, application/interop, both Vulkan CLI builds, and packaging; Linux ASan/UBSan portable, management-layer, engine-manifest and Stage 3 tests.
+- Build Examples [#229](https://github.com/soul7hu/WhisperDesktop/actions/runs/51811845866) passed on the same SHA. This closes Patch 89 acceptance. Earlier failed runs #606 and #228 are historical and superseded by #607/#229.
+- Patch 90A adds WTL-free sequential queue state and portable tests. It has not yet been validated. The workflow now generates and applies Patch 90 from the exact clean post-Patch-89 source tree; source parity must include Examples/WhisperDesktop/JobQueue.h, project/filter registration and management-layer tests.
+- Required next gate: inspect the new Reliability and Build Examples runs on one exact commit. If either fails, inspect the failing step/log, fix the root cause and rerun. Do not mark Patch 90A accepted until both are green.
+- Scope boundary: Patch 90A is queue state only. Native UI/dispatch is Patch 90B; drag-and-drop follows the validated queue; headless execution follows the shared queue/job contract. No parallel inference.

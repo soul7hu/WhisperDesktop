@@ -1476,3 +1476,22 @@ Sequential hunk isolation shows Patch 88's first four TranscribeDlg.cpp hunks ap
 - Build Examples #228 (run `51811445196`) reached the main application compile and found three concrete MSVC errors in the new Patch 89 code: `StringFromGUID2` requires a GUID reference, not a pointer; two `makeUtf16` calls passed `std::string` instead of `const char*`. Corrected these exact call sites in the follow-up commit.
 - The Linux management-layer suite passed with the new import-policy tests. No Windows application build or full patch replay is yet accepted.
 - Next gate: run Reliability and Build Examples on the same updated head. Verify canonical Patch 88 replay/parity first, then generated Patch 89 application/parity, and continue through all Windows build/package and Linux sanitizer steps. Patch 89 remains pending.
+
+
+## December 25, 2026 — Patch 89 accepted; current handoff
+
+- Active branch: test/reliability-patches.
+- Accepted commit: ef4a947776e80d706de7f3522fd845fac75d3895.
+- Reliability [#607](https://github.com/soul7hu/WhisperDesktop/actions/runs/51811845958): **success** on that exact SHA. Both Linux ASan/UBSan and Windows clean replay/build/package jobs passed.
+- Build Examples [#229](https://github.com/soul7hu/WhisperDesktop/actions/runs/51811845866): **success** on the same exact SHA.
+- Patch 89 is accepted. It adds user-initiated local GGML/GGUF import by copying to a managed digest-named file, extension/header checks, SHA-256 integrity verification, inventory, Verify and Use, and managed-copy-only removal. The original source is preserved. The check is not publisher authentication, full structural validation or proof of engine compatibility.
+- Model Manager lifecycle is complete for the current roadmap: explicit catalogue download/cancel/use, verified inventory, safe managed-only removal, local import/verify/use and manual Browse preservation. Do not bundle transcription weights or download silently.
+- **Next stage: Patch 90 — sequential multi-job queue.** Use immutable per-item settings snapshots and FIFO sequential execution. Reuse the existing JobCoordinator, engine planning, verification, output transaction and commit boundary. Stable queue IDs must be mapped to the active worker job ID; queued items must not mutate the active worker's shared arguments.
+- Patch 90A adds the portable WTL-free queue state foundation and tests. Patch 90B will add the native queue UI and sequential dispatch. Then add drag-and-drop intake to the same queue; headless jobs follow after that.
+- No parallel inference jobs, engine-manager work, Rust migration, model-weight bundling or CrispASR bundling is in scope. Windows install and physical GPU/real-audio checks remain separate acceptance gates.
+
+## Patch 90A — implementation submitted; CI pending
+
+- Added Examples/WhisperDesktop/JobQueue.h with immutable QueueJobSpec snapshots, stable queue IDs, FIFO activation, one-active-item enforcement, progress updates, terminal states, pending cancellation and duplicate-output reservation checks.
+- Added portable management-layer tests and registered the header in the Windows project/filter list. Added Patch 90 to the clean replay pipeline after generated Patch 89.
+- **Not yet accepted:** require Reliability and Build Examples to pass on the same commit, including generated Patch 90 application, exact source parity, Windows/MSVC and Linux ASan/UBSan.

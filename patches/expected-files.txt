@@ -33,6 +33,7 @@ Examples/WhisperDesktop/ExternalProcessRunner.h
 Examples/WhisperDesktop/GgufCli.h
 Examples/WhisperDesktop/JobJournal.h
 Examples/WhisperDesktop/JobJournalStore.h
+Examples/WhisperDesktop/JobQueue.h
 Examples/WhisperDesktop/JobWorkspace.h
 Examples/WhisperDesktop/LoadModelDlg.cpp
 Examples/WhisperDesktop/LoadModelDlg.h
