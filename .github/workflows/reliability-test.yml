@@ -337,7 +337,29 @@ jobs:
           git apply --ignore-whitespace $generatedPatch89
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 89.' }
           Write-Host 'Applied generated Patch 89 from the exact post-Patch-88 source tree.'
-          
+
+          # Patch 89 restores a legacy bare-CR EOF in TranscribeDlg.h. Normalize it
+          # after Patch 89 so the generated Patch 90 has valid LF-delimited patch records.
+          $queueBaseHeader = Join-Path $buildDir 'Examples\WhisperDesktop\TranscribeDlg.h'
+          $headerBytes = [IO.File]::ReadAllBytes($queueBaseHeader)
+          $normalizedHeader = New-Object System.Collections.Generic.List[byte]
+          for ($i = 0; $i -lt $headerBytes.Length; $i++) {
+            if ($headerBytes[$i] -eq 13) {
+              $normalizedHeader.Add([byte]13)
+              if ($i + 1 -lt $headerBytes.Length -and $headerBytes[$i + 1] -eq 10) {
+                $normalizedHeader.Add([byte]10)
+                $i++
+              }
+              else {
+                $normalizedHeader.Add([byte]10)
+              }
+            }
+            else {
+              $normalizedHeader.Add($headerBytes[$i])
+            }
+          }
+          [IO.File]::WriteAllBytes($queueBaseHeader, $normalizedHeader.ToArray())
+
           # Generate Patch 90 against the exact clean post-Patch-89 tree.
           $generatedPatch90 = Join-Path $env:RUNNER_TEMP 'patch90-generated.patch'
           $generationReport90 = Join-Path $evidenceDir 'patch90-generation-report.json'
