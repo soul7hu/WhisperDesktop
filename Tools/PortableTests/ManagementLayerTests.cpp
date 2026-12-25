@@ -1429,6 +1429,7 @@ int main()
 		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--language", L"1n" }, request );
 		CHECK( result.error == ParseError::InvalidLanguage );
 		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--format", L"srt", L"--no-output" }, request );
+		if( result.error != ParseError::InvalidCombination ) std::printf( "Patch 92A no-output+format error enum: %u\\n", static_cast<unsigned>( result.error ) );
 		CHECK( result.error == ParseError::InvalidCombination );
 		result = parse( { L"--input", L"a.wav", L"--no-output", L"--replace-output" }, request );
 		CHECK( result.error == ParseError::InvalidCombination );
