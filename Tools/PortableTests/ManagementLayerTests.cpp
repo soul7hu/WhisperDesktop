@@ -3,6 +3,7 @@
 #include "../../Examples/WhisperDesktop/QueueDropPolicy.h"
 #include "../../Examples/WhisperDesktop/HeadlessJobRequest.h"
 #include "../../Examples/WhisperDesktop/TranscriptionJobRunner.h"
+#include "../../Examples/WhisperDesktop/EngineExecutionEvents.h"
 #include "../../Examples/WhisperDesktop/EngineBackend.h"
 #include "../../Examples/WhisperDesktop/EngineBackendSelection.h"
 #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
@@ -672,8 +673,18 @@ static void testTranscriptionJobRunner()
 }
 
 
+static void testEngineExecutionEventContract()
+{
+	CHECK( engineCallbackDecision( EngineExecutionState::Running ) == EngineCallbackDecision::Allow );
+	CHECK( engineCallbackDecision( EngineExecutionState::Stopping ) == EngineCallbackDecision::Stop );
+	CHECK( engineCallbackDecision( EngineExecutionState::Idle ) == EngineCallbackDecision::Reject );
+	CHECK( engineCallbackDecision( EngineExecutionState::Committing ) == EngineCallbackDecision::Reject );
+	CHECK( engineCallbackDecision( EngineExecutionState::Invalid ) == EngineCallbackDecision::Reject );
+}
+
 int main()
 {
+	testEngineExecutionEventContract();
 	testTranscriptionJobRunner();
 	testEngineBackendCapabilityContract();
 

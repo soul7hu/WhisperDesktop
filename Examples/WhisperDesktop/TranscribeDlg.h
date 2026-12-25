@@ -14,12 +14,14 @@
 #include "Utils/TranslateCheckbox.h"
 #include "Utils/PendingState.h"
 #include "ManagementLayer.h"
+#include "EngineExecutionEvents.h"
 #include "JobQueue.h"
 
 class TranscribeDlg :
 	public CDialogImpl<TranscribeDlg>,
 	public CWinDataExchange<TranscribeDlg>,
-	public iThreadPoolCallback
+	public iThreadPoolCallback,
+	public WhisperDesktop::IEngineExecutionEvents
 {
 	AppState& appState;
 

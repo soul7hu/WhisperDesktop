@@ -4608,8 +4608,10 @@ inline HRESULT TranscribeDlg::progressCallback( double p ) noexcept
 
 HRESULT __cdecl TranscribeDlg::progressCallbackStatic( double p, Whisper::iContext* ctx, void* pv ) noexcept
 {
-	TranscribeDlg* dlg = (TranscribeDlg*)pv;
-	return dlg->progressCallback( p );
+	auto* events = static_cast<WhisperDesktop::IEngineExecutionEvents*>( pv );
+	if( events == nullptr )
+		return E_POINTER;
+	return static_cast<HRESULT>( events->onProgress( p ) );
 }
 
 namespace
@@ -4824,26 +4826,52 @@ inline HRESULT TranscribeDlg::newSegmentCallback( Whisper::iContext* ctx, uint32
 	return logNewSegments( result, n_new );
 }
 
+std::int32_t TranscribeDlg::onNewSegments( Whisper::iContext* context, std::uint32_t count ) noexcept
+{
+	try { return newSegmentCallback( context, count ); }
+	catch( ... ) { return E_FAIL; }
+}
+
+std::int32_t TranscribeDlg::onProgress( double fraction ) noexcept
+{
+	return progressCallback( fraction );
+}
+
+WhisperDesktop::EngineExecutionState TranscribeDlg::executionState() const noexcept
+{
+	switch( transcribeArgs.visualState.load( std::memory_order_acquire ) )
+	{
+	case eVisualState::Idle: return WhisperDesktop::EngineExecutionState::Idle;
+	case eVisualState::Running: return WhisperDesktop::EngineExecutionState::Running;
+	case eVisualState::Stopping: return WhisperDesktop::EngineExecutionState::Stopping;
+	case eVisualState::Committing: return WhisperDesktop::EngineExecutionState::Committing;
+	default: return WhisperDesktop::EngineExecutionState::Invalid;
+	}
+}
+
 HRESULT __cdecl TranscribeDlg::newSegmentCallbackStatic( Whisper::iContext* ctx, uint32_t n_new, void* user_data ) noexcept
 {
-	TranscribeDlg* dlg = (TranscribeDlg*)user_data;
-	return dlg->newSegmentCallback( ctx, n_new );
+	auto* events = static_cast<WhisperDesktop::IEngineExecutionEvents*>( user_data );
+	if( events == nullptr )
+		return E_POINTER;
+	return static_cast<HRESULT>( events->onNewSegments( ctx, n_new ) );
 }
 
 HRESULT __cdecl TranscribeDlg::encoderBeginCallback( Whisper::iContext* ctx, void* user_data ) noexcept
 {
-	TranscribeDlg* dlg = (TranscribeDlg*)user_data;
-	const eVisualState visualState = dlg->transcribeArgs.visualState.load( std::memory_order_acquire );
-	switch( visualState )
+	auto* events = static_cast<WhisperDesktop::IEngineExecutionEvents*>( user_data );
+	if( events == nullptr )
+		return E_POINTER;
+	switch( events->executionState() )
 	{
-	case eVisualState::Idle:
+	case WhisperDesktop::EngineExecutionState::Idle:
 		return E_NOT_VALID_STATE;
-	case eVisualState::Running:
+	case WhisperDesktop::EngineExecutionState::Running:
 		return S_OK;
-	case eVisualState::Stopping:
+	case WhisperDesktop::EngineExecutionState::Stopping:
 		return S_FALSE;
-	case eVisualState::Committing:
-		return E_UNEXPECTED;
+	case WhisperDesktop::EngineExecutionState::Committing:
+	case WhisperDesktop::EngineExecutionState::Invalid:
 	default:
 		return E_UNEXPECTED;
 	}
