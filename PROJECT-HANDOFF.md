@@ -2014,3 +2014,10 @@ Next: investigate a source-backed built-in Whisper DirectCompute readiness signa
 - The previous Patch 88 corrections (commits `b79a0be89bb654dbb5be603037846822fca2b71e`, `c6dde1a8c55e460ff796c41f86b062e7f98250ac`, `9bc12c62dd57d2cde97c27aee0f27f4b44f70fd1`, `61d33c5b5bbc728c28a587b76beaa43e0d6d21f6`, and `9f22c3d4e4905f3c274f88d1f1a4c2c498234526`) did not resolve the actual Auto-branch context mismatch; #522 also exposed and corrected a malformed hunk count.
 - New correction commit: `2425f5a1c08e629d54892aced4fcae62419b15c4`. Patch 88's two Auto-readiness hunks are now one seven-line-context hunk with old/new anchors 1398/1402. This accounts for the earlier built-in readiness hunk adding four lines before the Auto branch. This is a patch replay correction only; no intended runtime behavior changed.
 - Validation remains pending. Do not mark Patch 88 accepted or advance the architecture stage until a new clean Reliability replay/build and Build Examples pass are recorded.
+
+
+## Patch 88 — latest replay correction
+
+- Reliability #527 failed at `TranscribeDlg.cpp:1398` while applying Patch 88 during clean replay; the sanitizer suite passed. Build Examples #149 passed. The failure remained a patch-context/replay issue, before Windows compilation.
+- Commit `78da9c7adf6d0aaca0e769ad9c48552851188da5` changes the Auto-readiness portion of Patch 88 from one broad hunk to two minimal hunks: insert the built-in DirectCompute evidence calculation adjacent to the existing readiness call, then change only the readiness call's final argument. This avoids depending on the larger Patch 87 context block.
+- Validation is pending. Do not mark Patch 88 accepted or advance the roadmap until the newest Reliability clean replay/Windows build and Build Examples run both pass.
