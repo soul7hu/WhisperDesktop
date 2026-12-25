@@ -256,11 +256,11 @@ jobs:
             $repairSucceeded = $false
             for ($attempt = 1; $attempt -le 3; $attempt++) {
               Write-Host "Patch 88 repair attempt $attempt of 3."
-              git fetch origin "$env:GITHUB_REF_NAME"
+              git -C $env:GITHUB_WORKSPACE fetch origin "$env:GITHUB_REF_NAME"
               if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the latest reliability branch before Patch 88 repair.' }
-              git rebase "origin/$env:GITHUB_REF_NAME"
+              git -C $env:GITHUB_WORKSPACE rebase "origin/$env:GITHUB_REF_NAME"
               if ($LASTEXITCODE -ne 0) {
-                git rebase --abort
+                git -C $env:GITHUB_WORKSPACE rebase --abort
                 throw 'Could not rebase the Patch 88 repair onto the latest reliability branch.'
               }
 
@@ -272,16 +272,16 @@ jobs:
               Copy-Item $generatedPatch $committedPatch -Force
               $latestGeneratedHash = (Get-FileHash -LiteralPath $generatedPatch -Algorithm SHA256).Hash.ToLowerInvariant()
               Write-Host "Latest canonical Patch 88 SHA-256: $latestGeneratedHash"
-              git add -- 'patches/88-builtin-directcompute-readiness-evidence.patch'
-              git diff --cached --quiet
+              git -C $env:GITHUB_WORKSPACE add -- 'patches/88-builtin-directcompute-readiness-evidence.patch'
+              git -C $env:GITHUB_WORKSPACE diff --cached --quiet
               if ($LASTEXITCODE -eq 0) {
                 Write-Host 'Latest branch already contains the canonical Patch 88 artifact.'
                 $repairSucceeded = $true
                 break
               }
-              git commit -m 'Canonicalize Patch 88 from post-Patch-87 source'
+              git -C $env:GITHUB_WORKSPACE commit -m 'Canonicalize Patch 88 from post-Patch-87 source'
               if ($LASTEXITCODE -ne 0) { throw 'Could not commit the regenerated canonical Patch 88 artifact.' }
-              git push origin "HEAD:$env:GITHUB_REF_NAME"
+              git -C $env:GITHUB_WORKSPACE push origin "HEAD:$env:GITHUB_REF_NAME"
               if ($LASTEXITCODE -eq 0) {
                 $repairSucceeded = $true
                 break
