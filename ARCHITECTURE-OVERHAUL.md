@@ -1151,3 +1151,12 @@ Correction commit `78da9c7adf6d0aaca0e769ad9c48552851188da5` splits that change 
 - Corrected Patch 88 hunk headers to `@@ -1393,5 +1397,9 @@` and `@@ -1434,7 +1442,11 @@`. New-side positions include the +4 lines inserted by the earlier BuiltinWhisper hunk. No implementation logic changed.
 - Build Examples #164 (run `51698110535`) on diagnostic commit `9ad54af...` was still running when checked; its result must be verified separately and does not validate the corrected patch.
 - Patch 88 remains pending. Require fresh Reliability and Build Examples runs on the corrected patch commit, both passing, before acceptance.
+
+
+### Patch 88 replay-coordinate correction — Reliability #543 (2026-12-25)
+
+- Reliability [#543](https://github.com/soul7hu/WhisperDesktop/actions/runs/51698749803), commit `0fb5972a11022a1f7d5cf51c7f9e368a4f851c6c`, failed in Windows clean replay at the first Auto-readiness hunk (`TranscribeDlg.cpp:1393)); the Linux portable and ASan/UBSan tests passed. The failure occurred before the Windows application build.
+- The diagnostic source confirmed the old-side hunk starts are correct: the first context line is old line 1393 and the second is old line 1434. The defect was the new-side coordinates, not the old-side anchors.
+- Exact cumulative accounting: before old line 1393, Patch 88 has already inserted 11 lines across its earlier hunks (the include, readiness signature/evidence, and explicit built-in readiness changes). The first Auto hunk therefore belongs at new line 1404, not 1397. That hunk adds another 4 lines, so the second Auto/readiness hunk belongs at new line 1449, not 1442.
+- Corrected headers: `@@ -1393,5 +1404,9 @@` and `@@ -1434,7 +1449,11 @@`. This is a unified-diff coordinate correction only; no application logic, tests, or readiness policy changed.
+- Build Examples #165 (run `51698749766`) was still in progress at the time of this correction; its final outcome must be recorded separately. Patch 88 remains unaccepted until clean replay and complete Build Examples both pass on the same corrected implementation commit.
