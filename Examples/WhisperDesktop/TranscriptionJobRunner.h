@@ -37,7 +37,7 @@ namespace WhisperDesktop
 		static constexpr std::int32_t fail = static_cast<std::int32_t>( 0x80004005u );
 		static constexpr std::int32_t abort = static_cast<std::int32_t>( 0x80004004u );
 		static constexpr std::int32_t notImplemented = static_cast<std::int32_t>( 0x80004001u );
-		static constexpr std::int32_t noData = static_cast<std::int32_t>( 0x800700EAu );
+		static constexpr std::int32_t noData = static_cast<std::int32_t>( 0x800700E8u );
 
 		static void emit( const RunnerServices& services, std::uint64_t id,
 			JobState state, JobEventKind kind, const char* message ) noexcept
