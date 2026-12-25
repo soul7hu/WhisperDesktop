@@ -66,6 +66,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $buildDir = Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build'
+          $evidenceDir = Join-Path $env:RUNNER_TEMP 'patch88-replay-evidence'
+          New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'patches\88-builtin-directcompute-readiness-evidence.patch') (Join-Path $evidenceDir '88-committed.patch') -Force
+          Add-Content -Path $env:GITHUB_ENV -Value "PATCH88_EVIDENCE_DIR=$evidenceDir" -Encoding utf8
           Remove-Item $buildDir -Recurse -Force -ErrorAction SilentlyContinue
           git fetch origin master
           if ($LASTEXITCODE -ne 0) { throw 'Could not fetch master' }
@@ -83,6 +87,7 @@ jobs:
           $scriptDir = Join-Path $buildDir 'scripts'
           New-Item -ItemType Directory -Force -Path $scriptDir | Out-Null
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'scripts\regenerate_patches.py') $scriptDir -Force
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') $scriptDir -Force
 
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'scripts/analyze_srt.py') $scriptDir -Force
           $githubDir = Join-Path $buildDir '.github\workflows'
@@ -224,6 +229,21 @@ jobs:
           Apply-Patch 'patches/85-transcribe-device-probe-contract.patch'
           Apply-Patch 'patches/86-bounded-transcribe-device-probe-runner.patch'
           Apply-Patch 'patches/87-async-transcribe-device-probe-ui.patch'
+          # Generate Patch 88 from the exact post-Patch-87 source tree. The committed
+          # patch is used only to define the intended file list; no hunk offsets or
+          # context are manually edited. The generated candidate is archived for review.
+          $post87Dlg = Join-Path $buildDir 'Examples\WhisperDesktop\TranscribeDlg.cpp'
+          Copy-Item $post87Dlg (Join-Path $evidenceDir 'TranscribeDlg.cpp.post-Patch-87') -Force
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\TranscribeDlg.cpp') (Join-Path $evidenceDir 'TranscribeDlg.cpp.branch-target') -Force
+          git --version | Out-File (Join-Path $evidenceDir 'git-version.txt') -Encoding utf8
+          git config --list --show-origin | Out-File (Join-Path $evidenceDir 'git-config.txt') -Encoding utf8
+          $generatedPatch = Join-Path $env:RUNNER_TEMP 'patch88-generated.patch'
+          $generationReport = Join-Path $evidenceDir 'patch88-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\88-builtin-directcompute-readiness-evidence.patch') --output $generatedPatch --report $generationReport
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate canonical Patch 88 from the post-Patch-87 worktree.' }
+          Copy-Item $generatedPatch (Join-Path $evidenceDir '88-generated-from-post87.patch') -Force
+          Copy-Item $generatedPatch (Join-Path $patchDir '88-builtin-directcompute-readiness-evidence.patch') -Force
+          Write-Host 'Patch 88 candidate regenerated from the exact post-Patch-87 tree; applying canonical generated diff.'
           Apply-Patch 'patches/88-builtin-directcompute-readiness-evidence.patch'
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
@@ -247,6 +267,15 @@ jobs:
             throw 'Legacy 1.11.0 version metadata remains in WhisperDesktop.rc.'
           }
           Add-Content -Path $env:GITHUB_ENV -Value "BUILD_DIR=$buildDir" -Encoding utf8
+
+      - name: Upload Patch 88 preparation evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: patch88-preparation-evidence-${{ github.run_number }}
+          path: ${{ runner.temp }}/patch88-replay-evidence/
+          retention-days: 30
+          if-no-files-found: ignore
 
       - name: Verify the patch set reproduces the branch
         shell: pwsh
