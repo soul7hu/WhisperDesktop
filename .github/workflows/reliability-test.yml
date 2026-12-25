@@ -365,10 +365,13 @@ jobs:
 
           # The build worktree contains temporary patch files and copied docs.
           # Filter by source extension so those helper files do not count as source edits.
-          Set-Location $env:BUILD_DIR
-          $tracked = @(git diff --name-only)
+          $buildRoot = Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build'
+          if (-not (Test-Path -LiteralPath (Join-Path $buildRoot '.git'))) {
+            throw "Clean build worktree is missing or invalid: $buildRoot"
+          }
+          $tracked = @(git -C $buildRoot diff --name-only)
           if ($LASTEXITCODE -ne 0) { throw 'Unable to list tracked changes after patch application.' }
-          $untracked = @(git ls-files --others --exclude-standard)
+          $untracked = @(git -C $buildRoot ls-files --others --exclude-standard)
           if ($LASTEXITCODE -ne 0) { throw 'Unable to list added files after patch application.' }
           $touched = @(($tracked + $untracked) |
             Where-Object { $_ -and (Test-BuildSourcePath $_) } |
