@@ -41,6 +41,7 @@
 #include <cstdio>
 #include <shellapi.h>
 #include <commctrl.h>
+#pragma comment(lib, "Comctl32.lib")
 #include <mmsystem.h>
 #pragma comment(lib, "Shell32.lib")
 #pragma comment(lib, "Winmm.lib")
