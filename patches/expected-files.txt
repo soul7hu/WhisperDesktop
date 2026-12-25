@@ -150,3 +150,5 @@ Examples/WhisperDesktop/Utils/LanguageDropdown.cpp
 Examples/WhisperDesktop/Utils/TranslateCheckbox.h
 Examples/WhisperDesktop/Utils/TranslateCheckbox.cpp
 Examples/WhisperDesktop/Utils/LanguageDropdown.h
+
+Examples/WhisperDesktop/QueueDropPolicy.h

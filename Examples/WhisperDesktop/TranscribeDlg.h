@@ -64,6 +64,7 @@ public:
 		MESSAGE_HANDLER( WM_CALLBACK_STAGE, onCallbackStage )
 		MESSAGE_HANDLER( WM_DEVICE_PROBE, onDeviceProbeComplete )
 		MESSAGE_HANDLER( WM_QUEUE_ADVANCE, onQueueAdvance )
+		MESSAGE_HANDLER( WM_DROPFILES, onDropFiles )
 		MESSAGE_HANDLER( WM_DESTROY, onDeviceProbeDestroy )
 		MSG_WM_CLOSE( onWmClose )
 	END_MSG_MAP()
@@ -122,6 +123,7 @@ private:
 	void refreshQueueList();
 	void startNextQueuedJob();
 	LRESULT onQueueAdvance( UINT, WPARAM, LPARAM, BOOL& );
+	LRESULT onDropFiles( UINT, WPARAM, LPARAM, BOOL& );
 	void transcribeError( LPCTSTR text, HRESULT hr = S_FALSE );
 
 	LRESULT OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );

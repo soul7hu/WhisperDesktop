@@ -384,6 +384,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 90.' }
           Write-Host 'Applied generated Patch 90 from the exact post-Patch-89 source tree.'
 
+          # Generate Patch 91 from the exact clean post-Patch-90 tree.
+          $generatedPatch91 = Join-Path $env:RUNNER_TEMP 'patch91-generated.patch'
+          $generationReport91 = Join-Path $evidenceDir 'patch91-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\91-multifile-drag-drop-queue-intake.patch') --output $generatedPatch91 --report $generationReport91
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 91 from the exact post-Patch-90 worktree.' }
+          Copy-Item $generatedPatch91 (Join-Path $evidenceDir '91-generated-from-post90.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch91
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 91 does not apply to the clean post-Patch-90 worktree.' }
+          git apply --ignore-whitespace $generatedPatch91
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 91.' }
+          Write-Host 'Applied generated Patch 91 from the exact post-Patch-90 source tree.'
+
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force

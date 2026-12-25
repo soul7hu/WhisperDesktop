@@ -1,5 +1,6 @@
 #include "../../Examples/WhisperDesktop/ManagementLayer.h"
 #include "../../Examples/WhisperDesktop/JobQueue.h"
+#include "../../Examples/WhisperDesktop/QueueDropPolicy.h"
 #include "../../Examples/WhisperDesktop/EngineBackend.h"
 #include "../../Examples/WhisperDesktop/EngineBackendSelection.h"
 #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
@@ -1324,6 +1325,25 @@ int main()
  CHECK(parseManagedFileName("local-"+digest+".bin",parsed,f));CHECK(f==FileFormat::ClassicGgml);
  CHECK(!parseManagedFileName("local-"+digest+".exe",parsed,f));CHECK(!parseManagedFileName("local-"+std::string(64,'z')+".bin",parsed,f));
  CHECK(!parseManagedFileName("local-"+std::string(63,'a')+".bin",parsed,f));}
+
+
+	// Explorer queue intake accepts only the same supported media family as the file picker.
+	CHECK( isSupportedQueueDropMediaPath( L"C:\\audio\\meeting.wav" ) );
+	CHECK( isSupportedQueueDropMediaPath( L"C:\\audio\\meeting.WAVE" ) );
+	CHECK( isSupportedQueueDropMediaPath( L"C:\\audio\\meeting.MP3" ) );
+	CHECK( isSupportedQueueDropMediaPath( L"C:\\audio\\meeting.flac" ) );
+	CHECK( isSupportedQueueDropMediaPath( L"C:\\audio\\meeting.wma" ) );
+	CHECK( isSupportedQueueDropMediaPath( L"C:\\audio\\meeting.mp4" ) );
+	CHECK( isSupportedQueueDropMediaPath( L"C:\\audio\\meeting.mpeg4" ) );
+	CHECK( isSupportedQueueDropMediaPath( L"C:\\audio\\meeting.mkv" ) );
+	CHECK( isSupportedQueueDropMediaPath( L"C:\\audio\\meeting.m4a" ) );
+	CHECK( !isSupportedQueueDropMediaPath( L"C:\\audio\\notes.txt" ) );
+	CHECK( !isSupportedQueueDropMediaPath( L"C:\\audio\\meeting" ) );
+	CHECK( maxQueueDropFiles == 100 );
+	CHECK( makeQueueDropOutputPath( L"D:\\Audio.Files\\song.live.wav", L"C:\\Out\\chosen.srt", false, L".srt" ) == L"C:\\Out\\song.live.srt" );
+	CHECK( makeQueueDropOutputPath( L"D:\\Audio.Files\\song.live.wav", L"C:\\Out\\chosen.srt", true, L".vtt" ) == L"D:\\Audio.Files\\song.live.vtt" );
+	CHECK( makeQueueDropOutputPath( L"song.wav", L"chosen.srt", false, L"txt" ) == L"song.txt" );
+	CHECK( makeQueueDropOutputPath( L"C:\\Audio\\.hidden.wav", L"C:\\Out\\chosen.srt", false, L".txt" ) == L"C:\\Out\\.hidden.txt" );
 
 	std::printf( failures ? "%d management tests failed\n" : "All management-layer tests passed\n", failures );
 	return failures ? 1 : 0;

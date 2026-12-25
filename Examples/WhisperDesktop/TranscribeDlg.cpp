@@ -39,6 +39,7 @@
 #include <new>
 #include <cstdio>
 #include <shellapi.h>
+#include <commctrl.h>
 #include <mmsystem.h>
 #pragma comment(lib, "Shell32.lib")
 #pragma comment(lib, "Winmm.lib")
@@ -49,6 +50,20 @@
 
 namespace
 {
+	LRESULT CALLBACK queueListDropSubclassProc(
+		HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR subclassId, DWORD_PTR refData )
+	{
+		if( message == WM_DROPFILES )
+		{
+			HWND parent = reinterpret_cast<HWND>( refData );
+			if( parent && ::IsWindow( parent ) && ::PostMessage( parent, WM_DROPFILES, wParam, 0 ) )
+				return 0;
+			::DragFinish( reinterpret_cast<HDROP>( wParam ) );
+			return 0;
+		}
+		return ::DefSubclassProc( hwnd, message, wParam, lParam );
+	}
+
 	HRESULT writeTranscriptModelCues(
 		const WhisperDesktop::TranscriptModel::Cue* cues, size_t length, CAtlFile& file,
 		WhisperDesktop::TranscriptSerializer::Format format );
@@ -245,6 +260,13 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 {
 	// First DDX call, hooks up variables to controls.
 	DoDataExchange( false );
+	DragAcceptFiles( m_hWnd, TRUE );
+	if( queueList.IsWindow() )
+	{
+		DragAcceptFiles( queueList, TRUE );
+		if( !SetWindowSubclass( queueList, queueListDropSubclassProc, reinterpret_cast<UINT_PTR>( this ), reinterpret_cast<DWORD_PTR>( m_hWnd ) ) )
+			DragAcceptFiles( queueList, FALSE );
+	}
 	engineSelector.AddString( L"Built-in Whisper" );
 	engineSelector.AddString( L"Auto Vulkan (files over 5 minutes)" );
 	engineSelector.AddString( L"whisper.cpp Vulkan (GGML)" );
@@ -1595,6 +1617,12 @@ LRESULT TranscribeDlg::onDeviceProbeComplete(
 LRESULT TranscribeDlg::onDeviceProbeDestroy( UINT, WPARAM, LPARAM, BOOL& handled )
 {
 	handled = FALSE;
+	DragAcceptFiles( m_hWnd, FALSE );
+	if( queueList.IsWindow() )
+	{
+		RemoveWindowSubclass( queueList, queueListDropSubclassProc, reinterpret_cast<UINT_PTR>( this ) );
+		DragAcceptFiles( queueList, FALSE );
+	}
 	// WM_DESTROY runs while the dialog object and its HWND are still valid.
 	// Cancel the bounded child and join before the dialog can be torn down.
 	cancelTranscribeDeviceProbe();
@@ -1793,6 +1821,216 @@ void TranscribeDlg::onAddToQueue()
 	}
 	refreshQueueList();
 	resultSummary.SetWindowText( L"Job added to the sequential queue. Start Queue when you are ready." );
+}
+
+LRESULT TranscribeDlg::onDropFiles( UINT, WPARAM wParam, LPARAM, BOOL& handled )
+{
+	handled = TRUE;
+	const HDROP drop = reinterpret_cast<HDROP>( wParam );
+	struct DropFinish
+	{
+		HDROP handle;
+		~DropFinish() { if( handle ) DragFinish( handle ); }
+	} finish{ drop };
+
+	if( transcribeArgs.visualState.load( std::memory_order_acquire ) != eVisualState::Idle )
+	{
+		resultSummary.SetWindowText( L"Wait for the active transcription to finish before adding dropped files." );
+		return 0;
+	}
+
+	const UINT count = DragQueryFileW( drop, 0xFFFFFFFFu, nullptr, 0 );
+	if( count == 0 )
+	{
+		resultSummary.SetWindowText( L"No files were received from the drop." );
+		return 0;
+	}
+	if( count > WhisperDesktop::maxQueueDropFiles )
+	{
+		CString message;
+		message.Format( L"This drop contains %u files. Drop no more than %u files at a time.",
+			count, static_cast<unsigned>( WhisperDesktop::maxQueueDropFiles ) );
+		transcribeError( message );
+		return 0;
+	}
+
+	const auto choice = selectedEngineChoice();
+	if( choice == WhisperDesktop::EngineChoice::CrispAsr )
+	{
+		transcribeError( L"CrispASR is not supported by the sequential queue. Choose one of the three Whisper engines." );
+		return 0;
+	}
+	if( appState.model == nullptr )
+	{
+		transcribeError( L"No Whisper model is loaded. Load a model before dropping files into the queue." );
+		return 0;
+	}
+	const uint32_t language = languageSelector.selectedLanguage();
+	const bool translate = cbTranslate.checked();
+	if( isInvalidTranslate( m_hWnd, language, translate ) )
+		return 0;
+	const int formatIndex = transcribeOutFormat.GetCurSel();
+	if( formatIndex < 0 )
+	{
+		transcribeError( L"Select an output format before dropping files into the queue." );
+		return 0;
+	}
+	const bool useInputFolderForOutput = useInputFolder.GetCheck() == BST_CHECKED;
+	CString outputBase;
+	transcribeOutputPath.GetWindowText( outputBase );
+	if( formatIndex != static_cast<int>( eOutputFormat::None ) &&
+		!useInputFolderForOutput && outputBase.IsEmpty() )
+	{
+		transcribeError( L"Choose an output file or enable 'Place that file to the input folder' before dropping multiple files." );
+		return 0;
+	}
+	const bool useVad = vadEnabled.GetCheck() == BST_CHECKED;
+	CString vadPath;
+	vadModelPath.GetWindowText( vadPath );
+	if( useVad && ( vadPath.IsEmpty() || !PathFileExists( vadPath ) ) )
+	{
+		transcribeError( L"Silero VAD model not found. Select the silero_vad.onnx model file." );
+		return 0;
+	}
+	const auto profile = WhisperDesktop::resolveVulkanOptionsProfile( choice, inspectWhisperModelFormat( appState.source.path ) );
+	WhisperDesktop::QueueJobSpec baseRequest;
+	baseRequest.language = language;
+	baseRequest.translate = translate;
+	baseRequest.verifyAudio = appState.dwordLoad( L"audioVerify", 1u ) != 0;
+	baseRequest.outputFormat = static_cast<std::uint32_t>( formatIndex );
+	baseRequest.engineChoice = choice;
+	baseRequest.useVad = useVad;
+	baseRequest.vadModelPath.assign( (LPCWSTR)vadPath, static_cast<size_t>( vadPath.GetLength() ) );
+	if( const wchar_t* key = WhisperDesktop::vulkanThreadsSettingKey( profile ) )
+		baseRequest.vulkanThreads = appState.dwordLoad( key, 0u );
+	if( const wchar_t* key = WhisperDesktop::vulkanDeviceSettingKey( profile ) )
+	{
+		const uint32_t device = appState.dwordLoad( key, 0xFFFFFFFFu );
+		baseRequest.vulkanDevice = device == 0xFFFFFFFFu ? -1 : static_cast<int32_t>( device );
+	}
+
+	auto makeOutputKey = []( const CString& path, std::wstring& key ) -> bool
+	{
+		wchar_t fullPath[32768]{};
+		const DWORD length = GetFullPathNameW( path, static_cast<DWORD>( std::size( fullPath ) ), fullPath, nullptr );
+		if( length == 0 || length >= std::size( fullPath ) )
+			return false;
+		key.assign( fullPath, length );
+		CharLowerBuffW( key.data(), static_cast<DWORD>( key.size() ) );
+		return true;
+	};
+	auto isReserved = [this]( const std::wstring& key )
+	{
+		for( const auto& item : jobQueue.snapshot() )
+			if( ( item.state == WhisperDesktop::QueueItemState::Pending ||
+				item.state == WhisperDesktop::QueueItemState::Running ) &&
+				item.request.outputFormat != static_cast<std::uint32_t>( eOutputFormat::None ) &&
+				item.request.outputPathKey == key )
+				return true;
+		return false;
+	};
+
+	unsigned added = 0, skipped = 0;
+	CString firstError;
+	for( UINT index = 0; index < count; ++index )
+	{
+		const UINT chars = DragQueryFileW( drop, index, nullptr, 0 );
+		if( chars == 0 )
+		{
+			++skipped;
+			continue;
+		}
+		std::wstring nativePath( static_cast<size_t>( chars ) + 1, L'\0' );
+		const UINT copied = DragQueryFileW( drop, index, nativePath.data(), chars + 1 );
+		if( copied == 0 )
+		{
+			++skipped;
+			continue;
+		}
+		nativePath.resize( copied );
+		if( !WhisperDesktop::isSupportedQueueDropMediaPath( nativePath ) )
+		{
+			++skipped;
+			continue;
+		}
+		const DWORD attributes = GetFileAttributesW( nativePath.c_str() );
+		if( attributes == INVALID_FILE_ATTRIBUTES || ( attributes & FILE_ATTRIBUTE_DIRECTORY ) != 0 )
+		{
+			++skipped;
+			continue;
+		}
+
+		WhisperDesktop::QueueJobSpec request = baseRequest;
+		request.inputPath = nativePath;
+		request.replaceOutput = false;
+		if( request.outputFormat != static_cast<std::uint32_t>( eOutputFormat::None ) )
+		{
+			const std::wstring outputExtension = outputExtensionForFormat( formatIndex, false );
+			const std::wstring baseOutput = WhisperDesktop::makeQueueDropOutputPath(
+				nativePath, std::wstring( (LPCWSTR)outputBase, static_cast<size_t>( outputBase.GetLength() ) ),
+				useInputFolderForOutput, outputExtension );
+			if( baseOutput.empty() )
+			{
+				++skipped;
+				if( firstError.IsEmpty() ) firstError = L"Could not derive an output filename for a dropped file.";
+				continue;
+			}
+			bool queued = false;
+			for( unsigned suffix = 0; suffix <= 10000; ++suffix )
+			{
+				const std::wstring candidate = suffix == 0
+					? baseOutput : WhisperDesktop::withNumberedSuffix( baseOutput, suffix );
+				CString output( candidate.c_str() );
+				std::wstring key;
+				if( !makeOutputKey( output, key ) )
+				{
+					if( firstError.IsEmpty() ) firstError = L"Unable to normalize a dropped file's output path.";
+					break;
+				}
+				if( PathFileExists( output ) || isReserved( key ) )
+					continue;
+				request.outputPath = candidate;
+				request.outputPathKey = key;
+				std::uint64_t id = 0;
+				if( jobQueue.enqueue( request, id ) )
+				{
+					queued = true;
+					break;
+				}
+			}
+			if( queued )
+				++added;
+			else
+			{
+				++skipped;
+				if( firstError.IsEmpty() ) firstError = L"Could not reserve a unique output filename for one of the dropped files.";
+			}
+		}
+		else
+		{
+			std::uint64_t id = 0;
+			if( jobQueue.enqueue( request, id ) ) ++added;
+			else
+			{
+				++skipped;
+				if( firstError.IsEmpty() ) firstError = L"A dropped file could not be added to the queue.";
+			}
+		}
+	}
+
+	refreshQueueList();
+	CString summary;
+	summary.Format( L"Added %u of %u dropped files to the sequential queue; skipped %u. Jobs will run one at a time.",
+		added, count, skipped );
+	if( !firstError.IsEmpty() )
+	{
+		summary += L"\n";
+		summary += firstError;
+	}
+	if( added == 0 && skipped == 0 )
+		summary = L"No supported audio files were added.";
+	resultSummary.SetWindowText( summary );
+	return 0;
 }
 
 void TranscribeDlg::onCancelQueuedItem()
