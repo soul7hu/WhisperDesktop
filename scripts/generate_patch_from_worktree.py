@@ -35,6 +35,7 @@ def main() -> int:
     parser.add_argument("--manifest-patch", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--report", required=True, type=Path)
+    parser.add_argument("--allow-empty", action="store_true", help="Write an empty patch when all manifest paths already match the target tree.")
     args = parser.parse_args()
 
     manifest_text = args.manifest_patch.read_text(encoding="utf-8")
@@ -95,7 +96,7 @@ def main() -> int:
             "new_line_endings": endings(new_bytes),
         })
 
-    if not chunks:
+    if not chunks and not args.allow_empty:
         raise SystemExit("Patch 88 generated no changes; refusing an empty candidate")
 
     output_bytes = "".join(chunks).encode("utf-8", errors="surrogateescape")
