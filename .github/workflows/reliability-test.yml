@@ -106,6 +106,25 @@ jobs:
           foreach ($relative in @('Whisper/Whisper/ModelImpl.h', 'Whisper/Whisper/WhisperContext.cpp', 'Whisper/Whisper/WhisperModel.h', 'Examples/WhisperDesktop/TranscribeDlg.h')) {
             $path = Join-Path $buildDir $relative
             $bytes = [IO.File]::ReadAllBytes($path)
+            # Normalize any bare CR to CRLF without rewriting BOMs or existing CRLF pairs.
+            $normalized = New-Object System.Collections.Generic.List[byte]
+            for ($i = 0; $i -lt $bytes.Length; $i++) {
+              if ($bytes[$i] -eq 13) {
+                $normalized.Add([byte]13)
+                if ($i + 1 -lt $bytes.Length -and $bytes[$i + 1] -eq 10) {
+                  $normalized.Add([byte]10)
+                  $i++
+                }
+                else {
+                  $normalized.Add([byte]10)
+                }
+              }
+              else {
+                $normalized.Add($bytes[$i])
+              }
+            }
+            $bytes = $normalized.ToArray()
+            [IO.File]::WriteAllBytes($path, $bytes)
             if ($bytes.Length -gt 0 -and $bytes[$bytes.Length - 1] -ne 10) {
               $extended = New-Object byte[] ($bytes.Length + 1)
               [Array]::Copy($bytes, $extended, $bytes.Length)
