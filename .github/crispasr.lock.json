@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "repository": "CrispStrobe/CrispASR",
+  "version": "0.8.61",
+  "tag": "v0.8.61",
+  "asset": "crispasr-windows-x86_64-vulkan.zip",
+  "assetSizeBytes": 38348609,
+  "sha256": "528de6bcf1c98691a7c6900ab2599c194725b62613b77429ea534b43b70a8071",
+  "architecture": "windows-x86_64",
+  "gpuBackend": "Vulkan"
+}

@@ -1,0 +1,340 @@
+diff --git a/Examples/WhisperDesktop/CrispAsrCommand.h b/Examples/WhisperDesktop/CrispAsrCommand.h
+--- a/Examples/WhisperDesktop/CrispAsrCommand.h
++++ b/Examples/WhisperDesktop/CrispAsrCommand.h
+@@ -48,8 +48,52 @@
+ 		bool verbose = false;
+ 		std::wstring extraFlags;
+ 	};
+ 
++	
++	enum class SettingsError : std::uint8_t
++	{
++		None,
++		AutomaticModelDownloadDisabled
++	};
++
++	struct StoredSettings
++	{
++		std::wstring model;
++		std::wstring backend;
++		std::wstring language;
++		std::wstring threads;
++		std::wstring quantization;
++		std::wstring gpuBackend;
++		std::wstring device;
++		std::wstring aligner;
++		std::wstring chunkSeconds;
++		std::wstring beamSize;
++		std::wstring temperature;
++		std::wstring vadModel;
++		std::wstring hotwords;
++		std::wstring extraFlags;
++		bool autoDownload = false;
++		bool useVad = false;
++		bool splitPunct = true;
++		bool warmup = false;
++		bool forceAligner = false;
++		bool noFallback = false;
++		bool flashAttention = false;
++		bool strictPipeline = false;
++		bool verbose = false;
++		bool noGpu = false;
++	};
++
++	struct ResolvedSettings
++	{
++		SettingsError error = SettingsError::None;
++		Options options;
++		std::wstring alignerPath;
++		std::wstring vadModelPath;
++		std::wstring hotwordsText;
++	};
++
+ 	// The application historically treats these two registry values as
+ 	// case-insensitive ASCII keywords (CString::CompareNoCase semantics).
+ 	inline bool equalsAsciiNoCase( const std::wstring& value, const wchar_t* expected ) noexcept
+ 	{
+@@ -67,8 +111,61 @@
+ 		}
+ 		return index == value.size() && expected[ index ] == L'\0';
+ 	}
+ 
++
++	inline std::wstring normalizeExtraFlags( std::wstring value )
++	{
++		for( auto& character : value )
++			if( character == L'\r' || character == L'\n' )
++				character = L' ';
++		const std::size_t first = value.find_first_not_of( L" \t\v\f" );
++		if( first == std::wstring::npos )
++			return {};
++		const std::size_t last = value.find_last_not_of( L" \t\v\f" );
++		return value.substr( first, last - first + 1 );
++	}
++
++	inline ResolvedSettings resolveSettings( const StoredSettings& stored )
++	{
++		ResolvedSettings result;
++		auto& options = result.options;
++		options.model = stored.model.empty() ? L"auto" : stored.model;
++		options.backend = stored.backend.empty() ? L"parakeet" : stored.backend;
++		options.language = stored.language.empty() ? L"auto" : stored.language;
++		options.threads = stored.threads.empty() ? L"4" : stored.threads;
++		options.autoDownload = stored.autoDownload;
++		options.quantization = stored.quantization;
++		options.gpuBackend = stored.gpuBackend.empty() ? L"auto" : stored.gpuBackend;
++		options.device = stored.device;
++		options.useVad = stored.useVad;
++		options.splitPunct = stored.splitPunct;
++		options.warmup = stored.warmup;
++		options.forceAligner = stored.forceAligner;
++		options.chunkSeconds = stored.chunkSeconds;
++		options.beamSize = stored.beamSize;
++		options.temperature = stored.temperature;
++		options.noFallback = stored.noFallback;
++		options.flashAttention = stored.flashAttention;
++		options.strictPipeline = stored.strictPipeline;
++		options.verbose = stored.verbose;
++		options.noGpu = stored.noGpu;
++		options.extraFlags = normalizeExtraFlags( stored.extraFlags );
++
++		const bool automaticBackend = equalsAsciiNoCase( options.backend, L"auto" );
++		const bool automaticModel = equalsAsciiNoCase( options.model, L"auto" );
++		if( automaticBackend && automaticModel )
++			options.backend = L"parakeet"; // Registry auto-download requires a concrete backend.
++		options.includeBackend = !automaticBackend || automaticModel;
++
++		result.alignerPath = stored.aligner;
++		result.vadModelPath = stored.vadModel;
++		result.hotwordsText = stored.hotwords;
++		if( automaticModel && !options.autoDownload )
++			result.error = SettingsError::AutomaticModelDownloadDisabled;
++		return result;
++	}
++
+ 	inline std::wstring buildCommandLine( const Options& options )
+ 	{
+ 		std::wstring command = VulkanCli::quoteArgument( options.executable );
+ 		auto addFlag = [&]( const wchar_t* flag )
+
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -3393,47 +3393,56 @@
+ 		transcribeArgs.errorMessage=L"Could not prepare the audio file for CrispASR.";
+ 		return wavHr;
+ 	}
+ 
+-	CString model=appState.stringLoad(L"crispAsrModel"); if(model.IsEmpty()) model=L"auto";
+-	CString backend=appState.stringLoad(L"crispAsrBackend"); if(backend.IsEmpty()) backend=L"parakeet";
+-	const bool automaticBackend = backend.CompareNoCase( L"auto" ) == 0;
+-	const bool autoModel = model.CompareNoCase( L"auto" ) == 0;
+-	if( automaticBackend && autoModel )
+-		backend = L"parakeet"; // CrispASR requires a concrete backend for registry auto-downloads.
+-	CString quant=appState.stringLoad(L"crispAsrQuant");
+-	CString threads=appState.stringLoad(L"crispAsrThreads"); if(threads.IsEmpty()) threads=L"4";
+-	CString gpu=appState.stringLoad(L"crispAsrGpu"); if(gpu.IsEmpty()) gpu=L"auto";
+-	CString device=appState.stringLoad(L"crispAsrDevice");
+-	CString aligner=appState.stringLoad(L"crispAsrAligner");
+-	CString chunks=appState.stringLoad(L"crispAsrChunkSeconds");
+-	CString beam=appState.stringLoad(L"crispAsrBeamSize");
+-	CString temperature=appState.stringLoad(L"crispAsrTemperature");
+-	CString vadModel=appState.stringLoad(L"crispAsrVadModel");
+-	CString hotwords=appState.stringLoad(L"crispAsrHotwords");
+-	CString extra=appState.stringLoad(L"crispAsrExtraFlags");
+-	const bool autoDownload=appState.dwordLoad( L"crispAsrAutoDownload", 0u )!=0;
+-	const bool useVad=appState.dwordLoad(L"crispAsrVad",0u)!=0;
+-	const bool splitPunct=appState.dwordLoad(L"crispAsrSplitPunct",1u)!=0;
+-	const bool warmup=appState.dwordLoad(L"crispAsrWarmup",0u)!=0;
+-	const bool forceAligner=appState.dwordLoad(L"crispAsrForceAligner",0u)!=0;
+-	const bool noFallback=appState.dwordLoad(L"crispAsrNoFallback",0u)!=0;
+-	const bool flashAttention=appState.dwordLoad(L"crispAsrFlashAttention",0u)!=0;
+-	const bool strictPipeline=appState.dwordLoad(L"crispAsrStrictPipeline",0u)!=0;
+-	const bool verbose=appState.dwordLoad(L"crispAsrVerbose",0u)!=0;
+-	const bool noGpu=appState.dwordLoad(L"crispAsrNoGpu",0u)!=0;
+-	if(model.CompareNoCase(L"auto")==0&&!autoDownload)
++	auto loadTextSetting = [&]( const wchar_t* key )
+ 	{
+-		transcribeArgs.errorMessage=L"Model is set to auto, but model downloads are disabled.";
++		const CString value = appState.stringLoad( key );
++		return std::wstring( (LPCWSTR)value, static_cast<std::size_t>( value.GetLength() ) );
++	};
++	WhisperDesktop::CrispAsrCommand::StoredSettings storedSettings;
++	storedSettings.model = loadTextSetting( L"crispAsrModel" );
++	storedSettings.backend = loadTextSetting( L"crispAsrBackend" );
++	storedSettings.language = loadTextSetting( L"crispAsrLanguage" );
++	storedSettings.threads = loadTextSetting( L"crispAsrThreads" );
++	storedSettings.quantization = loadTextSetting( L"crispAsrQuant" );
++	storedSettings.gpuBackend = loadTextSetting( L"crispAsrGpu" );
++	storedSettings.device = loadTextSetting( L"crispAsrDevice" );
++	storedSettings.aligner = loadTextSetting( L"crispAsrAligner" );
++	storedSettings.chunkSeconds = loadTextSetting( L"crispAsrChunkSeconds" );
++	storedSettings.beamSize = loadTextSetting( L"crispAsrBeamSize" );
++	storedSettings.temperature = loadTextSetting( L"crispAsrTemperature" );
++	storedSettings.vadModel = loadTextSetting( L"crispAsrVadModel" );
++	storedSettings.hotwords = loadTextSetting( L"crispAsrHotwords" );
++	storedSettings.extraFlags = loadTextSetting( L"crispAsrExtraFlags" );
++	storedSettings.autoDownload = appState.dwordLoad( L"crispAsrAutoDownload", 0u ) != 0;
++	storedSettings.useVad = appState.dwordLoad( L"crispAsrVad", 0u ) != 0;
++	storedSettings.splitPunct = appState.dwordLoad( L"crispAsrSplitPunct", 1u ) != 0;
++	storedSettings.warmup = appState.dwordLoad( L"crispAsrWarmup", 0u ) != 0;
++	storedSettings.forceAligner = appState.dwordLoad( L"crispAsrForceAligner", 0u ) != 0;
++	storedSettings.noFallback = appState.dwordLoad( L"crispAsrNoFallback", 0u ) != 0;
++	storedSettings.flashAttention = appState.dwordLoad( L"crispAsrFlashAttention", 0u ) != 0;
++	storedSettings.strictPipeline = appState.dwordLoad( L"crispAsrStrictPipeline", 0u ) != 0;
++	storedSettings.verbose = appState.dwordLoad( L"crispAsrVerbose", 0u ) != 0;
++	storedSettings.noGpu = appState.dwordLoad( L"crispAsrNoGpu", 0u ) != 0;
++
++	auto resolvedSettings = WhisperDesktop::CrispAsrCommand::resolveSettings( storedSettings );
++	if( resolvedSettings.error == WhisperDesktop::CrispAsrCommand::SettingsError::AutomaticModelDownloadDisabled )
++	{
++		transcribeArgs.errorMessage = L"Model is set to auto, but model downloads are disabled.";
+ 		return E_INVALIDARG;
+ 	}
+-	std::wstring modelArg((LPCWSTR)model,(size_t)model.GetLength());
++	CString model( resolvedSettings.options.model.c_str() );
++	CString vadModel( resolvedSettings.vadModelPath.c_str() );
++	CString aligner( resolvedSettings.alignerPath.c_str() );
++	std::wstring modelArg = resolvedSettings.options.model;
++	std::wstring vadArg;
++	std::wstring alignerArg;
+ 	if(PathFileExists(model)&&!toShortAnsiPath(model,modelArg))
+ 	{
+ 		transcribeArgs.errorMessage=L"Model path needs an ASCII short path for CrispASR.";
+ 		return HRESULT_FROM_WIN32(ERROR_INVALID_NAME);
+ 	}
+-	std::wstring vadArg;
+ 	if(!vadModel.IsEmpty())
+ 	{
+ 		if(PathFileExists(vadModel))
+ 		{
+@@ -3444,9 +3453,8 @@
+ 			}
+ 		}
+ 		else vadArg.assign((LPCWSTR)vadModel,(size_t)vadModel.GetLength());
+ 	}
+-	std::wstring alignerArg;
+ 	if(!aligner.IsEmpty())
+ 	{
+ 		if(PathFileExists(aligner))
+ 		{
+@@ -3457,54 +3465,27 @@
+ 			}
+ 		}
+ 		else alignerArg.assign((LPCWSTR)aligner,(size_t)aligner.GetLength());
+ 	}
+-	extra.Replace(L'\r',L' ');
+-	extra.Replace(L'\n',L' ');
+-	extra.Trim();
+ 
+-	CString language=appState.stringLoad(L"crispAsrLanguage"); if(language.IsEmpty()) language=L"auto";
+-	WhisperDesktop::CrispAsrCommand::Options commandOptions;
+-	commandOptions.executable = std::wstring((LPCWSTR)exe,(size_t)exe.GetLength());
+-	commandOptions.includeBackend = !automaticBackend || autoModel;
+-	commandOptions.backend = std::wstring((LPCWSTR)backend,(size_t)backend.GetLength());
++	WhisperDesktop::CrispAsrCommand::Options commandOptions = std::move( resolvedSettings.options );
++	commandOptions.executable = std::wstring( (LPCWSTR)exe, static_cast<std::size_t>( exe.GetLength() ) );
+ 	commandOptions.model = modelArg;
+-	commandOptions.input = L"input.wav";
+-	commandOptions.language = std::wstring((LPCWSTR)language,(size_t)language.GetLength());
+-	commandOptions.threads = std::wstring((LPCWSTR)threads,(size_t)threads.GetLength());
+-	commandOptions.autoDownload = autoDownload;
+-	commandOptions.quantization = std::wstring((LPCWSTR)quant,(size_t)quant.GetLength());
+-	commandOptions.noGpu = noGpu;
+-	commandOptions.gpuBackend = std::wstring((LPCWSTR)gpu,(size_t)gpu.GetLength());
+-	commandOptions.device = std::wstring((LPCWSTR)device,(size_t)device.GetLength());
+-	commandOptions.useVad = useVad;
+ 	commandOptions.vadModel = vadArg;
+-	commandOptions.splitPunct = splitPunct;
+-	commandOptions.warmup = warmup;
+ 	commandOptions.aligner = alignerArg;
+-	commandOptions.forceAligner = forceAligner;
+-	commandOptions.chunkSeconds = std::wstring((LPCWSTR)chunks,(size_t)chunks.GetLength());
+-	commandOptions.beamSize = std::wstring((LPCWSTR)beam,(size_t)beam.GetLength());
+-	commandOptions.temperature = std::wstring((LPCWSTR)temperature,(size_t)temperature.GetLength());
+-	commandOptions.noFallback = noFallback;
+-	commandOptions.flashAttention = flashAttention;
+-	commandOptions.strictPipeline = strictPipeline;
+-	commandOptions.outputPrefix = L"out";
+-	commandOptions.verbose = verbose;
+-	commandOptions.extraFlags = std::wstring((LPCWSTR)extra,(size_t)extra.GetLength());
+-	if(!hotwords.IsEmpty())
++	if( !resolvedSettings.hotwordsText.empty() )
+ 	{
+-		HRESULT hr=writeCrispUtf8File(folder.path+L"hotwords.txt",hotwords);
+-		if(FAILED(hr)) {transcribeArgs.errorMessage=L"Could not write UTF-8 hotwords file.";return hr;}
+-		commandOptions.hotwordsFile=L"hotwords.txt";
++		HRESULT hr = writeCrispUtf8File( folder.path + L"hotwords.txt", CString( resolvedSettings.hotwordsText.c_str() ) );
++		if( FAILED( hr ) ) { transcribeArgs.errorMessage = L"Could not write UTF-8 hotwords file."; return hr; }
++		commandOptions.hotwordsFile = L"hotwords.txt";
+ 	}
+-	switch(format)
++	switch( format )
+ 	{
+-	case eOutputFormat::SubRip: commandOptions.outputFormat=WhisperDesktop::CrispAsrCommand::OutputFormat::SubRip; break;
+-	case eOutputFormat::WebVTT: commandOptions.outputFormat=WhisperDesktop::CrispAsrCommand::OutputFormat::WebVTT; break;
+-	case eOutputFormat::SubRipWords: commandOptions.outputFormat=WhisperDesktop::CrispAsrCommand::OutputFormat::SubRipWords; break;
+-	case eOutputFormat::TextTimestamps: commandOptions.outputFormat=WhisperDesktop::CrispAsrCommand::OutputFormat::TextTimestamps; break;
+-	default: commandOptions.outputFormat=WhisperDesktop::CrispAsrCommand::OutputFormat::Text; break;
++	case eOutputFormat::SubRip: commandOptions.outputFormat = WhisperDesktop::CrispAsrCommand::OutputFormat::SubRip; break;
++	case eOutputFormat::WebVTT: commandOptions.outputFormat = WhisperDesktop::CrispAsrCommand::OutputFormat::WebVTT; break;
++	case eOutputFormat::SubRipWords: commandOptions.outputFormat = WhisperDesktop::CrispAsrCommand::OutputFormat::SubRipWords; break;
++	case eOutputFormat::TextTimestamps: commandOptions.outputFormat = WhisperDesktop::CrispAsrCommand::OutputFormat::TextTimestamps; break;
++	default: commandOptions.outputFormat = WhisperDesktop::CrispAsrCommand::OutputFormat::Text; break;
+ 	}
+ 	std::wstring command=WhisperDesktop::CrispAsrCommand::buildCommandLine(commandOptions);
+ 
+ 	DWORD exitCode=0;
+
+diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
+--- a/Tools/PortableTests/ManagementLayerTests.cpp
++++ b/Tools/PortableTests/ManagementLayerTests.cpp
+@@ -111,8 +111,48 @@
+ 	CallbackEngineAdapter callbackCrisp( EngineKind::CrispAsr, [&] { ++crispCallbackCalls; return 0; } );
+ 	EngineInvocation crispCallbackInvocation{ second.id, second.cancellation, { EngineKind::CrispAsr, EngineFallback::None } };
+ 	CHECK( callbackCrisp.execute( crispCallbackInvocation ).status == EngineRunStatus::Completed );
+ 	CHECK( crispCallbackCalls == 1 );
++	WhisperDesktop::CrispAsrCommand::StoredSettings defaultSettings;
++	auto defaultResolution = WhisperDesktop::CrispAsrCommand::resolveSettings( defaultSettings );
++	CHECK( defaultResolution.error == WhisperDesktop::CrispAsrCommand::SettingsError::AutomaticModelDownloadDisabled );
++	CHECK( defaultResolution.options.model == L"auto" );
++	CHECK( defaultResolution.options.backend == L"parakeet" );
++	CHECK( defaultResolution.options.language == L"auto" );
++	CHECK( defaultResolution.options.threads == L"4" );
++	CHECK( defaultResolution.options.gpuBackend == L"auto" );
++	CHECK( defaultResolution.options.includeBackend );
++
++	WhisperDesktop::CrispAsrCommand::StoredSettings autoSettings;
++	autoSettings.model = L"AUTO";
++	autoSettings.backend = L"aUtO";
++	autoSettings.autoDownload = true;
++	autoSettings.gpuBackend = L"vulkan";
++	autoSettings.quantization = L"Q8_0";
++	autoSettings.language = L"fa";
++	autoSettings.extraFlags = L"  --alpha\r\n--beta \t";
++	autoSettings.hotwords = L"\u0633\u0644\u0627\u0645";
++	auto autoResolution = WhisperDesktop::CrispAsrCommand::resolveSettings( autoSettings );
++	CHECK( autoResolution.error == WhisperDesktop::CrispAsrCommand::SettingsError::None );
++	CHECK( autoResolution.options.model == L"AUTO" );
++	CHECK( autoResolution.options.backend == L"parakeet" );
++	CHECK( autoResolution.options.includeBackend );
++	CHECK( autoResolution.options.autoDownload );
++	CHECK( autoResolution.options.gpuBackend == L"vulkan" );
++	CHECK( autoResolution.options.quantization == L"Q8_0" );
++	CHECK( autoResolution.options.language == L"fa" );
++	CHECK( autoResolution.options.extraFlags == L"--alpha  --beta" );
++	CHECK( autoResolution.hotwordsText == L"\u0633\u0644\u0627\u0645" );
++
++	WhisperDesktop::CrispAsrCommand::StoredSettings explicitModelSettings;
++	explicitModelSettings.model = L"custom-model.gguf";
++	explicitModelSettings.backend = L"AuTo";
++	auto explicitModelResolution = WhisperDesktop::CrispAsrCommand::resolveSettings( explicitModelSettings );
++	CHECK( explicitModelResolution.error == WhisperDesktop::CrispAsrCommand::SettingsError::None );
++	CHECK( !explicitModelResolution.options.includeBackend );
++	CHECK( explicitModelResolution.options.model == L"custom-model.gguf" );
++	CHECK( explicitModelResolution.options.backend == L"AuTo" );
++
+ 	WhisperDesktop::CrispAsrCommand::Options crispOptions;
+ 	crispOptions.executable = L"C:\\Program Files\\Crisp ASR\\crisp-asr.exe";
+ 	crispOptions.model = L"C:\\Models\\voice model.gguf";
+ 	crispOptions.language = L"fa";

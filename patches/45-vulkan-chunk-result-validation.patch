@@ -1,0 +1,747 @@
+diff --git a/Examples/WhisperDesktop/VulkanChunkResult.h b/Examples/WhisperDesktop/VulkanChunkResult.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/VulkanChunkResult.h
+@@ -0,0 +1,64 @@
++#pragma once
++#include <cstddef>
++#include <string>
++#include <utility>
++#include <vector>
++#include "GgufCli.h"
++
++namespace WhisperDesktop { namespace VulkanChunkResult
++{
++	// One validated JSONL batch. The same parser handles live child output and
++	// persisted checkpoints so resume cannot accept data the live path rejects.
++	struct GgufJsonlBatch
++	{
++		VulkanCli::Batch batch;
++
++		void reset()
++		{
++			batch = VulkanCli::Batch{};
++		}
++
++		bool consumeLine( const std::string& line, const std::string& expectedFile )
++		{
++			return batch.parse( line, expectedFile, true );
++		}
++
++		bool parseData( const std::string& data, const std::string& expectedFile )
++		{
++			reset();
++			std::size_t position = 0;
++			while( position < data.size() )
++			{
++				const std::size_t end = data.find( '\n', position );
++				const std::size_t length = end == std::string::npos ? data.size() - position : end - position;
++				const std::string line = data.substr( position, length );
++				position = end == std::string::npos ? data.size() : end + 1;
++				if( !line.empty() && !consumeLine( line, expectedFile ) )
++					return false;
++			}
++			return complete( true );
++		}
++
++		bool complete( bool allowEmpty = true ) const
++		{
++			return batch.complete( allowEmpty );
++		}
++
++		bool received() const noexcept { return batch.received; }
++		const std::vector<VulkanCli::Cue>& cues() const noexcept { return batch.cues; }
++		std::vector<VulkanCli::Cue> takeCues() { return std::move( batch.cues ); }
++	};
++
++	// Preserve the existing SRT policy: empty/whitespace output is a valid
++	// no-speech result; non-empty output must contain at least one parsed cue.
++	inline bool parseSrtResult( const std::string& data, std::vector<VulkanCli::Cue>& cues )
++	{
++		cues = VulkanCli::parseSrt( data );
++		if( data.find_first_not_of( " \t\r\n" ) != std::string::npos && cues.empty() )
++		{
++			cues.clear();
++			return false;
++		}
++		return true;
++	}
++} }
+diff --git a/Examples/WhisperDesktop/VulkanProcessOutput.h b/Examples/WhisperDesktop/VulkanProcessOutput.h
+--- a/Examples/WhisperDesktop/VulkanProcessOutput.h
++++ b/Examples/WhisperDesktop/VulkanProcessOutput.h
+@@ -1,93 +1,93 @@
+-#pragma once
+-#include <cstddef>
+-#include <deque>
+-#include <string>
+-#include <vector>
+-#include "GgufCli.h"
+-
+-namespace WhisperDesktop { namespace VulkanProcessOutput
+-{
+-	// Collects and classifies one Vulkan child-process attempt. It deliberately
+-	// has no WTL, Win32 process or UI dependency; callbacks report UI progress.
+-	struct ProcessOutput
+-	{
+-		std::deque<std::string> tail;
+-		std::string resultData;
+-		VulkanCli::Batch batch;
+-		std::vector<VulkanCli::Device> devices;
+-		int declaredDeviceCount = 0;
+-		int betterDevice = -1;
+-		bool reportedTranscribing = false;
+-
+-		void resetAttempt()
+-		{
+-			tail.clear();
+-			resultData.clear();
+-			batch = VulkanCli::Batch{};
+-			devices.clear();
+-			declaredDeviceCount = 0;
+-			betterDevice = -1;
+-			reportedTranscribing = false;
+-		}
+-
+-		template<class OnRunning, class OnProgress>
+-		bool consumeLine( const std::string& line, bool gguf, const std::string& inputFile,
+-			std::size_t chunkIndex, std::size_t chunkCount, int attempt, int selectedDevice,
+-			OnRunning&& onRunning, OnProgress&& onProgress )
+-		{
+-			if( chunkCount == 0 )
+-				return false;
+-
+-			if( gguf )
+-			{
+-				if( !line.empty() && line.front() == '{' )
+-				{
+-					if( !batch.parse( line, inputFile, true ) )
+-						return false;
+-					resultData += line;
+-					resultData.push_back( '\n' );
+-					onRunning();
+-					onProgress( 0.1 + 0.9 *
+-						( static_cast<double>( chunkIndex ) + ( batch.received ? 0.95 : 0.15 ) ) /
+-						static_cast<double>( chunkCount ) );
+-				}
+-				return true;
+-			}
+-
+-			int percent = 0;
+-			if( VulkanCli::parseProgress( line, percent ) )
+-			{
+-				if( !reportedTranscribing )
+-				{
+-					onRunning();
+-					reportedTranscribing = true;
+-				}
+-				onProgress( 0.1 + 0.9 *
+-					( static_cast<double>( chunkIndex ) + static_cast<double>( percent ) / 100.0 ) /
+-					static_cast<double>( chunkCount ) );
+-				return true;
+-			}
+-
+-			tail.push_back( line );
+-			if( tail.size() > 12 )
+-				tail.pop_front();
+-
+-			int count = 0;
+-			VulkanCli::Device device;
+-			if( VulkanCli::parseDeviceCount( line, count ) )
+-				declaredDeviceCount = count;
+-			else if( VulkanCli::parseDevice( line, device ) )
+-			{
+-				devices.push_back( device );
+-				if( attempt == 0 && selectedDevice < 0 && declaredDeviceCount > 0 &&
+-					static_cast<int>( devices.size() ) == declaredDeviceCount )
+-				{
+-					betterDevice = VulkanCli::betterDevice( devices, 0 );
+-					if( betterDevice >= 0 )
+-						return false;
+-				}
+-			}
+-			return true;
+-		}
+-	};
+-} }
++#pragma once
++#include <cstddef>
++#include <deque>
++#include <string>
++#include <vector>
++#include "VulkanChunkResult.h"
++
++namespace WhisperDesktop { namespace VulkanProcessOutput
++{
++	// Collects and classifies one Vulkan child-process attempt. It deliberately
++	// has no WTL, Win32 process or UI dependency; callbacks report UI progress.
++	struct ProcessOutput
++	{
++		std::deque<std::string> tail;
++		std::string resultData;
++		VulkanChunkResult::GgufJsonlBatch batch;
++		std::vector<VulkanCli::Device> devices;
++		int declaredDeviceCount = 0;
++		int betterDevice = -1;
++		bool reportedTranscribing = false;
++
++		void resetAttempt()
++		{
++			tail.clear();
++			resultData.clear();
++			batch.reset();
++			devices.clear();
++			declaredDeviceCount = 0;
++			betterDevice = -1;
++			reportedTranscribing = false;
++		}
++
++		template<class OnRunning, class OnProgress>
++		bool consumeLine( const std::string& line, bool gguf, const std::string& inputFile,
++			std::size_t chunkIndex, std::size_t chunkCount, int attempt, int selectedDevice,
++			OnRunning&& onRunning, OnProgress&& onProgress )
++		{
++			if( chunkCount == 0 )
++				return false;
++
++			if( gguf )
++			{
++				if( !line.empty() && line.front() == '{' )
++				{
++					if( !batch.consumeLine( line, inputFile ) )
++						return false;
++					resultData += line;
++					resultData.push_back( '\n' );
++					onRunning();
++					onProgress( 0.1 + 0.9 *
++						( static_cast<double>( chunkIndex ) + ( batch.received() ? 0.95 : 0.15 ) ) /
++						static_cast<double>( chunkCount ) );
++				}
++				return true;
++			}
++
++			int percent = 0;
++			if( VulkanCli::parseProgress( line, percent ) )
++			{
++				if( !reportedTranscribing )
++				{
++					onRunning();
++					reportedTranscribing = true;
++				}
++				onProgress( 0.1 + 0.9 *
++					( static_cast<double>( chunkIndex ) + static_cast<double>( percent ) / 100.0 ) /
++					static_cast<double>( chunkCount ) );
++				return true;
++			}
++
++			tail.push_back( line );
++			if( tail.size() > 12 )
++				tail.pop_front();
++
++			int count = 0;
++			VulkanCli::Device device;
++			if( VulkanCli::parseDeviceCount( line, count ) )
++				declaredDeviceCount = count;
++			else if( VulkanCli::parseDevice( line, device ) )
++			{
++				devices.push_back( device );
++				if( attempt == 0 && selectedDevice < 0 && declaredDeviceCount > 0 &&
++					static_cast<int>( devices.size() ) == declaredDeviceCount )
++				{
++					betterDevice = VulkanCli::betterDevice( devices, 0 );
++					if( betterDevice >= 0 )
++						return false;
++				}
++			}
++			return true;
++		}
++	};
++} }
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -2602,29 +2602,19 @@
+ 				std::string savedData;
+ 				if( SUCCEEDED( readWholeFile( CString( savedPath.c_str() ), savedData ) ) )
+ 				{
+-					if( gguf )
+-					{
+-						VulkanCli::Batch savedBatch;
+-						std::size_t position = 0;
+-						bool validRows = true;
+-						while( position < savedData.size() )
+-						{
+-							const std::size_t end = savedData.find( '\n', position );
+-							const std::size_t length = end == std::string::npos ? savedData.size() - position : end - position;
+-							const std::string line = savedData.substr( position, length );
+-							position = end == std::string::npos ? savedData.size() : end + 1;
+-							if( !line.empty() && !savedBatch.parse( line, waveName, true ) )
+-							{
+-								validRows = false;
+-								break;
+-							}
+-						}
+-						if( validRows && savedBatch.complete( true ) )
+-						{
+-							localCues = std::move( savedBatch.cues );
+-							loadedSaved = true;
+-						}
+-					}
++					if( gguf )
++					{
++						VulkanChunkResult::GgufJsonlBatch savedBatch;
++						if( savedBatch.parseData( savedData, waveName ) )
++						{
++							localCues = savedBatch.takeCues();
++							loadedSaved = true;
++						}
++					}
++					else
++					{
++						loadedSaved = VulkanChunkResult::parseSrtResult( savedData, localCues );
++					}
+ 					else
+ 					{
+ 						localCues = VulkanCli::parseSrt( savedData );
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -2741,16 +2731,33 @@
+ 				return S_FALSE;
+ 			}
+ 
+-			if( gguf )
+-			{
+-				if( !processOutput.batch.complete( true ) )
+-				{
+-					skipReason.Format( L"Vulkan chunk %u returned incomplete GGUF batch data.",
+-						static_cast<unsigned>( index + 1 ) );
+-					return S_FALSE;
+-				}
+-				localCues = std::move( processOutput.batch.cues );
+-			}
++			if( gguf )
++			{
++				if( !processOutput.batch.complete( true ) )
++				{
++					skipReason.Format( L"Vulkan chunk %u returned incomplete GGUF batch data.",
++						static_cast<unsigned>( index + 1 ) );
++					return S_FALSE;
++				}
++				localCues = processOutput.batch.takeCues();
++			}
++			else
++			{
++				const std::wstring resultPath = workingDirectory + options.outputPrefix + L".srt";
++				const HRESULT resultHr = readWholeFile( CString( resultPath.c_str() ), processOutput.resultData );
++				if( FAILED( resultHr ) )
++				{
++					skipReason.Format( L"The SRT result for Vulkan chunk %u is missing.",
++						static_cast<unsigned>( index + 1 ) );
++					return S_FALSE;
++				}
++				if( !VulkanChunkResult::parseSrtResult( processOutput.resultData, localCues ) )
++				{
++					skipReason.Format( L"The SRT result for Vulkan chunk %u was invalid.",
++						static_cast<unsigned>( index + 1 ) );
++					return S_FALSE;
++				}
++			}
+ 			else
+ 			{
+ 				const std::wstring resultPath = workingDirectory + options.outputPrefix + L".srt";
+diff --git a/Tools/PortableTests/EngineManifestTests.cpp b/Tools/PortableTests/EngineManifestTests.cpp
+--- a/Tools/PortableTests/EngineManifestTests.cpp
++++ b/Tools/PortableTests/EngineManifestTests.cpp
+@@ -1,182 +1,209 @@
+-#include "../../Examples/WhisperDesktop/EngineManifest.h"
+-#include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
+-#include "../../Examples/WhisperDesktop/VulkanProcessOutput.h"
+-#include <cstdio>
+-#include <string>
+-#include <vector>
+-static int failures = 0;
+-#define CHECK(x) do { if(!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); ++failures; } } while(0)
+-int main()
+-{
+-	using namespace WhisperDesktop::EngineManifest;
+-	const std::string a(64, 'a'), b(64, 'b');
+-	const std::string good = std::string("WHEM\t1\n") + "vulkan/whisper-cli.exe\t" + a + "\n" +
+-		"gguf-vulkan/transcribe-cli.exe\t" + b + "\n";
+-	std::vector<Entry> entries;
+-	CHECK(parse(good, entries));
+-	CHECK(entries.size() == 2);
+-	CHECK(verify(entries, "vulkan/whisper-cli.exe", a) == Verification::Verified);
+-	CHECK(verify(entries, "vulkan/whisper-cli.exe", b) == Verification::HashMismatch);
+-	CHECK(verify(entries, "missing.exe", a) == Verification::MissingEntry);
+-	CHECK(!parse("WHEM\t2\n" + std::string("vulkan/whisper-cli.exe\t") + a, entries));
+-	CHECK(!parse(std::string("WHEM\t1\n../bad.exe\t") + a + "\n", entries));
+-	CHECK(!parse(good + "vulkan/whisper-cli.exe\t" + a + "\n", entries));
+-	CHECK(!parse(std::string("WHEM\t1\nvulkan/whisper-cli.exe\tnot-a-hash\n"), entries));
+-	{
+-		using namespace WhisperDesktop::VulkanEngineLocator;
+-		std::wstring executablePath = L"stale";
+-		std::wstring reason = L"stale-reason";
+-		std::vector<std::wstring> probes;
+-		bool verifyCalled = false;
+-		const bool found = findInDirectoryWithProbe(
+-			L"C:\\Apps\\WhisperDesktop", false, executablePath, reason,
+-			[&]( const std::wstring& path ) { probes.push_back( path ); return true; },
+-			[&]( const std::wstring& directory, const std::wstring& executable,
+-				const std::string& relativePath, std::wstring& verificationReason )
+-			{
+-				verifyCalled = true;
+-				CHECK( directory == L"C:\\Apps\\WhisperDesktop" );
+-				CHECK( executable == L"C:\\Apps\\WhisperDesktop\\vulkan\\whisper-cli.exe" );
+-				CHECK( relativePath == "vulkan/whisper-cli.exe" );
+-				verificationReason.clear();
+-				return true;
+-			} );
+-		CHECK( found && verifyCalled && reason.empty() );
+-		CHECK( probes.size() == 1 );
+-		CHECK( executablePath == L"C:\\Apps\\WhisperDesktop\\vulkan\\whisper-cli.exe" );
+-
+-		verifyCalled = false;
+-		probes.clear();
+-		const bool ggufFound = findInDirectoryWithProbe(
+-			L"C:\\Apps\\WhisperDesktop\\", true, executablePath, reason,
+-			[&]( const std::wstring& path ) { probes.push_back( path ); return true; },
+-			[&]( const std::wstring& directory, const std::wstring& executable,
+-				const std::string& relativePath, std::wstring& verificationReason )
+-			{
+-				verifyCalled = true;
+-				CHECK( directory == L"C:\\Apps\\WhisperDesktop\\" );
+-				CHECK( executable == L"C:\\Apps\\WhisperDesktop\\gguf-vulkan\\transcribe-cli.exe" );
+-				CHECK( relativePath == "gguf-vulkan/transcribe-cli.exe" );
+-				verificationReason.clear();
+-				return true;
+-			} );
+-		CHECK( ggufFound && verifyCalled );
+-		CHECK( probes.size() == 1 );
+-		CHECK( executablePath == L"C:\\Apps\\WhisperDesktop\\gguf-vulkan\\transcribe-cli.exe" );
+-
+-		verifyCalled = false;
+-		reason = L"old-reason";
+-		const bool missing = findInDirectoryWithProbe(
+-			L"C:\\Apps\\WhisperDesktop", false, executablePath, reason,
+-			[]( const std::wstring& ) { return false; },
+-			[&]( const std::wstring&, const std::wstring&, const std::string&, std::wstring& )
+-			{ verifyCalled = true; return true; } );
+-		CHECK( !missing && !verifyCalled && reason.empty() );
+-		CHECK( executablePath == L"C:\\Apps\\WhisperDesktop\\vulkan\\whisper-cli.exe" );
+-
+-		const bool rejected = findInDirectoryWithProbe(
+-			L"C:\\Apps\\WhisperDesktop", false, executablePath, reason,
+-			[]( const std::wstring& ) { return true; },
+-			[]( const std::wstring&, const std::wstring&, const std::string&, std::wstring& why )
+-			{ why = L"manifest rejected"; return false; } );
+-		CHECK( !rejected && reason == L"manifest rejected" );
+-
+-		executablePath = L"keep-on-empty";
+-		reason = L"old-reason";
+-		const bool emptyRoot = findInDirectoryWithProbe(
+-			L"", false, executablePath, reason,
+-			[]( const std::wstring& ) { return true; },
+-			[]( const std::wstring&, const std::wstring&, const std::string&, std::wstring& ) { return true; } );
+-		CHECK( !emptyRoot && executablePath == L"keep-on-empty" && reason.empty() );
+-	}
+-
+-	{
+-		using WhisperDesktop::VulkanProcessOutput::ProcessOutput;
+-		ProcessOutput classic;
+-		std::size_t runningCalls = 0;
+-		std::vector<double> progressValues;
+-		auto onRunning = [&] { ++runningCalls; };
+-		auto onProgress = [&]( double value ) { progressValues.push_back( value ); };
+-		CHECK( classic.consumeLine(
+-			"whisper_print_progress_callback: progress = 42%", false, "chunk.wav",
+-			0, 2, 0, -1, onRunning, onProgress ) );
+-		CHECK( classic.consumeLine(
+-			"whisper_print_progress_callback: progress = 110%", false, "chunk.wav",
+-			0, 2, 0, -1, onRunning, onProgress ) );
+-		CHECK( runningCalls == 1 );
+-		CHECK( progressValues.size() == 2 );
+-		if( progressValues.size() == 2 )
+-		{
+-			CHECK( progressValues[0] > 0.288 && progressValues[0] < 0.290 );
+-			CHECK( progressValues[1] > 0.549 && progressValues[1] < 0.551 );
+-		}
+-		CHECK( classic.reportedTranscribing );
+-
+-		ProcessOutput devices;
+-		const std::vector<std::string> deviceLines{
+-			"ggml_vulkan: Found 2 Vulkan devices:",
+-			"ggml_vulkan: 0 = Intel Graphics | uma: 1 | fp16: 1",
+-			"ggml_vulkan: 1 = NVIDIA Discrete GPU | uma: 0 | fp16: 1"
+-		};
+-		CHECK( devices.consumeLine( deviceLines[0], false, "chunk.wav", 0, 1, 0, -1,
+-			[] {}, []( double ) {} ) );
+-		CHECK( devices.consumeLine( deviceLines[1], false, "chunk.wav", 0, 1, 0, -1,
+-			[] {}, []( double ) {} ) );
+-		const bool continueAfterDiscrete = devices.consumeLine(
+-			deviceLines[2], false, "chunk.wav", 0, 1, 0, -1, [] {}, []( double ) {} );
+-		CHECK( !continueAfterDiscrete );
+-		CHECK( devices.declaredDeviceCount == 2 );
+-		CHECK( devices.devices.size() == 2 );
+-		CHECK( devices.betterDevice == 1 );
+-		CHECK( devices.tail.size() == 3 );
+-
+-		devices.resetAttempt();
+-		CHECK( devices.tail.empty() && devices.devices.empty() );
+-		CHECK( devices.betterDevice == -1 && devices.declaredDeviceCount == 0 );
+-		for( int i = 0; i < 14; ++i )
+-		{
+-			const std::string diagnostic = "diagnostic-" + std::to_string( i );
+-			CHECK( devices.consumeLine( diagnostic, false, "chunk.wav", 0, 1, 1, 1,
+-				[] {}, []( double ) {} ) );
+-		}
+-		CHECK( devices.tail.size() == 12 );
+-		CHECK( devices.tail.front() == "diagnostic-2" );
+-		CHECK( devices.tail.back() == "diagnostic-13" );
+-
+-		ProcessOutput gguf;
+-		std::size_t ggufRunningCalls = 0;
+-		std::vector<double> ggufProgress;
+-		auto ggufOnRunning = [&] { ++ggufRunningCalls; };
+-		auto ggufOnProgress = [&]( double value ) { ggufProgress.push_back( value ); };
+-		CHECK( gguf.consumeLine(
+-			"{\"type\":\"batch_header\"}", true, "chunk.wav", 0, 2, 0, -1,
+-			ggufOnRunning, ggufOnProgress ) );
+-		CHECK( gguf.consumeLine(
+-			"{\"file\":\"chunk.wav\",\"segments\":[{\"t0_ms\":0,\"t1_ms\":1000,\"text\":\"Hello\"}]}",
+-			true, "chunk.wav", 0, 2, 0, -1, ggufOnRunning, ggufOnProgress ) );
+-		CHECK( gguf.batch.complete( true ) );
+-		CHECK( gguf.batch.cues.size() == 1 );
+-		if( gguf.batch.cues.size() == 1 )
+-		{
+-			CHECK( gguf.batch.cues[0].begin == 0 );
+-			CHECK( gguf.batch.cues[0].end == 10'000'000 );
+-			CHECK( gguf.batch.cues[0].text == "Hello" );
+-		}
+-		CHECK( ggufRunningCalls == 2 );
+-		CHECK( ggufProgress.size() == 2 );
+-		CHECK( gguf.resultData ==
+-			"{\"type\":\"batch_header\"}\n"
+-			"{\"file\":\"chunk.wav\",\"segments\":[{\"t0_ms\":0,\"t1_ms\":1000,\"text\":\"Hello\"}]}\n" );
+-
+-		ProcessOutput invalidGguf;
+-		CHECK( invalidGguf.consumeLine(
+-			"{\"type\":\"batch_header\"}", true, "chunk.wav", 0, 1, 0, -1, [] {}, []( double ) {} ) );
+-		CHECK( !invalidGguf.consumeLine(
+-			"{\"file\":\"wrong.wav\",\"segments\":[]}", true, "chunk.wav", 0, 1, 0, -1,
+-			[] {}, []( double ) {} ) );
+-		CHECK( invalidGguf.batch.failed && !invalidGguf.batch.complete( true ) );
+-	}
+-
+-	std::printf(failures ? "%d engine manifest tests failed\n" : "All engine manifest tests passed\n", failures);
+-	return failures ? 1 : 0;
+-}
++#include "../../Examples/WhisperDesktop/EngineManifest.h"
++#include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
++#include "../../Examples/WhisperDesktop/VulkanProcessOutput.h"
++#include <cstdio>
++#include <string>
++#include <vector>
++static int failures = 0;
++#define CHECK(x) do { if(!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); ++failures; } } while(0)
++int main()
++{
++	using namespace WhisperDesktop::EngineManifest;
++	const std::string a(64, 'a'), b(64, 'b');
++	const std::string good = std::string("WHEM\t1\n") + "vulkan/whisper-cli.exe\t" + a + "\n" +
++		"gguf-vulkan/transcribe-cli.exe\t" + b + "\n";
++	std::vector<Entry> entries;
++	CHECK(parse(good, entries));
++	CHECK(entries.size() == 2);
++	CHECK(verify(entries, "vulkan/whisper-cli.exe", a) == Verification::Verified);
++	CHECK(verify(entries, "vulkan/whisper-cli.exe", b) == Verification::HashMismatch);
++	CHECK(verify(entries, "missing.exe", a) == Verification::MissingEntry);
++	CHECK(!parse("WHEM\t2\n" + std::string("vulkan/whisper-cli.exe\t") + a, entries));
++	CHECK(!parse(std::string("WHEM\t1\n../bad.exe\t") + a + "\n", entries));
++	CHECK(!parse(good + "vulkan/whisper-cli.exe\t" + a + "\n", entries));
++	CHECK(!parse(std::string("WHEM\t1\nvulkan/whisper-cli.exe\tnot-a-hash\n"), entries));
++	{
++		using namespace WhisperDesktop::VulkanEngineLocator;
++		std::wstring executablePath = L"stale";
++		std::wstring reason = L"stale-reason";
++		std::vector<std::wstring> probes;
++		bool verifyCalled = false;
++		const bool found = findInDirectoryWithProbe(
++			L"C:\\Apps\\WhisperDesktop", false, executablePath, reason,
++			[&]( const std::wstring& path ) { probes.push_back( path ); return true; },
++			[&]( const std::wstring& directory, const std::wstring& executable,
++				const std::string& relativePath, std::wstring& verificationReason )
++			{
++				verifyCalled = true;
++				CHECK( directory == L"C:\\Apps\\WhisperDesktop" );
++				CHECK( executable == L"C:\\Apps\\WhisperDesktop\\vulkan\\whisper-cli.exe" );
++				CHECK( relativePath == "vulkan/whisper-cli.exe" );
++				verificationReason.clear();
++				return true;
++			} );
++		CHECK( found && verifyCalled && reason.empty() );
++		CHECK( probes.size() == 1 );
++		CHECK( executablePath == L"C:\\Apps\\WhisperDesktop\\vulkan\\whisper-cli.exe" );
++
++		verifyCalled = false;
++		probes.clear();
++		const bool ggufFound = findInDirectoryWithProbe(
++			L"C:\\Apps\\WhisperDesktop\\", true, executablePath, reason,
++			[&]( const std::wstring& path ) { probes.push_back( path ); return true; },
++			[&]( const std::wstring& directory, const std::wstring& executable,
++				const std::string& relativePath, std::wstring& verificationReason )
++			{
++				verifyCalled = true;
++				CHECK( directory == L"C:\\Apps\\WhisperDesktop\\" );
++				CHECK( executable == L"C:\\Apps\\WhisperDesktop\\gguf-vulkan\\transcribe-cli.exe" );
++				CHECK( relativePath == "gguf-vulkan/transcribe-cli.exe" );
++				verificationReason.clear();
++				return true;
++			} );
++		CHECK( ggufFound && verifyCalled );
++		CHECK( probes.size() == 1 );
++		CHECK( executablePath == L"C:\\Apps\\WhisperDesktop\\gguf-vulkan\\transcribe-cli.exe" );
++
++		verifyCalled = false;
++		reason = L"old-reason";
++		const bool missing = findInDirectoryWithProbe(
++			L"C:\\Apps\\WhisperDesktop", false, executablePath, reason,
++			[]( const std::wstring& ) { return false; },
++			[&]( const std::wstring&, const std::wstring&, const std::string&, std::wstring& )
++			{ verifyCalled = true; return true; } );
++		CHECK( !missing && !verifyCalled && reason.empty() );
++		CHECK( executablePath == L"C:\\Apps\\WhisperDesktop\\vulkan\\whisper-cli.exe" );
++
++		const bool rejected = findInDirectoryWithProbe(
++			L"C:\\Apps\\WhisperDesktop", false, executablePath, reason,
++			[]( const std::wstring& ) { return true; },
++			[]( const std::wstring&, const std::wstring&, const std::string&, std::wstring& why )
++			{ why = L"manifest rejected"; return false; } );
++		CHECK( !rejected && reason == L"manifest rejected" );
++
++		executablePath = L"keep-on-empty";
++		reason = L"old-reason";
++		const bool emptyRoot = findInDirectoryWithProbe(
++			L"", false, executablePath, reason,
++			[]( const std::wstring& ) { return true; },
++			[]( const std::wstring&, const std::wstring&, const std::string&, std::wstring& ) { return true; } );
++		CHECK( !emptyRoot && executablePath == L"keep-on-empty" && reason.empty() );
++	}
++
++	{
++		using WhisperDesktop::VulkanProcessOutput::ProcessOutput;
++		ProcessOutput classic;
++		std::size_t runningCalls = 0;
++		std::vector<double> progressValues;
++		auto onRunning = [&] { ++runningCalls; };
++		auto onProgress = [&]( double value ) { progressValues.push_back( value ); };
++		CHECK( classic.consumeLine(
++			"whisper_print_progress_callback: progress = 42%", false, "chunk.wav",
++			0, 2, 0, -1, onRunning, onProgress ) );
++		CHECK( classic.consumeLine(
++			"whisper_print_progress_callback: progress = 110%", false, "chunk.wav",
++			0, 2, 0, -1, onRunning, onProgress ) );
++		CHECK( runningCalls == 1 );
++		CHECK( progressValues.size() == 2 );
++		if( progressValues.size() == 2 )
++		{
++			CHECK( progressValues[0] > 0.288 && progressValues[0] < 0.290 );
++			CHECK( progressValues[1] > 0.549 && progressValues[1] < 0.551 );
++		}
++		CHECK( classic.reportedTranscribing );
++
++		ProcessOutput devices;
++		const std::vector<std::string> deviceLines{
++			"ggml_vulkan: Found 2 Vulkan devices:",
++			"ggml_vulkan: 0 = Intel Graphics | uma: 1 | fp16: 1",
++			"ggml_vulkan: 1 = NVIDIA Discrete GPU | uma: 0 | fp16: 1"
++		};
++		CHECK( devices.consumeLine( deviceLines[0], false, "chunk.wav", 0, 1, 0, -1,
++			[] {}, []( double ) {} ) );
++		CHECK( devices.consumeLine( deviceLines[1], false, "chunk.wav", 0, 1, 0, -1,
++			[] {}, []( double ) {} ) );
++		const bool continueAfterDiscrete = devices.consumeLine(
++			deviceLines[2], false, "chunk.wav", 0, 1, 0, -1, [] {}, []( double ) {} );
++		CHECK( !continueAfterDiscrete );
++		CHECK( devices.declaredDeviceCount == 2 );
++		CHECK( devices.devices.size() == 2 );
++		CHECK( devices.betterDevice == 1 );
++		CHECK( devices.tail.size() == 3 );
++
++		devices.resetAttempt();
++		CHECK( devices.tail.empty() && devices.devices.empty() );
++		CHECK( devices.betterDevice == -1 && devices.declaredDeviceCount == 0 );
++		for( int i = 0; i < 14; ++i )
++		{
++			const std::string diagnostic = "diagnostic-" + std::to_string( i );
++			CHECK( devices.consumeLine( diagnostic, false, "chunk.wav", 0, 1, 1, 1,
++				[] {}, []( double ) {} ) );
++		}
++		CHECK( devices.tail.size() == 12 );
++		CHECK( devices.tail.front() == "diagnostic-2" );
++		CHECK( devices.tail.back() == "diagnostic-13" );
++
++		ProcessOutput gguf;
++		std::size_t ggufRunningCalls = 0;
++		std::vector<double> ggufProgress;
++		auto ggufOnRunning = [&] { ++ggufRunningCalls; };
++		auto ggufOnProgress = [&]( double value ) { ggufProgress.push_back( value ); };
++		CHECK( gguf.consumeLine(
++			"{\"type\":\"batch_header\"}", true, "chunk.wav", 0, 2, 0, -1,
++			ggufOnRunning, ggufOnProgress ) );
++		CHECK( gguf.consumeLine(
++			"{\"file\":\"chunk.wav\",\"segments\":[{\"t0_ms\":0,\"t1_ms\":1000,\"text\":\"Hello\"}]}",
++			true, "chunk.wav", 0, 2, 0, -1, ggufOnRunning, ggufOnProgress ) );
++		CHECK( gguf.batch.complete( true ) );
++		CHECK( gguf.batch.cues().size() == 1 );
++		if( gguf.batch.cues().size() == 1 )
++		{
++			CHECK( gguf.batch.cues()[0].begin == 0 );
++			CHECK( gguf.batch.cues()[0].end == 10'000'000 );
++			CHECK( gguf.batch.cues()[0].text == "Hello" );
++		}
++		CHECK( ggufRunningCalls == 2 );
++		CHECK( ggufProgress.size() == 2 );
++		CHECK( gguf.resultData ==
++			"{\"type\":\"batch_header\"}\n"
++			"{\"file\":\"chunk.wav\",\"segments\":[{\"t0_ms\":0,\"t1_ms\":1000,\"text\":\"Hello\"}]}\n" );
++
++		ProcessOutput invalidGguf;
++		CHECK( invalidGguf.consumeLine(
++			"{\"type\":\"batch_header\"}", true, "chunk.wav", 0, 1, 0, -1, [] {}, []( double ) {} ) );
++		CHECK( !invalidGguf.consumeLine(
++			"{\"file\":\"wrong.wav\",\"segments\":[]}", true, "chunk.wav", 0, 1, 0, -1,
++			[] {}, []( double ) {} ) );
++		CHECK( !invalidGguf.batch.complete( true ) );
++		using namespace WhisperDesktop::VulkanChunkResult;
++		GgufJsonlBatch restored;
++		CHECK( restored.parseData( gguf.resultData, "chunk.wav" ) );
++		CHECK( restored.complete( true ) );
++		CHECK( restored.cues().size() == 1 );
++		if( restored.cues().size() == 1 )
++			CHECK( restored.cues()[0].text == "Hello" );
++
++		GgufJsonlBatch wrongFile;
++		CHECK( !wrongFile.parseData( gguf.resultData, "other.wav" ) );
++		GgufJsonlBatch headerOnly;
++		CHECK( !headerOnly.parseData( "{\"type\":\"batch_header\"}\n", "chunk.wav" ) );
++		GgufJsonlBatch duplicateRows;
++		CHECK( !duplicateRows.parseData( gguf.resultData + "{\"file\":\"chunk.wav\",\"segments\":[]}\n", "chunk.wav" ) );
++
++		GgufJsonlBatch emptySegments;
++		CHECK( emptySegments.parseData(
++			"{\"type\":\"batch_header\"}\n"
++			"{\"file\":\"chunk.wav\",\"segments\":[]}\n", "chunk.wav" ) );
++		CHECK( emptySegments.cues().empty() );
++
++		std::vector<VulkanCli::Cue> srtCues;
++		CHECK( parseSrtResult( "", srtCues ) && srtCues.empty() );
++		CHECK( parseSrtResult( " \t\r\n", srtCues ) && srtCues.empty() );
++		CHECK( !parseSrtResult( "not an SRT result", srtCues ) && srtCues.empty() );
++		CHECK( parseSrtResult( "1\n00:00:00,000 --> 00:00:01,000\nHello\n", srtCues ) );
++		CHECK( srtCues.size() == 1 && srtCues[0].text == "Hello" );
++	}
++
++	std::printf(failures ? "%d engine manifest tests failed\n" : "All engine manifest tests passed\n", failures);
++	return failures ? 1 : 0;
++}

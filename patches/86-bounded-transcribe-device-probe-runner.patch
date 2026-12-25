@@ -1,0 +1,124 @@
+diff --git a/Examples/WhisperDesktop/TranscribeDeviceProbeRunner.h b/Examples/WhisperDesktop/TranscribeDeviceProbeRunner.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/TranscribeDeviceProbeRunner.h
+@@ -0,0 +1,53 @@
++#pragma once
++// Bounded, isolated child-process adapter for the pinned transcribe.cpp device query.
++// Call only from a worker thread; this function waits for the child process.
++#include <atomic>
++#include <string>
++
++#include "ExternalProcessRunner.h"
++#include "TranscribeDeviceProbe.h"
++
++namespace WhisperDesktop { namespace TranscribeDeviceProbeRunner
++{
++	constexpr DWORD defaultTimeoutMs = 10000;
++
++	struct Result
++	{
++		HRESULT processStatus = E_PENDING;
++		DWORD exitCode = STILL_ACTIVE;
++		bool timedOut = false;
++		TranscribeDeviceProbe::Parser parser;
++
++		bool hasVulkanDevice() const noexcept
++		{
++			return processStatus == S_OK && exitCode == 0 && parser.hasVulkanDevice();
++		}
++	};
++
++	inline Result run( const std::wstring& executable,
++		const std::atomic<bool>& cancel, DWORD timeoutMs = defaultTimeoutMs )
++	{
++		Result result;
++		if( executable.empty() )
++		{
++			result.processStatus = E_INVALIDARG;
++			return result;
++		}
++
++		const std::size_t slash = executable.find_last_of( L"\\/" );
++		const std::wstring directory = slash == std::wstring::npos
++			? std::wstring( L"." ) : executable.substr( 0, slash );
++		const std::wstring command = L"\"" + executable + L"\" --list-devices";
++		result.processStatus = ExternalProcess::runHiddenProcess(
++			command, directory.c_str(), cancel, result.exitCode,
++			[&]( const std::string& line )
++			{
++				result.parser.consumeLine( line );
++				return true;
++			}, timeoutMs );
++		result.timedOut = result.processStatus == HRESULT_FROM_WIN32( ERROR_TIMEOUT );
++		if( result.processStatus == S_OK )
++			result.parser.finish( static_cast<int>( result.exitCode ) );
++		return result;
++	}
++} }
+diff --git a/Examples/WhisperDesktop/ExternalProcessRunner.h b/Examples/WhisperDesktop/ExternalProcessRunner.h
+--- a/Examples/WhisperDesktop/ExternalProcessRunner.h
++++ b/Examples/WhisperDesktop/ExternalProcessRunner.h
+@@ -39,5 +39,6 @@
+ 	template<class OnLine>
+ 	HRESULT runHiddenProcess( const std::wstring& commandLine, const wchar_t* directory,
+-		const std::atomic<bool>& cancel, DWORD& exitCode, OnLine&& onLine )
++		const std::atomic<bool>& cancel, DWORD& exitCode, OnLine&& onLine,
++		DWORD timeoutMs = INFINITE )
+ 	{
+ 		exitCode = 0;
+@@ -94,5 +94,6 @@
+ 			return hr;
+ 		}
+-		pipeWrite.close();
++		pipeWrite.close();
++		const ULONGLONG startedAt = GetTickCount64();
+ 
+ 		std::string pending;
+@@ -102,5 +102,12 @@
+ 		while( true )
+ 		{
+-			const std::size_t scanned = pending.size();
++			if( timeoutMs != INFINITE && GetTickCount64() - startedAt >= timeoutMs )
++			{
++				TerminateProcess( process.get(), ERROR_TIMEOUT );
++				WaitForSingleObject( process.get(), 5000 );
++				GetExitCodeProcess( process.get(), &exitCode );
++				return HRESULT_FROM_WIN32( ERROR_TIMEOUT );
++			}
++			const std::size_t scanned = pending.size();
+ 			bool gotData = false;
+ 			DWORD available = 0;
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -18,5 +18,6 @@
+ #include "WindowsEngineBinaryLocator.h"
+ #include "EngineBackendSelection.h"
+-#include "EngineReadiness.h"
++#include "EngineReadiness.h"
++#include "TranscribeDeviceProbeRunner.h"
+ #include "VulkanProcessOutput.h"
+ #include "VulkanChunkRunner.h"
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+@@ -127,5 +127,6 @@
+     <ClInclude Include="VulkanEngineProcess.h" />
+     <ClInclude Include="WhisperCppVulkanEngine.h" />
+-    <ClInclude Include="TranscribeCppVulkanEngine.h" />
++    <ClInclude Include="TranscribeCppVulkanEngine.h" />
++    <ClInclude Include="TranscribeDeviceProbeRunner.h" />
+     <ClInclude Include="BuiltinVadTimeline.h" />
+     <ClInclude Include="BuiltinVadPolicy.h" />
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+@@ -86,4 +86,7 @@
+     <ClInclude Include="TranscribeCppVulkanEngine.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
++    <ClInclude Include="TranscribeDeviceProbeRunner.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
+     <ClInclude Include="BuiltinVadTimeline.h">

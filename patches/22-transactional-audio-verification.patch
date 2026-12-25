@@ -1,0 +1,131 @@
+diff --git a/Examples/WhisperDesktop/AudioVerify.h b/Examples/WhisperDesktop/AudioVerify.h
+--- a/Examples/WhisperDesktop/AudioVerify.h
++++ b/Examples/WhisperDesktop/AudioVerify.h
+@@ -515,10 +515,11 @@
+ 			std::vector<Entry> entries;
+ 			size_t suspects=0,kept=0,replaced=0,unchanged=0,decodes=0,failedDecodes=0;
+ 			double decodedSeconds=0;
++			bool tooBroken=false,decoderUnavailable=false,unresolved=false,cancelled=false,verificationFailed=false;
+-			bool tooBroken=false,decoderUnavailable=false,unresolved=false,cancelled=false;
+ 			bool changed()const{return replaced>0;}
+ 			std::string summary()const
+ 			{
++				if(verificationFailed)return "Audio check failed; original subtitles were preserved.";
+ 				if(!suspects)return "";char b[320];
+ 				if(tooBroken)std::snprintf(b,sizeof b,"Audio check: %zu repeated spans; too many to repair safely, original subtitles preserved.",suspects);
+ 				else std::snprintf(b,sizeof b,"Audio check: %zu repeated spans; %zu confirmed, %zu corrected, %zu kept because evidence was inconclusive.",suspects,kept,replaced,unchanged);
+@@ -646,6 +647,14 @@
+ 			if(ratios.empty())return AudioEvidence::Unknown;std::sort(ratios.begin(),ratios.end());ratio=ratios[ratios.size()/2];
+ 			if(ratio<=o.sameAudioRatio)return AudioEvidence::Same;if(ratio>=o.differentAudioRatio)return AudioEvidence::Different;return AudioEvidence::Unclear;
+ 		}
++		template<class Edit>
++		inline void applyTransactionally( std::vector<Cue>& cues, Edit edit )
++		{
++			std::vector<Cue> staged = cues;
++			edit( staged );
++			cues.swap( staged );
++		}
++
+ 	}
+ 
+ 	// A repeated span is replaced only when the audio is clearly different AND a clean, confident
+@@ -696,9 +705,28 @@
+ 			}
+ 			rep.entries.push_back(std::move(e));
+ 		}
++		if( rep.cancelled ) return rep;
++		std::sort( replacements.begin(), replacements.end(),
++			[]( const Replacement& a, const Replacement& b ) { return a.span.first > b.span.first; } );
++
++		// Apply all edits to a private copy first. If copying or insertion allocates unsuccessfully,
++		// the caller keeps the complete original cue list rather than a partially repaired one.
++		if( !replacements.empty() )
++		{
++			detail::applyTransactionally( cues, [ & ]( std::vector<Cue>& staged )
++			{
++				for( const Replacement& r : replacements )
++				{
++					const size_t a = r.span.first, b = r.span.last;
++					if( a > staged.size() || b > staged.size() || a > b )
++						continue;
++					staged.erase( staged.begin() + a, staged.begin() + b );
++					staged.insert( staged.begin() + a, r.cues.begin(), r.cues.end() );
++				}
++			} );
++		}
++		rep.decoderUnavailable = rep.decodes > 0 && rep.failedDecodes == rep.decodes;
++		return rep;
+-		if(rep.cancelled)return rep;std::sort(replacements.begin(),replacements.end(),[](const Replacement&a,const Replacement&b){return a.span.first>b.span.first;});
+-		for(const Replacement& r:replacements){const size_t a=r.span.first,b=r.span.last;if(a>cues.size()||b>cues.size()||a>b)continue;cues.erase(cues.begin()+a,cues.begin()+b);cues.insert(cues.begin()+a,r.cues.begin(),r.cues.end());}
+-		rep.decoderUnavailable=rep.decodes>0&&rep.failedDecodes==rep.decodes;return rep;
+ 	}
+ 
+ } }
+diff --git a/Tools/PortableTests/AudioVerifyTests.h b/Tools/PortableTests/AudioVerifyTests.h
+--- a/Tools/PortableTests/AudioVerifyTests.h
++++ b/Tools/PortableTests/AudioVerifyTests.h
+@@ -111,6 +111,28 @@
+ 		};
+ #define AV_CHECK( x ) check( ( x ), #x, __LINE__ )
+ 
++		// ---- transactional cue replacement
++		{
++			std::vector<Cue> cues{ cue( 0, 1, "original subtitle" ) };
++			bool threw = false;
++			try
++			{
++				detail::applyTransactionally( cues, []( std::vector<Cue>& staged )
++				{
++					staged[ 0 ].text = "partially edited";
++					throw 1;
++				} );
++			}
++			catch( ... ) { threw = true; }
++			AV_CHECK( threw && cues.size() == 1 && cues[ 0 ].text == "original subtitle" );
++
++			detail::applyTransactionally( cues, []( std::vector<Cue>& staged )
++			{
++				staged[ 0 ].text = "committed subtitle";
++			} );
++			AV_CHECK( cues.size() == 1 && cues[ 0 ].text == "committed subtitle" );
++		}
++
+ 		// ---- text
+ 		AV_CHECK( normalize( "Hello, World!" ) == normalize( "hello   world" ) );
+ 		AV_CHECK( normalize( u8"\u0643\u062A\u0627\u0628" ) == normalize( u8"\u06A9\u062A\u0627\u0628" ) );
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -1669,14 +1669,15 @@
+ 				[ &decoder ]( uint64_t a, uint64_t b, Candidate& out ) { return decoder.decode( a, b, out ); },
+ 				[ &cancel ]() { return cancel.load( std::memory_order_relaxed ); } );
+ 		}
+-		catch( const std::exception& )
+-		{
+-			// verify() changes the cues only at its very end
+-			report = Report{};
+-			report.suspects = 1;
+-			report.decodes = report.failedDecodes = 1;
+-			report.decoderUnavailable = true;
+-		}
++		catch( ... )
++		{
++			// Any verifier failure must fail closed: keep the original cues and report the problem.
++			report = Report{};
++			report.decodes = report.failedDecodes = 1;
++			report.decoderUnavailable = true;
++			report.unresolved = true;
++			report.verificationFailed = true;
++		}
+ 		return report;
+ 	}
+ 
+@@ -1683,7 +1684,7 @@
+ 	// Next to the subtitles: every suspicious span with what the audio said about it
+ 	void writeAuditReport( const CString& outputPath, const WhisperDesktop::AudioVerify::Report& report )
+ 	{
+-		if( report.entries.empty() || outputPath.IsEmpty() )
++		if( ( report.entries.empty() && !report.verificationFailed ) || outputPath.IsEmpty() )
+ 			return;
+ 		try
+ 		{

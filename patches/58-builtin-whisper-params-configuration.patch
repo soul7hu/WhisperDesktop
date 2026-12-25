@@ -1,0 +1,222 @@
+diff --git a/Examples/WhisperDesktop/BuiltinWhisperParams.h b/Examples/WhisperDesktop/BuiltinWhisperParams.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/BuiltinWhisperParams.h
+@@ -0,0 +1,33 @@
++#pragma once
++
++#include "../../Whisper/API/iContext.h"
++
++namespace WhisperDesktop { namespace BuiltinWhisperParams
++{
++	struct Configuration
++	{
++		uint32_t language;
++		bool translate;
++		bool tokenTimestamps;
++		Whisper::pfnNewSegment newSegmentCallback;
++		void* newSegmentCallbackUserData;
++		Whisper::pfnEncoderBegin encoderBeginCallback;
++		void* encoderBeginCallbackUserData;
++	};
++
++	// Apply the dialog's current decode options after iContext::fullDefaultParams.
++	// Keep the exact existing flag behavior so context recreation follows the same path.
++	inline void apply( Whisper::sFullParams& params, const Configuration& configuration ) noexcept
++	{
++		params.language = configuration.language;
++		params.setFlag( Whisper::eFullParamsFlags::Translate, configuration.translate );
++		params.resetFlag( Whisper::eFullParamsFlags::PrintRealtime );
++		if( configuration.tokenTimestamps )
++			params.setFlag( Whisper::eFullParamsFlags::TokenTimestamps );
++
++		params.new_segment_callback = configuration.newSegmentCallback;
++		params.new_segment_callback_user_data = configuration.newSegmentCallbackUserData;
++		params.encoder_begin_callback = configuration.encoderBeginCallback;
++		params.encoder_begin_callback_user_data = configuration.encoderBeginCallbackUserData;
++	}
++} }
+
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -6,6 +6,7 @@
+ #include "BuiltinVadTimeline.h"
+ #include "BuiltinVadPolicy.h"
+ #include "BuiltinWhisperAudioBuffer.h"
++#include "BuiltinWhisperParams.h"
+ #include "GgufCli.h"
+ #include "CrispAsrCommand.h"
+ #include "CrispAsrProcessAdapter.h"
+@@ -3183,35 +3184,27 @@
+ 	CHECK_EX( appState.model->createContext( &context ) );
+ 
+ 	sFullParams fullParams;
++	const WhisperDesktop::BuiltinWhisperParams::Configuration fullParamsConfig{
++		transcribeArgs.language,
++		transcribeArgs.translate,
++		format == eOutputFormat::SubRipWords,
++		&newSegmentCallbackStatic,
++		this,
++		&encoderBeginCallback,
++		this
++	};
+ 	CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
+ 	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+ 		return S_OK;
+-	fullParams.language = transcribeArgs.language;
+-	fullParams.setFlag( eFullParamsFlags::Translate, transcribeArgs.translate );
+-	fullParams.resetFlag( eFullParamsFlags::PrintRealtime );
+-	if( format == eOutputFormat::SubRipWords )
+-		fullParams.setFlag( eFullParamsFlags::TokenTimestamps );
++	WhisperDesktop::BuiltinWhisperParams::apply( fullParams, fullParamsConfig );
+ 
+-	fullParams.new_segment_callback = &newSegmentCallbackStatic;
+-	fullParams.new_segment_callback_user_data = this;
+-	fullParams.encoder_begin_callback = &encoderBeginCallback;
+-	fullParams.encoder_begin_callback_user_data = this;
+-
+ 	auto resetContext = [ & ]() -> HRESULT
+ 	{
+ 		// A fresh context forgets the state of the failed attempt
+ 		context.Release();
+ 		CHECK_EX( appState.model->createContext( &context ) );
+ 		CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
+-		fullParams.language = transcribeArgs.language;
+-		fullParams.setFlag( eFullParamsFlags::Translate, transcribeArgs.translate );
+-		fullParams.resetFlag( eFullParamsFlags::PrintRealtime );
+-		if( format == eOutputFormat::SubRipWords )
+-			fullParams.setFlag( eFullParamsFlags::TokenTimestamps );
+-		fullParams.new_segment_callback = &newSegmentCallbackStatic;
+-		fullParams.new_segment_callback_user_data = this;
+-		fullParams.encoder_begin_callback = &encoderBeginCallback;
+-		fullParams.encoder_begin_callback_user_data = this;
++		WhisperDesktop::BuiltinWhisperParams::apply( fullParams, fullParamsConfig );
+ 		return S_OK;
+ 	};
+ 
+
+diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlModuleTests.cpp
+--- a/Tools/AtlModuleTests/AtlModuleTests.cpp
++++ b/Tools/AtlModuleTests/AtlModuleTests.cpp
+@@ -22,6 +22,7 @@
+ #include "../../Examples/WhisperDesktop/VulkanChunkResult.h"
+ #include "../../Examples/WhisperDesktop/VulkanChunkRunner.h"
+ #include "../../Examples/WhisperDesktop/BuiltinWhisperAudioBuffer.h"
++#include "../../Examples/WhisperDesktop/BuiltinWhisperParams.h"
+ 
+ namespace
+ {
+@@ -177,6 +178,78 @@
+ 			reinterpret_cast<const char*>( wav.data() ), wav.size() ) );
+ 	}
+ 
++	HRESULT __cdecl testBuiltinWhisperNewSegmentCallback(
++		Whisper::iContext*, uint32_t, void* ) noexcept
++	{
++		return S_OK;
++	}
++
++	HRESULT __cdecl testBuiltinWhisperEncoderBeginCallback(
++		Whisper::iContext*, void* ) noexcept
++	{
++		return S_OK;
++	}
++
++	void testBuiltinWhisperParams()
++	{
++		using namespace WhisperDesktop::BuiltinWhisperParams;
++		int callbackUserData = 0;
++		const Configuration normalConfiguration{
++			0x006e65u, false, false,
++			&testBuiltinWhisperNewSegmentCallback, &callbackUserData,
++			&testBuiltinWhisperEncoderBeginCallback, &callbackUserData
++		};
++
++		Whisper::sFullParams normalParams{};
++		normalParams.flags = Whisper::eFullParamsFlags::Translate |
++			Whisper::eFullParamsFlags::PrintRealtime |
++			Whisper::eFullParamsFlags::PrintProgress |
++			Whisper::eFullParamsFlags::NoContext;
++		apply( normalParams, normalConfiguration );
++		CHECK( normalParams.language == normalConfiguration.language );
++		CHECK( !normalParams.flag( Whisper::eFullParamsFlags::Translate ) );
++		CHECK( !normalParams.flag( Whisper::eFullParamsFlags::PrintRealtime ) );
++		CHECK( normalParams.flag( Whisper::eFullParamsFlags::PrintProgress ) );
++		CHECK( normalParams.flag( Whisper::eFullParamsFlags::NoContext ) );
++		CHECK( !normalParams.flag( Whisper::eFullParamsFlags::TokenTimestamps ) );
++		CHECK( normalParams.new_segment_callback == &testBuiltinWhisperNewSegmentCallback );
++		CHECK( normalParams.new_segment_callback_user_data == &callbackUserData );
++		CHECK( normalParams.encoder_begin_callback == &testBuiltinWhisperEncoderBeginCallback );
++		CHECK( normalParams.encoder_begin_callback_user_data == &callbackUserData );
++
++		const Configuration wordConfiguration{
++			0x006661u, true, true,
++			&testBuiltinWhisperNewSegmentCallback, &callbackUserData,
++			&testBuiltinWhisperEncoderBeginCallback, &callbackUserData
++		};
++		Whisper::sFullParams wordParams{};
++		wordParams.flags = Whisper::eFullParamsFlags::PrintRealtime |
++			Whisper::eFullParamsFlags::PrintProgress;
++		apply( wordParams, wordConfiguration );
++		CHECK( wordParams.language == wordConfiguration.language );
++		CHECK( wordParams.flag( Whisper::eFullParamsFlags::Translate ) );
++		CHECK( !wordParams.flag( Whisper::eFullParamsFlags::PrintRealtime ) );
++		CHECK( wordParams.flag( Whisper::eFullParamsFlags::PrintProgress ) );
++		CHECK( wordParams.flag( Whisper::eFullParamsFlags::TokenTimestamps ) );
++		CHECK( wordParams.new_segment_callback == &testBuiltinWhisperNewSegmentCallback );
++		CHECK( wordParams.encoder_begin_callback == &testBuiltinWhisperEncoderBeginCallback );
++
++		// Context recreation must receive the same complete override snapshot.
++		Whisper::sFullParams recreatedParams{};
++		recreatedParams.flags = Whisper::eFullParamsFlags::PrintRealtime |
++			Whisper::eFullParamsFlags::PrintProgress;
++		apply( recreatedParams, wordConfiguration );
++		CHECK( recreatedParams.language == wordParams.language );
++		CHECK( recreatedParams.flag( Whisper::eFullParamsFlags::Translate ) ==
++			wordParams.flag( Whisper::eFullParamsFlags::Translate ) );
++		CHECK( recreatedParams.flag( Whisper::eFullParamsFlags::TokenTimestamps ) ==
++			wordParams.flag( Whisper::eFullParamsFlags::TokenTimestamps ) );
++		CHECK( recreatedParams.flag( Whisper::eFullParamsFlags::PrintRealtime ) ==
++			wordParams.flag( Whisper::eFullParamsFlags::PrintRealtime ) );
++		CHECK( recreatedParams.new_segment_callback_user_data == wordParams.new_segment_callback_user_data );
++		CHECK( recreatedParams.encoder_begin_callback_user_data == wordParams.encoder_begin_callback_user_data );
++	}
++
+ 	void testBuiltinWhisperAudioBuffer()
+ 	{
+ 		using namespace WhisperDesktop::BuiltinWhisperAudioBuffer;
+@@ -1066,6 +1139,7 @@
+ 	CHECK( temp.create() );
+ 	if( !temp.path.empty() )
+ 	{
++		testBuiltinWhisperParams();
+ 		testBuiltinWhisperAudioBuffer();
+ 		testOutputTransaction( temp );
+ 		testWavChunk( temp );
+
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+@@ -120,6 +120,7 @@
+     <ClInclude Include="BuiltinVadTimeline.h" />
+     <ClInclude Include="BuiltinVadPolicy.h" />
+     <ClInclude Include="BuiltinWhisperAudioBuffer.h" />
++    <ClInclude Include="BuiltinWhisperParams.h" />
+     <ClInclude Include="TranscriptEditor.h" />
+     <ClInclude Include="OutputPath.h" />
+     <ClInclude Include="OutputTransaction.h" />
+
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+@@ -87,6 +87,9 @@
+     <ClInclude Include="BuiltinWhisperAudioBuffer.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
++    <ClInclude Include="BuiltinWhisperParams.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
+     <ClInclude Include="TranscriptEditor.h"><Filter>Header Files</Filter></ClInclude>
+     <ClInclude Include="OutputPath.h">
+       <Filter>Header Files</Filter>

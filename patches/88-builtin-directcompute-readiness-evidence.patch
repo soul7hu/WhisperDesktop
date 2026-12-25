@@ -1,0 +1,178 @@
+diff --git a/Examples/WhisperDesktop/BuiltinDirectComputeEvidence.h b/Examples/WhisperDesktop/BuiltinDirectComputeEvidence.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/BuiltinDirectComputeEvidence.h
+@@ -0,0 +1,19 @@
++#pragma once
++#include <cstdint>
++
++namespace WhisperDesktop { namespace BuiltinDirectComputeEvidence
++{
++	// Values match Whisper::eModelImplementation in Whisper/API/sModelSetup.h.
++	constexpr std::uint32_t gpuImplementation = 1;
++	constexpr std::uint32_t hybridImplementation = 2;
++
++	// A successfully loaded GPU/Hybrid model has already initialized the engine's
++	// D3D11 device, required compute shaders, lookup tables and constant buffer.
++	constexpr bool confirmsInitializedDevice(
++		bool modelLoaded, std::uint32_t implementation ) noexcept
++	{
++		return modelLoaded &&
++			( implementation == gpuImplementation ||
++			  implementation == hybridImplementation );
++	}
++} }
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -18,6 +18,7 @@
+ #include "WindowsEngineBinaryLocator.h"
+ #include "EngineBackendSelection.h"
+ #include "EngineReadiness.h"
++#include "BuiltinDirectComputeEvidence.h"
+ #include "TranscribeDeviceProbeRunner.h"
+ #include "VulkanProcessOutput.h"
+ #include "VulkanChunkRunner.h"
+@@ -1207,7 +1208,8 @@
+ 
+ static WhisperDesktop::EngineReadiness::Assessment assessEngineReadiness(
+ 	WhisperDesktop::EngineKind engine, bool modelCompatible, bool binaryVerified,
+-	bool transcribeVulkanProbePassed = false )
++	bool transcribeVulkanProbePassed = false,
++	bool builtinDirectComputeConfirmed = false )
+ {
+ 	using namespace WhisperDesktop;
+ 	const auto mapping = EngineBackendSelection::mapEngineKind( engine );
+@@ -1223,6 +1225,11 @@
+ 	if( engine == EngineKind::TranscribeCppVulkan && transcribeVulkanProbePassed )
+ 	{
+ 		evidence.runtime = EngineReadiness::Evidence::Present;
++		evidence.driver = EngineReadiness::Evidence::Present;
++		evidence.device = EngineReadiness::Evidence::Present;
++	}
++	if( engine == EngineKind::BuiltinWhisper && builtinDirectComputeConfirmed )
++	{
+ 		evidence.driver = EngineReadiness::Evidence::Present;
+ 		evidence.device = EngineReadiness::Evidence::Present;
+ 	}
+@@ -1377,12 +1384,16 @@
+ 		status = L"Not ready: no Whisper model is loaded. Press Back to load one, or choose CrispASR.";
+ 	else if( choice == WhisperDesktop::EngineChoice::BuiltinWhisper )
+ 	{
++		const bool directComputeConfirmed =
++			WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice(
++				appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) );
+ 		const auto readiness = assessEngineReadiness(
+-			WhisperDesktop::EngineKind::BuiltinWhisper, appState.model != nullptr, true );
++			WhisperDesktop::EngineKind::BuiltinWhisper, appState.model != nullptr, true,
++			false, directComputeConfirmed );
+ 		if( readiness.ready() )
+-			status = L"Ready: the built-in Whisper model and DirectCompute device are available.";
++			status = L"Ready: the built-in Whisper model and DirectCompute device are initialized.";
+ 		else
+-			status = L"Model loaded; DirectCompute driver/device readiness has not yet been independently verified. The engine will confirm availability when it initializes.";
++			status = L"Model loaded, but its selected implementation has not confirmed a usable DirectCompute device.";
+ 	}
+ 	else if( choice == WhisperDesktop::EngineChoice::AutoVulkan )
+ 	{
+@@ -1392,9 +1403,13 @@
+ 		{
+ 			const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
+ 				transcribeDeviceProbeComplete && transcribeDeviceProbeConfirmed;
++			const bool builtinDirectComputeConfirmed =
++				plan.selected == WhisperDesktop::EngineKind::BuiltinWhisper &&
++				WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice(
++					appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) );
+ 			const auto readiness = assessEngineReadiness(
+ 				plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
+-				transcribeProbePassed );
++				transcribeProbePassed, builtinDirectComputeConfirmed );
+ 			if( plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
+ 				!transcribeDeviceProbeComplete )
+ 				status = L"Auto: checking transcribe.cpp Vulkan runtime, driver and GPU device asynchronously...";
+@@ -1433,9 +1448,13 @@
+ 	{
+ 		const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
+ 			transcribeDeviceProbeComplete && transcribeDeviceProbeConfirmed;
++		const bool builtinDirectComputeConfirmed =
++			plan.selected == WhisperDesktop::EngineKind::BuiltinWhisper &&
++			WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice(
++				appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) );
+ 		const auto readiness = assessEngineReadiness(
+ 			plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
+-			transcribeProbePassed );
++			transcribeProbePassed, builtinDirectComputeConfirmed );
+ 		if( plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
+ 			!transcribeDeviceProbeComplete )
+ 			status = L"Checking transcribe.cpp Vulkan runtime, driver and GPU device asynchronously...";
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+@@ -103,6 +103,8 @@
+     <ClInclude Include="AppState.h" />
+     <ClInclude Include="ModelCatalogue.h" />
+     <ClInclude Include="ModelDownloadPolicy.h" />
++    <ClInclude Include="LocalModelImportPolicy.h" />
++    <ClInclude Include="WindowsModelImporter.h" />
+     <ClInclude Include="ModelManagerDlg.h" />
+     <ClInclude Include="WindowsModelDownloader.h" />
+     <ClInclude Include="CaptureDlg.h" />
+@@ -129,6 +131,7 @@
+     <ClInclude Include="TranscribeCppVulkanEngine.h" />
+     <ClInclude Include="TranscribeDeviceProbeRunner.h" />
+     <ClInclude Include="TranscribeDeviceProbeState.h" />
++    <ClInclude Include="BuiltinDirectComputeEvidence.h" />
+     <ClInclude Include="BuiltinVadTimeline.h" />
+     <ClInclude Include="BuiltinVadPolicy.h" />
+     <ClInclude Include="BuiltinWhisperAudioBuffer.h" />
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+@@ -32,6 +32,8 @@
+     </ClInclude>
+     <ClInclude Include="ModelCatalogue.h"><Filter>Header Files</Filter></ClInclude>
+     <ClInclude Include="ModelDownloadPolicy.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="LocalModelImportPolicy.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="WindowsModelImporter.h"><Filter>Header Files</Filter></ClInclude>
+     <ClInclude Include="ModelManagerDlg.h"><Filter>Header Files</Filter></ClInclude>
+     <ClInclude Include="WindowsModelDownloader.h"><Filter>Header Files</Filter></ClInclude>
+     <ClInclude Include="AppState.h">
+@@ -94,6 +96,9 @@
+     <ClInclude Include="TranscribeDeviceProbeState.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
++    <ClInclude Include="BuiltinDirectComputeEvidence.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
+     <ClInclude Include="BuiltinVadTimeline.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
+diff --git a/Tools/PortableTests/EngineManifestTests.cpp b/Tools/PortableTests/EngineManifestTests.cpp
+--- a/Tools/PortableTests/EngineManifestTests.cpp
++++ b/Tools/PortableTests/EngineManifestTests.cpp
+@@ -2,6 +2,7 @@
+ #include "../../Examples/WhisperDesktop/EngineBinaryIdentity.h"
+ #include "../../Examples/WhisperDesktop/EngineBinaryLocator.h"
+ #include "../../Examples/WhisperDesktop/EngineReadiness.h"
++#include "../../Examples/WhisperDesktop/BuiltinDirectComputeEvidence.h"
+ #include "../../Examples/WhisperDesktop/TranscribeDeviceProbe.h"
+ #include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
+ #include "../../Examples/WhisperDesktop/VulkanProcessOutput.h"
+@@ -349,6 +350,17 @@
+ 		CHECK( failedEvidence.device == EngineReadiness::Evidence::Unknown );
+ 	}
+ 
++	{
++		using WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice;
++		using WhisperDesktop::BuiltinDirectComputeEvidence::gpuImplementation;
++		using WhisperDesktop::BuiltinDirectComputeEvidence::hybridImplementation;
++		CHECK( !confirmsInitializedDevice( false, gpuImplementation ) );
++		CHECK( confirmsInitializedDevice( true, gpuImplementation ) );
++		CHECK( confirmsInitializedDevice( true, hybridImplementation ) );
++		CHECK( !confirmsInitializedDevice( true, 3 ) ); // Reference CPU implementation
++		CHECK( !confirmsInitializedDevice( true, 0 ) ); // Unknown implementation
++	}
++
+ 	std::printf(failures ? "%d engine manifest tests failed\n" : "All engine manifest tests passed\n", failures);
+ 	return failures ? 1 : 0;
+ }

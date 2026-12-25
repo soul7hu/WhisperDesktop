@@ -1,0 +1,407 @@
+﻿// Microsoft Visual C++ generated resource script.
+//
+#include "resource.h"
+
+#define APSTUDIO_READONLY_SYMBOLS
+/////////////////////////////////////////////////////////////////////////////
+//
+// Generated from the TEXTINCLUDE 2 resource.
+//
+#ifndef APSTUDIO_INVOKED
+#include "targetver.h"
+#endif
+#define APSTUDIO_HIDDEN_SYMBOLS
+#include "windows.h"
+#undef APSTUDIO_HIDDEN_SYMBOLS
+
+/////////////////////////////////////////////////////////////////////////////
+#undef APSTUDIO_READONLY_SYMBOLS
+
+/////////////////////////////////////////////////////////////////////////////
+// English (United States) resources
+
+#if !defined(AFX_RESOURCE_DLL) || defined(AFX_TARG_ENU)
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+/////////////////////////////////////////////////////////////////////////////
+//
+// Icon
+//
+
+// Icon with lowest ID value placed first to ensure application icon
+// remains consistent on all systems.
+IDI_WHISPERDESKTOP      ICON                    "sunflower.ico"
+
+
+/////////////////////////////////////////////////////////////////////////////
+//
+// Dialog
+//
+
+IDD_OPEN_MODEL DIALOGEX 0, 0, 400, 205
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
+CAPTION "Choose Engine and Model"
+FONT 10, "Segoe UI", 400, 0, 0x0
+BEGIN
+    LTEXT           "Choose your transcription engine and its model.",IDC_MODEL_HINT,7,8,330,10
+    CONTROL         "Debug Console",IDC_CONSOLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,327,7,66,10
+    LTEXT           "Engine:",IDC_STATIC,7,27,42,10
+    COMBOBOX        IDC_LOAD_ENGINE,58,24,155,100,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Backend:",IDC_LOAD_BACKEND_LABEL,225,27,43,10
+    COMBOBOX        IDC_LOAD_BACKEND,270,24,123,100,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON      "CrispASR options...",IDC_CRISP_OPTIONS,270,45,123,15
+    LTEXT           "Model path:",IDC_MODEL_PATH_LABEL,7,75,60,10
+    EDITTEXT        IDC_PATH,7,90,360,14,ES_AUTOHSCROLL
+    PUSHBUTTON      "...",IDC_BROWSE,372,89,21,16
+    CONTROL         "You can download Whisper models from <a href=""https://huggingface.co/ggerganov/whisper.cpp/tree/main"">Hugging Face</a>, or <a href=""https://github.com/ggerganov/whisper.cpp/tree/master/models"">generate</a> them from OpenAI's Python models.",IDC_HYPERLINKS,
+                    "SysLink",WS_TABSTOP,7,111,386,16
+    LTEXT           "Whisper implementation:",IDC_MODEL_IMPL_LABEL,7,137,104,10
+    COMBOBOX        IDC_MODEL_TYPE,116,134,96,65,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON      "Advanced...",IDC_MODEL_ADV,220,133,75,16
+    PUSHBUTTON      "Manage Models...",IDC_MODEL_MANAGER,300,133,93,16
+    LTEXT           "Preparing model, please wait...",IDC_PENDING_TEXT,7,158,180,10,NOT WS_VISIBLE | WS_TABSTOP
+    CONTROL         "",IDC_PROGRESS,"msctls_progress32",PBS_SMOOTH | NOT WS_VISIBLE | WS_BORDER,7,172,386,6
+    DEFPUSHBUTTON   "Continue",IDOK,282,184,53,15
+    PUSHBUTTON      "Cancel",IDCANCEL,341,184,52,15
+END
+
+IDD_MODEL_MANAGER DIALOGEX 0, 0, 485, 290
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Whisper Model Manager"
+FONT 9, "Segoe UI", 400, 0, 0x0
+BEGIN
+    LTEXT           "Manage catalogue models or import local GGML/GGUF copies. Original files are never modified.",IDC_STATIC,7,7,470,12
+    LISTBOX         IDC_MM_MODELS,7,25,190,185,LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "",IDC_MM_DETAILS,205,25,273,120,SS_LEFT | SS_NOPREFIX
+    PUSHBUTTON      "Open source",IDC_MM_SOURCE,205,151,82,17
+    PUSHBUTTON      "License",IDC_MM_LICENSE,294,151,70,17
+    PUSHBUTTON      "Download",IDC_MM_DOWNLOAD,205,177,78,18
+    PUSHBUTTON      "Cancel operation",IDC_MM_CANCEL_DOWNLOAD,289,177,100,18,NOT WS_VISIBLE
+    PUSHBUTTON      "Verify and Use",IDC_MM_USE,395,177,83,18
+    PUSHBUTTON      "Import local...",IDC_MM_IMPORT,205,202,78,18
+    PUSHBUTTON      "Remove managed copy",IDC_MM_REMOVE,289,202,125,18
+    CONTROL         "",IDC_MM_PROGRESS,"msctls_progress32",PBS_SMOOTH | WS_BORDER,7,222,471,9
+    LTEXT           "",IDC_MM_PROGRESS_TEXT,7,235,471,12
+    LTEXT           "",IDC_MM_STATUS,7,251,395,28
+    PUSHBUTTON      "Close",IDCANCEL,425,265,53,17
+END
+
+IDD_TRANSCRIBE_DIALOG DIALOGEX 0, 0, 470, 390
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Transcribe Audio File"
+FONT 9, "Segoe UI", 400, 0, 0x0
+BEGIN
+    LTEXT           "",IDC_MODEL_DESC,7,7,355,10
+    CONTROL         "Debug Console",IDC_CONSOLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,397,7,66,10
+    LTEXT           "Language:",IDC_STATIC,7,22,34,10
+    COMBOBOX        IDC_LANGUAGE,49,19,80,120,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    CONTROL         "Translate",IDC_TRANSLATE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,138,20,56,10
+    GROUPBOX        "Transcribe File",IDC_STATIC,7,39,456,95
+    EDITTEXT        IDC_PATH_MEDIA,14,52,430,12,ES_AUTOHSCROLL
+    PUSHBUTTON      "...",IDC_BROWSE_MEDIA,448,51,15,12
+    LTEXT           "Output Format:",IDC_STATIC,15,70,53,10
+    COMBOBOX        IDC_OUTPUT_FORMAT,74,68,132,120,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    CONTROL         "Place that file to the input folder",IDC_USE_INPUT_FOLDER,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,220,68,225,10
+    EDITTEXT        IDC_PATH_RESULT,14,85,430,12,ES_AUTOHSCROLL | WS_DISABLED
+    PUSHBUTTON      "...",IDC_BROWSE_RESULT,448,84,15,12,WS_DISABLED
+    LTEXT           "Transcribing the audio, please wait…",IDC_PENDING_TEXT,15,108,185,10,NOT WS_VISIBLE
+    PUSHBUTTON      "Refine existing output...",IDC_REFINE_TERMS,300,101,102,14
+    PUSHBUTTON      "Transcribe",IDC_TRANSCRIBE,408,101,55,14
+    CONTROL         "",IDC_TRANSCRIBE_PROGRESS,"msctls_progress32",PBS_SMOOTH | NOT WS_VISIBLE | WS_BORDER,14,122,442,6
+    GROUPBOX        "Silero Speech Detection (Whisper and Vulkan engines)",IDC_STATIC,7,137,456,80
+    CONTROL         "Use Silero VAD (experimental; speech only)",IDC_VAD_ENABLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,154,430,10
+    LTEXT           "ONNX model:",IDC_STATIC,14,177,49,10
+    EDITTEXT        IDC_VAD_MODEL,67,174,370,12,ES_AUTOHSCROLL
+    PUSHBUTTON      "...",IDC_VAD_BROWSE,448,173,15,14
+    LTEXT           "May miss singing/music; regular mode is safer for songs.",IDC_STATIC,14,196,430,10
+    LTEXT           "Engine:",IDC_STATIC,14,220,35,10
+    COMBOBOX        IDC_ENGINE_SELECTION,52,217,248,100,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON      "Vulkan engine options...",IDC_VULKAN_OPTIONS,307,216,150,16,NOT WS_VISIBLE
+    PUSHBUTTON      "CrispASR options...",IDC_CRISP_OPTIONS,307,216,150,16,NOT WS_VISIBLE
+    LTEXT           "",IDC_ENGINE_READINESS,14,237,442,26
+    GROUPBOX        "Last result",IDC_RESULT_GROUP,7,267,456,84
+    EDITTEXT        IDC_RESULT_SUMMARY,14,281,439,47,ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL
+    PUSHBUTTON      "Review audio checks",IDC_REVIEW_AUDIO,238,331,113,15,WS_DISABLED | NOT WS_VISIBLE
+    PUSHBUTTON      "Open transcript",IDC_OPEN_RESULT,359,331,94,15,WS_DISABLED | NOT WS_VISIBLE
+    PUSHBUTTON      "Back",IDC_BACK,7,363,50,16
+    PUSHBUTTON      "Audio Capture",IDC_CAPTURE,198,363,72,16
+    PUSHBUTTON      "Close",IDCANCEL,408,363,55,16
+END
+
+
+
+
+IDD_VULKAN_OPTIONS DIALOGEX 0, 0, 300, 120
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Vulkan Engine Options"
+FONT 9, "Segoe UI", 400, 0, 0x0
+BEGIN
+    GROUPBOX        "Runtime and GPU",IDC_STATIC,7,7,286,80
+    LTEXT           "CPU threads (0 = tool default):",IDC_STATIC,14,24,132,10
+    EDITTEXT        IDC_VULKAN_THREADS,150,21,48,14,ES_NUMBER | ES_AUTOHSCROLL
+    LTEXT           "GPU device index (-1 = automatic):",IDC_STATIC,14,46,132,10
+    EDITTEXT        IDC_VULKAN_DEVICE,150,43,48,14,ES_AUTOHSCROLL
+    LTEXT           "Use -1 for automatic selection; numeric indexes match the Vulkan device list.",IDC_STATIC,14,66,272,18
+    DEFPUSHBUTTON   "OK",IDOK,184,96,50,16
+    PUSHBUTTON      "Cancel",IDCANCEL,241,96,50,16
+END
+
+IDD_CRISP_OPTIONS DIALOGEX 0, 0, 470, 450
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "CrispASR Engine Options"
+FONT 9, "Segoe UI", 400, 0, 0x0
+BEGIN
+    GROUPBOX        "Recognition options",IDC_STATIC,7,7,456,76
+    LTEXT           "Quantization:",IDC_STATIC,14,25,48,10
+    COMBOBOX        IDC_CASR_QUANT,65,22,150,65,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Language (-l):",IDC_STATIC,14,51,48,10
+    COMBOBOX        IDC_CASR_LANGUAGE,65,48,150,65,CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "auto detects language; or enter a code such as fa or en.",IDC_STATIC,228,50,224,12
+    GROUPBOX        "Runtime and GPU",IDC_STATIC,7,88,456,77
+    LTEXT           "Threads:",IDC_STATIC,14,104,42,10
+    EDITTEXT        IDC_CASR_THREADS,65,101,42,13,ES_AUTOHSCROLL
+    LTEXT           "GPU backend:",IDC_STATIC,123,104,48,10
+    COMBOBOX        IDC_CASR_GPU,174,101,95,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Device:",IDC_STATIC,281,104,39,10
+    EDITTEXT        IDC_CASR_DEVICE,325,101,42,13,ES_AUTOHSCROLL
+    CONTROL         "Allow model downloads",IDC_CASR_AUTO_DOWNLOAD,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,132,125,10
+    CONTROL         "Use CrispASR VAD",IDC_CASR_VAD,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,148,132,110,10
+    CONTROL         "Split subtitles on punctuation",IDC_CASR_SPLIT_PUNCT,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,262,132,145,10
+    CONTROL         "Warm up model",IDC_CASR_WARMUP,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,148,105,10
+    GROUPBOX        "Segmentation and alignment",IDC_STATIC,7,170,456,89
+    LTEXT           "Aligner (-am):",IDC_STATIC,14,187,55,10
+    EDITTEXT        IDC_CASR_ALIGNER,72,184,190,13,ES_AUTOHSCROLL
+    CONTROL         "Force aligner",IDC_CASR_FORCE_ALIGNER,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,278,186,100,10
+    LTEXT           "Chunk sec:",IDC_STATIC,14,212,48,10
+    EDITTEXT        IDC_CASR_CHUNK_SECONDS,65,209,44,13,ES_AUTOHSCROLL
+    LTEXT           "Beam:",IDC_STATIC,125,212,34,10
+    EDITTEXT        IDC_CASR_BEAM_SIZE,164,209,42,13,ES_AUTOHSCROLL
+    LTEXT           "Temperature:",IDC_STATIC,220,212,58,10
+    EDITTEXT        IDC_CASR_TEMPERATURE,281,209,55,13,ES_AUTOHSCROLL
+    CONTROL         "Disable fallback",IDC_CASR_NO_FALLBACK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,350,212,100,10
+    LTEXT           "VAD model path (leave empty for automatic):",IDC_STATIC,14,237,210,10
+    EDITTEXT        IDC_CASR_VAD_MODEL,220,234,230,13,ES_AUTOHSCROLL
+    GROUPBOX        "Advanced options",IDC_STATIC,7,264,456,145
+    LTEXT           "Hotwords (one per line):",IDC_STATIC,14,281,108,10
+    EDITTEXT        IDC_CASR_HOTWORDS,125,278,325,34,ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP
+    CONTROL         "Flash attention",IDC_CASR_FLASH_ATTN,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,319,105,10
+    CONTROL         "Strict pipeline",IDC_CASR_STRICT_PIPELINE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,125,319,100,10
+    CONTROL         "Verbose output",IDC_CASR_VERBOSE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,235,319,100,10
+    CONTROL         "Disable GPU",IDC_CASR_NO_GPU,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,345,319,100,10
+    LTEXT           "Additional CLI flags (advanced):",IDC_STATIC,14,342,170,10
+    EDITTEXT        IDC_CASR_EXTRA_FLAGS,14,355,436,43,ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP
+    DEFPUSHBUTTON   "OK",IDOK,348,422,54,16
+    PUSHBUTTON      "Cancel",IDCANCEL,408,422,55,16
+END
+
+IDD_REFINE_REVIEW DIALOGEX 0, 0, 720, 360
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Review terminology suggestions"
+FONT 10, "Calibri", 400, 0, 0x0
+BEGIN
+    LTEXT           "Select the changes you want to apply, or open the complete transcript.",IDC_REFINEMENT_COUNT,7,7,706,14
+    PUSHBUTTON      "Select all",IDC_REFINEMENT_SELECT_ALL,7,27,55,22
+    PUSHBUTTON      "Select none",IDC_REFINEMENT_SELECT_NONE,67,27,62,22
+    PUSHBUTTON      "Edit transcript",IDC_REFINEMENT_EDIT_ORIGINAL,137,27,94,22
+    DEFPUSHBUTTON   "Apply selected",IDOK,548,27,96,22
+    PUSHBUTTON      "Cancel",IDCANCEL,650,27,63,22
+    CONTROL         "",IDC_REFINEMENT_LIST,"SysListView32",LVS_REPORT | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP,7,55,706,295
+END
+
+IDD_TRANSCRIPT_EDITOR DIALOGEX 0, 0, 900, 620
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MAXIMIZEBOX
+CAPTION "Review and edit transcript"
+FONT 9, "Segoe UI", 400, 0, 0x0
+BEGIN
+END
+
+IDR_TRANSCRIPT_EDITOR RCDATA "TranscriptEditor.html"
+
+
+IDD_AUDIO_REVIEW DIALOGEX 0, 0, 720, 400
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Review audio verification"
+FONT 9, "Segoe UI", 400, 0, 0x0
+BEGIN
+    GROUPBOX        "Review items",IDC_STATIC,7,7,218,360
+    LISTBOX         IDC_AUDIO_REVIEW_LIST,14,20,204,340,LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_BORDER | WS_VSCROLL | WS_TABSTOP
+    GROUPBOX        "Evidence and transcript text",IDC_STATIC,231,7,482,360
+    EDITTEXT        IDC_AUDIO_REVIEW_DETAIL,239,20,466,282,ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL
+    PUSHBUTTON      "Play A / interval",IDC_AUDIO_REVIEW_PLAY_A,239,311,92,21,WS_DISABLED
+    PUSHBUTTON      "Play B",IDC_AUDIO_REVIEW_PLAY_B,338,311,70,21,WS_DISABLED
+    PUSHBUTTON      "Stop audio",IDC_AUDIO_REVIEW_STOP,415,311,76,21
+    DEFPUSHBUTTON   "Close",IDOK,650,373,63,18
+END
+
+IDD_CAPTURE_DIALOG DIALOGEX 0, 0, 310, 160
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Capture Audio"
+FONT 11, "Calibri", 400, 0, 0x0
+BEGIN
+    LTEXT           "",IDC_MODEL_DESC,7,7,227,8
+    CONTROL         "Debug Console",IDC_CONSOLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,237,7,66,10
+    LTEXT           "Language:",-1,7,21,34,8
+    COMBOBOX        IDC_LANGUAGE,49,20,76,137,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    CONTROL         "Translate",IDC_TRANSLATE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,136,20,51,10
+    LTEXT           "Capture device:",-1,7,39,53,8
+    COMBOBOX        IDC_DEVICE,67,38,194,137,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON      "refresh",IDC_DEV_REFRESH,265,38,38,11
+    CONTROL         "Save to text file",IDC_SAVE_TEXT,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,7,65,67,10
+    CONTROL         "Append to that file",IDC_SAVE_APPEND,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,88,65,78,10
+    CONTROL         "Include timestamps",IDC_SAVE_TIMESTAMPS,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,176,65,81,10
+    EDITTEXT        IDC_PATH_RESULT,7,79,279,12,ES_AUTOHSCROLL
+    PUSHBUTTON      "...",IDC_BROWSE_RESULT,289,79,15,12
+    LTEXT           "",IDC_VOICE_ACTIVITY,22,100,13,10,NOT WS_VISIBLE | NOT WS_GROUP
+    LTEXT           "voice activity",IDC_VOICE_ACTIVITY_LBL,38,102,43,8,NOT WS_VISIBLE
+    LTEXT           "",IDC_TRANS_STATUS,91,100,13,10,NOT WS_VISIBLE | NOT WS_GROUP
+    LTEXT           "transcribing",IDC_TRANS_LBL,107,102,40,8,NOT WS_VISIBLE
+    LTEXT           "",IDC_STALL_STATUS,162,100,13,10,NOT WS_VISIBLE | NOT WS_GROUP
+    LTEXT           "stalled",IDC_STALL_LBL,178,102,23,8,NOT WS_VISIBLE
+    PUSHBUTTON      "Capture",IDC_RUN_CAPTURE,253,99,50,14
+    CONTROL         "",IDC_TRANSCRIBE_PROGRESS,"msctls_progress32",PBS_SMOOTH | PBS_MARQUEE | NOT WS_VISIBLE | WS_BORDER,7,121,296,6
+    PUSHBUTTON      "Back",IDC_BACK,7,139,50,14
+    PUSHBUTTON      "Transcribe File",IDC_TRANSCRIBE,121,139,72,14
+    PUSHBUTTON      "Close",IDCANCEL,253,139,50,14
+END
+
+IDD_MODEL_ADV DIALOGEX 0, 0, 215, 81
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
+CAPTION "Advanced GPU Settings"
+FONT 11, "Calibri", 400, 0, 0x0
+BEGIN
+    LTEXT           "Compute shaders:",IDC_STATIC,9,8,62,8
+    COMBOBOX        IDC_WAVE,103,7,105,30,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Reshaped matrix multiply:",IDC_STATIC,9,25,88,8
+    COMBOBOX        IDC_RESHAPED_MAT_MUL,103,24,105,30,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Graphics adapter:",IDC_STATIC,9,43,60,8
+    COMBOBOX        IDC_GPU,74,42,134,30,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    DEFPUSHBUTTON   "OK",IDOK,104,60,50,14
+    PUSHBUTTON      "Cancel",IDCANCEL,158,60,50,14
+END
+
+
+/////////////////////////////////////////////////////////////////////////////
+//
+// DESIGNINFO
+//
+
+#ifdef APSTUDIO_INVOKED
+GUIDELINES DESIGNINFO
+BEGIN
+    IDD_OPEN_MODEL, DIALOG
+    BEGIN
+        LEFTMARGIN, 7
+        RIGHTMARGIN, 303
+        TOPMARGIN, 7
+        BOTTOMMARGIN, 153
+    END
+
+    IDD_TRANSCRIBE_DIALOG, DIALOG
+    BEGIN
+        LEFTMARGIN, 7
+        RIGHTMARGIN, 303
+        TOPMARGIN, 7
+        BOTTOMMARGIN, 319
+    END
+
+    IDD_CAPTURE_DIALOG, DIALOG
+    BEGIN
+        LEFTMARGIN, 7
+        RIGHTMARGIN, 303
+        TOPMARGIN, 7
+        BOTTOMMARGIN, 153
+    END
+
+    IDD_MODEL_ADV, DIALOG
+    BEGIN
+        LEFTMARGIN, 7
+        RIGHTMARGIN, 208
+        TOPMARGIN, 7
+        BOTTOMMARGIN, 74
+    END
+END
+#endif    // APSTUDIO_INVOKED
+
+
+#ifdef APSTUDIO_INVOKED
+/////////////////////////////////////////////////////////////////////////////
+//
+// TEXTINCLUDE
+//
+
+1 TEXTINCLUDE
+BEGIN
+    "resource.h\0"
+END
+
+2 TEXTINCLUDE
+BEGIN
+    "#ifndef APSTUDIO_INVOKED\r\n"
+    "#include ""targetver.h""\r\n"
+    "#endif\r\n"
+    "#define APSTUDIO_HIDDEN_SYMBOLS\r\n"
+    "#include ""windows.h""\r\n"
+    "#undef APSTUDIO_HIDDEN_SYMBOLS\r\n"
+    "\0"
+END
+
+3 TEXTINCLUDE
+BEGIN
+    "\r\n"
+    "\0"
+END
+
+#endif    // APSTUDIO_INVOKED
+
+
+/////////////////////////////////////////////////////////////////////////////
+//
+// Version
+//
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,0,0,0
+ PRODUCTVERSION 1,0,0,0
+ FILEFLAGSMASK 0x3fL
+#ifdef _DEBUG
+ FILEFLAGS 0x1L
+#else
+ FILEFLAGS 0x0L
+#endif
+ FILEOS 0x40004L
+ FILETYPE 0x2L
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "const.me"
+            VALUE "FileDescription", "OpenAI's Whisper automatic speech recognition (ASR) model"
+            VALUE "FileVersion", "1.0.0.0"
+            VALUE "InternalName", "Whisper.dll"
+            VALUE "LegalCopyright", "Copyright © const.me, 2022-2023"
+            VALUE "OriginalFilename", "WhisperDesktop.exe"
+            VALUE "ProductVersion", "1.0.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
+
+#endif    // English (United States) resources
+/////////////////////////////////////////////////////////////////////////////
+
+
+
+#ifndef APSTUDIO_INVOKED
+/////////////////////////////////////////////////////////////////////////////
+//
+// Generated from the TEXTINCLUDE 3 resource.
+//
+
+
+/////////////////////////////////////////////////////////////////////////////
+#endif    // not APSTUDIO_INVOKED

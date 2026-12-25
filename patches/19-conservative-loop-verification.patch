@@ -1,0 +1,912 @@
+diff --git a/Examples/WhisperDesktop/AudioVerify.h b/Examples/WhisperDesktop/AudioVerify.h
+--- a/Examples/WhisperDesktop/AudioVerify.h
++++ b/Examples/WhisperDesktop/AudioVerify.h
+@@ -3,14 +3,14 @@
+ //
+ // Text alone cannot tell a hallucinated loop from a genuine refrain, and it cannot see speech the
+ // decoder skipped. This header looks at the audio under the subtitles:
+-//   1. findSuspects(): repeated cues, text inside one cue that loops, cues over silence, impossible
+-//      speech rates, broken timelines, and stretches of speech which no cue covers.
++//   1. findSuspects(): repeated subtitle cues and repeated cycles only.
+ //   2. Per suspicious span: re-decode only that span of the audio with a fresh context (through the
+ //      Decoder callback), at 28 s, 10 s and 5 s clip lengths cut at pauses, and compare:
+ //        - the re-decoded text with the original text,
+ //        - the audio of the repeated cues with each other (MFCC + DTW, relative to unrelated cues),
+ //        - the amount of speech in the span (energy or Silero regions).
+-//   3. verify() keeps, replaces, collapses, drops or inserts cues, and reports every decision.
++//   3. verify() only replaces a repeated span when both acoustic evidence and a clean, confident
++//      fresh decode support the correction. Ambiguous cases preserve the complete original span.
+ //
+ // Portable C++17, no Windows or Whisper dependencies, tested by Tools/PortableTests.
+ // All thresholds live in Options. They are NOT calibrated on real recordings: Report::detail()
+@@ -55,7 +55,9 @@
+ 		// Give up on repairing when this share of the recording is suspicious
+ 		double maxSuspectFraction = 0.35;
+ 		// Re-decoded text is trusted only above this mean token probability
+-		double minMeanProbability = 0.45;
++		double minMeanProbability = 0.75;
++		// A replacement must cover most speech frames when the speech map is reliable
++		double minSpeechCoverage = 0.65;
+ 		// Speech which no subtitle covered is added only above this one
+ 		double minInsertProbability = 0.60;
+ 		// Two decodes agree when their normalized texts are this similar
+@@ -475,161 +477,28 @@
+ 	}
+ 
+ 	// ---------------------------------------------------------------- suspects
+-
+-	enum Kind : unsigned
+-	{
+-		Loop = 1,      // the same text again and again
+-		Silent = 2,    // a cue over audio without speech
+-		FastText = 4,  // more text than anyone can say in that time
+-		Timeline = 8,  // overlapping, backwards or out of range times
+-		Missed = 16,   // speech which no cue covers
+-	};
+-
+-	struct Suspect
+-	{
+-		// Cues [ first, last ). For Missed nothing is replaced, `first` is the insertion index
+-		size_t first = 0, last = 0;
+-		unsigned kinds = 0;
+-		uint64_t begin = 0, end = 0;
+-	};
+-
+-	inline std::string kindNames( unsigned kinds )
+-	{
+-		std::string s;
+-		auto add = [ & ]( unsigned bit, const char* name ) { if( kinds & bit ) { if( !s.empty() ) s += "+"; s += name; } };
+-		add( Loop, "loop" ); add( Silent, "silent" ); add( FastText, "fast-text" ); add( Timeline, "timeline" ); add( Missed, "missed-speech" );
+-		return s;
+-	}
+-
+-	// True when the cues contain a repetition loop (also used on the output of a re-decode)
++	enum Kind : unsigned { Loop = 1 };
++	struct Suspect { size_t first=0,last=0; unsigned kinds=Loop; uint64_t begin=0,end=0; };
++	inline std::string kindNames( unsigned ) { return "loop"; }
+ 	inline bool hasLoop( const std::vector<Cue>& cues, const Options& o = Options() )
+ 	{
+-		const size_t n = cues.size();
+-		std::vector<std::u32string> norm( n );
+-		for( size_t i = 0; i < n; i++ )
+-		{
+-			norm[ i ] = normalize( cues[ i ].text );
+-			if( selfRepeats( norm[ i ] ) ) return true;
+-		}
+-		size_t run = 1;
+-		for( size_t i = 1; i < n; i++ )
+-		{
+-			run = norm[ i ].size() >= 2 && similarAtLeast( norm[ i ], norm[ i - 1 ], o.loopSimilarity ) ? run + 1 : 1;
+-			if( run >= o.loopMinRun ) return true;
+-		}
++		const size_t n=cues.size(); std::vector<std::u32string> norm(n);
++		for(size_t i=0;i<n;i++){norm[i]=normalize(cues[i].text);if(selfRepeats(norm[i]))return true;}
++		size_t run=1;for(size_t i=1;i<n;i++){run=norm[i].size()>=2&&similarAtLeast(norm[i],norm[i-1],o.loopSimilarity)?run+1:1;if(run>=o.loopMinRun)return true;}
++		for(size_t p=2;p<=o.maxPeriod;p++){size_t matches=0;for(size_t i=p;i<n;i++){if(!norm[i].empty()&&similarAtLeast(norm[i],norm[i-p],o.loopSimilarity)){if(++matches>=2*p)return true;}else matches=0;}}
+ 		return false;
+ 	}
+-
+-	inline std::vector<Suspect> findSuspects( const std::vector<Cue>& cues, const SpeechMap* map, uint64_t durationTicks, const Options& o = Options() )
++	inline std::vector<Suspect> findSuspects(const std::vector<Cue>& cues,const SpeechMap*,uint64_t,const Options& o=Options())
+ 	{
+-		const size_t n = cues.size();
+-		std::vector<std::u32string> norm( n );
+-		std::vector<unsigned> flag( n, 0 );
+-		for( size_t i = 0; i < n; i++ ) norm[ i ] = normalize( cues[ i ].text );
+-
+-		for( size_t i = 0; i < n; i++ )
+-		{
+-			const Cue& c = cues[ i ];
+-			const double dur = seconds( c.end > c.begin ? c.end - c.begin : 0 );
+-			if( selfRepeats( norm[ i ] ) ) flag[ i ] |= Loop;
+-			if( map && map->reliable && dur >= 1.0 && !norm[ i ].empty() &&
+-				map->fraction( seconds( c.begin ), seconds( c.end ) ) < o.silentFraction ) flag[ i ] |= Silent;
+-			const size_t letters = letterCount( norm[ i ] );
+-			if( letters >= 25 && (double)letters / std::max( dur, 0.2 ) > o.fastCharsPerSecond ) flag[ i ] |= FastText;
+-			if( letters >= 15 && dur < 0.3 ) flag[ i ] |= FastText;
+-			if( c.end < c.begin || ( durationTicks && c.begin > durationTicks + toTicks( 1.0 ) ) ) flag[ i ] |= Timeline;
+-			if( i + 1 < n && ( cues[ i + 1 ].begin < c.begin || c.end > cues[ i + 1 ].begin + toTicks( 0.5 ) ) ) flag[ i ] |= Timeline;
+-		}
+-
+-		// The same text again: runs of near-identical cues, and short cycles of cues
+-		std::vector<char> same( n, 0 );
+-		for( size_t i = 1; i < n; i++ )
+-			same[ i ] = norm[ i ].size() >= 2 && similarAtLeast( norm[ i ], norm[ i - 1 ], o.loopSimilarity );
+-		for( size_t i = 0; i < n; )
+-		{
+-			size_t j = i;
+-			while( j + 1 < n && same[ j + 1 ] ) j++;
+-			if( j - i + 1 >= o.loopMinRun )
+-				for( size_t k = i; k <= j; k++ ) flag[ k ] |= Loop;
+-			i = j + 1;
+-		}
+-		for( size_t p = 2; p <= o.maxPeriod; p++ )
+-		{
+-			size_t run = 0;
+-			for( size_t k = 0; k <= n; k++ )
+-			{
+-				const bool match = k < n && k >= p && !norm[ k ].empty() && similarAtLeast( norm[ k ], norm[ k - p ], o.loopSimilarity );
+-				if( match ) { run++; continue; }
+-				if( run >= 2 * p )
+-					for( size_t q = k - run - p; q < k; q++ ) flag[ q ] |= Loop;
+-				run = 0;
+-			}
+-		}
+-
+-		std::vector<Suspect> res;
+-		for( size_t i = 0; i < n; )
+-		{
+-			if( !flag[ i ] ) { i++; continue; }
+-			Suspect s;
+-			s.first = i;
+-			s.begin = cues[ i ].begin;
+-			s.end = std::max( cues[ i ].end, cues[ i ].begin );
+-			size_t j = i;
+-			while( j < n && flag[ j ] && ( j == i || cues[ j ].begin <= s.end + toTicks( 1.5 ) ) )
+-			{
+-				s.kinds |= flag[ j ];
+-				s.end = std::max( s.end, cues[ j ].end );
+-				s.begin = std::min( s.begin, cues[ j ].begin );
+-				j++;
+-			}
+-			s.last = j;
+-			res.push_back( s );
+-			i = j;
+-		}
+-
+-		// Speech which no cue covers
+-		if( map && map->reliable && map->frames() )
+-		{
+-			const size_t frames = map->frames();
+-			const size_t margin = (size_t)( 0.25 * sampleRate / SpeechMap::hop );
+-			std::vector<char> covered( frames, 0 );
+-			for( const Cue& c : cues )
+-			{
+-				const size_t a = map->frameAt( seconds( c.begin ) ), b = map->frameAt( seconds( c.end ) );
+-				for( size_t f = a > margin ? a - margin : 0; f < std::min( frames, b + margin + 1 ); f++ ) covered[ f ] = 1;
+-			}
+-			const size_t closeGap = 100;
+-			size_t start = SIZE_MAX, lastSpeech = 0, speechFrames = 0;
+-			auto close = [ & ]()
+-			{
+-				if( start != SIZE_MAX && (double)speechFrames * SpeechMap::hop / sampleRate >= o.missedMinSeconds )
+-				{
+-					Suspect s;
+-					s.kinds = Missed;
+-					s.begin = toTicks( (double)start * SpeechMap::hop / sampleRate );
+-					s.end = toTicks( (double)( lastSpeech + 1 ) * SpeechMap::hop / sampleRate );
+-					s.first = s.last = (size_t)( std::find_if( cues.begin(), cues.end(), [ & ]( const Cue& c ) { return c.begin >= s.begin; } ) - cues.begin() );
+-					res.push_back( s );
+-				}
+-				start = SIZE_MAX; speechFrames = 0;
+-			};
+-			for( size_t f = 0; f < frames; f++ )
+-			{
+-				if( covered[ f ] ) { close(); continue; }
+-				if( map->speech[ f ] )
+-				{
+-					if( start != SIZE_MAX && f - lastSpeech > closeGap ) close();
+-					if( start == SIZE_MAX ) start = f;
+-					lastSpeech = f;
+-					speechFrames++;
+-				}
+-			}
+-			close();
+-			std::sort( res.begin(), res.end(), []( const Suspect& a, const Suspect& b ) { return a.begin < b.begin; } );
+-		}
+-		return res;
++		const size_t n=cues.size();std::vector<std::u32string> norm(n);std::vector<char> marked(n,0);
++		for(size_t i=0;i<n;i++){norm[i]=normalize(cues[i].text);if(selfRepeats(norm[i]))marked[i]=1;}
++		for(size_t i=0;i<n;){size_t j=i+1;while(j<n&&norm[j].size()>=2&&similarAtLeast(norm[j],norm[j-1],o.loopSimilarity))j++;if(j-i>=o.loopMinRun)for(size_t k=i;k<j;k++)marked[k]=1;i=j;}
++		// Compare by cycle period: A,B,A,B,A,B marks the complete six-cue span.
++		for(size_t p=2;p<=o.maxPeriod;p++){size_t start=0,matches=0;for(size_t k=p;k<n;k++){const bool same=!norm[k].empty()&&similarAtLeast(norm[k],norm[k-p],o.loopSimilarity);if(same){if(!matches)start=k;++matches;}else{if(matches>=2*p)for(size_t q=start-p;q<k;q++)marked[q]=1;matches=0;}}if(matches>=2*p)for(size_t q=start-p;q<n;q++)marked[q]=1;}
++		std::vector<Suspect> result;
++		for(size_t i=0;i<n;){if(!marked[i]){++i;continue;}Suspect s;s.first=i;s.begin=cues[i].begin;s.end=std::max(cues[i].begin,cues[i].end);size_t j=i;while(j<n&&marked[j]&&(j==i||cues[j].begin<=s.end+toTicks(1.5))){s.end=std::max(s.end,cues[j].end);++j;}s.last=j;result.push_back(s);i=j;}
++		return result;
+ 	}
+-
+ 	// ---------------------------------------------------------------- verification
+ 
+ 	// What one re-decode returns. Times are on the timeline of the recording.
+@@ -646,86 +515,31 @@
+ 	// The span is at most Options::maxClipSeconds long. Return false when it cannot be decoded at all.
+ 	using Decoder = std::function<bool( uint64_t beginTicks, uint64_t endTicks, Candidate& out )>;
+ 
+-	enum class Verdict { Kept, Replaced, Collapsed, Dropped, Inserted, NothingFound, Skipped };
+-
+-	inline const char* verdictName( Verdict v )
+-	{
+-		switch( v )
+-		{
+-		case Verdict::Kept: return "kept";
+-		case Verdict::Replaced: return "replaced";
+-		case Verdict::Collapsed: return "collapsed to one copy";
+-		case Verdict::Dropped: return "dropped";
+-		case Verdict::Inserted: return "inserted";
+-		case Verdict::NothingFound: return "nothing to add";
+-		default: return "left unchanged";
+-		}
+-	}
+-
+-	struct Entry
+-	{
+-		Suspect suspect;
+-		Verdict verdict = Verdict::Skipped;
+-		// Negative when not measured
+-		double speechFraction = -1, textSimilarity = -1, audioRatio = -1, meanProbability = -1;
+-		int attempts = 0;
+-		std::string reason;
+-		// What was there before, and what the re-decode heard
+-		std::string before, after;
+-	};
+-
+-	struct Report
+-	{
+-		std::vector<Entry> entries;
+-		size_t suspects = 0, kept = 0, replaced = 0, collapsed = 0, dropped = 0, inserted = 0, unchanged = 0;
+-		size_t decodes = 0, failedDecodes = 0;
+-		double decodedSeconds = 0;
+-		// So much is suspicious that repairing spans is not the right tool
+-		bool tooBroken = false;
+-		// Every decode failed
+-		bool decoderUnavailable = false;
+-		bool cancelled = false;
+-		bool changed() const { return replaced + collapsed + dropped + inserted > 0; }
+-
+-		std::string summary() const
+-		{
+-			if( suspects == 0 ) return "";
+-			char buf[ 400 ];
+-			if( tooBroken )
+-				std::snprintf( buf, sizeof buf, "Audio check: %zu suspicious spans, too many to repair one by one.", suspects );
+-			else
+-				std::snprintf( buf, sizeof buf, "Audio check: %zu suspicious spans re-decoded from the audio: %zu confirmed, %zu replaced, %zu collapsed, %zu dropped, %zu speech spans added%s.",
+-					suspects, kept, replaced, collapsed, dropped, inserted, unchanged ? ", some could not be checked" : "" );
+-			return buf;
+-		}
+-
+-		static std::string clock( uint64_t ticks )
+-		{
+-			const uint64_t ms = ticks / 10000;
+-			char buf[ 40 ];
+-			std::snprintf( buf, sizeof buf, "%02u:%02u:%02u.%03u", (unsigned)( ms / 3600000 ), (unsigned)( ms / 60000 % 60 ), (unsigned)( ms / 1000 % 60 ), (unsigned)( ms % 1000 ) );
+-			return buf;
+-		}
+-
+-		// One block per suspicious span, with the measured values: this is what to look at to tune the thresholds
+-		std::string detail() const
++		enum class Verdict { Kept, Replaced, Skipped };
++		inline const char* verdictName(Verdict v){return v==Verdict::Replaced?"replaced":v==Verdict::Kept?"kept":"left unchanged";}
++		struct Entry{Suspect suspect;Verdict verdict=Verdict::Skipped;double speechFraction=-1,textSimilarity=-1,audioRatio=-1,meanProbability=-1;int attempts=0;std::string reason,before,after;};
++		struct Report
+ 		{
+-			std::string s = summary() + "\n";
+-			char buf[ 600 ];
+-			std::snprintf( buf, sizeof buf, "%zu re-decodes (%zu failed), %.0f s of audio decoded\n", decodes, failedDecodes, decodedSeconds );
+-			s += buf;
+-			for( const Entry& e : entries )
++			std::vector<Entry> entries;
++			size_t suspects=0,kept=0,replaced=0,unchanged=0,decodes=0,failedDecodes=0;
++			double decodedSeconds=0;
++			bool tooBroken=false,decoderUnavailable=false,unresolved=false,cancelled=false;
++			bool changed()const{return replaced>0;}
++			std::string summary()const
+ 			{
+-				std::snprintf( buf, sizeof buf, "\n[%s --> %s] %s: %s\n  speech %.0f%%, text agreement %.2f, audio distance ratio %.2f, mean token probability %.2f, %d decode attempt(s)\n  %s\n",
+-					clock( e.suspect.begin ).c_str(), clock( e.suspect.end ).c_str(), kindNames( e.suspect.kinds ).c_str(), verdictName( e.verdict ),
+-					e.speechFraction * 100, e.textSimilarity, e.audioRatio, e.meanProbability, e.attempts, e.reason.c_str() );
+-				s += buf;
+-				if( !e.before.empty() ) s += "  before: " + e.before + "\n";
+-				if( !e.after.empty() ) s += "  heard:  " + e.after + "\n";
++				if(!suspects)return "";char b[320];
++				if(tooBroken)std::snprintf(b,sizeof b,"Audio check: %zu repeated spans; too many to repair safely, original subtitles preserved.",suspects);
++				else std::snprintf(b,sizeof b,"Audio check: %zu repeated spans; %zu confirmed, %zu corrected, %zu kept because evidence was inconclusive.",suspects,kept,replaced,unchanged);
++				return b;
+ 			}
+-			return s;
+-		}
+-	};
++			static std::string clock(uint64_t ticks){const uint64_t ms=ticks/10000;char b[40];std::snprintf(b,sizeof b,"%02u:%02u:%02u.%03u",(unsigned)(ms/3600000),(unsigned)(ms/60000%60),(unsigned)(ms/1000%60),(unsigned)(ms%1000));return b;}
++			std::string detail()const
++			{
++				std::string s=summary()+"\n";char b[600];std::snprintf(b,sizeof b,"%zu re-decodes (%zu failed), %.0f s of audio decoded\n",decodes,failedDecodes,decodedSeconds);s+=b;
++				for(const Entry& e:entries){std::snprintf(b,sizeof b,"\n[%s --> %s] loop: %s\n  text agreement %.2f, audio distance ratio %.2f, mean token probability %.2f, %d decode attempt(s)\n  %s\n",clock(e.suspect.begin).c_str(),clock(e.suspect.end).c_str(),verdictName(e.verdict),e.textSimilarity,e.audioRatio,e.meanProbability,e.attempts,e.reason.c_str());s+=b;if(!e.before.empty())s+="  before: "+e.before+"\n";if(!e.after.empty())s+="  heard:  "+e.after+"\n";}
++				return s;
++			}
++		};
+ 
+ 	namespace detail
+ 	{
+@@ -825,273 +639,74 @@
+ 			return dist[ dist.size() / 2 ];
+ 		}
+ 
+-		// Do the repeated cues of a run sound alike?
+-		inline AudioEvidence repeatEvidence( const std::vector<Cue>& cues, size_t first, size_t last, double baseline, const float* pcm, size_t samples, const Options& o, double& ratio )
++		// Match repeated textual members against each other, not adjacent lines in an A/B refrain.
++		inline AudioEvidence repeatEvidence(const std::vector<Cue>& cues,size_t first,size_t last,double baseline,const float* pcm,size_t samples,const Options& o,double& ratio)
+ 		{
+-			ratio = -1;
+-			if( baseline <= 0 || last < first + 2 ) return AudioEvidence::Unknown;
+-			std::vector<double> ratios;
+-			const size_t pairs = last - first - 1;
+-			const size_t step = std::max<size_t>( 1, pairs / 6 );
+-			for( size_t i = first; i + 1 < last && ratios.size() < 6; i += step )
++			ratio=-1;if(baseline<=0||last<=first+1)return AudioEvidence::Unknown;
++			std::vector<double> ratios;std::vector<std::u32string> norm(last-first);std::vector<Features> feat(last-first);
++			for(size_t i=first;i<last;i++){norm[i-first]=normalize(cues[i].text);feat[i-first]=cueFeatures(pcm,samples,cues[i]);}
++			for(size_t i=first;i<last&&ratios.size()<12;i++)for(size_t j=i+1;j<last&&ratios.size()<12;j++)
+ 			{
+-				const Features a = cueFeatures( pcm, samples, cues[ i ] ), b = cueFeatures( pcm, samples, cues[ i + 1 ] );
+-				const double la = (double)a.count(), lb = (double)b.count();
+-				if( la < 30 || lb < 30 || std::max( la, lb ) / std::min( la, lb ) > 1.5 ) continue;
+-				const double d = dtwDistance( a, b );
+-				if( d > 0 ) ratios.push_back( d / baseline );
++				if(!similarAtLeast(norm[i-first],norm[j-first],o.loopSimilarity))continue;
++				const double a=(double)feat[i-first].count(),b=(double)feat[j-first].count();if(a<30||b<30||std::max(a,b)/std::min(a,b)>1.5)continue;
++				const double d=dtwDistance(feat[i-first],feat[j-first]);if(d>0)ratios.push_back(d/baseline);
+ 			}
+-			if( ratios.empty() ) return AudioEvidence::Unknown;
+-			std::sort( ratios.begin(), ratios.end() );
+-			ratio = ratios[ ratios.size() / 2 ];
+-			if( ratio <= o.sameAudioRatio ) return AudioEvidence::Same;
+-			if( ratio >= o.differentAudioRatio ) return AudioEvidence::Different;
+-			return AudioEvidence::Unclear;
++			if(ratios.empty())return AudioEvidence::Unknown;std::sort(ratios.begin(),ratios.end());ratio=ratios[ratios.size()/2];
++			if(ratio<=o.sameAudioRatio)return AudioEvidence::Same;if(ratio>=o.differentAudioRatio)return AudioEvidence::Different;return AudioEvidence::Unclear;
+ 		}
+ 	}
+ 
+-	// Check every suspicious span against the audio and repair `cues` in place.
+-	// `map` tells where the speech is; pcm is the whole recording, 16 kHz mono.
+-	// When the report says tooBroken or cancelled, `cues` is untouched.
+-	inline Report verify( std::vector<Cue>& cues, const float* pcm, size_t samples, const SpeechMap& map, const Decoder& decode,
+-		const std::function<bool()>& cancelled = nullptr, const Options& o = Options() )
++	// A repeated span is replaced only when the audio is clearly different AND a clean, confident
++	// fresh decode supplies non-repeating replacement text. Ambiguous outcomes preserve originals.
++	inline Report verify(std::vector<Cue>& cues,const float* pcm,size_t samples,const SpeechMap& map,const Decoder& decode,
++		const std::function<bool()>& cancelled=nullptr,const Options& o=Options())
+ 	{
+-		Report rep;
+-		const uint64_t duration = (uint64_t)samples * ticksPerSample;
+-		const std::vector<Suspect> suspects = findSuspects( cues, &map, duration, o );
+-		rep.suspects = suspects.size();
+-		if( suspects.empty() ) return rep;
+-		double suspectSeconds = 0;
+-		for( const Suspect& s : suspects ) suspectSeconds += seconds( s.end - s.begin ) + 2 * o.padSeconds;
+-		if( suspects.size() > o.maxSpans || suspectSeconds > o.maxSuspectFraction * seconds( duration ) )
+-		{
+-			rep.tooBroken = true;
+-			return rep;
+-		}
+-
+-		std::vector<char> inSuspect( cues.size(), 0 );
+-		for( const Suspect& s : suspects ) for( size_t i = s.first; i < s.last; i++ ) inSuspect[ i ] = 1;
+-		bool baselineDone = false;
+-		double baseline = -1;
+-
+-		std::vector<char> removed( cues.size(), 0 );
+-		std::vector<Cue> added;
+-
+-		for( const Suspect& s : suspects )
++		Report rep;const uint64_t duration=(uint64_t)samples*ticksPerSample;const auto suspects=findSuspects(cues,&map,duration,o);rep.suspects=suspects.size();if(suspects.empty())return rep;
++		double suspectSeconds=0;for(const Suspect& s:suspects)suspectSeconds+=seconds(s.end-s.begin);
++		if(suspects.size()>o.maxSpans||(duration&&suspectSeconds>o.maxSuspectFraction*seconds(duration))){rep.tooBroken=true;return rep;}
++		std::vector<char> excluded(cues.size(),0);for(const Suspect& s:suspects)for(size_t i=s.first;i<s.last;i++)excluded[i]=1;
++		bool baselineDone=false;double baseline=-1;struct Replacement{Suspect span;std::vector<Cue> cues;};std::vector<Replacement> replacements;
++		for(const Suspect& s:suspects)
+ 		{
+-			if( cancelled && cancelled() ) { rep.cancelled = true; return rep; }
+-			Entry e;
+-			e.suspect = s;
+-			const bool missed = ( s.kinds & Missed ) != 0;
+-			const bool loop = ( s.kinds & Loop ) != 0;
+-			const bool silent = ( s.kinds & Silent ) != 0;
+-			e.before = detail::clip( detail::joinText( cues, s.first, s.last ) );
+-			e.speechFraction = map.fraction( seconds( s.begin ), seconds( s.end ) );
+-			const std::u32string original = detail::joinNorm( cues, s.first, s.last );
+-
+-			// Does the audio repeat the way the text does?
+-			detail::AudioEvidence audio = detail::AudioEvidence::Unknown;
+-			if( loop && s.last > s.first + 1 )
+-			{
+-				if( !baselineDone ) { baseline = detail::baselineDistance( cues, inSuspect, pcm, samples ); baselineDone = true; }
+-				audio = detail::repeatEvidence( cues, s.first, s.last, baseline, pcm, samples, o, e.audioRatio );
+-			}
+-
+-			// Re-decode the span with some padding. If the result is itself a loop, or empty over speech,
+-			// again with shorter clips cut at pauses.
+-			const double lengths[ 3 ] = { o.maxClipSeconds, 10.0, 5.0 };
+-			const int maxAttempts = missed ? 2 : 3;
+-			Candidate best, lastTry;
+-			bool clean = false, anyDecoded = false;
+-			for( int attempt = 0; attempt < maxAttempts && !clean; attempt++ )
+-			{
+-				if( cancelled && cancelled() ) { rep.cancelled = true; return rep; }
+-				const uint64_t pad = toTicks( o.padSeconds );
+-				const uint64_t from = s.begin > pad ? s.begin - pad : 0, to = std::min( duration, s.end + pad );
+-				Candidate c;
+-				c.ok = true;
+-				double weighted = 0;
+-				size_t weight = 0;
+-				bool failed = false;
+-				for( const auto& piece : detail::splitAtPauses( map, from, to, lengths[ attempt ] ) )
+-				{
+-					Candidate part;
+-					rep.decodes++;
+-					if( !decode( piece.first, piece.second, part ) || !part.ok ) { rep.failedDecodes++; failed = true; break; }
+-					rep.decodedSeconds += seconds( piece.second - piece.first );
+-					for( Cue cue : part.cues )
+-					{
+-						cue.begin = std::max( cue.begin, piece.first );
+-						cue.end = std::min( std::max( cue.end, cue.begin ), piece.second );
+-						c.cues.push_back( cue );
+-					}
+-					weighted += part.meanProbability * (double)part.tokens;
+-					weight += part.tokens;
+-				}
+-				e.attempts++;
+-				if( failed ) break;
+-				anyDecoded = true;
+-				c.tokens = weight;
+-				c.meanProbability = weight ? weighted / (double)weight : 0;
+-				// Only what lies inside the span belongs to it
+-				const uint64_t margin = toTicks( 0.3 );
+-				std::vector<Cue> inside;
+-				for( const Cue& cue : c.cues )
+-				{
+-					const uint64_t mid = cue.begin + ( cue.end - cue.begin ) / 2;
+-					if( mid + margin >= s.begin && mid <= s.end + margin ) inside.push_back( cue );
+-				}
+-				c.cues = std::move( inside );
+-				lastTry = c;
+-				const bool loopy = hasLoop( c.cues, o );
+-				const bool emptyOverSpeech = c.cues.empty() && e.speechFraction >= 0.3;
+-				const bool confident = c.cues.empty() || c.meanProbability >= o.minMeanProbability;
+-				if( !loopy && !emptyOverSpeech && confident ) { best = c; clean = true; }
+-			}
+-			if( !anyDecoded )
+-			{
+-				e.verdict = Verdict::Skipped;
+-				e.reason = "the audio could not be re-decoded";
+-				rep.unchanged++;
+-				rep.entries.push_back( e );
+-				continue;
+-			}
+-
+-			const Candidate& seen = clean ? best : lastTry;
+-			e.meanProbability = seen.meanProbability;
+-			e.textSimilarity = similarity( original, detail::joinNorm( seen.cues, 0, seen.cues.size() ) );
+-			e.after = detail::clip( detail::joinText( seen.cues, 0, seen.cues.size() ) );
+-			auto removeRange = [ & ]( size_t from ) { for( size_t i = from; i < s.last; i++ ) removed[ i ] = 1; };
+-			auto addCandidate = [ & ]( const Candidate& c ) { for( const Cue& cue : c.cues ) added.push_back( cue ); };
+-
+-			if( missed )
+-			{
+-				// Add speech only if the decode is clean, sits over speech, and is not a copy of a neighbour
+-				bool useful = false;
+-				if( clean && best.meanProbability >= o.minInsertProbability )
+-					for( const Cue& cue : best.cues )
+-					{
+-						const bool overSpeech = map.fraction( seconds( cue.begin ), seconds( cue.end ) ) >= 0.4;
+-						const std::u32string t = normalize( cue.text );
+-						bool copy = false;
+-						for( size_t k = ( s.first > 0 ? s.first - 1 : 0 ); k < std::min( cues.size(), s.first + 1 ); k++ )
+-							copy = copy || similarAtLeast( t, normalize( cues[ k ].text ), 0.9 );
+-						useful = useful || ( overSpeech && !copy && !t.empty() );
+-					}
+-				if( useful )
+-				{
+-					addCandidate( best );
+-					e.verdict = Verdict::Inserted;
+-					e.reason = "speech which no subtitle covered was recognized again with confidence";
+-					rep.inserted++;
+-				}
+-				else
+-				{
+-					e.verdict = Verdict::NothingFound;
+-					e.reason = clean ? "nothing usable was recognized (music or noise, or a copy of the neighbours)" : "the re-decode was not trustworthy, nothing added";
+-					rep.kept++;
+-				}
+-			}+			else if( loop )
+-			{
+-				if( audio == detail::AudioEvidence::Same )
+-				{
+-					e.verdict = Verdict::Kept;
+-					e.reason = "the audio of the repeated cues sounds alike: a genuine repetition";
+-					rep.kept++;
+-				}
+-				else if( clean && best.cues.empty() )
+-				{
+-					removeRange( s.first );
+-					e.verdict = Verdict::Dropped;
+-					e.reason = "no speech was recognized in this audio";
+-					rep.dropped++;
+-				}
+-				else if( clean && e.textSimilarity >= o.agreeSimilarity )
+-				{
+-					e.verdict = Verdict::Kept;
+-					e.reason = "an independent decode of the audio produced the same text";
+-					rep.kept++;
+-				}
+-				else if( clean )
+-				{
+-					removeRange( s.first );
+-					addCandidate( best );
+-					e.verdict = Verdict::Replaced;
+-					e.reason = "an independent decode of the audio disagrees with the repeated text";
+-					rep.replaced++;
+-				}
+-				else
+-				{
+-					// Nothing trustworthy to replace it with: one copy stays so that no words vanish
+-					removeRange( s.first + 1 );
+-					e.verdict = Verdict::Collapsed;
+-					e.reason = std::string( "the re-decode loops or is empty over speech too; audio evidence: " ) +
+-						( audio == detail::AudioEvidence::Different ? "the repeated cues do not sound alike" : audio == detail::AudioEvidence::Unclear ? "unclear" : "not measured" ) +
+-						". Listen to this span.";
+-					rep.collapsed++;
+-				}
+-			}
+-			else if( silent )
++			if(cancelled&&cancelled()){rep.cancelled=true;return rep;}
++			Entry e;e.suspect=s;e.before=detail::clip(detail::joinText(cues,s.first,s.last));const auto original=detail::joinNorm(cues,s.first,s.last);
++			if(!baselineDone){baseline=detail::baselineDistance(cues,excluded,pcm,samples);baselineDone=true;}
++			const detail::AudioEvidence audio=detail::repeatEvidence(cues,s.first,s.last,baseline,pcm,samples,o,e.audioRatio);
++			if(audio==detail::AudioEvidence::Same){e.verdict=Verdict::Kept;e.reason="matching repeated-text cues have similar audio; original refrain preserved";rep.kept++;rep.entries.push_back(std::move(e));continue;}
++			if(audio!=detail::AudioEvidence::Different){rep.unresolved=true;e.verdict=Verdict::Kept;e.reason=audio==detail::AudioEvidence::Unclear?"audio comparison is inconclusive; original span preserved":"not enough comparable repeated audio or baseline data; original span preserved";rep.unchanged++;rep.entries.push_back(std::move(e));continue;}
++			const double lengths[3]={o.maxClipSeconds,10.0,5.0};Candidate best;bool clean=false;
++			for(int attempt=0;attempt<3&&!clean;attempt++)
+ 			{
+-				const bool agrees = clean && !best.cues.empty() && e.textSimilarity >= o.agreeSimilarity && best.meanProbability >= 0.7;
+-				if( agrees )
+-				{
+-					e.verdict = Verdict::Kept;
+-					e.reason = "very quiet, but an independent decode confirms the words";
+-					rep.kept++;
+-				}
+-				else
++				if(cancelled&&cancelled()){rep.cancelled=true;return rep;}
++				const uint64_t pad=toTicks(o.padSeconds),from=s.begin>pad?s.begin-pad:0,to=std::min(duration,s.end+pad);
++				Candidate whole;whole.ok=true;double weighted=0;size_t weight=0;bool failed=false;
++				for(const auto& piece:detail::splitAtPauses(map,from,to,lengths[attempt]))
+ 				{
+-					removeRange( s.first );
+-					e.verdict = Verdict::Dropped;
+-					e.reason = "no speech in the audio under this subtitle";
+-					rep.dropped++;
++					Candidate part;rep.decodes++;if(!decode(piece.first,piece.second,part)||!part.ok){rep.failedDecodes++;failed=true;break;}
++					rep.decodedSeconds+=seconds(piece.second-piece.first);
++					for(Cue c:part.cues){c.begin=std::max(c.begin,piece.first);c.end=std::min(std::max(c.end,c.begin),piece.second);if(c.end>c.begin&&!normalize(c.text).empty())whole.cues.push_back(std::move(c));}
++					weighted+=part.meanProbability*(double)part.tokens;weight+=part.tokens;
+ 				}
+-			}
+-			else if( clean && !best.cues.empty() && e.textSimilarity < o.agreeSimilarity )
+-			{
+-				// Fast text or a broken timeline
+-				removeRange( s.first );
+-				addCandidate( best );
+-				e.verdict = Verdict::Replaced;
+-				e.reason = "an independent decode of the audio gives different text with proper timing";
+-				rep.replaced++;
+-			}
+-			else
+-			{
+-				e.verdict = Verdict::Kept;
+-				e.reason = clean ? "an independent decode agrees, only the times were adjusted" : "the re-decode was not trustworthy, kept";
+-				rep.kept++;
++				e.attempts++;if(failed)continue;whole.tokens=weight;whole.meanProbability=weight?weighted/(double)weight:0;
++				const uint64_t margin=toTicks(0.3);std::vector<Cue> inside;for(const Cue& c:whole.cues){const uint64_t mid=c.begin+(c.end-c.begin)/2;if(mid+margin>=s.begin&&mid<=s.end+margin)inside.push_back(c);}whole.cues=std::move(inside);
++				bool coverage=true;if(map.reliable){const size_t f0=map.frameAt(seconds(s.begin)),f1=std::min(map.frames(),map.frameAt(seconds(s.end))+1);size_t total=0,covered=0;
++					for(size_t f=f0;f<f1;f++){if(!map.speech[f])continue;total++;const uint64_t fb=toTicks((double)f*SpeechMap::hop/sampleRate),fe=toTicks((double)(f+1)*SpeechMap::hop/sampleRate);for(const Cue& c:whole.cues)if(c.begin<=fe+toTicks(0.25)&&c.end+toTicks(0.25)>=fb){covered++;break;}}
++					coverage=total==0||(double)covered/(double)total>=o.minSpeechCoverage;}
++				if(!whole.cues.empty()&&whole.meanProbability>=o.minMeanProbability&&!hasLoop(whole.cues,o)&&coverage){best=std::move(whole);clean=true;}
+ 			}
+-			rep.entries.push_back( e );
+-		}
+-
+-		// Apply: surviving cues plus the new ones, in time order. A new cue which duplicates a survivor is skipped.
+-		std::vector<Cue> result;
+-		for( size_t i = 0; i < cues.size(); i++ ) if( !removed[ i ] ) result.push_back( cues[ i ] );
+-		const size_t survivors = result.size();
+-		for( const Cue& c : added )
+-		{
+-			bool duplicate = false;
+-			const std::u32string t = normalize( c.text );
+-			for( size_t i = 0; i < survivors && !duplicate; i++ )
+-			{
+-				const Cue& other = result[ i ];
+-				const uint64_t lo = std::max( c.begin, other.begin ), hi = std::min( c.end, other.end );
+-				if( hi > lo && ( hi - lo ) * 2 >= std::min( c.end - c.begin, other.end - other.begin ) && similarAtLeast( t, normalize( other.text ), 0.8 ) )
+-					duplicate = true;
++			if(!clean){rep.unresolved=true;e.verdict=Verdict::Kept;e.reason="audio differs, but no clean high-confidence non-looping decode was obtained; original span preserved";rep.unchanged++;rep.entries.push_back(std::move(e));continue;}
++			e.meanProbability=best.meanProbability;e.textSimilarity=similarity(original,detail::joinNorm(best.cues,0,best.cues.size()));e.after=detail::clip(detail::joinText(best.cues,0,best.cues.size()));
++			if(e.textSimilarity>=o.agreeSimilarity){e.verdict=Verdict::Kept;e.reason="fresh decode agrees with original; original span preserved";rep.kept++;}
++			else{
++				std::vector<Cue> replacement;for(Cue c:best.cues){c.begin=std::max(c.begin,s.begin);c.end=std::min(c.end,s.end);if(c.end>c.begin&&!normalize(c.text).empty())replacement.push_back(std::move(c));}
++				if(replacement.empty()){rep.unresolved=true;e.verdict=Verdict::Kept;e.reason="replacement timing invalid inside original span; original span preserved";rep.unchanged++;}
++				else{replacements.push_back(Replacement{s,std::move(replacement)});e.verdict=Verdict::Replaced;e.reason="audio differs and a clean, confident, non-repeating decode supplies replacement text";rep.replaced++;}
+ 			}
+-			if( !duplicate && !t.empty() ) result.push_back( c );
+-		}
+-		std::stable_sort( result.begin(), result.end(), []( const Cue& x, const Cue& y ) { return x.begin < y.begin; } );
+-		// Subtitles must not overlap or run past the end
+-		for( size_t i = 0; i < result.size(); i++ )
+-		{
+-			if( result[ i ].end > duration ) result[ i ].end = std::max( result[ i ].begin, duration );
+-			if( i + 1 < result.size() && result[ i ].end > result[ i + 1 ].begin ) result[ i ].end = std::max( result[ i ].begin, result[ i + 1 ].begin );
++			rep.entries.push_back(std::move(e));
+ 		}
+-		cues = std::move( result );
+-		rep.decoderUnavailable = rep.decodes > 0 && rep.failedDecodes == rep.decodes;
+-		return rep;
++		if(rep.cancelled)return rep;std::sort(replacements.begin(),replacements.end(),[](const Replacement&a,const Replacement&b){return a.span.first>b.span.first;});
++		for(const Replacement& r:replacements){const size_t a=r.span.first,b=r.span.last;if(a>cues.size()||b>cues.size()||a>b)continue;cues.erase(cues.begin()+a,cues.begin()+b);cues.insert(cues.begin()+a,r.cues.begin(),r.cues.end());}
++		rep.decoderUnavailable=rep.decodes>0&&rep.failedDecodes==rep.decodes;return rep;
+ 	}
++
+ } }
+diff --git a/Tools/PortableTests/AudioVerifyTests.h b/Tools/PortableTests/AudioVerifyTests.h
+--- a/Tools/PortableTests/AudioVerifyTests.h
++++ b/Tools/PortableTests/AudioVerifyTests.h
+@@ -176,220 +176,36 @@
+ 			AV_CHECK( same2 / diff < 0.7 );
+ 		}
+ 
+-		// ---- suspects
++		// ---- repeated spans only
+ 		{
+-			World w;
+-			w.silence( 2 );
+-			std::vector<Cue> cues;
+-			for( int i = 0; i < 4; i++ ) { w.say( "s" + std::to_string( i ), w.randomSyllables( 10 ) ); w.silence( 0.5 ); }
+-			for( const Spoken& s : w.spoken ) cues.push_back( cue( s.begin, s.end, sentence( (int)cues.size() ) ) );
+-			const SpeechMap map = analyseEnergy( w.data(), w.size() );
+-			AV_CHECK( findSuspects( cues, &map, w.size() * ticksPerSample ).empty() );
+-
+-			auto looped = cues;
+-			for( int i = 0; i < 3; i++ ) looped[ i ].text = "thank you for watching";
+-			auto s = findSuspects( looped, &map, w.size() * ticksPerSample );
+-			AV_CHECK( s.size() == 1 && ( s[ 0 ].kinds & Loop ) && s[ 0 ].first == 0 && s[ 0 ].last == 3 );
+-			// Two in a row is not enough
+-			looped[ 2 ].text = "something else entirely different";
+-			AV_CHECK( findSuspects( looped, &map, w.size() * ticksPerSample ).empty() );
+-
+-			// Cycle of two
+-			std::vector<Cue> cyc;
+-			for( int i = 0; i < 6; i++ ) cyc.push_back( cue( 5 + i, 5.8 + i, i % 2 ? "second sentence of the cycle" : "first sentence of the cycle" ) );
+-			AV_CHECK( ( findSuspects( cyc, nullptr, 0 ).at( 0 ).kinds & Loop ) != 0 );
+-			cyc.pop_back(); cyc.pop_back();
+-			AV_CHECK( findSuspects( cyc, nullptr, 0 ).empty() );
+-
+-			// Loop inside one cue
+-			auto one = cues;
+-			one[ 1 ].text = "so they said so they said so they said so they said so they said so they said";
+-			s = findSuspects( one, &map, w.size() * ticksPerSample );
+-			AV_CHECK( s.size() == 1 && s[ 0 ].first == 1 && ( s[ 0 ].kinds & Loop ) );
+-
+-			// Cue over silence
+-			auto sil = cues;
+-			sil.push_back( cue( 0.1, 1.9, "thanks for watching and see you next time" ) );
+-			std::sort( sil.begin(), sil.end(), []( const Cue& a, const Cue& b ) { return a.begin < b.begin; } );
+-			s = findSuspects( sil, &map, w.size() * ticksPerSample );
+-			AV_CHECK( s.size() == 1 && ( s[ 0 ].kinds & Silent ) );
+-
+-			// Too fast, backwards
+-			auto fast = cues;
+-			fast[ 2 ].end = fast[ 2 ].begin + toTicks( 0.5 );
+-			fast[ 2 ].text = "a very long text which nobody can say in half a second of audio";
+-			AV_CHECK( ( findSuspects( fast, &map, w.size() * ticksPerSample ).at( 0 ).kinds & FastText ) != 0 );
+-			auto overlap = cues;
+-			overlap[ 1 ].end = overlap[ 2 ].begin + toTicks( 2 );
+-			AV_CHECK( ( findSuspects( overlap, &map, w.size() * ticksPerSample ).at( 0 ).kinds & Timeline ) != 0 );
+-
+-			// A sentence with no cue
+-			auto gap = cues;
+-			gap.erase( gap.begin() + 2 );
+-			s = findSuspects( gap, &map, w.size() * ticksPerSample );
+-			AV_CHECK( s.size() == 1 && s[ 0 ].kinds == Missed && s[ 0 ].first == 2 && s[ 0 ].last == 2 );
+-			AV_CHECK( seconds( s[ 0 ].begin ) < w.spoken[ 2 ].begin + 0.3 && seconds( s[ 0 ].end ) > w.spoken[ 2 ].end - 0.3 );
++			World w;w.silence(2);std::vector<Cue> cues;for(int i=0;i<4;i++){w.say("s"+std::to_string(i),w.randomSyllables(10));w.silence(0.5);}
++			for(const Spoken& s:w.spoken)cues.push_back(cue(s.begin,s.end,sentence((int)cues.size())));const SpeechMap map=analyseEnergy(w.data(),w.size());AV_CHECK(findSuspects(cues,&map,w.size()*ticksPerSample).empty());
++			auto looped=cues;for(int i=0;i<3;i++)looped[i].text="thank you for watching";auto suspects=findSuspects(looped,&map,w.size()*ticksPerSample);AV_CHECK(suspects.size()==1&&suspects[0].first==0&&suspects[0].last==3);
++			looped[2].text="something else entirely different";AV_CHECK(findSuspects(looped,&map,w.size()*ticksPerSample).empty());
++			std::vector<Cue> cycle;for(int i=0;i<6;i++)cycle.push_back(cue(5+i,5.8+i,i%2?"second sentence of the cycle":"first sentence of the cycle"));AV_CHECK(findSuspects(cycle,nullptr,0).size()==1);cycle.pop_back();cycle.pop_back();AV_CHECK(findSuspects(cycle,nullptr,0).empty());
++			auto one=cues;one[1].text="so they said so they said so they said so they said so they said so they said";suspects=findSuspects(one,&map,w.size()*ticksPerSample);AV_CHECK(suspects.size()==1&&suspects[0].first==1);
+ 		}
+-
+-		// ---- end to end with the mock decoder
++		// ---- conservative end-to-end checks
+ 		{
+-			// A recording of 40 different sentences; the decoder looped on 6 of them
+-			World w;
+-			w.silence( 1 );
+-			std::vector<Cue> cues;
+-			for( int i = 0; i < 40; i++ )
+-			{
+-				w.say( sentence( i + 20 ), w.randomSyllables( 10 ) );
+-				w.silence( 0.6 );
+-			}
+-			for( const Spoken& s : w.spoken ) cues.push_back( cue( s.begin, s.end, s.text ) );
+-			const std::vector<Cue> truth = cues;
+-			const uint64_t dur = w.size() * ticksPerSample;
+-			const SpeechMap map = analyseEnergy( w.data(), w.size() );
+-
+-			// 1. Hallucinated loop over different audio is replaced by what the audio says
+-			{
+-				auto c = truth;
+-				for( int i = 4; i < 10; i++ ) c[ i ].text = "thank you for watching";
+-				int calls = 0;
+-				const Report r = verify( c, w.data(), w.size(), map, truthDecoder( w, &calls ) );
+-				AV_CHECK( r.suspects == 1 && r.replaced == 1 && r.kept == 0 );
+-				AV_CHECK( c.size() == truth.size() );
+-				bool same = c.size() == truth.size();
+-				for( size_t i = 0; same && i < c.size(); i++ ) same = c[ i ].text == truth[ i ].text;
+-				AV_CHECK( same );
+-				AV_CHECK( calls >= 1 && calls <= 2 );
+-				AV_CHECK( !r.detail().empty() && r.detail().find( "replaced" ) != std::string::npos );
+-			}
+-			// 2. A genuine refrain: the audio repeats and the independent decode agrees
+-			{
+-				World g;
+-				g.silence( 1 );
+-				for( int i = 0; i < 10; i++ ) { g.say( sentence( i + 40 ), g.randomSyllables( 10 ) ); g.silence( 0.5 ); }
+-				const std::vector<int> refrain = { 2, 5, 8, 1, 4, 7, 0, 3, 6, 9 };
+-				for( int i = 0; i < 4; i++ ) { g.say( "we shall overcome someday", refrain, 1.0 + 0.04 * i ); g.silence( 0.5 ); }
+-				for( int i = 0; i < 10; i++ ) { g.say( sentence( i + 50 ), g.randomSyllables( 10 ) ); g.silence( 0.5 ); }
+-				std::vector<Cue> c;
+-				for( const Spoken& s : g.spoken ) c.push_back( cue( s.begin, s.end, s.text ) );
+-				const auto before = c;
+-				const SpeechMap gm = analyseEnergy( g.data(), g.size() );
+-				const Report r = verify( c, g.data(), g.size(), gm, truthDecoder( g ) );
+-				AV_CHECK( r.suspects == 1 && r.kept == 1 && !r.changed() );
+-				AV_CHECK( c.size() == before.size() );
+-				std::printf( "  refrain: audio ratio %.2f, text agreement %.2f\n", r.entries.at( 0 ).audioRatio, r.entries.at( 0 ).textSimilarity );
+-				// Even when the decoder is useless the audio alone keeps a real refrain
+-				c = before;
+-				const Decoder useless = []( uint64_t, uint64_t, Candidate& o ) { o = Candidate{}; o.ok = true; o.cues = { cue( 0, 1, "gibberish gibberish gibberish" ), cue( 1, 2, "gibberish gibberish gibberish" ), cue( 2, 3, "gibberish gibberish gibberish" ) }; o.meanProbability = 0.9; o.tokens = 3; return true; };
+-				const Report r2 = verify( c, g.data(), g.size(), gm, useless );
+-				AV_CHECK( r2.kept == 1 && !r2.changed() && c.size() == before.size() );
+-			}
+-			// 3. The decoder loops on the re-decode too: shorter clips at pauses are tried, and win
+-			{
+-				auto c = truth;
+-				for( int i = 3; i < 9; i++ ) c[ i ].text = "thank you for watching";
+-				std::vector<std::pair<double, double>> clips;
+-				const Decoder stubborn = [ & ]( uint64_t a, uint64_t b, Candidate& out )
+-				{
+-					clips.push_back( { seconds( a ), seconds( b ) } );
+-					out = Candidate{};
+-					out.ok = true;
+-					if( seconds( b - a ) > 12 )
+-					{
+-						for( int k = 0; k < 4; k++ ) out.cues.push_back( cue( seconds( a ) + k, seconds( a ) + k + 1, "thank you for watching" ) );
+-						out.meanProbability = 0.9; out.tokens = 10;
+-						return true;
+-					}
+-					return truthDecoder( w )( a, b, out );
+-				};
+-				const Report r = verify( c, w.data(), w.size(), map, stubborn );
+-				AV_CHECK( r.replaced == 1 );
+-				AV_CHECK( r.entries.at( 0 ).attempts == 2 );
+-				bool same = c.size() == truth.size();
+-				for( size_t i = 0; same && i < c.size(); i++ ) same = c[ i ].text == truth[ i ].text;
+-				AV_CHECK( same );
+-			}
+-			// 4. Nothing works: one copy stays and the span is reported
+-			{
+-				auto c = truth;
+-				for( int i = 3; i < 9; i++ ) c[ i ].text = "thank you for watching";
+-				const Decoder broken = []( uint64_t a, uint64_t, Candidate& out )
+-				{
+-					out = Candidate{}; out.ok = true; out.meanProbability = 0.9; out.tokens = 10;
+-					for( int k = 0; k < 4; k++ ) out.cues.push_back( cue( seconds( a ) + k, seconds( a ) + k + 1, "thank you for watching" ) );
+-					return true;
+-				};
+-				const Report r = verify( c, w.data(), w.size(), map, broken );
+-				AV_CHECK( r.collapsed == 1 );
+-				AV_CHECK( c.size() == truth.size() - 5 );
+-				AV_CHECK( r.summary().find( "1 collapsed" ) != std::string::npos );
+-			}
+-			// 5. Decode failures leave everything alone
+-			{
+-				auto c = truth;
+-				for( int i = 3; i < 9; i++ ) c[ i ].text = "thank you for watching";
+-				const auto before = c;
+-				const Decoder dead = []( uint64_t, uint64_t, Candidate& ) { return false; };
+-				const Report r = verify( c, w.data(), w.size(), map, dead );
+-				AV_CHECK( r.decoderUnavailable && r.unchanged == 1 && !r.changed() && c.size() == before.size() );
+-			}
+-			// 6. A cue over silence is dropped, a quiet-but-real one is kept
+-			{
+-				World s;
+-				s.silence( 2 );
+-				for( int i = 0; i < 4; i++ ) { s.say( sentence( i + 60 ), s.randomSyllables( 10 ) ); s.silence( 2.5 ); }
+-				std::vector<Cue> c;
+-				for( const Spoken& sp : s.spoken ) c.push_back( cue( sp.begin, sp.end, sp.text ) );
+-				c.insert( c.begin() + 2, cue( s.spoken[ 1 ].end + 0.3, s.spoken[ 1 ].end + 2.3, "thanks for watching" ) );
+-				const SpeechMap sm = analyseEnergy( s.data(), s.size() );
+-				const Report r = verify( c, s.data(), s.size(), sm, truthDecoder( s ) );
+-				AV_CHECK( r.dropped == 1 && c.size() == 4 );
+-				for( const Cue& k : c ) AV_CHECK( k.text != "thanks for watching" );
+-			}
+-			// 7. Speech which no cue covers is added back, music is not
+-			{
+-				auto c = truth;
+-				c.erase( c.begin() + 6 );
+-				const Report r = verify( c, w.data(), w.size(), map, truthDecoder( w ) );
+-				AV_CHECK( r.inserted == 1 && c.size() == truth.size() );
+-				bool same = c.size() == truth.size();
+-				for( size_t i = 0; same && i < c.size(); i++ ) same = c[ i ].text == truth[ i ].text;
+-				AV_CHECK( same );
+-				// The decoder finds only low-confidence text there
+-				c = truth;
+-				c.erase( c.begin() + 6 );
+-				const Report r2 = verify( c, w.data(), w.size(), map, truthDecoder( w, nullptr, 0.2 ) );
+-				AV_CHECK( r2.inserted == 0 && c.size() == truth.size() - 1 );
+-				// Trusted enough for a replacement (0.45), not enough to add speech nobody wrote down (0.60)
+-				c = truth;
+-				c.erase( c.begin() + 6 );
+-				const Report r3 = verify( c, w.data(), w.size(), map, truthDecoder( w, nullptr, 0.5 ) );
+-				AV_CHECK( r3.inserted == 0 && c.size() == truth.size() - 1 );
+-			}
+-			// 8. Too much is suspicious: nothing is touched
+-			{
+-				auto c = truth;
+-				for( size_t i = 0; i < c.size(); i++ ) c[ i ].text = "thank you for watching";
+-				const auto before = c;
+-				const Report r = verify( c, w.data(), w.size(), map, truthDecoder( w ) );
+-				AV_CHECK( r.tooBroken && !r.changed() && c.size() == before.size() );
+-			}
+-			// 9. Cancel
+-			{
+-				auto c = truth;
+-				for( int i = 3; i < 9; i++ ) c[ i ].text = "thank you for watching";
+-				const auto before = c;
+-				const Report r = verify( c, w.data(), w.size(), map, truthDecoder( w ), []() { return true; } );
+-				AV_CHECK( r.cancelled && c.size() == before.size() && c[ 3 ].text == before[ 3 ].text );
+-			}
+-			// 10. Clean subtitles cost no decode at all
+-			{
+-				auto c = truth;
+-				int calls = 0;
+-				const Report r = verify( c, w.data(), w.size(), map, truthDecoder( w, &calls ) );
+-				AV_CHECK( r.suspects == 0 && calls == 0 && r.summary().empty() );
+-			}
+-			(void)dur;
++			World w;w.silence(1);std::vector<Cue> truth;for(int i=0;i<40;i++){w.say(sentence(i+20),w.randomSyllables(10));w.silence(0.6);}
++			for(const Spoken& s:w.spoken)truth.push_back(cue(s.begin,s.end,s.text));const uint64_t duration=w.size()*ticksPerSample;const SpeechMap map=analyseEnergy(w.data(),w.size());
++			{auto c=truth;for(int i=4;i<10;i++)c[i].text="thank you for watching";int calls=0;const Report r=verify(c,w.data(),w.size(),map,truthDecoder(w,&calls,0.9));AV_CHECK(r.suspects==1&&r.replaced==1&&c.size()==truth.size());bool same=c.size()==truth.size();for(size_t i=0;same&&i<c.size();i++)same=c[i].text==truth[i].text;AV_CHECK(same&&calls>=1);}
++			// Multi-line A/B refrain checks same-text acoustic pairs, not adjacent unlike lines.
++			{World g;g.silence(1);for(int i=0;i<12;i++){g.say(sentence(i+40),g.randomSyllables(10));g.silence(0.5);}const std::vector<int>a={2,5,8,1,4,7,0,3,6,9},b={9,6,3,0,7,4,1,8,5,2};
++				for(int i=0;i<3;i++){g.say("we shall overcome someday",a,1.0+0.02*i);g.silence(0.2);g.say("we will keep on moving forward",b,1.0+0.02*i);g.silence(0.5);}for(int i=0;i<12;i++){g.say(sentence(i+70),g.randomSyllables(10));g.silence(0.5);}
++				std::vector<Cue> c;for(const Spoken& s:g.spoken)c.push_back(cue(s.begin,s.end,s.text));const auto before=c;const SpeechMap gm=analyseEnergy(g.data(),g.size());const Report r=verify(c,g.data(),g.size(),gm,truthDecoder(g));
++				AV_CHECK(r.suspects==1&&r.kept==1&&!r.changed()&&c.size()==before.size());AV_CHECK(r.entries[0].audioRatio>=0&&r.entries[0].audioRatio<=0.70);}
++			// No audio baseline: no decode and no changes.
++			{auto c=truth;for(int i=4;i<10;i++)c[i].text="thank you for watching";const auto before=c;for(size_t i=0;i<c.size();i++)if(i<4||i>=10)c[i].end=c[i].begin+toTicks(1.0);const auto original=c;int calls=0;
++				const Report r=verify(c,w.data(),w.size(),map,truthDecoder(w,&calls));AV_CHECK(r.unchanged==1&&!r.changed()&&c.size()==original.size()&&c[4].text==before[4].text&&c[4].begin==original[4].begin&&calls==0);}
++			{auto c=truth;for(int i=4;i<10;i++)c[i].text="thank you for watching";const auto before=c;const Report low=verify(c,w.data(),w.size(),map,truthDecoder(w,nullptr,0.2));AV_CHECK(low.unchanged==1&&!low.changed()&&c.size()==before.size()&&c[4].text==before[4].text);
++				const Decoder dead=[](uint64_t,uint64_t,Candidate&){return false;};const Report failed=verify(c,w.data(),w.size(),map,dead);AV_CHECK(failed.unchanged==1&&failed.decoderUnavailable&&!failed.changed()&&c.size()==before.size());}
++			{auto c=truth;for(Cue& x:c)x.text="thank you for watching";const auto before=c;const Report excessive=verify(c,w.data(),w.size(),map,truthDecoder(w));AV_CHECK(excessive.tooBroken&&!excessive.changed()&&c.size()==before.size());
++				c=truth;for(int i=3;i<9;i++)c[i].text="thank you for watching";const auto old=c;const Report stopped=verify(c,w.data(),w.size(),map,truthDecoder(w),[](){return true;});AV_CHECK(stopped.cancelled&&c.size()==old.size()&&c[3].text==old[3].text);}
++			{auto c=truth;int calls=0;const Report clean=verify(c,w.data(),w.size(),map,truthDecoder(w,&calls));AV_CHECK(clean.suspects==0&&calls==0&&clean.summary().empty());}
++			(void)duration;
+ 		}
++
+ #undef AV_CHECK
+ 		return fails;
+ 	}
+
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -2123,8 +2123,8 @@
+ 			if( report.cancelled || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+ 			{
+ 				transcribeArgs.vulkanUsed = true;
+ 				return S_OK;
+ 			}
+-			if( ( report.tooBroken || report.decoderUnavailable ) && VulkanCli::repeating( cues ) )
++			if( ( report.tooBroken || report.decoderUnavailable || report.unresolved ) && VulkanCli::repeating( cues ) )
+ 			{
+ 				// Nothing could be checked, and the text does repeat: the whole file goes to the built-in engine as before

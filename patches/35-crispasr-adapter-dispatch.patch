@@ -1,0 +1,32 @@
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -3734,10 +3734,8 @@
+ 	if( enginePlan.fallback != WhisperDesktop::EngineFallback::None && transcribeArgs.vulkanSkipReason.IsEmpty() )
+ 		transcribeArgs.vulkanSkipReason = CA2W( WhisperDesktop::engineFallbackReason( enginePlan.fallback ), CP_UTF8 );
+ 	postJobStage( transcribeStageEnginePlanned );
+ 
+-	if( enginePlan.selected == WhisperDesktop::EngineKind::CrispAsr )
+-		return transcribeCrispAsr( reader, outputFile, format );
+ 
+ 	// The engine adapter registry invokes the chosen external engine once.
+ 	WhisperDesktop::CallbackEngineAdapter builtinAdapter( WhisperDesktop::EngineKind::BuiltinWhisper,
+ 		[ & ]() -> std::int32_t { return static_cast<std::int32_t>( transcribeBuiltin( reader, fullBuffer, outputFile, format ) ); } );
+
+diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
+--- a/Tools/PortableTests/ManagementLayerTests.cpp
++++ b/Tools/PortableTests/ManagementLayerTests.cpp
+@@ -105,8 +105,13 @@
+ 	CHECK( registry.find( EngineKind::CrispAsr ) == &crisp );
+ 	CHECK( registry.find( EngineKind::TranscribeCppVulkan ) == nullptr );
+ 	EngineInvocation invocation{ second.id, second.cancellation, { EngineKind::CrispAsr, EngineFallback::None } };
+ 	CHECK( crisp.execute( invocation ).status == EngineRunStatus::Completed );
++	int crispCallbackCalls = 0;
++	CallbackEngineAdapter callbackCrisp( EngineKind::CrispAsr, [&] { ++crispCallbackCalls; return 0; } );
++	EngineInvocation crispCallbackInvocation{ second.id, second.cancellation, { EngineKind::CrispAsr, EngineFallback::None } };
++	CHECK( callbackCrisp.execute( crispCallbackInvocation ).status == EngineRunStatus::Completed );
++	CHECK( crispCallbackCalls == 1 );
+ 
+ 
+ 	CallbackEngineAdapter callbackDone( EngineKind::BuiltinWhisper, [] { return 0; } );
+ 	EngineInvocation builtinInvocation{ second.id, second.cancellation, { EngineKind::BuiltinWhisper, EngineFallback::None } };

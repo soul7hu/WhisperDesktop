@@ -1,0 +1,1170 @@
+#include "../../Examples/WhisperDesktop/framework.h"
+#include "../../Examples/WhisperDesktop/Utils/WTL/atlapp.h"
+#include <atlcom.h>
+#include <algorithm>
+#include <atomic>
+#include <thread>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <limits>
+#include <map>
+#include <string>
+#include <vector>
+#include "../../Examples/WhisperDesktop/JobWorkspace.h"
+#include "../../Examples/WhisperDesktop/WavChunk.h"
+#include "../../Examples/WhisperDesktop/OutputTransaction.h"
+#include "../../Examples/WhisperDesktop/ChunkPlan.h"
+#include "../../Examples/WhisperDesktop/ExternalProcessRunner.h"
+#include "../../Examples/WhisperDesktop/WindowsShortPath.h"
+#include "../../Examples/WhisperDesktop/WindowsVulkanEngineLocator.h"
+#include "../../Examples/WhisperDesktop/CrispAsrEngineLocator.h"
+#include "../../Examples/WhisperDesktop/VulkanChunkResult.h"
+#include "../../Examples/WhisperDesktop/VulkanChunkRunner.h"
+#include "../../Examples/WhisperDesktop/BuiltinWhisperAudioBuffer.h"
+#include "../../Examples/WhisperDesktop/BuiltinWhisperParams.h"
+
+namespace
+{
+	// CComObject's constructor/destructor take the ATL module lock. This probe
+	// exercises the same CComObject creation path used by VadSpeechAudioBuffer.
+	struct ModuleProbe : public CComObjectRootEx<CComMultiThreadModel>
+	{
+		BEGIN_COM_MAP( ModuleProbe )
+		END_COM_MAP()
+	};
+}
+
+
+static int failures = 0;
+#define CHECK( expression ) do { if( !( expression ) ) { std::printf( "FAIL line %d: %s\n", __LINE__, #expression ); ++failures; } } while( 0 )
+
+namespace
+{
+	struct TempDirectory
+	{
+		std::wstring path;
+		bool create()
+		{
+			wchar_t root[MAX_PATH + 1]{};
+			const DWORD length = GetTempPathW( MAX_PATH, root );
+			if( length == 0 || length > MAX_PATH )
+				return false;
+			wchar_t candidate[MAX_PATH + 1]{};
+			if( GetTempFileNameW( root, L"WHD", 0, candidate ) == 0 )
+				return false;
+			if( !DeleteFileW( candidate ) || !CreateDirectoryW( candidate, nullptr ) )
+				return false;
+			path = candidate;
+			return true;
+		}
+		~TempDirectory()
+		{
+			if( path.empty() )
+				return;
+			WIN32_FIND_DATAW entry{};
+			const std::wstring pattern = path + L"\\*";
+			HANDLE search = FindFirstFileW( pattern.c_str(), &entry );
+			if( search != INVALID_HANDLE_VALUE )
+			{
+				do
+				{
+					if( wcscmp( entry.cFileName, L"." ) == 0 ||
+						wcscmp( entry.cFileName, L".." ) == 0 )
+						continue;
+					const std::wstring child = path + L"\\" + entry.cFileName;
+					if( ( entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) != 0 )
+						RemoveDirectoryW( child.c_str() );
+					else
+						DeleteFileW( child.c_str() );
+				} while( FindNextFileW( search, &entry ) );
+				FindClose( search );
+			}
+			RemoveDirectoryW( path.c_str() );
+		}
+		std::wstring file( const wchar_t* name ) const { return path + L"\\" + name; }
+	};
+
+	bool writeFile( const std::wstring& path, const std::string& content )
+	{
+		HANDLE file = CreateFileW( path.c_str(), GENERIC_WRITE, 0, nullptr,
+			CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr );
+		if( file == INVALID_HANDLE_VALUE )
+			return false;
+		std::size_t offset = 0;
+		bool ok = true;
+		while( offset < content.size() )
+		{
+			const DWORD requested = static_cast<DWORD>( std::min<std::size_t>(
+				content.size() - offset, MAXDWORD ) );
+			DWORD written = 0;
+			if( !WriteFile( file, content.data() + offset, requested, &written, nullptr ) ||
+				written == 0 )
+			{
+				ok = false;
+				break;
+			}
+			offset += written;
+		}
+		CloseHandle( file );
+		return ok;
+	}
+
+	bool readFile( const std::wstring& path, std::string& content )
+	{
+		content.clear();
+		HANDLE file = CreateFileW( path.c_str(), GENERIC_READ, FILE_SHARE_READ,
+			nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr );
+		if( file == INVALID_HANDLE_VALUE )
+			return false;
+		LARGE_INTEGER size{};
+		if( !GetFileSizeEx( file, &size ) || size.QuadPart < 0 ||
+			size.QuadPart > 16 * 1024 * 1024 )
+		{
+			CloseHandle( file );
+			return false;
+		}
+		try { content.resize( static_cast<std::size_t>( size.QuadPart ) ); }
+		catch( ... ) { CloseHandle( file ); return false; }
+		std::size_t offset = 0;
+		bool ok = true;
+		while( offset < content.size() )
+		{
+			const DWORD requested = static_cast<DWORD>( std::min<std::size_t>(
+				content.size() - offset, MAXDWORD ) );
+			DWORD read = 0;
+			if( !ReadFile( file, content.data() + offset, requested, &read, nullptr ) || read == 0 )
+			{
+				ok = false;
+				break;
+			}
+			offset += read;
+		}
+		CloseHandle( file );
+		if( !ok ) content.clear();
+		return ok;
+	}
+
+	void put16( std::vector<unsigned char>& bytes, std::size_t at, std::uint16_t value )
+	{
+		bytes[at] = static_cast<unsigned char>( value );
+		bytes[at + 1] = static_cast<unsigned char>( value >> 8 );
+	}
+	void put32( std::vector<unsigned char>& bytes, std::size_t at, std::uint32_t value )
+	{
+		for( unsigned i = 0; i < 4; ++i )
+			bytes[at + i] = static_cast<unsigned char>( value >> ( i * 8 ) );
+	}
+
+	bool createTestWav( const std::wstring& path )
+	{
+		const std::uint32_t dataBytes = 16 * 2;
+		std::vector<unsigned char> wav( 44 + dataBytes, 0 );
+		std::memcpy( wav.data(), "RIFF", 4 );
+		put32( wav, 4, 36 + dataBytes );
+		std::memcpy( wav.data() + 8, "WAVEfmt ", 8 );
+		put32( wav, 16, 16 );
+		put16( wav, 20, 1 );
+		put16( wav, 22, 1 );
+		put32( wav, 24, 16000 );
+		put32( wav, 28, 32000 );
+		put16( wav, 32, 2 );
+		put16( wav, 34, 16 );
+		std::memcpy( wav.data() + 36, "data", 4 );
+		put32( wav, 40, dataBytes );
+		for( std::size_t i = 44; i < wav.size(); ++i )
+			wav[i] = static_cast<unsigned char>( i );
+		return writeFile( path, std::string(
+			reinterpret_cast<const char*>( wav.data() ), wav.size() ) );
+	}
+
+	HRESULT __cdecl testBuiltinWhisperNewSegmentCallback(
+		Whisper::iContext*, uint32_t, void* ) noexcept
+	{
+		return S_OK;
+	}
+
+	HRESULT __cdecl testBuiltinWhisperEncoderBeginCallback(
+		Whisper::iContext*, void* ) noexcept
+	{
+		return S_OK;
+	}
+
+	void testBuiltinWhisperParams()
+	{
+		using namespace WhisperDesktop::BuiltinWhisperParams;
+		int callbackUserData = 0;
+		const Configuration normalConfiguration{
+			0x006e65u, false, false,
+			&testBuiltinWhisperNewSegmentCallback, &callbackUserData,
+			&testBuiltinWhisperEncoderBeginCallback, &callbackUserData
+		};
+
+		Whisper::sFullParams normalParams{};
+		normalParams.flags = Whisper::eFullParamsFlags::Translate |
+			Whisper::eFullParamsFlags::PrintRealtime |
+			Whisper::eFullParamsFlags::PrintProgress |
+			Whisper::eFullParamsFlags::NoContext;
+		apply( normalParams, normalConfiguration );
+		CHECK( normalParams.language == normalConfiguration.language );
+		CHECK( !normalParams.flag( Whisper::eFullParamsFlags::Translate ) );
+		CHECK( !normalParams.flag( Whisper::eFullParamsFlags::PrintRealtime ) );
+		CHECK( normalParams.flag( Whisper::eFullParamsFlags::PrintProgress ) );
+		CHECK( normalParams.flag( Whisper::eFullParamsFlags::NoContext ) );
+		CHECK( !normalParams.flag( Whisper::eFullParamsFlags::TokenTimestamps ) );
+		CHECK( normalParams.new_segment_callback == &testBuiltinWhisperNewSegmentCallback );
+		CHECK( normalParams.new_segment_callback_user_data == &callbackUserData );
+		CHECK( normalParams.encoder_begin_callback == &testBuiltinWhisperEncoderBeginCallback );
+		CHECK( normalParams.encoder_begin_callback_user_data == &callbackUserData );
+
+		const Configuration wordConfiguration{
+			0x006661u, true, true,
+			&testBuiltinWhisperNewSegmentCallback, &callbackUserData,
+			&testBuiltinWhisperEncoderBeginCallback, &callbackUserData
+		};
+		Whisper::sFullParams wordParams{};
+		wordParams.flags = Whisper::eFullParamsFlags::PrintRealtime |
+			Whisper::eFullParamsFlags::PrintProgress;
+		apply( wordParams, wordConfiguration );
+		CHECK( wordParams.language == wordConfiguration.language );
+		CHECK( wordParams.flag( Whisper::eFullParamsFlags::Translate ) );
+		CHECK( !wordParams.flag( Whisper::eFullParamsFlags::PrintRealtime ) );
+		CHECK( wordParams.flag( Whisper::eFullParamsFlags::PrintProgress ) );
+		CHECK( wordParams.flag( Whisper::eFullParamsFlags::TokenTimestamps ) );
+		CHECK( wordParams.new_segment_callback == &testBuiltinWhisperNewSegmentCallback );
+		CHECK( wordParams.encoder_begin_callback == &testBuiltinWhisperEncoderBeginCallback );
+
+		// Context recreation must receive the same complete override snapshot.
+		Whisper::sFullParams recreatedParams{};
+		recreatedParams.flags = Whisper::eFullParamsFlags::PrintRealtime |
+			Whisper::eFullParamsFlags::PrintProgress;
+		apply( recreatedParams, wordConfiguration );
+		CHECK( recreatedParams.language == wordParams.language );
+		CHECK( recreatedParams.flag( Whisper::eFullParamsFlags::Translate ) ==
+			wordParams.flag( Whisper::eFullParamsFlags::Translate ) );
+		CHECK( recreatedParams.flag( Whisper::eFullParamsFlags::TokenTimestamps ) ==
+			wordParams.flag( Whisper::eFullParamsFlags::TokenTimestamps ) );
+		CHECK( recreatedParams.flag( Whisper::eFullParamsFlags::PrintRealtime ) ==
+			wordParams.flag( Whisper::eFullParamsFlags::PrintRealtime ) );
+		CHECK( recreatedParams.new_segment_callback_user_data == wordParams.new_segment_callback_user_data );
+		CHECK( recreatedParams.encoder_begin_callback_user_data == wordParams.encoder_begin_callback_user_data );
+	}
+
+	void testBuiltinWhisperAudioBuffer()
+	{
+		using namespace WhisperDesktop::BuiltinWhisperAudioBuffer;
+		const float shortSamples[] = { 0.25f, -0.5f, 0.75f };
+		CComPtr<Whisper::iAudioBuffer> shortBuffer;
+		CHECK( SUCCEEDED( create( shortSamples, 3, sampleRate, shortBuffer ) ) );
+		CHECK( shortBuffer != nullptr );
+		if( shortBuffer )
+		{
+			CHECK( shortBuffer->countSamples() == minimumSampleCount );
+			const float* mono = shortBuffer->getPcmMono();
+			CHECK( mono != nullptr );
+			if( mono )
+			{
+				CHECK( mono[0] == shortSamples[0] );
+				CHECK( mono[1] == shortSamples[1] );
+				CHECK( mono[2] == shortSamples[2] );
+				CHECK( mono[3] == 0.0f );
+				CHECK( mono[minimumSampleCount - 1] == 0.0f );
+			}
+			CHECK( shortBuffer->getPcmStereo() == nullptr );
+			int64_t mediaTime = -1;
+			CHECK( shortBuffer->getTime( mediaTime ) == S_OK );
+			CHECK( mediaTime == static_cast<int64_t>( ticksPerSecond ) );
+		}
+
+		std::vector<float> longSamples( sampleRate + 1, 0.25f );
+		CComPtr<Whisper::iAudioBuffer> longBuffer;
+		CHECK( SUCCEEDED( create( longSamples.data(), longSamples.size(), 0, longBuffer ) ) );
+		CHECK( longBuffer != nullptr );
+		if( longBuffer )
+		{
+			CHECK( longBuffer->countSamples() == longSamples.size() + sampleRate );
+			const float* mono = longBuffer->getPcmMono();
+			CHECK( mono != nullptr );
+			if( mono )
+			{
+				CHECK( mono[longSamples.size() - 1] == 0.25f );
+				CHECK( mono[longSamples.size()] == 0.0f );
+				CHECK( mono[longBuffer->countSamples() - 1] == 0.0f );
+			}
+		}
+
+		CComPtr<Whisper::iAudioBuffer> invalid;
+		CHECK( create( nullptr, 1, 0, invalid ) == E_INVALIDARG );
+		CHECK( create( shortSamples, 0, 0, invalid ) == E_INVALIDARG );
+		const float oneSample = 0.0f;
+		CHECK( create( &oneSample, static_cast<size_t>( UINT32_MAX ), 0, invalid ) ==
+			HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE ) );
+		CHECK( create( shortSamples, 3, std::numeric_limits<size_t>::max(), invalid ) ==
+			HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE ) );
+	}
+
+	void testOutputTransaction( const TempDirectory& temp )
+	{
+		const std::wstring finalPath = temp.file( L"transaction.srt" );
+		const std::wstring auditPath = finalPath + L".audit.txt";
+		CHECK( writeFile( finalPath, "old transcript" ) );
+		{
+			WhisperDesktop::OutputTransaction transaction;
+			CHECK( SUCCEEDED( transaction.begin( finalPath ) ) );
+			CHECK( SUCCEEDED( transaction.file().Write( "uncommitted", 11 ) ) );
+			CHECK( FAILED( transaction.publishTranscript( false ) ) );
+		}
+		std::string content;
+		CHECK( readFile( finalPath, content ) && content == "old transcript" );
+
+		{
+			WhisperDesktop::OutputTransaction transaction;
+			CHECK( SUCCEEDED( transaction.begin( finalPath ) ) );
+			CHECK( SUCCEEDED( transaction.file().Write( "new transcript", 14 ) ) );
+			CHECK( writeFile( transaction.stagingPath() + L".audit.txt", "checked: 1" ) );
+			CHECK( SUCCEEDED( transaction.publishTranscript( true ) ) );
+			CHECK( SUCCEEDED( transaction.publishAuditReport() ) );
+		}
+		CHECK( readFile( finalPath, content ) && content == "new transcript" );
+		CHECK( readFile( auditPath, content ) && content == "checked: 1" );
+
+		{
+			WhisperDesktop::OutputTransaction empty;
+			CHECK( SUCCEEDED( empty.begin( finalPath ) ) );
+			CHECK( FAILED( empty.publishTranscript( true ) ) );
+		}
+		CHECK( readFile( finalPath, content ) && content == "new transcript" );
+	}
+
+	void testWavChunk( const TempDirectory& temp )
+	{
+		const std::wstring source = temp.file( L"source.wav" );
+		const std::wstring slice = temp.file( L"slice.wav" );
+		const std::wstring invalidSlice = temp.file( L"invalid.wav" );
+		const std::wstring malformedSource = temp.file( L"malformed-riff.wav" );
+		const std::wstring malformedSlice = temp.file( L"malformed-riff-slice.wav" );
+		CHECK( createTestWav( source ) );
+		std::uint64_t frames = 0, duration = 0;
+		CHECK( SUCCEEDED( WhisperDesktop::WavChunk::inspect( source, frames, duration ) ) );
+		CHECK( frames == 16 && duration == 16 * WhisperDesktop::WavChunk::ticksPerSampleFrame );
+		CHECK( SUCCEEDED( WhisperDesktop::WavChunk::writeSlice( source, slice, 4, 12 ) ) );
+		std::uint64_t sliceFrames = 0, sliceDuration = 0;
+		CHECK( SUCCEEDED( WhisperDesktop::WavChunk::inspect( slice, sliceFrames, sliceDuration ) ) );
+		CHECK( sliceFrames == 8 );
+		std::string original, sliced;
+		CHECK( readFile( source, original ) && readFile( slice, sliced ) );
+		if( original.size() >= 44 + 24 && sliced.size() == 44 + 16 )
+			CHECK( sliced.substr( 44 ) == original.substr( 44 + 8, 16 ) );
+		else
+			CHECK( false );
+		CHECK( FAILED( WhisperDesktop::WavChunk::writeSlice( source, invalidSlice, 15, 17 ) ) );
+		CHECK( GetFileAttributesW( invalidSlice.c_str() ) == INVALID_FILE_ATTRIBUTES );
+
+		CHECK( createTestWav( malformedSource ) );
+		std::string malformedBytes;
+		CHECK( readFile( malformedSource, malformedBytes ) );
+		if( malformedBytes.size() >= 44 )
+		{
+			// The RIFF size is bytes 4–7; zero is inconsistent with this valid data chunk.
+			malformedBytes[4] = malformedBytes[5] = malformedBytes[6] = malformedBytes[7] = '\0';
+			CHECK( writeFile( malformedSource, malformedBytes ) );
+		}
+		else
+			CHECK( false );
+		CHECK( FAILED( WhisperDesktop::WavChunk::inspect( malformedSource, frames, duration ) ) );
+		CHECK( FAILED( WhisperDesktop::WavChunk::writeSlice( malformedSource, malformedSlice, 0, 8 ) ) );
+		CHECK( GetFileAttributesW( malformedSlice.c_str() ) == INVALID_FILE_ATTRIBUTES );
+	}
+
+	bool buildFingerprint( const std::wstring& path, WhisperDesktop::Journal::FileFingerprint& result )
+	{
+		HRESULT hr = WhisperDesktop::JobWorkspace::fingerprint( path, result );
+		if( FAILED( hr ) ) return false;
+		return SUCCEEDED( WhisperDesktop::WindowsFileHash::sha256File( path, result.sha256 ) );
+	}
+
+	void testJobWorkspace( const TempDirectory& temp )
+	{
+		const std::wstring sourcePath = temp.file( L"job-source.wav" );
+		const std::wstring modelPath = temp.file( L"job-model.bin" );
+		const std::wstring outputPath = temp.file( L"job-output.srt" );
+		CHECK( writeFile( sourcePath, "source audio fingerprint payload" ) );
+		CHECK( writeFile( modelPath, "model fingerprint payload" ) );
+
+		WhisperDesktop::Journal::Record request;
+		request.jobId = 1001;
+		request.engine = WhisperDesktop::EngineKind::WhisperCppVulkan;
+		CHECK( buildFingerprint( sourcePath, request.input ) );
+		CHECK( buildFingerprint( modelPath, request.model ) );
+		CHECK( SUCCEEDED( WhisperDesktop::WindowsFileHash::toUtf8( outputPath, request.outputPath ) ) );
+		request.language = "en";
+		request.profile = "windows-stage3-smoke=v1";
+		const auto plan = WhisperDesktop::Chunking::makePlan(
+			100 * WhisperDesktop::Chunking::ticksPerSecond,
+			60 * WhisperDesktop::Chunking::ticksPerSecond,
+			10 * WhisperDesktop::Chunking::ticksPerSecond );
+		CHECK( plan.size() == 2 );
+		for( const auto& chunk : plan )
+			request.chunks.push_back( { chunk, false, {}, {} } );
+		CHECK( WhisperDesktop::Journal::valid( request ) );
+
+		std::wstring directory, journalPath;
+		WhisperDesktop::Journal::Record active;
+		HANDLE lease = INVALID_HANDLE_VALUE;
+		const HRESULT prepareHr = WhisperDesktop::JobWorkspace::prepare(
+			request, directory, journalPath, active, lease );
+		CHECK( SUCCEEDED( prepareHr ) && lease != INVALID_HANDLE_VALUE );
+		if( FAILED( prepareHr ) || lease == INVALID_HANDLE_VALUE )
+		{
+			if( lease != INVALID_HANDLE_VALUE )
+				WhisperDesktop::JobWorkspace::releaseLease( lease );
+			WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( directory );
+			return;
+		}
+
+		HANDLE competingLease = INVALID_HANDLE_VALUE;
+		std::wstring competingDirectory, competingJournal;
+		WhisperDesktop::Journal::Record competingRecord;
+		CHECK( FAILED( WhisperDesktop::JobWorkspace::prepare(
+			request, competingDirectory, competingJournal, competingRecord, competingLease ) ) );
+		CHECK( competingLease == INVALID_HANDLE_VALUE );
+		WhisperDesktop::JobWorkspace::releaseLease( competingLease );
+
+		std::string checkpointHash;
+		CHECK( SUCCEEDED( WhisperDesktop::JobWorkspace::writeCheckpointAtomic(
+			directory, "chunk-0000.srt", "saved first chunk\n", checkpointHash ) ) );
+		active.chunks[0].complete = true;
+		active.chunks[0].resultFile = "chunk-0000.srt";
+		active.chunks[0].resultSha256 = checkpointHash;
+		CHECK( SUCCEEDED( WhisperDesktop::JournalStore::saveAtomic( journalPath, active ) ) );
+		WhisperDesktop::JobWorkspace::releaseLease( lease );
+
+		WhisperDesktop::Journal::Record resumedRequest = request;
+		resumedRequest.jobId = 1002;
+		std::wstring resumedDirectory, resumedJournal;
+		WhisperDesktop::Journal::Record resumedRecord;
+		HANDLE resumedLease = INVALID_HANDLE_VALUE;
+		CHECK( SUCCEEDED( WhisperDesktop::JobWorkspace::prepare(
+			resumedRequest, resumedDirectory, resumedJournal, resumedRecord, resumedLease ) ) );
+		CHECK( resumedDirectory == directory );
+		CHECK( resumedRecord.jobId == 1002 );
+		CHECK( SUCCEEDED( WhisperDesktop::JournalStore::load( resumedJournal, resumedRecord ) ) );
+		CHECK( resumedRecord.chunks.size() == 2 && resumedRecord.chunks[0].complete );
+		WhisperDesktop::JobWorkspace::releaseLease( resumedLease );
+
+		CHECK( writeFile( directory + L"\\chunk-0000.srt", "other first chunk\n" ) );
+		WhisperDesktop::Journal::Record repairRequest = request;
+		repairRequest.jobId = 1003;
+		std::wstring repairDirectory, repairJournal;
+		WhisperDesktop::Journal::Record repairRecord;
+		HANDLE repairLease = INVALID_HANDLE_VALUE;
+		CHECK( SUCCEEDED( WhisperDesktop::JobWorkspace::prepare(
+			repairRequest, repairDirectory, repairJournal, repairRecord, repairLease ) ) );
+		CHECK( repairDirectory == directory );
+		CHECK( repairRecord.chunks.size() == 2 && !repairRecord.chunks[0].complete );
+		WhisperDesktop::JobWorkspace::releaseLease( repairLease );
+
+		WhisperDesktop::Journal::Record changedRequest = request;
+		changedRequest.jobId = 1004;
+		changedRequest.profile += ";changed";
+		std::wstring changedDirectory, changedJournal;
+		WhisperDesktop::Journal::Record changedRecord;
+		HANDLE changedLease = INVALID_HANDLE_VALUE;
+		CHECK( SUCCEEDED( WhisperDesktop::JobWorkspace::prepare(
+			changedRequest, changedDirectory, changedJournal, changedRecord, changedLease ) ) );
+		CHECK( changedDirectory != directory );
+		CHECK( changedRecord.chunks.size() == 2 && !changedRecord.chunks[0].complete );
+		WhisperDesktop::JobWorkspace::releaseLease( changedLease );
+
+		WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( directory );
+		WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( changedDirectory );
+	}
+
+
+	void testChunkRestartLifecycle( const TempDirectory& temp )
+	{
+		using namespace WhisperDesktop;
+		const std::wstring sourcePath = temp.file( L"restart-source.wav" );
+		const std::wstring modelPath = temp.file( L"restart-model.bin" );
+		const std::wstring outputPath = temp.file( L"restart-output.srt" );
+		CHECK( writeFile( sourcePath, "restart integration source" ) );
+		CHECK( writeFile( modelPath, "restart integration model" ) );
+		CHECK( writeFile( outputPath, "previous transcript" ) );
+
+		Journal::Record request;
+		request.jobId = 2001;
+		request.engine = EngineKind::WhisperCppVulkan;
+		CHECK( buildFingerprint( sourcePath, request.input ) );
+		CHECK( buildFingerprint( modelPath, request.model ) );
+		CHECK( SUCCEEDED( WindowsFileHash::toUtf8( outputPath, request.outputPath ) ) );
+		request.language = "en";
+		request.profile = "stage3-restart-integration=v1";
+		const std::uint64_t second = Chunking::ticksPerSecond;
+		const auto plan = Chunking::makePlan( 100 * second, 60 * second, 10 * second );
+		CHECK( plan.size() == 2 );
+		for( const auto& chunk : plan )
+			request.chunks.push_back( { chunk, false, {}, {} } );
+		CHECK( Journal::valid( request ) );
+
+		wchar_t executableBuffer[ 32768 ]{};
+		const DWORD executableLength = GetModuleFileNameW( nullptr, executableBuffer, 32768 );
+		CHECK( executableLength > 0 && executableLength < 32768 );
+		if( executableLength == 0 || executableLength >= 32768 )
+			return;
+		const std::wstring executable( executableBuffer, executableLength );
+		auto widenAscii = []( const std::string& value ) { return std::wstring( value.begin(), value.end() ); };
+		std::atomic<bool> cancel{ false };
+		auto runMockChunk = [&]( const std::string& resultName, const std::string& markerName,
+			const char* mode, int childExit, DWORD& processExit ) -> HRESULT
+		{
+			const std::wstring command = L"\"" + executable + L"\" --mock-chunk-child \"" +
+				widenAscii( resultName ) + L"\" \"" + widenAscii( markerName ) + L"\" " +
+				widenAscii( mode ) + L" " + std::to_wstring( childExit );
+			return ExternalProcess::runHiddenProcess( command, temp.path.c_str(), cancel, processExit,
+				[]( const std::string& ) { return true; } );
+		};
+
+		std::wstring directory, journalPath;
+		Journal::Record active;
+		HANDLE lease = INVALID_HANDLE_VALUE;
+		CHECK( SUCCEEDED( JobWorkspace::prepare( request, directory, journalPath, active, lease ) ) );
+		if( lease == INVALID_HANDLE_VALUE )
+			return;
+
+		DWORD childExit = 0xffffffffu;
+		CHECK( runMockChunk( "chunk-0000.srt", "chunk-0000.count", "first", 0, childExit ) == S_OK );
+		CHECK( childExit == 0 );
+		std::string firstData;
+		CHECK( readFile( temp.file( L"chunk-0000.srt" ), firstData ) );
+		std::vector<VulkanCli::Cue> firstCues;
+		CHECK( VulkanChunkResult::parseSrtResult( firstData, firstCues ) && firstCues.size() == 1 );
+
+		std::string firstHash;
+		CHECK( SUCCEEDED( JobWorkspace::writeCheckpointAtomic( directory, "chunk-0000.srt", firstData, firstHash ) ) );
+		active.chunks[0].complete = true;
+		active.chunks[0].resultFile = "chunk-0000.srt";
+		active.chunks[0].resultSha256 = firstHash;
+		CHECK( SUCCEEDED( JournalStore::saveAtomic( journalPath, active ) ) );
+
+		// A stop after chunk 0 discards the staged transcript but retains the checkpoint.
+		{
+			OutputTransaction interrupted;
+			CHECK( SUCCEEDED( interrupted.begin( outputPath ) ) );
+			CHECK( SUCCEEDED( interrupted.file().Write( "unpublished partial result", static_cast<DWORD>( sizeof( "unpublished partial result" ) - 1 ) ) ) );
+		}
+		std::string outputData;
+		CHECK( readFile( outputPath, outputData ) && outputData == "previous transcript" );
+		std::string firstCount;
+		CHECK( readFile( temp.file( L"chunk-0000.count" ), firstCount ) && firstCount == "1" );
+		JobWorkspace::releaseLease( lease );
+
+		// Resume as a new job: only the unfinished second chunk may execute.
+		Journal::Record resumedRequest = request;
+		resumedRequest.jobId = 2002;
+		std::wstring resumedDirectory, resumedJournal;
+		Journal::Record resumed;
+		HANDLE resumedLease = INVALID_HANDLE_VALUE;
+		CHECK( SUCCEEDED( JobWorkspace::prepare( resumedRequest, resumedDirectory, resumedJournal, resumed, resumedLease ) ) );
+		CHECK( resumedLease != INVALID_HANDLE_VALUE && resumedDirectory == directory );
+		if( resumedLease == INVALID_HANDLE_VALUE )
+		{
+			JobWorkspace::cleanupCompletedWorkspace( directory );
+			return;
+		}
+		CHECK( resumed.jobId == 2002 && resumed.chunks.size() == 2 );
+		CHECK( resumed.chunks[0].complete && !resumed.chunks[1].complete );
+		std::string resumedFirstData;
+		CHECK( readFile( directory + L"\\chunk-0000.srt", resumedFirstData ) );
+		std::vector<VulkanCli::Cue> resumedFirstCues;
+		CHECK( VulkanChunkResult::parseSrtResult( resumedFirstData, resumedFirstCues ) && resumedFirstCues.size() == 1 );
+		CHECK( readFile( temp.file( L"chunk-0000.count" ), firstCount ) && firstCount == "1" );
+
+		// A nonzero child exit and malformed output must not complete chunk 1.
+		childExit = 0xffffffffu;
+		CHECK( runMockChunk( "chunk-0001.srt", "chunk-0001.count", "second", 7, childExit ) == S_OK );
+		CHECK( childExit == 7 && !resumed.chunks[1].complete );
+		childExit = 0xffffffffu;
+		CHECK( runMockChunk( "chunk-0001.srt", "chunk-0001.count", "invalid", 0, childExit ) == S_OK );
+		CHECK( childExit == 0 );
+		std::string invalidData;
+		CHECK( readFile( temp.file( L"chunk-0001.srt" ), invalidData ) );
+		std::vector<VulkanCli::Cue> invalidCues;
+		CHECK( !VulkanChunkResult::parseSrtResult( invalidData, invalidCues ) );
+		CHECK( !resumed.chunks[1].complete );
+
+		// Only a clean exit plus valid SRT is allowed to create the second checkpoint.
+		childExit = 0xffffffffu;
+		CHECK( runMockChunk( "chunk-0001.srt", "chunk-0001.count", "second", 0, childExit ) == S_OK );
+		CHECK( childExit == 0 );
+		std::string secondData;
+		CHECK( readFile( temp.file( L"chunk-0001.srt" ), secondData ) );
+		std::vector<VulkanCli::Cue> secondCues;
+		CHECK( VulkanChunkResult::parseSrtResult( secondData, secondCues ) && secondCues.size() == 1 );
+		std::string secondHash;
+		CHECK( SUCCEEDED( JobWorkspace::writeCheckpointAtomic( directory, "chunk-0001.srt", secondData, secondHash ) ) );
+		resumed.chunks[1].complete = true;
+		resumed.chunks[1].resultFile = "chunk-0001.srt";
+		resumed.chunks[1].resultSha256 = secondHash;
+		CHECK( SUCCEEDED( JournalStore::saveAtomic( resumedJournal, resumed ) ) );
+		std::string secondCount;
+		CHECK( readFile( temp.file( L"chunk-0001.count" ), secondCount ) && secondCount == "3" );
+		CHECK( readFile( temp.file( L"chunk-0000.count" ), firstCount ) && firstCount == "1" );
+
+		std::vector<Chunking::ChunkResult> results( 2 );
+		results[0].successful = results[1].successful = true;
+		for( const auto& cue : resumedFirstCues )
+			results[0].cues.push_back( { cue.begin, cue.end, cue.text } );
+		for( const auto& cue : secondCues )
+			results[1].cues.push_back( { cue.begin, cue.end, cue.text } );
+		const auto merged = Chunking::merge( plan, results, 100 * second );
+		CHECK( merged.complete && merged.cues.size() == 2 );
+		if( merged.cues.size() == 2 )
+		{
+			CHECK( merged.cues[0].begin == 10 * second );
+			CHECK( merged.cues[1].begin == 60 * second );
+		}
+
+		// The original destination changes only after both chunks are valid and merged.
+		OutputTransaction completed;
+		CHECK( SUCCEEDED( completed.begin( outputPath ) ) );
+		const std::string published = std::string( "1\n00:00:10,000 --> 00:00:12,000\nfirst chunk\n\n" ) +
+			"2\n00:01:00,000 --> 00:01:02,000\nsecond chunk\n";
+		CHECK( SUCCEEDED( completed.file().Write( published.data(), static_cast<DWORD>( published.size() ) ) ) );
+		CHECK( SUCCEEDED( completed.publishTranscript( true ) ) );
+		CHECK( readFile( outputPath, outputData ) && outputData == published );
+
+		JobWorkspace::releaseLease( resumedLease );
+		JobWorkspace::cleanupCompletedWorkspace( directory );
+	}
+
+
+	void testVulkanChunkRunnerLifecycle( const TempDirectory& temp )
+	{
+		using namespace WhisperDesktop;
+		const std::wstring sourcePath = temp.file( L"runner-source.wav" );
+		const std::wstring modelPath = temp.file( L"runner-model.bin" );
+		const std::wstring outputPath = temp.file( L"runner-output.srt" );
+		const std::uint32_t seconds = 100;
+		const std::uint32_t dataBytes = seconds * 16000u * 2u;
+		const auto header = VulkanCli::wavHeader( dataBytes );
+		HANDLE wav = CreateFileW( sourcePath.c_str(), GENERIC_WRITE, 0, nullptr,
+			CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr );
+		CHECK( wav != INVALID_HANDLE_VALUE );
+		if( wav != INVALID_HANDLE_VALUE )
+		{
+			DWORD written = 0;
+			CHECK( WriteFile( wav, header.data(), static_cast<DWORD>( header.size() ), &written, nullptr ) != FALSE );
+			CHECK( written == header.size() );
+			std::vector<unsigned char> silence( 1u << 20, 0 );
+			std::uint32_t remaining = dataBytes;
+			while( remaining != 0 )
+			{
+				const DWORD amount = static_cast<DWORD>( std::min<std::uint32_t>(
+					remaining, static_cast<std::uint32_t>( silence.size() ) ) );
+				written = 0;
+				CHECK( WriteFile( wav, silence.data(), amount, &written, nullptr ) != FALSE );
+				CHECK( written == amount );
+				if( written != amount ) break;
+				remaining -= written;
+			}
+			CHECK( FlushFileBuffers( wav ) != FALSE );
+			CloseHandle( wav );
+		}
+		CHECK( writeFile( modelPath, "mock model fingerprint" ) );
+		CHECK( writeFile( outputPath, "previous transcript" ) );
+
+		wchar_t executableBuffer[32768]{};
+		const DWORD executableLength = GetModuleFileNameW( nullptr, executableBuffer, 32768 );
+		CHECK( executableLength > 0 && executableLength < 32768 );
+		if( executableLength == 0 || executableLength >= 32768 )
+			return;
+		const std::wstring executable( executableBuffer, executableLength );
+
+		VulkanChunkRunner::Request request;
+		request.wavPath = sourcePath;
+		request.sourcePath = sourcePath;
+		request.modelPath = modelPath;
+		request.finalOutputPath = outputPath;
+		request.executablePath = executable;
+		request.workingDirectory = temp.path + L"\\";
+		request.jobId = 3001;
+		request.maximumChunkTicks = 60 * Chunking::ticksPerSecond;
+		request.overlapTicks = 10 * Chunking::ticksPerSecond;
+		request.baseOptions.executable = executable;
+		request.baseOptions.model = L"mock-model.bin";
+		request.baseOptions.language = "en";
+
+		auto toAscii = []( const std::wstring& value )
+		{
+			std::string converted;
+			converted.reserve( value.size() );
+			for( const wchar_t character : value )
+				converted.push_back( static_cast<char>( character ) );
+			return converted;
+		};
+		std::map<std::string, unsigned> processCounts;
+		std::string chunkOneMode = "valid";
+		auto mockProcess = [&]( const std::wstring&, const std::wstring& directory,
+			const VulkanCli::Options& invocation, bool gguf,
+			const std::atomic<bool>& cancel, DWORD& exitCode, auto&& onLine ) -> HRESULT
+		{
+			CHECK( !gguf );
+			CHECK( !cancel.load( std::memory_order_acquire ) );
+			const std::string stem = toAscii( invocation.outputPrefix );
+			++processCounts[ stem ];
+			const std::string content = stem == "chunk-0000" ?
+				"1\n00:00:10,000 --> 00:00:12,000\nfirst chunk\n\n" :
+				( chunkOneMode == "invalid" ? "not a valid SRT result\n" :
+					"1\n00:00:10,000 --> 00:00:12,000\nsecond chunk\n\n" );
+			CHECK( writeFile( directory + invocation.outputPrefix + L".srt", content ) );
+			exitCode = stem == "chunk-0001" && chunkOneMode == "nonzero" ? 7u : 0u;
+			CHECK( onLine( "mock-process-finished" ) );
+			return S_OK;
+		};
+		auto clearChunkFiles = [&]
+		{
+			for( const wchar_t* stem : { L"chunk-0000", L"chunk-0001" } )
+			{
+				DeleteFileW( ( request.workingDirectory + stem + L".wav" ).c_str() );
+				DeleteFileW( ( request.workingDirectory + stem + L".list" ).c_str() );
+			}
+		};
+
+		std::atomic<bool> cancel{ false };
+		HANDLE lease = INVALID_HANDLE_VALUE;
+		std::wstring workspace;
+		std::vector<VulkanCli::Cue> merged;
+		std::wstring notes, skipReason;
+		bool stopped = false;
+		HRESULT hr = VulkanChunkRunner::run( request, cancel, lease, workspace, merged,
+			notes, skipReason, stopped, mockProcess, []( WPARAM ) {},
+			[&]( double value ) { if( value > 0.5 ) cancel.store( true, std::memory_order_release ); } );
+		CHECK( hr == S_OK && stopped );
+		CHECK( processCounts["chunk-0000"] == 1 && processCounts["chunk-0001"] == 0 );
+		std::string outputData;
+		CHECK( readFile( outputPath, outputData ) && outputData == "previous transcript" );
+		const std::wstring savedWorkspace = workspace;
+		JobWorkspace::releaseLease( lease );
+		clearChunkFiles();
+
+		request.jobId = 3002;
+		cancel.store( false, std::memory_order_release );
+		chunkOneMode = "nonzero";
+		notes.clear(); skipReason.clear(); stopped = false;
+		hr = VulkanChunkRunner::run( request, cancel, lease, workspace, merged,
+			notes, skipReason, stopped, mockProcess, []( WPARAM ) {}, []( double ) {} );
+		CHECK( hr == S_FALSE && !stopped && !skipReason.empty() );
+		CHECK( processCounts["chunk-0000"] == 1 && processCounts["chunk-0001"] == 1 );
+		CHECK( readFile( outputPath, outputData ) && outputData == "previous transcript" );
+		JobWorkspace::releaseLease( lease );
+		clearChunkFiles();
+
+		request.jobId = 3003;
+		chunkOneMode = "invalid";
+		notes.clear(); skipReason.clear(); stopped = false;
+		hr = VulkanChunkRunner::run( request, cancel, lease, workspace, merged,
+			notes, skipReason, stopped, mockProcess, []( WPARAM ) {}, []( double ) {} );
+		CHECK( hr == S_FALSE && !stopped && !skipReason.empty() );
+		CHECK( processCounts["chunk-0000"] == 1 && processCounts["chunk-0001"] == 2 );
+		CHECK( readFile( outputPath, outputData ) && outputData == "previous transcript" );
+		JobWorkspace::releaseLease( lease );
+		clearChunkFiles();
+
+		request.jobId = 3004;
+		chunkOneMode = "valid";
+		notes.clear(); skipReason.clear(); stopped = false;
+		hr = VulkanChunkRunner::run( request, cancel, lease, workspace, merged,
+			notes, skipReason, stopped, mockProcess, []( WPARAM ) {}, []( double ) {} );
+		CHECK( hr == S_OK && !stopped && skipReason.empty() );
+		CHECK( workspace == savedWorkspace );
+		CHECK( merged.size() == 2 );
+		if( merged.size() == 2 )
+		{
+			CHECK( merged[0].begin == 10 * Chunking::ticksPerSecond );
+			CHECK( merged[1].begin == 60 * Chunking::ticksPerSecond );
+		}
+		CHECK( processCounts["chunk-0000"] == 1 && processCounts["chunk-0001"] == 3 );
+		CHECK( readFile( outputPath, outputData ) && outputData == "previous transcript" );
+
+		OutputTransaction transaction;
+		CHECK( SUCCEEDED( transaction.begin( outputPath ) ) );
+		const std::string published =
+			"1\n00:00:10,000 --> 00:00:12,000\nfirst chunk\n\n"
+			"2\n00:01:00,000 --> 00:01:02,000\nsecond chunk\n";
+		CHECK( SUCCEEDED( transaction.file().Write(
+			published.data(), static_cast<DWORD>( published.size() ) ) ) );
+		CHECK( SUCCEEDED( transaction.publishTranscript( true ) ) );
+		CHECK( readFile( outputPath, outputData ) && outputData == published );
+
+		JobWorkspace::releaseLease( lease );
+		JobWorkspace::cleanupCompletedWorkspace( workspace );
+		clearChunkFiles();
+
+		// Exercise the same orchestration using transcribe.cpp's JSONL batch protocol.
+		const std::wstring ggufOutputPath = temp.file( L"runner-gguf-output.srt" );
+		CHECK( writeFile( ggufOutputPath, "previous GGUF transcript" ) );
+		request.gguf = true;
+		request.jobId = 3005;
+		request.finalOutputPath = ggufOutputPath;
+		request.baseOptions.model = L"mock-model.gguf";
+		std::map<std::string, unsigned> ggufProcessCounts;
+		auto mockGgufProcess = [&]( const std::wstring&, const std::wstring&,
+			const VulkanCli::Options& invocation, bool gguf,
+			const std::atomic<bool>& cancel, DWORD& exitCode, auto&& onLine ) -> HRESULT
+		{
+			CHECK( gguf );
+			CHECK( !cancel.load( std::memory_order_acquire ) );
+			const std::string stem = toAscii( invocation.outputPrefix );
+			const std::string waveName = toAscii( invocation.input );
+			++ggufProcessCounts[ stem ];
+			const std::string text = stem == "chunk-0000" ? "first GGUF chunk" : "second GGUF chunk";
+			const std::string row = "{\"file\":\"" + waveName +
+				"\",\"segments\":[{\"t0_ms\":10000,\"t1_ms\":12000,\"text\":\"" +
+				text + "\"}]}";
+			CHECK( onLine( R"({"type":"batch_header"})" ) );
+			CHECK( onLine( row ) );
+			exitCode = 0;
+			return S_OK;
+		};
+		notes.clear(); skipReason.clear(); stopped = false;
+		hr = VulkanChunkRunner::run( request, cancel, lease, workspace, merged,
+			notes, skipReason, stopped, mockGgufProcess, []( WPARAM ) {}, []( double ) {} );
+		CHECK( hr == S_OK && !stopped && skipReason.empty() );
+		CHECK( ggufProcessCounts["chunk-0000"] == 1 && ggufProcessCounts["chunk-0001"] == 1 );
+		CHECK( merged.size() == 2 );
+		if( merged.size() == 2 )
+		{
+			CHECK( merged[0].begin == 10 * Chunking::ticksPerSecond );
+			CHECK( merged[1].begin == 60 * Chunking::ticksPerSecond );
+			CHECK( merged[0].text == "first GGUF chunk" );
+			CHECK( merged[1].text == "second GGUF chunk" );
+		}
+		CHECK( readFile( ggufOutputPath, outputData ) && outputData == "previous GGUF transcript" );
+		JobWorkspace::releaseLease( lease );
+		JobWorkspace::cleanupCompletedWorkspace( workspace );
+		clearChunkFiles();
+	}
+
+	void testCrispAsrEngineLocator( const TempDirectory& temp )
+	{
+		const std::wstring root = temp.path;
+		const std::wstring preferred = root + L"\\CrispASR\\crispasr.exe";
+		const std::wstring alternate = root + L"\\crispasr\\crispasr.exe";
+		std::wstring resolved;
+		std::vector<std::wstring> probes;
+
+		const bool foundAlternate = WhisperDesktop::CrispAsrEngineLocator::findInDirectoryWithProbe(
+			root, resolved, [&]( const std::wstring& path )
+			{
+				probes.push_back( path );
+				return path == alternate;
+			} );
+		CHECK( foundAlternate );
+		CHECK( resolved == alternate );
+		CHECK( probes.size() == 2 );
+		if( probes.size() == 2 )
+		{
+			CHECK( probes[0] == preferred );
+			CHECK( probes[1] == alternate );
+		}
+
+		probes.clear();
+		resolved.clear();
+		const bool preferredWins = WhisperDesktop::CrispAsrEngineLocator::findInDirectoryWithProbe(
+			root, resolved, [&]( const std::wstring& path )
+			{
+				probes.push_back( path );
+				return path == preferred || path == alternate;
+			} );
+		CHECK( preferredWins );
+		CHECK( resolved == preferred );
+		CHECK( probes.size() == 1 );
+
+		probes.clear();
+		resolved = L"stale-path";
+		const bool missing = WhisperDesktop::CrispAsrEngineLocator::findInDirectoryWithProbe(
+			root, resolved, [&]( const std::wstring& path )
+			{
+				probes.push_back( path );
+				return false;
+			} );
+		CHECK( !missing );
+		CHECK( resolved.empty() );
+		CHECK( probes.size() == 2 );
+
+		resolved = L"stale-path";
+		CHECK( !WhisperDesktop::CrispAsrEngineLocator::findInDirectoryWithProbe(
+			L"", resolved, []( const std::wstring& ) { return true; } ) );
+		CHECK( resolved.empty() );
+
+		const std::wstring folder = temp.path + L"\\CrispASR";
+		CHECK( CreateDirectoryW( folder.c_str(), nullptr ) != FALSE );
+		const std::wstring executable = folder + L"\\crispasr.exe";
+		HANDLE file = CreateFileW( executable.c_str(), GENERIC_WRITE, 0, nullptr,
+			CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr );
+		CHECK( file != INVALID_HANDLE_VALUE );
+		if( file != INVALID_HANDLE_VALUE )
+			CloseHandle( file );
+		std::wstring actualPath;
+		CHECK( WhisperDesktop::CrispAsrEngineLocator::findInDirectory( root, actualPath ) );
+		CHECK( actualPath == preferred );
+	}
+
+	void testWindowsShortPath( const TempDirectory& temp )
+	{
+		std::wstring asciiPath;
+		CHECK( WhisperDesktop::WindowsShortPath::toShortAnsiPath( temp.path, asciiPath ) );
+		CHECK( !asciiPath.empty() );
+		CHECK( WhisperDesktop::WindowsShortPath::isPrintableAsciiPath( asciiPath ) );
+
+		const std::wstring unicodeFolder = temp.path + L"short-path-\u4f60\u597d";
+		CHECK( CreateDirectoryW( unicodeFolder.c_str(), nullptr ) != FALSE );
+		if( GetFileAttributesW( unicodeFolder.c_str() ) != INVALID_FILE_ATTRIBUTES )
+		{
+			std::wstring converted;
+			const bool hasAsciiShortName =
+				WhisperDesktop::WindowsShortPath::toShortAnsiPath( unicodeFolder, converted );
+			if( hasAsciiShortName )
+				CHECK( WhisperDesktop::WindowsShortPath::isPrintableAsciiPath( converted ) );
+			else
+				CHECK( converted.empty() ); // Fail closed if 8.3 names are unavailable.
+			CHECK( RemoveDirectoryW( unicodeFolder.c_str() ) != FALSE );
+		}
+
+		CHECK( WhisperDesktop::WindowsShortPath::isPrintableAsciiPath( L"C:\\\\Models\\\\voice model.gguf" ) );
+		CHECK( !WhisperDesktop::WindowsShortPath::isPrintableAsciiPath( L"C:\\\\Models\\\\\u4f60\u597d.gguf" ) );
+	}
+
+	void testVulkanEngineLocator( const TempDirectory& temp )
+	{
+		const std::wstring root = temp.path;
+		const std::wstring classicDirectory = root + L"\\vulkan";
+		const std::wstring ggufDirectory = root + L"\\gguf-vulkan";
+		CHECK( CreateDirectoryW( classicDirectory.c_str(), nullptr ) != FALSE );
+		CHECK( CreateDirectoryW( ggufDirectory.c_str(), nullptr ) != FALSE );
+		auto createFile = [&]( const std::wstring& path )
+		{
+			HANDLE file = CreateFileW( path.c_str(), GENERIC_WRITE, 0, nullptr,
+				CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr );
+			CHECK( file != INVALID_HANDLE_VALUE );
+			if( file == INVALID_HANDLE_VALUE ) return;
+			const char contents[] = "test engine";
+			DWORD written = 0;
+			CHECK( WriteFile( file, contents, sizeof( contents ) - 1, &written, nullptr ) != FALSE );
+			CHECK( written == sizeof( contents ) - 1 );
+			CloseHandle( file );
+		};
+		const std::wstring classicExe = classicDirectory + L"\\whisper-cli.exe";
+		const std::wstring ggufExe = ggufDirectory + L"\\transcribe-cli.exe";
+		createFile( classicExe );
+		createFile( ggufExe );
+
+		std::wstring resolved, reason;
+		CHECK( WhisperDesktop::WindowsVulkanEngineLocator::findInDirectory(
+			root, false, resolved, reason ) );
+		CHECK( resolved == classicExe && reason.empty() );
+		resolved.clear();
+		CHECK( WhisperDesktop::WindowsVulkanEngineLocator::findInDirectory(
+			root, true, resolved, reason ) );
+		CHECK( resolved == ggufExe && reason.empty() );
+
+		// An absent optional manifest retains the existing compatibility behavior.
+		const std::wstring manifest = root + L"\\engines.manifest";
+		CHECK( GetFileAttributesW( manifest.c_str() ) == INVALID_FILE_ATTRIBUTES );
+
+		// A present malformed manifest fails closed and exposes the verification reason.
+		HANDLE manifestFile = CreateFileW( manifest.c_str(), GENERIC_WRITE, 0, nullptr,
+			CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr );
+		CHECK( manifestFile != INVALID_HANDLE_VALUE );
+		if( manifestFile != INVALID_HANDLE_VALUE )
+		{
+			const char invalidManifest[] = "not-a-valid-engine-manifest\n";
+			DWORD written = 0;
+			CHECK( WriteFile( manifestFile, invalidManifest, sizeof( invalidManifest ) - 1, &written, nullptr ) != FALSE );
+			CHECK( written == sizeof( invalidManifest ) - 1 );
+			CloseHandle( manifestFile );
+			resolved.clear();
+			CHECK( !WhisperDesktop::WindowsVulkanEngineLocator::findInDirectory(
+				root, false, resolved, reason ) );
+			CHECK( resolved == classicExe );
+			CHECK( reason == L"the engine manifest is invalid" );
+			CHECK( DeleteFileW( manifest.c_str() ) != FALSE );
+		}
+
+		const std::wstring emptyRoot = root + L"\\empty-vulkan";
+		CHECK( CreateDirectoryW( emptyRoot.c_str(), nullptr ) != FALSE );
+		resolved.clear();
+		reason.clear();
+		CHECK( !WhisperDesktop::WindowsVulkanEngineLocator::findInDirectory(
+			emptyRoot, false, resolved, reason ) );
+		CHECK( resolved == emptyRoot + L"\\vulkan\\whisper-cli.exe" );
+		CHECK( reason.empty() );
+	}
+
+	void testExternalProcessRunner( const TempDirectory& temp )
+	{
+		wchar_t executablePath[ 32768 ]{};
+		const DWORD executableCapacity = static_cast<DWORD>(
+			sizeof( executablePath ) / sizeof( executablePath[0] ) );
+		const DWORD executableLength = GetModuleFileNameW(
+			nullptr, executablePath, executableCapacity );
+		CHECK( executableLength > 0 && executableLength < executableCapacity );
+		if( executableLength == 0 || executableLength >= executableCapacity )
+			return;
+		const std::wstring executable( executablePath, executableLength );
+		auto commandFor = [&]( const wchar_t* mode )
+		{
+			return L"\"" + executable + L"\" " + mode;
+		};
+
+		std::atomic<bool> cancel{ false };
+		DWORD exitCode = 0xffffffffu;
+		std::vector<std::string> lines;
+		HRESULT hr = WhisperDesktop::ExternalProcess::runHiddenProcess(
+			commandFor( L"--process-child-output" ), temp.path.c_str(), cancel, exitCode,
+			[&]( const std::string& line )
+			{
+				lines.push_back( line );
+				return true;
+			} );
+		CHECK( hr == S_OK );
+		CHECK( exitCode == 0 );
+		CHECK( lines.size() == 2 );
+		if( lines.size() == 2 )
+		{
+			CHECK( lines[0] == "runner-line-one" );
+			CHECK( lines[1] == "runner-line-two" );
+		}
+
+		lines.clear();
+		exitCode = 0xffffffffu;
+		hr = WhisperDesktop::ExternalProcess::runHiddenProcess(
+			commandFor( L"--process-child-exit" ), temp.path.c_str(), cancel, exitCode,
+			[&]( const std::string& line )
+			{
+				lines.push_back( line );
+				return true;
+			} );
+		CHECK( hr == S_OK );
+		CHECK( exitCode == 7 );
+		CHECK( lines.size() == 1 && lines[0] == "runner-nonzero-exit" );
+
+		bool receivedLine = false;
+		exitCode = 0xffffffffu;
+		hr = WhisperDesktop::ExternalProcess::runHiddenProcess(
+			commandFor( L"--process-child-output" ), temp.path.c_str(), cancel, exitCode,
+			[&]( const std::string& )
+			{
+				receivedLine = true;
+				return false;
+			} );
+		CHECK( hr == S_FALSE );
+		CHECK( receivedLine );
+
+		cancel.store( false, std::memory_order_release );
+		exitCode = 0xffffffffu;
+		std::thread requestCancel( [&]
+		{
+			Sleep( 250 );
+			cancel.store( true, std::memory_order_release );
+		} );
+		hr = WhisperDesktop::ExternalProcess::runHiddenProcess(
+			commandFor( L"--process-child-slow" ), temp.path.c_str(), cancel, exitCode,
+			[]( const std::string& ) { return true; } );
+		requestCancel.join();
+		CHECK( hr == S_FALSE );
+		CHECK( cancel.load( std::memory_order_acquire ) );
+	}
+
+}
+
+int main( int argc, char** argv )
+{
+	if( argc == 2 && std::strcmp( argv[1], "--process-child-output" ) == 0 )
+	{
+		std::puts( "runner-line-one" );
+		std::puts( "runner-line-two" );
+		std::fflush( stdout );
+		return 0;
+	}
+	if( argc == 2 && std::strcmp( argv[1], "--process-child-exit" ) == 0 )
+	{
+		std::puts( "runner-nonzero-exit" );
+		std::fflush( stdout );
+		return 7;
+	}
+	if( argc == 2 && std::strcmp( argv[1], "--process-child-slow" ) == 0 )
+	{
+		for( int i = 0; i < 200; ++i )
+		{
+			std::puts( "runner-slow-output" );
+			std::fflush( stdout );
+			Sleep( 50 );
+		}
+		return 0;
+	}
+
+	if( argc == 6 && std::strcmp( argv[1], "--mock-chunk-child" ) == 0 )
+	{
+		const std::wstring resultPath( argv[2], argv[2] + std::strlen( argv[2] ) );
+		const std::wstring markerPath( argv[3], argv[3] + std::strlen( argv[3] ) );
+		const std::string mode( argv[4] );
+		const std::string content = mode == "first" ?
+			"1\n00:00:10,000 --> 00:00:12,000\nfirst chunk\n\n" :
+			( mode == "second" ? "1\n00:00:10,000 --> 00:00:12,000\nsecond chunk\n\n" : "not a valid SRT result\n" );
+		if( !writeFile( resultPath, content ) ) return 8;
+		std::string previous;
+		int count = readFile( markerPath, previous ) ? std::atoi( previous.c_str() ) : 0;
+		++count;
+		if( !writeFile( markerPath, std::to_string( count ) ) ) return 9;
+		std::puts( "mock-chunk-process-finished" );
+		std::fflush( stdout );
+		return std::atoi( argv[5] );
+	}
+	CAppModule module;
+	HRESULT hr = module.Init( nullptr, GetModuleHandleW( nullptr ) );
+	if( FAILED( hr ) )
+	{
+		std::printf( "CAppModule::Init failed: 0x%08lX\n", (unsigned long)hr );
+		return 1;
+	}
+
+	struct ModuleLifetime
+	{
+		CAppModule& module;
+		~ModuleLifetime() { module.Term(); }
+	} lifetime{ module };
+
+	TempDirectory temp;
+	CHECK( temp.create() );
+	if( !temp.path.empty() )
+	{
+		testBuiltinWhisperParams();
+		testBuiltinWhisperAudioBuffer();
+		testOutputTransaction( temp );
+		testWavChunk( temp );
+		testJobWorkspace( temp );
+		testChunkRestartLifecycle( temp );
+		testVulkanChunkRunnerLifecycle( temp );
+		testWindowsShortPath( temp );
+		testCrispAsrEngineLocator( temp );
+		testVulkanEngineLocator( temp );
+		testExternalProcessRunner( temp );
+	}
+
+	CComObject<ModuleProbe>* probe = nullptr;
+	hr = CComObject<ModuleProbe>::CreateInstance( &probe );
+	if( FAILED( hr ) || nullptr == probe )
+	{
+		std::printf( "CComObject::CreateInstance failed: 0x%08lX\n", (unsigned long)hr );
+		return 2;
+	}
+
+	probe->AddRef();
+	probe->Release();
+	if( failures == 0 )
+		std::puts( "ATL module and Stage 3 Windows file/journal tests passed." );
+	else
+		std::printf( "%d Windows test assertion(s) failed.\n", failures );
+	return failures == 0 ? 0 : 1;
+}

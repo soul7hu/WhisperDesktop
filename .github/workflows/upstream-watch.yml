@@ -1,0 +1,52 @@
+name: Upstream update watch
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '15 7 * * 1'
+  push:
+    branches:
+      - test/reliability-patches
+    paths:
+      - '.github/upstream-sources.json'
+      - '.github/workflows/upstream-watch.yml'
+      - '.github/workflows/reliability-test.yml'
+      - 'docs/UPSTREAM_MAINTENANCE.md'
+      - 'tools/check-upstreams.ps1'
+      - 'tools/update-engine-pins.ps1'
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    name: Check upstream Whisper and ASR sources
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout test branch
+        uses: actions/checkout@v7
+
+      - name: Compare pinned sources with upstream
+        id: check
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pwsh -NoLogo -NoProfile -File tools/check-upstreams.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'One or more upstream checks failed; inspect the report artifact.' }
+          Get-Content upstream-report.md | Add-Content $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload upstream report
+        if: always() && hashFiles('upstream-report.md') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: WhisperDesktop-upstream-report
+          path: |
+            upstream-report.md
+            upstream-report.json
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Report actionable updates
+        if: steps.check.outputs.hasActionableUpdates == 'true'
+        run: echo 'Upstream changes need review; see the report in the job summary and uploaded artifact.'

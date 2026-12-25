@@ -1,0 +1,126 @@
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+index dd6b677c57e8f729cb1ee7e8f4b6b254d7799c95..0000000 100644
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -15,7 +15,9 @@
+ #include "WindowsShortPath.h"
+ #include "CrispAsrEngineLocator.h"
+ #include "WindowsVulkanEngineLocator.h"
+-#include "WindowsEngineBinaryLocator.h"
++#include "WindowsEngineBinaryLocator.h"
++#include "EngineBackendSelection.h"
++#include "EngineReadiness.h"
+ #include "VulkanProcessOutput.h"
+ #include "VulkanChunkRunner.h"
+ #include "WhisperCppVulkanEngine.h"
+@@ -1191,16 +1193,33 @@
+ 	}
+ }
+ 
+-static const wchar_t* engineReadinessModelFormat( WhisperDesktop::ModelFormat format ) noexcept
+-{
+-	switch( format )
+-	{
+-	case WhisperDesktop::ModelFormat::ClassicGgml: return L"classic GGML (.bin)";
+-	case WhisperDesktop::ModelFormat::Gguf: return L"GGUF (.gguf)";
+-	default: return L"unknown";
+-	}
+-}
+-
++static const wchar_t* engineReadinessModelFormat( WhisperDesktop::ModelFormat format ) noexcept
++{
++	switch( format )
++	{
++	case WhisperDesktop::ModelFormat::ClassicGgml: return L"classic GGML (.bin)";
++	case WhisperDesktop::ModelFormat::Gguf: return L"GGUF (.gguf)";
++	default: return L"unknown";
++	}
++}
++
++static WhisperDesktop::EngineReadiness::Assessment assessEngineReadiness(
++	WhisperDesktop::EngineKind engine, bool modelCompatible, bool binaryVerified )
++{
++	using namespace WhisperDesktop;
++	const auto mapping = EngineBackendSelection::mapEngineKind( engine );
++	if( !mapping.mapped() )
++		return {};
++	EngineReadiness::EvidenceSet evidence;
++	evidence.modelCompatible = modelCompatible;
++	evidence.binary = binaryVerified
++		? EngineReadiness::Evidence::Present
++		: EngineReadiness::Evidence::Missing;
++	// These remain Unknown until a backend-specific probe supplies real evidence.
++	return EngineReadiness::evaluate( mapping.engine, mapping.backend,
++		EngineBackend::TargetPlatform::Windows, evidence );
++}
++
+ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, bool refreshProbe )
+ {
+ 	detail.Empty();
+@@ -1336,17 +1355,32 @@
+ 	}
+ 	else if( plan.fallback == WhisperDesktop::EngineFallback::MissingModel )
+ 		status = L"Not ready: no Whisper model is loaded. Press Back to load one, or choose CrispASR.";
+-	else if( choice == WhisperDesktop::EngineChoice::BuiltinWhisper )
+-		status = L"Ready: the built-in Whisper model is loaded; the existing DirectCompute/GPU path will be used.";
+-	else if( choice == WhisperDesktop::EngineChoice::AutoVulkan )
+-	{
+-		switch( plan.fallback )
+-		{
+-		case WhisperDesktop::EngineFallback::None:
+-			status.Format(
+-				L"Auto: %s passed packaged-file integrity checks. Media duration is checked at job start; Vulkan is eligible at 5+ minutes. Other jobs use built-in Whisper.",
+-				engineReadinessName( plan.selected ) );
+-			break;
++	else if( choice == WhisperDesktop::EngineChoice::BuiltinWhisper )
++	{
++		const auto readiness = assessEngineReadiness(
++			WhisperDesktop::EngineKind::BuiltinWhisper, appState.model != nullptr, true );
++		if( readiness.ready() )
++			status = L"Ready: the built-in Whisper model and DirectCompute device are available.";
++		else
++			status = L"Model loaded; DirectCompute driver/device readiness has not yet been independently verified. The engine will confirm availability when it initializes.";
++	}
++	else if( choice == WhisperDesktop::EngineChoice::AutoVulkan )
++	{
++		switch( plan.fallback )
++		{
++		case WhisperDesktop::EngineFallback::None:
++		{
++			const auto readiness = assessEngineReadiness(
++				plan.selected, appState.model != nullptr, engineReadinessProbeAvailable );
++			if( readiness.ready() )
++				status.Format( L"Auto: %s passed all readiness checks. Media duration is checked at job start; Vulkan is eligible at 5+ minutes.",
++					engineReadinessName( plan.selected ) );
++			else
++				status.Format(
++					L"Auto: %s passed model/package checks; GPU runtime, driver and device are not independently verified yet. Media duration is checked at job start; Vulkan is eligible at 5+ minutes. Startup will confirm GPU availability.",
++					engineReadinessName( plan.selected ) );
++			break;
++		}
+ 		case WhisperDesktop::EngineFallback::OutputRequired:
+ 			status = L"Auto: Vulkan needs a transcript file; this job will use built-in Whisper.";
+ 			break;
+@@ -1366,10 +1400,18 @@
+ 			break;
+ 		}
+ 	}
+-	else if( plan.fallback == WhisperDesktop::EngineFallback::None )
+-		status.Format(
+-			L"Ready: %s. Model format and packaged CLI SHA-256 integrity passed; actual Vulkan device/runtime support is checked at launch.",
+-			engineReadinessName( plan.selected ) );
++	else if( plan.fallback == WhisperDesktop::EngineFallback::None )
++	{
++		const auto readiness = assessEngineReadiness(
++			plan.selected, appState.model != nullptr, engineReadinessProbeAvailable );
++		if( readiness.ready() )
++			status.Format( L"Ready: %s; all required runtime and device checks passed.",
++				engineReadinessName( plan.selected ) );
++		else
++			status.Format(
++				L"Preflight passed: %s executable integrity and model format are verified; Vulkan runtime, driver and device readiness remain unverified until engine startup.",
++				engineReadinessName( plan.selected ) );
++	}
+ 	else if( plan.fallback == WhisperDesktop::EngineFallback::ModelFormatMismatch )
+ 	{
+ 		const wchar_t* required = choice == WhisperDesktop::EngineChoice::WhisperCppVulkan

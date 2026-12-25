@@ -1,0 +1,272 @@
+diff --git a/Whisper/Whisper/UncertainIntervals.h b/Whisper/Whisper/UncertainIntervals.h
+new file mode 100644
+--- /dev/null
++++ b/Whisper/Whisper/UncertainIntervals.h
+@@ -0,0 +1,32 @@
++#pragma once
++// Compact, ordered record of audio intervals which Whisper could not decode confidently.
++// Times are expressed in 100-nanosecond media ticks.
++#include <cstdint>
++#include <vector>
++
++namespace Whisper
++{
++namespace UncertainIntervals
++{
++	struct Interval
++	{
++		uint64_t beginTicks = 0;
++		uint64_t endTicks = 0;
++	};
++
++	// The decode loop visits audio in chronological order. Merge overlapping or
++	// adjacent skips so one prolonged problem appears as one review interval.
++	inline void record( std::vector<Interval>& intervals, uint64_t beginTicks, uint64_t endTicks )
++	{
++		if( endTicks <= beginTicks )
++			return;
++		if( !intervals.empty() && beginTicks <= intervals.back().endTicks )
++		{
++			if( endTicks > intervals.back().endTicks )
++				intervals.back().endTicks = endTicks;
++			return;
++		}
++		intervals.push_back( { beginTicks, endTicks } );
++	}
++}
++}
+diff --git a/Whisper/Whisper/ContextImpl.h b/Whisper/Whisper/ContextImpl.h
+--- a/Whisper/Whisper/ContextImpl.h
++++ b/Whisper/Whisper/ContextImpl.h
+@@ -7,6 +7,7 @@
+ #include "TranscribeResult.h"
+ #include "sTokenData.h"
+ #include "TokenTimestamps.h"
++#include "UncertainIntervals.h"
+ #include "../ML/Device.h"
+ 
+ namespace Whisper
+@@ -41,6 +42,8 @@
+ 			size_t memoryUsage() const;
+ 		};
+ 		std::vector<Segment> result_all;
++		std::vector<UncertainIntervals::Interval> uncertainIntervals;
++		mutable std::vector<sTimeInterval> uncertainIntervalResults;
+ 
+ 		std::vector<whisper_token> prompt_past;
+ 
+@@ -83,6 +86,7 @@
+ 		HRESULT COMLIGHTCALL makeResults( eResultFlags flags, TranscribeResult& res, bool moveStrings ) const noexcept;
+ 
+ 		HRESULT COMLIGHTCALL getResults( eResultFlags flags, iTranscribeResult** pp ) const noexcept override final;
++		HRESULT COMLIGHTCALL getUncertainIntervals( const sTimeInterval*& intervals, uint32_t& count ) const noexcept override final;
+ 		HRESULT COMLIGHTCALL detectSpeaker( const sTimeInterval& time, eSpeakerChannel& result ) const noexcept override final;
+ 
+ 		int defaultThreadsCount() const;
+diff --git a/Whisper/Whisper/ContextImpl.cpp b/Whisper/Whisper/ContextImpl.cpp
+--- a/Whisper/Whisper/ContextImpl.cpp
++++ b/Whisper/Whisper/ContextImpl.cpp
+@@ -485,6 +485,32 @@
+ 	}
+ };
+ 
++HRESULT COMLIGHTCALL ContextImpl::getUncertainIntervals( const sTimeInterval*& intervals, uint32_t& count ) const noexcept
++{
++	intervals = nullptr;
++	count = 0;
++	if( uncertainIntervals.size() > UINT32_MAX )
++		return HRESULT_FROM_WIN32( ERROR_ARITHMETIC_OVERFLOW );
++
++	try
++	{
++		uncertainIntervalResults.resize( uncertainIntervals.size() );
++		for( size_t i = 0; i < uncertainIntervals.size(); ++i )
++		{
++			uncertainIntervalResults[ i ].begin.ticks = uncertainIntervals[ i ].beginTicks;
++			uncertainIntervalResults[ i ].end.ticks = uncertainIntervals[ i ].endTicks;
++		}
++	}
++	catch( const std::bad_alloc& )
++	{
++		return E_OUTOFMEMORY;
++	}
++
++	count = static_cast<uint32_t>( uncertainIntervalResults.size() );
++	intervals = uncertainIntervalResults.empty() ? nullptr : uncertainIntervalResults.data();
++	return S_OK;
++}
++
+ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const sProgressSink& progress, iSpectrogram& mel, const float* pcm, size_t pcmSamples )
+ {
+ 	auto ts = device.setForCurrentThread();
+@@ -492,6 +518,8 @@
+ 
+ 	// Ported from whisper_full() function
+ 	result_all.clear();
++	uncertainIntervals.clear();
++	uncertainIntervalResults.clear();
+ 	if( params.flag( eFullParamsFlags::SpeedupAudio ) )
+ 	{
+ 		logError( u8"GPU model doesn't implement the SpeedupAudio flag" );
+@@ -824,10 +852,23 @@
+ 
+ 		if( !haveBest )
+ 		{
+-			logError( u8"%s: retries exhausted; skipping [%d,%d) cs", __func__, seek, seek + 100 );
++			const int uncertainEnd = static_cast<int>( std::min<int64_t>(
++				static_cast<int64_t>( seek ) + 100, seek_end ) );
++			if( uncertainEnd > seek )
++			{
++				const int64_t beginTicks = static_cast<int64_t>( seek ) * 100'000 + mediaTimeOffset;
++				const int64_t endTicks = static_cast<int64_t>( uncertainEnd ) * 100'000 + mediaTimeOffset;
++				if( beginTicks >= 0 && endTicks > beginTicks )
++				{
++					UncertainIntervals::record( uncertainIntervals,
++						static_cast<uint64_t>( beginTicks ), static_cast<uint64_t>( endTicks ) );
++					logWarning( u8"%s: retries exhausted; marked uncertain audio interval %s to %s",
++						__func__, to_timestamp( seek ).c_str(), to_timestamp( uncertainEnd ).c_str() );
++				}
++			}
+ 			prompt_past.clear();
+ 			history = Fallback::History{};
+-			seek += 100;
++			seek = uncertainEnd;
+ 			continue;
+ 		}
+ 		tokens_cur = best.tokens;
+diff --git a/Whisper/API/iContext.h b/Whisper/API/iContext.h
+--- a/Whisper/API/iContext.h
++++ b/Whisper/API/iContext.h
+@@ -38,6 +38,10 @@
+ 		// Performance information
+ 		HRESULT __stdcall timingsPrint();
+ 		HRESULT __stdcall timingsReset();
++
++		// Read-only diagnostics from the most recent built-in transcription. The returned array
++		// remains owned by the context and is valid until the next transcription.
++		HRESULT __stdcall getUncertainIntervals( const sTimeInterval*& intervals, uint32_t& count ) const;
+ 	};
+ 
+ 	__interface __declspec( novtable, uuid( "abefb4c9-e8d8-46a3-8747-5afbadef1adb" ) ) iModel : public IUnknown
+diff --git a/Whisper/API/iContext.cl.h b/Whisper/API/iContext.cl.h
+--- a/Whisper/API/iContext.cl.h
++++ b/Whisper/API/iContext.cl.h
+@@ -41,6 +41,10 @@
+ 		// Performance information
+ 		virtual HRESULT COMLIGHTCALL timingsPrint() = 0;
+ 		virtual HRESULT COMLIGHTCALL timingsReset() = 0;
++
++		// Read-only diagnostics from the most recent built-in transcription. The returned array
++		// remains owned by the context and is valid until the next transcription.
++		virtual HRESULT COMLIGHTCALL getUncertainIntervals( const sTimeInterval*& intervals, uint32_t& count ) const = 0;
+ 	};
+ 
+ 	struct DECLSPEC_NOVTABLE iModel : public ComLight::IUnknown
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -130,6 +130,23 @@
+ }
+ 
+ 
++static void appendUncertainIntervalsNote( CString& notes, const Whisper::sTimeInterval* intervals, uint32_t count )
++{
++	if( intervals == nullptr || count == 0 )
++		return;
++
++	if( !notes.IsEmpty() )
++		notes += L"\n";
++	notes.AppendFormat( L"Whisper could not confidently decode %u short interval(s): ", count );
++	for( uint32_t i = 0; i < count; ++i )
++	{
++		if( i ) notes += L", ";
++		notes.AppendFormat( L"%.2f-%.2f s",
++			static_cast<double>( intervals[ i ].begin.ticks ) / 10'000'000.0,
++			static_cast<double>( intervals[ i ].end.ticks ) / 10'000'000.0 );
++	}
++}
++
+ static const LPCTSTR regValInput = L"sourceMedia";
+ static const LPCTSTR regValOutFormat = L"resultFormat";
+ static const LPCTSTR regValOutPath = L"resultPath";
+@@ -2881,6 +2898,23 @@
+ 		const size_t removed = sampleCount - std::min( sampleCount, WhisperDesktop::VadPlan::packedLength( plan ) );
+ 		transcribeArgs.vadNote.Format( L"Speech detection skipped %.0f%% of the recording (silences over 2 seconds)", 100.0 * (double)removed / (double)sampleCount );
+ 
++		const sTimeInterval* packedUncertain = nullptr;
++		uint32_t packedUncertainCount = 0;
++		CHECK_EX( context->getUncertainIntervals( packedUncertain, packedUncertainCount ) );
++		std::vector<sTimeInterval> sourceUncertain;
++		sourceUncertain.resize( packedUncertainCount );
++		for( uint32_t i = 0; i < packedUncertainCount; ++i )
++		{
++			sourceUncertain[ i ] = packedUncertain[ i ];
++			toSource( sourceUncertain[ i ].begin.ticks, false );
++			toSource( sourceUncertain[ i ].end.ticks, true );
++			if( sourceUncertain[ i ].end.ticks < sourceUncertain[ i ].begin.ticks )
++				sourceUncertain[ i ].end.ticks = sourceUncertain[ i ].begin.ticks;
++		}
++		appendUncertainIntervalsNote( transcribeArgs.vadNote,
++			sourceUncertain.empty() ? nullptr : sourceUncertain.data(),
++			static_cast<uint32_t>( sourceUncertain.size() ) );
++
+ 		CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
+ 		CHECK_EX( context->timingsPrint() );
+ 		if( format == eOutputFormat::None )
+@@ -2927,6 +2961,11 @@
+ 		return transcriptionHr;
+ 	}
+ 
++	const sTimeInterval* uncertainIntervals = nullptr;
++	uint32_t uncertainCount = 0;
++	CHECK_EX( context->getUncertainIntervals( uncertainIntervals, uncertainCount ) );
++	appendUncertainIntervalsNote( transcribeArgs.vadNote, uncertainIntervals, uncertainCount );
++
+ 	CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
+ 	CHECK_EX( context->timingsPrint() );
+ 	if( format == eOutputFormat::None )
+diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
+--- a/Tools/PortableTests/main.cpp
++++ b/Tools/PortableTests/main.cpp
+@@ -4,6 +4,7 @@
+ #include "../../Whisper/Whisper/DecodeFallback.h"
+ #include "../../Whisper/Whisper/CheckedTensorSize.h"
+ #include "../../Whisper/Whisper/AudioWindowEvidence.h"
++#include "../../Whisper/Whisper/UncertainIntervals.h"
+ #include "../../Whisper/Whisper/TranscribeCppGguf.h"
+ #include "../../Whisper/Whisper/DtwWordTiming.h"
+ #include "../../Examples/WhisperDesktop/GgufCli.h"
+@@ -173,6 +174,21 @@
+ }
+ 
+ 
++static bool testUncertainIntervals()
++{
++	using namespace Whisper::UncertainIntervals;
++	std::vector<Interval> intervals;
++	record( intervals, 100, 200 );
++	record( intervals, 200, 300 ); // adjacent skips merge
++	record( intervals, 250, 400 ); // overlapping retry windows merge
++	record( intervals, 500, 600 ); // real gap remains separate
++	record( intervals, 700, 700 ); // empty interval is ignored
++	if( intervals.size() != 2 )
++		return false;
++	return intervals[ 0 ].beginTicks == 100 && intervals[ 0 ].endTicks == 400 &&
++		intervals[ 1 ].beginTicks == 500 && intervals[ 1 ].endTicks == 600;
++}
++
+ static bool testAudioWindowEvidence()
+ {
+ 	using Whisper::AudioWindowEvidence::measure;
+@@ -252,6 +268,11 @@
+ 		std::puts( "conservative PCM window-evidence regression test failed" );
+ 		return 1;
+ 	}
++	if( !testUncertainIntervals() )
++	{
++		std::puts( "uncertain-interval coalescing regression test failed" );
++		return 1;
++	}
+ 	if( !testTranscribeCppGgufTensorAliases() )
+ 	{
+ 		std::puts( "transcribe.cpp GGUF tensor-alias regression test failed" );

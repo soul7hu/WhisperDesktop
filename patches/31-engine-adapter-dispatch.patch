@@ -1,0 +1,542 @@
+diff --git a/Examples/WhisperDesktop/ManagementLayer.h b/Examples/WhisperDesktop/ManagementLayer.h
+--- a/Examples/WhisperDesktop/ManagementLayer.h
++++ b/Examples/WhisperDesktop/ManagementLayer.h
+@@ -4,6 +4,7 @@
+ #include <array>
+ #include <atomic>
+ #include <cstdint>
++#include <functional>
+ #include <mutex>
+ #include <string>
+ #include <utility>
+@@ -282,6 +283,7 @@
+ 		EngineKind engine = EngineKind::BuiltinWhisper;
+ 		EngineRunStatus status = EngineRunStatus::Failed;
+ 		std::string diagnostic;
++		std::int32_t nativeCode = 0;
+ 	};
+ 
+ 	class IEngineAdapter
+@@ -292,6 +294,44 @@
+ 		virtual EngineResult execute( const EngineInvocation& invocation ) noexcept = 0;
+ 	};
+ 
++	// Wraps the existing HRESULT-returning implementations without leaking ATL/WTL
++	// types into the management contract. S_FALSE means that an engine declines this input.
++	class CallbackEngineAdapter final : public IEngineAdapter
++	{
++		EngineKind kind_;
++		std::function<std::int32_t()> callback_;
++	public:
++		CallbackEngineAdapter( EngineKind kind, std::function<std::int32_t()> callback )
++			: kind_( kind ), callback_( std::move( callback ) ) { }
++
++		EngineKind kind() const noexcept override { return kind_; }
++
++		EngineResult execute( const EngineInvocation& invocation ) noexcept override
++		{
++			if( invocation.plan.selected != kind_ )
++				return { kind_, EngineRunStatus::Unsupported, "engine plan does not match adapter", 1 };
++			if( invocation.cancellation.requested() )
++				return { kind_, EngineRunStatus::Cancelled, "cancellation requested before engine start", 0 };
++			if( !callback_ )
++				return { kind_, EngineRunStatus::Failed, "engine callback is not configured", -1 };
++			try
++			{
++				const std::int32_t code = callback_();
++				if( invocation.cancellation.requested() )
++					return { kind_, EngineRunStatus::Cancelled, "cancellation requested", 0 };
++				if( code == 1 )
++					return { kind_, EngineRunStatus::Unsupported, "engine declined this input", code };
++				if( code < 0 )
++					return { kind_, EngineRunStatus::Failed, "engine returned a failure code", code };
++				return { kind_, EngineRunStatus::Completed, {}, code };
++			}
++			catch( ... )
++			{
++				return { kind_, EngineRunStatus::Failed, "engine callback threw an exception", -1 };
++			}
++		}
++	};
++
+ 	class EngineAdapterRegistry
+ 	{
+ 		std::array<IEngineAdapter*, static_cast<std::size_t>( EngineKind::Count )> adapters_{};
+diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
+--- a/Tools/PortableTests/ManagementLayerTests.cpp
++++ b/Tools/PortableTests/ManagementLayerTests.cpp
+@@ -79,6 +79,22 @@
+ 	EngineInvocation invocation{ second.id, second.cancellation, { EngineKind::CrispAsr, EngineFallback::None } };
+ 	CHECK( crisp.execute( invocation ).status == EngineRunStatus::Completed );
+ 
++
++	CallbackEngineAdapter callbackDone( EngineKind::BuiltinWhisper, [] { return 0; } );
++	EngineInvocation builtinInvocation{ second.id, second.cancellation, { EngineKind::BuiltinWhisper, EngineFallback::None } };
++	CHECK( callbackDone.execute( builtinInvocation ).status == EngineRunStatus::Completed );
++	CallbackEngineAdapter callbackUnsupported( EngineKind::WhisperCppVulkan, [] { return 1; } );
++	EngineInvocation classicInvocation{ second.id, second.cancellation, { EngineKind::WhisperCppVulkan, EngineFallback::None } };
++	const EngineResult unsupported = callbackUnsupported.execute( classicInvocation );
++	CHECK( unsupported.status == EngineRunStatus::Unsupported && unsupported.nativeCode == 1 );
++	CallbackEngineAdapter callbackFailed( EngineKind::TranscribeCppVulkan, [] { return -1; } );
++	EngineInvocation ggufInvocation{ second.id, second.cancellation, { EngineKind::TranscribeCppVulkan, EngineFallback::None } };
++	CHECK( callbackFailed.execute( ggufInvocation ).status == EngineRunStatus::Failed );
++	CallbackEngineAdapter callbackCancelled( EngineKind::CrispAsr, [] { return 0; } );
++	std::atomic<bool> cancellationFlag{ true };
++	EngineInvocation cancelledInvocation{ second.id, CancellationToken( cancellationFlag ), { EngineKind::CrispAsr, EngineFallback::None } };
++	CHECK( callbackCancelled.execute( cancelledInvocation ).status == EngineRunStatus::Cancelled );
++
+ 	LegacySettings legacy;
+ 	legacy.transcribeEngine = 1;
+ 	legacy.vadEnabled = true;
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.h b/Examples/WhisperDesktop/TranscribeDlg.h
+--- a/Examples/WhisperDesktop/TranscribeDlg.h
++++ b/Examples/WhisperDesktop/TranscribeDlg.h
+@@ -171,6 +171,7 @@
+ 	LRESULT onCallbackStage( UINT, WPARAM stage, LPARAM, BOOL& bHandled );
+ 
+ 	HRESULT transcribe( CAtlFile& outputFile );
++	HRESULT transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format );
+ 	HRESULT transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audioReader, CAtlFile& outputFile, eOutputFormat format );
+ 		// S_OK: done, or stopped. S_FALSE: the engine is not usable here, transcribeArgs.vadNote tells why, the caller continues with the built-in engine
+ 		HRESULT transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format );
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -4,6 +4,7 @@
+ #include "SileroVad.h"
+ #include "VadPlan.h"
+ #include "GgufCli.h"
++#include "WindowsEngineManifest.h"
+ #include "AudioVerify.h"
+ #include "OutputPath.h"
+ #include "OutputTransaction.h"
+@@ -517,13 +518,29 @@
+ 	updateVadControls();
+ }
+ 
+-static bool findVulkanEngine( CString& exePath, bool gguf = false )
++static bool findVulkanEngine( CString& exePath, bool gguf = false, CString* verificationReason = nullptr )
+ {
++	if( verificationReason != nullptr )
++		verificationReason->Empty();
+ 	CString directory;
+ 	if( !getApplicationDirectory( directory ) )
+ 		return false;
+ 	exePath = directory + ( gguf ? L"gguf-vulkan\\transcribe-cli.exe" : L"vulkan\\whisper-cli.exe" );
+-	return PathFileExists( exePath ) != FALSE;
++	if( !PathFileExists( exePath ) )
++		return false;
++	std::wstring reason;
++	const std::string relativePath = gguf
++		? "gguf-vulkan/transcribe-cli.exe" : "vulkan/whisper-cli.exe";
++	if( !WhisperDesktop::WindowsEngineManifest::verifyOptionalEngine(
++		std::wstring( directory.GetString(), (size_t)directory.GetLength() ),
++		std::wstring( exePath.GetString(), (size_t)exePath.GetLength() ),
++		relativePath, reason ) )
++	{
++		if( verificationReason != nullptr )
++			*verificationReason = reason.c_str();
++		return false;
++	}
++	return true;
+ }
+ 
+ static bool findCrispAsrEngine( CString& exePath )
+@@ -2719,13 +2736,17 @@
+ 	if( engineRequest.useVulkan )
+ 	{
+ 		engineRequest.modelFormat = inspectWhisperModelFormat( appState.source.path );
+-		CString classicVulkanExe, ggufVulkanExe;
+-		engineRequest.hasClassicVulkan = findVulkanEngine( classicVulkanExe );
+-		engineRequest.hasGgufVulkan = findVulkanEngine( ggufVulkanExe, true );
++		CString classicVulkanExe, ggufVulkanExe, classicReason, ggufReason;
++		engineRequest.hasClassicVulkan = findVulkanEngine( classicVulkanExe, false, &classicReason );
++		engineRequest.hasGgufVulkan = findVulkanEngine( ggufVulkanExe, true, &ggufReason );
++		if( engineRequest.modelFormat == WhisperDesktop::ModelFormat::Gguf && !ggufReason.IsEmpty() )
++			transcribeArgs.vulkanSkipReason = ggufReason;
++		else if( engineRequest.modelFormat == WhisperDesktop::ModelFormat::ClassicGgml && !classicReason.IsEmpty() )
++			transcribeArgs.vulkanSkipReason = classicReason;
+ 	}
+ 	const WhisperDesktop::EnginePlan enginePlan = WhisperDesktop::planEngine( engineRequest );
+ 	transcribeArgs.plannedEngine = CA2W( WhisperDesktop::engineName( enginePlan.selected ), CP_UTF8 );
+-	if( enginePlan.fallback != WhisperDesktop::EngineFallback::None )
++	if( enginePlan.fallback != WhisperDesktop::EngineFallback::None && transcribeArgs.vulkanSkipReason.IsEmpty() )
+ 		transcribeArgs.vulkanSkipReason = CA2W( WhisperDesktop::engineFallbackReason( enginePlan.fallback ), CP_UTF8 );
+ 	postJobStage( transcribeStageEnginePlanned );
+ 
+@@ -2748,6 +2769,57 @@
+ 		}
+ 	}
+ 
++	WhisperDesktop::CallbackEngineAdapter builtinAdapter( WhisperDesktop::EngineKind::BuiltinWhisper,
++		[ & ]() -> std::int32_t { return static_cast<std::int32_t>( transcribeBuiltin( reader, fullBuffer, outputFile, format ) ); } );
++	WhisperDesktop::CallbackEngineAdapter classicAdapter( WhisperDesktop::EngineKind::WhisperCppVulkan,
++		[ & ]() -> std::int32_t { return static_cast<std::int32_t>( transcribeVulkan( durationTicks, reader, fullBuffer, outputFile, format ) ); } );
++	WhisperDesktop::CallbackEngineAdapter ggufAdapter( WhisperDesktop::EngineKind::TranscribeCppVulkan,
++		[ & ]() -> std::int32_t { return static_cast<std::int32_t>( transcribeVulkan( durationTicks, reader, fullBuffer, outputFile, format ) ); } );
++	WhisperDesktop::CallbackEngineAdapter crispAdapter( WhisperDesktop::EngineKind::CrispAsr,
++		[ & ]() -> std::int32_t { return static_cast<std::int32_t>( transcribeCrispAsr( reader, outputFile, format ) ); } );
++
++	WhisperDesktop::EngineAdapterRegistry adapters;
++	if( !adapters.add( builtinAdapter ) || !adapters.add( classicAdapter ) ||
++		!adapters.add( ggufAdapter ) || !adapters.add( crispAdapter ) )
++		return E_UNEXPECTED;
++	const WhisperDesktop::EngineInvocation invocation{ transcribeArgs.jobId,
++		WhisperDesktop::CancellationToken( transcribeArgs.cancelRequested ), enginePlan };
++	auto* selectedAdapter = adapters.find( enginePlan.selected );
++	if( selectedAdapter == nullptr )
++		return E_UNEXPECTED;
++	WhisperDesktop::EngineResult engineResult = selectedAdapter->execute( invocation );
++
++	// Vulkan Unsupported is the one recoverable engine result: reopen a consumed
++	// streaming reader, then execute the existing built-in implementation.
++	if( engineResult.status == WhisperDesktop::EngineRunStatus::Unsupported &&
++		( enginePlan.selected == WhisperDesktop::EngineKind::WhisperCppVulkan ||
++		  enginePlan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan ) )
++	{
++		if( !fullBuffer )
++		{
++			reader.Release();
++			CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
++		}
++		selectedAdapter = adapters.find( WhisperDesktop::EngineKind::BuiltinWhisper );
++		if( selectedAdapter == nullptr )
++			return E_UNEXPECTED;
++		const WhisperDesktop::EnginePlan builtinPlan{
++			WhisperDesktop::EngineKind::BuiltinWhisper, enginePlan.fallback };
++		const WhisperDesktop::EngineInvocation builtinInvocation{
++			invocation.jobId, invocation.cancellation, builtinPlan };
++		engineResult = selectedAdapter->execute( builtinInvocation );
++	}
++
++	if( engineResult.status == WhisperDesktop::EngineRunStatus::Cancelled )
++		return S_OK;
++	return static_cast<HRESULT>( engineResult.nativeCode );
++
++}
++
++HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader,
++	CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format )
++{
++	using namespace Whisper;
+ 	postJobStage( transcribeStageBuiltin );
+ 	CHECK_EX( appState.reloadModel() );
+ 	CComPtr<iContext> context;
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+@@ -115,6 +115,9 @@
+     <ClInclude Include="OutputPath.h" />
+     <ClInclude Include="OutputTransaction.h" />
+     <ClInclude Include="TranscriptionOutcome.h" />
++    <ClInclude Include="EngineManifest.h" />
++    <ClInclude Include="WindowsFileHash.h" />
++    <ClInclude Include="WindowsEngineManifest.h" />
+     <ClInclude Include="TechnicalRefinement.h" />
+     <ClInclude Include="SileroVad.h" />
+     <ClInclude Include="Utils\miscUtils.h" />
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+@@ -67,6 +67,9 @@
+     <ClInclude Include="OutputTransaction.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
++    <ClInclude Include="EngineManifest.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="WindowsFileHash.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="WindowsEngineManifest.h"><Filter>Header Files</Filter></ClInclude>
+     <ClInclude Include="TranscriptionOutcome.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
+diff --git a/Examples/WhisperDesktop/EngineManifest.h b/Examples/WhisperDesktop/EngineManifest.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/EngineManifest.h
+@@ -0,0 +1,94 @@
++#pragma once
++#include <algorithm>
++#include <cstddef>
++#include <cstdint>
++#include <string>
++#include <utility>
++#include <vector>
++
++namespace WhisperDesktop::EngineManifest
++{
++	struct Entry { std::string relativePath, sha256; };
++
++	inline bool validHash( const std::string& value )
++	{
++		if( value.size() != 64 ) return false;
++		for( char c : value )
++			if( !( ( c >= '0' && c <= '9' ) || ( c >= 'a' && c <= 'f' ) ) )
++				return false;
++		return true;
++	}
++
++	inline bool validRelativePath( const std::string& value )
++	{
++		if( value.empty() || value.front() == '/' || value.front() == '\\' ||
++			value.find(':') != std::string::npos || value.find('\\') != std::string::npos )
++			return false;
++		std::size_t start = 0;
++		while( start < value.size() )
++		{
++			const std::size_t end = value.find('/', start);
++			const std::string part = value.substr(start, end == std::string::npos ? std::string::npos : end - start);
++			if( part.empty() || part == "." || part == ".." ) return false;
++			for( unsigned char c : part )
++				if( !( ( c >= 'a' && c <= 'z' ) || ( c >= 'A' && c <= 'Z' ) ||
++					( c >= '0' && c <= '9' ) || c == '.' || c == '_' || c == '-' ) )
++					return false;
++			if( end == std::string::npos ) break;
++			start = end + 1;
++		}
++		return true;
++	}
++
++	inline bool parse( const std::string& text, std::vector<Entry>& result )
++	{
++		std::vector<Entry> parsed;
++		std::size_t position = 0, lineNumber = 0;
++		while( position < text.size() )
++		{
++			const std::size_t end = text.find('\n', position);
++			const std::size_t length = end == std::string::npos ? text.size() - position : end - position;
++			std::string line = text.substr(position, length);
++			if( !line.empty() && line.back() == '\r' ) line.pop_back();
++			position = end == std::string::npos ? text.size() : end + 1;
++			++lineNumber;
++			if( lineNumber == 1 )
++			{
++				if( line != "WHEM\t1" ) return false;
++				continue;
++			}
++			if( line.empty() ) return false;
++			const std::size_t separator = line.find('\t');
++			if( separator == std::string::npos || line.find('\t', separator + 1) != std::string::npos )
++				return false;
++			Entry entry{ line.substr(0, separator), line.substr(separator + 1) };
++			if( !validRelativePath(entry.relativePath) || !validHash(entry.sha256) ) return false;
++			if( std::find_if(parsed.begin(), parsed.end(), [&](const Entry& prior) {
++				return prior.relativePath == entry.relativePath;
++			}) != parsed.end() ) return false;
++			parsed.push_back(std::move(entry));
++			if( parsed.size() > 32 ) return false;
++		}
++		if( lineNumber == 0 ) return false;
++		result = std::move(parsed);
++		return true;
++	}
++
++	inline const Entry* find( const std::vector<Entry>& entries, const std::string& path )
++	{
++		const auto it = std::find_if(entries.begin(), entries.end(), [&](const Entry& entry) {
++			return entry.relativePath == path;
++		});
++		return it == entries.end() ? nullptr : &*it;
++	}
++
++	enum class Verification { Verified, MissingEntry, HashMismatch, InvalidActualHash };
++	inline Verification verify( const std::vector<Entry>& entries, const std::string& path,
++		const std::string& actualHash )
++	{
++		const Entry* entry = find(entries, path);
++		if( entry == nullptr ) return Verification::MissingEntry;
++		if( !validHash(actualHash) ) return Verification::InvalidActualHash;
++		return entry->sha256 == actualHash ? Verification::Verified : Verification::HashMismatch;
++	}
++}
+diff --git a/Examples/WhisperDesktop/WindowsFileHash.h b/Examples/WhisperDesktop/WindowsFileHash.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/WindowsFileHash.h
+@@ -0,0 +1,70 @@
++#pragma once
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#include <bcrypt.h>
++#include <string>
++#include <vector>
++#include <cstdint>
++#include <limits>
++#pragma comment(lib, "bcrypt.lib")
++
++namespace WhisperDesktop::WindowsFileHash
++{
++	struct Resources
++	{
++		BCRYPT_ALG_HANDLE algorithm = nullptr;
++		BCRYPT_HASH_HANDLE hash = nullptr;
++		HANDLE file = INVALID_HANDLE_VALUE;
++		~Resources()
++		{
++			if( file != INVALID_HANDLE_VALUE ) CloseHandle( file );
++			if( hash ) BCryptDestroyHash( hash );
++			if( algorithm ) BCryptCloseAlgorithmProvider( algorithm, 0 );
++		}
++	};
++
++	inline HRESULT sha256File( const std::wstring& path, std::string& result ) noexcept
++	{
++		result.clear();
++		Resources resources;
++		try
++		{
++			NTSTATUS status = BCryptOpenAlgorithmProvider(&resources.algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0);
++			if( status < 0 ) return HRESULT_FROM_WIN32(ERROR_FUNCTION_FAILED);
++			DWORD objectLength = 0, hashLength = 0, bytes = 0;
++			status = BCryptGetProperty(resources.algorithm, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&objectLength), sizeof(objectLength), &bytes, 0);
++			if( status < 0 || bytes != sizeof(objectLength) ) return HRESULT_FROM_WIN32(ERROR_FUNCTION_FAILED);
++			status = BCryptGetProperty(resources.algorithm, BCRYPT_HASH_LENGTH, reinterpret_cast<PUCHAR>(&hashLength), sizeof(hashLength), &bytes, 0);
++			if( status < 0 || bytes != sizeof(hashLength) || hashLength != 32 ) return HRESULT_FROM_WIN32(ERROR_FUNCTION_FAILED);
++			std::vector<UCHAR> object(objectLength), digest(hashLength);
++			status = BCryptCreateHash(resources.algorithm, &resources.hash, object.data(), objectLength, nullptr, 0, 0);
++			if( status < 0 ) return HRESULT_FROM_WIN32(ERROR_FUNCTION_FAILED);
++			resources.file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
++				OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
++			if( resources.file == INVALID_HANDLE_VALUE ) return HRESULT_FROM_WIN32(GetLastError());
++			std::vector<UCHAR> buffer(1u << 20);
++			for( ;; )
++			{
++				DWORD read = 0;
++				if( !ReadFile(resources.file, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr) )
++					return HRESULT_FROM_WIN32(GetLastError());
++				if( read == 0 ) break;
++				status = BCryptHashData(resources.hash, buffer.data(), read, 0);
++				if( status < 0 ) return HRESULT_FROM_WIN32(ERROR_FUNCTION_FAILED);
++			}
++			status = BCryptFinishHash(resources.hash, digest.data(), hashLength, 0);
++			if( status < 0 ) return HRESULT_FROM_WIN32(ERROR_FUNCTION_FAILED);
++			static constexpr char hex[] = "0123456789abcdef";
++			result.reserve(hashLength * 2);
++			for( UCHAR value : digest )
++			{
++				result.push_back(hex[value >> 4]);
++				result.push_back(hex[value & 15]);
++			}
++			return S_OK;
++		}
++		catch( ... ) { result.clear(); return E_OUTOFMEMORY; }
++	}
++}
+diff --git a/Examples/WhisperDesktop/WindowsEngineManifest.h b/Examples/WhisperDesktop/WindowsEngineManifest.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/WindowsEngineManifest.h
+@@ -0,0 +1,83 @@
++#pragma once
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#include <cstdint>
++#include <string>
++#include <vector>
++#include "EngineManifest.h"
++#include "WindowsFileHash.h"
++
++namespace WhisperDesktop::WindowsEngineManifest
++{
++	constexpr std::uint64_t maximumManifestBytes = 64ULL * 1024ULL;
++	struct ManifestHandle
++	{
++		HANDLE value = INVALID_HANDLE_VALUE;
++		~ManifestHandle() { if( value != INVALID_HANDLE_VALUE ) CloseHandle(value); }
++	};
++
++	inline bool verifyOptionalEngine( const std::wstring& directory, const std::wstring& executable,
++		const std::string& relativePath, std::wstring& reason ) noexcept
++	{
++		reason.clear();
++		try
++		{
++			std::wstring manifestPath = directory;
++			if( !manifestPath.empty() && manifestPath.back() != L'\\' ) manifestPath.push_back(L'\\');
++			manifestPath += L"engines.manifest";
++			ManifestHandle file;
++			file.value = CreateFileW(manifestPath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
++				OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
++			if( file.value == INVALID_HANDLE_VALUE )
++			{
++				const DWORD error = GetLastError();
++				if( error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ) return true;
++				reason = L"could not open engines.manifest";
++				return false;
++			}
++			LARGE_INTEGER size{};
++			if( !GetFileSizeEx(file.value, &size) || size.QuadPart <= 0 ||
++				static_cast<std::uint64_t>(size.QuadPart) > maximumManifestBytes )
++			{
++				reason = L"the engine manifest has an invalid size";
++				return false;
++			}
++			std::string content(static_cast<std::size_t>(size.QuadPart), '\0');
++			std::size_t offset = 0;
++			while( offset < content.size() )
++			{
++				DWORD read = 0;
++				if( !ReadFile(file.value, content.data() + offset,
++					static_cast<DWORD>(content.size() - offset), &read, nullptr) || read == 0 )
++				{
++					reason = L"could not read the engine manifest";
++					return false;
++				}
++				offset += read;
++			}
++			std::vector<EngineManifest::Entry> entries;
++			if( !EngineManifest::parse(content, entries) )
++			{
++				reason = L"the engine manifest is invalid";
++				return false;
++			}
++			std::string actualHash;
++			if( FAILED(WindowsFileHash::sha256File(executable, actualHash)) )
++			{
++				reason = L"could not calculate the installed engine's SHA-256 hash";
++				return false;
++			}
++			switch( EngineManifest::verify(entries, relativePath, actualHash) )
++			{
++			case EngineManifest::Verification::Verified: return true;
++			case EngineManifest::Verification::MissingEntry: reason = L"the engine is not listed in engines.manifest"; break;
++			case EngineManifest::Verification::HashMismatch: reason = L"the installed engine does not match its packaged SHA-256 hash"; break;
++			default: reason = L"the engine could not be verified against its manifest"; break;
++			}
++			return false;
++		}
++		catch( ... ) { reason = L"an error occurred while verifying the installed engine"; return false; }
++	}
++}
+diff --git a/Tools/PortableTests/EngineManifestTests.cpp b/Tools/PortableTests/EngineManifestTests.cpp
+new file mode 100644
+--- /dev/null
++++ b/Tools/PortableTests/EngineManifestTests.cpp
+@@ -0,0 +1,25 @@
++#include "../../Examples/WhisperDesktop/EngineManifest.h"
++#include <cstdio>
++#include <string>
++#include <vector>
++static int failures = 0;
++#define CHECK(x) do { if(!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); ++failures; } } while(0)
++int main()
++{
++	using namespace WhisperDesktop::EngineManifest;
++	const std::string a(64, 'a'), b(64, 'b');
++	const std::string good = std::string("WHEM\t1\n") + "vulkan/whisper-cli.exe\t" + a + "\n" +
++		"gguf-vulkan/transcribe-cli.exe\t" + b + "\n";
++	std::vector<Entry> entries;
++	CHECK(parse(good, entries));
++	CHECK(entries.size() == 2);
++	CHECK(verify(entries, "vulkan/whisper-cli.exe", a) == Verification::Verified);
++	CHECK(verify(entries, "vulkan/whisper-cli.exe", b) == Verification::HashMismatch);
++	CHECK(verify(entries, "missing.exe", a) == Verification::MissingEntry);
++	CHECK(!parse("WHEM\t2\n" + std::string("vulkan/whisper-cli.exe\t") + a, entries));
++	CHECK(!parse(std::string("WHEM\t1\n../bad.exe\t") + a + "\n", entries));
++	CHECK(!parse(good + "vulkan/whisper-cli.exe\t" + a + "\n", entries));
++	CHECK(!parse(std::string("WHEM\t1\nvulkan/whisper-cli.exe\tnot-a-hash\n"), entries));
++	std::printf(failures ? "%d engine manifest tests failed\n" : "All engine manifest tests passed\n", failures);
++	return failures ? 1 : 0;
++}

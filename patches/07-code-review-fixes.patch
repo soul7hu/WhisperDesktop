@@ -1,0 +1,496 @@
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -766,7 +766,8 @@ HRESULT TranscribeDlg::transcribe()
+ 			toSource( tok.time.end.ticks, true );
+ 			if( tok.timeDtw.ticks > 0 )
+ 				toSource( tok.timeDtw.ticks, true );
+-			if( tok.timeDtwStart.ticks > 0 && tok.timeDtwStart.ticks != UINT64_MAX )
++			// Zero is a valid DTW start at the beginning of the packed audio.
++			if( tok.timeDtwStart.ticks != UINT64_MAX )
+ 				toSource( tok.timeDtwStart.ticks, false );
+ 		}
+ 
+@@ -936,14 +937,32 @@ HRESULT TranscribeDlg::writeSubRipWords( const sSegment* const segments, const s
+ 		CStringA wordText;
+ 		const sToken* wordFirst = nullptr;
+ 		const sToken* wordLast = nullptr;
++		uint64_t totalFallbackWeight = 0;
++		for( uint32_t j = 0; j < seg.countTokens; j++ )
++		{
++			const sToken& token = tokens[ seg.firstToken + j ];
++			if( ( token.flags & eTokenFlags::Special ) || nullptr == token.text ) continue;
++			const uint64_t weight = WhisperDesktop::Dtw::fallbackTokenWeight( token.vlen, token.text );
++			if( weight > UINT64_MAX - totalFallbackWeight )
++				totalFallbackWeight = UINT64_MAX;
++			else
++				totalFallbackWeight += weight;
++		}
++		if( 0 == totalFallbackWeight )
++			totalFallbackWeight = 1;
++
++		uint64_t wordFallbackOffset = 0;
++		uint64_t wordFallbackWeight = 0;
+ 		auto emitWord = [&]() -> HRESULT
+ 		{
+ 			if( nullptr == wordFirst || nullptr == wordLast || wordText.IsEmpty() ) return S_OK;
++			const uint64_t weight = wordFallbackWeight ? wordFallbackWeight : 1;
+ 			WhisperDesktop::Dtw::WordInterval interval;
+ 			if( WhisperDesktop::Dtw::resolveWordIntervalPreservingText(
+ 				wordFirst->timeDtwStart.ticks, wordLast->timeDtw.ticks,
+ 				wordFirst->time.begin.ticks, wordLast->time.end.ticks,
+-				seg.time.begin.ticks, seg.time.end.ticks, interval ) )
++				seg.time.begin.ticks, seg.time.end.ticks,
++				wordFallbackOffset, weight, totalFallbackWeight, interval ) )
+ 			{
+ 				CStringA line;
+ 				line.Format( "%u\r\n", cue + 1 );
+@@ -956,17 +975,28 @@ HRESULT TranscribeDlg::writeSubRipWords( const sSegment* const segments, const s
+ 				CHECK( write( file, line ) );
+ 				cue++;
+ 			}
++			if( wordFallbackOffset > totalFallbackWeight || weight > totalFallbackWeight - wordFallbackOffset )
++				wordFallbackOffset = totalFallbackWeight;
++			else
++				wordFallbackOffset += weight;
++			wordFallbackWeight = 0;
+ 			wordText.Empty(); wordFirst = nullptr; wordLast = nullptr;
+ 			return S_OK;
+ 		};
+ 		for( uint32_t j = 0; j < seg.countTokens; j++ )
+ 		{
+ 			const sToken& token = tokens[ seg.firstToken + j ];
+ 			if( ( token.flags & eTokenFlags::Special ) || nullptr == token.text ) continue;
+-			const bool startsWord = nullptr == wordFirst || token.text[ 0 ] == ' ';
++			const bool startsWord = nullptr == wordFirst || token.text[ 0 ] == ' ' ||
++				WhisperDesktop::Dtw::startsWithCjkCodePoint( token.text );
+ 			if( startsWord && nullptr != wordFirst ) CHECK( emitWord() );
+ 			if( nullptr == wordFirst ) wordFirst = &token;
+ 			wordLast = &token;
++			const uint64_t weight = WhisperDesktop::Dtw::fallbackTokenWeight( token.vlen, token.text );
++			if( weight > UINT64_MAX - wordFallbackWeight )
++				wordFallbackWeight = UINT64_MAX;
++			else
++				wordFallbackWeight += weight;
+ 			wordText += token.text;
+ 		}
+ 		CHECK( emitWord() );
+diff --git a/Tools/DtwAlignmentTests/DtwAlignmentTests.cpp b/Tools/DtwAlignmentTests/DtwAlignmentTests.cpp
+--- a/Tools/DtwAlignmentTests/DtwAlignmentTests.cpp
++++ b/Tools/DtwAlignmentTests/DtwAlignmentTests.cpp
+@@ -42,8 +42,17 @@ bool testWordIntervals()
+  if(WhisperDesktop::Dtw::resolveWordInterval(0,0,300,300,100,900,v))return false;
+  if(!WhisperDesktop::Dtw::resolveWordInterval(0,200,0,200,0,900,v)||v.startTicks!=0||v.endTicks!=200)return false;
+  if(!WhisperDesktop::Dtw::resolveWordInterval(UINT64_MAX,700,320,500,100,900,v)||v.startTicks!=320||v.endTicks!=500)return false;
+- if(!WhisperDesktop::Dtw::resolveWordIntervalPreservingText(0,0,300,300,100,900,v)||v.startTicks!=100||v.endTicks!=900)return false;
+- if(WhisperDesktop::Dtw::resolveWordIntervalPreservingText(0,0,300,300,500,500,v))return false;
++ if(!WhisperDesktop::Dtw::resolveWordIntervalPreservingText(0,0,300,300,100,900,0,1,2,v)||v.startTicks!=100||v.endTicks!=500)return false;
++ if(!WhisperDesktop::Dtw::resolveWordIntervalPreservingText(0,0,300,300,100,900,1,1,2,v)||v.startTicks!=500||v.endTicks!=900)return false;
++ if(WhisperDesktop::Dtw::resolveWordIntervalPreservingText(0,0,300,300,500,500,0,1,2,v))return false;
++ if(!WhisperDesktop::Dtw::startsWithCjkCodePoint("\xE6\x97\xA5")||
++    !WhisperDesktop::Dtw::startsWithCjkCodePoint("\xE3\x81\x82")||
++    WhisperDesktop::Dtw::startsWithCjkCodePoint("English")||
++    WhisperDesktop::Dtw::startsWithCjkCodePoint("\xE6")||
++    WhisperDesktop::Dtw::startsWithCjkCodePoint("\x80"))return false;
++ if(WhisperDesktop::Dtw::countUtf8CodePoints("\xE6\x97\xA5\xE6\x9C\xAC")!=2)return false;
++ if(WhisperDesktop::Dtw::fallbackTokenWeight(0.0f,"hello")!=5)return false;
++ if(WhisperDesktop::Dtw::fallbackTokenWeight(1.25f,"hello")!=1250)return false;
+  return true;
+ }
+ }
+diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
+--- a/Tools/PortableTests/main.cpp
++++ b/Tools/PortableTests/main.cpp
+@@ -1,16 +1,46 @@
+ // g++ -std=c++17 -O2 Tools/PortableTests/main.cpp -o portable-tests
+ #include "../../Examples/WhisperDesktop/VadPlan.h"
+ #include "../../Whisper/Whisper/DecodeFallback.h"
++#include "../../Whisper/Whisper/CheckedTensorSize.h"
+ #include <cstdio>
+ #include <random>
++#include <array>
++#include <limits>
+ 
+ static int failures = 0;
+ #define CHECK_TRUE( x ) do { if( !( x ) ) { std::printf( "FAIL line %d: %s\n", __LINE__, #x ); failures++; } } while( 0 )
+ 
+ struct Region { size_t startSample, endSample; };
+ 
++static bool testCheckedTensorSizes()
++{
++	using WhisperDesktop::ModelLoading::checkedTensorByteCount;
++	using WhisperDesktop::ModelLoading::checkedTensorElementCount;
++	size_t elements = 0, bytes = 0;
++	if( !checkedTensorElementCount( std::array<int, 4>{ 4, 2, 1, 1 }, elements ) || elements != 8 )
++		return false;
++	if( !checkedTensorByteCount( elements, 1, 4, bytes ) || bytes != 32 )
++		return false;
++	if( checkedTensorElementCount( std::array<int, 4>{ 1 << 30, 1 << 30, 1 << 30, 1 }, elements ) )
++		return false;
++	if( !checkedTensorElementCount( std::array<int, 4>{ 32, 2, 1, 1 }, elements ) || elements != 64 )
++		return false;
++	if( !checkedTensorByteCount( elements, 32, 22, bytes ) || bytes != 44 )
++		return false;
++	if( checkedTensorByteCount( 65, 32, 22, bytes ) )
++		return false;
++	if( checkedTensorByteCount( std::numeric_limits<size_t>::max(), 1, 2, bytes ) )
++		return false;
++	return true;
++}
++
+ int main()
+ {
++	if( !testCheckedTensorSizes() )
++	{
++		std::puts( "checked tensor-size regression test failed" );
++		return 1;
++	}
+ 	using namespace WhisperDesktop;
+ 	constexpr size_t s = VadPlan::sampleRate;
+ 	constexpr uint64_t sec = 10'000'000;
+diff --git a/Whisper/Whisper/CheckedTensorSize.h b/Whisper/Whisper/CheckedTensorSize.h
+new file mode 100644
+--- /dev/null
++++ b/Whisper/Whisper/CheckedTensorSize.h
+@@ -0,0 +1,45 @@
++#pragma once
++
++#include <array>
++#include <cstddef>
++#include <limits>
++
++namespace WhisperDesktop
++{
++	namespace ModelLoading
++	{
++		inline bool checkedTensorElementCount( const int* dimensions, size_t& elements ) noexcept
++		{
++			if( nullptr == dimensions )
++				return false;
++			elements = 1;
++			for( size_t i = 0; i < 4; i++ )
++			{
++				if( dimensions[ i ] <= 0 )
++					return false;
++				const size_t value = static_cast<size_t>( dimensions[ i ] );
++				if( elements > std::numeric_limits<size_t>::max() / value )
++					return false;
++				elements *= value;
++			}
++			return true;
++		}
++
++		inline bool checkedTensorElementCount( const std::array<int, 4>& dimensions, size_t& elements ) noexcept
++		{
++			return checkedTensorElementCount( dimensions.data(), elements );
++		}
++
++		inline bool checkedTensorByteCount( size_t elements, size_t blockSize, size_t typeSize, size_t& bytes ) noexcept
++		{
++			bytes = 0;
++			if( 0 == blockSize || 0 == typeSize || 0 != elements % blockSize )
++				return false;
++			const size_t blocks = elements / blockSize;
++			if( blocks > std::numeric_limits<size_t>::max() / typeSize )
++				return false;
++			bytes = blocks * typeSize;
++			return true;
++		}
++	}
++}
+diff --git a/Whisper/Whisper/ContextImpl.misc.cpp b/Whisper/Whisper/ContextImpl.misc.cpp
+--- a/Whisper/Whisper/ContextImpl.misc.cpp
++++ b/Whisper/Whisper/ContextImpl.misc.cpp
+@@ -298,7 +298,7 @@ HRESULT COMLIGHTCALL ContextImpl::makeResults( eResultFlags flags, TranscribeRes
+ 				{
+ 					store16( &rdi.time, _mm_setzero_si128() );
+ 					rdi.timeDtw = sTimeSpan{ 0 };
+-					rdi.timeDtwStart = sTimeSpan{ 0 };
++					rdi.timeDtwStart = sTimeSpan{ UINT64_MAX };
+ 				}
+ 
+ 				// Copy 4 floats with unaligned load and store instructions
+diff --git a/Whisper/Whisper/DtwStaging.cpp b/Whisper/Whisper/DtwStaging.cpp
+--- a/Whisper/Whisper/DtwStaging.cpp
++++ b/Whisper/Whisper/DtwStaging.cpp
+@@ -21,8 +21,8 @@ void DirectCompute::DtwStagingBuffer::download( struct ID3D11ShaderResourceView*
+ 	CComPtr<ID3D11Buffer> sourceBuffer;
+ 	check( source.QueryInterface( &sourceBuffer ) );
+ 
+-	if( count > UINT_MAX / 4u )
+-	    throw DISP_E_OVERFLOW;
++	if( offsetElements > UINT_MAX / 4u || count > UINT_MAX / 4u - offsetElements )
++		throw DISP_E_OVERFLOW;
+ 	if( count > capacityElements )
+ 	{
+ 	    buffer = nullptr;
+@@ -31,10 +31,12 @@ void DirectCompute::DtwStagingBuffer::download( struct ID3D11ShaderResourceView*
+ 		capacityElements = count;
+ 	}
+ 
+-	// Coordinates of a box are in bytes for buffers
+-	D3D11_BOX box;
+-	store16( &box, _mm_setr_epi32( (int)( offsetElements * 4 ), 0, 0, (int)( ( offsetElements + count ) * 4 ) ) );
+-	*(uint64_t*)&box.bottom = 0x100000001ull;
++	// Coordinates of a box are in bytes for buffers.
++	D3D11_BOX box{};
++	box.left = offsetElements * 4u;
++	box.right = ( offsetElements + count ) * 4u;
++	box.bottom = 1;
++	box.back = 1;
+ 	context()->CopySubresourceRegion( buffer, 0, 0, 0, 0, sourceBuffer, 0, &box );
+ 
+ 	MappedResource mapped;
+diff --git a/Whisper/Whisper/DtwWordTiming.h b/Whisper/Whisper/DtwWordTiming.h
+--- a/Whisper/Whisper/DtwWordTiming.h
++++ b/Whisper/Whisper/DtwWordTiming.h
+@@ -1,29 +1,152 @@
+ #pragma once
+-#include <stdint.h>
+-namespace WhisperDesktop { namespace Dtw {
+-struct WordInterval { uint64_t startTicks=0; uint64_t endTicks=0; };
+-// Prefer valid DTW bounds, otherwise use ordinary token timestamps.
+-// Clamp the cue to its segment and never return a zero-duration interval.
+-inline bool resolveWordInterval(uint64_t dtwStart,uint64_t dtwEnd,uint64_t fallbackStart,uint64_t fallbackEnd,uint64_t segmentStart,uint64_t segmentEnd,WordInterval& result) noexcept
++
++#include <cmath>
++#include <cstdint>
++#include <limits>
++
++namespace WhisperDesktop
+ {
+- if(segmentEnd<=segmentStart)return false;
+- const auto clamp=[segmentStart,segmentEnd](uint64_t value)noexcept{return value<segmentStart?segmentStart:(value>segmentEnd?segmentEnd:value);};
+- const bool hasDtw=dtwEnd>0&&dtwStart!=UINT64_MAX&&dtwStart<=dtwEnd;
+- uint64_t start=clamp(hasDtw?dtwStart:fallbackStart),end=clamp(hasDtw?dtwEnd:fallbackEnd);
+- if(end<=start&&hasDtw){start=clamp(fallbackStart);end=clamp(fallbackEnd);}
+- if(end<=start)return false;
+- result.startTicks=start;result.endTicks=end;
+- return true;
++	namespace Dtw
++	{
++		struct WordInterval
++		{
++			uint64_t startTicks = 0;
++			uint64_t endTicks = 0;
++		};
++
++		// Incomplete UTF-8 prefixes are not word boundaries: keep them with the
++		// following token so Whisper tokens that split a code point stay intact.
++		inline bool startsWithCjkCodePoint( const char* text ) noexcept
++		{
++			if( nullptr == text || '\0' == text[ 0 ] )
++				return false;
++			const auto* p = reinterpret_cast<const unsigned char*>( text );
++			uint32_t codePoint = 0;
++			size_t length = 0;
++			if( p[ 0 ] >= 0xC2 && p[ 0 ] <= 0xDF )
++			{
++				codePoint = p[ 0 ] & 0x1F;
++				length = 2;
++			}
++			else if( p[ 0 ] >= 0xE0 && p[ 0 ] <= 0xEF )
++			{
++				codePoint = p[ 0 ] & 0x0F;
++				length = 3;
++			}
++			else if( p[ 0 ] >= 0xF0 && p[ 0 ] <= 0xF4 )
++			{
++				codePoint = p[ 0 ] & 0x07;
++				length = 4;
++			}
++			else
++				return false;
++
++			for( size_t i = 1; i < length; i++ )
++			{
++				if( '\0' == p[ i ] || ( p[ i ] & 0xC0 ) != 0x80 )
++					return false;
++				codePoint = ( codePoint << 6 ) | ( p[ i ] & 0x3F );
++			}
++			if( ( length == 2 && codePoint < 0x80 ) ||
++				( length == 3 && codePoint < 0x800 ) ||
++				( length == 4 && codePoint < 0x10000 ) ||
++				codePoint > 0x10FFFF ||
++				( codePoint >= 0xD800 && codePoint <= 0xDFFF ) )
++				return false;
++
++			return
++				( codePoint >= 0x2E80 && codePoint <= 0x2FFF ) ||
++				( codePoint >= 0x3000 && codePoint <= 0x30FF ) ||
++				( codePoint >= 0x3100 && codePoint <= 0x312F ) ||
++				( codePoint >= 0x31A0 && codePoint <= 0x31FF ) ||
++				( codePoint >= 0x3400 && codePoint <= 0x4DBF ) ||
++				( codePoint >= 0x4E00 && codePoint <= 0x9FFF ) ||
++				( codePoint >= 0xAC00 && codePoint <= 0xD7AF ) ||
++				( codePoint >= 0xF900 && codePoint <= 0xFAFF ) ||
++				( codePoint >= 0xFF65 && codePoint <= 0xFF9F ) ||
++				( codePoint >= 0x1100 && codePoint <= 0x11FF ) ||
++				( codePoint >= 0x20000 && codePoint <= 0x323AF );
++		}
++
++		inline uint64_t countUtf8CodePoints( const char* text ) noexcept
++		{
++			if( nullptr == text )
++				return 0;
++			uint64_t count = 0;
++			for( const auto* p = reinterpret_cast<const unsigned char*>( text ); *p; ++p )
++				if( ( *p & 0xC0 ) != 0x80 )
++					++count;
++			return count;
++		}
++
++		// Reuse Whisper's existing voice-length heuristic; use text length when absent.
++		inline uint64_t fallbackTokenWeight( float voiceLength, const char* text ) noexcept
++		{
++			if( std::isfinite( voiceLength ) && voiceLength > 0.0f )
++			{
++				const double scaled = static_cast<double>( voiceLength ) * 1000.0;
++				if( scaled < static_cast<double>( std::numeric_limits<uint64_t>::max() ) )
++				{
++					const uint64_t value = static_cast<uint64_t>( scaled );
++					return value ? value : 1;
++				}
++			}
++			return countUtf8CodePoints( text );
++		}
++
++		inline bool resolveWordInterval(
++			uint64_t dtwStart, uint64_t dtwEnd,
++			uint64_t fallbackStart, uint64_t fallbackEnd,
++			uint64_t segmentStart, uint64_t segmentEnd,
++			WordInterval& result ) noexcept
++		{
++			if( segmentEnd <= segmentStart )
++				return false;
++			const auto clamp = [segmentStart, segmentEnd]( uint64_t value ) noexcept
++			{
++				return value < segmentStart ? segmentStart : ( value > segmentEnd ? segmentEnd : value );
++			};
++			const bool hasDtw = dtwEnd > 0 && dtwStart != UINT64_MAX && dtwStart <= dtwEnd;
++			uint64_t start = clamp( hasDtw ? dtwStart : fallbackStart );
++			uint64_t end = clamp( hasDtw ? dtwEnd : fallbackEnd );
++			if( end <= start && hasDtw )
++			{
++				start = clamp( fallbackStart );
++				end = clamp( fallbackEnd );
++			}
++			if( end <= start )
++				return false;
++			result.startTicks = start;
++			result.endTicks = end;
++			return true;
++		}
++
++		// If neither token timing source is usable, spread cues across the segment.
++		inline bool resolveWordIntervalPreservingText(
++			uint64_t dtwStart, uint64_t dtwEnd,
++			uint64_t fallbackStart, uint64_t fallbackEnd,
++			uint64_t segmentStart, uint64_t segmentEnd,
++			uint64_t wordOffset, uint64_t wordWeight, uint64_t totalWeight,
++			WordInterval& result ) noexcept
++		{
++			if( resolveWordInterval( dtwStart, dtwEnd, fallbackStart, fallbackEnd,
++				segmentStart, segmentEnd, result ) )
++				return true;
++			if( segmentEnd <= segmentStart || 0 == totalWeight || 0 == wordWeight ||
++				wordOffset > totalWeight || wordWeight > totalWeight - wordOffset )
++				return false;
++
++			const uint64_t duration = segmentEnd - segmentStart;
++			const auto scaledOffset = [duration, totalWeight]( uint64_t weight ) noexcept
++			{
++				const uint64_t whole = duration / totalWeight;
++				const uint64_t remainder = duration % totalWeight;
++				return whole * weight +
++					static_cast<uint64_t>( static_cast<long double>( remainder ) * weight / totalWeight );
++			};
++			result.startTicks = segmentStart + scaledOffset( wordOffset );
++			result.endTicks = segmentStart + scaledOffset( wordOffset + wordWeight );
++			return result.endTicks > result.startTicks;
++		}
++	}
+ }
+-// Do not discard recognized word text just because both DTW and token timestamps
+-// are unusable. The enclosing segment is a last-resort visible cue interval.
+-inline bool resolveWordIntervalPreservingText(uint64_t dtwStart,uint64_t dtwEnd,uint64_t fallbackStart,uint64_t fallbackEnd,uint64_t segmentStart,uint64_t segmentEnd,WordInterval& result) noexcept
+-{
+- if(resolveWordInterval(dtwStart,dtwEnd,fallbackStart,fallbackEnd,segmentStart,segmentEnd,result))
+-  return true;
+- if(segmentEnd<=segmentStart)return false;
+- result.startTicks=segmentStart;
+- result.endTicks=segmentEnd;
+- return true;
+-}
+-}}
+diff --git a/Whisper/Whisper/ModelImpl.cpp b/Whisper/Whisper/ModelImpl.cpp
+--- a/Whisper/Whisper/ModelImpl.cpp
++++ b/Whisper/Whisper/ModelImpl.cpp
+@@ -119,6 +119,9 @@ namespace
+ 		// Temporaries of the decoder for 16 tokens: the smaller tensors of the decoder layers, the scores of
+ 		// the attention, and the output values for every token
+ 		res += 4 * 16 * ( 20 * s + c * (uint64_t)p.n_audio_head + (uint64_t)p.n_vocab );
++		// DTW reads cross-attention scores through one FP32 staging slab at a time.
++		// Bound it by the largest text-token count times the audio-frame count.
++		res += 4 * c * (uint64_t)p.n_text_ctx;
+ 		return res;
+ 	}
+ }
+diff --git a/Whisper/Whisper/WhisperModel.cpp b/Whisper/Whisper/WhisperModel.cpp
+--- a/Whisper/Whisper/WhisperModel.cpp
++++ b/Whisper/Whisper/WhisperModel.cpp
+@@ -4,6 +4,7 @@
+ #include "loaderUtils.h"
+ #include "audioConstants.h"
+ #include "ggmlQuants.h"
++#include "CheckedTensorSize.h"
+ #include "ggufFile.h"
+ #include <cmath>
+ #include <algorithm>
+@@ -198,9 +199,8 @@ namespace
+ 	// projection performance is not yet demonstrated on the target GPU class.
+ 	constexpr char c_tokenEmbeddingName[] = "decoder.token_embedding.weight";
+ 
+-	// token_embedding is used both as the decoder input-embedding gather (addRows) and as
+-	// the output logits projection. Both of them have shaders for the block-quantized types,
+-	// so like every other quantized tensor it stays quantized in VRAM.
++	// token_embedding participates in both decoder input gathering and output projection.
++	// Keep it in FP16 until native-quant performance is measured on the target GPUs.
+ 
+ 	// Reusable scratch buffers for streaming tensor payloads.
+ 	struct TensorLoadBuffers
+@@ -275,18 +275,26 @@ namespace
+ 			return E_INVALIDARG;
+ 		}
+ 
+-		const size_t nElements = (size_t)(uint32_t)ne[ 0 ] * (uint32_t)ne[ 1 ] * (uint32_t)ne[ 2 ] * (uint32_t)ne[ 3 ];
++		size_t nElements = 0;
++		if( !WhisperDesktop::ModelLoading::checkedTensorElementCount( ne, nElements ) )
++		{
++			logError( u8"Invalid model file: tensor dimensions overflow the supported element count" );
++			return DISP_E_OVERFLOW;
++		}
+ 
+-		// Quantized tensors are stored in whole blocks along the first axis. ggmlTensorBytes() only asserts that,
+-		// and release builds have no asserts: a malformed tensor would be sized by a truncated division, and
+-		// every tensor after it would be read from a wrong position of the file.
+-		if( ggmlIsQuantized( gt ) && 0 != ( (uint32_t)ne[ 0 ] % ggmlBlockSize( gt ) ) )
++		// Check quantized row shape and full tensor byte count before allocating or reading model-controlled data.
++		const size_t blockSize = ggmlBlockSize( gt );
++		const size_t typeSize = ggmlTypeSize( gt );
++		if( 0 == blockSize || 0 == typeSize ||
++			( ggmlIsQuantized( gt ) && 0 != ( (uint32_t)ne[ 0 ] % blockSize ) ) ||
++			0 != nElements % blockSize )
+ 		{
+-			logError( u8"Invalid model file: a tensor has %i elements per row, which is not a multiple of the %i-element blocks of ggml type %i",
+-				ne[ 0 ], (int)ggmlBlockSize( gt ), ftype );
++			logError( u8"Invalid model file: tensor dimensions do not match ggml type %i blocks", ftype );
+ 			return E_INVALIDARG;
+ 		}
+-		const size_t rawBytes = ggmlTensorBytes( gt, nElements );
++		size_t rawBytes = 0;
++		if( !WhisperDesktop::ModelLoading::checkedTensorByteCount( nElements, blockSize, typeSize, rawBytes ) )
++			return DISP_E_OVERFLOW;
+ 		if( rawBytes > UINT_MAX )
+ 			return DISP_E_OVERFLOW;
+ 		try { buf.raw.resize( rawBytes ); }

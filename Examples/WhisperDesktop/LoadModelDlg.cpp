@@ -1,0 +1,494 @@
+#include "stdafx.h"
+#include "LoadModelDlg.h"
+#include "CrispAsrOptions.h"
+#include "Utils/miscUtils.h"
+#include "Utils/logger.h"
+#include "ModelAdvancedDlg.h"
+#include "ModelManagerDlg.h"
+
+namespace
+{
+	static CString crispReadText( HWND parent, int id )
+	{
+		HWND control = ::GetDlgItem( parent, id );
+		if( !control ) return CString();
+		const int length = ::GetWindowTextLengthW( control );
+		CString value;
+		::GetWindowTextW( control, value.GetBuffer( length + 1 ), length + 1 );
+		value.ReleaseBuffer();
+		return value;
+	}
+	static void crispWriteText( HWND parent, int id, const CString& value )
+	{
+		::SetDlgItemTextW( parent, id, value );
+	}
+	static void crispPopulateCombo( HWND parent, int id, const wchar_t* const* items, size_t count, const CString& selected )
+	{
+		for( size_t i = 0; i < count; ++i )
+			::SendDlgItemMessageW( parent, id, CB_ADDSTRING, 0, (LPARAM)items[i] );
+		int index = (int)::SendDlgItemMessageW( parent, id, CB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)(LPCWSTR)selected );
+		if( index == CB_ERR )
+			index = (int)::SendDlgItemMessageW( parent, id, CB_ADDSTRING, 0, (LPARAM)(LPCWSTR)selected );
+		::SendDlgItemMessageW( parent, id, CB_SETCURSEL, index, 0 );
+	}
+	class CrispAsrOptionsDlg : public CDialogImpl<CrispAsrOptionsDlg>
+	{
+		AppState& appState;
+	public:
+		static constexpr UINT IDD = IDD_CRISP_OPTIONS;
+		explicit CrispAsrOptionsDlg( AppState& state ) : appState( state ) { }
+		BEGIN_MSG_MAP( CrispAsrOptionsDlg )
+			MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
+			COMMAND_ID_HANDLER( IDOK, OnOk )
+			COMMAND_ID_HANDLER( IDCANCEL, OnCancel )
+		END_MSG_MAP()
+		LRESULT OnInitDialog( UINT, WPARAM, LPARAM, BOOL& )
+		{
+			static const wchar_t* quants[] = { L"default", L"q4_k", L"q8_0", L"f16" };
+			static const wchar_t* gpuBackends[] = { L"auto", L"vulkan", L"cpu" };
+			CString quant=appState.stringLoad(L"crispAsrQuant"); if(quant.IsEmpty()) quant=L"default";
+			CString gpu=appState.stringLoad(L"crispAsrGpu"); if(gpu.IsEmpty()) gpu=L"auto";
+			static const wchar_t* languages[] = { L"auto", L"fa", L"en", L"de", L"fr", L"es", L"it", L"tr", L"ar", L"ru", L"ja", L"zh" };
+			CString language=appState.stringLoad(L"crispAsrLanguage"); if(language.IsEmpty()) language=L"auto";
+			crispPopulateCombo(m_hWnd,IDC_CASR_LANGUAGE,languages,_countof(languages),language);
+			crispPopulateCombo(m_hWnd,IDC_CASR_QUANT,quants,_countof(quants),quant);
+			crispPopulateCombo(m_hWnd,IDC_CASR_GPU,gpuBackends,_countof(gpuBackends),gpu);
+			CString threads=appState.stringLoad(L"crispAsrThreads"); if(threads.IsEmpty()) threads=L"4";
+			crispWriteText(m_hWnd,IDC_CASR_THREADS,threads);
+			crispWriteText(m_hWnd,IDC_CASR_DEVICE,appState.stringLoad(L"crispAsrDevice"));
+			crispWriteText(m_hWnd,IDC_CASR_ALIGNER,appState.stringLoad(L"crispAsrAligner"));
+			crispWriteText(m_hWnd,IDC_CASR_CHUNK_SECONDS,appState.stringLoad(L"crispAsrChunkSeconds"));
+			crispWriteText(m_hWnd,IDC_CASR_BEAM_SIZE,appState.stringLoad(L"crispAsrBeamSize"));
+			crispWriteText(m_hWnd,IDC_CASR_TEMPERATURE,appState.stringLoad(L"crispAsrTemperature"));
+			crispWriteText(m_hWnd,IDC_CASR_VAD_MODEL,appState.stringLoad(L"crispAsrVadModel"));
+			crispWriteText(m_hWnd,IDC_CASR_HOTWORDS,appState.stringLoad(L"crispAsrHotwords"));
+			crispWriteText(m_hWnd,IDC_CASR_EXTRA_FLAGS,appState.stringLoad(L"crispAsrExtraFlags"));
+			::CheckDlgButton(m_hWnd,IDC_CASR_AUTO_DOWNLOAD,appState.dwordLoad( L"crispAsrAutoDownload", 0u )?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_VAD,appState.dwordLoad(L"crispAsrVad",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_SPLIT_PUNCT,appState.dwordLoad(L"crispAsrSplitPunct",1u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_WARMUP,appState.dwordLoad(L"crispAsrWarmup",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_FORCE_ALIGNER,appState.dwordLoad(L"crispAsrForceAligner",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_NO_FALLBACK,appState.dwordLoad(L"crispAsrNoFallback",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_FLASH_ATTN,appState.dwordLoad(L"crispAsrFlashAttention",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_STRICT_PIPELINE,appState.dwordLoad(L"crispAsrStrictPipeline",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_VERBOSE,appState.dwordLoad(L"crispAsrVerbose",0u)?BST_CHECKED:BST_UNCHECKED);
+			::CheckDlgButton(m_hWnd,IDC_CASR_NO_GPU,appState.dwordLoad(L"crispAsrNoGpu",0u)?BST_CHECKED:BST_UNCHECKED);
+			CenterWindow(GetParent());
+			return TRUE;
+		}
+		LRESULT OnOk( UINT, INT, HWND, BOOL& )
+		{
+			appState.stringStore(L"crispAsrQuant",crispReadText(m_hWnd,IDC_CASR_QUANT));
+			appState.stringStore(L"crispAsrLanguage",crispReadText(m_hWnd,IDC_CASR_LANGUAGE));
+			appState.stringStore(L"crispAsrThreads",crispReadText(m_hWnd,IDC_CASR_THREADS));
+			appState.stringStore(L"crispAsrGpu",crispReadText(m_hWnd,IDC_CASR_GPU));
+			appState.stringStore(L"crispAsrDevice",crispReadText(m_hWnd,IDC_CASR_DEVICE));
+			appState.stringStore(L"crispAsrAligner",crispReadText(m_hWnd,IDC_CASR_ALIGNER));
+			appState.stringStore(L"crispAsrChunkSeconds",crispReadText(m_hWnd,IDC_CASR_CHUNK_SECONDS));
+			appState.stringStore(L"crispAsrBeamSize",crispReadText(m_hWnd,IDC_CASR_BEAM_SIZE));
+			appState.stringStore(L"crispAsrTemperature",crispReadText(m_hWnd,IDC_CASR_TEMPERATURE));
+			appState.stringStore(L"crispAsrVadModel",crispReadText(m_hWnd,IDC_CASR_VAD_MODEL));
+			appState.stringStore(L"crispAsrHotwords",crispReadText(m_hWnd,IDC_CASR_HOTWORDS));
+			appState.stringStore(L"crispAsrExtraFlags",crispReadText(m_hWnd,IDC_CASR_EXTRA_FLAGS));
+			appState.dwordStore(L"crispAsrAutoDownload",::IsDlgButtonChecked(m_hWnd,IDC_CASR_AUTO_DOWNLOAD)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrVad",::IsDlgButtonChecked(m_hWnd,IDC_CASR_VAD)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrSplitPunct",::IsDlgButtonChecked(m_hWnd,IDC_CASR_SPLIT_PUNCT)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrWarmup",::IsDlgButtonChecked(m_hWnd,IDC_CASR_WARMUP)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrForceAligner",::IsDlgButtonChecked(m_hWnd,IDC_CASR_FORCE_ALIGNER)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrNoFallback",::IsDlgButtonChecked(m_hWnd,IDC_CASR_NO_FALLBACK)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrFlashAttention",::IsDlgButtonChecked(m_hWnd,IDC_CASR_FLASH_ATTN)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrStrictPipeline",::IsDlgButtonChecked(m_hWnd,IDC_CASR_STRICT_PIPELINE)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrVerbose",::IsDlgButtonChecked(m_hWnd,IDC_CASR_VERBOSE)==BST_CHECKED?1u:0u);
+			appState.dwordStore(L"crispAsrNoGpu",::IsDlgButtonChecked(m_hWnd,IDC_CASR_NO_GPU)==BST_CHECKED?1u:0u);
+			EndDialog(IDOK);
+			return 0;
+		}
+		LRESULT OnCancel( UINT, INT, HWND, BOOL& )
+		{
+			EndDialog(IDCANCEL);
+			return 0;
+		}
+	};
+}
+
+void showCrispAsrOptions( AppState& state, HWND owner )
+{
+	CrispAsrOptionsDlg dialog{ state };
+	dialog.DoModal( owner );
+}
+
+constexpr int progressMaxInteger = 1024 * 8;
+
+HRESULT LoadModelDlg::show()
+{
+	auto res = DoModal( nullptr );
+	if( res == -1 )
+		return HRESULT_FROM_WIN32( GetLastError() );
+	if( res == IDOK )
+	{
+		if( crispAsrOnly )
+			return SCREEN_TRANSCRIBE;
+		HRESULT hr = appState.lastScreenLoad();
+		switch( hr )
+		{
+		case SCREEN_TRANSCRIBE:
+		case SCREEN_CAPTURE:
+			return hr;
+		default:
+			return SCREEN_TRANSCRIBE;
+		}
+	}
+	return S_OK;
+}
+
+LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
+{
+	DoDataExchange( false );
+	cbConsole.initialize( m_hWnd, IDC_CONSOLE, appState );
+	implPopulateCombobox( cbModelType, appState.source.impl );
+	engineSelector.AddString( L"WhisperDesktop (built-in)" );
+	engineSelector.AddString( L"CrispASR" );
+	crispAsrOnly = WhisperDesktop::modelScreenPrefersCrispAsr(
+		appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu ),
+		appState.dwordLoad( L"transcribeEngine", 0u ) );
+	engineSelector.SetCurSel( crispAsrOnly ? 1 : 0 );
+	static const wchar_t* backends[] = {
+		L"auto", L"parakeet", L"whisper", L"thewhisper", L"quds", L"canary", L"qwen3",
+		L"voxtral", L"cohere", L"granite", L"funasr", L"fun-asr-mlt-nano"
+	};
+	CString backend = appState.stringLoad( L"crispAsrBackend" );
+	if( backend.IsEmpty() ) backend = L"parakeet";
+	crispPopulateCombo( m_hWnd, IDC_LOAD_BACKEND, backends, _countof( backends ), backend );
+	HRESULT hr = work.create( this );
+	if( FAILED( hr ) )
+	{
+		CString text = L"CreateThreadpoolWork failed\n";
+		text += formatErrorMessage( hr );
+		::MessageBox( m_hWnd, text, L"Unable to load the model", MB_OK | MB_ICONWARNING );
+		return TRUE;
+	}
+	editorsWindows = {
+		engineSelector, modelPath, GetDlgItem( IDC_BROWSE ), cbModelType,
+		GetDlgItem( IDC_MODEL_ADV ), GetDlgItem( IDC_MODEL_MANAGER ), crispBackendSelector, crispOptionsButton,
+		GetDlgItem( IDC_LOAD_BACKEND_LABEL ), GetDlgItem( IDC_MODEL_HINT ),
+		GetDlgItem( IDC_MODEL_PATH_LABEL ), GetDlgItem( IDC_MODEL_IMPL_LABEL ),
+		GetDlgItem( IDC_HYPERLINKS ), GetDlgItem( IDOK ), GetDlgItem( IDCANCEL )
+	};
+	pendingWindows = { GetDlgItem( IDC_PENDING_TEXT ), progressBar };
+	progressBar.SetRange32( 0, progressMaxInteger );
+	progressBar.SetStep( 1 );
+	appState.setupIcon( this );
+	updateEngineControls();
+	ATLVERIFY( CenterWindow() );
+	// Always show the engine/model landing page with the last choices preselected.
+	return 0;
+}
+
+LRESULT LoadModelDlg::OnBrowse( UINT, INT, HWND, BOOL& bHandled )
+{
+	bHandled = TRUE;
+	CString selectedPath;
+	modelPath.GetWindowText( selectedPath );
+	LPCTSTR filter = L"All supported model files (*.gguf;*.bin)\0*.gguf;*.bin\0All files (*.*)\0*.*\0\0";
+	LPCTSTR title = L"Select a CrispASR model file";
+	if( crispAsrOnly )
+	{
+		CString backend;
+		crispBackendSelector.GetWindowText( backend );
+		if( backend.CompareNoCase( L"whisper" ) == 0 )
+		{
+			filter = L"Whisper GGML models (*.bin)\0*.bin\0All files (*.*)\0*.*\0\0";
+			title = L"Select a legacy Whisper GGML model (.bin)";
+		}
+		else if( backend.CompareNoCase( L"auto" ) != 0 )
+		{
+			filter = L"GGUF model files (*.gguf)\0*.gguf\0All files (*.*)\0*.*\0\0";
+			title = L"Select a CrispASR GGUF model";
+		}
+	}
+	else
+	{
+		filter = L"Whisper model files (*.bin;*.gguf)\0*.bin;*.gguf\0All files (*.*)\0*.*\0\0";
+		title = L"Select a Whisper model file";
+	}
+	if( !getOpenFileName( m_hWnd, title, filter, selectedPath ) )
+		return 0;
+	modelPath.SetWindowText( selectedPath );
+	return 0;
+}
+
+LRESULT LoadModelDlg::validationError( LPCTSTR message )
+{
+	reportError( m_hWnd, message, L"Unable to load the model" );
+	return 0;
+}
+
+LRESULT LoadModelDlg::validationError( LPCTSTR message, HRESULT hr )
+{
+	reportError( m_hWnd, message, L"Unable to load the model", hr );
+	return 0;
+}
+
+void LoadModelDlg::setPending( bool nowPending )
+{
+	const BOOL enable = nowPending ? FALSE : TRUE;
+	for( HWND w : editorsWindows )
+		::EnableWindow( w, enable );
+
+	const int show = nowPending ? SW_NORMAL : SW_HIDE;
+	for( HWND w : pendingWindows )
+		::ShowWindow( w, show );
+
+	if( nowPending )
+		progressBar.SetMarquee( TRUE, 0 );
+	else
+		progressBar.SetMarquee( FALSE, 0 );
+}
+
+LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
+{
+	modelPath.GetWindowText( path );
+	path.Trim();
+	crispAsrOnly = engineSelector.GetCurSel() == 1;
+	if( crispAsrOnly )
+	{
+		CString backend;
+		crispBackendSelector.GetWindowText( backend );
+		if( backend.IsEmpty() ) backend = L"parakeet";
+		if( path.IsEmpty() || path.CompareNoCase( L"auto" ) == 0 )
+		{
+			if( appState.dwordLoad( L"crispAsrAutoDownload", 0u ) == 0u )
+				return validationError( L"Select a local model or enable automatic model downloads in CrispASR options." );
+			appState.stringStore( L"crispAsrModel", L"auto" );
+		}
+		else
+		{
+			const CString extension = ::PathFindExtension( path );
+			if( backend.CompareNoCase( L"whisper" ) == 0 && extension.CompareNoCase( L".gguf" ) == 0 )
+				return validationError( L"The standard Whisper backend expects a legacy Whisper GGML .bin model. This GGUF file cannot be loaded by that backend. Choose Auto or a matching GGUF backend if the model family is supported." );
+			if( backend.CompareNoCase( L"thewhisper" ) == 0 && extension.CompareNoCase( L".gguf" ) != 0 )
+				return validationError( L"TheWhisper requires a GGUF model. For auto-download, leave the model path blank; for a local model, choose TheStageAI/thewhisper-large-v3-turbo." );
+			CAtlFile file;
+			HRESULT hr = file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING );
+			if( FAILED( hr ) )
+				return validationError( L"Unable to open the CrispASR model file", hr );
+			appState.stringStore( L"crispAsrModel", path );
+		}
+		appState.stringStore( L"crispAsrBackend", backend );
+		const auto transition = WhisperDesktop::planEngineChoiceTransition(
+			appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu ),
+			appState.dwordLoad( L"lastWhisperEngineChoice", 0xFFFFFFFFu ),
+			WhisperDesktop::EngineChoice::CrispAsr,
+			appState.dwordLoad( L"vulkanEngineEnabled", 0u ) != 0u );
+		appState.dwordStore( L"transcribeEngine", transition.transcribeEngineEnabled ? 1u : 0u );
+		appState.dwordStore( L"lastWhisperEngineChoice", transition.lastWhisperChoice );
+		appState.dwordStore( L"transcriptionEngineChoice", transition.selectedChoice );
+		EndDialog( IDOK );
+		return 0;
+	}
+	if( path.GetLength() <= 0 )
+		return validationError( L"Please select a Whisper model file (.bin or .gguf)" );
+	{
+		CAtlFile file;
+		HRESULT hr = file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING );
+		if( FAILED( hr ) )
+			return validationError( L"Unable to open the Whisper model file", hr );
+		ULONGLONG cb = 0;
+		file.GetSize( cb );
+		appState.source.sizeInBytes = cb;
+	}
+	impl = implGetValue( cbModelType );
+	if( impl == (Whisper::eModelImplementation)0 )
+		return validationError( L"Please select a Whisper model implementation" );
+	appState.dwordStore( L"transcribeEngine", 0u );
+	setPending( true );
+	work.post();
+	return 0;
+}
+
+static HRESULT loadModel( const wchar_t* path, Whisper::sModelSetup setup, const Whisper::sLoadModelCallbacks* callbacks, Whisper::iModel** pp )
+{
+	constexpr bool dbgTestClone = false;
+
+	if constexpr( dbgTestClone )
+		setup.flags |= (uint32_t)Whisper::eGpuModelFlags::Cloneable;
+
+	CComPtr<Whisper::iModel> res;
+	CHECK( Whisper::loadModel( path, setup, callbacks, &res ) );
+
+	if constexpr( dbgTestClone )
+	{
+		CComPtr<Whisper::iModel> clone;
+		CHECK( res->clone( &clone ) );
+		*pp = clone.Detach();
+		return S_OK;
+	}
+	else
+	{
+		*pp = res.Detach();
+		return S_OK;
+	}
+}
+
+void __stdcall LoadModelDlg::poolCallback() noexcept
+{
+	CComPtr<Whisper::iModel> model;
+	clearLastError();
+	loadError = L"";
+	Whisper::sLoadModelCallbacks lmcb;
+	lmcb.cancel = nullptr;
+	lmcb.progress = &LoadModelDlg::progressCallback;
+	lmcb.pv = this;
+	Whisper::sModelSetup setup;
+	setup.impl = impl;
+	setup.flags = appState.gpuFlagsLoad();
+	CString adapter = appState.stringLoad( L"gpu" );
+	setup.adapter = adapter;
+	HRESULT hr = ::loadModel( path, setup, &lmcb, &model );
+	if( SUCCEEDED( hr ) )
+		appState.model = model;
+	else
+		getLastError( loadError );
+
+	this->PostMessage( WM_CALLBACK_STATUS, (WPARAM)hr );
+}
+
+HRESULT __stdcall LoadModelDlg::progressCallback( double val, void* pv ) noexcept
+{
+	LoadModelDlg& dialog = *(LoadModelDlg*)pv;
+	constexpr double mul = progressMaxInteger;
+	int pos = lround( mul * val );
+	dialog.progressBar.PostMessage( PBM_SETPOS, pos, 0 );
+	return S_OK;
+}
+
+LRESULT LoadModelDlg::OnCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled )
+{
+	setPending( false );
+
+	bHandled = TRUE;
+	const HRESULT hr = (HRESULT)wParam;
+	if( FAILED( hr ) )
+	{
+		LPCTSTR failMessage = L"Error loading the model";
+		if( loadError.GetLength() > 0 )
+		{
+			CString tmp = failMessage;
+			tmp += L"\n";
+			tmp += loadError;
+			return validationError( tmp, hr );
+		}
+		else
+			return validationError( failMessage, hr );
+	}
+
+	appState.source.path = path;
+	appState.source.impl = impl;
+	appState.dwordStore( L"transcribeEngine", 0u );
+	if( appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu ) ==
+		static_cast<uint32_t>( WhisperDesktop::EngineChoice::CrispAsr ) )
+	{
+		const auto restoredChoice = WhisperDesktop::restoreWhisperEngineChoiceAfterCrispAsr(
+			appState.dwordLoad( L"lastWhisperEngineChoice", 0xFFFFFFFFu ),
+			appState.dwordLoad( L"vulkanEngineEnabled", 0u ) != 0u );
+		appState.dwordStore( L"transcriptionEngineChoice", restoredChoice );
+	}
+	appState.saveModelSource();
+
+	EndDialog( IDOK );
+	return 0;
+}
+
+LRESULT LoadModelDlg::OnHyperlink( int idCtrl, LPNMHDR pnmh, BOOL& bHandled )
+{
+	const UINT code = pnmh->code;
+	switch( code )
+	{
+	case NM_CLICK:
+	case NM_RETURN:
+		break;
+	default:
+		return 0;
+	}
+
+	PNMLINK pNMLink = (PNMLINK)pnmh;
+	LPCTSTR url = pNMLink->item.szUrl;
+	ShellExecute( NULL, L"open", url, NULL, NULL, SW_SHOW );
+	bHandled = TRUE;
+	return 0;
+}
+
+void LoadModelDlg::onModelAdvanced()
+{
+	ModelAdvancedDlg dlg{ appState };
+	dlg.show( m_hWnd );
+}
+
+void LoadModelDlg::onModelManager()
+{
+	CString selectedPath;
+	ModelManagerDlg dlg{ appState };
+	if( dlg.show( m_hWnd, selectedPath ) && !selectedPath.IsEmpty() )
+		modelPath.SetWindowText( selectedPath );
+}
+
+void LoadModelDlg::updateCrispModelHint()
+{
+	CString backend;
+	crispBackendSelector.GetWindowText( backend );
+	LPCTSTR hint = L"Choose a backend-compatible GGUF model, or leave the model blank to download its default.";
+	if( backend.CompareNoCase( L"auto" ) == 0 )
+		hint = L"Auto detects the backend for a local model. With a blank model, CrispASR downloads the default Parakeet model.";
+	else if( backend.CompareNoCase( L"parakeet" ) == 0 )
+		hint = L"Use CrispASR's NeMo-derived Parakeet GGUF. Parakeet files exported by transcribe.cpp use a different, unsupported layout.";
+	else if( backend.CompareNoCase( L"whisper" ) == 0 )
+		hint = L"The standard Whisper backend requires a legacy GGML .bin model, not a GGUF file.";
+	else if( backend.CompareNoCase( L"thewhisper" ) == 0 )
+		hint = L"TheWhisper is specifically for TheStageAI/thewhisper-large-v3-turbo GGUF; it is not a generic Whisper GGUF backend.";
+	::SetDlgItemTextW( m_hWnd, IDC_MODEL_HINT, hint );
+}
+
+LRESULT LoadModelDlg::OnBackendChange( UINT, INT, HWND, BOOL& )
+{
+	updateCrispModelHint();
+	return 0;
+}
+
+void LoadModelDlg::updateEngineControls()
+{
+	crispAsrOnly = engineSelector.GetCurSel() == 1;
+	const int showCrisp = crispAsrOnly ? SW_SHOW : SW_HIDE;
+	const int showWhisper = crispAsrOnly ? SW_HIDE : SW_SHOW;
+	::ShowWindow( GetDlgItem( IDC_LOAD_BACKEND_LABEL ), showCrisp );
+	crispBackendSelector.ShowWindow( showCrisp );
+	crispOptionsButton.ShowWindow( showCrisp );
+	::ShowWindow( GetDlgItem( IDC_MODEL_IMPL_LABEL ), showWhisper );
+	cbModelType.ShowWindow( showWhisper );
+	::ShowWindow( GetDlgItem( IDC_MODEL_ADV ), showWhisper );
+	::ShowWindow( GetDlgItem( IDC_MODEL_MANAGER ), showWhisper );
+	::ShowWindow( GetDlgItem( IDC_HYPERLINKS ), showWhisper );
+	::SetWindowTextW( m_hWnd, L"Choose Engine and Model" );
+	if( crispAsrOnly )
+	{
+		updateCrispModelHint();
+		::SetDlgItemTextW( m_hWnd, IDC_MODEL_PATH_LABEL, L"CrispASR model:" );
+		CString value = appState.stringLoad( L"crispAsrModel" );
+		if( value.CompareNoCase( L"auto" ) == 0 ) value.Empty();
+		modelPath.SetWindowText( value );
+	}
+	else
+	{
+		::SetDlgItemTextW( m_hWnd, IDC_MODEL_HINT, L"Choose a Whisper model and its implementation." );
+		::SetDlgItemTextW( m_hWnd, IDC_MODEL_PATH_LABEL, L"Whisper model:" );
+		modelPath.SetWindowText( appState.source.path );
+	}
+}
+LRESULT LoadModelDlg::OnEngineChange( UINT, INT, HWND, BOOL& )
+{
+	updateEngineControls();
+	return 0;
+}
+void LoadModelDlg::onCrispAsrOptions()
+{
+	showCrispAsrOptions( appState, m_hWnd );
+}
