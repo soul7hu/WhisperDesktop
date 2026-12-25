@@ -6,7 +6,7 @@ namespace WhisperDesktop
 {
 	inline constexpr std::size_t maxQueueDropFiles = 100;
 
-	inline bool isSupportedQueueDropMediaPath( const std::wstring& path ) noexcept
+	inline bool isSupportedQueueDropMediaPath( const std::wstring& path )
 	{
 		const auto separator = path.find_last_of( L"\\/" );
 		const auto dot = path.find_last_of( L'.' );

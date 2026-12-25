@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "TranscribeDlg.h"
+#include "QueueDropPolicy.h"
 #include "CrispAsrOptions.h"
 #include "Utils/logger.h"
 #include "SileroVad.h"
@@ -56,7 +57,7 @@ namespace
 		if( message == WM_DROPFILES )
 		{
 			HWND parent = reinterpret_cast<HWND>( refData );
-			if( parent && ::IsWindow( parent ) && ::PostMessage( parent, WM_DROPFILES, wParam, 0 ) )
+			if( parent && ::IsWindow( parent ) && ::SendMessage( parent, WM_DROPFILES, wParam, 0 ) )
 				return 0;
 			::DragFinish( reinterpret_cast<HDROP>( wParam ) );
 			return 0;
