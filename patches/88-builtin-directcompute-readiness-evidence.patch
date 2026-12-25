@@ -113,7 +113,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		if( plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
  			!transcribeDeviceProbeComplete )
  			status = L"Checking transcribe.cpp Vulkan runtime, driver and GPU device asynchronously...";
-@@ -1645,9 +1665,207 @@
+@@ -1645,9 +1665,209 @@
  	showCrispAsrOptions( appState, m_hWnd );
  }
  
@@ -178,6 +178,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +	request.inputPath.assign( (LPCWSTR)input, (size_t)input.GetLength() );
 +	request.language = language;
 +	request.translate = translate;
++	request.verifyAudio = appState.dwordLoad( L"audioVerify", 1u ) != 0;
 +	request.outputFormat = static_cast<std::uint32_t>( formatIndex );
 +	request.engineChoice = choice;
 +	request.useVad = vadEnabled.GetCheck() == BST_CHECKED;
@@ -283,6 +284,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +		vadEnabled.SetCheck( item.request.useVad ? BST_CHECKED : BST_UNCHECKED );
 +		vadModelPath.SetWindowText( item.request.vadModelPath.c_str() );
 +		queuedReplaceOutput = item.request.replaceOutput;
++		appState.dwordStore( L"audioVerify", item.request.verifyAudio ? 1u : 0u );
 +		const auto profile = WhisperDesktop::resolveVulkanOptionsProfile(
 +			item.request.engineChoice, inspectWhisperModelFormat( appState.source.path ) );
 +		if( const wchar_t* key = WhisperDesktop::vulkanThreadsSettingKey( profile ) )
@@ -321,7 +323,19 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  }
  
  void TranscribeDlg::transcribeError( LPCTSTR text, HRESULT hr )
-@@ -1973,30 +2191,35 @@
+@@ -1889,6 +2109,11 @@
+ 	{
+ 		if( jobCoordinator.requestCancel( transcribeArgs.jobId ) )
+ 		{
++			if( activeQueueItemId != 0 )
++			{
++				jobQueue.cancelPending();
++				refreshQueueList();
++			}
+ 			auto expected = eVisualState::Running;
+ 			if( transcribeArgs.visualState.compare_exchange_strong(
+ 				expected, eVisualState::Stopping, std::memory_order_acq_rel, std::memory_order_acquire ) )
+@@ -1973,30 +2198,35 @@
  			transcribeError( L"Please select an output text file" );
  			return;
  		}
@@ -379,7 +393,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		}
  		appState.stringStore( regValOutPath, transcribeArgs.pathOutput );
  	}
-@@ -2206,24 +2429,36 @@
+@@ -2206,24 +2436,36 @@
  	}
  	work.wait();
  	setPending( false );
@@ -418,7 +432,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	if( FAILED( hr ) )
  	{
  		CString failureSummary = L"Transcription failed.";
-@@ -4365,6 +4600,7 @@
+@@ -4365,6 +4607,7 @@
  {
  	if( transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Idle )
  	{
@@ -426,7 +440,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		EndDialog( IDCANCEL );
  		return;
  	}
-@@ -4379,6 +4615,8 @@
+@@ -4379,6 +4622,8 @@
  
  	if( res == IDYES )
  	{
