@@ -601,7 +601,25 @@ jobs:
           $vadPin = $upstream.buildPins.sileroVad
           $vadPath = Join-Path $env:RUNNER_TEMP 'silero_vad.onnx'
           $vadUrl = "https://raw.githubusercontent.com/$($vadPin.repository)/$($vadPin.tag)/$($vadPin.modelPath)"
-          Invoke-WebRequest -Uri $vadUrl -OutFile $vadPath
+          $downloaded = $false
+          for ($attempt = 1; $attempt -le 5; $attempt++) {
+            try {
+              Remove-Item -LiteralPath $vadPath -Force -ErrorAction SilentlyContinue
+              Invoke-WebRequest -Uri $vadUrl -OutFile $vadPath
+              $downloaded = $true
+              break
+            }
+            catch {
+              $statusCode = $null
+              try { $statusCode = [int]$_.Exception.Response.StatusCode } catch { }
+              $transient = ($null -eq $statusCode) -or ($statusCode -in @(408, 429, 500, 502, 503, 504))
+              if (-not $transient -or $attempt -eq 5) { throw }
+              $delay = [Math]::Min(30, 3 * [Math]::Pow(2, $attempt - 1))
+              Write-Warning "Silero VAD download attempt $attempt failed (HTTP $statusCode). Retrying in $delay seconds."
+              Start-Sleep -Seconds $delay
+            }
+          }
+          if (-not $downloaded) { throw 'Could not download the pinned Silero VAD model after five attempts.' }
           if (-not (Test-Path -LiteralPath $vadPath -PathType Leaf) -or (Get-Item -LiteralPath $vadPath).Length -le 0) {
             throw 'The pinned Silero VAD model download is missing or empty.'
           }
