@@ -1336,3 +1336,12 @@ Sequential hunk isolation shows Patch 88's first four TranscribeDlg.cpp hunks ap
 - Patch 88 AutoVulkan hunk now includes the full pre-change probe declaration and readiness-call sequence, rather than starting at the readiness call. New hunk header: `@@ -1393,5 +1404,9 @@`.
 - Hunk count audit passed across 11 hunks.
 - No product source changed. Await fresh Reliability and Build Examples results on the new candidate; do not mark Patch 88 accepted.
+
+
+## Patch 88 retry — Reliability #577 (2026-12-25)
+
+- Reliability [#577](https://github.com/soul7hu/WhisperDesktop/actions/runs/51766837480), candidate `2e12d01e28f5b09a5666437b025ea191ed8bb4cc`: Linux ASan/UBSan passed every suite. Windows portable tests and setup passed, but clean patch replay again failed in Patch 88 at `TranscribeDlg.cpp:1393`; source parity, Windows regression tests, app/CLI builds and packaging were skipped.
+- The Windows diagnostic printed the complete old AutoVulkan source sequence at lines 1393–1397 exactly as expected, yet Git rejected the separate hunk. This confirms that repeating line-offset adjustments is not a reliable repair. The failure is still pre-compilation; no product-code defect has been demonstrated.
+- Next patch-artifact experiment: merge the built-in-choice and AutoVulkan readiness edits into one exact 20-old-line / 28-new-line contiguous hunk spanning source lines 1378–1397. This removes the fragile adjacent-hunk transition while preserving the branch's existing variable order and behavior. The independent hunk-count audit passes; clean replay is the required proof.
+- Build Examples [#199](https://github.com/soul7hu/WhisperDesktop/actions/runs/51766837579) remains in progress on the same candidate SHA at the time of this note; Build Examples [#198](https://github.com/soul7hu/WhisperDesktop/actions/runs/51766381868) also remains in progress on its earlier SHA. Neither is recorded as passed or failed until GitHub reports a conclusion.
+- Patch 88 remains **not accepted**. Require a same-commit Reliability pass through clean replay, source parity and all Windows tests, plus a completed Build Examples run including both Vulkan CLI builds and packaging.

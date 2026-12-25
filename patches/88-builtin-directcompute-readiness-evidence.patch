@@ -53,7 +53,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +	}
  	return EngineReadiness::evaluate( mapping.engine, mapping.backend,
  		EngineBackend::TargetPlatform::Windows, evidence );
-@@ -1378,9 +1385,13 @@
+@@ -1378,20 +1385,28 @@
  	else if( choice == WhisperDesktop::EngineChoice::BuiltinWhisper )
  	{
 +		const bool directComputeConfirmed =
@@ -70,7 +70,12 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 -			status = L"Model loaded; DirectCompute driver/device readiness has not yet been independently verified. The engine will confirm availability when it initializes.";
 +			status = L"Model loaded, but its selected implementation has not confirmed a usable DirectCompute device.";
  	}
-@@ -1393,5 +1404,9 @@
+ 	else if( choice == WhisperDesktop::EngineChoice::AutoVulkan )
+ 	{
+ 		switch( plan.fallback )
+ 		{
+ 		case WhisperDesktop::EngineFallback::None:
+ 		{
  			const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
  				transcribeDeviceProbeComplete && transcribeDeviceProbeConfirmed;
 +			const bool builtinDirectComputeConfirmed =
@@ -80,7 +85,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  			const auto readiness = assessEngineReadiness(
  				plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
 -				transcribeProbePassed );
-+				transcribeProbePassed, builtinDirectComputeConfirmed );
++			transcribeProbePassed, builtinDirectComputeConfirmed );
 @@ -1436,3 +1451,7 @@
 +		const bool builtinDirectComputeConfirmed =
 +			plan.selected == WhisperDesktop::EngineKind::BuiltinWhisper &&
