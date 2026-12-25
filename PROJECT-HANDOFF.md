@@ -2048,3 +2048,11 @@ Next: investigate a source-backed built-in Whisper DirectCompute readiness signa
 - Root cause identified by comparing Patch 88 against the exact Patch 87 implementation source (`993db3719604791d027e211d2c37cd224234ec25`): Patch 88's Auto-readiness hunk used an incorrect new-side line coordinate after earlier hunks had added lines, and the patch contained a redundant overlapping hunk for the same readiness block. The failure was in unified-diff structure/coordinates, not in the DirectCompute evidence helper or its portable tests.
 - Correction: move the Auto-readiness hunk's new-side start from `+1390` to `+1400`, and remove the duplicate overlapping hunk. Preserve the distinct explicit-engine readiness hunk. No application behavior or engine policy changed.
 - Corrected patch is pending a fresh Reliability and Build Examples run on the same branch head. Patch 88 remains unaccepted until both pass.
+
+
+### Patch 88 replay-coordinate correction — Reliability #538
+- Reliability #538 (run ID `51695191886`) failed at Patch 88's Auto-readiness hunk in `TranscribeDlg.cpp:1390`; its portable ASan/UBSan job passed (job `159803040256`).
+- Build Examples #160 (run ID `51695191818`, job `159803039633`) was still running the optional whisper.cpp Vulkan tool build when checked; no final outcome is recorded yet.
+- Exact comparison against the clean Patch 87 source (`993db3719604791d027e211d2c37cd224234ec25`) found the precise defect: the earlier Patch 88 hunk changes 9 old lines into 13 new lines (+4), so the following Auto hunk must start at new-side line `+1394`, not `+1400`. That Auto hunk itself adds 4 lines, so the subsequent explicit-engine hunk must start at `+1440`, not `+1447`. The previous correction used incorrect cumulative new-side offsets.
+- Correction: update those two new-side hunk coordinates to `+1394` and `+1440`. No source behavior or runtime policy changed.
+- Fresh Reliability and Build Examples runs are required on the corrected head. Patch 88 remains unaccepted until both pass.
