@@ -242,8 +242,15 @@ jobs:
           python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\88-builtin-directcompute-readiness-evidence.patch') --output $generatedPatch --report $generationReport
           if ($LASTEXITCODE -ne 0) { throw 'Could not generate canonical Patch 88 from the post-Patch-87 worktree.' }
           Copy-Item $generatedPatch (Join-Path $evidenceDir '88-generated-from-post87.patch') -Force
-          Copy-Item $generatedPatch (Join-Path $patchDir '88-builtin-directcompute-readiness-evidence.patch') -Force
-          Write-Host 'Patch 88 candidate regenerated from the exact post-Patch-87 tree; applying canonical generated diff.'
+          $committedPatch = Join-Path $env:GITHUB_WORKSPACE 'patches\88-builtin-directcompute-readiness-evidence.patch'
+          $committedHash = (Get-FileHash -LiteralPath $committedPatch -Algorithm SHA256).Hash.ToLowerInvariant()
+          $generatedHash = (Get-FileHash -LiteralPath $generatedPatch -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "Patch 88 committed SHA-256: $committedHash"
+          Write-Host "Patch 88 regenerated SHA-256: $generatedHash"
+          if ($committedHash -ne $generatedHash) {
+            throw 'Committed Patch 88 does not match the canonical diff generated from the exact post-Patch-87 tree.'
+          }
+          Write-Host 'Committed Patch 88 matches the canonical post-Patch-87 diff; applying the committed artifact.'
           Apply-Patch 'patches/88-builtin-directcompute-readiness-evidence.patch'
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
