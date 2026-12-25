@@ -4431,7 +4431,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 	{
 		WhisperDesktop::BuiltinVadExecutor::Result vadResult;
 		CHECK_EX( WhisperDesktop::BuiltinVadExecutor::run(
-			session, fullBuffer, transcribeArgs.pathVadModel,
+			session, fullBuffer, transcribeArgs.resultFlags, transcribeArgs.pathVadModel,
 			transcribeArgs.cancelRequested, transcribeArgs.progressTicks, vadResult ) );
 
 		using VadStatus = WhisperDesktop::BuiltinVadExecutor::Status;

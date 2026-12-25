@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace WhisperDesktop { namespace BuiltinVadExecutor
@@ -39,6 +40,7 @@ namespace WhisperDesktop { namespace BuiltinVadExecutor
 	inline HRESULT run(
 		BuiltinWhisperSession& session,
 		Whisper::iAudioBuffer* fullBuffer,
+		Whisper::eResultFlags resultFlags,
 		const wchar_t* vadModelPath,
 		const std::atomic<bool>& cancelRequested,
 		std::uint64_t& progressTicks,
@@ -116,7 +118,7 @@ namespace WhisperDesktop { namespace BuiltinVadExecutor
 			return session.reset();
 		}
 
-		hr = context->getResults( Whisper::eResultFlags::NewObject, &result.transcription );
+		hr = context->getResults( resultFlags | Whisper::eResultFlags::NewObject, &result.transcription );
 		if( FAILED( hr ) )
 			return hr;
 		Whisper::sTranscribeLength length{};
