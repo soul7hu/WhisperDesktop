@@ -1324,3 +1324,10 @@ Patch 86 replay failure and correction (2026-12-24)
 - The failure pattern exposed a process weakness: Patch 88's hunk coordinates were being edited manually without recomputing the cumulative per-file delta from every preceding hunk. The next step is to validate the full stack from the pinned baseline, and then replace this manual maintenance with deterministic patch regeneration/verification for future source patches.
 - Build Examples [#188](https://github.com/soul7hu/WhisperDesktop/actions/runs/51757690750), same pre-correction head, had passed the main Release x64 app/examples and classic whisper.cpp Vulkan build; isolated transcribe.cpp Vulkan CLI and packaging were still in progress at the time of this record. It does not validate Patch 88 clean replay.
 - Patch 88 remains **not accepted** until Reliability clean replay, all Windows regression tests, both Vulkan CLI builds, and full packaging pass on one identical candidate SHA.
+
+
+### Patch 88 corrected candidate — awaiting fresh validation
+
+- Patch 88 cumulative new-side coordinates are corrected in commit `c52e4a69b0ddb4fd6da9fbeceac093bc7ae2913b`: AutoVulkan hunk `+1404`, explicit-engine hunk `+1452`.
+- The correction was committed together with the architecture, handoff, and testing-status reconciliation. This status-only follow-up commit is intended to trigger one fresh CI pair after the batched update; it contains no product-source changes.
+- Do not accept Patch 88 until a fresh Reliability clean replay and Build Examples package both pass on the same resulting commit.
