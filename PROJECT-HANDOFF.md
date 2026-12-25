@@ -2162,3 +2162,12 @@ Next: investigate a source-backed built-in Whisper DirectCompute readiness signa
 - Correction: remove the zero-context insertion entirely. Fold the DirectCompute evidence variable into the existing readiness-call hunk, anchored narrowly on the exact source block beginning at `const bool transcribeProbePassed`, verified by the #550 diagnostic at source lines 1434–1438. New hunk header is `@@ -1434,5 +1434,9 @@`; it adds the four-line variable and updates the readiness call in one contextual hunk. No separate unanchored insertion remains.
 - Reliability #550 Windows clean replay failed before compilation; the sanitizer job passed. Build Examples [#172](https://github.com/soul7hu/WhisperDesktop/actions/runs/51705870206) was still in progress at the time of this correction; it must be checked separately.
 - Fresh Reliability and Build Examples runs are required on the corrected commit. Patch 88 remains **not accepted** until both pass on the same commit.
+
+
+### Patch 88 replay failure — Reliability #551 (2026-12-25)
+
+- Reliability [#551](https://github.com/soul7hu/WhisperDesktop/actions/runs/51706625249), head `2b6cdabecb1e67f71da33f74bd0d226b81353b11`: Windows clean replay failed at Patch 88; Linux ASan/UBSan job `159840464568` passed all portable, management-layer, engine-manifest and Stage 3 tests.
+- The failure is specifically the contextual hunk at `TranscribeDlg.cpp:1434`. The diagnostic printed the post-Patch-87 source and the expected hunk text, but `git apply --check` still could not match the five-line block. The hunk is too broad/brittle for the replayed source despite the visible lines appearing equivalent. Do not repeat line-number adjustments or use a zero-context insertion.
+- Correction: reduce the final hunk to a one-line context replacement on the existing `transcribeProbePassed );` argument. Pass the built-in DirectCompute evidence expression inline as the fifth argument; remove the extra local variable from this hunk. This avoids dependence on the surrounding five-line block and does not change inference or selection behavior.
+- Build Examples [#173](https://github.com/soul7hu/WhisperDesktop/actions/runs/51706625267), same commit, had passed the main Release x64 app/examples build and was still compiling the optional whisper.cpp Vulkan tool; transcribe.cpp CLI and packaging were pending.
+- The narrow-context correction requires fresh Reliability and Build Examples runs. Patch 88 remains **not accepted** until both workflows pass on the same implementation commit.
