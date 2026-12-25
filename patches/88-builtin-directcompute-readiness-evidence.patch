@@ -32,15 +32,16 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  #include "CrispAsrOptions.h"
  #include "Utils/logger.h"
  #include "SileroVad.h"
-@@ -8,6 +9,7 @@
+@@ -8,6 +9,8 @@
  #include "BuiltinVadPolicy.h"
  #include "BuiltinWhisperAudioBuffer.h"
  #include "BuiltinWhisperParams.h"
 +#include "BuiltinWhisperSession.h"
++#include "BuiltinVadExecutor.h"
  #include "GgufCli.h"
  #include "CrispAsrCommand.h"
  #include "CrispAsrProcessAdapter.h"
-@@ -18,6 +20,7 @@
+@@ -18,6 +21,7 @@
  #include "WindowsEngineBinaryLocator.h"
  #include "EngineBackendSelection.h"
  #include "EngineReadiness.h"
@@ -48,7 +49,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  #include "TranscribeDeviceProbeRunner.h"
  #include "VulkanProcessOutput.h"
  #include "VulkanChunkRunner.h"
-@@ -32,12 +35,15 @@
+@@ -32,12 +36,15 @@
  #include "OutputPath.h"
  #include "OutputTransaction.h"
  #include "TranscriptionOutcome.h"
@@ -64,7 +65,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  #include <mmsystem.h>
  #pragma comment(lib, "Shell32.lib")
  #pragma comment(lib, "Winmm.lib")
-@@ -48,6 +54,23 @@
+@@ -48,6 +55,23 @@
  
  namespace
  {
@@ -88,7 +89,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	HRESULT writeTranscriptModelCues(
  		const WhisperDesktop::TranscriptModel::Cue* cues, size_t length, CAtlFile& file,
  		WhisperDesktop::TranscriptSerializer::Format format );
-@@ -244,6 +267,13 @@
+@@ -244,6 +268,13 @@
  {
  	// First DDX call, hooks up variables to controls.
  	DoDataExchange( false );
@@ -102,7 +103,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	engineSelector.AddString( L"Built-in Whisper" );
  	engineSelector.AddString( L"Auto Vulkan (files over 5 minutes)" );
  	engineSelector.AddString( L"whisper.cpp Vulkan (GGML)" );
-@@ -324,6 +354,7 @@
+@@ -324,6 +355,7 @@
  	::EnableWindow( GetDlgItem( IDC_REFINE_TERMS ), appState.model ? TRUE : FALSE );
  	::EnableWindow( GetDlgItem( IDC_CAPTURE ), appState.model ? TRUE : FALSE );
  	updateEngineSelectionControls();
@@ -110,7 +111,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  
  	appState.lastScreenSave( SCREEN_TRANSCRIBE );
  	appState.setupIcon( this );
-@@ -1207,7 +1238,8 @@
+@@ -1207,7 +1239,8 @@
  
  static WhisperDesktop::EngineReadiness::Assessment assessEngineReadiness(
  	WhisperDesktop::EngineKind engine, bool modelCompatible, bool binaryVerified,
@@ -120,7 +121,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  {
  	using namespace WhisperDesktop;
  	const auto mapping = EngineBackendSelection::mapEngineKind( engine );
-@@ -1223,6 +1255,11 @@
+@@ -1223,6 +1256,11 @@
  	if( engine == EngineKind::TranscribeCppVulkan && transcribeVulkanProbePassed )
  	{
  		evidence.runtime = EngineReadiness::Evidence::Present;
@@ -132,7 +133,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		evidence.driver = EngineReadiness::Evidence::Present;
  		evidence.device = EngineReadiness::Evidence::Present;
  	}
-@@ -1377,12 +1414,16 @@
+@@ -1377,12 +1415,16 @@
  		status = L"Not ready: no Whisper model is loaded. Press Back to load one, or choose CrispASR.";
  	else if( choice == WhisperDesktop::EngineChoice::BuiltinWhisper )
  	{
@@ -152,7 +153,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	}
  	else if( choice == WhisperDesktop::EngineChoice::AutoVulkan )
  	{
-@@ -1392,9 +1433,13 @@
+@@ -1392,9 +1434,13 @@
  		{
  			const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
  				transcribeDeviceProbeComplete && transcribeDeviceProbeConfirmed;
@@ -167,7 +168,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  			if( plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
  				!transcribeDeviceProbeComplete )
  				status = L"Auto: checking transcribe.cpp Vulkan runtime, driver and GPU device asynchronously...";
-@@ -1433,9 +1478,13 @@
+@@ -1433,9 +1479,13 @@
  	{
  		const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
  			transcribeDeviceProbeComplete && transcribeDeviceProbeConfirmed;
@@ -182,7 +183,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		if( plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
  			!transcribeDeviceProbeComplete )
  			status = L"Checking transcribe.cpp Vulkan runtime, driver and GPU device asynchronously...";
-@@ -1575,6 +1624,12 @@
+@@ -1575,6 +1625,12 @@
  LRESULT TranscribeDlg::onDeviceProbeDestroy( UINT, WPARAM, LPARAM, BOOL& handled )
  {
  	handled = FALSE;
@@ -195,7 +196,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	// WM_DESTROY runs while the dialog object and its HWND are still valid.
  	// Cancel the bounded child and join before the dialog can be torn down.
  	cancelTranscribeDeviceProbe();
-@@ -1645,9 +1700,419 @@
+@@ -1645,9 +1701,419 @@
  	showCrispAsrOptions( appState, m_hWnd );
  }
  
@@ -615,7 +616,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  }
  
  void TranscribeDlg::transcribeError( LPCTSTR text, HRESULT hr )
-@@ -1889,6 +2354,12 @@
+@@ -1889,6 +2355,12 @@
  	{
  		if( jobCoordinator.requestCancel( transcribeArgs.jobId ) )
  		{
@@ -628,7 +629,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  			auto expected = eVisualState::Running;
  			if( transcribeArgs.visualState.compare_exchange_strong(
  				expected, eVisualState::Stopping, std::memory_order_acq_rel, std::memory_order_acquire ) )
-@@ -1973,30 +2444,35 @@
+@@ -1973,30 +2445,35 @@
  			transcribeError( L"Please select an output text file" );
  			return;
  		}
@@ -686,7 +687,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		}
  		appState.stringStore( regValOutPath, transcribeArgs.pathOutput );
  	}
-@@ -2054,96 +2530,102 @@
+@@ -2054,96 +2531,102 @@
  	::SetWindowText( GetDlgItem( IDC_PENDING_TEXT ), L"Starting transcription..." );
  	progressBar.PostMessage( PBM_SETPOS, 0, 0 );
  	transcribeArgs.visualState.store( eVisualState::Running, std::memory_order_relaxed );
@@ -863,7 +864,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		if( resumeWorkspaceLease != INVALID_HANDLE_VALUE )
  		{
  			WhisperDesktop::JobWorkspace::releaseLease( resumeWorkspaceLease );
-@@ -2151,16 +2633,39 @@
+@@ -2151,16 +2634,39 @@
  				WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( resumeWorkspaceDirectory );
  			resumeWorkspaceDirectory.clear();
  		}
@@ -912,7 +913,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  }
  
  
-@@ -2206,24 +2711,36 @@
+@@ -2206,24 +2712,36 @@
  	}
  	work.wait();
  	setPending( false );
@@ -951,7 +952,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	if( FAILED( hr ) )
  	{
  		CString failureSummary = L"Transcription failed.";
-@@ -3799,32 +4316,26 @@
+@@ -3799,32 +4317,26 @@
  	using namespace Whisper;
  	postJobStage( transcribeStageBuiltin );
  	CHECK_EX( appState.reloadModel() );
@@ -992,7 +993,192 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	};
  
  	// Optional audio check of the finished subtitles (registry value audioVerify, on by default). The word
-@@ -4051,7 +4562,7 @@
+@@ -3917,132 +4429,76 @@
+ 
+ 	if( transcribeArgs.useVad )
+ 	{
+-		const float* const pcm = fullBuffer->getPcmMono();
+-		const size_t sampleCount = fullBuffer->countSamples();
+-		if( pcm == nullptr || sampleCount == 0 )
+-		{
+-			transcribeArgs.errorMessage = L"The audio decoder returned an empty PCM buffer.";
+-			return E_FAIL;
+-		}
+-
+-		std::vector<WhisperDesktop::SpeechRegion> detectedSpeech;
+-		std::wstring vadError;
+-		const HRESULT vadHr = WhisperDesktop::detectSileroSpeech(
+-			transcribeArgs.pathVadModel, pcm, sampleCount, detectedSpeech, vadError,
+-			&transcribeArgs.cancelRequested );
+-		const auto detectionDecision = WhisperDesktop::BuiltinVadPolicy::afterDetection(
+-			transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) ||
+-				vadHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ),
+-			!FAILED( vadHr ) );
+-		if( detectionDecision.action == WhisperDesktop::BuiltinVadPolicy::Action::Cancelled )
++		WhisperDesktop::BuiltinVadExecutor::Result vadResult;
++		CHECK_EX( WhisperDesktop::BuiltinVadExecutor::run(
++			session, fullBuffer, transcribeArgs.resultFlags, transcribeArgs.pathVadModel,
++			transcribeArgs.cancelRequested, transcribeArgs.progressTicks, vadResult ) );
++
++		using VadStatus = WhisperDesktop::BuiltinVadExecutor::Status;
++		using VadNote = WhisperDesktop::BuiltinVadExecutor::Note;
++		if( vadResult.status == VadStatus::Cancelled )
+ 			return S_OK;
+-		if( detectionDecision.reason == WhisperDesktop::BuiltinVadPolicy::Reason::DetectionFailed )
+-		{
+-			// VAD is advisory only: transcribe the original recording, and tell the user
+-			transcribeArgs.vadNote = L"Speech detection failed, the whole recording was transcribed";
+-			if( !vadError.empty() )
+-			{
+-				transcribeArgs.vadNote += L": ";
+-				transcribeArgs.vadNote += vadError.c_str();
++		if( vadResult.status == VadStatus::FullFileFallback )
++		{
++			switch( vadResult.note )
++			{
++			case VadNote::DetectionFailed:
++				transcribeArgs.vadNote = L"Speech detection failed, the whole recording was transcribed";
++				if( !vadResult.detectionError.empty() )
++				{
++					transcribeArgs.vadNote += L": ";
++					transcribeArgs.vadNote += vadResult.detectionError.c_str();
++				}
++				break;
++			case VadNote::NoSpeechDetected:
++				transcribeArgs.vadNote = L"No speech was detected, the whole recording was transcribed";
++				break;
++			case VadNote::SavingsTooSmall:
++				transcribeArgs.vadNote = L"Silence is under 10% of the recording, it was transcribed whole";
++				break;
++			case VadNote::PackedTranscriptionFailed:
++				transcribeArgs.vadNote = L"Transcribing the speech parts failed, the whole recording was transcribed";
++				break;
++			case VadNote::NoWordsInPackedAudio:
++				transcribeArgs.vadNote = L"No words were found in the speech parts, the whole recording was transcribed";
++				break;
++			default:
++				break;
+ 			}
+ 			goto fullFileTranscription;
+ 		}
+-		// Cut out only the long silences and transcribe everything else in one pass. A single run
+-		// keeps the context between sentences, fills every 30 second window, and a short word
+-		// the detector missed stays inside the padding around its neighbours.
+-		const std::vector<WhisperDesktop::VadPlan::Chunk> plan = WhisperDesktop::VadPlan::makePlan( detectedSpeech, sampleCount );
+-		const auto planDecision = WhisperDesktop::BuiltinVadPolicy::afterPlan(
+-			!detectedSpeech.empty(), WhisperDesktop::VadPlan::worthUsing( plan, sampleCount ) );
+-		if( planDecision.reason == WhisperDesktop::BuiltinVadPolicy::Reason::NoSpeechDetected )
+-		{
+-			transcribeArgs.vadNote = L"No speech was detected, the whole recording was transcribed";
+-			goto fullFileTranscription;
+-		}
+-		if( planDecision.reason == WhisperDesktop::BuiltinVadPolicy::Reason::SavingsTooSmall )
+-		{
+-			transcribeArgs.vadNote = L"Silence is under 10% of the recording, it was transcribed whole";
+-			goto fullFileTranscription;
+-		}
+-
+-		const std::vector<float> packed = WhisperDesktop::VadPlan::packAudio( plan, pcm );
+-		CComPtr<iAudioBuffer> speechBuffer;
+-		CHECK_EX( WhisperDesktop::BuiltinWhisperAudioBuffer::create( packed.data(), packed.size(), 0, speechBuffer ) );
+-
+-		transcribeArgs.progressTicks = (uint64_t)packed.size() * 10'000'000ULL / vadAudioSampleRate;
+-		const HRESULT runHr = context->runFull( fullParams, speechBuffer );
+-		transcribeArgs.progressTicks = 0;
+-		const auto packedRunDecision = WhisperDesktop::BuiltinVadPolicy::afterPackedRun(
+-			transcribeArgs.cancelRequested.load( std::memory_order_relaxed ),
+-			runHr != S_FALSE && SUCCEEDED( runHr ) );
+-		if( packedRunDecision.reason == WhisperDesktop::BuiltinVadPolicy::Reason::Cancelled )
+-			return S_OK;
+-		if( packedRunDecision.reason == WhisperDesktop::BuiltinVadPolicy::Reason::PackedTranscriptionFailed )
+-		{
+-			transcribeArgs.vadNote = L"Transcribing the speech parts failed, the whole recording was transcribed";
+-			CHECK_EX( resetContext() );
+-			goto fullFileTranscription;
+-		}
+-
+-		CComPtr<iTranscribeResult> part;
+-		CHECK_EX( context->getResults( transcribeArgs.resultFlags | eResultFlags::NewObject, &part ) );
+-		sTranscribeLength partLength{};
+-		CHECK_EX( part->getSize( partLength ) );
+-		const bool stopped = transcribeArgs.cancelRequested.load( std::memory_order_relaxed );
+-		const auto packedResultDecision = WhisperDesktop::BuiltinVadPolicy::afterPackedResult(
+-			stopped, partLength.countSegments > 0 );
+-		if( packedResultDecision.reason == WhisperDesktop::BuiltinVadPolicy::Reason::NoWordsInPackedAudio )
+-		{
+-			// Silero may select music or noise but no words
+-			transcribeArgs.vadNote = L"No words were found in the speech parts, the whole recording was transcribed";
+-			CHECK_EX( resetContext() );
+-			goto fullFileTranscription;
+-		}
+-
+-		// The result is on the packed timeline, move the times back to the original one
+-		std::vector<sSegment> allSegments;
+-		std::vector<sToken> allTokens;
+-		if( partLength.countSegments > 0 )
+-			allSegments.assign( part->getSegments(), part->getSegments() + partLength.countSegments );
+-		if( partLength.countTokens > 0 && part->getTokens() != nullptr )
+-			allTokens.assign( part->getTokens(), part->getTokens() + partLength.countTokens );
+-
+-		const uint64_t sourceDurationTicks = (uint64_t)sampleCount * 10'000'000ULL / vadAudioSampleRate;
+-		WhisperDesktop::BuiltinVadTimeline::remapSegments( allSegments, plan, sourceDurationTicks );
+-		WhisperDesktop::BuiltinVadTimeline::remapTokens( allTokens, plan, sourceDurationTicks );
+-
+-		const size_t removed = sampleCount - std::min( sampleCount, WhisperDesktop::VadPlan::packedLength( plan ) );
+-		transcribeArgs.vadNote.Format( L"Speech detection skipped %.0f%% of the recording (silences over 2 seconds)", 100.0 * (double)removed / (double)sampleCount );
+-
+-		const sTimeInterval* packedUncertain = nullptr;
+-		uint32_t packedUncertainCount = 0;
+-		CHECK_EX( context->getUncertainIntervals( packedUncertain, packedUncertainCount ) );
+-		std::vector<sTimeInterval> sourceUncertain;
+-		sourceUncertain.resize( packedUncertainCount );
+-		for( uint32_t i = 0; i < packedUncertainCount; ++i ) sourceUncertain[ i ] = packedUncertain[ i ];
+-		WhisperDesktop::BuiltinVadTimeline::remapIntervals( sourceUncertain, plan, sourceDurationTicks );
++
++		transcribeArgs.vadNote.Format(
++			L"Speech detection skipped %.0f%% of the recording (silences over 2 seconds)",
++			vadResult.skippedPercent );
+ 		appendUncertainIntervalsNote( transcribeArgs.vadNote,
+-			sourceUncertain.empty() ? nullptr : sourceUncertain.data(),
+-			static_cast<uint32_t>( sourceUncertain.size() ) );
++			vadResult.uncertainIntervals.empty() ? nullptr : vadResult.uncertainIntervals.data(),
++			static_cast<uint32_t>( vadResult.uncertainIntervals.size() ) );
+ 		appendUncertainReviewIntervals( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
+-			transcribeArgs.jobId, sourceUncertain.empty() ? nullptr : sourceUncertain.data(),
+-			static_cast<uint32_t>( sourceUncertain.size() ), pcm, sampleCount );
++			transcribeArgs.jobId,
++			vadResult.uncertainIntervals.empty() ? nullptr : vadResult.uncertainIntervals.data(),
++			static_cast<uint32_t>( vadResult.uncertainIntervals.size() ),
++			fullBuffer->getPcmMono(), fullBuffer->countSamples() );
+ 
+ 		CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
+ 		CHECK_EX( context->timingsPrint() );
+ 		if( format == eOutputFormat::None )
+ 			return S_OK;
+ 
+-		const sSegment* outSegments = allSegments.data();
+-		size_t outCount = allSegments.size();
+-		auditResult( outSegments, outCount, pcm, sampleCount, &detectedSpeech );
+-		transcribeArgs.outputUnits = format == eOutputFormat::SubRipWords ? allSegments.size() : outCount;
++		const sSegment* outSegments = vadResult.segments.data();
++		size_t outCount = vadResult.segments.size();
++		auditResult( outSegments, outCount, fullBuffer->getPcmMono(),
++			fullBuffer->countSamples(), &vadResult.detectedSpeech );
++		transcribeArgs.outputUnits = format == eOutputFormat::SubRipWords
++			? vadResult.segments.size() : outCount;
+ 
+ 		switch( format )
+ 		{
+ 		case eOutputFormat::Text: return writeTextFile( outSegments, outCount, outputFile, false );
+ 		case eOutputFormat::TextTimestamps: return writeTextFile( outSegments, outCount, outputFile, true );
+ 		case eOutputFormat::SubRip: return writeSubRip( outSegments, outCount, outputFile );
+-		case eOutputFormat::SubRipWords: return writeSubRipWords( allSegments.data(), allSegments.size(), allTokens.data(), outputFile );
++		case eOutputFormat::SubRipWords: return writeSubRipWords(
++			vadResult.segments.data(), vadResult.segments.size(), vadResult.tokens.data(), outputFile );
+ 		case eOutputFormat::WebVTT: return writeWebVTT( outSegments, outCount, outputFile );
+ 		default: return E_FAIL;
+ 		}
+@@ -4051,7 +4507,7 @@
  fullFileTranscription:
  	// VAD is only an optional accelerator. This original full-file Whisper path
  	// remains the authority whenever VAD returns no reliable transcription.
@@ -1001,7 +1187,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	HRESULT transcriptionHr = S_OK;
  	if( format == eOutputFormat::SubRipWords )
  	{
-@@ -4120,8 +4631,10 @@
+@@ -4120,8 +4576,10 @@
  
  HRESULT __cdecl TranscribeDlg::progressCallbackStatic( double p, Whisper::iContext* ctx, void* pv ) noexcept
  {
@@ -1014,7 +1200,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  }
  
  namespace
-@@ -4336,26 +4849,52 @@
+@@ -4336,26 +4794,52 @@
  	return logNewSegments( result, n_new );
  }
  
@@ -1078,7 +1264,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	default:
  		return E_UNEXPECTED;
  	}
-@@ -4365,6 +4904,7 @@
+@@ -4365,6 +4849,7 @@
  {
  	if( transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Idle )
  	{
@@ -1086,7 +1272,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		EndDialog( IDCANCEL );
  		return;
  	}
-@@ -4379,6 +4919,8 @@
+@@ -4379,6 +4864,8 @@
  
  	if( res == IDYES )
  	{
@@ -1120,7 +1306,7 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
      <ClInclude Include="TranscribeDlg.h" />
      <ClInclude Include="EngineBackend.h" />
      <ClInclude Include="EngineBackendSelection.h" />
-@@ -129,10 +137,12 @@
+@@ -129,10 +137,13 @@
      <ClInclude Include="TranscribeCppVulkanEngine.h" />
      <ClInclude Include="TranscribeDeviceProbeRunner.h" />
      <ClInclude Include="TranscribeDeviceProbeState.h" />
@@ -1130,54 +1316,485 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
      <ClInclude Include="BuiltinWhisperAudioBuffer.h" />
      <ClInclude Include="BuiltinWhisperParams.h" />
 +    <ClInclude Include="BuiltinWhisperSession.h" />
++    <ClInclude Include="BuiltinVadExecutor.h" />
      <ClInclude Include="TranscriptModel.h" />
      <ClInclude Include="TranscriptSerializer.h" />
      <ClInclude Include="TranscriptEditor.h" />
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 --- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 +++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
-@@ -32,6 +32,8 @@
-     </ClInclude>
-     <ClInclude Include="ModelCatalogue.h"><Filter>Header Files</Filter></ClInclude>
-     <ClInclude Include="ModelDownloadPolicy.h"><Filter>Header Files</Filter></ClInclude>
+@@ -1,228 +1,245 @@
+-﻿<?xml version="1.0" encoding="utf-8"?>
+-<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+-  <ItemGroup>
+-    <Filter Include="Source Files">
+-      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+-      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+-    </Filter>
+-    <Filter Include="Header Files">
+-      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
+-      <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
+-    </Filter>
+-    <Filter Include="Resource Files">
+-      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
+-      <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
+-    </Filter>
+-  </ItemGroup>
+-  <ItemGroup>
+-    <ClInclude Include="framework.h">
++﻿<?xml version="1.0" encoding="utf-8"?>
++<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
++  <ItemGroup>
++    <Filter Include="Source Files">
++      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
++      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
++    </Filter>
++    <Filter Include="Header Files">
++      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
++      <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
++    </Filter>
++    <Filter Include="Resource Files">
++      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
++      <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
++    </Filter>
++  </ItemGroup>
++  <ItemGroup>
++    <ClInclude Include="framework.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="targetver.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Resource.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="stdafx.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="LoadModelDlg.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="ModelCatalogue.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="ModelDownloadPolicy.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="LocalModelImportPolicy.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="WindowsModelImporter.h"><Filter>Header Files</Filter></ClInclude>
-     <ClInclude Include="ModelManagerDlg.h"><Filter>Header Files</Filter></ClInclude>
-     <ClInclude Include="WindowsModelDownloader.h"><Filter>Header Files</Filter></ClInclude>
-     <ClInclude Include="AppState.h">
-@@ -61,6 +63,12 @@
-     <ClInclude Include="Utils\WTL\atlwinx.h">
-       <Filter>Header Files</Filter>
-     </ClInclude>
++    <ClInclude Include="ModelManagerDlg.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="WindowsModelDownloader.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="AppState.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\miscUtils.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\WTL\atlapp.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\WTL\atlddx.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\WTL\atlctrls.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\WTL\atlgdi.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\WTL\atlres.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\WTL\atluser.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\WTL\atlwinx.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
 +    <ClInclude Include="JobQueue.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="QueueDropPolicy.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="HeadlessJobRequest.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="EngineExecutionEvents.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="EngineExecutionContext.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="TranscriptionJobRunner.h"><Filter>Header Files</Filter></ClInclude>
-     <ClInclude Include="TranscribeDlg.h">
-       <Filter>Header Files</Filter>
-     </ClInclude>
-@@ -94,6 +102,9 @@
-     <ClInclude Include="TranscribeDeviceProbeState.h">
-       <Filter>Header Files</Filter>
-     </ClInclude>
++    <ClInclude Include="TranscribeDlg.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="EngineBackend.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="EngineBackendSelection.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="EngineBinaryIdentity.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="EngineBinaryLocator.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="EngineReadiness.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="WindowsEngineBinaryLocator.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="EngineDispatcher.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="CrispAsrProcessAdapter.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="VulkanChunkRunner.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="VulkanEngineProcess.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="WhisperCppVulkanEngine.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="TranscribeCppVulkanEngine.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="TranscribeDeviceProbeRunner.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="TranscribeDeviceProbeState.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
 +    <ClInclude Include="BuiltinDirectComputeEvidence.h">
 +      <Filter>Header Files</Filter>
 +    </ClInclude>
-     <ClInclude Include="BuiltinVadTimeline.h">
-       <Filter>Header Files</Filter>
-     </ClInclude>
-@@ -104,6 +115,9 @@
-       <Filter>Header Files</Filter>
-     </ClInclude>
-     <ClInclude Include="BuiltinWhisperParams.h">
++    <ClInclude Include="BuiltinVadTimeline.h">
 +      <Filter>Header Files</Filter>
 +    </ClInclude>
-+    <ClInclude Include="BuiltinWhisperSession.h">
++    <ClInclude Include="BuiltinVadPolicy.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="BuiltinWhisperAudioBuffer.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="BuiltinWhisperParams.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="BuiltinVadExecutor.h">
        <Filter>Header Files</Filter>
      </ClInclude>
-     <ClInclude Include="TranscriptModel.h">
+-    <ClInclude Include="targetver.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Resource.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="stdafx.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="LoadModelDlg.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="ModelCatalogue.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="ModelDownloadPolicy.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="ModelManagerDlg.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="WindowsModelDownloader.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="AppState.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\miscUtils.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\WTL\atlapp.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\WTL\atlddx.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\WTL\atlctrls.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\WTL\atlgdi.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\WTL\atlres.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\WTL\atluser.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\WTL\atlwinx.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="TranscribeDlg.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="EngineBackend.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="EngineBackendSelection.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="EngineBinaryIdentity.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="EngineBinaryLocator.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="EngineReadiness.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="WindowsEngineBinaryLocator.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="EngineDispatcher.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="CrispAsrProcessAdapter.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="VulkanChunkRunner.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="VulkanEngineProcess.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="WhisperCppVulkanEngine.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="TranscribeCppVulkanEngine.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="TranscribeDeviceProbeRunner.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="TranscribeDeviceProbeState.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="BuiltinVadTimeline.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="BuiltinVadPolicy.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="BuiltinWhisperAudioBuffer.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="BuiltinWhisperParams.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="TranscriptModel.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="TranscriptSerializer.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="TranscriptEditor.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="OutputPath.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="OutputTransaction.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="EngineManifest.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="WindowsFileHash.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="WindowsEngineManifest.h"><Filter>Header Files</Filter></ClInclude>
+-    <ClInclude Include="TranscriptionOutcome.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="TechnicalRefinement.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\LanguageDropdown.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\PendingState.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\DebugConsole.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\logger.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="CaptureDlg.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="CircleIndicator.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\WTL\atlcrack.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="Utils\TranslateCheckbox.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-    <ClInclude Include="ModelAdvancedDlg.h">
+-      <Filter>Header Files</Filter>
+-    </ClInclude>
+-  </ItemGroup>
+-  <ItemGroup>
+-    <ClCompile Include="WhisperDesktop.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="stdafx.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="LoadModelDlg.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="ModelManagerDlg.cpp"><Filter>Source Files</Filter></ClCompile>
+-    <ClCompile Include="AppState.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="Utils\miscUtils.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="TranscribeDlg.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="TranscriptEditor.cpp"><Filter>Source Files</Filter></ClCompile>
+-    <ClCompile Include="Utils\LanguageDropdown.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="Utils\PendingState.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="Utils\DebugConsole.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="Utils\logger.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="CaptureDlg.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="CircleIndicator.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="Utils\TranslateCheckbox.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="ModelAdvancedDlg.cpp">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-    <ClCompile Include="useDiscreteGpu.c">
+-      <Filter>Source Files</Filter>
+-    </ClCompile>
+-  </ItemGroup>
+-  <ItemGroup>
+-    <ResourceCompile Include="WhisperDesktop.rc">
+-      <Filter>Resource Files</Filter>
+-    </ResourceCompile>
+-  </ItemGroup>
+-  <ItemGroup>
+-    <Image Include="sunflower.ico">
+-      <Filter>Resource Files</Filter>
+-    </Image>
+-  </ItemGroup>
+-  <ItemGroup>
+-    <Manifest Include="WhisperDesktop.manifest" />
+-  </ItemGroup>
+-  <ItemGroup>
+-    <None Include="packages.config"><Filter>Resource Files</Filter></None>
+-    <None Include="TranscriptEditor.html"><Filter>Resource Files</Filter></None>
+-  </ItemGroup>
+-  <ItemGroup>
+-    <Text Include="Readme.txt" />
+-  </ItemGroup>
+-</Project>
++    <ClInclude Include="BuiltinWhisperSession.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="TranscriptModel.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="TranscriptSerializer.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="TranscriptEditor.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="OutputPath.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="OutputTransaction.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="EngineManifest.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="WindowsFileHash.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="WindowsEngineManifest.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="TranscriptionOutcome.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="TechnicalRefinement.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\LanguageDropdown.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\PendingState.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\DebugConsole.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\logger.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="CaptureDlg.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="CircleIndicator.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\WTL\atlcrack.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="Utils\TranslateCheckbox.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="ModelAdvancedDlg.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++  </ItemGroup>
++  <ItemGroup>
++    <ClCompile Include="WhisperDesktop.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="stdafx.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="LoadModelDlg.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="ModelManagerDlg.cpp"><Filter>Source Files</Filter></ClCompile>
++    <ClCompile Include="AppState.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="Utils\miscUtils.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="TranscribeDlg.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="TranscriptEditor.cpp"><Filter>Source Files</Filter></ClCompile>
++    <ClCompile Include="Utils\LanguageDropdown.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="Utils\PendingState.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="Utils\DebugConsole.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="Utils\logger.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="CaptureDlg.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="CircleIndicator.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="Utils\TranslateCheckbox.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="ModelAdvancedDlg.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++    <ClCompile Include="useDiscreteGpu.c">
++      <Filter>Source Files</Filter>
++    </ClCompile>
++  </ItemGroup>
++  <ItemGroup>
++    <ResourceCompile Include="WhisperDesktop.rc">
++      <Filter>Resource Files</Filter>
++    </ResourceCompile>
++  </ItemGroup>
++  <ItemGroup>
++    <Image Include="sunflower.ico">
++      <Filter>Resource Files</Filter>
++    </Image>
++  </ItemGroup>
++  <ItemGroup>
++    <Manifest Include="WhisperDesktop.manifest" />
++  </ItemGroup>
++  <ItemGroup>
++    <None Include="packages.config"><Filter>Resource Files</Filter></None>
++    <None Include="TranscriptEditor.html"><Filter>Resource Files</Filter></None>
++  </ItemGroup>
++  <ItemGroup>
++    <Text Include="Readme.txt" />
++  </ItemGroup>
++</Project>
 diff --git a/Tools/PortableTests/EngineManifestTests.cpp b/Tools/PortableTests/EngineManifestTests.cpp
 --- a/Tools/PortableTests/EngineManifestTests.cpp
 +++ b/Tools/PortableTests/EngineManifestTests.cpp
