@@ -1036,7 +1036,7 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
      <ClInclude Include="ModelManagerDlg.h" />
      <ClInclude Include="WindowsModelDownloader.h" />
      <ClInclude Include="CaptureDlg.h" />
-@@ -114,6 +116,11 @@
+@@ -114,6 +116,12 @@
      <ClInclude Include="Utils\PendingState.h" />
      <ClInclude Include="Utils\LanguageDropdown.h" />
      <ClInclude Include="LoadModelDlg.h" />
@@ -1044,11 +1044,12 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
 +    <ClInclude Include="QueueDropPolicy.h" />
 +    <ClInclude Include="HeadlessJobRequest.h" />
 +    <ClInclude Include="EngineExecutionEvents.h" />
++    <ClInclude Include="EngineExecutionContext.h" />
 +    <ClInclude Include="TranscriptionJobRunner.h" />
      <ClInclude Include="TranscribeDlg.h" />
      <ClInclude Include="EngineBackend.h" />
      <ClInclude Include="EngineBackendSelection.h" />
-@@ -129,6 +136,7 @@
+@@ -129,6 +137,7 @@
      <ClInclude Include="TranscribeCppVulkanEngine.h" />
      <ClInclude Include="TranscribeDeviceProbeRunner.h" />
      <ClInclude Include="TranscribeDeviceProbeState.h" />
@@ -1068,7 +1069,7 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
      <ClInclude Include="ModelManagerDlg.h"><Filter>Header Files</Filter></ClInclude>
      <ClInclude Include="WindowsModelDownloader.h"><Filter>Header Files</Filter></ClInclude>
      <ClInclude Include="AppState.h">
-@@ -61,6 +63,11 @@
+@@ -61,6 +63,12 @@
      <ClInclude Include="Utils\WTL\atlwinx.h">
        <Filter>Header Files</Filter>
      </ClInclude>
@@ -1076,11 +1077,12 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
 +    <ClInclude Include="QueueDropPolicy.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="HeadlessJobRequest.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="EngineExecutionEvents.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="EngineExecutionContext.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="TranscriptionJobRunner.h"><Filter>Header Files</Filter></ClInclude>
      <ClInclude Include="TranscribeDlg.h">
        <Filter>Header Files</Filter>
      </ClInclude>
-@@ -94,6 +101,9 @@
+@@ -94,6 +102,9 @@
      <ClInclude Include="TranscribeDeviceProbeState.h">
        <Filter>Header Files</Filter>
      </ClInclude>
