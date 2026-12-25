@@ -34,7 +34,7 @@ namespace WhisperDesktop::WindowsModelImporter {
   }
   std::string digest;HRESULT hr=WindowsFileHash::sha256File(path,digest);if(FAILED(hr))return hr;return ModelCatalogue::equalsHexNoCase(expected,digest)?S_OK:HRESULT_FROM_WIN32(ERROR_CRC);
  }
- inline HRESULT makeTemporaryFile(const std::wstring&dir,TemporaryFile&t){for(unsigned i=0;i<8;++i){GUID id{};HRESULT hr=CoCreateGuid(&id);if(FAILED(hr))return hr;wchar_t text[40]{};if(!StringFromGUID2(&id,text,static_cast<int>(_countof(text))))return HRESULT_FROM_WIN32(ERROR_GEN_FAILURE);
+ inline HRESULT makeTemporaryFile(const std::wstring&dir,TemporaryFile&t){for(unsigned i=0;i<8;++i){GUID id{};HRESULT hr=CoCreateGuid(&id);if(FAILED(hr))return hr;wchar_t text[40]{};if(!StringFromGUID2(id,text,static_cast<int>(_countof(text))))return HRESULT_FROM_WIN32(ERROR_GEN_FAILURE);
   t.path=dir;if(!t.path.empty()&&t.path.back()!=L'\\')t.path.push_back(L'\\');t.path+=L"local-import-";t.path+=text;t.path+=L".part";
   t.value=CreateFileW(t.path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_TEMPORARY|FILE_FLAG_SEQUENTIAL_SCAN,nullptr);if(t.value!=INVALID_HANDLE_VALUE)return S_OK;DWORD e=GetLastError();if(e!=ERROR_FILE_EXISTS&&e!=ERROR_ALREADY_EXISTS)return HRESULT_FROM_WIN32(e);}return HRESULT_FROM_WIN32(ERROR_FILE_EXISTS);}
  inline Result importFile(const std::wstring&sourcePath,const CancellationToken&cancel,ProgressCallback progress=nullptr,void*context=nullptr)noexcept{

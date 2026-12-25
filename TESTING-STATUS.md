@@ -1507,3 +1507,12 @@ Patch 86 replay failure and correction (2026-12-24)
 - Validation must prove: generated Patch 89 applies to the clean post-Patch-88 worktree; exact source parity includes every new/modified source path; portable management tests and Linux ASan/UBSan pass; Windows ATL/DTW/shader/editor/application/interop/Vulkan/package checks pass; Build Examples passes on the identical SHA.
 - Local-file validation is intentionally limited to matching extension, recognized header magic and SHA-256 integrity. It is not full GGML/GGUF structural validation, publisher authentication, or an engine-load smoke test. Test the user's Persian GGUF on the target Windows/GPU build separately after CI.
 - **Current status: CI pending.** Do not mark Patch 89 accepted until both workflows are green on one exact commit.
+
+
+## December 25, 2026 — Patch 89 first validation failures and corrections
+
+- Reliability #606 (run `51811445253`) ran all Linux ASan/UBSan suites successfully, including portable, management-layer, engine-manifest and Stage 3 tests. Windows portable logic tests also passed.
+- Windows source parity did not complete because the Prepare step detected that the committed Patch 88 artifact differed from the canonical post-Patch-87 diff. It regenerated and pushed the canonical Patch 88 artifact as commit `8d0d8547bf764b39e29d9c005ee02e44eeb36f41` (SHA-256 `f037c3bdca55f561d945ba285f405d2bb333858a0b32e3c21bef0abd9278a87b`). The step's `exit 0` ended only that PowerShell step; subsequent parity then ran against the still-unpatched clean worktree and failed. This is a workflow control-flow defect, not evidence that Patch 89 source files failed to apply. A fresh run on the canonical-artifact head is required.
+- Build Examples #228 (run `51811445196`) reached the main application compile and found three concrete MSVC errors in the new Patch 89 code: `StringFromGUID2` requires a GUID reference, not a pointer; two `makeUtf16` calls passed `std::string` instead of `const char*`. Corrected these exact call sites in the follow-up commit.
+- The Linux management-layer suite passed with the new import-policy tests. No Windows application build or full patch replay is yet accepted.
+- Next gate: run Reliability and Build Examples on the same updated head. Verify canonical Patch 88 replay/parity first, then generated Patch 89 application/parity, and continue through all Windows build/package and Linux sanitizer steps. Patch 89 remains pending.
