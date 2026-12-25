@@ -909,7 +909,105 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	if( FAILED( hr ) )
  	{
  		CString failureSummary = L"Transcription failed.";
-@@ -4365,6 +4853,7 @@
+@@ -3808,9 +4296,9 @@
+ 		transcribeArgs.translate,
+ 		format == eOutputFormat::SubRipWords,
+ 		&newSegmentCallbackStatic,
+-		this,
++		static_cast<WhisperDesktop::IEngineExecutionEvents*>( this ),
+ 		&encoderBeginCallback,
+-		this
++		static_cast<WhisperDesktop::IEngineExecutionEvents*>( this )
+ 	};
+ 	CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
+ 	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+@@ -4051,7 +4539,7 @@
+ fullFileTranscription:
+ 	// VAD is only an optional accelerator. This original full-file Whisper path
+ 	// remains the authority whenever VAD returns no reliable transcription.
+-	sProgressSink progressSink{ &progressCallbackStatic, this };
++	sProgressSink progressSink{ &progressCallbackStatic, static_cast<WhisperDesktop::IEngineExecutionEvents*>( this ) };
+ 	HRESULT transcriptionHr = S_OK;
+ 	if( format == eOutputFormat::SubRipWords )
+ 	{
+@@ -4120,8 +4608,10 @@
+ 
+ HRESULT __cdecl TranscribeDlg::progressCallbackStatic( double p, Whisper::iContext* ctx, void* pv ) noexcept
+ {
+-	TranscribeDlg* dlg = (TranscribeDlg*)pv;
+-	return dlg->progressCallback( p );
++	auto* events = static_cast<WhisperDesktop::IEngineExecutionEvents*>( pv );
++	if( events == nullptr )
++		return E_POINTER;
++	return static_cast<HRESULT>( events->onProgress( p ) );
+ }
+ 
+ namespace
+@@ -4336,26 +4826,52 @@
+ 	return logNewSegments( result, n_new );
+ }
+ 
++std::int32_t TranscribeDlg::onNewSegments( Whisper::iContext* context, std::uint32_t count ) noexcept
++{
++	try { return newSegmentCallback( context, count ); }
++	catch( ... ) { return E_FAIL; }
++}
++
++std::int32_t TranscribeDlg::onProgress( double fraction ) noexcept
++{
++	return progressCallback( fraction );
++}
++
++WhisperDesktop::EngineExecutionState TranscribeDlg::executionState() const noexcept
++{
++	switch( transcribeArgs.visualState.load( std::memory_order_acquire ) )
++	{
++	case eVisualState::Idle: return WhisperDesktop::EngineExecutionState::Idle;
++	case eVisualState::Running: return WhisperDesktop::EngineExecutionState::Running;
++	case eVisualState::Stopping: return WhisperDesktop::EngineExecutionState::Stopping;
++	case eVisualState::Committing: return WhisperDesktop::EngineExecutionState::Committing;
++	default: return WhisperDesktop::EngineExecutionState::Invalid;
++	}
++}
++
+ HRESULT __cdecl TranscribeDlg::newSegmentCallbackStatic( Whisper::iContext* ctx, uint32_t n_new, void* user_data ) noexcept
+ {
+-	TranscribeDlg* dlg = (TranscribeDlg*)user_data;
+-	return dlg->newSegmentCallback( ctx, n_new );
++	auto* events = static_cast<WhisperDesktop::IEngineExecutionEvents*>( user_data );
++	if( events == nullptr )
++		return E_POINTER;
++	return static_cast<HRESULT>( events->onNewSegments( ctx, n_new ) );
+ }
+ 
+ HRESULT __cdecl TranscribeDlg::encoderBeginCallback( Whisper::iContext* ctx, void* user_data ) noexcept
+ {
+-	TranscribeDlg* dlg = (TranscribeDlg*)user_data;
+-	const eVisualState visualState = dlg->transcribeArgs.visualState.load( std::memory_order_acquire );
+-	switch( visualState )
+-	{
+-	case eVisualState::Idle:
++	auto* events = static_cast<WhisperDesktop::IEngineExecutionEvents*>( user_data );
++	if( events == nullptr )
++		return E_POINTER;
++	switch( events->executionState() )
++	{
++	case WhisperDesktop::EngineExecutionState::Idle:
+ 		return E_NOT_VALID_STATE;
+-	case eVisualState::Running:
++	case WhisperDesktop::EngineExecutionState::Running:
+ 		return S_OK;
+-	case eVisualState::Stopping:
++	case WhisperDesktop::EngineExecutionState::Stopping:
+ 		return S_FALSE;
+-	case eVisualState::Committing:
+-		return E_UNEXPECTED;
++	case WhisperDesktop::EngineExecutionState::Committing:
++	case WhisperDesktop::EngineExecutionState::Invalid:
+ 	default:
+ 		return E_UNEXPECTED;
+ 	}
+@@ -4365,6 +4881,7 @@
  {
  	if( transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Idle )
  	{
@@ -917,7 +1015,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		EndDialog( IDCANCEL );
  		return;
  	}
-@@ -4379,6 +4868,8 @@
+@@ -4379,6 +4896,8 @@
  
  	if( res == IDYES )
  	{
@@ -938,18 +1036,19 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
      <ClInclude Include="ModelManagerDlg.h" />
      <ClInclude Include="WindowsModelDownloader.h" />
      <ClInclude Include="CaptureDlg.h" />
-@@ -114,6 +116,10 @@
+@@ -114,6 +116,11 @@
      <ClInclude Include="Utils\PendingState.h" />
      <ClInclude Include="Utils\LanguageDropdown.h" />
      <ClInclude Include="LoadModelDlg.h" />
 +    <ClInclude Include="JobQueue.h" />
 +    <ClInclude Include="QueueDropPolicy.h" />
 +    <ClInclude Include="HeadlessJobRequest.h" />
++    <ClInclude Include="EngineExecutionEvents.h" />
 +    <ClInclude Include="TranscriptionJobRunner.h" />
      <ClInclude Include="TranscribeDlg.h" />
      <ClInclude Include="EngineBackend.h" />
      <ClInclude Include="EngineBackendSelection.h" />
-@@ -129,6 +135,7 @@
+@@ -129,6 +136,7 @@
      <ClInclude Include="TranscribeCppVulkanEngine.h" />
      <ClInclude Include="TranscribeDeviceProbeRunner.h" />
      <ClInclude Include="TranscribeDeviceProbeState.h" />
@@ -969,18 +1068,19 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
      <ClInclude Include="ModelManagerDlg.h"><Filter>Header Files</Filter></ClInclude>
      <ClInclude Include="WindowsModelDownloader.h"><Filter>Header Files</Filter></ClInclude>
      <ClInclude Include="AppState.h">
-@@ -61,6 +63,10 @@
+@@ -61,6 +63,11 @@
      <ClInclude Include="Utils\WTL\atlwinx.h">
        <Filter>Header Files</Filter>
      </ClInclude>
 +    <ClInclude Include="JobQueue.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="QueueDropPolicy.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="HeadlessJobRequest.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="EngineExecutionEvents.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="TranscriptionJobRunner.h"><Filter>Header Files</Filter></ClInclude>
      <ClInclude Include="TranscribeDlg.h">
        <Filter>Header Files</Filter>
      </ClInclude>
-@@ -94,6 +100,9 @@
+@@ -94,6 +101,9 @@
      <ClInclude Include="TranscribeDeviceProbeState.h">
        <Filter>Header Files</Filter>
      </ClInclude>
