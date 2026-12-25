@@ -1470,3 +1470,13 @@ Patch 86 replay failure and correction (2026-12-24)
 - Corrective action: expanded the Patch 88 path manifest with the three missing paths. The current commit contains only path markers for those additional files; the next push-triggered Prepare step must regenerate the actual diffs from the post-Patch-87 worktree, commit the canonical artifact, and exit for a fresh run. Do not treat the marker-only intermediate artifact as accepted.
 - Build Examples [#221](https://github.com/soul7hu/WhisperDesktop/actions/runs/51799048681) was in progress on the superseded `cceebf0` revision at this checkpoint. The next Build Examples run must be checked on the repaired artifact's exact SHA.
 - Patch 88 remains **not accepted**. Acceptance still requires a fresh run to verify the expanded canonical artifact, apply it, pass exact source parity, all Windows regression/build/package checks, Linux sanitizers, and Build Examples on the same resulting commit.
+
+
+## December 25, 2026 — Reliability #600 workflow environment fix
+
+- Reliability [#600](https://github.com/soul7hu/WhisperDesktop/actions/runs/51800539875) passed Linux ASan/UBSan but failed the Windows source-reproduction step with PowerShell error `Join-Path: Cannot bind argument to parameter 'Path' because it is null` at `$env:BUILD_DIR`.
+- Root cause: `BUILD_DIR` was appended to `GITHUB_ENV` at the end of preparation, but it was absent from the subsequent step environment. The parity step independently computes the same runner-temp worktree path, so this dependency was unnecessary there; later Windows build steps also consume `$env:BUILD_DIR`.
+- Correction: define `BUILD_DIR` explicitly at workflow scope from `runner.temp` and `WhisperDesktop-clean-build`, and have parity verification use its local `$buildRoot`. This makes the worktree path explicit for all steps and removes the null lookup.
+- Build Examples [#222](https://github.com/soul7hu/WhisperDesktop/actions/runs/51800539854) passed on `14702bb31694a56e527a8a106d0817be1cf448a6`.
+- The same #600 preparation run also pushed the canonical Patch 88 generated from the expanded five-file path list. Its follow-up reliability run must validate that committed artifact.
+- Patch 88 remains **not accepted** until a fresh reliability run passes source parity, all Windows regression/build/package checks, and Linux sanitizers, with Build Examples green on the same resulting head.

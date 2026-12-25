@@ -18,6 +18,7 @@ permissions:
 env:
   CONFIGURATION: Release
   DOTNET_VERSION: 10.0.404
+  BUILD_DIR: ${{ runner.temp }}\\WhisperDesktop-clean-build
 
 jobs:
   build:
@@ -365,7 +366,7 @@ jobs:
 
           # The build worktree contains temporary patch files and copied docs.
           # Filter by source extension so those helper files do not count as source edits.
-          $buildRoot = Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build'
+          $buildRoot = $env:BUILD_DIR
           if (-not (Test-Path -LiteralPath (Join-Path $buildRoot '.git'))) {
             throw "Clean build worktree is missing or invalid: $buildRoot"
           }
