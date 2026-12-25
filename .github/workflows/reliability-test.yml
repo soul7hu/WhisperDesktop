@@ -110,7 +110,21 @@ jobs:
           }
           function Apply-Patch([string] $path) {
             cmd /c "git apply --ignore-whitespace --check $path"
-            if ($LASTEXITCODE -ne 0) { throw "Patch check failed: $path" }
+            if ($LASTEXITCODE -ne 0) {
+              if ($path -eq 'patches/88-builtin-directcompute-readiness-evidence.patch') {
+                Write-Host 'PATCH 88 DIAGNOSTIC: exact post-Patch-87 TranscribeDlg.cpp context (1-based lines 1360-1465)'
+                $target = Join-Path $buildDir 'Examples/WhisperDesktop/TranscribeDlg.cpp'
+                $sourceLines = Get-Content -LiteralPath $target
+                $first = 1360
+                $last = [Math]::Min(1465, $sourceLines.Count)
+                for ($line = $first; $line -le $last; $line++) {
+                  Write-Host ('{0,5}: {1}' -f $line, $sourceLines[$line - 1])
+                }
+                Write-Host 'PATCH 88 DIAGNOSTIC: TranscribeDlg.cpp hunk headers and bodies'
+                Select-String -Path $path -Pattern '^@@|^[-+ ]' | ForEach-Object { Write-Host $_.Line }
+              }
+              throw "Patch check failed: $path"
+            }
             cmd /c "git apply --ignore-whitespace $path"
             if ($LASTEXITCODE -ne 0) { throw "Patch application failed: $path" }
             Write-Host "Applied: $path"
