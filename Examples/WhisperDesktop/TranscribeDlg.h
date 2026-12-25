@@ -259,6 +259,9 @@ private:
 		uint64_t progressTicks = 0;
 	};
 	TranscribeArgs transcribeArgs;
+	std::int32_t onNewSegments( Whisper::iContext* context, std::uint32_t count ) noexcept override;
+	std::int32_t onProgress( double fraction ) noexcept override;
+	WhisperDesktop::EngineExecutionState executionState() const noexcept override;
 
 	void __stdcall poolCallback() noexcept override final;
 
