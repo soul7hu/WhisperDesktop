@@ -387,7 +387,7 @@ jobs:
           $contentMismatches = @()
           foreach ($relative in $manifest) {
             $prPath = Join-Path $env:GITHUB_WORKSPACE $relative
-            $buildPath = Join-Path $env:BUILD_DIR $relative
+            $buildPath = Join-Path (Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build') $relative
             $prExists = Test-Path -LiteralPath $prPath -PathType Leaf
             $buildExists = Test-Path -LiteralPath $buildPath -PathType Leaf
             if ($prExists -ne $buildExists) {
@@ -435,7 +435,7 @@ jobs:
             foreach ($relative in $contentMismatches) {
               Write-Host "  mismatch: $relative"
               $prPath = Join-Path $env:GITHUB_WORKSPACE $relative
-              $buildPath = Join-Path $env:BUILD_DIR $relative
+              $buildPath = Join-Path (Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build') $relative
               if ((Test-Path -LiteralPath $prPath -PathType Leaf) -and (Test-Path -LiteralPath $buildPath -PathType Leaf)) {
                 $prLines = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($prPath)).TrimStart([char]0xFEFF).Replace(([string][char]13 + [char]10), [string][char]10).Replace([string][char]13, [string][char]10).Split([char]10)
                 $buildLines = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($buildPath)).TrimStart([char]0xFEFF).Replace(([string][char]13 + [char]10), [string][char]10).Replace([string][char]13, [string][char]10).Split([char]10)
@@ -465,7 +465,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Set-Location $env:BUILD_DIR
+          Set-Location (Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build')
           g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -I Examples/WhisperDesktop Tools/SerializerBenchmark/main.cpp -o serializer-benchmark.exe
           if ($LASTEXITCODE -ne 0) { throw 'Serializer benchmark did not compile on Windows.' }
           .\serializer-benchmark.exe 2000 1 3
@@ -525,7 +525,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $upstream = Get-Content (Join-Path $env:GITHUB_WORKSPACE '.github/upstream-sources.json') -Raw | ConvertFrom-Json
           $onnxPin = $upstream.buildPins.onnxRuntime
-          $packageDir = Join-Path $env:BUILD_DIR 'packages\onnxruntime'
+          $packageDir = Join-Path (Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build') 'packages\onnxruntime'
           $extractDir = Join-Path $env:RUNNER_TEMP 'onnxruntime-sdk'
           $archive = Join-Path $env:RUNNER_TEMP ([string]$onnxPin.asset)
           $onnxUrl = "https://github.com/$($onnxPin.repository)/releases/download/v$($onnxPin.version)/$($onnxPin.asset)"
@@ -584,20 +584,20 @@ jobs:
       - name: Compile DirectCompute shaders
         shell: pwsh
         run: |
-          Set-Location $env:BUILD_DIR
+          Set-Location (Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build')
           msbuild ComputeShaders\ComputeShaders.vcxproj /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m
 
       - name: Regenerate embedded shader tables
         shell: pwsh
         run: |
-          Set-Location $env:BUILD_DIR
+          Set-Location (Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build')
           dotnet run --project Tools\CompressShaders\CompressShaders.csproj -c Release
 
       - name: Package complete patched source ZIP
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $root = $env:BUILD_DIR
+          $root = (Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build')
           $stage = Join-Path $env:RUNNER_TEMP 'WhisperDesktop-test-source'
           $zip = Join-Path $root 'WhisperDesktop-test-source.zip'
           Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
@@ -642,7 +642,7 @@ jobs:
       - name: Restore native WebView2 SDK
         shell: pwsh
         run: |
-          Set-Location $env:BUILD_DIR
+          Set-Location (Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build')
           nuget restore Examples\WhisperDesktop\packages.config -PackagesDirectory packages -NonInteractive
           if ($LASTEXITCODE -ne 0) { throw 'NuGet restore for the WebView2 native SDK failed.' }
 
@@ -713,14 +713,14 @@ jobs:
       - name: Build WhisperDesktop and main examples
         shell: pwsh
         run: |
-          Set-Location $env:BUILD_DIR
+          Set-Location (Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build')
           msbuild WhisperCpp.sln /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m '/t:Examples\WhisperDesktop;Examples\main' /p:BuildProjectReferences=true
 
       - name: Build managed interop wrappers
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Set-Location $env:BUILD_DIR
+          Set-Location (Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build')
           nuget restore WhisperPS\WhisperPS.csproj -PackagesDirectory packages -NonInteractive
           if ($LASTEXITCODE -ne 0) { throw 'NuGet restore for WhisperPS failed.' }
           dotnet build WhisperNet\WhisperNet.csproj -c Release
@@ -732,7 +732,7 @@ jobs:
         if: success()
         shell: pwsh
         run: |
-          Copy-Item (Join-Path $env:BUILD_DIR 'WhisperDesktop-test-source.zip') (Join-Path $env:GITHUB_WORKSPACE 'WhisperDesktop-test-source.zip') -Force
+          Copy-Item (Join-Path (Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build') 'WhisperDesktop-test-source.zip') (Join-Path $env:GITHUB_WORKSPACE 'WhisperDesktop-test-source.zip') -Force
 
       - name: Build whisper.cpp Vulkan tool (optional engine)
         # The package works without it: the application then offers no Vulkan engine
@@ -810,8 +810,8 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Set-Location $env:BUILD_DIR
-          $searchRoot = $env:BUILD_DIR
+          Set-Location (Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build')
+          $searchRoot = (Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build')
           $out = Join-Path $env:GITHUB_WORKSPACE 'test-binaries'
           New-Item -ItemType Directory -Force -Path "$out\WhisperDesktop", "$out\main" | Out-Null
           function Find-Binary([string] $name) {
@@ -828,13 +828,13 @@ jobs:
           $dll = Find-Binary 'Whisper.dll'
           Copy-Item $dll "$out\WhisperDesktop\"
           Copy-Item $dll "$out\main\"
-          $projectLicense = Join-Path $env:BUILD_DIR 'LICENSE'
+          $projectLicense = Join-Path (Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build') 'LICENSE'
           if (-not (Test-Path -LiteralPath $projectLicense -PathType Leaf)) {
             throw 'The original MPL-2.0 LICENSE file is missing from the clean build tree.'
           }
           Copy-Item $projectLicense "$out\WhisperDesktop\"
           Copy-Item $projectLicense "$out\main\"
-          Get-ChildItem -LiteralPath (Join-Path $env:BUILD_DIR 'packages\onnxruntime\lib') -Filter '*.dll' -File | Copy-Item -Destination "$out\WhisperDesktop\" -Force
+          Get-ChildItem -LiteralPath (Join-Path (Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build') 'packages\onnxruntime\lib') -Filter '*.dll' -File | Copy-Item -Destination "$out\WhisperDesktop\" -Force
           Copy-Item 'THIRD_PARTY_NOTICES.md' "$out\WhisperDesktop\"
           Copy-Item (Join-Path $env:RUNNER_TEMP 'silero_vad.onnx') "$out\WhisperDesktop\silero_vad.onnx" -Force
           Copy-Item 'Examples/WhisperDesktop/Readme.txt' "$out\WhisperDesktop\Readme.txt" -Force
