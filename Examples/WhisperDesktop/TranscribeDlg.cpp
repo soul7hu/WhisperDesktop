@@ -2449,6 +2449,7 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL
 	transcribeButton.EnableWindow( TRUE );
 	const bool noSpeech = transcribeArgs.noSpeechDetected.load( std::memory_order_relaxed );
 	transcribeArgs.visualState.store( eVisualState::Idle, std::memory_order_relaxed );
+	refreshQueueList();
 
 	if( closeWhenDone )
 	{
