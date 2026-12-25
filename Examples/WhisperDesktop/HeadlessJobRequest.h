@@ -157,7 +157,7 @@ namespace HeadlessJob
 			(void)index;
 			return true;
 		};
-		auto valueFor = [&]( int& index, std::wstring& value ) noexcept -> bool
+		auto valueFor = [&]( int& index, std::wstring& value ) -> bool
 		{
 			if( index + 1 >= argc || argv[ index + 1 ] == nullptr ||
 				startsWithOption( argv[ index + 1 ] ) )
