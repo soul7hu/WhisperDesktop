@@ -1438,3 +1438,14 @@ Sequential hunk isolation shows Patch 88's first four TranscribeDlg.cpp hunks ap
 - Corrected approach: remove the invalid workflow-level variable and stop relying on `GITHUB_ENV` for `BUILD_DIR`. All later path references now derive directly from `$env:RUNNER_TEMP` plus the fixed `WhisperDesktop-clean-build` folder. This is available inside each running step and avoids cross-step environment propagation.
 - The previous #600 root cause remains: `$env:BUILD_DIR` was null in source parity. No source-replay result was established by #600.
 - Patch 88 remains **not accepted**. Validate the corrected workflow on the new head before interpreting any replay/build results.
+
+
+
+## December 25, 2026 — Patch 88 accepted; next roadmap stage
+
+- Patch 88 (built-in DirectCompute readiness evidence) is **accepted** on branch head `a58c4c11b16836d441a5141c438fec7d7d7552f3`.
+- Reliability [#603](https://github.com/soul7hu/WhisperDesktop/actions/runs/51803594343) passed on this exact commit: committed Patch 88 integrity/replay, exact source parity, all Windows portable/DTW/ATL/shader/editor/application/interop/Vulkan CLI/package steps, and Linux ASan/UBSan.
+- Build Examples [#225](https://github.com/soul7hu/WhisperDesktop/actions/runs/51803594305) also passed on the same exact commit. This closes the long-running Patch 88 replay gate; the earlier #599–#602 failures are superseded by this complete green evidence.
+- The final workflow correction replaced all 15 remaining `$env:BUILD_DIR` references with a path derived directly from `$env:RUNNER_TEMP`. No application behavior was changed by that workflow-only correction.
+- **Next roadmap stage:** continue the Model Manager UI/lifecycle work already identified in the December 23 roadmap reconciliation. Audit the current model catalogue, downloader, settings and model-screen flows first; then implement installed-model inventory and explicit Download/Cancel/Use flows, safe managed-only removal/update, and import/verification for local model files. Preserve manually selected model paths, never download silently, and keep model management separate from engine management.
+- Do not begin multi-job queue or drag-and-drop work before the Model Manager lifecycle is complete and validated. Keep the final Windows install/smoke test and physical GPU/real-audio acceptance as separate release gates.

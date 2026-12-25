@@ -1446,3 +1446,14 @@ Sequential hunk isolation shows Patch 88's first four TranscribeDlg.cpp hunks ap
 - Corrected approach: remove the invalid workflow-level variable and stop relying on `GITHUB_ENV` for `BUILD_DIR`. All later path references now derive directly from `$env:RUNNER_TEMP` plus the fixed `WhisperDesktop-clean-build` folder. This is available inside each running step and avoids cross-step environment propagation.
 - The previous #600 root cause remains: `$env:BUILD_DIR` was null in source parity. No source-replay result was established by #600.
 - Patch 88 remains **not accepted**. Validate the corrected workflow on the new head before interpreting any replay/build results.
+
+
+
+## December 25, 2026 — Patch 88 accepted; current handoff
+
+- **Accepted checkpoint:** branch `test/reliability-patches`, commit `a58c4c11b16836d441a5141c438fec7d7d7552f3`.
+- Reliability [#603](https://github.com/soul7hu/WhisperDesktop/actions/runs/51803594343) and Build Examples [#225](https://github.com/soul7hu/WhisperDesktop/actions/runs/51803594305) both completed successfully on the same SHA.
+- Reliability #603 passed committed Patch 88 hash/replay, independent exact source parity, all Windows regression/build/Vulkan/package steps, and Linux ASan/UBSan. Patch 88 is now accepted; the previous pending status is superseded.
+- The final workflow fix removed all remaining `$env:BUILD_DIR` dependencies (15 references) and derives the clean worktree path directly from `$env:RUNNER_TEMP`.
+- **Next work:** begin a source audit for the Model Manager UI/lifecycle, not another engine/readiness patch. Existing catalogue, integrity validation and safe download foundations are present; identify the exact gaps for installed inventory, explicit Download/Cancel/Use, managed-only remove/update, and import/verification of manually selected local models. Preserve manual model paths and do not initiate downloads silently.
+- Keep multi-job queue, drag-and-drop, headless mode, Windows package installation, and physical GPU/real-audio acceptance as later/separate roadmap items. No merge to master or public release is implied by this CI acceptance.

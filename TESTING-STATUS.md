@@ -1488,3 +1488,13 @@ Patch 86 replay failure and correction (2026-12-24)
 - Corrected approach: remove the invalid workflow-level variable and stop relying on `GITHUB_ENV` for `BUILD_DIR`. All later path references now derive directly from `$env:RUNNER_TEMP` plus the fixed `WhisperDesktop-clean-build` folder. This is available inside each running step and avoids cross-step environment propagation.
 - The previous #600 root cause remains: `$env:BUILD_DIR` was null in source parity. No source-replay result was established by #600.
 - Patch 88 remains **not accepted**. Validate the corrected workflow on the new head before interpreting any replay/build results.
+
+
+
+## December 25, 2026 — Patch 88 full validation passed
+
+- Reliability [#603](https://github.com/soul7hu/WhisperDesktop/actions/runs/51803594343) passed on `a58c4c11b16836d441a5141c438fec7d7d7552f3`; both Windows and Linux jobs succeeded. Windows passed committed Patch 88 replay, exact source parity, portable and DTW regressions, ATL lifetime smoke test, Silero VAD validation, DirectCompute shader compilation, transcript-editor checks, app/examples and managed interop builds, both Vulkan CLI builds, and source/binary packaging. Linux ASan/UBSan passed portable, serializer benchmark parity, management-layer, engine-manifest and Stage 3 tests.
+- Build Examples [#225](https://github.com/soul7hu/WhisperDesktop/actions/runs/51803594305) passed on the same exact SHA.
+- **Patch 88 is accepted.** This supersedes all previous entries that left it pending/not accepted.
+- Workflow-only correction in this commit replaced every remaining `$env:BUILD_DIR` reference with `Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build'`; the completed run proves the fix across replay, parity, build and packaging.
+- Next planned implementation is the Model Manager UI/lifecycle audit and incremental implementation. Do not silently download models; preserve manually selected paths; distinguish managed catalogue files from arbitrary user files. Windows installation and real GPU/audio checks remain separate acceptance work.
