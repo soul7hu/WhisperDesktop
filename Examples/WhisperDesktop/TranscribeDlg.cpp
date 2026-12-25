@@ -2534,6 +2534,8 @@ void TranscribeDlg::onTranscribe()
 
 void __stdcall TranscribeDlg::poolCallback() noexcept
 {
+	try
+	{
 	const bool hasOutput = transcribeArgs.format != eOutputFormat::None;
 	WhisperDesktop::OutputTransaction transaction;
 	CAtlFile unusedOutput;
@@ -2621,6 +2623,13 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 		transcribeArgs.errorMessage = L"The transcription job could not be completed.";
 	// The transaction and file handles are destroyed before the UI can close the dialog.
 	PostMessage( WM_CALLBACK_STATUS, (WPARAM)result, (LPARAM)transcribeArgs.jobId );
+	}
+	catch( ... )
+	{
+		jobCoordinator.finishJob( transcribeArgs.jobId, WhisperDesktop::JobState::Failed );
+		transcribeArgs.errorMessage = L"An unexpected error interrupted the transcription job.";
+		PostMessage( WM_CALLBACK_STATUS, (WPARAM)E_FAIL, (LPARAM)transcribeArgs.jobId );
+	}
 }
 
 
