@@ -81,7 +81,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  				plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
 -				transcribeProbePassed );
 +				transcribeProbePassed, builtinDirectComputeConfirmed );
-@@ -1434,7 +1449,11 @@
+@@ -1432,7 +1447,11 @@
  	else if( plan.fallback == WhisperDesktop::EngineFallback::None )
  	{
  		const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
