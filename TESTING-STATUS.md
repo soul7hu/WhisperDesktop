@@ -1758,3 +1758,15 @@ This deliberately does **not** claim the full executor extraction is complete. V
 Reliability [#658](https://github.com/soul7hu/WhisperDesktop/actions/runs/51861951536) failed at the final clean-source replay/parity check. The earlier correction added `Examples/WhisperDesktop/BuiltinWhisperSession.h` to `patches/expected-files.txt`, but the generated Patch 92B2B1 is driven by the path list in `patches/92b2b-engine-execution-context.patch`. That path list did not include the new header, so replay correctly reported the manifest entry as untouched and the replayed file as absent. Root cause: updating the final expected-files manifest alone did not add the new file to the generator's input path set.
 
 Correction: add the complete new-header diff to the Patch 92B2B1 manifest patch. The generator reads its `diff --git` paths, then regenerates exact content from the post-92B2A replay tree to the branch checkout; this should now include the header in generated Patch 92B2B1. Keep the final exact source-parity gate unchanged. Reliability #658 portable tests and ASan/UBSan passed; its Windows replay job failed for this missing-file reason. Build Examples #278 was still running when inspected and must be checked separately. Do not accept the session extraction until both required workflows pass on the same correction SHA.
+
+
+## December 26, 2026 — Patch 92B2B2B session slice validation
+
+Accepted source SHA: `68eb0df01244c99e6ab05486c232a926f754a5c2`.
+
+- Reliability #662 (`51862540595`): **success** on the accepted SHA. Portable tests with AddressSanitizer/UBSan passed; Windows clean replay, exact source parity and validation/build job passed.
+- Build Examples #282 (`51862540587`): **success** on the same SHA. Windows Release x64 app build and packaging passed.
+
+The first `BuiltinWhisperSession` extraction is accepted. Reliability #658 remains recorded as a replay-manifest failure; the correction adds the new header path to the Patch 92B2B1 generator input. The source-parity gate was retained. No physical-GPU or real-audio smoke test is implied by these CI results.
+
+Next: extract the VAD execution branch into a WTL-free built-in executor contract, with explicit cancellation/progress services and typed results. Test detection cancel/failure, no speech, savings-too-small, packed inference failure, no-word result and successful packed inference/timeline remapping. Audio verification, review publication, transcript writing and output transaction remain host-owned for this slice.

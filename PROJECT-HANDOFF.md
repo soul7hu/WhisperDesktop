@@ -1695,3 +1695,16 @@ This deliberately does **not** claim the full executor extraction is complete. V
 Reliability [#658](https://github.com/soul7hu/WhisperDesktop/actions/runs/51861951536) failed at the final clean-source replay/parity check. The earlier correction added `Examples/WhisperDesktop/BuiltinWhisperSession.h` to `patches/expected-files.txt`, but the generated Patch 92B2B1 is driven by the path list in `patches/92b2b-engine-execution-context.patch`. That path list did not include the new header, so replay correctly reported the manifest entry as untouched and the replayed file as absent. Root cause: updating the final expected-files manifest alone did not add the new file to the generator's input path set.
 
 Correction: add the complete new-header diff to the Patch 92B2B1 manifest patch. The generator reads its `diff --git` paths, then regenerates exact content from the post-92B2A replay tree to the branch checkout; this should now include the header in generated Patch 92B2B1. Keep the final exact source-parity gate unchanged. Reliability #658 portable tests and ASan/UBSan passed; its Windows replay job failed for this missing-file reason. Build Examples #278 was still running when inspected and must be checked separately. Do not accept the session extraction until both required workflows pass on the same correction SHA.
+
+
+## December 26, 2026 — Patch 92B2B2B first slice accepted
+
+Current branch head at acceptance: `68eb0df01244c99e6ab05486c232a926f754a5c2`.
+
+Paired exact-SHA validation:
+- Reliability #662: https://github.com/soul7hu/WhisperDesktop/actions/runs/51862540595 — success. Both portable ASan/UBSan and Windows replay/source-parity/build jobs succeeded.
+- Build Examples #282: https://github.com/soul7hu/WhisperDesktop/actions/runs/51862540587 — success. Release x64 app build and package succeeded.
+
+This accepts only the new `BuiltinWhisperSession` lifetime/configuration boundary. It does not complete the dialog-independent built-in executor. Reliability #658's replay failure is resolved by adding `BuiltinWhisperSession.h` to the Patch 92B2B1 generator input patch; the final source-parity check remains intact.
+
+Next implementation slice: extract VAD execution orchestration into a WTL-free built-in executor. Move Silero detection, VAD plan selection, packed Whisper inference, fallback decisions and packed-result timeline restoration. Keep audio-review publication, audio verification, transcript writing and output transaction ownership at the GUI/host boundary for now. Use explicit request/services/result types; cancellation/progress must be supplied by the job host. Preserve all existing policy behavior and add tests for each VAD decision path. Do not move Vulkan, CrispASR or resume workspace ownership in this slice. 92C remains blocked until the complete execution host is implemented and validated. Manual Patch 91 Explorer drag-and-drop smoke test remains outstanding.
