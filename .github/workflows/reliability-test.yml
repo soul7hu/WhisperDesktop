@@ -103,7 +103,7 @@ jobs:
           # The source patch records three base files without an EOF newline.
           # Append the LF byte directly: ReadAllText/WriteAllText strips an existing
           # UTF-8 BOM, but the patch deliberately removes that BOM itself.
-          foreach ($relative in @('Whisper/Whisper/ModelImpl.h', 'Whisper/Whisper/WhisperContext.cpp', 'Whisper/Whisper/WhisperModel.h')) {
+          foreach ($relative in @('Whisper/Whisper/ModelImpl.h', 'Whisper/Whisper/WhisperContext.cpp', 'Whisper/Whisper/WhisperModel.h', 'Examples/WhisperDesktop/TranscribeDlg.h')) {
             $path = Join-Path $buildDir $relative
             $bytes = [IO.File]::ReadAllBytes($path)
             if ($bytes.Length -gt 0 -and $bytes[$bytes.Length - 1] -ne 10) {
