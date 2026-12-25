@@ -23,6 +23,7 @@ Examples/WhisperDesktop/CrispAsrEngineLocator.h
 Examples/WhisperDesktop/CrispAsrOptions.h
 Examples/WhisperDesktop/CrispAsrProcessAdapter.h
 Examples/WhisperDesktop/EngineExecutionEvents.h
+Examples/WhisperDesktop/EngineExecutionContext.h
 Examples/WhisperDesktop/EngineBackend.h
 Examples/WhisperDesktop/EngineBackendSelection.h
 Examples/WhisperDesktop/EngineBinaryIdentity.h

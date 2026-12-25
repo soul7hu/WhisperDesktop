@@ -1696,3 +1696,12 @@ Implementation commits: `8c2b6e1c82347398c5dcdde6cb12a107daa2da34`, `cbca3c8905b
 - Runs #265 and #644 tested the preceding docs commit `e1bdcb3406967d4c42c34575d9dc3338d4131ef3`, not the correction. Exact-head validation remains pending.
 
 Patch 92B2A remains partial: it establishes a host-neutral callback seam, but engine entry points, execution state, output transactions and workspace ownership remain in `TranscribeDlg`. Next after 92B2A acceptance: 92B2B execution-host extraction. Manual Patch 91 Explorer drop test remains pending.
+
+
+## December 25, 2026 — Patch 92B2A accepted; Patch 92B2B execution-context foundation
+
+Paired validation passed on exact commit `68380cd05f7a91619e81d2e46069598819ecb6cc`: Reliability [#647](https://github.com/soul7hu/WhisperDesktop/actions/runs/51848163795) and Build Examples [#268](https://github.com/soul7hu/WhisperDesktop/actions/runs/51848163724). Reliability passed clean patch reconstruction/replay and exact source parity, portable tests and Linux ASan/UBSan, Windows validation, optional engine builds and package checks. Build Examples passed the Windows Release app, classic whisper.cpp Vulkan tool, transcribe.cpp GGUF/Vulkan CLI and release packaging. The previous #646 failure was specifically that Patch 92B2A was not replayed; the corrected workflow now generates and applies it after Patch 92B.
+
+Patch 92B2A is accepted as a callback-seam slice only. The next 92B2B work is deliberately split into verifiable steps. The first step, 92B2B1, adds a WTL-free immutable per-job configuration and a host-owned atomic lifecycle/cancellation/commit context with portable tests. This is a foundation, not the completed execution host: `TranscribeDlg::transcribe()`, `transcribeBuiltin()` and `transcribeVulkan()` remain dialog-owned until later 92B2B extraction slices move the actual engine orchestration and job resources behind host services. Do not mark 92B2B complete or begin 92C headless startup on the strength of 92B2B1 alone.
+
+92B2B1 must pass clean patch replay/source parity, portable and sanitizer tests, Windows app build, both optional Vulkan builds and packaging on the exact same SHA. After acceptance, continue extracting actual built-in and Vulkan execution behind a dialog-independent host while retaining the existing planner/adapters, VAD, audio verification, Vulkan chunk/resume, model restoration, transactional output and one-active-GPU-job rule. CrispASR remains legacy GUI-only.

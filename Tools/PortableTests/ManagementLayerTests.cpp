@@ -4,6 +4,7 @@
 #include "../../Examples/WhisperDesktop/HeadlessJobRequest.h"
 #include "../../Examples/WhisperDesktop/TranscriptionJobRunner.h"
 #include "../../Examples/WhisperDesktop/EngineExecutionEvents.h"
+#include "../../Examples/WhisperDesktop/EngineExecutionContext.h"
 #include "../../Examples/WhisperDesktop/EngineBackend.h"
 #include "../../Examples/WhisperDesktop/EngineBackendSelection.h"
 #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
@@ -673,6 +674,43 @@ static void testTranscriptionJobRunner()
 }
 
 
+static void testEngineExecutionContext()
+{
+	using namespace WhisperDesktop;
+	EngineExecutionConfiguration configuration;
+	configuration.jobId = 42;
+	configuration.inputPath = L"input.wav";
+	configuration.modelPath = L"medium.bin";
+	configuration.backend = EngineExecutionBackend::WhisperCppVulkan;
+	configuration.outputFormat = EngineOutputFormat::SubRip;
+	configuration.useVad = true;
+	EngineExecutionContext context( std::move( configuration ) );
+	CHECK( context.configuration().jobId == 42 );
+	CHECK( context.configuration().inputPath == L"input.wav" );
+	CHECK( context.configuration().backend == EngineExecutionBackend::WhisperCppVulkan );
+	CHECK( context.state() == EngineExecutionState::Idle );
+	CHECK( !context.cancellationRequested() );
+	CHECK( !context.mayPublishOutput() );
+	CHECK( context.start() );
+	CHECK( !context.start() );
+	CHECK( context.state() == EngineExecutionState::Running );
+	CHECK( context.beginCommit() );
+	CHECK( context.state() == EngineExecutionState::Committing );
+	CHECK( context.mayPublishOutput() );
+	CHECK( !context.requestCancellation() );
+
+	EngineExecutionConfiguration cancellableConfiguration;
+	cancellableConfiguration.jobId = 43;
+	EngineExecutionContext cancellable( std::move( cancellableConfiguration ) );
+	CHECK( cancellable.start() );
+	CHECK( cancellable.requestCancellation() );
+	CHECK( cancellable.requestCancellation() );
+	CHECK( cancellable.state() == EngineExecutionState::Stopping );
+	CHECK( cancellable.cancellationRequested() );
+	CHECK( !cancellable.beginCommit() );
+	CHECK( !cancellable.mayPublishOutput() );
+}
+
 class FakeEngineExecutionEvents final : public IEngineExecutionEvents
 {
 public:
@@ -715,6 +753,7 @@ static void testEngineExecutionEventContract()
 
 int main()
 {
+	testEngineExecutionContext();
 	testEngineExecutionEventContract();
 	testTranscriptionJobRunner();
 	testEngineBackendCapabilityContract();

@@ -433,6 +433,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 92B2A.' }
           Write-Host 'Applied generated Patch 92B2A from the exact post-Patch-92B source tree.'
 
+          # Patch 92B2B1 introduces immutable job configuration and host-owned lifecycle state.
+          $generatedPatch92B2B1 = Join-Path $env:RUNNER_TEMP 'patch92b2b1-generated.patch'
+          $generationReport92B2B1 = Join-Path $evidenceDir 'patch92b2b1-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\\92b2b-engine-execution-context.patch') --output $generatedPatch92B2B1 --report $generationReport92B2B1
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 92B2B1 from the exact post-Patch-92B2A source tree.' }
+          Copy-Item $generatedPatch92B2B1 (Join-Path $evidenceDir '92b2b1-generated-from-post92b2a.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch92B2B1
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 92B2B1 does not apply to the clean post-Patch-92B2A worktree.' }
+          git apply --ignore-whitespace $generatedPatch92B2B1
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 92B2B1.' }
+          Write-Host 'Applied generated Patch 92B2B1 from the exact post-Patch-92B2A source tree.'
+
 
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.

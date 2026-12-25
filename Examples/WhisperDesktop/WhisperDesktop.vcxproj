@@ -120,6 +120,7 @@
     <ClInclude Include="QueueDropPolicy.h" />
     <ClInclude Include="HeadlessJobRequest.h" />
     <ClInclude Include="EngineExecutionEvents.h" />
+    <ClInclude Include="EngineExecutionContext.h" />
     <ClInclude Include="TranscriptionJobRunner.h" />
     <ClInclude Include="TranscribeDlg.h" />
     <ClInclude Include="EngineBackend.h" />
