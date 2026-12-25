@@ -673,6 +673,28 @@ static void testTranscriptionJobRunner()
 }
 
 
+class FakeEngineExecutionEvents final : public IEngineExecutionEvents
+{
+public:
+	std::uint32_t lastCount = 0;
+	double lastProgress = 0.0;
+	EngineExecutionState state = EngineExecutionState::Running;
+	std::int32_t segmentResult = 17;
+	std::int32_t progressResult = 23;
+
+	std::int32_t onNewSegments( Whisper::iContext*, std::uint32_t count ) noexcept override
+	{
+		lastCount = count;
+		return segmentResult;
+	}
+	std::int32_t onProgress( double fraction ) noexcept override
+	{
+		lastProgress = fraction;
+		return progressResult;
+	}
+	EngineExecutionState executionState() const noexcept override { return state; }
+};
+
 static void testEngineExecutionEventContract()
 {
 	CHECK( engineCallbackDecision( EngineExecutionState::Running ) == EngineCallbackDecision::Allow );
@@ -680,6 +702,15 @@ static void testEngineExecutionEventContract()
 	CHECK( engineCallbackDecision( EngineExecutionState::Idle ) == EngineCallbackDecision::Reject );
 	CHECK( engineCallbackDecision( EngineExecutionState::Committing ) == EngineCallbackDecision::Reject );
 	CHECK( engineCallbackDecision( EngineExecutionState::Invalid ) == EngineCallbackDecision::Reject );
+
+	FakeEngineExecutionEvents host;
+	CHECK( host.onNewSegments( nullptr, 4 ) == 17 );
+	CHECK( host.lastCount == 4 );
+	CHECK( host.onProgress( 0.75 ) == 23 );
+	CHECK( host.lastProgress == 0.75 );
+	CHECK( host.executionState() == EngineExecutionState::Running );
+	host.state = EngineExecutionState::Stopping;
+	CHECK( engineCallbackDecision( host.executionState() ) == EngineCallbackDecision::Stop );
 }
 
 int main()
