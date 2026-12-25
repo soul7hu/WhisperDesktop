@@ -106,5 +106,55 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  			!transcribeDeviceProbeComplete )
  			status = L"Checking transcribe.cpp Vulkan runtime, driver and GPU device asynchronously...";
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+@@ -129,6 +129,7 @@
+     <ClInclude Include="TranscribeCppVulkanEngine.h" />
+     <ClInclude Include="TranscribeDeviceProbeRunner.h" />
+     <ClInclude Include="TranscribeDeviceProbeState.h" />
++    <ClInclude Include="BuiltinDirectComputeEvidence.h" />
+     <ClInclude Include="BuiltinVadTimeline.h" />
+     <ClInclude Include="BuiltinVadPolicy.h" />
+     <ClInclude Include="BuiltinWhisperAudioBuffer.h" />
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+--- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
++++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+@@ -94,6 +94,9 @@
+     <ClInclude Include="TranscribeDeviceProbeState.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
++    <ClInclude Include="BuiltinDirectComputeEvidence.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
+     <ClInclude Include="BuiltinVadTimeline.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
 diff --git a/Tools/PortableTests/EngineManifestTests.cpp b/Tools/PortableTests/EngineManifestTests.cpp
+--- a/Tools/PortableTests/EngineManifestTests.cpp
++++ b/Tools/PortableTests/EngineManifestTests.cpp
+@@ -2,6 +2,7 @@
+ #include "../../Examples/WhisperDesktop/EngineBinaryIdentity.h"
+ #include "../../Examples/WhisperDesktop/EngineBinaryLocator.h"
+ #include "../../Examples/WhisperDesktop/EngineReadiness.h"
++#include "../../Examples/WhisperDesktop/BuiltinDirectComputeEvidence.h"
+ #include "../../Examples/WhisperDesktop/TranscribeDeviceProbe.h"
+ #include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
+ #include "../../Examples/WhisperDesktop/VulkanProcessOutput.h"
+@@ -349,6 +350,17 @@
+ 		CHECK( failedEvidence.device == EngineReadiness::Evidence::Unknown );
+ 	}
+ 
++	{
++		using WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice;
++		using WhisperDesktop::BuiltinDirectComputeEvidence::gpuImplementation;
++		using WhisperDesktop::BuiltinDirectComputeEvidence::hybridImplementation;
++		CHECK( !confirmsInitializedDevice( false, gpuImplementation ) );
++		CHECK( confirmsInitializedDevice( true, gpuImplementation ) );
++		CHECK( confirmsInitializedDevice( true, hybridImplementation ) );
++		CHECK( !confirmsInitializedDevice( true, 3 ) ); // Reference CPU implementation
++		CHECK( !confirmsInitializedDevice( true, 0 ) ); // Unknown implementation
++	}
++
+ 	std::printf(failures ? "%d engine manifest tests failed\n" : "All engine manifest tests passed\n", failures);
+ 	return failures ? 1 : 0;
+ }
