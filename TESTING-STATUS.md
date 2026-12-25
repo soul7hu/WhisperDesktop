@@ -1213,3 +1213,13 @@ Patch 86 replay failure and correction (2026-12-24)
 - No product logic or portable test behavior changed; only the unified-diff hunk anchor changed. This diagnosis supersedes the earlier #544 note that the old-side context at 1434 matched.
 - Build Examples [#166](https://github.com/soul7hu/WhisperDesktop/actions/runs/51699829636) (head `7bb82e9...`) and [#167](https://github.com/soul7hu/WhisperDesktop/actions/runs/51700227102) (head `6fb83b3bd23e5cb1485af0ff2e3ed003e19e7769`) were still running when checked; the transcribe.cpp Vulkan CLI build was active in both. Record their final outcomes separately; neither validates this correction.
 - Patch 88 remains **pending** until fresh Reliability and Build Examples runs both pass on the same corrected implementation commit.
+
+
+### Patch 88 replay failure — Reliability #546 (2026-12-25)
+
+- Reliability [#546](https://github.com/soul7hu/WhisperDesktop/actions/runs/51701696268), head `2f0eeabd22206c0d587010204eaaae17c1b96e77`, failed in Windows clean replay job `159824391254` at Patch 88, reported as `TranscribeDlg.cpp:1393`. Patches 01–87 had applied; the failure was before Windows compilation. Linux ASan/UBSan job `159824391522` passed.
+- The final Auto-readiness hunk was moved from old line 1434 to old line 1432 (new line 1447) in commit `2f0eeabd...`, but #546 still reports the same failure location at 1393. Therefore that final-hunk anchor was not the cause of the current failure.
+- The workflow's printed post-Patch-87 source and Patch 88 body show the old-side context text for the 1378, 1393, and 1432 hunks matching when compared individually. The exact reason the complete patch fails remains **unresolved**; do not claim a proven line-anchor root cause or make another blind coordinate edit.
+- Added extra failure-only diagnostics to the reliability workflow: verbose `git apply --check` output and a `git apply --recount --check` comparison. These will help distinguish patch parser/count issues from multi-hunk application/offset interactions. No product implementation logic changed in this diagnostic commit.
+- Build Examples [#167](https://github.com/soul7hu/WhisperDesktop/actions/runs/51700227102) and [#168](https://github.com/soul7hu/WhisperDesktop/actions/runs/51701696282) were still running at the last check; both were building the isolated transcribe.cpp Vulkan CLI. Their final outcomes must be checked separately.
+- Patch 88 remains **not accepted**. Next action: inspect the new verbose/recount diagnostics, isolate the failing hunk interaction, and regenerate the patch from the exact clean replay target. Require Reliability and Build Examples both green on the same implementation commit.

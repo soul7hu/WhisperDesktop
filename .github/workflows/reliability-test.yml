@@ -122,6 +122,14 @@ jobs:
                 }
                 Write-Host 'PATCH 88 DIAGNOSTIC: TranscribeDlg.cpp hunk headers and bodies'
                 Select-String -Path $path -Pattern '^@@|^[-+ ]' | ForEach-Object { Write-Host $_.Line }
+                Write-Host 'PATCH 88 DIAGNOSTIC: verbose apply check'
+                $verboseOutput = & git apply --verbose --ignore-whitespace --check $path 2>&1
+                $verboseOutput | ForEach-Object { Write-Host $_ }
+                Write-Host ('PATCH 88 DIAGNOSTIC: verbose exit code {0}' -f $LASTEXITCODE)
+                Write-Host 'PATCH 88 DIAGNOSTIC: recount apply check'
+                $recountOutput = & git apply --recount --ignore-whitespace --check $path 2>&1
+                $recountOutput | ForEach-Object { Write-Host $_ }
+                Write-Host ('PATCH 88 DIAGNOSTIC: recount exit code {0}' -f $LASTEXITCODE)
               }
               throw "Patch check failed: $path"
             }
