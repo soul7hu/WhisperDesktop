@@ -1598,3 +1598,13 @@ Patch 92A has passed its paired final workflows on exact source SHA `c4e92a962af
 The branch then advanced to `1857f21355d47b497500988481a57b715517dba0` with only the canonical Patch 88 artifact changed; no product source changed. This checkpoint updates the handoff before 92B and triggers exact-head validation on the canonicalized branch.
 
 **Next:** Patch 92B extracts a shared runner boundary around existing worker execution, cancellation/commit arbitration, OutputTransaction ownership and progress/result events. Both GUI and headless modes must consume the same runner. Preserve the existing JobCoordinator, EnginePlanner/adapters, Vulkan chunk/resume, audio verification, model restoration and one-active-GPU-job rule. No hidden dialog, duplicate inference implementation, parallel worker or alternate output writer. Begin implementation only after this documentation commit passes both required workflows.
+
+
+## December 25, 2026 — Patch 92B accepted at implementation SHA; exact-head gate queued
+
+Patch 92B implementation commit `65b72c26b42e854fbbb1eb0ea97c8e207c0cd399` passed both paired workflows: Reliability [#638](https://github.com/soul7hu/WhisperDesktop/actions/runs/51844013465) and Build Examples [#259](https://github.com/soul7hu/WhisperDesktop/actions/runs/51844013172). Both runs tested the same exact SHA. The shared runner now owns worker result/lifecycle handling, progress/diagnostic events, cancellation-versus-commit arbitration, OutputTransaction publication, audit-report handling and workspace cleanup. GUI remains the host/event consumer; no headless startup has been added yet.
+
+Current branch head is `bd2b4e1e6511cb760e1c9ffec8a050e5391ba36b`, one commit after the tested implementation. The only intervening change is the automated canonical Patch 88 artifact at `patches/88-builtin-directcompute-readiness-evidence.patch`; GitHub compare confirms no product source changes. The bot push did not trigger CI. This documentation commit is intended to trigger Reliability and Build Examples on the exact current head. Keep 92C blocked until both exact-head workflows pass.
+
+### Next action — Patch 92C
+Add real command-line startup in `wWinMain`, explicit runtime/model initialization and validation, console progress/diagnostics, and deterministic exit codes. One job per process. Route the parsed immutable request through the same shared runner as GUI mode. No hidden dialog, MessageBoxes, model auto-download, silent engine substitution, parallel inference or alternate output writer. Keep saved model settings as defaults and require an explicit path for model override. After 92C, add fake-adapter integration coverage in 92D; manual Explorer drag-and-drop testing remains a separate outstanding Patch 91 UI gate.

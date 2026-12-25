@@ -1586,3 +1586,22 @@ Initial headless scope is one job per process. Batch/multi-file command-line sch
 ### Next step — Patch 92B: extract the shared transcription runner
 
 After the exact-head documentation-validation workflows pass, extract the existing worker execution and output lifecycle behind a reusable runner/host contract. This is a structural extraction, not a second transcription implementation. GUI and future headless mode must both use the same runner, engine planner/adapters, JobCoordinator cancellation/commit arbitration, OutputTransaction publication, audio verification and Vulkan chunk/resume behavior. Preserve one active inference job, the current three-engine first-class policy and legacy GUI-only CrispASR behavior. Introduce a WTL-free job context plus progress/diagnostic/result events; keep HWND notifications in the GUI event consumer only. Add fake/injected-adapter tests for runner success, failure, cancellation, output collision and commit arbitration before wiring headless startup in 92C. Do not instantiate a hidden dialog or bypass the existing worker/transaction safety.
+
+
+## December 25, 2026 — Patch 92B shared transcription runner implementation and validation
+
+Patch 92B extracts a WTL-free shared transcription job runner and routes the existing GUI worker lifecycle through it. The runner owns job lifecycle/result classification, progress and diagnostic event emission, cancellation-versus-commit arbitration, OutputTransaction publication, audit-report handling and workspace cleanup. The GUI remains the event consumer and continues to provide the existing Windows transcription/engine services; this is not a second inference implementation and does not yet add command-line startup.
+
+Implementation source commit: `65b72c26b42e854fbbb1eb0ea97c8e207c0cd399` (the final implementation correction changes the empty-transcript HRESULT to the correct `HRESULT_FROM_WIN32(ERROR_NO_DATA)` value). The implementation introduces `TranscriptionJobRunner.h` and portable management-layer tests for runner outcomes and lifecycle behavior. Existing JobCoordinator, EnginePlanner/adapters, OutputTransaction, audio verification and Vulkan chunk/resume behavior remain the required shared foundations.
+
+Paired CI validation on the exact implementation SHA:
+- Reliability [#638](https://github.com/soul7hu/WhisperDesktop/actions/runs/51844013465) — passed.
+- Build Examples [#259](https://github.com/soul7hu/WhisperDesktop/actions/runs/51844013172) — passed.
+
+Reliability #638 completed the clean patch reconstruction/replay and exact source parity, portable management and runner tests, Linux ASan/UBSan, DTW and ATL checks, DirectCompute/editor checks, Windows app and managed interop builds, optional engine builds and packaging. Build Examples #259 passed the Windows Release application and optional engine build/package checks. Both runs tested `65b72c26b42e854fbbb1eb0ea97c8e207c0cd399`.
+
+After those runs, the branch advanced by one automated canonicalization commit, `bd2b4e1e6511cb760e1c9ffec8a050e5391ba36b`, whose only changed path is `patches/88-builtin-directcompute-readiness-evidence.patch`. GitHub compare confirms it changes no product source. The automated bot push did not trigger a workflow run on that exact head. This handoff commit records the result and triggers paired exact-head validation; do not begin 92C until both workflows pass on the new exact head.
+
+### Next — Patch 92C: real headless startup
+
+Implement the `wWinMain` command-line branch before any dialog is created. Initialize only the runtime services needed for a headless job, resolve saved model/GPU settings or an explicit model override, validate all files and engine prerequisites before starting, and execute one immutable `HeadlessJobRequest` through the same shared runner used by the GUI. Provide console progress/diagnostics and documented deterministic exit codes. Headless mode must not show MessageBoxes, create a hidden dialog, download models automatically, silently change engines or bypass OutputTransaction/JobCoordinator safety. Preserve one active inference job and the three first-class bundled engines. Follow with 92D fake-adapter integration tests and manual Windows/model/GPU/audio validation.
