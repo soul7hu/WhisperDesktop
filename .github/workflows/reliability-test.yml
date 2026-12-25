@@ -297,11 +297,15 @@ jobs:
               Write-Warning 'Branch moved during the repair push; retrying from the new remote tip.'
             }
             if (-not $repairSucceeded) { throw 'Could not push canonical Patch 88 after three latest-tip repair attempts.' }
-            Write-Host 'Patch 88 repair is on the branch. A fresh push-triggered run must validate the committed artifact.'
-            exit 0
+            Write-Host 'Patch 88 repair is committed. Verify and apply the exact committed artifact, then continue this replay.'
+            $committedHashAfterRepair = (Get-FileHash -LiteralPath $committedPatch -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($committedHashAfterRepair -ne $latestGeneratedHash) { throw 'Committed Patch 88 changed after repair; refusing to apply an unverified artifact.' }
+            Apply-Patch 'patches/88-builtin-directcompute-readiness-evidence.patch'
           }
-          Write-Host 'Committed Patch 88 matches the canonical post-Patch-87 diff; applying the committed artifact.'
-          Apply-Patch 'patches/88-builtin-directcompute-readiness-evidence.patch'
+          else {
+            Write-Host 'Committed Patch 88 matches the canonical post-Patch-87 diff; applying the committed artifact.'
+            Apply-Patch 'patches/88-builtin-directcompute-readiness-evidence.patch'
+          }
 
           # Generate Patch 89 against the exact clean post-Patch-88 tree.
           $generatedPatch89 = Join-Path $env:RUNNER_TEMP 'patch89-generated.patch'
