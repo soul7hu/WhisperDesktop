@@ -143,6 +143,7 @@
     <ClInclude Include="BuiltinWhisperAudioBuffer.h" />
     <ClInclude Include="BuiltinWhisperParams.h" />
     <ClInclude Include="BuiltinWhisperSession.h" />
+    <ClInclude Include="BuiltinVadExecutor.h" />
     <ClInclude Include="TranscriptModel.h" />
     <ClInclude Include="TranscriptSerializer.h" />
     <ClInclude Include="TranscriptEditor.h" />

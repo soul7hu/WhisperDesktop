@@ -1770,3 +1770,12 @@ Accepted source SHA: `68eb0df01244c99e6ab05486c232a926f754a5c2`.
 The first `BuiltinWhisperSession` extraction is accepted. Reliability #658 remains recorded as a replay-manifest failure; the correction adds the new header path to the Patch 92B2B1 generator input. The source-parity gate was retained. No physical-GPU or real-audio smoke test is implied by these CI results.
 
 Next: extract the VAD execution branch into a WTL-free built-in executor contract, with explicit cancellation/progress services and typed results. Test detection cancel/failure, no speech, savings-too-small, packed inference failure, no-word result and successful packed inference/timeline remapping. Audio verification, review publication, transcript writing and output transaction remain host-owned for this slice.
+
+
+## December 26, 2026 — Patch 92B2B2B VAD executor extraction (implementation pending CI)
+
+A second extraction slice moves the optional VAD accelerator path from `TranscribeDlg::transcribeBuiltin()` into the WTL-free `BuiltinVadExecutor` contract. The executor owns Silero detection, cancellation classification, speech-plan creation, packed PCM creation, built-in Whisper packed inference, full-file fallback decisions, result ownership, segment/token copying, source-timeline remapping, skipped-silence measurement and uncertain-interval remapping. The returned result retains the COM transcription object because copied segment/token text pointers are owned by that result.
+
+The dialog remains the host: it translates typed fallback reasons into existing user-facing notes, appends uncertain-decode review items, obtains reader duration and timing diagnostics, coordinates audio verification, and serializes the selected output format. Full-file inference, callback routing, Whisper session lifetime, Vulkan/CrispASR paths and output transaction ownership are unchanged. The executor uses the existing loaded Whisper context and GPU path; Silero remains the existing CPU ONNX detector.
+
+Existing Stage 3 portable tests cover VAD policy branches (detection cancellation/failure, no speech, insufficient savings, packed-run cancellation/failure, no-word fallback and successful packed result) plus packed/source timeline mapping, DTW sentinels and uncertain interval mapping. This extraction requires paired Reliability and Build Examples validation on one exact SHA. CI compilation is not a physical GPU/audio smoke test.

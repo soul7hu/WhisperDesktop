@@ -10,6 +10,7 @@
 #include "BuiltinWhisperAudioBuffer.h"
 #include "BuiltinWhisperParams.h"
 #include "BuiltinWhisperSession.h"
+#include "BuiltinVadExecutor.h"
 #include "GgufCli.h"
 #include "CrispAsrCommand.h"
 #include "CrispAsrProcessAdapter.h"
@@ -4428,132 +4429,76 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 
 	if( transcribeArgs.useVad )
 	{
-		const float* const pcm = fullBuffer->getPcmMono();
-		const size_t sampleCount = fullBuffer->countSamples();
-		if( pcm == nullptr || sampleCount == 0 )
-		{
-			transcribeArgs.errorMessage = L"The audio decoder returned an empty PCM buffer.";
-			return E_FAIL;
-		}
+		WhisperDesktop::BuiltinVadExecutor::Result vadResult;
+		CHECK_EX( WhisperDesktop::BuiltinVadExecutor::run(
+			session, fullBuffer, transcribeArgs.pathVadModel,
+			transcribeArgs.cancelRequested, transcribeArgs.progressTicks, vadResult ) );
 
-		std::vector<WhisperDesktop::SpeechRegion> detectedSpeech;
-		std::wstring vadError;
-		const HRESULT vadHr = WhisperDesktop::detectSileroSpeech(
-			transcribeArgs.pathVadModel, pcm, sampleCount, detectedSpeech, vadError,
-			&transcribeArgs.cancelRequested );
-		const auto detectionDecision = WhisperDesktop::BuiltinVadPolicy::afterDetection(
-			transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) ||
-				vadHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ),
-			!FAILED( vadHr ) );
-		if( detectionDecision.action == WhisperDesktop::BuiltinVadPolicy::Action::Cancelled )
+		using VadStatus = WhisperDesktop::BuiltinVadExecutor::Status;
+		using VadNote = WhisperDesktop::BuiltinVadExecutor::Note;
+		if( vadResult.status == VadStatus::Cancelled )
 			return S_OK;
-		if( detectionDecision.reason == WhisperDesktop::BuiltinVadPolicy::Reason::DetectionFailed )
+		if( vadResult.status == VadStatus::FullFileFallback )
 		{
-			// VAD is advisory only: transcribe the original recording, and tell the user
-			transcribeArgs.vadNote = L"Speech detection failed, the whole recording was transcribed";
-			if( !vadError.empty() )
+			switch( vadResult.note )
 			{
-				transcribeArgs.vadNote += L": ";
-				transcribeArgs.vadNote += vadError.c_str();
+			case VadNote::DetectionFailed:
+				transcribeArgs.vadNote = L"Speech detection failed, the whole recording was transcribed";
+				if( !vadResult.detectionError.empty() )
+				{
+					transcribeArgs.vadNote += L": ";
+					transcribeArgs.vadNote += vadResult.detectionError.c_str();
+				}
+				break;
+			case VadNote::NoSpeechDetected:
+				transcribeArgs.vadNote = L"No speech was detected, the whole recording was transcribed";
+				break;
+			case VadNote::SavingsTooSmall:
+				transcribeArgs.vadNote = L"Silence is under 10% of the recording, it was transcribed whole";
+				break;
+			case VadNote::PackedTranscriptionFailed:
+				transcribeArgs.vadNote = L"Transcribing the speech parts failed, the whole recording was transcribed";
+				break;
+			case VadNote::NoWordsInPackedAudio:
+				transcribeArgs.vadNote = L"No words were found in the speech parts, the whole recording was transcribed";
+				break;
+			default:
+				break;
 			}
 			goto fullFileTranscription;
 		}
-		// Cut out only the long silences and transcribe everything else in one pass. A single run
-		// keeps the context between sentences, fills every 30 second window, and a short word
-		// the detector missed stays inside the padding around its neighbours.
-		const std::vector<WhisperDesktop::VadPlan::Chunk> plan = WhisperDesktop::VadPlan::makePlan( detectedSpeech, sampleCount );
-		const auto planDecision = WhisperDesktop::BuiltinVadPolicy::afterPlan(
-			!detectedSpeech.empty(), WhisperDesktop::VadPlan::worthUsing( plan, sampleCount ) );
-		if( planDecision.reason == WhisperDesktop::BuiltinVadPolicy::Reason::NoSpeechDetected )
-		{
-			transcribeArgs.vadNote = L"No speech was detected, the whole recording was transcribed";
-			goto fullFileTranscription;
-		}
-		if( planDecision.reason == WhisperDesktop::BuiltinVadPolicy::Reason::SavingsTooSmall )
-		{
-			transcribeArgs.vadNote = L"Silence is under 10% of the recording, it was transcribed whole";
-			goto fullFileTranscription;
-		}
 
-		const std::vector<float> packed = WhisperDesktop::VadPlan::packAudio( plan, pcm );
-		CComPtr<iAudioBuffer> speechBuffer;
-		CHECK_EX( WhisperDesktop::BuiltinWhisperAudioBuffer::create( packed.data(), packed.size(), 0, speechBuffer ) );
-
-		transcribeArgs.progressTicks = (uint64_t)packed.size() * 10'000'000ULL / vadAudioSampleRate;
-		const HRESULT runHr = context->runFull( fullParams, speechBuffer );
-		transcribeArgs.progressTicks = 0;
-		const auto packedRunDecision = WhisperDesktop::BuiltinVadPolicy::afterPackedRun(
-			transcribeArgs.cancelRequested.load( std::memory_order_relaxed ),
-			runHr != S_FALSE && SUCCEEDED( runHr ) );
-		if( packedRunDecision.reason == WhisperDesktop::BuiltinVadPolicy::Reason::Cancelled )
-			return S_OK;
-		if( packedRunDecision.reason == WhisperDesktop::BuiltinVadPolicy::Reason::PackedTranscriptionFailed )
-		{
-			transcribeArgs.vadNote = L"Transcribing the speech parts failed, the whole recording was transcribed";
-			CHECK_EX( resetContext() );
-			goto fullFileTranscription;
-		}
-
-		CComPtr<iTranscribeResult> part;
-		CHECK_EX( context->getResults( transcribeArgs.resultFlags | eResultFlags::NewObject, &part ) );
-		sTranscribeLength partLength{};
-		CHECK_EX( part->getSize( partLength ) );
-		const bool stopped = transcribeArgs.cancelRequested.load( std::memory_order_relaxed );
-		const auto packedResultDecision = WhisperDesktop::BuiltinVadPolicy::afterPackedResult(
-			stopped, partLength.countSegments > 0 );
-		if( packedResultDecision.reason == WhisperDesktop::BuiltinVadPolicy::Reason::NoWordsInPackedAudio )
-		{
-			// Silero may select music or noise but no words
-			transcribeArgs.vadNote = L"No words were found in the speech parts, the whole recording was transcribed";
-			CHECK_EX( resetContext() );
-			goto fullFileTranscription;
-		}
-
-		// The result is on the packed timeline, move the times back to the original one
-		std::vector<sSegment> allSegments;
-		std::vector<sToken> allTokens;
-		if( partLength.countSegments > 0 )
-			allSegments.assign( part->getSegments(), part->getSegments() + partLength.countSegments );
-		if( partLength.countTokens > 0 && part->getTokens() != nullptr )
-			allTokens.assign( part->getTokens(), part->getTokens() + partLength.countTokens );
-
-		const uint64_t sourceDurationTicks = (uint64_t)sampleCount * 10'000'000ULL / vadAudioSampleRate;
-		WhisperDesktop::BuiltinVadTimeline::remapSegments( allSegments, plan, sourceDurationTicks );
-		WhisperDesktop::BuiltinVadTimeline::remapTokens( allTokens, plan, sourceDurationTicks );
-
-		const size_t removed = sampleCount - std::min( sampleCount, WhisperDesktop::VadPlan::packedLength( plan ) );
-		transcribeArgs.vadNote.Format( L"Speech detection skipped %.0f%% of the recording (silences over 2 seconds)", 100.0 * (double)removed / (double)sampleCount );
-
-		const sTimeInterval* packedUncertain = nullptr;
-		uint32_t packedUncertainCount = 0;
-		CHECK_EX( context->getUncertainIntervals( packedUncertain, packedUncertainCount ) );
-		std::vector<sTimeInterval> sourceUncertain;
-		sourceUncertain.resize( packedUncertainCount );
-		for( uint32_t i = 0; i < packedUncertainCount; ++i ) sourceUncertain[ i ] = packedUncertain[ i ];
-		WhisperDesktop::BuiltinVadTimeline::remapIntervals( sourceUncertain, plan, sourceDurationTicks );
+		transcribeArgs.vadNote.Format(
+			L"Speech detection skipped %.0f%% of the recording (silences over 2 seconds)",
+			vadResult.skippedPercent );
 		appendUncertainIntervalsNote( transcribeArgs.vadNote,
-			sourceUncertain.empty() ? nullptr : sourceUncertain.data(),
-			static_cast<uint32_t>( sourceUncertain.size() ) );
+			vadResult.uncertainIntervals.empty() ? nullptr : vadResult.uncertainIntervals.data(),
+			static_cast<uint32_t>( vadResult.uncertainIntervals.size() ) );
 		appendUncertainReviewIntervals( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
-			transcribeArgs.jobId, sourceUncertain.empty() ? nullptr : sourceUncertain.data(),
-			static_cast<uint32_t>( sourceUncertain.size() ), pcm, sampleCount );
+			transcribeArgs.jobId,
+			vadResult.uncertainIntervals.empty() ? nullptr : vadResult.uncertainIntervals.data(),
+			static_cast<uint32_t>( vadResult.uncertainIntervals.size() ),
+			fullBuffer->getPcmMono(), fullBuffer->countSamples() );
 
 		CHECK_EX( reader->getDuration( transcribeArgs.mediaDuration ) );
 		CHECK_EX( context->timingsPrint() );
 		if( format == eOutputFormat::None )
 			return S_OK;
 
-		const sSegment* outSegments = allSegments.data();
-		size_t outCount = allSegments.size();
-		auditResult( outSegments, outCount, pcm, sampleCount, &detectedSpeech );
-		transcribeArgs.outputUnits = format == eOutputFormat::SubRipWords ? allSegments.size() : outCount;
+		const sSegment* outSegments = vadResult.segments.data();
+		size_t outCount = vadResult.segments.size();
+		auditResult( outSegments, outCount, fullBuffer->getPcmMono(),
+			fullBuffer->countSamples(), &vadResult.detectedSpeech );
+		transcribeArgs.outputUnits = format == eOutputFormat::SubRipWords
+			? vadResult.segments.size() : outCount;
 
 		switch( format )
 		{
 		case eOutputFormat::Text: return writeTextFile( outSegments, outCount, outputFile, false );
 		case eOutputFormat::TextTimestamps: return writeTextFile( outSegments, outCount, outputFile, true );
 		case eOutputFormat::SubRip: return writeSubRip( outSegments, outCount, outputFile );
-		case eOutputFormat::SubRipWords: return writeSubRipWords( allSegments.data(), allSegments.size(), allTokens.data(), outputFile );
+		case eOutputFormat::SubRipWords: return writeSubRipWords(
+			vadResult.segments.data(), vadResult.segments.size(), vadResult.tokens.data(), outputFile );
 		case eOutputFormat::WebVTT: return writeWebVTT( outSegments, outCount, outputFile );
 		default: return E_FAIL;
 		}
