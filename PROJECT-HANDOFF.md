@@ -1626,3 +1626,10 @@ Added `EngineExecutionEvents.h` with the host-neutral `IEngineExecutionEvents` c
 This is the first slice of 92B2, **not completion of the dialog-independent execution host**. The transcription entry point and built-in/Vulkan engine execution methods remain members of `TranscribeDlg`; their job data, output transaction and workspace callbacks remain GUI-owned. Next: 92B2B moves those first-class engine execution paths into a host/context independent of WTL and HWND. Preserve CrispASR only in its legacy manual GUI path.
 
 Current implementation head before handoff: `3fd84a93676ffc54a66a27d2f76919b73cb9fc71`. The initial Reliability #641 attempt on parent `8c2b6e1c` was cancelled by a newer push; Build Examples #262 on that parent had not yet completed at the time of this record. The next paired runs must validate the exact commit including the patch manifest and handoff updates.
+
+
+## December 25, 2026 — 92B2A compiler failure fixed
+
+Build Examples #262 failed because the new `IEngineExecutionEvents` methods were implemented in `TranscribeDlg.cpp` but their declarations were absent from `TranscribeDlg.h`, leaving `TranscribeDlg` abstract. The automated insertion missed the header's CRLF line endings. This was a compile-time integration error, not an engine/runtime failure.
+
+Fixed in `9ff31de8733dd5878c4fcd2e65b141117d2ee529`: added the three override declarations with the file's existing CRLF convention. Reliability #641/#642 were cancelled after newer pushes; Build Examples #262/#263 failed on the missing declarations. Do not mark the slice accepted until paired Reliability and Build Examples pass on the corrected exact head (and the clean patch replay/source parity check includes `92b2-engine-execution-events.patch`).

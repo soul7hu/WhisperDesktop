@@ -1685,3 +1685,14 @@ Patch 92B2A introduces `EngineExecutionEvents.h`, a WTL-free callback contract i
 Implementation commits: `8c2b6e1c82347398c5dcdde6cb12a107daa2da34`, `cbca3c8905bf3c86c231a9f888174f9516169efd`, `3fd84a93676ffc54a66a27d2f76919b73cb9fc71`. Reliability #641 on the first implementation commit was cancelled after a newer push. Build Examples #262 on that same first commit was still running at this checkpoint. The later two commits fixed interface-pointer adjustment and strengthened fake-host tests. No paired green evidence yet exists for the exact current head.
 
 **Do not mark 92B2 complete:** the actual `transcribe()`, built-in engine, Vulkan engine, output transaction, workspace lease and job state still depend on `TranscribeDlg`. This callback seam is 92B2A only. Next is 92B2B: extract those first-class engine paths and their job-scoped context behind a dialog-independent execution host. Keep CrispASR legacy GUI-only. Then run clean patch replay/source parity, portable and sanitizer tests, Windows app build and optional engine/package checks on the exact head. Manual Patch 91 Explorer drag-and-drop smoke test remains outstanding.
+
+
+## December 25, 2026 — Patch 92B2A failure history and correction
+
+- Build Examples [#262](https://github.com/soul7hu/WhisperDesktop/actions/runs/51846603457) failed during the Windows app compile: `TranscribeDlg` was abstract because `onNewSegments`, `onProgress` and `executionState` were implemented but not declared in the class. Root cause was an LF-only scripted insertion against the CRLF `TranscribeDlg.h`; the insertion silently missed.
+- Build Examples #263 was also failed/superseded on the same missing-declaration source state.
+- Reliability #641 and #642 were cancelled after newer pushes; these are cancellations, not test failures.
+- Correction commit: `9ff31de8733dd5878c4fcd2e65b141117d2ee529` inserts all three declarations preserving CRLF.
+- Runs #265 and #644 tested the preceding docs commit `e1bdcb3406967d4c42c34575d9dc3338d4131ef3`, not the correction. Exact-head validation remains pending.
+
+Patch 92B2A remains partial: it establishes a host-neutral callback seam, but engine entry points, execution state, output transactions and workspace ownership remain in `TranscribeDlg`. Next after 92B2A acceptance: 92B2B execution-host extraction. Manual Patch 91 Explorer drop test remains pending.
