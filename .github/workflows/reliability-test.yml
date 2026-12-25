@@ -338,27 +338,39 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 89.' }
           Write-Host 'Applied generated Patch 89 from the exact post-Patch-88 source tree.'
 
-          # Patch 89 restores a legacy bare-CR EOF in TranscribeDlg.h. Normalize it
-          # after Patch 89 so the generated Patch 90 has valid LF-delimited patch records.
-          $queueBaseHeader = Join-Path $buildDir 'Examples\WhisperDesktop\TranscribeDlg.h'
-          $headerBytes = [IO.File]::ReadAllBytes($queueBaseHeader)
-          $normalizedHeader = New-Object System.Collections.Generic.List[byte]
-          for ($i = 0; $i -lt $headerBytes.Length; $i++) {
-            if ($headerBytes[$i] -eq 13) {
-              $normalizedHeader.Add([byte]13)
-              if ($i + 1 -lt $headerBytes.Length -and $headerBytes[$i + 1] -eq 10) {
-                $normalizedHeader.Add([byte]10)
-                $i++
+          # Patch 89 leaves legacy line endings and missing EOF newlines in files
+          # that Patch 90 edits. Normalize only line terminators, preserving all other bytes.
+          $queueBaseFiles = @(
+            'Examples\WhisperDesktop\TranscribeDlg.h',
+            'Examples\WhisperDesktop\Utils\LanguageDropdown.h',
+            'Examples\WhisperDesktop\Utils\LanguageDropdown.cpp',
+            'Examples\WhisperDesktop\Utils\TranslateCheckbox.h',
+            'Examples\WhisperDesktop\Utils\TranslateCheckbox.cpp'
+          )
+          foreach ($relative in $queueBaseFiles) {
+            $queueBasePath = Join-Path $buildDir $relative
+            $sourceBytes = [IO.File]::ReadAllBytes($queueBasePath)
+            $normalizedBytes = New-Object System.Collections.Generic.List[byte]
+            for ($i = 0; $i -lt $sourceBytes.Length; $i++) {
+              if ($sourceBytes[$i] -eq 13) {
+                $normalizedBytes.Add([byte]13)
+                if ($i + 1 -lt $sourceBytes.Length -and $sourceBytes[$i + 1] -eq 10) {
+                  $normalizedBytes.Add([byte]10)
+                  $i++
+                }
+                else {
+                  $normalizedBytes.Add([byte]10)
+                }
               }
               else {
-                $normalizedHeader.Add([byte]10)
+                $normalizedBytes.Add($sourceBytes[$i])
               }
             }
-            else {
-              $normalizedHeader.Add($headerBytes[$i])
+            if ($normalizedBytes.Count -gt 0 -and $normalizedBytes[$normalizedBytes.Count - 1] -ne 10) {
+              $normalizedBytes.Add([byte]10)
             }
+            [IO.File]::WriteAllBytes($queueBasePath, $normalizedBytes.ToArray())
           }
-          [IO.File]::WriteAllBytes($queueBaseHeader, $normalizedHeader.ToArray())
 
           # Generate Patch 90 against the exact clean post-Patch-89 tree.
           $generatedPatch90 = Join-Path $env:RUNNER_TEMP 'patch90-generated.patch'

@@ -710,6 +710,16 @@ int main()
 	CHECK( queue.enqueue( queuedA, rerunId ) && rerunId > queueB );
 	CHECK( queue.pendingCount() == 1 );
 
+	SequentialJobQueue stoppedQueue;
+	std::uint64_t stoppedFirstId = 0;
+	CHECK( stoppedQueue.enqueue( queuedA, stoppedFirstId ) );
+	CHECK( stoppedQueue.start() );
+	QueueItem stoppedActive;
+	CHECK( stoppedQueue.beginNext( stoppedActive ) );
+	CHECK( stoppedQueue.finish( stoppedFirstId, QueueItemState::Stopped, L"Stopped" ) );
+	std::uint64_t stoppedRerunId = 0;
+	CHECK( stoppedQueue.enqueue( queuedA, stoppedRerunId ) );
+
 
 	EngineRequest request;
 	request.useVulkan = true;
