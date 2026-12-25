@@ -1512,3 +1512,34 @@ Sequential hunk isolation shows Patch 88's first four TranscribeDlg.cpp hunks ap
 - The repair commit changed Patch 88's project/filter hunks to the exact current branch versions. That is acceptable for cumulative clean replay: Patch 89/90 then supply their remaining source files and test/UI changes.
 - Corrected the workflow so a successful Patch 88 repair is hash-checked, the exact committed artifact is applied to the clean worktree, and Patch 89/90 generation plus source parity continue in the same run. The normal no-repair path applies the same committed artifact once.
 - Patch 90A remains pending. Require a fresh run to pass committed Patch 88 replay, generated Patch 89 and Patch 90 application, exact source parity, all Windows checks and Linux ASan/UBSan, plus Build Examples on the same SHA.
+
+
+## December 25, 2026 — Patch 90A/90B accepted (authoritative queue checkpoint)
+
+**Branch:** `test/reliability-patches`  
+**Accepted source SHA:** `6cd807a85e9e46ebef6eacd5edc3544455308608`
+
+### Validation evidence
+- Reliability [run #623](https://github.com/soul7hu/WhisperDesktop/actions/runs/51825961626): success on the accepted SHA. Windows clean reconstruction applied Patch 88 plus generated Patches 89 and 90, exact source parity passed, all portable/DTW/ATL/VAD/shader/editor/application/interop checks passed, both Vulkan CLI builds passed, and both source/binary artifacts uploaded. Linux ASan/UBSan passed portable, management-layer, engine-manifest and Stage 3 tests.
+- Build Examples [run #244](https://github.com/soul7hu/WhisperDesktop/actions/runs/51825961625): success on the same accepted SHA. Release x64 application, classic whisper.cpp Vulkan CLI, transcribe.cpp GGUF/Vulkan CLI, package collection and ZIP verification passed.
+- Windows x64 artifact: ID `17865325289`, 39,551,415 bytes, SHA-256 `0a7dc612d1e1d49863f250e3063fd0699ee8ebe3ea84bb8a8eaf08f2e29bac89`.
+- Source artifact: ID `17864559175`, 14,292,366 bytes, SHA-256 `616027caa678aad3596656b4265a430e62e0d4b38c33882ed6bce8e6320d5e17`.
+- Preparation evidence: artifact ID `17863448371`, 116,080 bytes, SHA-256 `0b3947131a423c5a1caa1d8c98c2fce14add32c9d447ece3070a0bb79f8cf42d`. All three artifacts expire January 24, 2027.
+
+### Implemented behavior
+- Patch 90A: WTL-free `SequentialJobQueue` with FIFO activation, immutable copied `QueueJobSpec`, stable queue IDs, one active item, progress updates, Completed/Stopped/Failed/Cancelled terminal states, pending cancellation and duplicate output reservation.
+- Patch 90B: native queue list and Add/Start/Cancel controls; each queued item captures its own input/output, output format, language, translation, engine, VAD enable/model path, audio-verification setting, Vulkan threads/device and replace-output choice. Dispatch restores those settings and calls the existing `onTranscribe()` path.
+- Queue dispatch waits for worker completion synchronization (`work.wait()`) before the UI can start the next item. No parallel GPU jobs or alternate inference path were added.
+- CrispASR is rejected for queue jobs because its full settings snapshot is not in the queue contract; manual legacy CrispASR transcription is unchanged.
+- Output reservations are case-normalized and checked at enqueue. Existing output replacement is explicit; numbered-copy selection is preserved. The normal OutputTransaction remains responsible for final safe publication.
+
+### Failure history and corrections
+- #613: transient Silero VAD model download failure; later workflow retry behavior resolved the network flake.
+- #616: generated Patch 90 was malformed at line 470 because legacy source line endings were not normalized consistently.
+- #617: generated Patch 90 malformed at line 607; #618 and #619 repeated malformed diff generation at line 135; #621 malformed at line 217. Root cause was bare-CR and missing-EOF-newline legacy files touched by the queue UI patch. Workflow preparation now normalizes line terminators/EOF newline for all five affected UI header/source files before generating Patch 90.
+- #620: cancelled when a newer correction push superseded it; no product result should be inferred.
+- #622: clean replay reached independent source parity but found `Examples/WhisperDesktop/Utils/LanguageDropdown.h` missing from `patches/expected-files.txt`. Added it as a separate newline-terminated manifest entry in commit `6cd807a`; #623 passed exact parity.
+- #608: initial Git Data API commit omitted the prior root tree; recovery rebuilt the full tree. #610 exposed a duplicate-output test fixture using the no-output format. #612 exposed a Patch 88 repair control-flow defect. These causes and corrections remain documented in the preceding log.
+
+### Next step — Patch 91
+Implement multi-file Windows Explorer drag-and-drop into this same sequential queue. Supported audio/media files become one immutable queue item each, inheriting the current visible settings. Derive a per-input output filename (input folder when selected, otherwise the selected output directory), use deterministic numbered names for existing or queued collisions, never silently overwrite, reject directories/unsupported files, and impose a bounded per-drop count. Keep CrispASR excluded from queue intake and do not add parallel inference. Add portable policy tests and a Windows UI smoke-test checklist.

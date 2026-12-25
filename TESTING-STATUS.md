@@ -1542,3 +1542,32 @@ Patch 86 replay failure and correction (2026-12-24)
 - The repair commit changed Patch 88's project/filter hunks to the exact current branch versions. That is acceptable for cumulative clean replay: Patch 89/90 then supply their remaining source files and test/UI changes.
 - Corrected the workflow so a successful Patch 88 repair is hash-checked, the exact committed artifact is applied to the clean worktree, and Patch 89/90 generation plus source parity continue in the same run. The normal no-repair path applies the same committed artifact once.
 - Patch 90A remains pending. Require a fresh run to pass committed Patch 88 replay, generated Patch 89 and Patch 90 application, exact source parity, all Windows checks and Linux ASan/UBSan, plus Build Examples on the same SHA.
+
+
+## December 25, 2026 — Patch 90A/90B final validation (accepted)
+
+| Workflow | Run | Exact SHA | Result |
+| --- | --- | --- | --- |
+| Reliability test build | [#623](https://github.com/soul7hu/WhisperDesktop/actions/runs/51825961626) | `6cd807a85e9e46ebef6eacd5edc3544455308608` | Passed |
+| Build Examples | [#244](https://github.com/soul7hu/WhisperDesktop/actions/runs/51825961625) | `6cd807a85e9e46ebef6eacd5edc3544455308608` | Passed |
+
+Reliability #623 passed committed Patch 88 replay, generated Patch 89 and Patch 90 application, exact source parity, portable logic tests, both DTW suites, ATL/CComObject lifetime smoke test, ONNX Runtime/Silero VAD verification, DirectCompute shader compile/regeneration, transcript-editor validation, native application and managed interop builds, classic whisper.cpp Vulkan CLI, transcribe.cpp GGUF/Vulkan CLI, x64 binary collection and both uploads. Linux portable, management-layer, engine-manifest and Stage 3 suites passed under ASan/UBSan. Build Examples #244 independently passed the Release x64 app, both Vulkan CLIs, collection, packaging and ZIP verification on the same SHA.
+
+Artifacts from Reliability #623:
+- Windows x64: ID `17865325289`, 39,551,415 bytes, SHA-256 `0a7dc612d1e1d49863f250e3063fd0699ee8ebe3ea84bb8a8eaf08f2e29bac89`.
+- Patched source: ID `17864559175`, 14,292,366 bytes, SHA-256 `616027caa678aad3596656b4265a430e62e0d4b38c33882ed6bce8e6320d5e17`.
+- Patch 88 preparation evidence: ID `17863448371`, 116,080 bytes, SHA-256 `0b3947131a423c5a1caa1d8c98c2fce14add32c9d447ece3070a0bb79f8cf42d`.
+- Artifacts expire January 24, 2027. Hashes above are GitHub artifact ZIP digests; no claim is made here that the ZIP contents were independently extracted and re-inspected in this turn.
+
+### Failed/superseded attempts during Patch 90B
+- #613 failed at the Silero VAD model download; the portable Linux suite passed. This was a transient external download failure, not a queue test failure.
+- #616 failed because generated Patch 90 was corrupt at line 470.
+- #617, #618, #619 and #621 failed in clean patch preparation because the generated Patch 90 contained malformed diff records (reported at lines 607, 135, 135 and 217). Root cause: bare-CR and missing-final-newline legacy source files in the queue UI path. The workflow was changed to normalize line endings and EOF newline before patch generation.
+- #620 was cancelled by a newer push; it is superseded and not a test failure.
+- #622 failed exact source parity because `LanguageDropdown.h` was absent from the expected-files manifest. Commit `6cd807a` added the missing line; #623 passed.
+- Earlier #608/#610/#612 failures are documented in the Patch 90A recovery log above; none is evidence of a current uncorrected product defect.
+
+**Acceptance:** Patch 90A (queue state) and Patch 90B (native sequential UI/dispatch) are accepted. CI does not establish real-audio quality, Explorer drag-and-drop behavior, physical GPU performance or crash recovery across a full process restart.
+
+### Next implementation stage — Patch 91
+Multi-file Explorer drag-and-drop into the sequential queue. Use the same queue request snapshot and transcription path, deterministic per-input output naming, collision auto-numbering, bounded file count, supported media extension filtering, and no silent overwrite. Keep one active inference job and exclude CrispASR from queued intake. Add portable policy tests and retain a manual Windows Explorer smoke test as a separate acceptance gate.
