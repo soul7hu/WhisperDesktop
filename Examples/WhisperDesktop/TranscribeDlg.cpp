@@ -325,6 +325,7 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 	::EnableWindow( GetDlgItem( IDC_REFINE_TERMS ), appState.model ? TRUE : FALSE );
 	::EnableWindow( GetDlgItem( IDC_CAPTURE ), appState.model ? TRUE : FALSE );
 	updateEngineSelectionControls();
+	refreshQueueList();
 
 	appState.lastScreenSave( SCREEN_TRANSCRIBE );
 	appState.setupIcon( this );
@@ -1664,9 +1665,207 @@ void TranscribeDlg::onCrispAsrOptions()
 	showCrispAsrOptions( appState, m_hWnd );
 }
 
+void TranscribeDlg::refreshQueueList()
+{
+	if( !queueList.IsWindow() ) return;
+	queueList.SendMessage( LB_RESETCONTENT );
+	const auto items = jobQueue.snapshot();
+	for( const auto& item : items )
+	{
+		const wchar_t* state = L"Pending";
+		switch( item.state )
+		{
+		case WhisperDesktop::QueueItemState::Running: state = L"Running"; break;
+		case WhisperDesktop::QueueItemState::Completed: state = L"Completed"; break;
+		case WhisperDesktop::QueueItemState::Stopped: state = L"Stopped"; break;
+		case WhisperDesktop::QueueItemState::Failed: state = L"Failed"; break;
+		case WhisperDesktop::QueueItemState::Cancelled: state = L"Cancelled"; break;
+		default: break;
+		}
+		CString row;
+		row.Format( L"#%llu  %s  —  %s", static_cast<unsigned long long>( item.id ), state, item.request.inputPath.c_str() );
+		queueList.SendMessage( LB_ADDSTRING, 0, reinterpret_cast<LPARAM>( (LPCTSTR)row ) );
+	}
+	const bool idle = transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Idle;
+	::EnableWindow( GetDlgItem( IDC_QUEUE_ADD ), idle ? TRUE : FALSE );
+	::EnableWindow( GetDlgItem( IDC_QUEUE_START ), idle && jobQueue.pendingCount() ? TRUE : FALSE );
+	::EnableWindow( GetDlgItem( IDC_QUEUE_CANCEL ), jobQueue.pendingCount() ? TRUE : FALSE );
+}
+
+void TranscribeDlg::onAddToQueue()
+{
+	if( transcribeArgs.visualState.load( std::memory_order_acquire ) != eVisualState::Idle ) return;
+	CString input;
+	sourceMediaPath.GetWindowText( input );
+	if( input.IsEmpty() || !PathFileExists( input ) )
+	{
+		transcribeError( L"Select an existing input audio file before adding it to the queue.", HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND ) );
+		return;
+	}
+	const auto choice = selectedEngineChoice();
+	if( choice == WhisperDesktop::EngineChoice::CrispAsr )
+	{
+		transcribeError( L"CrispASR queue jobs are not supported yet. Manual single-file transcription remains available." );
+		return;
+	}
+	if( appState.model == nullptr )
+	{
+		transcribeError( L"No Whisper model is loaded. Load a model before adding a queue job." );
+		return;
+	}
+	const uint32_t language = languageSelector.selectedLanguage();
+	const bool translate = cbTranslate.checked();
+	if( isInvalidTranslate( m_hWnd, language, translate ) ) return;
+	const int formatIndex = transcribeOutFormat.GetCurSel();
+	if( formatIndex < 0 )
+	{
+		transcribeError( L"Select an output format before adding the job." );
+		return;
+	}
+	WhisperDesktop::QueueJobSpec request;
+	request.inputPath.assign( (LPCWSTR)input, (size_t)input.GetLength() );
+	request.language = language;
+	request.translate = translate;
+	request.outputFormat = static_cast<std::uint32_t>( formatIndex );
+	request.engineChoice = choice;
+	request.useVad = vadEnabled.GetCheck() == BST_CHECKED;
+	CString vadPath;
+	vadModelPath.GetWindowText( vadPath );
+	request.vadModelPath.assign( (LPCWSTR)vadPath, (size_t)vadPath.GetLength() );
+	if( request.useVad && ( vadPath.IsEmpty() || !PathFileExists( vadPath ) ) )
+	{
+		transcribeError( L"Silero VAD model not found. Select the silero_vad.onnx model file.", HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND ) );
+		return;
+	}
+	if( request.outputFormat != static_cast<std::uint32_t>( eOutputFormat::None ) )
+	{
+		CString output;
+		transcribeOutputPath.GetWindowText( output );
+		if( output.IsEmpty() )
+		{
+			transcribeError( L"Select an output text file before adding the job." );
+			return;
+		}
+		if( PathFileExists( output ) )
+		{
+			CString prompt;
+			prompt.Format( L"The output already exists:\n\n%s\n\nYes: replace it after successful transcription.\nNo: create a numbered copy.\nCancel: do not queue this job.", (LPCTSTR)output );
+			const int answer = MessageBox( prompt, L"Output file already exists", MB_ICONQUESTION | MB_YESNOCANCEL );
+			if( answer == IDYES ) request.replaceOutput = true;
+			else if( answer == IDNO )
+			{
+				CString numbered;
+				if( !chooseUnusedOutputPath( output, numbered ) )
+				{
+					transcribeError( L"Unable to find an unused output filename.", HRESULT_FROM_WIN32( ERROR_FILE_EXISTS ) );
+					return;
+				}
+				output = numbered;
+				transcribeOutputPath.SetWindowText( output );
+			}
+			else return;
+		}
+		request.outputPath.assign( (LPCWSTR)output, (size_t)output.GetLength() );
+		wchar_t fullPath[32768]{};
+		const DWORD fullLength = GetFullPathNameW( output, static_cast<DWORD>( std::size( fullPath ) ), fullPath, nullptr );
+		if( fullLength == 0 || fullLength >= std::size( fullPath ) )
+		{
+			transcribeError( L"Unable to normalize the queued output path.", HRESULT_FROM_WIN32( GetLastError() ) );
+			return;
+		}
+		request.outputPathKey.assign( fullPath, fullLength );
+		CharLowerBuffW( request.outputPathKey.data(), static_cast<DWORD>( request.outputPathKey.size() ) );
+	}
+	const auto profile = WhisperDesktop::resolveVulkanOptionsProfile( choice, inspectWhisperModelFormat( appState.source.path ) );
+	if( const wchar_t* key = WhisperDesktop::vulkanThreadsSettingKey( profile ) )
+		request.vulkanThreads = appState.dwordLoad( key, 0u );
+	if( const wchar_t* key = WhisperDesktop::vulkanDeviceSettingKey( profile ) )
+	{
+		const uint32_t device = appState.dwordLoad( key, 0xFFFFFFFFu );
+		request.vulkanDevice = device == 0xFFFFFFFFu ? -1 : static_cast<int32_t>( device );
+	}
+	std::uint64_t id = 0;
+	if( !jobQueue.enqueue( request, id ) )
+	{
+		transcribeError( L"This job could not be queued. Check its settings and make sure no other queued job uses the same output file.", HRESULT_FROM_WIN32( ERROR_ALREADY_EXISTS ) );
+		return;
+	}
+	refreshQueueList();
+	resultSummary.SetWindowText( L"Job added to the sequential queue. Start Queue when you are ready." );
+}
+
+void TranscribeDlg::onCancelQueuedItem()
+{
+	const int selected = static_cast<int>( queueList.SendMessage( LB_GETCURSEL, 0, 0 ) );
+	if( selected < 0 ) return;
+	const auto items = jobQueue.snapshot();
+	if( static_cast<size_t>( selected ) >= items.size() ) return;
+	if( !jobQueue.cancelPending( items[ static_cast<size_t>( selected ) ].id ) )
+	{
+		transcribeError( L"Only a job that has not started can be cancelled here." );
+		return;
+	}
+	refreshQueueList();
+}
+
+void TranscribeDlg::onStartQueue()
+{
+	if( transcribeArgs.visualState.load( std::memory_order_acquire ) != eVisualState::Idle ) return;
+	if( !jobQueue.start() ) return;
+	startNextQueuedJob();
+}
+
+void TranscribeDlg::startNextQueuedJob()
+{
+	while( transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Idle )
+	{
+		WhisperDesktop::QueueItem item;
+		if( !jobQueue.beginNext( item ) ) { refreshQueueList(); return; }
+		activeQueueItemId = item.id;
+		sourceMediaPath.SetWindowText( item.request.inputPath.c_str() );
+		transcribeOutputPath.SetWindowText( item.request.outputPath.c_str() );
+		transcribeOutFormat.SetCurSel( static_cast<int>( item.request.outputFormat ) );
+		engineSelector.SetCurSel( static_cast<int>( item.request.engineChoice ) );
+		languageSelector.selectLanguage( item.request.language );
+		cbTranslate.setChecked( item.request.translate );
+		vadEnabled.SetCheck( item.request.useVad ? BST_CHECKED : BST_UNCHECKED );
+		vadModelPath.SetWindowText( item.request.vadModelPath.c_str() );
+		queuedReplaceOutput = item.request.replaceOutput;
+		const auto profile = WhisperDesktop::resolveVulkanOptionsProfile(
+			item.request.engineChoice, inspectWhisperModelFormat( appState.source.path ) );
+		if( const wchar_t* key = WhisperDesktop::vulkanThreadsSettingKey( profile ) )
+			appState.dwordStore( key, item.request.vulkanThreads );
+		if( const wchar_t* key = WhisperDesktop::vulkanDeviceSettingKey( profile ) )
+			appState.dwordStore( key, item.request.vulkanDevice < 0 ? 0xFFFFFFFFu : static_cast<uint32_t>( item.request.vulkanDevice ) );
+		updateEngineSelectionControls();
+		refreshQueueList();
+		queueDispatching = true;
+		onTranscribe();
+		queueDispatching = false;
+		if( transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Idle )
+		{
+			jobQueue.finish( activeQueueItemId, WhisperDesktop::QueueItemState::Failed, L"Could not start" );
+			activeQueueItemId = 0;
+			refreshQueueList();
+			continue;
+		}
+		return;
+	}
+}
+
+LRESULT TranscribeDlg::onQueueAdvance( UINT, WPARAM, LPARAM, BOOL& handled )
+{
+	handled = TRUE;
+	startNextQueuedJob();
+	return 0;
+}
+
 void TranscribeDlg::setPending( bool nowPending )
 {
 	pendingState.setPending( nowPending );
+	::EnableWindow( GetDlgItem( IDC_QUEUE_ADD ), nowPending ? FALSE : TRUE );
+	::EnableWindow( GetDlgItem( IDC_QUEUE_START ), nowPending ? FALSE : jobQueue.pendingCount() ? TRUE : FALSE );
+	::EnableWindow( GetDlgItem( IDC_QUEUE_CANCEL ), jobQueue.pendingCount() ? TRUE : FALSE );
 }
 
 void TranscribeDlg::transcribeError( LPCTSTR text, HRESULT hr )
@@ -1992,30 +2191,35 @@ void TranscribeDlg::onTranscribe()
 			transcribeError( L"Please select an output text file" );
 			return;
 		}
-		transcribeArgs.replaceOutput = false;
-		if( PathFileExists( transcribeArgs.pathOutput ) )
+		if( queueDispatching )
+			transcribeArgs.replaceOutput = queuedReplaceOutput;
+		else
 		{
-			CString prompt;
-			prompt.Format(
-				L"The following output file already exists:\n\n%s\n\nYes: replace it after successful transcription.\nNo: create a numbered copy.\nCancel: keep the current file.",
-				(LPCTSTR)transcribeArgs.pathOutput );
-			const int resp = MessageBox(
-				prompt, L"Output file already exists", MB_ICONQUESTION | MB_YESNOCANCEL );
-			if( resp == IDYES )
-				transcribeArgs.replaceOutput = true;
-			else if( resp == IDNO )
+			transcribeArgs.replaceOutput = false;
+			if( PathFileExists( transcribeArgs.pathOutput ) )
 			{
-				CString numberedPath;
-				if( !chooseUnusedOutputPath( transcribeArgs.pathOutput, numberedPath ) )
+				CString prompt;
+				prompt.Format(
+					L"The following output file already exists:\n\n%s\n\nYes: replace it after successful transcription.\nNo: create a numbered copy.\nCancel: keep the current file.",
+					(LPCTSTR)transcribeArgs.pathOutput );
+				const int resp = MessageBox(
+					prompt, L"Output file already exists", MB_ICONQUESTION | MB_YESNOCANCEL );
+				if( resp == IDYES )
+					transcribeArgs.replaceOutput = true;
+				else if( resp == IDNO )
 				{
-					transcribeError( L"Unable to find an unused output filename.", HRESULT_FROM_WIN32( ERROR_FILE_EXISTS ) );
-					return;
+					CString numberedPath;
+					if( !chooseUnusedOutputPath( transcribeArgs.pathOutput, numberedPath ) )
+					{
+						transcribeError( L"Unable to find an unused output filename.", HRESULT_FROM_WIN32( ERROR_FILE_EXISTS ) );
+						return;
+					}
+					transcribeArgs.pathOutput = numberedPath;
+					transcribeOutputPath.SetWindowText( numberedPath );
 				}
-				transcribeArgs.pathOutput = numberedPath;
-				transcribeOutputPath.SetWindowText( numberedPath );
+				else
+					return;
 			}
-			else
-				return;
 		}
 		appState.stringStore( regValOutPath, transcribeArgs.pathOutput );
 	}
@@ -2225,24 +2429,35 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL
 	}
 	work.wait();
 	setPending( false );
+	const HRESULT hr = (HRESULT)wParam;
+	const bool prematurely = ( transcribeArgs.visualState.load( std::memory_order_relaxed ) == eVisualState::Stopping );
+	if( activeQueueItemId != 0 )
+	{
+		const auto terminal = FAILED( hr ) ? WhisperDesktop::QueueItemState::Failed :
+			( prematurely ? WhisperDesktop::QueueItemState::Stopped : WhisperDesktop::QueueItemState::Completed );
+		jobQueue.finish( activeQueueItemId, terminal, terminal == WhisperDesktop::QueueItemState::Completed ? L"Completed" :
+			( terminal == WhisperDesktop::QueueItemState::Stopped ? L"Stopped" : L"Failed" ) );
+		activeQueueItemId = 0;
+		refreshQueueList();
+		if( !closeWhenDone && jobQueue.pendingCount() != 0 ) PostMessage( WM_QUEUE_ADVANCE, 0, 0 );
+	}
 	const bool hasAudioReview = !transcribeArgs.audioReviewItems.empty();
 	reviewAudioButton.EnableWindow( hasAudioReview );
 	reviewAudioButton.ShowWindow( hasAudioReview ? SW_SHOW : SW_HIDE );
 	updateEngineSelectionControls();
 	transcribeButton.SetWindowText( L"Transcribe" );
 	transcribeButton.EnableWindow( TRUE );
-	const bool prematurely = ( transcribeArgs.visualState.load( std::memory_order_relaxed ) == eVisualState::Stopping );
 	const bool noSpeech = transcribeArgs.noSpeechDetected.load( std::memory_order_relaxed );
 	transcribeArgs.visualState.store( eVisualState::Idle, std::memory_order_relaxed );
 
 	if( closeWhenDone )
 	{
 		closeWhenDone = false;
+		jobQueue.cancelPending();
 		EndDialog( IDCANCEL );
 		return 0;
 	}
 
-	const HRESULT hr = (HRESULT)wParam;
 	if( FAILED( hr ) )
 	{
 		CString failureSummary = L"Transcription failed.";
@@ -4384,6 +4599,7 @@ void TranscribeDlg::onWmClose()
 {
 	if( transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Idle )
 	{
+		jobQueue.cancelPending();
 		EndDialog( IDCANCEL );
 		return;
 	}
@@ -4398,6 +4614,8 @@ void TranscribeDlg::onWmClose()
 
 	if( res == IDYES )
 	{
+		jobQueue.cancelPending();
+		refreshQueueList();
 		closeWhenDone = true;
 		if( transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Running )
 			onTranscribe();

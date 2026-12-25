@@ -20,6 +20,7 @@ public:
 
 	// Get the ID of the currently selected language, or UINT_MAX if nothing's selected
 	uint32_t selectedLanguage();
+	bool selectLanguage( uint32_t key );
 
 	// Get the ID of the currently selected language, and store in registry
 	void saveSelection( AppState& state );

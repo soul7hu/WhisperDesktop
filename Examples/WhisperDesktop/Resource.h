@@ -128,6 +128,10 @@
 #define IDC_MM_STATUS                   1117
 #define IDC_MM_PROGRESS_TEXT            1118
 #define IDC_MM_IMPORT                   1119
+#define IDC_QUEUE_LIST                  1120
+#define IDC_QUEUE_ADD                   1121
+#define IDC_QUEUE_START                 1122
+#define IDC_QUEUE_CANCEL                1123
 #define IDC_STATIC                      -1
 
 // Next default values for new objects

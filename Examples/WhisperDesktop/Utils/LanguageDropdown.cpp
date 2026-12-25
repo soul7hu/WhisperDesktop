@@ -81,6 +81,14 @@ uint32_t LanguageDropdown::selectedLanguage()
 	return keys[ cs ];
 }
 
+bool LanguageDropdown::selectLanguage( uint32_t key )
+{
+	auto it = std::find( keys.begin(), keys.end(), key );
+	if( it == keys.end() ) return false;
+	SendMessage( m_hWnd, CB_SETCURSEL, static_cast<WPARAM>( it - keys.begin() ), 0 );
+	return true;
+}
+
 void LanguageDropdown::saveSelection( AppState& state )
 {
 	state.languageWrite( selectedLanguage() );

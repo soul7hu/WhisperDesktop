@@ -13,6 +13,7 @@ public:
 	void initialize( HWND owner, int idc, AppState& state );
 
 	bool checked();
+	void setChecked( bool value );
 
 	void saveSelection( AppState& state );
 };

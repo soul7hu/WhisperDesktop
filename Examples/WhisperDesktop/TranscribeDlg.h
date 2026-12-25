@@ -14,6 +14,7 @@
 #include "Utils/TranslateCheckbox.h"
 #include "Utils/PendingState.h"
 #include "ManagementLayer.h"
+#include "JobQueue.h"
 
 class TranscribeDlg :
 	public CDialogImpl<TranscribeDlg>,
@@ -27,6 +28,7 @@ public:
 	static constexpr UINT WM_CALLBACK_STATUS = WM_APP + 1;
 	static constexpr UINT WM_CALLBACK_STAGE = WM_APP + 2;
 	static constexpr UINT WM_DEVICE_PROBE = WM_APP + 3;
+	static constexpr UINT WM_QUEUE_ADVANCE = WM_APP + 4;
 
 	TranscribeDlg( AppState& app ) : appState( app ) { }
 	~TranscribeDlg();
@@ -43,6 +45,9 @@ public:
 		ON_BUTTON_CLICK( IDC_BROWSE_MEDIA, onBrowseMedia )
 		ON_BUTTON_CLICK( IDC_BROWSE_RESULT, onBrowseOutput )
 		ON_BUTTON_CLICK( IDC_TRANSCRIBE, onTranscribe )
+		ON_BUTTON_CLICK( IDC_QUEUE_ADD, onAddToQueue )
+		ON_BUTTON_CLICK( IDC_QUEUE_START, onStartQueue )
+		ON_BUTTON_CLICK( IDC_QUEUE_CANCEL, onCancelQueuedItem )
 		ON_BUTTON_CLICK( IDC_REFINE_TERMS, onRefineOutput )
 		ON_BUTTON_CLICK( IDC_OPEN_RESULT, onOpenResult )
 		ON_BUTTON_CLICK( IDC_REVIEW_AUDIO, onReviewAudio )
@@ -58,6 +63,7 @@ public:
 		MESSAGE_HANDLER( WM_CALLBACK_STATUS, onCallbackStatus )
 		MESSAGE_HANDLER( WM_CALLBACK_STAGE, onCallbackStage )
 		MESSAGE_HANDLER( WM_DEVICE_PROBE, onDeviceProbeComplete )
+		MESSAGE_HANDLER( WM_QUEUE_ADVANCE, onQueueAdvance )
 		MESSAGE_HANDLER( WM_DESTROY, onDeviceProbeDestroy )
 		MSG_WM_CLOSE( onWmClose )
 	END_MSG_MAP()
@@ -80,10 +86,15 @@ public:
 		DDX_CONTROL_HANDLE( IDC_RESULT_SUMMARY, resultSummary )
 		DDX_CONTROL_HANDLE( IDC_OPEN_RESULT, openResultButton )
 		DDX_CONTROL_HANDLE( IDC_REVIEW_AUDIO, reviewAudioButton )
+		DDX_CONTROL_HANDLE( IDC_QUEUE_LIST, queueList )
 	END_DDX_MAP()
 
 private:
 	WhisperDesktop::JobCoordinator jobCoordinator;
+	WhisperDesktop::SequentialJobQueue jobQueue;
+	std::uint64_t activeQueueItemId = 0;
+	bool queueDispatching = false;
+	bool queuedReplaceOutput = false;
 	PendingState pendingState;
 	bool engineReadinessProbeValid = false;
 	WhisperDesktop::EngineChoice engineReadinessProbeChoice = WhisperDesktop::EngineChoice::Legacy;
@@ -105,16 +116,24 @@ private:
 	bool deferredCallbackStatus = false;
 	WPARAM deferredCallbackResult = 0;
 	void setPending( bool nowPending );
+	void onAddToQueue();
+	void onStartQueue();
+	void onCancelQueuedItem();
+	void refreshQueueList();
+	void startNextQueuedJob();
+	LRESULT onQueueAdvance( UINT, WPARAM, LPARAM, BOOL& );
 	void transcribeError( LPCTSTR text, HRESULT hr = S_FALSE );
 
 	LRESULT OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 
 	void onClose()
 	{
+		jobQueue.cancelPending();
 		ATLVERIFY( EndDialog( IDCANCEL ) );
 	}
 	void onBack()
 	{
+		jobQueue.cancelPending();
 		ATLVERIFY( EndDialog( IDC_BACK ) );
 	}
 
@@ -175,6 +194,7 @@ private:
 	CEdit resultSummary;
 	CButton openResultButton;
 	CButton reviewAudioButton;
+	CWindow queueList;
 	void populateOutputFormats();
 
 	LRESULT onOutFormatChange( UINT, INT, HWND, BOOL& bHandled );
