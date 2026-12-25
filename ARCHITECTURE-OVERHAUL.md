@@ -1449,3 +1449,13 @@ Sequential hunk isolation shows Patch 88's first four TranscribeDlg.cpp hunks ap
 - The final workflow correction replaced all 15 remaining `$env:BUILD_DIR` references with a path derived directly from `$env:RUNNER_TEMP`. No application behavior was changed by that workflow-only correction.
 - **Next roadmap stage:** continue the Model Manager UI/lifecycle work already identified in the December 23 roadmap reconciliation. Audit the current model catalogue, downloader, settings and model-screen flows first; then implement installed-model inventory and explicit Download/Cancel/Use flows, safe managed-only removal/update, and import/verification for local model files. Preserve manually selected model paths, never download silently, and keep model management separate from engine management.
 - Do not begin multi-job queue or drag-and-drop work before the Model Manager lifecycle is complete and validated. Keep the final Windows install/smoke test and physical GPU/real-audio acceptance as separate release gates.
+
+
+## Patch 89 — local model import and integrity verification (implementation submitted; CI pending)
+
+- Add explicit user-initiated import of local GGML `.bin` and GGUF `.gguf` files to the managed Models folder. Import copies the source; it never edits or deletes the original.
+- The importer checks extension against file magic, stages the copy under a unique temporary name, checks cancellation during copy, flushes it, calculates SHA-256, and publishes with a same-directory no-overwrite move. The managed filename contains the full digest, allowing inventory reconstruction without a mutable sidecar.
+- Catalogue models retain pinned publisher-checksum verification. Imported models are explicitly local integrity-only: their recorded digest detects later changes but does not authenticate the publisher, validate the complete model structure, or establish engine compatibility.
+- Model Manager lists catalogue and imported copies; local copies have asynchronous Verify and Use, cancellation-aware import, and managed-copy-only removal with active-model protection. Existing manual Browse remains unchanged.
+- Portable tests cover extension/magic agreement, unsupported formats, digest validation, managed-name generation and parsing. Windows copy, worker lifetime, file-system and UI behavior require the Patch 89 reliability and Build Examples runs. Real GGUF loading remains a separate user-device test.
+- The reliability workflow generates Patch 89 from the exact clean post-Patch-88 worktree using a committed path manifest, rather than manual unified-diff offsets. Acceptance remains pending until replay, exact source parity, all Windows/Linux tests and Build Examples pass on the same SHA.

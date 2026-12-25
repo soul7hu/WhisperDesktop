@@ -1498,3 +1498,12 @@ Patch 86 replay failure and correction (2026-12-24)
 - **Patch 88 is accepted.** This supersedes all previous entries that left it pending/not accepted.
 - Workflow-only correction in this commit replaced every remaining `$env:BUILD_DIR` reference with `Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build'`; the completed run proves the fix across replay, parity, build and packaging.
 - Next planned implementation is the Model Manager UI/lifecycle audit and incremental implementation. Do not silently download models; preserve manually selected paths; distinguish managed catalogue files from arbitrary user files. Windows installation and real GPU/audio checks remain separate acceptance work.
+
+
+## December 25, 2026 — Patch 89 validation pending
+
+- Patch 88 remains accepted on `a58c4c11b16836d441a5141c438fec7d7d7552f3`; its follow-up documentation checkpoint passed Reliability #604 and Build Examples #226 on `8a0bed720894cbe9d5fee6a7a52b5a49ad261ce4`.
+- Patch 89 adds explicit local GGML/GGUF import, managed inventory, asynchronous local integrity verification, and safe managed-copy removal. It adds portable format/magic/digest/name tests and a clean-source generated patch after Patch 88.
+- Validation must prove: generated Patch 89 applies to the clean post-Patch-88 worktree; exact source parity includes every new/modified source path; portable management tests and Linux ASan/UBSan pass; Windows ATL/DTW/shader/editor/application/interop/Vulkan/package checks pass; Build Examples passes on the identical SHA.
+- Local-file validation is intentionally limited to matching extension, recognized header magic and SHA-256 integrity. It is not full GGML/GGUF structural validation, publisher authentication, or an engine-load smoke test. Test the user's Persian GGUF on the target Windows/GPU build separately after CI.
+- **Current status: CI pending.** Do not mark Patch 89 accepted until both workflows are green on one exact commit.

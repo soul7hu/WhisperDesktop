@@ -1457,3 +1457,13 @@ Sequential hunk isolation shows Patch 88's first four TranscribeDlg.cpp hunks ap
 - The final workflow fix removed all remaining `$env:BUILD_DIR` dependencies (15 references) and derives the clean worktree path directly from `$env:RUNNER_TEMP`.
 - **Next work:** begin a source audit for the Model Manager UI/lifecycle, not another engine/readiness patch. Existing catalogue, integrity validation and safe download foundations are present; identify the exact gaps for installed inventory, explicit Download/Cancel/Use, managed-only remove/update, and import/verification of manually selected local models. Preserve manual model paths and do not initiate downloads silently.
 - Keep multi-job queue, drag-and-drop, headless mode, Windows package installation, and physical GPU/real-audio acceptance as later/separate roadmap items. No merge to master or public release is implied by this CI acceptance.
+
+
+## December 25, 2026 — Patch 89 implementation checkpoint
+
+- Starting head: `8a0bed720894cbe9d5fee6a7a52b5a49ad261ce4`; Patch 88 remains accepted and its documentation checkpoint was green in Reliability #604 and Build Examples #226.
+- Patch 89 adds local GGML/GGUF import to Model Manager. The user selects a source file explicitly; the importer copies it to the managed Models directory, checks matching extension/magic, computes SHA-256, and atomically publishes a digest-named managed copy. The source is not modified or deleted.
+- Local imported models are inventory entries reconstructed from their managed filename. Verify and Use rechecks the digest and format header asynchronously. Remove is limited to the managed copy and refuses the active model. Catalogue models continue to use their separate pinned checksum trust path.
+- Important trust boundary: local import verifies integrity against the digest recorded at import time; it does not authenticate the publisher, parse/validate the complete model, or prove that a selected engine can load it. The original manual Browse flow remains available.
+- Added WTL-free policy tests and a deterministic Patch 89 generation step based on the exact post-Patch-88 clean source tree. The generated patch and full source parity are validation requirements.
+- **Status at this checkpoint:** implementation committed for CI validation; no claim of build success or Patch 89 acceptance until Reliability and Build Examples complete on the exact same SHA. If either fails, inspect the failing job and logs, fix the root cause, and rerun.

@@ -280,14 +280,14 @@ LRESULT ModelManagerDlg::OnProgress( UINT, WPARAM wParam, LPARAM lParam, BOOL& )
 		progressBar.SetRange32( 0, 100 );
 		progressBar.SetPos( static_cast<int>( percent ) );
 		CString d = sizeText( done ), t = sizeText( total ), text;
-		text.Format( L"Downloaded %s of %s (%u%%)", d.GetString(), t.GetString(), percent );
+		text.Format( task == Task::Import ? L"Copied %s of %s (%u%%)" : L"Downloaded %s of %s (%u%%)", d.GetString(), t.GetString(), percent );
 		progressText.SetWindowText( text );
 	}
 	else
 	{
 		progressBar.SetMarquee( TRUE, 30 );
 		CString d = sizeText( done ), text;
-		text.Format( L"Downloaded %s (total size unavailable)", d.GetString() );
+		text.Format( task == Task::Import ? L"Copied %s (total size unavailable)" : L"Downloaded %s (total size unavailable)", d.GetString() );
 		progressText.SetWindowText( text );
 	}
 	return 0;
@@ -326,3 +326,27 @@ LRESULT ModelManagerDlg::OnClose( UINT, WPARAM, LPARAM, BOOL& )
 }
 
 void __stdcall ModelManagerDlg::poolCallback() noexcept{try{if(task==Task::Download)downloadResult=WhisperDesktop::WindowsModelDownloader::downloadAndInstall(taskModelId,WhisperDesktop::CancellationToken(cancellationFlag),&ModelManagerDlg::progressCallback,this);else if(task==Task::Import)importResult=WhisperDesktop::WindowsModelImporter::importFile(importSourcePath,WhisperDesktop::CancellationToken(cancellationFlag),&ModelManagerDlg::progressCallback,this);else if(task==Task::VerifyCatalogue){const Record*r=WhisperDesktop::ModelCatalogue::findById(taskModelId);verificationResult=r?WhisperDesktop::WindowsModelDownloader::verifyFile(*r,verificationPath,verifiedBytes,verification):E_INVALIDARG;}else if(task==Task::VerifyLocal)localVerificationResult=WhisperDesktop::WindowsModelImporter::verifyFile(verificationPath,localVerificationDigest,localVerificationFormat,verifiedBytes);else verificationResult=E_UNEXPECTED;}catch(...){verificationResult=E_UNEXPECTED;localVerificationResult=E_UNEXPECTED;importResult.status=ImportStatus::Failed;importResult.error=E_UNEXPECTED;downloadResult.status=Status::Failed;downloadResult.error=E_UNEXPECTED;}if(!PostMessage(WM_MODEL_COMPLETE,0,0))OutputDebugStringW(L"WhisperDesktop Model Manager: unable to post worker completion.\n");}
+
+bool ModelManagerDlg::progressCallback( std::uint64_t received, std::uint64_t expected,
+	bool expectedKnown, void* context ) noexcept
+{
+	ModelManagerDlg& dlg = *static_cast<ModelManagerDlg*>( context );
+	if( dlg.cancellationFlag.load( std::memory_order_acquire ) ) return false;
+	bool post = false;
+	if( expectedKnown && expected )
+	{
+		const int percent = static_cast<int>( ( std::min )( std::uint64_t( 100 ), received * 100 / expected ) );
+		post = dlg.lastProgressPercent.exchange( percent, std::memory_order_relaxed ) != percent;
+	}
+	else
+	{
+		const ULONGLONG now = GetTickCount64();
+		ULONGLONG last = dlg.lastProgressTick.load( std::memory_order_relaxed );
+		if( now >= last + 250 && dlg.lastProgressTick.compare_exchange_strong( last, now, std::memory_order_relaxed ) )
+			post = true;
+	}
+	if( !post ) return !dlg.cancellationFlag.load( std::memory_order_acquire );
+	if( !dlg.PostMessage( WM_MODEL_PROGRESS, static_cast<WPARAM>( received ),
+		expectedKnown ? static_cast<LPARAM>( expected ) : 0 ) ) return false;
+	return !dlg.cancellationFlag.load( std::memory_order_acquire );
+}
