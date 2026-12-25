@@ -1199,3 +1199,12 @@ Reliability #547 confirms that the verbose and recount checks both fail on the A
 ## Patch 88 replay investigation — Reliability #548
 
 Sequential hunk isolation shows Patch 88's first four TranscribeDlg.cpp hunks apply, while the fifth hunk fails even in isolation against the exact post-Patch-87 source. The expected surrounding source statements are present, so the latest correction converts only that insertion to a zero-context hunk at the verified insertion point. This avoids reliance on the failing context block. No product behavior changes. Patch 88 remains pending until clean replay and full Build Examples pass on one commit.
+
+
+### Patch 88 malformed zero-context hunk — Reliability #549 (2026-12-25)
+
+- Reliability [#549](https://github.com/soul7hu/WhisperDesktop/actions/runs/51705176655), head `c3db1e4b3c6e6a788b74c143105d21dc73f9dcda`: Windows clean-replay job `159835763797` failed while parsing Patch 88, before Windows compilation. Linux ASan/UBSan job `159835764214` passed all portable, management-layer, engine-manifest and Stage 3 tests.
+- Exact parser error: `patch fragment without header at patches/88-builtin-directcompute-readiness-evidence.patch:79: @@ -1432,7 +1447,11 @@`. The zero-context hunk header declares four added lines but its body contained five: the four DirectCompute evidence lines plus an unrelated `transcribeProbePassed, builtinDirectComputeConfirmed );` line that belongs to the later readiness-call hunk. This made the next hunk appear inside the prior fragment.
+- Correction: remove only that misplaced fifth line. Keep the zero-context hunk at `@@ -1394,0 +1405,4 @@` with exactly four inserted lines. The later hunk remains responsible for changing the readiness call to pass both `transcribeProbePassed` and `builtinDirectComputeConfirmed`. No application logic or tests changed; this fixes the patch file's structure.
+- Build Examples [#171](https://github.com/soul7hu/WhisperDesktop/actions/runs/51705176700), same head, had completed the main Release x64 app/examples and was building the optional classic whisper.cpp Vulkan tool at last check. Final CLI builds and packaging remain pending.
+- Fresh Reliability and Build Examples runs are required on the corrected commit. Patch 88 remains **not accepted** until both pass on the same commit.
