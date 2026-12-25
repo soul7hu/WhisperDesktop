@@ -108,7 +108,16 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
 --- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
 +++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
-@@ -129,6 +129,7 @@
+@@ -103,6 +103,8 @@
+     <ClInclude Include="AppState.h" />
+     <ClInclude Include="ModelCatalogue.h" />
+     <ClInclude Include="ModelDownloadPolicy.h" />
++    <ClInclude Include="LocalModelImportPolicy.h" />
++    <ClInclude Include="WindowsModelImporter.h" />
+     <ClInclude Include="ModelManagerDlg.h" />
+     <ClInclude Include="WindowsModelDownloader.h" />
+     <ClInclude Include="CaptureDlg.h" />
+@@ -129,6 +131,7 @@
      <ClInclude Include="TranscribeCppVulkanEngine.h" />
      <ClInclude Include="TranscribeDeviceProbeRunner.h" />
      <ClInclude Include="TranscribeDeviceProbeState.h" />
@@ -119,7 +128,16 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 --- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 +++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
-@@ -94,6 +94,9 @@
+@@ -32,6 +32,8 @@
+     </ClInclude>
+     <ClInclude Include="ModelCatalogue.h"><Filter>Header Files</Filter></ClInclude>
+     <ClInclude Include="ModelDownloadPolicy.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="LocalModelImportPolicy.h"><Filter>Header Files</Filter></ClInclude>
++    <ClInclude Include="WindowsModelImporter.h"><Filter>Header Files</Filter></ClInclude>
+     <ClInclude Include="ModelManagerDlg.h"><Filter>Header Files</Filter></ClInclude>
+     <ClInclude Include="WindowsModelDownloader.h"><Filter>Header Files</Filter></ClInclude>
+     <ClInclude Include="AppState.h">
+@@ -94,6 +96,9 @@
      <ClInclude Include="TranscribeDeviceProbeState.h">
        <Filter>Header Files</Filter>
      </ClInclude>
