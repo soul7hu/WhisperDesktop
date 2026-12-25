@@ -2080,3 +2080,11 @@ Next: investigate a source-backed built-in Whisper DirectCompute readiness signa
 - Build Examples #163 (run ID `51697321730`) had passed the main Release x64 application build and was still compiling the optional whisper.cpp Vulkan tool at the last check.
 - Added a workflow-only diagnostic: on Patch 88 check failure, print post-Patch-87 `TranscribeDlg.cpp` lines 1360–1465 and all Patch 88 hunk lines. This will expose the exact replay target and prevent another blind offset edit. No product behavior changed.
 - Patch 88 remains pending. Regenerate its dialog diff against the captured replay target, then require clean replay and complete Build Examples success on the same commit.
+
+
+### Patch 88 exact replay-anchor correction — Reliability #542 (2026-12-25)
+- Reliability #542 (run `51698110603`) failed during clean replay at Patch 88; portable logic tests and Linux ASan/UBSan all passed. The workflow diagnostic printed the actual post-Patch-87 `TranscribeDlg.cpp` source (lines 1360–1465).
+- Exact finding: the first Auto-readiness hunk's first context line is source line 1393 (`const bool transcribeProbePassed...`), not line 1390 (the opening `switch`). Its second context hunk begins at source line 1434 (`const bool transcribeProbePassed...`), not line 1432 (the enclosing `else if`). Previous offsets incorrectly used enclosing block starts.
+- Corrected Patch 88 hunk headers to `@@ -1393,5 +1397,9 @@` and `@@ -1434,7 +1442,11 @@`. New-side positions include the +4 lines inserted by the earlier BuiltinWhisper hunk. No implementation logic changed.
+- Build Examples #164 (run `51698110535`) on diagnostic commit `9ad54af...` was still running when checked; its result must be verified separately and does not validate the corrected patch.
+- Patch 88 remains pending. Require fresh Reliability and Build Examples runs on the corrected patch commit, both passing, before acceptance.
