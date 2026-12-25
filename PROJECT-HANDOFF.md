@@ -1617,3 +1617,12 @@ Patch 92B's paired tests passed on implementation SHA `65b72c26b42e854fbbb1eb0ea
 **Do not start 92C headless startup yet.** The next step is Patch 92B2: extract first-class engine execution into a job-scoped host/context independent of WTL and HWND. Give it host-neutral progress/diagnostic/stage/cancellation events; keep OutputTransaction, JobCoordinator commit arbitration, audio-review publication, Vulkan resume workspace and model restoration in explicit job-scoped ownership. The GUI becomes an event consumer/host adapter. Preserve manual legacy CrispASR GUI behavior but exclude CrispASR from headless first-class engines. No hidden dialog and no second inference implementation.
 
 Current branch head at this handoff update: `20b072a138ee83fc15cba73ecf235e2aedc6f234`. The two Patch 92B workflows passed on parent implementation SHA `65b72c26b42e854fbbb1eb0ea97c8e207c0cd399`; automated canonical Patch 88 artifact and documentation-only commits after that source SHA have not yet been validated on their exact new head. The next code change should trigger a full paired validation; do not treat the documentation commit as tested.
+
+
+## December 25, 2026 — Patch 92B2A callback-boundary implementation
+
+Added `EngineExecutionEvents.h` with the host-neutral `IEngineExecutionEvents` contract. `TranscribeDlg` implements it as the GUI adapter. Whisper built-in segment, encoder-begin and progress callbacks now dispatch through the interface; callback user-data is explicitly converted to the interface subobject pointer to account for multiple inheritance. Added portable fake-host tests for segment/progress forwarding and cancellation/commit state decisions. Registered the new header in the Visual Studio project and filters.
+
+This is the first slice of 92B2, **not completion of the dialog-independent execution host**. The transcription entry point and built-in/Vulkan engine execution methods remain members of `TranscribeDlg`; their job data, output transaction and workspace callbacks remain GUI-owned. Next: 92B2B moves those first-class engine execution paths into a host/context independent of WTL and HWND. Preserve CrispASR only in its legacy manual GUI path.
+
+Current implementation head before handoff: `3fd84a93676ffc54a66a27d2f76919b73cb9fc71`. The initial Reliability #641 attempt on parent `8c2b6e1c` was cancelled by a newer push; Build Examples #262 on that parent had not yet completed at the time of this record. The next paired runs must validate the exact commit including the patch manifest and handoff updates.

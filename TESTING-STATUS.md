@@ -1676,3 +1676,12 @@ This means 92B is an accepted orchestration slice, but not yet sufficient for he
 The current branch advanced beyond the tested implementation through canonical Patch 88 artifact and documentation-only commits. The automated canonicalization commit was a one-file patch-artifact change, but no paired workflows were observed for the later exact branch heads. Validate the next code commit with both Reliability and Build Examples and inspect clean replay/source parity before acceptance. Manual Patch 91 Explorer drag-and-drop smoke test remains outstanding.
 
 **Next milestone:** Patch 92B2 execution-host extraction. 92C command-line startup remains blocked until that host exists and is validated.
+
+
+## December 25, 2026 — Patch 92B2A implementation and validation checkpoint
+
+Patch 92B2A introduces `EngineExecutionEvents.h`, a WTL-free callback contract implemented by `TranscribeDlg`. Built-in Whisper segment, progress and encoder-state callbacks now receive the interface pointer instead of casting their opaque user-data directly to `TranscribeDlg*`. The GUI adapter preserves the existing progress and segment behavior. A fake portable host tests event forwarding and execution-state decisions. The new header is registered in the Windows project and filters.
+
+Implementation commits: `8c2b6e1c82347398c5dcdde6cb12a107daa2da34`, `cbca3c8905bf3c86c231a9f888174f9516169efd`, `3fd84a93676ffc54a66a27d2f76919b73cb9fc71`. Reliability #641 on the first implementation commit was cancelled after a newer push. Build Examples #262 on that same first commit was still running at this checkpoint. The later two commits fixed interface-pointer adjustment and strengthened fake-host tests. No paired green evidence yet exists for the exact current head.
+
+**Do not mark 92B2 complete:** the actual `transcribe()`, built-in engine, Vulkan engine, output transaction, workspace lease and job state still depend on `TranscribeDlg`. This callback seam is 92B2A only. Next is 92B2B: extract those first-class engine paths and their job-scoped context behind a dialog-independent execution host. Keep CrispASR legacy GUI-only. Then run clean patch replay/source parity, portable and sanitizer tests, Windows app build and optional engine/package checks on the exact head. Manual Patch 91 Explorer drag-and-drop smoke test remains outstanding.
