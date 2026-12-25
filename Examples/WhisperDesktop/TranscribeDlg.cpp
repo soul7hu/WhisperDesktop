@@ -34,6 +34,7 @@
 #include "OutputPath.h"
 #include "OutputTransaction.h"
 #include "TranscriptionOutcome.h"
+#include "TranscriptionJobRunner.h"
 #include "TechnicalRefinement.h"
 #include "TranscriptEditor.h"
 #include <deque>
@@ -2533,90 +2534,67 @@ void TranscribeDlg::onTranscribe()
 
 void __stdcall TranscribeDlg::poolCallback() noexcept
 {
-	// Keep every worker-owned resource inside this scope. The UI is notified only after
-	// OutputTransaction has closed and removed any uncommitted staging files.
-	const HRESULT result = [ this ]() noexcept -> HRESULT
+	const bool hasOutput = transcribeArgs.format != eOutputFormat::None;
+	WhisperDesktop::OutputTransaction transaction;
+	CAtlFile unusedOutput;
+	CString finalPath;
+	WhisperDesktop::RunnerServices services;
+	services.beginOutput = [ & ]() -> std::int32_t
 	{
-		const bool hasOutput = transcribeArgs.format != eOutputFormat::None;
-		bool transcriptPublished = false;
-		WhisperDesktop::OutputTransaction transaction;
-		CAtlFile unusedOutput;
-		CString finalPath;
-		HRESULT hr = S_OK;
-
-		try
-		{
-			finalPath = transcribeArgs.pathOutput;
-			transcribeArgs.pathFinalOutput = finalPath;
-			if( hasOutput )
-			{
-				const std::wstring destination( (LPCWSTR)finalPath, (size_t)finalPath.GetLength() );
-				hr = transaction.begin( destination );
-				if( FAILED( hr ) )
-					transcribeArgs.errorMessage = L"Could not create a unique temporary output file.";
-				else
-					transcribeArgs.pathOutput = CString( transaction.stagingPath().c_str() );
-			}
-			if( SUCCEEDED( hr ) )
-				hr = transcribe( hasOutput ? transaction.file() : unusedOutput );
-		}
+		finalPath = transcribeArgs.pathOutput;
+		transcribeArgs.pathFinalOutput = finalPath;
+		if( !hasOutput ) return S_OK;
+		const std::wstring destination( (LPCWSTR)finalPath, (size_t)finalPath.GetLength() );
+		const HRESULT hr = transaction.begin( destination );
+		if( SUCCEEDED( hr ) )
+			transcribeArgs.pathOutput = CString( transaction.stagingPath().c_str() );
+		else
+			transcribeArgs.errorMessage = L"Could not create a unique temporary output file.";
+		return hr;
+	};
+	services.execute = [ & ]() -> std::int32_t
+	{
+		try { return transcribe( hasOutput ? transaction.file() : unusedOutput ); }
 		catch( const std::bad_alloc& )
 		{
-			hr = E_OUTOFMEMORY;
 			transcribeArgs.errorMessage = L"Not enough memory to complete the transcription job.";
+			return E_OUTOFMEMORY;
 		}
 		catch( ... )
 		{
-			hr = E_FAIL;
 			transcribeArgs.errorMessage = L"An unexpected error interrupted the transcription job.";
+			return E_FAIL;
 		}
-
-		// This CAS is the cancellation/commit boundary: Stop wins before this point,
-		// otherwise the UI can no longer cancel the final publication.
-		auto expected = eVisualState::Running;
-		const bool commitPermit = jobCoordinator.beginCommit( transcribeArgs.jobId ) &&
-			transcribeArgs.visualState.compare_exchange_strong(
-				expected, eVisualState::Committing, std::memory_order_acq_rel, std::memory_order_acquire );
-		const bool cancellationWon = transcribeArgs.cancelRequested.load( std::memory_order_acquire );
-		const auto outcome = cancellationWon
-			? WhisperDesktop::TranscriptionOutcome::Stopped
-			: ( commitPermit ? WhisperDesktop::classifyTranscriptionOutcome( SUCCEEDED( hr ), false )
-				: WhisperDesktop::TranscriptionOutcome::Failed );
-		if( commitPermit )
-			PostMessage( WM_CALLBACK_STAGE, transcribeStageCommitting, (LPARAM)transcribeArgs.jobId );
-
-		if( hasOutput )
+	};
+	services.outputUnits = [ & ] { return transcribeArgs.outputUnits; };
+	services.publishOutput = [ & ]( bool replaceExisting ) -> std::int32_t
+	{
+		const HRESULT hr = transaction.publishTranscript( replaceExisting );
+		if( FAILED( hr ) )
+			transcribeArgs.errorMessage = L"Transcription finished, but the completed output could not be published.";
+		return hr;
+	};
+	services.publishAudit = [ & ]() -> std::int32_t
+	{
+		const HRESULT hr = transaction.publishAuditReport();
+		if( FAILED( hr ) )
 		{
-			const WhisperDesktop::TranscriptionResult result{ outcome, transcribeArgs.outputUnits };
-			if( WhisperDesktop::shouldPublish( result ) )
-			{
-				const HRESULT publishHr = transaction.publishTranscript( transcribeArgs.replaceOutput );
-				if( FAILED( publishHr ) )
-				{
-					hr = publishHr;
-					transcribeArgs.errorMessage = L"Transcription finished, but the completed output could not be published.";
-				}
-				else
-				{
-					transcriptPublished = true;
-					const HRESULT auditHr = transaction.publishAuditReport();
-					if( FAILED( auditHr ) )
-					{
-						if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"\n";
-						transcribeArgs.vadNote += L"Warning: the transcript was saved, but its audio-verification report could not be published.";
-					}
-				}
-			}
-			else if( outcome == WhisperDesktop::TranscriptionOutcome::Completed )
-			{
-				hr = HRESULT_FROM_WIN32( ERROR_NO_DATA );
-				transcribeArgs.errorMessage = L"No transcript cues were produced. No output file was published, and any existing transcript was preserved.";
-			}
-			else if( outcome == WhisperDesktop::TranscriptionOutcome::Stopped )
-				hr = S_OK;
-
-			transcribeArgs.pathOutput = finalPath;
+			if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"\n";
+			transcribeArgs.vadNote += L"Warning: the transcript was saved, but its audio-verification report could not be published.";
 		}
+		return hr;
+	};
+	services.onCommitBoundary = [ & ]()
+	{
+		auto expected = eVisualState::Running;
+		transcribeArgs.visualState.compare_exchange_strong(
+			expected, eVisualState::Committing, std::memory_order_acq_rel, std::memory_order_acquire );
+		PostMessage( WM_CALLBACK_STAGE, transcribeStageCommitting, (LPARAM)transcribeArgs.jobId );
+	};
+	services.releaseResources = [ & ]( bool transcriptPublished )
+	{
+		if( hasOutput )
+			transcribeArgs.pathOutput = finalPath;
 		if( resumeWorkspaceLease != INVALID_HANDLE_VALUE )
 		{
 			WhisperDesktop::JobWorkspace::releaseLease( resumeWorkspaceLease );
@@ -2624,15 +2602,24 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 				WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( resumeWorkspaceDirectory );
 			resumeWorkspaceDirectory.clear();
 		}
-		const WhisperDesktop::JobState terminal = outcome == WhisperDesktop::TranscriptionOutcome::Completed
-			? WhisperDesktop::JobState::Completed :
-			( outcome == WhisperDesktop::TranscriptionOutcome::Stopped
-				? WhisperDesktop::JobState::Stopped : WhisperDesktop::JobState::Failed );
-		jobCoordinator.finishJob( transcribeArgs.jobId, terminal );
-		return hr;
-	}();
-
-	// The transaction and file handles have been destroyed before the UI can close the dialog.
+	};
+	services.onEvent = [ & ]( const WhisperDesktop::JobEvent& event )
+	{
+		if( event.kind == WhisperDesktop::JobEventKind::Diagnostic &&
+			transcribeArgs.errorMessage.IsEmpty() && event.message == "transcription produced no output cues" )
+			transcribeArgs.errorMessage = L"No transcript cues were produced. No output file was published, and any existing transcript was preserved.";
+	};
+	const WhisperDesktop::RunnerResult run = WhisperDesktop::TranscriptionJobRunner::run(
+		jobCoordinator, transcribeArgs.jobId, WhisperDesktop::CancellationToken( transcribeArgs.cancelRequested ),
+		hasOutput, transcribeArgs.replaceOutput, services );
+	HRESULT result = static_cast<HRESULT>( run.code );
+	if( run.status == WhisperDesktop::RunnerStatus::Stopped )
+		result = S_OK;
+	else if( run.status == WhisperDesktop::RunnerStatus::Failed && SUCCEEDED( result ) )
+		result = E_FAIL;
+	if( FAILED( result ) && transcribeArgs.errorMessage.IsEmpty() )
+		transcribeArgs.errorMessage = L"The transcription job could not be completed.";
+	// The transaction and file handles are destroyed before the UI can close the dialog.
 	PostMessage( WM_CALLBACK_STATUS, (WPARAM)result, (LPARAM)transcribeArgs.jobId );
 }
 

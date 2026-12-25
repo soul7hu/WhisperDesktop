@@ -407,6 +407,19 @@ jobs:
           git apply --ignore-whitespace $generatedPatch92
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 92A.' }
           Write-Host 'Applied generated Patch 92A from the exact post-Patch-91 source tree.'
+          
+          # Patch 92B extracts the shared WTL-free execution/commit lifecycle.
+          $generatedPatch92B = Join-Path $env:RUNNER_TEMP 'patch92b-generated.patch'
+          $generationReport92B = Join-Path $evidenceDir 'patch92b-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\\92b-shared-transcription-runner.patch') --output $generatedPatch92B --report $generationReport92B
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 92B from the exact post-Patch-92A source tree.' }
+          Copy-Item $generatedPatch92B (Join-Path $evidenceDir '92b-generated-from-post92a.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch92B
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 92B does not apply to the clean post-Patch-92A worktree.' }
+          git apply --ignore-whitespace $generatedPatch92B
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 92B.' }
+          Write-Host 'Applied generated Patch 92B from the exact post-Patch-92A source tree.'
+
 
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.

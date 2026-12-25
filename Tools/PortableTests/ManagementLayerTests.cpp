@@ -2,6 +2,7 @@
 #include "../../Examples/WhisperDesktop/JobQueue.h"
 #include "../../Examples/WhisperDesktop/QueueDropPolicy.h"
 #include "../../Examples/WhisperDesktop/HeadlessJobRequest.h"
+#include "../../Examples/WhisperDesktop/TranscriptionJobRunner.h"
 #include "../../Examples/WhisperDesktop/EngineBackend.h"
 #include "../../Examples/WhisperDesktop/EngineBackendSelection.h"
 #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
@@ -547,8 +548,133 @@ static void testEngineBackendCapabilityContract()
 	CHECK( evaluate( EngineFamily::BuiltinWhisper, ComputeBackend::DirectCompute, linux, ready ) == Readiness::Unsupported );
 }
 
+
+static void testTranscriptionJobRunner()
+{
+	const auto start = []( JobCoordinator& coordinator, std::atomic<bool>& cancel )
+	{
+		const JobHandle handle = coordinator.beginJob( cancel );
+		CHECK( handle );
+		CHECK( coordinator.transition( handle.id, JobState::Running ) );
+		return handle;
+	};
+
+	// Success publishes the staged transcript, then treats audit publication as optional.
+	{
+		JobCoordinator coordinator; std::atomic<bool> cancel{ false };
+		const JobHandle job = start( coordinator, cancel );
+		int begins = 0, executes = 0, publishes = 0, audits = 0, releases = 0;
+		bool releasedAsPublished = false, commitCallback = false;
+		RunnerServices services;
+		services.beginOutput = [&] { ++begins; return 0; };
+		services.execute = [&] { ++executes; return 0; };
+		services.outputUnits = [] { return std::size_t( 4 ); };
+		services.publishOutput = [&]( bool replace ) { CHECK( !replace ); ++publishes; return 0; };
+		services.publishAudit = [&] { ++audits; return static_cast<std::int32_t>( 0x80070005u ); };
+		services.onCommitBoundary = [&] { commitCallback = true; };
+		services.releaseResources = [&]( bool published ) { ++releases; releasedAsPublished = published; };
+		const RunnerResult result = TranscriptionJobRunner::run(
+			coordinator, job.id, job.cancellation, true, false, services );
+		CHECK( result.status == RunnerStatus::Completed && result.code == 0 );
+		CHECK( result.transcriptPublished && result.auditWarning );
+		CHECK( begins == 1 && executes == 1 && publishes == 1 && audits == 1 );
+		CHECK( releases == 1 && releasedAsPublished && commitCallback );
+		CHECK( coordinator.snapshot().state == JobState::Completed );
+	}
+
+	// Execution failure never enters publication and releases the uncommitted workspace.
+	{
+		JobCoordinator coordinator; std::atomic<bool> cancel{ false };
+		const JobHandle job = start( coordinator, cancel );
+		int publishes = 0, releases = 0;
+		RunnerServices services;
+		services.beginOutput = [] { return 0; };
+		services.execute = [] { return static_cast<std::int32_t>( 0x80004005u ); };
+		services.outputUnits = [] { return std::size_t( 2 ); };
+		services.publishOutput = [&]( bool ) { ++publishes; return 0; };
+		services.releaseResources = [&]( bool published ) { CHECK( !published ); ++releases; };
+		const RunnerResult result = TranscriptionJobRunner::run(
+			coordinator, job.id, job.cancellation, true, false, services );
+		CHECK( result.status == RunnerStatus::Failed && result.code < 0 );
+		CHECK( publishes == 0 && releases == 1 );
+		CHECK( coordinator.snapshot().state == JobState::Failed );
+	}
+
+	// A stop accepted during execution wins before the commit boundary.
+	{
+		JobCoordinator coordinator; std::atomic<bool> cancel{ false };
+		const JobHandle job = start( coordinator, cancel );
+		int publishes = 0, commits = 0, releases = 0;
+		RunnerServices services;
+		services.beginOutput = [] { return 0; };
+		services.execute = [&] { CHECK( coordinator.requestCancel( job.id ) ); return 0; };
+		services.outputUnits = [] { return std::size_t( 1 ); };
+		services.publishOutput = [&]( bool ) { ++publishes; return 0; };
+		services.onCommitBoundary = [&] { ++commits; };
+		services.releaseResources = [&]( bool published ) { CHECK( !published ); ++releases; };
+		const RunnerResult result = TranscriptionJobRunner::run(
+			coordinator, job.id, job.cancellation, true, false, services );
+		CHECK( result.status == RunnerStatus::Stopped && result.code == 0 );
+		CHECK( publishes == 0 && commits == 0 && releases == 1 );
+		CHECK( coordinator.snapshot().state == JobState::Stopped );
+	}
+
+	// A destination collision/failure from the transaction host is terminal and does not overwrite.
+	{
+		JobCoordinator coordinator; std::atomic<bool> cancel{ false };
+		const JobHandle job = start( coordinator, cancel );
+		int releases = 0;
+		RunnerServices services;
+		services.beginOutput = [] { return 0; };
+		services.execute = [] { return 0; };
+		services.outputUnits = [] { return std::size_t( 3 ); };
+		services.publishOutput = []( bool ) { return static_cast<std::int32_t>( 0x80070050u ); };
+		services.publishAudit = [] { CHECK( false ); return 0; };
+		services.releaseResources = [&]( bool published ) { CHECK( !published ); ++releases; };
+		const RunnerResult result = TranscriptionJobRunner::run(
+			coordinator, job.id, job.cancellation, true, false, services );
+		CHECK( result.status == RunnerStatus::Failed && result.code < 0 );
+		CHECK( !result.transcriptPublished && releases == 1 );
+		CHECK( coordinator.snapshot().state == JobState::Failed );
+	}
+
+	// Empty output is rejected; no-output mode still completes without opening a transaction.
+	{
+		JobCoordinator coordinator; std::atomic<bool> cancel{ false };
+		const JobHandle job = start( coordinator, cancel );
+		int publishes = 0, begins = 0, releases = 0;
+		RunnerServices services;
+		services.execute = [] { return 0; };
+		services.beginOutput = [&] { ++begins; return 0; };
+		services.outputUnits = [] { return std::size_t( 0 ); };
+		services.publishOutput = [&]( bool ) { ++publishes; return 0; };
+		services.releaseResources = [&]( bool ) { ++releases; };
+		const RunnerResult empty = TranscriptionJobRunner::run(
+			coordinator, job.id, job.cancellation, true, false, services );
+		CHECK( empty.status == RunnerStatus::Failed && empty.code < 0 );
+		CHECK( publishes == 0 && releases == 1 );
+	}
+	{
+		JobCoordinator coordinator; std::atomic<bool> cancel{ false };
+		const JobHandle job = start( coordinator, cancel );
+		int begins = 0, publishes = 0, releases = 0;
+		RunnerServices services;
+		services.beginOutput = [&] { ++begins; return 0; };
+		services.execute = [] { return 0; };
+		services.publishOutput = [&]( bool ) { ++publishes; return 0; };
+		services.releaseResources = [&]( bool published ) { CHECK( !published ); ++releases; };
+		const RunnerResult noOutput = TranscriptionJobRunner::run(
+			coordinator, job.id, job.cancellation, false, false, services );
+		CHECK( noOutput.status == RunnerStatus::Completed && noOutput.code == 0 );
+		CHECK( begins == 0 && publishes == 0 && releases == 1 );
+		CHECK( coordinator.snapshot().state == JobState::Completed );
+	}
+}
+
+
 int main()
 {
+	testTranscriptionJobRunner();
 	testEngineBackendCapabilityContract();
 
 	testModelDownloadPolicy();
