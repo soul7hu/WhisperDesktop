@@ -1189,3 +1189,8 @@ Correction commit `78da9c7adf6d0aaca0e769ad9c48552851188da5` splits that change 
 - Added extra failure-only diagnostics to the reliability workflow: verbose `git apply --check` output and a `git apply --recount --check` comparison. These will help distinguish patch parser/count issues from multi-hunk application/offset interactions. No product implementation logic changed in this diagnostic commit.
 - Build Examples [#167](https://github.com/soul7hu/WhisperDesktop/actions/runs/51700227102) and [#168](https://github.com/soul7hu/WhisperDesktop/actions/runs/51701696282) were still running at the last check; both were building the isolated transcribe.cpp Vulkan CLI. Their final outcomes must be checked separately.
 - Patch 88 remains **not accepted**. Next action: inspect the new verbose/recount diagnostics, isolate the failing hunk interaction, and regenerate the patch from the exact clean replay target. Require Reliability and Build Examples both green on the same implementation commit.
+
+
+## Patch 88 replay investigation update — 2026-12-25
+
+Reliability #547 confirms that the verbose and recount checks both fail on the Auto-readiness hunk at `TranscribeDlg.cpp:1393`. The exact expected context is visible in the post-Patch-87 source, but this alone does not establish that the hunk applies correctly after earlier Patch 88 hunks. The next step is sequential hunk isolation on the exact replay target. This is diagnostic work only; Patch 88 remains pending and Stage 2/3 progression is blocked until clean replay and full Windows build pass on one commit.
