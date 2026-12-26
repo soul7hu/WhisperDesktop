@@ -4201,7 +4201,6 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 	using namespace Whisper;
 	reportStage( WhisperDesktop::BuiltinWhisperHostStage::Starting );
 
-
 	const WhisperDesktop::BuiltinWhisperParams::Configuration fullParamsConfig{
 		transcribeArgs.language,
 		transcribeArgs.translate,
@@ -4284,7 +4283,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 			return;
 		}
 
-		postJobStage( transcribeStageVerifyingAudio );
+		reportStage( WhisperDesktop::BuiltinWhisperHostStage::VerifyingAudio );
 		const auto report = WhisperDesktop::BuiltinWhisperAudioVerifier::verifyWithBuiltinWhisper( cues, pcm, samples, appState.model, transcribeArgs.language,
 			transcribeArgs.translate, transcribeArgs.cancelRequested, speech );
 		appendAudioReviewReport( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,

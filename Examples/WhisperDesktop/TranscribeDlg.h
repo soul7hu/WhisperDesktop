@@ -24,7 +24,8 @@ class TranscribeDlg :
 	public CDialogImpl<TranscribeDlg>,
 	public CWinDataExchange<TranscribeDlg>,
 	public iThreadPoolCallback,
-	public WhisperDesktop::IEngineExecutionEvents
+	public WhisperDesktop::IEngineExecutionEvents,
+	public WhisperDesktop::IBuiltinWhisperHostServices
 {
 	AppState& appState;
 
