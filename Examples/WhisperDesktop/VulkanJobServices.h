@@ -1,0 +1,174 @@
+#pragma once
+#include "BuiltinWhisperAudioVerifier.h"
+#include "BuiltinWhisperHostServices.h"
+#include "EngineExecutionEvents.h"
+#include "ExternalProcessRunner.h"
+#include "ManagementLayer.h"
+#include "TranscriptionReviewHost.h"
+#include "VulkanAudioInputHost.h"
+#include "VulkanExecutionHost.h"
+#include "VulkanOutputCoordinator.h"
+#include "../../Whisper/API/iModel.h"
+#include <atlbase.h>
+#include <atlfile.h>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <new>
+#include <string>
+#include <utility>
+#include <vector>
+namespace WhisperDesktop
+{
+	class IVulkanModelSession
+	{
+	public:
+		virtual HRESULT reloadModel( Whisper::iModel** model ) noexcept = 0;
+		virtual void releaseModel() noexcept = 0;
+		virtual Whisper::iModel* currentModel() noexcept = 0;
+	protected:
+		virtual ~IVulkanModelSession() = default;
+	};
+	// Owns all non-UI services for one Vulkan job through output publication and cleanup.
+	class VulkanJobServices final : public IBuiltinWhisperHostServices
+	{
+	public:
+		using TranscriptWriter = std::function<HRESULT(
+			const std::vector<VulkanOutputReview::Cue>&, VulkanOutputCoordinator::OutputFormat)>;
+	private:
+		IVulkanModelSession& modelSession_;
+		std::atomic<bool>& cancellationFlag_;
+		CancellationToken cancellation_;
+		IEngineExecutionEvents* events_ = nullptr;
+		std::uint64_t jobId_ = 0;
+		std::uint32_t language_ = 0;
+		bool translate_ = false;
+		std::uint64_t progressTicks_ = 0;
+		CComPtr<IUnknown> audioReaderOwner_;
+		CComPtr<IUnknown> fullBufferOwner_;
+		std::shared_ptr<TranscriptionReviewHost> reviewHost_;
+		TranscriptWriter transcriptWriter_;
+		static std::int32_t runProcess(
+			const std::wstring& command, const std::wstring& directory,
+			const CancellationToken& cancellation, std::uint32_t& childExitCode,
+			const VulkanEngineProcess::LineHandler& onLine ) noexcept
+		{
+			const std::atomic<bool>* cancelFlag = cancellation.nativeFlag();
+			if( cancelFlag == nullptr ) return static_cast<std::int32_t>( E_POINTER );
+			try
+			{
+				DWORD nativeExitCode = 0;
+				const HRESULT hr = ExternalProcess::runHiddenProcess(
+					command, directory.c_str(), *cancelFlag, nativeExitCode, onLine );
+				childExitCode = static_cast<std::uint32_t>( nativeExitCode );
+				return static_cast<std::int32_t>( hr );
+			}
+			catch( ... ) { return static_cast<std::int32_t>( E_FAIL ); }
+		}
+		static std::int32_t readOutput( const std::wstring& path, std::string& contents ) noexcept
+		{
+			try
+			{
+				CAtlFile file;
+				HRESULT hr = file.Create( path.c_str(), GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING );
+				if( FAILED( hr ) ) return static_cast<std::int32_t>( hr );
+				ULONGLONG size = 0;
+				hr = file.GetSize( size );
+				if( FAILED( hr ) ) return static_cast<std::int32_t>( hr );
+				if( size > 512ull * 1024 * 1024 )
+					return static_cast<std::int32_t>( HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE ) );
+				try { contents.resize( static_cast<std::size_t>( size ) ); }
+				catch( const std::bad_alloc& ) { return static_cast<std::int32_t>( E_OUTOFMEMORY ); }
+				if( size != 0 )
+				{
+					hr = file.Read( contents.data(), static_cast<DWORD>( size ) );
+					if( FAILED( hr ) ) { contents.clear(); return static_cast<std::int32_t>( hr ); }
+				}
+				return static_cast<std::int32_t>( S_OK );
+			}
+			catch( ... ) { contents.clear(); return static_cast<std::int32_t>( E_FAIL ); }
+		}
+		void reportEngineStage( EngineExecutionStage stage ) noexcept
+		{
+			if( events_ != nullptr ) events_->onStage( stage, jobId_ );
+		}
+		static HRESULT __cdecl progressCallbackStatic( double fraction, Whisper::iContext*, void* pv ) noexcept
+		{
+			auto* events = static_cast<IEngineExecutionEvents*>( pv );
+			return events != nullptr ? static_cast<HRESULT>( events->onProgress( fraction ) ) : S_OK;
+		}
+	public:
+		VulkanJobServices( IVulkanModelSession& modelSession, std::atomic<bool>& cancellationFlag,
+			IEngineExecutionEvents* events, std::uint64_t jobId, std::uint32_t language, bool translate )
+			: modelSession_( modelSession ), cancellationFlag_( cancellationFlag ),
+			  cancellation_( cancellationFlag ), events_( events ), jobId_( jobId ),
+			  language_( language ), translate_( translate ),
+			  reviewHost_( std::make_shared<TranscriptionReviewHost>() )
+		{
+			reviewHost_->beginJob( jobId_ );
+		}
+		void setAudioOwners( IUnknown* audioReader, IUnknown* fullBuffer ) noexcept
+		{ audioReaderOwner_ = audioReader; fullBufferOwner_ = fullBuffer; }
+		void setProgressTicks( std::uint64_t ticks ) noexcept { progressTicks_ = ticks; }
+		void setAuditOutputPath( const std::wstring& path ) { reviewHost_->setAuditOutputPath( path ); }
+		void setTranscriptWriter( TranscriptWriter writer ) { transcriptWriter_ = std::move( writer ); }
+		std::shared_ptr<TranscriptionReviewHost> reviewSnapshot() const noexcept { return reviewHost_; }
+		const CancellationToken& cancellationToken() const noexcept { return cancellation_; }
+		VulkanExecutionServices executionServices()
+		{
+			VulkanExecutionServices services;
+			services.releaseWhisperModel = [this]() -> std::int32_t
+			{ modelSession_.releaseModel(); return static_cast<std::int32_t>( S_OK ); };
+			services.restoreWhisperModel = [this]() -> std::int32_t
+			{ CComPtr<Whisper::iModel> restored; return static_cast<std::int32_t>( modelSession_.reloadModel( &restored ) ); };
+			services.runProcess = &runProcess;
+			services.readOutput = &readOutput;
+			services.onLoading = [this] { reportEngineStage( EngineExecutionStage::LoadingEngine ); };
+			services.onRunning = [this] { reportEngineStage( EngineExecutionStage::RunningEngine ); };
+			services.onRestoring = [this] { reportEngineStage( EngineExecutionStage::RestoringModel ); };
+			services.onProgress = [this]( double fraction ) { (void)reportProgress( fraction ); };
+			return services;
+		}
+		VulkanOutputCoordinator::Services outputServices()
+		{
+			VulkanOutputCoordinator::Services services;
+			services.cancellation = cancellation_;
+			services.loadWavSamplesWithCancellation =
+				[]( const std::wstring& path, std::vector<float>& samples, const CancellationToken& token )
+				{ return VulkanAudioInput::Host::readWavSamples( path, samples, token ); };
+			services.verifyWithBuiltinWhisper =
+				[this]( std::vector<VulkanOutputReview::Cue>& cues, const float* pcm,
+					std::size_t sampleCount, const std::vector<SpeechRegion>* speech )
+				{
+					return BuiltinWhisperAudioVerifier::verifyWithBuiltinWhisper(
+						cues, pcm, sampleCount, modelSession_.currentModel(), language_, translate_, *this, speech );
+				};
+			services.reportVerifyingStage = [this] { reportEngineStage( EngineExecutionStage::VerifyingAudio ); };
+			services.reviewServices = reviewHost_.get();
+			services.writeTranscript = [this](
+				const std::vector<VulkanOutputReview::Cue>& cues,
+				VulkanOutputCoordinator::OutputFormat format ) -> HRESULT
+			{ return transcriptWriter_ ? transcriptWriter_( cues, format ) : E_POINTER; };
+			return services;
+		}
+		HRESULT reloadModel( Whisper::iModel** model ) noexcept override { return modelSession_.reloadModel( model ); }
+		bool cancellationRequested() const noexcept override { return cancellation_.requested(); }
+		const std::atomic<bool>& cancellationFlag() const noexcept override { return cancellationFlag_; }
+		IEngineExecutionEvents* executionEvents() noexcept override { return events_; }
+		HRESULT reportProgress( double fraction ) noexcept override
+		{ return events_ != nullptr ? static_cast<HRESULT>( events_->onProgress( fraction ) ) : S_OK; }
+		Whisper::pfnReportProgress progressCallback() noexcept override { return &progressCallbackStatic; }
+		std::uint64_t& progressTicks() noexcept override { return progressTicks_; }
+		void reportStage( BuiltinWhisperHostStage stage ) noexcept override
+		{
+			switch( stage )
+			{
+			case BuiltinWhisperHostStage::Starting: reportEngineStage( EngineExecutionStage::Starting ); break;
+			case BuiltinWhisperHostStage::PreparingAudio: reportEngineStage( EngineExecutionStage::PreparingAudio ); break;
+			case BuiltinWhisperHostStage::VerifyingAudio: reportEngineStage( EngineExecutionStage::VerifyingAudio ); break;
+			}
+		}
+	};
+}

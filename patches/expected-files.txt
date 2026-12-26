@@ -168,3 +168,4 @@ Examples/WhisperDesktop/TranscriptionReviewHost.h
 Examples/WhisperDesktop/TranscriptionReviewServices.h
 Examples/WhisperDesktop/VulkanOutputReview.h
 Examples/WhisperDesktop/VulkanOutputCoordinator.h
+Examples/WhisperDesktop/VulkanJobServices.h

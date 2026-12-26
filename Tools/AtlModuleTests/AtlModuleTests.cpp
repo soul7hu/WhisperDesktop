@@ -23,6 +23,7 @@
 #include "../../Examples/WhisperDesktop/VulkanChunkResult.h"
 #include "../../Examples/WhisperDesktop/VulkanChunkRunner.h"
 #include "../../Examples/WhisperDesktop/VulkanExecutionHost.h"
+#include "../../Examples/WhisperDesktop/VulkanJobServices.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioPreparation.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioInputHost.h"
 #include "../../Examples/WhisperDesktop/TranscriptionReviewHost.h"
@@ -1593,6 +1594,65 @@ namespace
 		}
 	}
 
+
+	void testVulkanJobServices()
+	{
+		struct ModelSession final : WhisperDesktop::IVulkanModelSession
+		{
+			int reloads = 0, releases = 0;
+			HRESULT reloadModel( Whisper::iModel** model ) noexcept override
+			{ if( model == nullptr ) return E_POINTER; *model = nullptr; ++reloads; return S_OK; }
+			void releaseModel() noexcept override { ++releases; }
+			Whisper::iModel* currentModel() noexcept override { return nullptr; }
+		} model;
+		struct Events final : WhisperDesktop::IEngineExecutionEvents
+		{
+			WhisperDesktop::EngineExecutionStage stage = WhisperDesktop::EngineExecutionStage::Starting;
+			std::uint64_t stageJobId = 0;
+			double progress = 0;
+			std::int32_t onNewSegments( Whisper::iContext*, std::uint32_t ) noexcept override { return 0; }
+			std::int32_t onProgress( double value ) noexcept override { progress = value; return 0; }
+			WhisperDesktop::EngineExecutionState executionState() const noexcept override
+			{ return WhisperDesktop::EngineExecutionState::Running; }
+			void onStage( WhisperDesktop::EngineExecutionStage value, std::uint64_t id ) noexcept override
+			{ stage = value; stageJobId = id; }
+		} events;
+		struct RefProbe final : IUnknown
+		{
+			ULONG references = 1;
+			HRESULT STDMETHODCALLTYPE QueryInterface( REFIID, void** value ) override
+			{ if( value == nullptr ) return E_POINTER; *value = nullptr; return E_NOINTERFACE; }
+			ULONG STDMETHODCALLTYPE AddRef() override { return ++references; }
+			ULONG STDMETHODCALLTYPE Release() override { return --references; }
+		} reader, buffer;
+		std::atomic<bool> cancelled{ false };
+		{
+			WhisperDesktop::VulkanJobServices services( model, cancelled, &events, 77, 1, false );
+			const auto review = services.reviewSnapshot();
+			CHECK( review != nullptr );
+			services.setAudioOwners( &reader, &buffer );
+			CHECK( reader.references == 2 && buffer.references == 2 );
+			services.setTranscriptWriter( []( const std::vector<WhisperDesktop::VulkanOutputReview::Cue>&,
+				WhisperDesktop::VulkanOutputCoordinator::OutputFormat ) { return E_ACCESSDENIED; } );
+			auto execution = services.executionServices();
+			CHECK( execution.releaseWhisperModel() == S_OK && model.releases == 1 );
+			CHECK( execution.restoreWhisperModel() == S_OK && model.reloads == 1 );
+			if( execution.onLoading ) execution.onLoading();
+			if( execution.onProgress ) execution.onProgress( 0.25 );
+			CHECK( events.stage == WhisperDesktop::EngineExecutionStage::LoadingEngine );
+			CHECK( events.stageJobId == 77 && events.progress == 0.25 );
+			auto output = services.outputServices();
+			CHECK( output.reviewServices == review.get() );
+			CHECK( output.writeTranscript( {}, WhisperDesktop::VulkanOutputCoordinator::OutputFormat::Text ) == E_ACCESSDENIED );
+			if( output.reportVerifyingStage ) output.reportVerifyingStage();
+			CHECK( events.stage == WhisperDesktop::EngineExecutionStage::VerifyingAudio );
+			CHECK( !output.cancellation.requested() );
+			cancelled.store( true, std::memory_order_release );
+			CHECK( output.cancellation.requested() );
+		}
+		CHECK( reader.references == 1 && buffer.references == 1 );
+	}
+
 	void testVulkanExecutionHost( const TempDirectory& temp )
 	{
 		using namespace WhisperDesktop;
@@ -2248,6 +2308,7 @@ int main( int argc, char** argv )
 		testJobWorkspace( temp );
 		testChunkRestartLifecycle( temp );
 		testVulkanChunkRunnerLifecycle( temp );
+		testVulkanJobServices();
 		testVulkanExecutionHost( temp );
 			testVulkanOutputCoordinatorIntegration( temp );
 		testTranscriptionReviewHost( temp );

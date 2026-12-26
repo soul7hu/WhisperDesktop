@@ -611,6 +611,19 @@ jobs:
           git apply --ignore-whitespace $generatedPatch100
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 100.' }
           Write-Host 'Applied generated Patch 100 from the exact post-Patch-99 source tree.'
+
+          
+          # Patch 105 introduces job-scoped WTL-independent Vulkan service adapters.
+          $generatedPatch105 = Join-Path $env:RUNNER_TEMP 'patch105-generated.patch'
+          $generationReport105 = Join-Path $evidenceDir 'patch105-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\105-vulkan-job-services.patch') --output $generatedPatch105 --report $generationReport105
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 105 from the exact post-Patch-100 source tree.' }
+          Copy-Item $generatedPatch105 (Join-Path $evidenceDir '105-generated-from-post100.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch105
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 105 does not apply to the clean post-Patch-100 worktree.' }
+          git apply --ignore-whitespace $generatedPatch105
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 105.' }
+          Write-Host 'Applied generated Patch 105 from the exact post-Patch-100 source tree.'
           
 
           

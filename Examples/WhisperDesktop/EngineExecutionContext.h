@@ -133,6 +133,11 @@ namespace WhisperDesktop
 			return eventSink_ ? eventSink_->onProgress( fraction ) : -1;
 		}
 
+		void onStage( EngineExecutionStage stage, std::uint64_t jobId ) noexcept override
+		{
+			if( eventSink_ != nullptr ) eventSink_->onStage( stage, jobId );
+		}
+
 		EngineExecutionState executionState() const noexcept override { return state(); }
 	};
 }

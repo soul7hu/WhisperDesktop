@@ -1,0 +1,6 @@
+diff --git a/Examples/WhisperDesktop/VulkanJobServices.h b/Examples/WhisperDesktop/VulkanJobServices.h
+diff --git a/Examples/WhisperDesktop/EngineExecutionEvents.h b/Examples/WhisperDesktop/EngineExecutionEvents.h
+diff --git a/Examples/WhisperDesktop/EngineExecutionContext.h b/Examples/WhisperDesktop/EngineExecutionContext.h
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlModuleTests.cpp
