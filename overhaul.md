@@ -369,3 +369,73 @@ No new workflow was started to investigate these failures: the existing exact-HE
 The per-job cancellation-state migration is validated. The overhaul itself is still **in progress**. Remaining substantive work is the WTL-independent execution-host extraction: move engine request construction, callback wiring and result mapping out of `TranscribeDlg::transcribe()`/`transcribeVulkan()`, and move the remaining model/session, event, audio-reader, review and staging-writer adapters into the job-scoped host. Reuse the existing `VulkanOutputCoordinator`, `VulkanOutputReview`, `VulkanJobExecutor`, `VulkanJobServices`, `TranscriptionJobRunner` and `OutputTransaction`; do not add a duplicate result coordinator.
 
 92C remains blocked until the complete invoked service graph is demonstrably independent of `TranscribeDlg`, WTL controls, dialog-owned state and dialog-capturing callbacks. CI success is not physical GPU inference or real-audio validation. CUDA recursive discovery/selective dependency loading and manual Explorer/GPU/audio checks remain pending.
+
+## Live checkpoint — 2026-12-26 — Patch 88 safety and EngineJobHost
+
+### Repository truth
+- Repository: soul7hu/WhisperDesktop; branch: test/reliability-patches.
+- Source checkpoint before this documentation-only commit: 3e741c50458652fe44d5e87f77692c7c0ef10be5.
+- This checkpoint supersedes the older 22:42 status where TranscribeDlg::transcribe still owned request/callback construction.
+- Relevant source commits:
+  - 5cd02be8e4c972cdfd3991056945cd2cae88a340 — immutable engine execution configuration.
+  - e055b1995f6ba14b66158ca4e0c466edf72a4305 — final output path and engine request preservation.
+  - ea8b6b0645aafde4f9a6cea4c79d61235b546346 — Patch 88 branch-repair ancestry/hash guard.
+  - 92898bb98bfbb7b574870f0992704a531ce512c9 — EngineJobHost vertical slice (contains the temporary stale-tail mistake described below).
+  - 3e741c50458652fe44d5e87f77692c7c0ef10be5 — removes the stale result-mapping tail from TranscribeDlg::transcribe.
+- Previous documentation-only duplicate checkpoint cleanup: 28c16d2f185ee00a615af1277ae47168e5017cdc.
+- This addendum is documentation-only; check the branch tip after publishing it.
+
+### Patch 88 branch-repair safety
+- Added scripts/patch88_repair_guard.py and scripts/test_patch88_repair_guard.py.
+- .github/workflows/reliability-test.yml runs the guard self-tests after verifying the exact event SHA.
+- Before branch repair, the helper requires the event SHA to be an ancestor of the fetched repair-worktree branch tip, compares exact Patch 01–87 filename sets, and compares SHA-256 for every numbered base patch.
+- Exit 0 means safe; exit 2 means unsafe and causes branch repair to be skipped with JSON/text evidence; exit 1 is an operational error.
+- A safe skip does not alter event-SHA replay: the event-generated Patch 88 continues through normal replay/validation and no branch write is attempted.
+- Synthetic tests cover safe descendant, base-patch hash mismatch, extra patch file, and unrelated/non-ancestor history.
+- Guard test passed in Reliability runs #52015909973 and #52016835255; the latter also passed patch replay/source parity.
+
+### EngineJobHost vertical slice
+- Added WTL-free Examples/WhisperDesktop/EngineJobHost.h.
+- IEngineJobServices exposes synchronous callbacks for built-in Whisper, Vulkan (classic and GGUF), legacy CrispASR compatibility, built-in fallback preparation, and planned-engine notification.
+- EngineJobHost::run builds the request through buildEngineRequest, wires existing EngineExecutionCallbacks, calls EngineExecutionCoordinator::execute, and returns EngineJobResult with execution result, native code, cancellation state, and neutral diagnostic.
+- TranscribeDlg declares private nested TranscribeDlg::EngineJobServicesAdapter; its definition delegates to existing transcribeBuiltin, transcribeVulkan, and transcribeCrispAsr methods. It preserves fallback audio reopen/owner refresh and planned-engine/fallback-stage notification.
+- TranscribeDlg::transcribe now constructs the adapter and calls EngineJobHost::run. It no longer constructs EngineRequest, assembles EngineExecutionCallbacks, calls EngineExecutionCoordinator::execute directly, or owns coordinator result mapping.
+- The adapter checks invocation job IDs and selected engine kinds. All service references are borrowed only for the synchronous run() call.
+- Added testEngineJobHost() to Tools/PortableTests/ManagementLayerTests.cpp; registered the new header in the Visual Studio project/filter, patches/expected-files.txt, and Patch 106 manifest.
+- CrispASR remains a legacy compatibility callback only; it is not bundled and this change does not alter the approved three-engine bundle policy.
+
+### Temporary failure and correction
+- Intermediate commit 92898bb98bfbb7b574870f0992704a531ce512c9 left part of the old result-mapping block after the new EngineJobHost::run return. The automated replacement stopped at the first matching return inside the old rejection branch rather than the final return.
+- Release run #52016713516 and Reliability run #52016713517 failed at the Windows application compile with cascading C2059, C2143, and C2447 syntax errors in TranscribeDlg.cpp lines 3538–3558.
+- Root cause was the stale old block after the new function return, not the EngineJobHost interface or portable tests.
+- Commit 3e741c50458652fe44d5e87f77692c7c0ef10be5 removed the entire stale tail; a source sanity check confirmed no engineResult, enginePlan, or EngineExecutionCallbacks remain in TranscribeDlg::transcribe.
+- The portable sanitizer job on the intermediate commit passed; the failure was in WTL application compilation.
+- Do not treat the two intermediate-run failures as unresolved on the current branch. The corrected commit has fresh validation runs below.
+
+### Verification and live runs at checkpoint time
+| Run | Commit | Workflow | Observed state |
+|---|---|---|---|
+| #52014899985 | 5cd02be8 | Reliability | Success |
+| #52014899988 | 5cd02be8 | Build Examples Release | Success |
+| #52014978583 | e055b199 | Reliability | Success |
+| #52014978547 | e055b199 | Build Examples Release | Success |
+| #52015909973 | ea8b6b0 | Reliability | Windows job 26/32, no failures; optional isolated transcribe.cpp Vulkan CLI build in progress; portable sanitizer 15/15 success |
+| #52015909959 | ea8b6b0 | Build Examples Release | transcribe.cpp GGUF Vulkan engine build in progress; no failures |
+| #52016713516 | 92898bb | Build Examples Release | Failed; stale dialog mapping errors described above |
+| #52016713517 | 92898bb | Reliability | Failed; same stale dialog mapping errors |
+| #52016835250 | 3e741c5 | Build Examples Release | Main application build passed; classic whisper.cpp Vulkan engine build in progress; no failures |
+| #52016835255 | 3e741c5 | Reliability | Portable sanitizer 15/15 success; Windows job 25/32, main application build passed, patch guard/replay/source parity/portable logic/DTW/ATL checks passed; optional whisper.cpp Vulkan tool build in progress; no failures |
+
+- EngineJobHost portable fake-service tests passed under ASan/UBSan.
+- The corrected Release app build proves the WTL integration compiles. The corrected Reliability run proves clean-source replay and source parity; its optional-engine/package stages still need final status checks.
+- Recheck all in-progress runs and the branch tip before the next commit; do not assume these statuses remain current.
+
+### Current ownership boundary and next action
+- EngineJobHost currently extracts engine request construction, callback wiring, coordinator dispatch, and neutral result mapping.
+- TranscribeDlg::EngineJobServicesAdapter still borrows the dialog and existing reader/output/Vulkan/job-service objects. Existing backend methods remain unchanged.
+- poolCallback still owns the model-session adapter, VulkanExecutionHost, VulkanJobServices, OutputTransaction, output file, review host interactions, and synchronous RunnerServices.
+- EngineExecutionContext and VulkanJobServices still use the existing dialog-backed event sink. This slice does not close 92C.
+- A read-only follow-up worker is auditing the exact GitHub source at 3e741c50458652fe44d5e87f77692c7c0ef10be5 for the next smallest resource-ownership extraction. Its local workspace snapshot was stale; it was instructed to use the GitHub connector and not to base recommendations on the old snapshot.
+- Wait for that exact-source audit and current CI before choosing the next slice. Prefer one narrow synchronous ownership move with explicit lifetime tests; do not make a broad rewrite.
+- Continue reusing VulkanOutputCoordinator; do not create VulkanTranscriptResultHost.
+- Keep the existing engine bundle, model-weight, CUDA, product-version, and GPU constraints unchanged.

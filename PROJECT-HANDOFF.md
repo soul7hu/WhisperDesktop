@@ -374,3 +374,36 @@ No new workflow was started to investigate these failures: the existing exact-HE
 The per-job cancellation-state migration is validated. The overhaul itself is still **in progress**. Remaining substantive work is the WTL-independent execution-host extraction: move engine request construction, callback wiring and result mapping out of `TranscribeDlg::transcribe()`/`transcribeVulkan()`, and move the remaining model/session, event, audio-reader, review and staging-writer adapters into the job-scoped host. Reuse the existing `VulkanOutputCoordinator`, `VulkanOutputReview`, `VulkanJobExecutor`, `VulkanJobServices`, `TranscriptionJobRunner` and `OutputTransaction`; do not add a duplicate result coordinator.
 
 92C remains blocked until the complete invoked service graph is demonstrably independent of `TranscribeDlg`, WTL controls, dialog-owned state and dialog-capturing callbacks. CI success is not physical GPU inference or real-audio validation. CUDA recursive discovery/selective dependency loading and manual Explorer/GPU/audio checks remain pending.
+
+## Live handoff — 2026-12-26 — EngineJobHost and Patch 88 guard
+
+Repository: soul7hu/WhisperDesktop  
+Branch: test/reliability-patches  
+Source checkpoint: 3e741c50458652fe44d5e87f77692c7c0ef10be5 (the documentation commit appending this note advances the branch without changing source).
+
+### Completed since the previous checkpoint
+- Patch 88 branch-repair guard committed in ea8b6b0645aafde4f9a6cea4c79d61235b546346. It checks event-SHA ancestry and exact Patch 01–87 filenames/SHA-256 before branch repair. Unsafe repair is skipped with evidence while event-SHA replay continues.
+- Added WTL-free EngineJobHost.h and IEngineJobServices; moved engine request building, callback wiring, coordinator dispatch and result mapping out of TranscribeDlg::transcribe.
+- Added private TranscribeDlg::EngineJobServicesAdapter delegating to existing backend methods.
+- Added portable fake-service tests and registered EngineJobHost.h in the project, filters, expected-files list and Patch 106 manifest.
+- EngineJobHost portable tests passed under ASan/UBSan; corrected Release application compilation passed.
+
+### Intermediate failure — already corrected
+Commit 92898bb98bfbb7b574870f0992704a531ce512c9 left a stale tail of the old result-mapping block after the new host return. Release run #52016713516 and Reliability run #52016713517 failed with C2059, C2143, C2447 in TranscribeDlg.cpp lines 3538–3558. Commit 3e741c50458652fe44d5e87f77692c7c0ef10be5 removes that tail. The current branch is fixed; the old runs are pinned to the intermediate commit.
+
+### Current CI snapshot
+- #52014899985 / #52014899988 (5cd02be8): Reliability and Release success.
+- #52014978583 / #52014978547 (e055b199): Reliability and Release success.
+- #52015909973 / #52015909959 (ea8b6b0): no failures so far; optional Vulkan engine builds still in progress at last inspection.
+- #52016835250 (3e741c5): main Release application build passed; Classic Vulkan engine build in progress.
+- #52016835255 (3e741c5): portable sanitizer suite 15/15 passed; Windows app build, patch replay/source parity, patch guard, DTW, and ATL checks passed; optional Vulkan tool build in progress.
+- Recheck run status before claiming green; the last two pairs were still running.
+
+### Next
+1. Check final statuses for #52016835250, #52016835255, #52015909973, and #52015909959.
+2. Collect the read-only exact-source resource-boundary audit. Ignore its earlier stale-workspace result; it has been instructed to inspect GitHub at the exact source checkpoint.
+3. Choose one small extraction from poolCallback with explicit lifetime/ordering tests. It still owns AppStateVulkanModelSession, VulkanExecutionHost, VulkanJobServices, OutputTransaction, output file and RunnerServices.
+4. Keep 92C blocked until the dialog-backed event sink is separated.
+5. Update all handoff documents after the next verified slice.
+
+overhaul.md remains the primary roadmap and must be read before major work.

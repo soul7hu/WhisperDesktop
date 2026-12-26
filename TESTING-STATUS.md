@@ -2332,3 +2332,43 @@ No new workflow was started to investigate these failures: the existing exact-HE
 The per-job cancellation-state migration is validated. The overhaul itself is still **in progress**. Remaining substantive work is the WTL-independent execution-host extraction: move engine request construction, callback wiring and result mapping out of `TranscribeDlg::transcribe()`/`transcribeVulkan()`, and move the remaining model/session, event, audio-reader, review and staging-writer adapters into the job-scoped host. Reuse the existing `VulkanOutputCoordinator`, `VulkanOutputReview`, `VulkanJobExecutor`, `VulkanJobServices`, `TranscriptionJobRunner` and `OutputTransaction`; do not add a duplicate result coordinator.
 
 92C remains blocked until the complete invoked service graph is demonstrably independent of `TranscribeDlg`, WTL controls, dialog-owned state and dialog-capturing callbacks. CI success is not physical GPU inference or real-audio validation. CUDA recursive discovery/selective dependency loading and manual Explorer/GPU/audio checks remain pending.
+
+## 2026-12-26 verification update — Patch 88 guard and EngineJobHost
+
+### Commits
+- 5cd02be8e4c972cdfd3991056945cd2cae88a340: immutable engine execution config.
+- e055b1995f6ba14b66158ca4e0c466edf72a4305: preserve final output path and engine request cases.
+- ea8b6b0645aafde4f9a6cea4c79d61235b546346: Patch 88 repair ancestry/hash guard.
+- 92898bb98bfbb7b574870f0992704a531ce512c9: EngineJobHost vertical slice (intermediate stale-tail issue).
+- 3e741c50458652fe44d5e87f77692c7c0ef10be5: stale-tail correction.
+
+### Recent run matrix
+| Run ID | Commit | Workflow | Result at last inspection |
+|---|---|---|---|
+| 52014899985 | 5cd02be8 | Reliability | Success |
+| 52014899988 | 5cd02be8 | Build Examples Release | Success |
+| 52014978583 | e055b199 | Reliability | Success |
+| 52014978547 | e055b199 | Build Examples Release | Success |
+| 52015909973 | ea8b6b0 | Reliability | 26/32 Windows steps; optional transcribe.cpp Vulkan CLI build in progress; portable ASan/UBSan 15/15 success |
+| 52015909959 | ea8b6b0 | Build Examples Release | transcribe.cpp GGUF Vulkan engine build in progress |
+| 52016713516 | 92898bb | Build Examples Release | Failed at app compile |
+| 52016713517 | 92898bb | Reliability | Failed at app compile |
+| 52016835250 | 3e741c5 | Build Examples Release | app compile passed; Classic Vulkan engine build in progress |
+| 52016835255 | 3e741c5 | Reliability | portable ASan/UBSan 15/15 success; Windows job 25/32; app compile and earlier replay/parity/tests passed; optional Vulkan tool build in progress |
+
+### Failure details
+The two 92898bb runs failed with cascading C2059, C2143, C2447 errors in TranscribeDlg.cpp lines 3538–3558. The old engineResult/enginePlan mapping remained after the new EngineJobHost::run return because the automated replacement matched the first inner return. 3e741c50 removes the entire stale tail. The portable EngineJobHost sanitizer tests passed on the intermediate commit; the WTL app compile was the failing surface. Do not classify these pinned intermediate runs as current unresolved failures.
+
+### Patch 88 guard
+reliability-test.yml now runs scripts/test_patch88_repair_guard.py. scripts/patch88_repair_guard.py requires event SHA ancestry and exact Patch 01–87 file-set/SHA-256 equality before branch repair. Unsafe repair exits 2, records JSON/text evidence, skips branch write, and leaves event-SHA replay intact. Synthetic tests cover safe descendant, hash mismatch, extra file, and unrelated history. Guard test passed in Reliability runs 52015909973 and 52016835255.
+
+### EngineJobHost verification
+- Added WTL-free Examples/WhisperDesktop/EngineJobHost.h.
+- Added IEngineJobServices and EngineJobResult.
+- TranscribeDlg::transcribe now delegates through TranscribeDlg::EngineJobServicesAdapter and EngineJobHost::run.
+- Added testEngineJobHost() to ManagementLayerTests.cpp.
+- The portable ASan/UBSan test job passed 15/15 on corrected commit 3e741c50.
+- Release app compile passed on 3e741c50; Reliability app compile also passed. Optional engine/package steps remain in progress at last inspection.
+
+### Next verification
+Recheck the four in-progress runs above before another source change. Once they settle, update this matrix with final conclusions. Next implementation work is the smallest safe poolCallback resource-ownership extraction, not a broad rewrite. Keep overhaul.md as primary roadmap and preserve the engine/GPU/product constraints.

@@ -2214,3 +2214,20 @@ No new workflow was started to investigate these failures: the existing exact-HE
 The per-job cancellation-state migration is validated. The overhaul itself is still **in progress**. Remaining substantive work is the WTL-independent execution-host extraction: move engine request construction, callback wiring and result mapping out of `TranscribeDlg::transcribe()`/`transcribeVulkan()`, and move the remaining model/session, event, audio-reader, review and staging-writer adapters into the job-scoped host. Reuse the existing `VulkanOutputCoordinator`, `VulkanOutputReview`, `VulkanJobExecutor`, `VulkanJobServices`, `TranscriptionJobRunner` and `OutputTransaction`; do not add a duplicate result coordinator.
 
 92C remains blocked until the complete invoked service graph is demonstrably independent of `TranscribeDlg`, WTL controls, dialog-owned state and dialog-capturing callbacks. CI success is not physical GPU inference or real-audio validation. CUDA recursive discovery/selective dependency loading and manual Explorer/GPU/audio checks remain pending.
+
+## Architecture checkpoint — 2026-12-26 — EngineJobHost vertical slice
+
+### New boundary
+EngineJobHost.h is a WTL-free synchronous orchestration layer. IEngineJobServices supplies concrete backend operations; EngineJobHost::run builds the immutable request, wires existing callbacks, calls EngineExecutionCoordinator, and maps the neutral result. No service reference or invocation is retained after the synchronous call.
+
+### Dialog adapter
+TranscribeDlg::EngineJobServicesAdapter is a private nested adapter defined in TranscribeDlg.cpp. It delegates to existing built-in, Vulkan and Crisp compatibility methods, reopens the Media Foundation reader for fallback when no reusable PCM buffer exists, refreshes VulkanJobServices audio owners, and preserves planned-engine/stage/reason notifications. The dialog no longer owns callback assembly or coordinator result mapping in TranscribeDlg::transcribe.
+
+### Tests
+testEngineJobHost() exercises real EngineExecutionCoordinator dispatch with fake services: Auto Classic Vulkan fallback, reusable-buffer fallback, GGUF Vulkan selection, explicit model-format rejection, Crisp compatibility, built-in native-code preservation, Legacy Crisp/Builtin paths, cancellation before/during callbacks, and fallback preparation failure. The portable ASan/UBSan job passed.
+
+### Still outside this boundary
+TranscribeDlg::poolCallback still owns model-session setup, VulkanExecutionHost, VulkanJobServices, OutputTransaction, output file and RunnerServices. The adapter borrows these objects for a synchronous call. EngineExecutionContext and VulkanJobServices still use the dialog-backed event sink; this does not close 92C.
+
+### Next architectural question
+After the current exact-head CI pair finishes, inspect the exact current source and select the smallest next resource-ownership extraction from poolCallback. Preserve synchronous lifetimes and commit/abort ordering. Keep the dialog adapter until explicit non-WTL service/event interfaces exist. Do not duplicate VulkanOutputCoordinator or create VulkanTranscriptResultHost.
