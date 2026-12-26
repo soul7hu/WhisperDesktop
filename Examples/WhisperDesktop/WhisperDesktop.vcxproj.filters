@@ -69,6 +69,7 @@
     <ClInclude Include="EngineExecutionEvents.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="EngineExecutionContext.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="EngineJobHost.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="TranscriptionJobHost.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="TranscriptionJobRunner.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="TranscribeDlg.h">
       <Filter>Header Files</Filter>

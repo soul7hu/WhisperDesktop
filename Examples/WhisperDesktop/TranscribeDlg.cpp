@@ -38,6 +38,7 @@
 #include "EngineDispatcher.h"
 #include "EngineExecutionCoordinator.h"
 #include "EngineJobHost.h"
+#include "TranscriptionJobHost.h"
 #include "JobWorkspace.h"
 #include "WavChunk.h"
 #include "AudioVerify.h"
@@ -2665,113 +2666,154 @@ public:
 
 
 
-void __stdcall TranscribeDlg::poolCallback() noexcept
+class TranscribeDlg::TranscriptionJobServicesAdapter final : public WhisperDesktop::ITranscriptionJobServices
 {
-	reviewHost.beginJob( transcribeArgs.jobId );
-	reviewSnapshot.reset();
-	WhisperDesktop::VulkanExecutionHost vulkanExecutionHost;
-	try
+	TranscribeDlg& dialog_;
+	bool hasOutput_;
+	WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost_;
+	WhisperDesktop::VulkanJobServices& jobServices_;
+
+public:
+	TranscriptionJobServicesAdapter(
+		TranscribeDlg& dialog,
+		bool hasOutput,
+		WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost,
+		WhisperDesktop::VulkanJobServices& jobServices )
+		: dialog_( dialog ), hasOutput_( hasOutput ),
+		  vulkanExecutionHost_( vulkanExecutionHost ), jobServices_( jobServices )
 	{
-	const bool hasOutput = transcribeArgs.format != eOutputFormat::None;
-	WhisperDesktop::OutputTransaction transaction;
-	AppStateVulkanModelSession modelSession( appState );
-	std::unique_ptr<WhisperDesktop::VulkanJobServices> jobServices(
-		new WhisperDesktop::VulkanJobServices(
-			modelSession, jobCoordinator.cancellationToken( transcribeArgs.jobId ), activeExecutionContext.get(),
-			transcribeArgs.jobId, transcribeArgs.language, transcribeArgs.translate ) );
-	jobServices->setMediaFoundation( appState.mediaFoundation );
-	reviewSnapshot = jobServices->reviewSnapshot();
-	CAtlFile unusedOutput;
-	CString finalPath;
-	WhisperDesktop::RunnerServices services;
-	services.beginOutput = [ & ]() -> std::int32_t
+	}
+
+	std::int32_t execute( CAtlFile& outputFile ) override
 	{
-		finalPath = transcribeArgs.pathOutput;
-		transcribeArgs.pathFinalOutput = finalPath;
-		if( !hasOutput ) return S_OK;
-		const std::wstring destination( (LPCWSTR)finalPath, (size_t)finalPath.GetLength() );
-		const HRESULT hr = transaction.begin( destination );
-		if( SUCCEEDED( hr ) )
+		try
 		{
-			transcribeArgs.pathOutput = CString( transaction.stagingPath().c_str() );
-			reviewHost.setAuditOutputPath( transaction.stagingPath() );
-			jobServices->setAuditOutputPath( transaction.stagingPath() );
+			return static_cast<std::int32_t>(
+				dialog_.transcribe( outputFile, vulkanExecutionHost_, jobServices_ ) );
 		}
-		else
-			transcribeArgs.errorMessage = L"Could not create a unique temporary output file.";
-		return hr;
-	};
-	services.execute = [ & ]() -> std::int32_t
-	{
-		try { return transcribe( hasOutput ? transaction.file() : unusedOutput, vulkanExecutionHost, *jobServices ); }
 		catch( const std::bad_alloc& )
 		{
-			transcribeArgs.errorMessage = L"Not enough memory to complete the transcription job.";
+			dialog_.transcribeArgs.errorMessage = L"Not enough memory to complete the transcription job.";
 			return E_OUTOFMEMORY;
 		}
 		catch( ... )
 		{
-			transcribeArgs.errorMessage = L"An unexpected error interrupted the transcription job.";
+			dialog_.transcribeArgs.errorMessage = L"An unexpected error interrupted the transcription job.";
 			return E_FAIL;
 		}
-	};
-	services.outputUnits = [ & ] { return transcribeArgs.outputUnits; };
-	services.publishOutput = [ & ]( bool replaceExisting ) -> std::int32_t
+	}
+
+	std::size_t outputUnits() override
 	{
-		const HRESULT hr = transaction.publishTranscript( replaceExisting );
-		if( FAILED( hr ) )
-			transcribeArgs.errorMessage = L"Transcription finished, but the completed output could not be published.";
-		return hr;
-	};
-	services.publishAudit = [ & ]() -> std::int32_t
+		return dialog_.transcribeArgs.outputUnits;
+	}
+
+	void onFinalPathSnapshot( const std::wstring& finalPath ) override
 	{
-		const HRESULT hr = transaction.publishAuditReport();
-		if( FAILED( hr ) )
-		{
-			if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"\n";
-			transcribeArgs.vadNote += L"Warning: the transcript was saved, but its audio-verification report could not be published.";
-		}
-		return hr;
-	};
-	services.onCommitBoundary = [ & ]()
+		dialog_.transcribeArgs.pathFinalOutput = CString( finalPath.c_str() );
+	}
+
+	void onStagingPath( const std::wstring& stagingPath ) override
 	{
-		if( activeExecutionContext ) activeExecutionContext->beginCommit();
+		dialog_.transcribeArgs.pathOutput = CString( stagingPath.c_str() );
+		dialog_.reviewHost.setAuditOutputPath( stagingPath );
+		jobServices_.setAuditOutputPath( stagingPath );
+	}
+
+	void onBeginOutputFailed( std::int32_t ) override
+	{
+		dialog_.transcribeArgs.errorMessage = L"Could not create a unique temporary output file.";
+	}
+
+	void onPublishOutputFailed( std::int32_t ) override
+	{
+		dialog_.transcribeArgs.errorMessage = L"Transcription finished, but the completed output could not be published.";
+	}
+
+	void onAuditWarning( std::int32_t ) override
+	{
+		if( !dialog_.transcribeArgs.vadNote.IsEmpty() )
+			dialog_.transcribeArgs.vadNote += L"\n";
+		dialog_.transcribeArgs.vadNote += L"Warning: the transcript was saved, but its audio-verification report could not be published.";
+	}
+
+	void onCommitBoundary() override
+	{
+		if( dialog_.activeExecutionContext )
+			dialog_.activeExecutionContext->beginCommit();
 		auto expected = eVisualState::Running;
-		transcribeArgs.visualState.compare_exchange_strong(
+		dialog_.transcribeArgs.visualState.compare_exchange_strong(
 			expected, eVisualState::Committing, std::memory_order_acq_rel, std::memory_order_acquire );
-		PostMessage( WM_CALLBACK_STAGE, transcribeStageCommitting, (LPARAM)transcribeArgs.jobId );
-	};
-	services.releaseResources = [ & ]( bool transcriptPublished )
+		dialog_.PostMessage( WM_CALLBACK_STAGE, transcribeStageCommitting, (LPARAM)dialog_.transcribeArgs.jobId );
+	}
+
+	void onResourcesReleased( bool transcriptPublished, const std::wstring& finalPath ) override
 	{
-		if( hasOutput )
-			transcribeArgs.pathOutput = finalPath;
-		vulkanExecutionHost.releaseResources( transcriptPublished );
-	};
-	services.onEvent = [ & ]( const WhisperDesktop::JobEvent& event )
+		if( hasOutput_ )
+			dialog_.transcribeArgs.pathOutput = CString( finalPath.c_str() );
+		vulkanExecutionHost_.releaseResources( transcriptPublished );
+	}
+
+	void onEvent( const WhisperDesktop::JobEvent& event ) override
 	{
 		if( event.kind == WhisperDesktop::JobEventKind::Diagnostic &&
-			transcribeArgs.errorMessage.IsEmpty() && event.message == "transcription produced no output cues" )
-			transcribeArgs.errorMessage = L"No transcript cues were produced. No output file was published, and any existing transcript was preserved.";
-	};
-	const WhisperDesktop::RunnerResult run = WhisperDesktop::TranscriptionJobRunner::run(
-		jobCoordinator, transcribeArgs.jobId, jobCoordinator.cancellationToken( transcribeArgs.jobId ),
-		hasOutput, transcribeArgs.replaceOutput, services );
-	HRESULT result = static_cast<HRESULT>( run.code );
-	if( run.status == WhisperDesktop::RunnerStatus::Stopped )
-		result = S_OK;
-	else if( run.status == WhisperDesktop::RunnerStatus::Failed && SUCCEEDED( result ) )
-		result = E_FAIL;
-	if( FAILED( result ) && transcribeArgs.errorMessage.IsEmpty() )
-		transcribeArgs.errorMessage = L"The transcription job could not be completed.";
-	// The transaction and file handles are destroyed before the UI can close the dialog.
-	PostMessage( WM_CALLBACK_STATUS, (WPARAM)result, (LPARAM)transcribeArgs.jobId );
+			dialog_.transcribeArgs.errorMessage.IsEmpty() &&
+			event.message == "transcription produced no output cues" )
+			dialog_.transcribeArgs.errorMessage = L"No transcript cues were produced. No output file was published, and any existing transcript was preserved.";
+	}
+};
+
+
+
+void __stdcall TranscribeDlg::poolCallback() noexcept
+{
+	const bool hasOutput = transcribeArgs.format != eOutputFormat::None;
+	CString finalPath;
+	WhisperDesktop::VulkanExecutionHost vulkanExecutionHost;
+	try
+	{
+		finalPath = transcribeArgs.pathOutput;
+		reviewHost.beginJob( transcribeArgs.jobId );
+		reviewSnapshot.reset();
+		AppStateVulkanModelSession modelSession( appState );
+		std::unique_ptr<WhisperDesktop::VulkanJobServices> jobServices(
+			new WhisperDesktop::VulkanJobServices(
+				modelSession, jobCoordinator.cancellationToken( transcribeArgs.jobId ), activeExecutionContext.get(),
+				transcribeArgs.jobId, transcribeArgs.language, transcribeArgs.translate ) );
+		jobServices->setMediaFoundation( appState.mediaFoundation );
+		reviewSnapshot = jobServices->reviewSnapshot();
+
+		WhisperDesktop::RunnerResult run;
+		{
+			TranscriptionJobServicesAdapter services(
+				*this, hasOutput, vulkanExecutionHost, *jobServices );
+			const std::wstring finalPathSnapshot(
+				(LPCWSTR)finalPath, static_cast<std::size_t>( finalPath.GetLength() ) );
+			WhisperDesktop::TranscriptionJobHost host(
+				jobCoordinator, transcribeArgs.jobId, jobServices->cancellationToken(),
+				hasOutput, transcribeArgs.replaceOutput, finalPathSnapshot, services );
+			run = host.run();
+		}
+
+		HRESULT result = static_cast<HRESULT>( run.code );
+		if( run.status == WhisperDesktop::RunnerStatus::Stopped )
+			result = S_OK;
+		else if( run.status == WhisperDesktop::RunnerStatus::Failed && SUCCEEDED( result ) )
+			result = E_FAIL;
+		if( FAILED( result ) && transcribeArgs.errorMessage.IsEmpty() )
+			transcribeArgs.errorMessage = L"The transcription job could not be completed.";
+		// The host and its transaction/file handles are destroyed before the UI can close the dialog.
+		PostMessage( WM_CALLBACK_STATUS, (WPARAM)result, (LPARAM)transcribeArgs.jobId );
 	}
 	catch( ... )
 	{
 		jobCoordinator.finishJob( transcribeArgs.jobId, WhisperDesktop::JobState::Failed );
 		vulkanExecutionHost.releaseResources( false );
-		if( !transcribeArgs.pathFinalOutput.IsEmpty() )
-			transcribeArgs.pathOutput = transcribeArgs.pathFinalOutput;
+		if( hasOutput )
+		{
+			transcribeArgs.pathFinalOutput = finalPath;
+			transcribeArgs.pathOutput = finalPath;
+		}
 		transcribeArgs.errorMessage = L"An unexpected error interrupted the transcription job.";
 		PostMessage( WM_CALLBACK_STATUS, (WPARAM)E_FAIL, (LPARAM)transcribeArgs.jobId );
 	}

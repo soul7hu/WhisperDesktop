@@ -122,6 +122,7 @@
     <ClInclude Include="EngineExecutionEvents.h" />
     <ClInclude Include="EngineExecutionContext.h" />
     <ClInclude Include="EngineJobHost.h" />
+    <ClInclude Include="TranscriptionJobHost.h" />
     <ClInclude Include="TranscriptionJobRunner.h" />
     <ClInclude Include="TranscribeDlg.h" />
     <ClInclude Include="EngineBackend.h" />

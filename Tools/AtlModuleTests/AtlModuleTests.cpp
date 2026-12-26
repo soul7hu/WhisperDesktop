@@ -15,6 +15,7 @@
 #include "../../Examples/WhisperDesktop/JobWorkspace.h"
 #include "../../Examples/WhisperDesktop/WavChunk.h"
 #include "../../Examples/WhisperDesktop/OutputTransaction.h"
+#include "../../Examples/WhisperDesktop/TranscriptionJobHost.h"
 #include "../../Examples/WhisperDesktop/ChunkPlan.h"
 #include "../../Examples/WhisperDesktop/ExternalProcessRunner.h"
 #include "../../Examples/WhisperDesktop/WindowsShortPath.h"
@@ -355,7 +356,323 @@ namespace
 		CHECK( readFile( finalPath, content ) && content == "new transcript" );
 	}
 
-	void testWavChunk( const TempDirectory& temp )
+	struct FakeTranscriptionJobServices final : WhisperDesktop::ITranscriptionJobServices
+{
+	std::vector<std::string> calls;
+	std::wstring finalPathSnapshot;
+	std::wstring stagingPath;
+	std::wstring releasedFinalPath;
+	std::size_t units = 1;
+	std::int32_t executeCode = 0;
+	bool writeOutput = true;
+	bool writeAudit = false;
+	bool auditWriteSucceeded = true;
+	bool cancelDuringExecute = false;
+	bool cancelRequestSucceeded = false;
+	WhisperDesktop::JobCoordinator* coordinator = nullptr;
+	std::uint64_t jobId = 0;
+	int executeCalls = 0;
+	int beginFailureCalls = 0;
+	int publishFailureCalls = 0;
+	int auditWarningCalls = 0;
+	int commitCalls = 0;
+	int releaseCalls = 0;
+	bool releasePublished = false;
+	std::string diagnosticMessage;
+
+	std::int32_t execute( CAtlFile& outputFile ) override
+	{
+		calls.push_back( "execute" );
+		++executeCalls;
+		if( writeOutput )
+		{
+			static const char transcript[] = "transcription-job-host-output";
+			const HRESULT hr = outputFile.Write( transcript, static_cast<DWORD>( sizeof( transcript ) - 1 ) );
+			if( FAILED( hr ) )
+				return static_cast<std::int32_t>( hr );
+		}
+		if( cancelDuringExecute && coordinator != nullptr )
+			cancelRequestSucceeded = coordinator->requestCancel( jobId );
+		return executeCode;
+	}
+
+	std::size_t outputUnits() override
+	{
+		calls.push_back( "units" );
+		return units;
+	}
+
+	void onFinalPathSnapshot( const std::wstring& path ) override
+	{
+		calls.push_back( "final-path" );
+		finalPathSnapshot = path;
+	}
+
+	void onStagingPath( const std::wstring& path ) override
+	{
+		calls.push_back( "staging-path" );
+		stagingPath = path;
+		if( writeAudit )
+			auditWriteSucceeded = writeFile( stagingPath + L".audit.txt", "host audit report" );
+	}
+
+	void onBeginOutputFailed( std::int32_t ) override
+	{
+		calls.push_back( "begin-failed" );
+		++beginFailureCalls;
+	}
+
+	void onPublishOutputFailed( std::int32_t ) override
+	{
+		calls.push_back( "publish-failed" );
+		++publishFailureCalls;
+	}
+
+	void onAuditWarning( std::int32_t ) override
+	{
+		calls.push_back( "audit-warning" );
+		++auditWarningCalls;
+	}
+
+	void onCommitBoundary() override
+	{
+		calls.push_back( "commit" );
+		++commitCalls;
+	}
+
+	void onResourcesReleased( bool published, const std::wstring& path ) override
+	{
+		calls.push_back( "release" );
+		++releaseCalls;
+		releasePublished = published;
+		releasedFinalPath = path;
+	}
+
+	void onEvent( const WhisperDesktop::JobEvent& event ) override
+	{
+		calls.push_back( "event" );
+		if( event.kind == WhisperDesktop::JobEventKind::Diagnostic )
+			diagnosticMessage = event.message;
+	}
+};
+
+static WhisperDesktop::JobHandle startTranscriptionHostTestJob( WhisperDesktop::JobCoordinator& coordinator )
+{
+	const WhisperDesktop::JobHandle job = coordinator.beginJob();
+	CHECK( job );
+	CHECK( coordinator.transition( job.id, WhisperDesktop::JobState::Running ) );
+	return job;
+}
+
+static void testTranscriptionJobHost( TempDirectory& temp )
+{
+	using namespace WhisperDesktop;
+	{
+		const std::wstring finalPath = temp.file( L"transcription-host-success.srt" );
+		JobCoordinator coordinator;
+		const JobHandle job = startTranscriptionHostTestJob( coordinator );
+		FakeTranscriptionJobServices services;
+		services.writeAudit = true;
+		RunnerResult result;
+		std::wstring staging;
+		{
+			TranscriptionJobHost host( coordinator, job.id, job.cancellation, true, false, finalPath, services );
+			result = host.run();
+			staging = services.stagingPath;
+		}
+		CHECK( result.status == RunnerStatus::Completed && result.code == 0 );
+		CHECK( result.transcriptPublished && !result.auditWarning );
+		CHECK( services.finalPathSnapshot == finalPath );
+		CHECK( services.auditWriteSucceeded && !staging.empty() );
+		CHECK( services.releaseCalls == 1 && services.releasePublished );
+		CHECK( services.releasedFinalPath == finalPath );
+		std::string transcript, audit;
+		CHECK( readFile( finalPath, transcript ) && transcript == "transcription-job-host-output" );
+		CHECK( readFile( finalPath + L".audit.txt", audit ) && audit == "host audit report" );
+		CHECK( GetFileAttributesW( staging.c_str() ) == INVALID_FILE_ATTRIBUTES );
+		const auto position = [&services]( const char* name )
+		{
+			const auto it = std::find( services.calls.begin(), services.calls.end(), name );
+			return it == services.calls.end() ? services.calls.size() :
+				static_cast<std::size_t>( std::distance( services.calls.begin(), it ) );
+		};
+		CHECK( position( "final-path" ) < position( "staging-path" ) );
+		CHECK( position( "staging-path" ) < position( "execute" ) );
+		CHECK( position( "execute" ) < position( "units" ) );
+		CHECK( position( "units" ) < position( "commit" ) );
+		CHECK( position( "commit" ) < position( "release" ) );
+	}
+
+	// Cancellation before beginOutput must still preserve the original destination path.
+	{
+		const std::wstring finalPath = temp.file( L"transcription-host-pre-cancel.srt" );
+		CHECK( writeFile( finalPath, "previous transcript" ) );
+		JobCoordinator coordinator;
+		const JobHandle job = startTranscriptionHostTestJob( coordinator );
+		CHECK( coordinator.requestCancel( job.id ) );
+		FakeTranscriptionJobServices services;
+		RunnerResult result;
+		{
+			TranscriptionJobHost host( coordinator, job.id, job.cancellation, true, false, finalPath, services );
+			result = host.run();
+		}
+		CHECK( result.status == RunnerStatus::Stopped && !result.transcriptPublished );
+		CHECK( services.finalPathSnapshot == finalPath );
+		CHECK( services.stagingPath.empty() && services.executeCalls == 0 );
+		CHECK( services.releaseCalls == 1 && !services.releasePublished );
+		std::string previous;
+		CHECK( readFile( finalPath, previous ) && previous == "previous transcript" );
+	}
+
+	// A missing parent makes beginOutput fail before execute; release remains exactly once.
+	{
+		const std::wstring finalPath = temp.path + L"\\missing-parent\\failed.srt";
+		JobCoordinator coordinator;
+		const JobHandle job = startTranscriptionHostTestJob( coordinator );
+		FakeTranscriptionJobServices services;
+		RunnerResult result;
+		{
+			TranscriptionJobHost host( coordinator, job.id, job.cancellation, true, false, finalPath, services );
+			result = host.run();
+		}
+		CHECK( result.status == RunnerStatus::Failed && result.code < 0 );
+		CHECK( services.finalPathSnapshot == finalPath );
+		CHECK( services.beginFailureCalls == 1 && services.executeCalls == 0 );
+		CHECK( services.releaseCalls == 1 && !services.releasePublished );
+	}
+
+	// Execute failure closes and removes the staging file without replacing an old transcript.
+	{
+		const std::wstring finalPath = temp.file( L"transcription-host-execute-fail.srt" );
+		CHECK( writeFile( finalPath, "previous transcript" ) );
+		JobCoordinator coordinator;
+		const JobHandle job = startTranscriptionHostTestJob( coordinator );
+		FakeTranscriptionJobServices services;
+		services.executeCode = E_FAIL;
+		std::wstring staging;
+		RunnerResult result;
+		{
+			TranscriptionJobHost host( coordinator, job.id, job.cancellation, true, false, finalPath, services );
+			result = host.run();
+			staging = services.stagingPath;
+		}
+		CHECK( result.status == RunnerStatus::Failed && services.releaseCalls == 1 );
+		CHECK( !services.releasePublished && !staging.empty() );
+		CHECK( GetFileAttributesW( staging.c_str() ) == INVALID_FILE_ATTRIBUTES );
+		std::string previous;
+		CHECK( readFile( finalPath, previous ) && previous == "previous transcript" );
+	}
+
+	// A stop during execute wins before the commit boundary and removes staging.
+	{
+		const std::wstring finalPath = temp.file( L"transcription-host-cancel-commit.srt" );
+		CHECK( writeFile( finalPath, "previous transcript" ) );
+		JobCoordinator coordinator;
+		const JobHandle job = startTranscriptionHostTestJob( coordinator );
+		FakeTranscriptionJobServices services;
+		services.cancelDuringExecute = true;
+		services.coordinator = &coordinator;
+		services.jobId = job.id;
+		std::wstring staging;
+		RunnerResult result;
+		{
+			TranscriptionJobHost host( coordinator, job.id, job.cancellation, true, false, finalPath, services );
+			result = host.run();
+			staging = services.stagingPath;
+		}
+		CHECK( result.status == RunnerStatus::Stopped && !result.transcriptPublished );
+		CHECK( services.cancelRequestSucceeded );
+		CHECK( services.commitCalls == 0 && services.releaseCalls == 1 && !services.releasePublished );
+		CHECK( GetFileAttributesW( staging.c_str() ) == INVALID_FILE_ATTRIBUTES );
+		std::string previous;
+		CHECK( readFile( finalPath, previous ) && previous == "previous transcript" );
+	}
+
+	// A publish failure is reported and the uncommitted staging file is cleaned.
+	{
+		const std::wstring finalPath = temp.file( L"transcription-host-publish-fail.srt" );
+		CHECK( CreateDirectoryW( finalPath.c_str(), nullptr ) );
+		JobCoordinator coordinator;
+		const JobHandle job = startTranscriptionHostTestJob( coordinator );
+		FakeTranscriptionJobServices services;
+		std::wstring staging;
+		RunnerResult result;
+		{
+			TranscriptionJobHost host( coordinator, job.id, job.cancellation, true, true, finalPath, services );
+			result = host.run();
+			staging = services.stagingPath;
+		}
+		CHECK( result.status == RunnerStatus::Failed && services.publishFailureCalls == 1 );
+		CHECK( services.releaseCalls == 1 && !services.releasePublished );
+		CHECK( GetFileAttributesW( finalPath.c_str() ) != INVALID_FILE_ATTRIBUTES );
+		CHECK( GetFileAttributesW( staging.c_str() ) == INVALID_FILE_ATTRIBUTES );
+	}
+
+	// Audit publication is optional: the transcript remains published and a warning is surfaced.
+	{
+		const std::wstring finalPath = temp.file( L"transcription-host-audit-warning.srt" );
+		const std::wstring auditDirectory = finalPath + L".audit.txt";
+		CHECK( CreateDirectoryW( auditDirectory.c_str(), nullptr ) );
+		JobCoordinator coordinator;
+		const JobHandle job = startTranscriptionHostTestJob( coordinator );
+		FakeTranscriptionJobServices services;
+		services.writeAudit = true;
+		std::wstring staging;
+		RunnerResult result;
+		{
+			TranscriptionJobHost host( coordinator, job.id, job.cancellation, true, false, finalPath, services );
+			result = host.run();
+			staging = services.stagingPath;
+		}
+		CHECK( result.status == RunnerStatus::Completed && result.transcriptPublished && result.auditWarning );
+		CHECK( services.auditWarningCalls == 1 && services.releaseCalls == 1 && services.releasePublished );
+		CHECK( GetFileAttributesW( finalPath.c_str() ) != INVALID_FILE_ATTRIBUTES );
+		CHECK( GetFileAttributesW( auditDirectory.c_str() ) != INVALID_FILE_ATTRIBUTES );
+		CHECK( GetFileAttributesW( ( staging + L".audit.txt" ).c_str() ) == INVALID_FILE_ATTRIBUTES );
+	}
+
+	// No-output mode must not open a transaction or overwrite final-path state.
+	{
+		JobCoordinator coordinator;
+		const JobHandle job = startTranscriptionHostTestJob( coordinator );
+		FakeTranscriptionJobServices services;
+		services.writeOutput = false;
+		RunnerResult result;
+		{
+			TranscriptionJobHost host( coordinator, job.id, job.cancellation, false, false, std::wstring(), services );
+			result = host.run();
+		}
+		CHECK( result.status == RunnerStatus::Completed && !result.transcriptPublished );
+		CHECK( services.finalPathSnapshot.empty() && services.stagingPath.empty() );
+		CHECK( services.executeCalls == 1 && services.releaseCalls == 1 && !services.releasePublished );
+		CHECK( services.commitCalls == 1 );
+	}
+
+	// A zero-unit transcript never publishes and the host removes its staging file.
+	{
+		const std::wstring finalPath = temp.file( L"transcription-host-zero-units.srt" );
+		JobCoordinator coordinator;
+		const JobHandle job = startTranscriptionHostTestJob( coordinator );
+		FakeTranscriptionJobServices services;
+		services.units = 0;
+		std::wstring staging;
+		RunnerResult result;
+		{
+			TranscriptionJobHost host( coordinator, job.id, job.cancellation, true, false, finalPath, services );
+			result = host.run();
+			staging = services.stagingPath;
+		}
+		CHECK( result.status == RunnerStatus::Failed && !result.transcriptPublished );
+		CHECK( services.releaseCalls == 1 && !services.releasePublished );
+		CHECK( services.diagnosticMessage == "transcription produced no output cues" );
+		CHECK( GetFileAttributesW( staging.c_str() ) == INVALID_FILE_ATTRIBUTES );
+		CHECK( GetFileAttributesW( finalPath.c_str() ) == INVALID_FILE_ATTRIBUTES );
+	}
+}
+
+
+
+void testWavChunk( const TempDirectory& temp )
 	{
 		const std::wstring source = temp.file( L"source.wav" );
 		const std::wstring slice = temp.file( L"slice.wav" );
@@ -2472,6 +2789,7 @@ int main( int argc, char** argv )
 		testBuiltinWhisperParams();
 		testBuiltinWhisperAudioBuffer();
 		testOutputTransaction( temp );
+		testTranscriptionJobHost( temp );
 		testWavChunk( temp );
 		testJobWorkspace( temp );
 		testChunkRestartLifecycle( temp );
