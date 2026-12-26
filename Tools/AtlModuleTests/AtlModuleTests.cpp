@@ -1237,7 +1237,8 @@ namespace
 		CHECK( prepared.sampleData( pcm.data() ) == prepared.packedPcm.data() );
 		CHECK( prepared.sampleCount( pcm.size() ) == prepared.packedPcm.size() );
 		CHECK( prepared.packedPcm.size() < pcm.size() );
-		CHECK( prepared.notes.find( L"Speech detection skipped " ) == 0 );
+		// The existing user-facing VAD note intentionally begins with a newline.
+		CHECK( prepared.notes.find( L"Speech detection skipped " ) == 1 );
 
 		// Disabled VAD must not call the detector or allocate a packed buffer.
 		request.enabled = false;

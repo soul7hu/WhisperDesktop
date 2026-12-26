@@ -1926,3 +1926,8 @@ Reliability and Build Examples now explicitly check out `${{ github.sha }}` with
 SubRipWords remains implementation-complete but is not formally closed until the explicit real-tab regression is included in a successful exact-SHA pair. The earlier #704 cancellation is not a failure, but it is not a pass.
 
 92C headless startup remains blocked. The next substantial extraction is the Media Foundation audio-reader/WAV writer and temporary audio-file ownership, followed by the remaining verification/review/output host responsibilities. Keep the three-engine product policy, no model weights, bundled Silero VAD, GPU paths, product version 1.0.0, English UI, Persian RTL and future selective CUDA dependency discovery unchanged.
+
+
+## December 26, 2026 — Patch 95 regression correction: preserve VAD note prefix
+
+Reliability #51968116212 on `f3bea89...`, #51968505543 on `003c328...` and #51968735683 on `733e909...` all passed sanitizer and the preceding Windows checks, then failed one ATL assertion: `prepared.notes.find(L"Speech detection skipped ") == 0`. The existing note intentionally begins with a newline, so the correct position is 1. This was a test expectation error, not a production behavior regression. The test now explicitly documents and checks the leading newline. No note formatting or runtime behavior was changed.

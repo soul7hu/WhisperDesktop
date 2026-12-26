@@ -63,3 +63,8 @@ Do not mark Patch 94/95, SubRipWords or the new packaging gate accepted until a 
 5. Continue the remaining management-layer roadmap, CUDA dependency discovery/selective loading and manual integration checks.
 
 CI does not establish physical GPU execution or real-audio quality. Explorer drag/drop, physical GPU/audio smoke testing and CUDA runtime discovery remain pending.
+
+
+## December 26, 2026 — Patch 95 regression correction
+
+The VAD implementation preserves the pre-existing leading newline in its user-facing note. Reliability #51968116212 (`f3bea89...`), #51968505543 (`003c328...`) and #51968735683 (`733e909...`) all reached the ATL VAD test and failed only because the assertion expected the note at offset zero. The correct offset is one. The production note is unchanged; the test now asserts the existing leading newline rather than changing behavior. Exact validation of the correction is pending on the descendant commit.

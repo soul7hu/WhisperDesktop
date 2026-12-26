@@ -1980,3 +1980,15 @@ Build Examples #322 (run ID 51932338062) on `6e0a389...` was previously inspecte
 - No physical GPU execution, no real-audio English/Persian smoke test and no CUDA 12.4 dependency discovery/selective loading are established by CI.
 - Explorer multi-file drag/drop manual smoke test remains pending.
 - 92C headless startup remains blocked until the execution host can run without constructing `TranscribeDlg`/WTL.
+
+
+## December 26, 2026 — Patch 95 VAD note test failure and correction
+
+Reliability results:
+- #51968116212 on `f3bea89e287528aa6574cfecdc17372f576a7492`: sanitizer job **success**; Windows job **failure**, only at the ATL VAD note assertion.
+- #51968505543 on `003c3286735e0b3155026f3b799876c11738bb11`: sanitizer job **success**; Windows job **failure**, same single assertion.
+- #51968735683 on `733e909a8edc58c97fbac86aceeb4bf2c4d597dd`: sanitizer job **success**; Windows job **failure**, same single assertion.
+
+Confirmed root cause: the existing VAD note starts with a newline. The new assertion searched for `Speech detection skipped ` at index 0; its correct index is 1. The production note and user-visible text are unchanged. The test now checks index 1 and documents the preserved prefix.
+
+At the time of this correction, Build Examples #51968116174, #51968505563, #51968735644 and #51969005441 were still running or queued on their respective exact SHAs. Reliability #51969005458 was also in progress on the documentation SHA `1e6318bfba895bce8d04257c8631e9dc7cfb86e0`; it cannot validate this later assertion correction.

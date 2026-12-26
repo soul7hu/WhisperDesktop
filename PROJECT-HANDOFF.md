@@ -88,3 +88,8 @@ Inspect job-level conclusions and logs. Do not count an in-progress run, sanitiz
 - Verify latest Build Examples artifact inventory, engine manifest, CLI hashes, Silero hash and outer/nested checksums.
 - Update all four handoff files with exact SHAs, run IDs, failures/root causes and next action.
 - Do not declare the overhaul complete because one pair or one extraction passes.
+
+
+## Latest validation correction — Patch 95 VAD note assertion
+
+Three Reliability runs (#51968116212 on `f3bea89...`, #51968505543 on `003c328...`, #51968735683 on `733e909...`) failed the same single ATL assertion. The VAD note preserves its historical leading newline; the test expected the phrase at offset 0 instead of offset 1. The source correction is included in the child of this handoff refresh. Do not mark Patch 95 accepted until the new exact-SHA Reliability + Build Examples pair completes.
