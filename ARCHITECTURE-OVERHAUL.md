@@ -1807,3 +1807,17 @@ Paired validation passed on exact SHA `69c15bf0c68eb42dec6e10b8ed71259f737130a2`
 No physical GPU or real-audio smoke test is implied.
 
 Next bounded slice: define separate WTL-free host contracts for audio-review/uncertain-interval publication and audit sidecar persistence, then extract the remaining SubRipWords writer/host output seam without changing DTW word-boundary behavior or output transaction ownership. 92C remains blocked.
+
+
+## December 26, 2026 — Review/report host-service boundary validated
+
+Implementation SHA: `a9e979c6a09853328a87b8907ae4295236e6fc5b`.
+
+A separate WTL-free `ITranscriptionReviewServices` contract is now defined alongside `IBuiltinWhisperHostServices` in `Examples/WhisperDesktop/BuiltinWhisperHostServices.h`. `TranscribeDlg` implements the adapter. Existing verification-review publication, uncertain-interval publication and audit-report persistence calls route through the service methods. Both built-in Whisper and Vulkan orchestration continue to use the same host-owned publication/persistence behavior. Review item data, preview-clip folder, job identity, staging output path, audit format and helper logic remain unchanged. Output transaction and commit ownership remain in the dialog/host. This is a contract/routing boundary, not a relocation of persistence logic out of `TranscribeDlg`; no WTL types are exposed by the interface.
+
+Paired exact-SHA validation:
+- Reliability #683 (`51885055765`): **success** — both jobs completed successfully, including portable sanitizer/replay/source-parity and Windows validation/build job.
+- Build Examples #303 (`51885055679`): **success** — Windows Release x64 build and packaging job completed successfully.
+- Both workflows tested the exact same implementation SHA above.
+
+No physical GPU or real-audio smoke test is implied. Next bounded slice: inspect and extract the `SubRipWords` word-grouping/timing-resolution logic into a WTL-free seam, preserving DTW intervals, fallback timing, leading-space handling, CJK token grouping, special tokens, existing `printTime` formatting and UTF-8 BOM/output behavior. Keep the output transaction and final file commit host-owned. 92C remains blocked.
