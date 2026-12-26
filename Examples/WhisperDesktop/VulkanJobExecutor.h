@@ -7,7 +7,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "SileroVad.h"
 #include "VulkanAudioInputHost.h"
 #include "VulkanAudioPreparation.h"
 #include "VulkanCli.h"
@@ -36,6 +35,11 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 		std::uint32_t classicThreads = 0, classicDevice = 0xFFFFFFFFu;
 		std::uint32_t ggufThreads = 0, ggufDevice = 0xFFFFFFFFu;
 		std::uint64_t jobId = 0;
+	};
+
+	struct Services
+	{
+		VulkanAudioPreparation::Services audioPreparation;
 	};
 
 	struct Result
@@ -102,7 +106,7 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 	// services own the source reader, PCM buffer, review host, callbacks and
 	// staging writer until TranscriptionJobRunner releases resources after commit.
 	inline HRESULT run( const Request& request, VulkanExecutionHost& executionHost,
-		VulkanJobServices& jobServices, Result& result )
+		VulkanJobServices& jobServices, const Services& services, Result& result )
 	{
 		result = Result{};
 		result.mediaDuration = request.durationTicks;
@@ -155,13 +159,9 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 			audioRequest.modelPath = request.vadModelPath;
 			audioRequest.samples = request.originalPcm;
 			audioRequest.sampleCount = request.originalSampleCount;
-			VulkanAudioPreparation::Services audioServices;
-			audioServices.detectSpeech = []( const std::wstring& modelPath, const float* samples,
-				std::size_t count, std::vector<SpeechRegion>& regions, std::wstring& error,
-				const CancellationToken& token ) -> HRESULT
-			{
-				return detectSileroSpeech( modelPath.c_str(), samples, count, regions, error, token.nativeFlag() );
-			};
+			if( request.vadEnabled && !services.audioPreparation.detectSpeech )
+				return fail( result, E_POINTER, L"The Silero VAD detector service is unavailable." );
+			const VulkanAudioPreparation::Services& audioServices = services.audioPreparation;
 			VulkanAudioPreparation::Result preparedAudio;
 			HRESULT hr = VulkanAudioPreparation::prepare(
 				audioRequest, cancellation, audioServices, preparedAudio );

@@ -1681,7 +1681,7 @@ namespace
 		request.format = WhisperDesktop::VulkanOutputCoordinator::OutputFormat::SubRip;
 		WhisperDesktop::VulkanJobExecutor::Result result;
 		CHECK( WhisperDesktop::VulkanJobExecutor::run(
-			request, executionHost, services, result ) == S_FALSE );
+			request, executionHost, services, WhisperDesktop::VulkanJobExecutor::Services{}, result ) == S_FALSE );
 		CHECK( result.outcome == WhisperDesktop::VulkanJobExecutor::Outcome::Unsupported );
 		CHECK( result.skipReason == L"unknown model header" );
 		CHECK( !writerCalled );

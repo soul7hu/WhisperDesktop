@@ -5,7 +5,7 @@
 
 namespace Whisper
 {
-	class iContext;
+	struct iContext;
 }
 
 namespace WhisperDesktop
