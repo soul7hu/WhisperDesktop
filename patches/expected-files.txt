@@ -18,6 +18,7 @@ Examples/WhisperDesktop/BuiltinVadExecutor.h
 Examples/WhisperDesktop/BuiltinWhisperAudioBuffer.h
 Examples/WhisperDesktop/BuiltinWhisperParams.h
 Examples/WhisperDesktop/BuiltinWhisperSession.h
+Examples/WhisperDesktop/BuiltinWhisperFullFileExecutor.h
 Examples/WhisperDesktop/CaptureDlg.cpp
 Examples/WhisperDesktop/ChunkPlan.h
 Examples/WhisperDesktop/CrispAsrCommand.h

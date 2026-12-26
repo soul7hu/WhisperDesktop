@@ -246,3 +246,88 @@ new file mode 100644
 +	}
 +} }
 +
+
+diff --git a/Examples/WhisperDesktop/BuiltinWhisperFullFileExecutor.h b/Examples/WhisperDesktop/BuiltinWhisperFullFileExecutor.h
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/Examples/WhisperDesktop/BuiltinWhisperFullFileExecutor.h
+@@ -0,0 +1,78 @@
++#pragma once
++// Runs the original full-file built-in Whisper path without depending on WTL or dialog state.
++// Audio verification, review publication, timing diagnostics and transcript serialization
++// remain host responsibilities.
++#include "BuiltinWhisperSession.h"
++#include <cstdint>
++#include <vector>
++
++namespace WhisperDesktop { namespace BuiltinWhisperFullFileExecutor
++{
++	struct Result
++	{
++		// The result owns the strings referenced by getSegments()/getTokens().
++		CComPtr<Whisper::iTranscribeResult> transcription;
++		std::vector<Whisper::sTimeInterval> uncertainIntervals;
++	};
++
++	inline HRESULT run(
++		BuiltinWhisperSession& session,
++		Whisper::iAudioReader* reader,
++		Whisper::iAudioBuffer* fullBuffer,
++		bool wordLevel,
++		bool collectResults,
++		Whisper::eResultFlags resultFlags,
++		Whisper::pfnReportProgress progressCallback,
++		void* progressUserData,
++		std::uint64_t& progressTicks,
++		Result& result )
++	{
++		result = Result{};
++		Whisper::iContext* const context = session.context();
++		if( context == nullptr )
++			return E_POINTER;
++
++		HRESULT hr = S_OK;
++		if( wordLevel )
++		{
++			if( fullBuffer == nullptr )
++				return E_POINTER;
++			// runFull() has no progress sink; the segment callback reports progress.
++			progressTicks = static_cast<std::uint64_t>( fullBuffer->countSamples() ) *
++				BuiltinWhisperAudioBuffer::ticksPerSecond / BuiltinWhisperAudioBuffer::sampleRate;
++			hr = context->runFull( session.params(), fullBuffer );
++			progressTicks = 0;
++		}
++		else
++		{
++			if( reader == nullptr || progressCallback == nullptr )
++				return E_POINTER;
++			const Whisper::sProgressSink progressSink{ progressCallback, progressUserData };
++			hr = context->runStreamed( session.params(), progressSink, reader );
++		}
++
++		// Preserve S_FALSE (short input) and all native failures for host-side reporting.
++		if( hr != S_OK )
++			return hr;
++
++		const Whisper::sTimeInterval* uncertain = nullptr;
++		std::uint32_t uncertainCount = 0;
++		hr = context->getUncertainIntervals( uncertain, uncertainCount );
++		if( FAILED( hr ) )
++			return hr;
++		if( uncertainCount != 0 )
++		{
++			if( uncertain == nullptr )
++				return E_POINTER;
++			result.uncertainIntervals.assign( uncertain, uncertain + uncertainCount );
++		}
++
++		if( !collectResults )
++			return S_OK;
++
++		hr = context->getResults( resultFlags, &result.transcription );
++		if( FAILED( hr ) )
++			return hr;
++		return result.transcription ? S_OK : E_POINTER;
++	}
++} }

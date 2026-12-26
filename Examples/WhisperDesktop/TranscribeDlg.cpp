@@ -11,6 +11,7 @@
 #include "BuiltinWhisperParams.h"
 #include "BuiltinWhisperSession.h"
 #include "BuiltinVadExecutor.h"
+#include "BuiltinWhisperFullFileExecutor.h"
 #include "GgufCli.h"
 #include "CrispAsrCommand.h"
 #include "CrispAsrProcessAdapter.h"
@@ -4507,17 +4508,13 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 fullFileTranscription:
 	// VAD is only an optional accelerator. This original full-file Whisper path
 	// remains the authority whenever VAD returns no reliable transcription.
-	sProgressSink progressSink{ &progressCallbackStatic, static_cast<WhisperDesktop::IEngineExecutionEvents*>( activeExecutionContext.get() ) };
-	HRESULT transcriptionHr = S_OK;
-	if( format == eOutputFormat::SubRipWords )
-	{
-		// runFull() has no progress sink, the segment callback reports the progress instead
-		transcribeArgs.progressTicks = (uint64_t)fullBuffer->countSamples() * 10'000'000ULL / vadAudioSampleRate;
-		transcriptionHr = context->runFull( fullParams, fullBuffer );
-		transcribeArgs.progressTicks = 0;
-	}
-	else
-		transcriptionHr = context->runStreamed( fullParams, progressSink, reader );
+	WhisperDesktop::BuiltinWhisperFullFileExecutor::Result fullFileResult;
+	const HRESULT transcriptionHr = WhisperDesktop::BuiltinWhisperFullFileExecutor::run(
+		session, reader, fullBuffer, format == eOutputFormat::SubRipWords,
+		format != eOutputFormat::None, transcribeArgs.resultFlags,
+		&progressCallbackStatic,
+		static_cast<WhisperDesktop::IEngineExecutionEvents*>( activeExecutionContext.get() ),
+		transcribeArgs.progressTicks, fullFileResult );
 	if( transcriptionHr == S_FALSE )
 	{
 		transcribeArgs.errorMessage = L"Whisper could not process this audio interval because it is shorter than one second.";
@@ -4529,12 +4526,14 @@ fullFileTranscription:
 		return transcriptionHr;
 	}
 
-	const sTimeInterval* uncertainIntervals = nullptr;
-	uint32_t uncertainCount = 0;
-	CHECK_EX( context->getUncertainIntervals( uncertainIntervals, uncertainCount ) );
-	appendUncertainIntervalsNote( transcribeArgs.vadNote, uncertainIntervals, uncertainCount );
+	const auto& uncertainIntervals = fullFileResult.uncertainIntervals;
+	appendUncertainIntervalsNote( transcribeArgs.vadNote,
+		uncertainIntervals.empty() ? nullptr : uncertainIntervals.data(),
+		static_cast<uint32_t>( uncertainIntervals.size() ) );
 	appendUncertainReviewIntervals( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
-		transcribeArgs.jobId, uncertainIntervals, uncertainCount,
+		transcribeArgs.jobId,
+		uncertainIntervals.empty() ? nullptr : uncertainIntervals.data(),
+		static_cast<uint32_t>( uncertainIntervals.size() ),
 		fullBuffer ? fullBuffer->getPcmMono() : nullptr,
 		fullBuffer ? fullBuffer->countSamples() : 0 );
 
@@ -4543,8 +4542,7 @@ fullFileTranscription:
 	if( format == eOutputFormat::None )
 		return S_OK;
 
-	CComPtr<iTranscribeResult> result;
-	CHECK_EX( context->getResults( transcribeArgs.resultFlags, &result ) );
+	CComPtr<iTranscribeResult>& result = fullFileResult.transcription;
 	sTranscribeLength len{};
 	CHECK_EX( result->getSize( len ) );
 	const sSegment* const segments = result->getSegments();
@@ -4564,6 +4562,7 @@ fullFileTranscription:
 	default: return E_FAIL;
 	}
 }
+
 #undef CHECK_EX
 
 inline HRESULT TranscribeDlg::progressCallback( double p ) noexcept
