@@ -72,6 +72,26 @@ namespace WhisperDesktop
 		std::atomic<bool>* mutableFlag_ = nullptr;
 	public:
 		CancellationToken() = default;
+		CancellationToken( const CancellationToken& ) = default;
+		CancellationToken& operator=( const CancellationToken& ) = default;
+		CancellationToken( CancellationToken&& other ) noexcept
+			: owner_( std::move( other.owner_ ) ), flag_( other.flag_ ), mutableFlag_( other.mutableFlag_ )
+		{
+			other.flag_ = nullptr;
+			other.mutableFlag_ = nullptr;
+		}
+		CancellationToken& operator=( CancellationToken&& other ) noexcept
+		{
+			if( this != &other )
+			{
+				owner_ = std::move( other.owner_ );
+				flag_ = other.flag_;
+				mutableFlag_ = other.mutableFlag_;
+				other.flag_ = nullptr;
+				other.mutableFlag_ = nullptr;
+			}
+			return *this;
+		}
 		explicit CancellationToken( std::atomic<bool>& flag ) noexcept
 			: flag_( &flag ), mutableFlag_( &flag ) { }
 		explicit CancellationToken( const std::atomic<bool>& flag ) noexcept
@@ -236,16 +256,7 @@ namespace WhisperDesktop
 				return {};
 			return { activeId_, state_, cancellationLatched_ || ( static_cast<bool>( cancellation_ ) &&
 				cancellation_->load( std::memory_order_acquire ) ) };
-		}
-
-		const std::atomic<bool>* cancellationFlag( std::uint64_t id ) const noexcept
-		{
-			std::lock_guard<std::mutex> lock( mutex_ );
-			return id != 0 && id == activeId_ && active( state_ ) && cancellation_
-				? cancellation_.get() : nullptr;
-		}
-
-		CancellationToken cancellationToken( std::uint64_t id ) const noexcept
+		}		CancellationToken cancellationToken( std::uint64_t id ) const noexcept
 		{
 			std::lock_guard<std::mutex> lock( mutex_ );
 			if( id == 0 || id != activeId_ || !active( state_ ) || !cancellation_ )
