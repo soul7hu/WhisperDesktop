@@ -24,6 +24,7 @@
 #include "../../Examples/WhisperDesktop/VulkanChunkRunner.h"
 #include "../../Examples/WhisperDesktop/VulkanExecutionHost.h"
 #include "../../Examples/WhisperDesktop/VulkanJobServices.h"
+#include "../../Examples/WhisperDesktop/VulkanJobExecutor.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioPreparation.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioInputHost.h"
 #include "../../Examples/WhisperDesktop/TranscriptionReviewHost.h"
@@ -1653,6 +1654,39 @@ namespace
 		CHECK( reader.references == 1 && buffer.references == 1 );
 	}
 
+	void testVulkanJobExecutorPreflight( const TempDirectory& temp )
+	{
+		struct ModelSession final : WhisperDesktop::IVulkanModelSession
+		{
+			HRESULT reloadModel( Whisper::iModel** model ) noexcept override
+			{ if( model == nullptr ) return E_POINTER; *model = nullptr; return S_OK; }
+			void releaseModel() noexcept override { }
+			Whisper::iModel* currentModel() noexcept override { return nullptr; }
+		} model;
+		std::atomic<bool> cancelled{ false };
+		WhisperDesktop::VulkanJobServices services( model, cancelled, nullptr, 9101, 1, false );
+		WhisperDesktop::VulkanExecutionHost executionHost;
+		bool writerCalled = false;
+		services.setTranscriptWriter(
+			[&]( const std::vector<WhisperDesktop::VulkanOutputReview::Cue>&,
+				WhisperDesktop::VulkanOutputCoordinator::OutputFormat )
+			{
+				writerCalled = true;
+				return S_OK;
+			} );
+		const std::wstring modelPath = temp.file( L"unsupported-model-header.bin" );
+		CHECK( writeFile( modelPath, "xxxx" ) );
+		WhisperDesktop::VulkanJobExecutor::Request request;
+		request.modelPath = modelPath;
+		request.format = WhisperDesktop::VulkanOutputCoordinator::OutputFormat::SubRip;
+		WhisperDesktop::VulkanJobExecutor::Result result;
+		CHECK( WhisperDesktop::VulkanJobExecutor::run(
+			request, executionHost, services, result ) == S_FALSE );
+		CHECK( result.outcome == WhisperDesktop::VulkanJobExecutor::Outcome::Unsupported );
+		CHECK( result.skipReason == L"unknown model header" );
+		CHECK( !writerCalled );
+	}
+
 	void testVulkanExecutionHost( const TempDirectory& temp )
 	{
 		using namespace WhisperDesktop;
@@ -2309,6 +2343,7 @@ int main( int argc, char** argv )
 		testChunkRestartLifecycle( temp );
 		testVulkanChunkRunnerLifecycle( temp );
 		testVulkanJobServices();
+		testVulkanJobExecutorPreflight( temp );
 		testVulkanExecutionHost( temp );
 			testVulkanOutputCoordinatorIntegration( temp );
 		testTranscriptionReviewHost( temp );

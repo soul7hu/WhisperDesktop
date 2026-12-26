@@ -48,6 +48,7 @@ namespace WhisperDesktop
 		std::uint64_t progressTicks_ = 0;
 		CComPtr<IUnknown> audioReaderOwner_;
 		CComPtr<IUnknown> fullBufferOwner_;
+		CComPtr<IMFSourceReader> sourceReaderOwner_;
 		std::shared_ptr<TranscriptionReviewHost> reviewHost_;
 		TranscriptWriter transcriptWriter_;
 		static std::int32_t runProcess(
@@ -109,6 +110,7 @@ namespace WhisperDesktop
 		{
 			reviewHost_->beginJob( jobId_ );
 		}
+		void setSourceReaderOwner( IMFSourceReader* reader ) noexcept { sourceReaderOwner_ = reader; }
 		void setAudioOwners( IUnknown* audioReader, IUnknown* fullBuffer ) noexcept
 		{ audioReaderOwner_ = audioReader; fullBufferOwner_ = fullBuffer; }
 		void setProgressTicks( std::uint64_t ticks ) noexcept { progressTicks_ = ticks; }

@@ -91,6 +91,7 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="VulkanJobServices.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="VulkanJobExecutor.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="TranscriptionReviewServices.h">
       <Filter>Header Files</Filter>
     </ClInclude>

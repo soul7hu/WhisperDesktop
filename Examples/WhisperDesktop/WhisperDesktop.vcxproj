@@ -135,6 +135,7 @@
     <ClInclude Include="VulkanEngineProcess.h" />
     <ClInclude Include="VulkanExecutionHost.h" />
     <ClInclude Include="VulkanJobServices.h" />
+    <ClInclude Include="VulkanJobExecutor.h" />
     <ClInclude Include="VulkanAudioPreparation.h" />
     <ClInclude Include="VulkanAudioInputHost.h" />
     <ClInclude Include="TranscriptionReviewHost.h" />

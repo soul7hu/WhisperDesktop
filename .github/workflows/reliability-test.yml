@@ -625,6 +625,20 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 105.' }
           Write-Host 'Applied generated Patch 105 from the exact post-Patch-100 source tree.'
           
+          # Patch 106 extracts Vulkan preparation, workspace, process and output
+          # orchestration into a WTL-independent job executor.
+          $generatedPatch106 = Join-Path $env:RUNNER_TEMP 'patch106-generated.patch'
+          $generationReport106 = Join-Path $evidenceDir 'patch106-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\106-vulkan-job-executor.patch') --output $generatedPatch106 --report $generationReport106
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 106 from the exact post-Patch-105 source tree.' }
+          Copy-Item $generatedPatch106 (Join-Path $evidenceDir '106-generated-from-post105.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch106
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 106 does not apply to the clean post-Patch-105 worktree.' }
+          git apply --ignore-whitespace $generatedPatch106
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 106.' }
+          Write-Host 'Applied generated Patch 106 from the exact post-Patch-105 source tree.'
+
+          
 
           
 

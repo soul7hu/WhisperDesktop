@@ -28,6 +28,7 @@
 #include "VulkanChunkRunner.h"
 #include "VulkanExecutionHost.h"
 #include "VulkanJobServices.h"
+#include "VulkanJobExecutor.h"
 #include "VulkanAudioPreparation.h"
 #include "VulkanAudioInputHost.h"
 #include "TranscriptionReviewHost.h"
@@ -3021,22 +3022,18 @@ namespace
 
 }
 
-HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format, WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost, WhisperDesktop::VulkanJobServices& jobServices )
+HRESULT TranscribeDlg::transcribeVulkan(
+	int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader,
+	CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile,
+	eOutputFormat format, WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost,
+	WhisperDesktop::VulkanJobServices& jobServices )
 {
-	using namespace Whisper;
 	using namespace WhisperDesktop;
-
-	uint32_t magic = 0;
+	const auto toWide = []( const CString& value )
 	{
-		CAtlFile modelFile;
-		DWORD got = 0;
-		if( FAILED( modelFile.Create( appState.source.path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING ) ) ||
-			FAILED( modelFile.Read( &magic, 4, got ) ) || got != 4 )
-		{
-			transcribeArgs.vulkanSkipReason = L"could not inspect model header";
-			return S_FALSE;
-		}
-	}
+		return std::wstring( (LPCWSTR)value, static_cast<std::size_t>( value.GetLength() ) );
+	};
+
 	const VulkanOutputCoordinator::OutputFormat outputFormat =
 		format == eOutputFormat::Text ? VulkanOutputCoordinator::OutputFormat::Text :
 		format == eOutputFormat::TextTimestamps ? VulkanOutputCoordinator::OutputFormat::TextTimestamps :
@@ -3044,229 +3041,77 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 		format == eOutputFormat::SubRipWords ? VulkanOutputCoordinator::OutputFormat::SubRipWords :
 		format == eOutputFormat::WebVTT ? VulkanOutputCoordinator::OutputFormat::WebVtt :
 		VulkanOutputCoordinator::OutputFormat::None;
-	const auto route = VulkanCli::route( magic,
-		VulkanOutputCoordinator::requiresBuiltinOutput( outputFormat ) );
-	if( route == VulkanCli::Route::Builtin )
+
+	CComPtr<IMFSourceReader> sourceReader;
+	if( !fullBuffer )
 	{
-		transcribeArgs.vulkanSkipReason = format == eOutputFormat::SubRipWords ? L"word alignment uses the built-in engine" : L"unknown model header";
-		return S_FALSE;
+		if( audioReader == nullptr )
+			return E_POINTER;
+		const HRESULT readerHr = audioReader->getReader( &sourceReader );
+		if( FAILED( readerHr ) )
+			return readerHr;
+		jobServices.setSourceReaderOwner( sourceReader );
 	}
-	const bool gguf = route == VulkanCli::Route::Gguf;
-	CString exePath;
-	if( !findVulkanEngine( exePath, gguf ) )
-	{
-		transcribeArgs.vulkanSkipReason = gguf ? L"GGUF Vulkan engine not installed" : L"classic Vulkan engine not installed";
-		return S_FALSE;
-	}
-
-	const float* const pcm = fullBuffer ? fullBuffer->getPcmMono() : nullptr;
-	const size_t sampleCount = fullBuffer ? fullBuffer->countSamples() : 0;
-	if( fullBuffer && ( pcm == nullptr || sampleCount == 0 ) )
-	{
-		transcribeArgs.errorMessage = L"The audio decoder returned an empty PCM buffer.";
-		return E_FAIL;
-	}
-	if( transcribeArgs.useVad && !fullBuffer )
-	{
-		transcribeArgs.errorMessage = L"The audio buffer required for VAD is unavailable.";
-		return E_FAIL;
-	}
-
-	// VAD planning and packed-audio ownership live in a WTL-free backend helper.
-	VulkanAudioPreparation::Request audioRequest;
-	audioRequest.enabled = transcribeArgs.useVad;
-	audioRequest.modelPath.assign( (LPCWSTR)transcribeArgs.pathVadModel,
-		static_cast<std::size_t>( transcribeArgs.pathVadModel.GetLength() ) );
-	audioRequest.samples = pcm;
-	audioRequest.sampleCount = sampleCount;
-
-	VulkanAudioPreparation::Services audioServices;
-	audioServices.detectSpeech = []( const std::wstring& modelPath, const float* samples,
-		std::size_t count, std::vector<SpeechRegion>& regions, std::wstring& error,
-		const CancellationToken& cancellation ) -> HRESULT
-	{
-		return detectSileroSpeech( modelPath.c_str(), samples, count, regions, error,
-			cancellation.nativeFlag() );
-	};
-
-	VulkanAudioPreparation::Result preparedAudio;
-	const HRESULT preparationHr = VulkanAudioPreparation::prepare(
-		audioRequest, CancellationToken( transcribeArgs.cancelRequested ), audioServices, preparedAudio );
-	if( FAILED( preparationHr ) )
-		return preparationHr;
-	if( preparedAudio.cancelled )
-		return S_OK;
-
-	std::vector<VadPlan::Chunk> plan = std::move( preparedAudio.timeline );
-	std::vector<SpeechRegion> detectedSpeech = std::move( preparedAudio.detectedSpeech );
-	const float* const wavSamples = preparedAudio.sampleData( pcm );
-	const std::size_t wavCount = preparedAudio.sampleCount( sampleCount );
-	CString notes( preparedAudio.notes.c_str() );
-	if( !notes.IsEmpty() ) transcribeArgs.vadNote = notes;
-
-	const HRESULT workspaceHr = vulkanExecutionHost.createAudioInputWorkspace();
-	if( FAILED( workspaceHr ) )
-	{
-		transcribeArgs.vulkanSkipReason = L"a temporary folder for the Vulkan engine could not be created";
-		return S_FALSE;
-	}
-	const std::wstring folderPath = vulkanExecutionHost.audioInputWorkspacePath() + L"\\";
-	const std::wstring wavPath = vulkanExecutionHost.audioInputWorkspaceFile( L"input.wav" );
-	jobServices.reportStage( BuiltinWhisperHostStage::PreparingAudio );
-	HRESULT wavHr = S_OK;
-	if( fullBuffer )
-	{
-		wavHr = VulkanAudioInput::Host::writeWavFromPcm( wavPath, wavSamples, wavCount, jobServices.cancellationToken() );
-		if( SUCCEEDED( wavHr ) )
-			(void)jobServices.reportProgress( 0.1 );
-	}
-	else
-		wavHr = writeWavFromReader( wavPath, audioReader, jobServices.cancellationToken(), durationTicks,
-			[ &jobServices ]( double p ) { (void)jobServices.reportProgress( 0.1 * p ); } );
-	if( FAILED( wavHr ) )
-	{
-		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) ||
-			wavHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) )
-		{
-			transcribeArgs.vulkanUsed = true;
-			return S_OK;
-		}
-		transcribeArgs.vulkanSkipReason = L"the temporary audio file for the Vulkan engine could not be prepared";
-		return S_FALSE;
-	}
-	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
-	{
-		transcribeArgs.vulkanUsed = true;
-		return S_OK;
-	}
-
-	VulkanCli::Options options;
-	options.executable = std::wstring( (LPCWSTR)exePath );
-	std::wstring modelPath, inputPath, outputPath;
-	if( gguf )
-	{
-		// The child runs in this Unicode directory. Keep narrow CLI paths relative.
-		CAtlFile list;
-		const std::wstring listPath = vulkanExecutionHost.audioInputWorkspaceFile( L"input.list" );
-		if( FAILED( list.Create( listPath.c_str(), GENERIC_WRITE, 0, CREATE_NEW ) ) ||
-			FAILED( list.Write( "input.wav\n", 10 ) ) )
-		{
-			transcribeArgs.vulkanSkipReason = L"cannot write GGUF batch list";
-			return S_FALSE;
-		}
-		if( !toShortAnsiPath( appState.source.path, modelPath ) )
-		{
-			const std::wstring aliasPath = vulkanExecutionHost.audioInputWorkspaceFile( L"model.gguf" );
-			if( !CreateHardLinkW( aliasPath.c_str(), appState.source.path, nullptr ) )
-			{
-				transcribeArgs.vulkanSkipReason = L"model requires an ASCII alias on the temporary volume";
-				return S_FALSE;
-			}
-			modelPath = L"model.gguf";
-		}
-	}
-	else if( !toShortAnsiPath( appState.source.path, modelPath ) ||
-		!toShortAnsiPath( wavPath, inputPath ) || !toShortAnsiPath( folderPath, outputPath ) )
-	{
-		transcribeArgs.vulkanSkipReason = L"a usable ASCII short path is unavailable for the model or temporary files";
-		return S_FALSE;
-	}
-	options.model = std::move( modelPath );
-	options.input = std::move( inputPath );
-	options.outputPrefix = std::move( outputPath );
-	if( !options.outputPrefix.empty() && options.outputPrefix.back() != L'\\' && options.outputPrefix.back() != L'/' )
-		options.outputPrefix.push_back( L'\\' );
-	options.outputPrefix += L"out";
-	options.language = VulkanCli::languageCode( transcribeArgs.language );
-	options.translate = transcribeArgs.translate;
-	options.wordLevel = ( format == eOutputFormat::SubRipWords );
-	const LPCTSTR threadsSetting = gguf ? L"transcribeCppVulkanThreads" : L"whisperCppVulkanThreads";
-	const LPCTSTR deviceSetting = gguf ? L"transcribeCppVulkanDevice" : L"whisperCppVulkanDevice";
-	const uint32_t storedThreads = appState.dwordLoad( threadsSetting, 0u );
-	options.threads = storedThreads <= 256u ? static_cast<int>( storedThreads ) : 0;
-	const uint32_t storedDevice = appState.dwordLoad( deviceSetting, 0xFFFFFFFFu );
-	options.device = storedDevice == 0xFFFFFFFFu ? -1 :
-		( storedDevice <= 127u ? static_cast<int>( storedDevice ) : -1 );
-
-	transcribeArgs.mediaDuration = durationTicks;
-
-	// Process execution, model release/restore and resumable workspace ownership
-	// belong to the job-scoped WTL-free Vulkan host. Audio preparation and review
-	// remain in the dialog until their next extraction.
-	WhisperDesktop::VulkanExecutionRequest executionRequest;
-	executionRequest.gguf = gguf;
-	executionRequest.vadEnabled = transcribeArgs.useVad;
-	executionRequest.wavPath = wavPath;
-	executionRequest.sourcePath = std::wstring( (LPCWSTR)transcribeArgs.pathMedia, (size_t)transcribeArgs.pathMedia.GetLength() );
-	executionRequest.modelPath = std::wstring( (LPCWSTR)appState.source.path, (size_t)appState.source.path.GetLength() );
-	executionRequest.finalOutputPath = std::wstring( (LPCWSTR)transcribeArgs.pathFinalOutput, (size_t)transcribeArgs.pathFinalOutput.GetLength() );
-	executionRequest.vadModelPath = std::wstring( (LPCWSTR)transcribeArgs.pathVadModel, (size_t)transcribeArgs.pathVadModel.GetLength() );
-	executionRequest.executablePath = std::wstring( (LPCWSTR)exePath, (size_t)exePath.GetLength() );
-	executionRequest.workingDirectory = folderPath;
-	executionRequest.outputPath = vulkanExecutionHost.audioInputWorkspaceFile( L"out.srt" );
-	executionRequest.options = options;
-	executionRequest.vadPlan = plan;
-	executionRequest.outputFormat = static_cast<int>( format );
-	executionRequest.jobId = transcribeArgs.jobId;
-
-	WhisperDesktop::VulkanExecutionServices executionServices = jobServices.executionServices();
-
-	WhisperDesktop::VulkanExecutionResult execution = vulkanExecutionHost.execute(
-		executionRequest, jobServices.cancellationToken(), executionServices );
-	const bool verifyAudio = appState.dwordLoad( L"audioVerify", 1u ) != 0;
-	VulkanOutputCoordinator::Request outputRequest;
-	outputRequest.format = outputFormat;
-	outputRequest.verifyAudio = verifyAudio;
-	outputRequest.sourceTicks = fullBuffer
-		? static_cast<std::uint64_t>( sampleCount ) * 10'000'000ULL / vadAudioSampleRate
-		: static_cast<std::uint64_t>( durationTicks );
-	outputRequest.mediaDuration = durationTicks;
-	outputRequest.wavPath = wavPath;
-	outputRequest.vadTimeline = &plan;
-	outputRequest.originalPcm = pcm;
-	outputRequest.originalSampleCount = sampleCount;
-	outputRequest.detectedSpeech = &detectedSpeech;
-	outputRequest.preparationNotes.assign( (LPCWSTR)notes,
-		static_cast<std::size_t>( notes.GetLength() ) );
 
 	jobServices.setTranscriptWriter(
 		[ &outputFile ]( const std::vector<VulkanOutputReview::Cue>& outputCues,
-			VulkanOutputCoordinator::OutputFormat outputFormat ) -> HRESULT
+			VulkanOutputCoordinator::OutputFormat outputFormatValue ) -> HRESULT
 	{
 		TranscriptSerializer::Format serializerFormat;
-		switch( outputFormat )
+		switch( outputFormatValue )
 		{
-		case VulkanOutputCoordinator::OutputFormat::Text: serializerFormat = TranscriptSerializer::Format::Text; break;
-		case VulkanOutputCoordinator::OutputFormat::TextTimestamps: serializerFormat = TranscriptSerializer::Format::TextTimestamps; break;
-		case VulkanOutputCoordinator::OutputFormat::SubRip: serializerFormat = TranscriptSerializer::Format::SubRip; break;
-		case VulkanOutputCoordinator::OutputFormat::WebVtt: serializerFormat = TranscriptSerializer::Format::WebVtt; break;
-		default: return E_FAIL;
+		case VulkanOutputCoordinator::OutputFormat::Text:
+			serializerFormat = TranscriptSerializer::Format::Text;
+			break;
+		case VulkanOutputCoordinator::OutputFormat::TextTimestamps:
+			serializerFormat = TranscriptSerializer::Format::TextTimestamps;
+			break;
+		case VulkanOutputCoordinator::OutputFormat::SubRip:
+			serializerFormat = TranscriptSerializer::Format::SubRip;
+			break;
+		case VulkanOutputCoordinator::OutputFormat::WebVtt:
+			serializerFormat = TranscriptSerializer::Format::WebVtt;
+			break;
+		default:
+			return E_FAIL;
 		}
-		return writeTranscriptModelCues( outputCues.data(), outputCues.size(), outputFile, serializerFormat );
+		return writeTranscriptModelCues(
+			outputCues.data(), outputCues.size(), outputFile, serializerFormat );
 	} );
-	VulkanOutputCoordinator::Services outputServices = jobServices.outputServices();
 
-	VulkanOutputCoordinator::Result outputResult;
-	const HRESULT outputHr = VulkanOutputCoordinator::run(
-		execution, outputRequest, outputServices, outputResult );
-	if( outputResult.disposition == VulkanOutputCoordinator::Disposition::UseBuiltin )
-	{
-		transcribeArgs.vulkanSkipReason = CString( outputResult.skipReason.c_str() );
-		transcribeArgs.vadNote = CString( outputResult.notes.c_str() );
-		transcribeArgs.vadNote.Trim();
-	}
-	if( outputResult.usedVulkan )
-	{
-		transcribeArgs.vulkanUsed = true;
-		if( outputResult.disposition != VulkanOutputCoordinator::Disposition::Cancelled )
-		{
-			transcribeArgs.outputUnits = outputResult.outputUnits;
-			transcribeArgs.mediaDuration = outputResult.mediaDuration;
-		}
-		transcribeArgs.vadNote = CString( outputResult.notes.c_str() );
-		transcribeArgs.vadNote.Trim();
-	}
-	return outputHr;
+	VulkanJobExecutor::Request request;
+	request.modelPath = toWide( appState.source.path );
+	request.sourcePath = toWide( transcribeArgs.pathMedia );
+	request.finalOutputPath = toWide( transcribeArgs.pathFinalOutput );
+	request.vadModelPath = toWide( transcribeArgs.pathVadModel );
+	request.durationTicks = durationTicks;
+	request.originalPcm = fullBuffer ? fullBuffer->getPcmMono() : nullptr;
+	request.originalSampleCount = fullBuffer ? fullBuffer->countSamples() : 0;
+	request.sourceReader = sourceReader;
+	request.vadEnabled = transcribeArgs.useVad;
+	request.verifyAudio = appState.dwordLoad( L"audioVerify", 1u ) != 0;
+	request.translate = transcribeArgs.translate;
+	request.language = transcribeArgs.language;
+	request.format = outputFormat;
+	request.outputFormatValue = static_cast<int>( format );
+	request.classicThreads = appState.dwordLoad( L"whisperCppVulkanThreads", 0u );
+	request.classicDevice = appState.dwordLoad( L"whisperCppVulkanDevice", 0xFFFFFFFFu );
+	request.ggufThreads = appState.dwordLoad( L"transcribeCppVulkanThreads", 0u );
+	request.ggufDevice = appState.dwordLoad( L"transcribeCppVulkanDevice", 0xFFFFFFFFu );
+	request.jobId = transcribeArgs.jobId;
+
+	VulkanJobExecutor::Result result;
+	const HRESULT hr = VulkanJobExecutor::run( request, vulkanExecutionHost, jobServices, result );
+	transcribeArgs.vulkanSkipReason = result.skipReason.c_str();
+	if( !result.notes.empty() )
+		transcribeArgs.vadNote = result.notes.c_str();
+	transcribeArgs.vulkanUsed = result.usedVulkan;
+	transcribeArgs.outputUnits = result.outputUnits;
+	transcribeArgs.mediaDuration = result.mediaDuration;
+	if( FAILED( hr ) && transcribeArgs.errorMessage.IsEmpty() )
+		transcribeArgs.errorMessage = result.errorMessage.empty()
+			? L"Vulkan transcription failed." : result.errorMessage.c_str();
+	return hr;
 }
 
 
