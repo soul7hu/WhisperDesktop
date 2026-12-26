@@ -1,3 +1,4 @@
+// Diagnostic build: print the exact failing word-interval assertion.
 #include "../../Whisper/Whisper/DtwAlignment.h"
 #include "../../Whisper/Whisper/DtwWordTiming.h"
 #include "../../Whisper/API/TranscribeStructs.h"
