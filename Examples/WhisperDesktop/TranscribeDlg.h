@@ -25,7 +25,8 @@ class TranscribeDlg :
 	public CWinDataExchange<TranscribeDlg>,
 	public iThreadPoolCallback,
 	public WhisperDesktop::IEngineExecutionEvents,
-	public WhisperDesktop::IBuiltinWhisperHostServices
+	public WhisperDesktop::IBuiltinWhisperHostServices,
+	public WhisperDesktop::ITranscriptionReviewServices
 {
 	AppState& appState;
 
@@ -275,6 +276,11 @@ private:
 	Whisper::pfnReportProgress progressCallback() noexcept override;
 	std::uint64_t& progressTicks() noexcept override;
 	void reportStage( WhisperDesktop::BuiltinWhisperHostStage stage ) noexcept override;
+	void publishVerificationReview( const WhisperDesktop::AudioVerify::Report& report,
+		const float* pcm, std::size_t sampleCount ) noexcept override;
+	void publishUncertainIntervals( const Whisper::sTimeInterval* intervals, std::uint32_t count,
+		const float* pcm, std::size_t sampleCount ) noexcept override;
+	HRESULT persistAuditReport( const WhisperDesktop::AudioVerify::Report& report ) noexcept override;
 
 	void __stdcall poolCallback() noexcept override final;
 

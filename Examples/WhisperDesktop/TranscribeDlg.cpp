@@ -3752,8 +3752,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 					transcribeArgs.vulkanUsed = true;
 					return S_OK;
 				}
-				appendAudioReviewReport( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
-					transcribeArgs.jobId, report, auditPcm, auditSamples );
+				publishVerificationReview( report, auditPcm, auditSamples );
 				if( ( report.tooBroken || report.decoderUnavailable || report.unresolved ) && VulkanCli::repeating( cues ) )
 				{
 					// Nothing could be checked, and the text does repeat: the whole file goes to the built-in engine as before.
@@ -3767,7 +3766,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 					notes += L"\n";
 					notes += CString( CA2W( summary.c_str(), CP_UTF8 ) );
 				}
-				appendAuditWriteWarning( notes, writeAuditReport( transcribeArgs.pathOutput, report ) );
+				appendAuditWriteWarning( notes, persistAuditReport( report ) );
 			}
 			else
 			{
@@ -3775,11 +3774,10 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 				skipped.audioNotChecked = true;
 				skipped.statusReason = "the temporary source audio could not be loaded";
 				const std::string summary = skipped.summary();
-				appendAudioReviewReport( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
-					transcribeArgs.jobId, skipped, nullptr, 0 );
+				publishVerificationReview( skipped, nullptr, 0 );
 				if( !notes.IsEmpty() ) notes += L"\n";
 				notes += CString( CA2W( summary.c_str(), CP_UTF8 ) );
-				appendAuditWriteWarning( notes, writeAuditReport( transcribeArgs.pathOutput, skipped ) );
+				appendAuditWriteWarning( notes, persistAuditReport( skipped ) );
 				if( VulkanCli::repeating( cues ) )
 				{
 					transcribeArgs.vulkanSkipReason = L"repeating Vulkan subtitles, and the audio is unavailable to check them";
@@ -4263,7 +4261,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 				const std::string summary = skipped.summary();
 				if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"\n";
 				transcribeArgs.vadNote += CString( CA2W( summary.c_str(), CP_UTF8 ) );
-				appendAuditWriteWarning( transcribeArgs.vadNote, writeAuditReport( transcribeArgs.pathOutput, skipped ) );
+				appendAuditWriteWarning( transcribeArgs.vadNote, persistAuditReport( skipped ) );
 				return;
 			}
 			pcm = loaded->getPcmMono();
@@ -4275,19 +4273,17 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 			skipped.audioNotChecked = true;
 			skipped.statusReason = "the source audio decoder returned no samples";
 			const std::string summary = skipped.summary();
-			appendAudioReviewReport( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
-				transcribeArgs.jobId, skipped, nullptr, 0 );
+			publishVerificationReview( skipped, nullptr, 0 );
 			if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"\n";
 			transcribeArgs.vadNote += CString( CA2W( summary.c_str(), CP_UTF8 ) );
-			appendAuditWriteWarning( transcribeArgs.vadNote, writeAuditReport( transcribeArgs.pathOutput, skipped ) );
+			appendAuditWriteWarning( transcribeArgs.vadNote, persistAuditReport( skipped ) );
 			return;
 		}
 
 		reportStage( WhisperDesktop::BuiltinWhisperHostStage::VerifyingAudio );
 		const auto report = WhisperDesktop::BuiltinWhisperAudioVerifier::verifyWithBuiltinWhisper( cues, pcm, samples, appState.model, transcribeArgs.language,
 			transcribeArgs.translate, *this, speech );
-		appendAudioReviewReport( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
-			transcribeArgs.jobId, report, pcm, samples );
+		publishVerificationReview( report, pcm, samples );
 		const std::string summary = report.summary();
 		if( !summary.empty() )
 		{
@@ -4295,7 +4291,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 				transcribeArgs.vadNote += L"\n";
 			transcribeArgs.vadNote += CString( CA2W( summary.c_str(), CP_UTF8 ) );
 		}
-		appendAuditWriteWarning( transcribeArgs.vadNote, writeAuditReport( transcribeArgs.pathOutput, report ) );
+		appendAuditWriteWarning( transcribeArgs.vadNote, persistAuditReport( report ) );
 		if( report.cancelled || !report.changed() )
 			return;
 		auditedCues = std::move( cues );
@@ -4358,9 +4354,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 		appendUncertainIntervalsNote( transcribeArgs.vadNote,
 			vadResult.uncertainIntervals.empty() ? nullptr : vadResult.uncertainIntervals.data(),
 			static_cast<uint32_t>( vadResult.uncertainIntervals.size() ) );
-		appendUncertainReviewIntervals( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
-			transcribeArgs.jobId,
-			vadResult.uncertainIntervals.empty() ? nullptr : vadResult.uncertainIntervals.data(),
+		publishUncertainIntervals( vadResult.uncertainIntervals.empty() ? nullptr : vadResult.uncertainIntervals.data(),
 			static_cast<uint32_t>( vadResult.uncertainIntervals.size() ),
 			fullBuffer->getPcmMono(), fullBuffer->countSamples() );
 
@@ -4411,9 +4405,7 @@ fullFileTranscription:
 	appendUncertainIntervalsNote( transcribeArgs.vadNote,
 		uncertainIntervals.empty() ? nullptr : uncertainIntervals.data(),
 		static_cast<uint32_t>( uncertainIntervals.size() ) );
-	appendUncertainReviewIntervals( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
-		transcribeArgs.jobId,
-		uncertainIntervals.empty() ? nullptr : uncertainIntervals.data(),
+	publishUncertainIntervals( uncertainIntervals.empty() ? nullptr : uncertainIntervals.data(),
 		static_cast<uint32_t>( uncertainIntervals.size() ),
 		fullBuffer ? fullBuffer->getPcmMono() : nullptr,
 		fullBuffer ? fullBuffer->countSamples() : 0 );
@@ -4494,6 +4486,27 @@ void TranscribeDlg::reportStage( WhisperDesktop::BuiltinWhisperHostStage stage )
 		postJobStage( transcribeStagePreparingAudio );
 		break;
 	}
+}
+
+void TranscribeDlg::publishVerificationReview(
+	const WhisperDesktop::AudioVerify::Report& report, const float* pcm, std::size_t sampleCount ) noexcept
+{
+	appendAudioReviewReport( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
+		transcribeArgs.jobId, report, pcm, sampleCount );
+}
+
+void TranscribeDlg::publishUncertainIntervals(
+	const Whisper::sTimeInterval* intervals, std::uint32_t count,
+	const float* pcm, std::size_t sampleCount ) noexcept
+{
+	appendUncertainReviewIntervals( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
+		transcribeArgs.jobId, intervals, count, pcm, sampleCount );
+}
+
+HRESULT TranscribeDlg::persistAuditReport(
+	const WhisperDesktop::AudioVerify::Report& report ) noexcept
+{
+	return writeAuditReport( transcribeArgs.pathOutput, report );
 }
 
 const std::atomic<bool>& TranscribeDlg::cancellationFlag() const noexcept
