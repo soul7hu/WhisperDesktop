@@ -93,3 +93,18 @@ Inspect job-level conclusions and logs. Do not count an in-progress run, sanitiz
 ## Latest validation correction — Patch 95 VAD note assertion
 
 Three Reliability runs (#51968116212 on `f3bea89...`, #51968505543 on `003c328...`, #51968735683 on `733e909...`) failed the same single ATL assertion. The VAD note preserves its historical leading newline; the test expected the phrase at offset 0 instead of offset 1. The source correction is included in the child of this handoff refresh. Do not mark Patch 95 accepted until the new exact-SHA Reliability + Build Examples pair completes.
+
+
+## Latest reconciliation — December 26, 2026
+
+The latest reconciled parent is `228dcff482158f28c2089672a9e3a76f1760d856`; it retains all coordinator, SubRip, cancellation-policy, Vulkan-host, VAD and packaging ancestors. The exact-SHA pairs on b3 (#51962417543/#51962417558) and b17 (#51963472651/#51963472636) passed. SubRipWords is therefore formally closed: the explicit real-tab regression `db569e8...` is included in both cumulative descendants.
+
+Recent failed Reliability runs and confirmed causes:
+- #51967046161 / #51967046125 on `dbd703d...`: C2440/C2064 in the first chunk process adapter; const atomic was incorrectly wrapped as CancellationToken. Fixed by forwarding the original token in `abc56c3...`.
+- #51967508957 on `abc56c3...`: invalid SRT fixture line endings and unrealistic 1 ms WAV/0.5 ms chunk threshold; corrected in `003c328...`.
+- #51968116212, #51968505543, #51968735683 and #51969005458: stale VAD-note test expected index 0 instead of 1 because the established note begins with a newline. `228dcff...` corrects the test, not production behavior. Their paired Build Examples runs passed.
+- On `228dcff...`, Reliability #51969143729 and Build Examples #51969143669 were in progress. Reliability sanitizer and Windows regression steps through ATL passed; remaining engine builds/package steps were not complete at last inspection.
+
+Patch 96 now extracts temporary audio workspace, Media Foundation reader-to-WAV conversion, PCM WAV writing and WAV sample loading into WTL-free `VulkanAudioInputHost.h`. CrispASR's legacy GUI-only path uses a small compatibility wrapper and remains excluded from the standard package. Windows ATL tests cover the new helper; exact-SHA validation is pending on the next commit. Do not mark Patch 94/95/96 or the mandatory packaging gate accepted until a descendant pair and its artifact checks complete.
+
+The next substantial milestone is moving audio verification, review/report persistence and transcript-result publication behind explicit host-owned contracts. Preserve COM model/session lifetime, callback/event-sink routing, cancellation-versus-commit arbitration and OutputTransaction. 92C remains blocked until the execution host is genuinely WTL-free.

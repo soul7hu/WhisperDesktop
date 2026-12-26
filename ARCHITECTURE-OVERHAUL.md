@@ -1931,3 +1931,20 @@ SubRipWords remains implementation-complete but is not formally closed until the
 ## December 26, 2026 — Patch 95 regression correction: preserve VAD note prefix
 
 Reliability #51968116212 on `f3bea89...`, #51968505543 on `003c328...` and #51968735683 on `733e909...` all passed sanitizer and the preceding Windows checks, then failed one ATL assertion: `prepared.notes.find(L"Speech detection skipped ") == 0`. The existing note intentionally begins with a newline, so the correct position is 1. This was a test expectation error, not a production behavior regression. The test now explicitly documents and checks the leading newline. No note formatting or runtime behavior was changed.
+
+
+## December 26, 2026 — Patch 96: WTL-free Vulkan audio-input host
+
+Patch 96 moves temporary audio preparation and temporary WAV ownership out of `TranscribeDlg`.
+
+- Added `VulkanAudioInputHost.h`, a WTL-free host using standard C++, Win32, ATL file/COM primitives and Media Foundation interfaces.
+- A GUID-named workspace owns temporary Vulkan audio files and cleans them up through RAII, including nested content while avoiding traversal through reparse points.
+- PCM-to-16 kHz mono PCM16 WAV writing, Media Foundation source-reader streaming/resampling with the existing mono/stereo policy, cancellation/progress reporting and WAV sample loading now live behind the host.
+- Vulkan preserves its reusable full-buffer path and VAD-packed PCM selection; it uses the Media Foundation reader path only when no reusable full PCM buffer exists. The classic output prefix retains its directory separator; GGUF input list and model alias stay within the job workspace.
+- The CrispASR legacy GUI-only path delegates to the shared WAV writer through a narrow adapter. CrispASR remains excluded from the standard package.
+- Windows ATL tests cover PCM round-trip, Media Foundation conversion, sample count/progress, pre-start cancellation and explicit/destructor-driven workspace cleanup.
+- Reliability replay now applies Patch 96 after Patch 95 from a committed file-path manifest, then checks the cumulative branch source for exact parity.
+
+Implementation is pending exact-SHA CI. Do not accept Patch 96 until Reliability and Build Examples both pass on its exact cumulative HEAD, including ATL tests, sanitizers, both approved Vulkan CLI builds and actual package inspection.
+
+Next boundary: move Vulkan audio verification, review/report persistence and transcript-result publication behind host-owned service contracts. Preserve COM model/session ownership, callback/event-sink lifetime, JobCoordinator cancellation/commit arbitration and OutputTransaction. 92C headless startup remains blocked until the complete execution host is genuinely WTL-independent.

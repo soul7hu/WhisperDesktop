@@ -68,3 +68,22 @@ CI does not establish physical GPU execution or real-audio quality. Explorer dra
 ## December 26, 2026 — Patch 95 regression correction
 
 The VAD implementation preserves the pre-existing leading newline in its user-facing note. Reliability #51968116212 (`f3bea89...`), #51968505543 (`003c328...`) and #51968735683 (`733e909...`) all reached the ATL VAD test and failed only because the assertion expected the note at offset zero. The correct offset is one. The production note is unchanged; the test now asserts the existing leading newline rather than changing behavior. Exact validation of the correction is pending on the descendant commit.
+
+
+## Live reconciliation — December 26, 2026 (supersedes earlier snapshot)
+
+Reconciled branch HEAD before Patch 96: `228dcff482158f28c2089672a9e3a76f1760d856`. Its first-parent history retains `b3dbc971...`, `b17a3a70...`, the coordinator/lifecycle commits, the SubRip real-tab correction `db569e8...`, Vulkan execution-host `dbd703d...`, VAD preparation `f3bea89...`, fixture correction `003c328...`, mandatory-engine packaging gate `733e909...` and Patch 88 canonicalization `0232151...`. No reset, snapshot replacement or ancestry-breaking cherry-pick occurred.
+
+### Accepted and pending milestones
+
+- **SubRipWords is formally closed.** The real leading-tab regression `db569e8...` is an ancestor of the successful exact-SHA b3 pair (Reliability #51962417543 + Build Examples #51962417558) and b17 descendant pair (#51963472651 + #51963472636).
+- Patch 94/95 are integrated but await a successful exact-SHA descendant pair. The initial Patch 94 attempt failed Windows compilation because its adapter built a token from a const atomic; `abc56c3...` fixed it by forwarding the original job token. Subsequent ATL failures exposed malformed SRT/WAV fixtures, corrected in `003c328...`.
+- The VAD note test failed on #51968116212, #51968505543, #51968735683 and #51969005458 because it expected index 0 while the preserved user-facing note begins with a newline. Commit `228dcff...` changes the assertion to index 1 without changing production text.
+- On `228dcff...`, Reliability #51969143729 and Build Examples #51969143669 were still running at last inspection. Sanitizer passed and Windows checks through the ATL lifetime test passed; CLI compilation/package steps were still active. Do not count this pair as passed until both complete.
+- Patch 96 is implemented in the next commit: `VulkanAudioInputHost.h` moves temporary workspace ownership, PCM WAV writing, Media Foundation source-reader streaming and WAV sample loading out of `TranscribeDlg`. Windows ATL tests cover PCM round-trip, Media Foundation conversion, progress/sample count, pre-start cancellation and RAII cleanup. Its exact-SHA validation is pending.
+
+### Cumulative-build safeguards
+
+Reliability and Build Examples have no concurrency cancellation group. Both check out `${{ github.sha }}` with full history. Reliability replays the cumulative patch stack from its pinned clean base and checks exact source parity; Build Examples builds the complete checked-out commit. The Upstream Watch workflow is read-only and has no concurrency group or branch-writing step. Earlier Reliability runs cancelled under the old policy remain unvalidated individually, but their commits remain in ancestry and later cumulative descendants validate inherited source changes.
+
+The next substantial milestone is extracting audio verification, review/report persistence and transcript-result publication behind host-owned services. Keep JobCoordinator cancellation/commit arbitration and OutputTransaction publication authoritative. 92C headless startup remains blocked until execution is genuinely WTL-independent.

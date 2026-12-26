@@ -1992,3 +1992,40 @@ Reliability results:
 Confirmed root cause: the existing VAD note starts with a newline. The new assertion searched for `Speech detection skipped ` at index 0; its correct index is 1. The production note and user-visible text are unchanged. The test now checks index 1 and documents the preserved prefix.
 
 At the time of this correction, Build Examples #51968116174, #51968505563, #51968735644 and #51969005441 were still running or queued on their respective exact SHAs. Reliability #51969005458 was also in progress on the documentation SHA `1e6318bfba895bce8d04257c8631e9dc7cfb86e0`; it cannot validate this later assertion correction.
+
+
+## December 26, 2026 — Current branch, failed-run diagnosis and Patch 96
+
+### Current branch ancestry
+
+HEAD before Patch 96: `228dcff482158f28c2089672a9e3a76f1760d856`. The branch history contains the b3 coordinator milestone, b17 no-cancel workflow fix, coordinator lifecycle delegation to JobCoordinator, SubRip real-tab correction, Patch 94/95 Vulkan host work, mandatory-engine packaging gate and Patch 88 canonicalization. No incomplete snapshot replaced this ancestry.
+
+### Exact-SHA results
+
+- b3: Reliability #51962417543 **success**; Build Examples #51962417558 **success**.
+- b17: Reliability #51963472651 **success**; Build Examples #51963472636 **success**.
+- SubRipWords is accepted because `db569e8...` (the real-tab regression) is an ancestor of both successful cumulative pairs.
+- #51967046161 and #51967046125 on `dbd703d...` failed Windows compilation: C2440/C2064 in `VulkanExecutionHost.h`, attempting to convert a const atomic to CancellationToken and mismatching the process-runner callback. `abc56c3...` forwards the original job token.
+- #51967508957 on `abc56c3...` failed ATL tests due literal backslash-n SRT fixtures and a 1 ms WAV against a 0.5 ms chunk threshold. `003c328...` corrected the fixtures; Build Examples #51967509040 passed.
+- #51968116212 (`f3bea89...`), #51968505543 (`003c328...`), #51968735683 (`733e909...`) and #51969005458 (`1e6318b...`) failed the same VAD-note assertion. The historical note starts with a newline; expected index is 1, not 0. Commit `228dcff...` fixes only the assertion. Build Examples #51968116174, #51968505563, #51968735644 and #51969005441 passed.
+- Reliability #51969143729 and Build Examples #51969143669 on exact SHA `228dcff...` were still running at last inspection. Reliability sanitizer and Windows steps through ATL passed; its Windows job was building the transcribe.cpp Vulkan CLI. Build Examples was building the transcribe.cpp/GGUF Vulkan engine. Neither is counted as a pass yet.
+
+### Cumulative safeguards
+
+Both build workflows have no concurrency group or cancel-in-progress setting, check out `${{ github.sha }}` with full history, and validate their event SHA. Reliability replays all cumulative patches from its pinned clean base and verifies exact source parity. Build Examples builds the complete checked-out commit. Upstream Watch is read-only and does not modify the branch. A cancelled old run leaves that SHA unvalidated; a later descendant pair validates inherited source changes.
+
+### Patch 96 — WTL-free Vulkan audio-input host (implementation pending CI)
+
+Changed:
+- New `Examples/WhisperDesktop/VulkanAudioInputHost.h`.
+- `TranscribeDlg.cpp`, app project and filters.
+- `Tools/AtlModuleTests/AtlModuleTests.cpp`.
+- Reliability workflow, `patches/96-vulkan-audio-input-host.patch`, expected-files manifest.
+
+The new host owns a GUID-named temporary workspace and RAII cleanup; PCM-to-WAV conversion; Media Foundation source-reader streaming/resampling and mono/stereo PCM16 WAV output; WAV sample loading for audio verification. It preserves 16 kHz conversion, progress and cancellation checks, PCM reuse and VAD-packed audio. The classic output-prefix separator is retained. The legacy CrispASR GUI path delegates through a narrow compatibility wrapper and remains excluded from the package. ATL tests cover PCM round-trip, MF source-reader conversion, sample count/progress, pre-start cancellation and explicit/destructor workspace cleanup.
+
+The Patch 96 replay step generates a cumulative diff from the exact post-Patch-95 worktree using the committed path manifest. Patch 96 is not accepted until the next exact-SHA Reliability and Build Examples pair passes.
+
+### Release artifact status and limitations
+
+The older #322 artifact was inspected and contained the three approved executables plus Silero ONNX, excluded Whisper weights and CrispASR, and had matching CLI manifest hashes and pinned Silero hash. The newer mandatory-engine gate is in the workflow; inspect the actual latest successful Build Examples artifact and its manifest/ZIP hashes before accepting it. No physical GPU execution, real English/Persian audio quality or CUDA runtime discovery is proven by CI.

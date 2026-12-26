@@ -23,6 +23,9 @@
 #include "../../Examples/WhisperDesktop/VulkanChunkRunner.h"
 #include "../../Examples/WhisperDesktop/VulkanExecutionHost.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioPreparation.h"
+#include "../../Examples/WhisperDesktop/VulkanAudioInputHost.h"
+#include <mfapi.h>
+#include <mfreadwrite.h>
 #include "../../Examples/WhisperDesktop/BuiltinWhisperAudioBuffer.h"
 #include "../../Examples/WhisperDesktop/BuiltinWhisperParams.h"
 
@@ -1200,6 +1203,71 @@ namespace
 		CHECK( GetFileAttributesW( completedWorkspace.c_str() ) == INVALID_FILE_ATTRIBUTES );
 	}
 
+	void testVulkanAudioInputHost( const TempDirectory& temp )
+	{
+		using namespace WhisperDesktop;
+		using namespace WhisperDesktop::VulkanAudioInput;
+		Workspace workspace;
+		CHECK( SUCCEEDED( workspace.create() ) );
+		CHECK( workspace.valid() );
+		const std::wstring pcmPath = workspace.file( L"pcm.wav" );
+		const float pcm[] = { -1.0f, -0.5f, 0.0f, 0.5f, 1.0f };
+		CHECK( SUCCEEDED( Host::writeWavFromPcm( pcmPath, pcm, std::size( pcm ) ) ) );
+		std::vector<float> decoded;
+		CHECK( SUCCEEDED( Host::readWavSamples( pcmPath, decoded ) ) );
+		CHECK( decoded.size() == std::size( pcm ) );
+		if( decoded.size() == std::size( pcm ) )
+		{
+			CHECK( decoded[0] == -1.0f );
+			CHECK( decoded[1] == -0.5f );
+			CHECK( decoded[2] == 0.0f );
+			CHECK( decoded[3] == 0.5f );
+			CHECK( decoded[4] > 0.999f && decoded[4] <= 1.0f );
+		}
+		CHECK( Host::writeWavFromPcm( workspace.file( L"invalid.wav" ), nullptr, 1 ) == E_POINTER );
+
+		const std::wstring sourcePath = temp.file( L"mf-source.wav" );
+		const std::wstring streamedPath = workspace.file( L"streamed.wav" );
+		CHECK( createTestWav( sourcePath, 1 ) );
+		CComPtr<IMFSourceReader> sourceReader;
+		CHECK( SUCCEEDED( MFCreateSourceReaderFromURL( sourcePath.c_str(), nullptr, &sourceReader ) ) );
+		if( sourceReader )
+		{
+			std::atomic<bool> cancellationFlag{ false };
+			double lastProgress = 0.0;
+			const HRESULT streamHr = Host::writeWavFromSourceReader(
+				streamedPath, sourceReader, CancellationToken( cancellationFlag ), 10'000'000,
+				[&]( double value ) { lastProgress = value; } );
+			CHECK( SUCCEEDED( streamHr ) );
+			CHECK( lastProgress == 1.0 );
+			std::vector<float> streamed;
+			CHECK( SUCCEEDED( Host::readWavSamples( streamedPath, streamed ) ) );
+			CHECK( streamed.size() >= 15900 && streamed.size() <= 16100 );
+
+			std::atomic<bool> cancelledBeforeStart{ true };
+			const std::wstring cancelledPath = workspace.file( L"cancelled-stream.wav" );
+			CHECK( Host::writeWavFromSourceReader(
+				cancelledPath, sourceReader, CancellationToken( cancelledBeforeStart ), 10'000'000 ) ==
+				HRESULT_FROM_WIN32( ERROR_CANCELLED ) );
+			CHECK( GetFileAttributesW( cancelledPath.c_str() ) == INVALID_FILE_ATTRIBUTES );
+		}
+
+		const std::wstring workspacePath = workspace.path();
+		CHECK( GetFileAttributesW( workspacePath.c_str() ) != INVALID_FILE_ATTRIBUTES );
+		workspace.cleanup();
+		CHECK( !workspace.valid() );
+		CHECK( GetFileAttributesW( workspacePath.c_str() ) == INVALID_FILE_ATTRIBUTES );
+
+		std::wstring automaticCleanupPath;
+		{
+			Workspace automaticCleanup;
+			CHECK( SUCCEEDED( automaticCleanup.create() ) );
+			automaticCleanupPath = automaticCleanup.path();
+			CHECK( writeFile( automaticCleanup.file( L"owned.tmp" ), "owned" ) );
+		}
+		CHECK( GetFileAttributesW( automaticCleanupPath.c_str() ) == INVALID_FILE_ATTRIBUTES );
+	}
+
 	void testVulkanAudioPreparation()
 	{
 		using namespace WhisperDesktop;
@@ -1355,6 +1423,20 @@ int main( int argc, char** argv )
 		std::fflush( stdout );
 		return std::atoi( argv[5] );
 	}
+	const HRESULT comHr = CoInitializeEx( nullptr, COINIT_MULTITHREADED );
+	const bool uninitializeCom = SUCCEEDED( comHr );
+	if( FAILED( comHr ) && comHr != RPC_E_CHANGED_MODE )
+	{
+		std::printf( "CoInitializeEx failed: 0x%08lX\n", (unsigned long)comHr );
+		return 1;
+	}
+	const HRESULT mfHr = MFStartup( MF_VERSION );
+	if( FAILED( mfHr ) )
+	{
+		std::printf( "MFStartup failed: 0x%08lX\n", (unsigned long)mfHr );
+		if( uninitializeCom ) CoUninitialize();
+		return 1;
+	}
 	CAppModule module;
 	HRESULT hr = module.Init( nullptr, GetModuleHandleW( nullptr ) );
 	if( FAILED( hr ) )
@@ -1382,6 +1464,7 @@ int main( int argc, char** argv )
 		testVulkanChunkRunnerLifecycle( temp );
 		testVulkanExecutionHost( temp );
 		testVulkanAudioPreparation();
+		testVulkanAudioInputHost( temp );
 		testWindowsShortPath( temp );
 		testCrispAsrEngineLocator( temp );
 		testVulkanEngineLocator( temp );
@@ -1398,6 +1481,8 @@ int main( int argc, char** argv )
 
 	probe->AddRef();
 	probe->Release();
+	MFShutdown();
+	if( uninitializeCom ) CoUninitialize();
 	if( failures == 0 )
 		std::puts( "ATL module and Stage 3 Windows file/journal tests passed." );
 	else

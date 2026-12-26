@@ -479,6 +479,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 95.' }
           Write-Host 'Applied generated Patch 95 from the exact post-Patch-94 source tree.'
 
+          # Patch 96 extracts Vulkan temporary audio input, WAV conversion and workspace lifetime.
+          $generatedPatch96 = Join-Path $env:RUNNER_TEMP 'patch96-generated.patch'
+          $generationReport96 = Join-Path $evidenceDir 'patch96-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\\96-vulkan-audio-input-host.patch') --output $generatedPatch96 --report $generationReport96
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 96 from the exact post-Patch-95 source tree.' }
+          Copy-Item $generatedPatch96 (Join-Path $evidenceDir '96-generated-from-post95.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch96
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 96 does not apply to the clean post-Patch-95 worktree.' }
+          git apply --ignore-whitespace $generatedPatch96
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 96.' }
+          Write-Host 'Applied generated Patch 96 from the exact post-Patch-95 source tree.'
+
 
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.

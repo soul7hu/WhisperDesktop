@@ -28,6 +28,7 @@
 #include "VulkanChunkRunner.h"
 #include "VulkanExecutionHost.h"
 #include "VulkanAudioPreparation.h"
+#include "VulkanAudioInputHost.h"
 #include "WhisperCppVulkanEngine.h"
 #include "TranscribeCppVulkanEngine.h"
 #include "EngineDispatcher.h"
@@ -2906,6 +2907,11 @@ namespace
 			std::wstring( (LPCWSTR)path, static_cast<std::size_t>( path.GetLength() ) ), result );
 	}
 
+	bool toShortAnsiPath( const std::wstring& path, std::wstring& result )
+	{
+		return WhisperDesktop::WindowsShortPath::toShortAnsiPath( path, result );
+	}
+
 	// A folder for the files of one run, deleted with all of them
 	struct TempFolder
 	{
@@ -2948,25 +2954,6 @@ namespace
 		}
 	};
 
-	HRESULT writeWavFile( const CString& path, const float* samples, size_t count )
-	{
-		if( count > ( UINT32_MAX - 64 ) / 2 )
-			return HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
-		CAtlFile file;
-		CHECK( file.Create( path, GENERIC_WRITE, 0, CREATE_ALWAYS ) );
-		const std::vector<uint8_t> header = WhisperDesktop::VulkanCli::wavHeader( (uint32_t)( count * 2 ) );
-		CHECK( file.Write( header.data(), (DWORD)header.size() ) );
-		std::vector<int16_t> chunk( 1 << 16 );
-		for( size_t done = 0; done < count; )
-		{
-			const size_t n = std::min( chunk.size(), count - done );
-			WhisperDesktop::VulkanCli::floatToPcm16( samples + done, n, chunk.data() );
-			CHECK( file.Write( chunk.data(), (DWORD)( n * 2 ) ) );
-			done += n;
-		}
-		return S_OK;
-	}
-
 	HRESULT readWholeFile( const CString& path, std::string& text )
 	{
 		CAtlFile file;
@@ -2981,35 +2968,6 @@ namespace
 			CHECK( file.Read( text.data(), (DWORD)size ) );
 		return S_OK;
 	}
-
-	// The samples of a 16 kHz mono 16-bit WAV file written by writeWavFile()
-	HRESULT readWavSamples( const CString& path, std::vector<float>& samples )
-	{
-		CAtlFile file;
-		CHECK( file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING ) );
-		ULONGLONG size = 0;
-		CHECK( file.GetSize( size ) );
-		if( size <= 44 || size > 4ull * 1024 * 1024 * 1024 )
-			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
-		const size_t count = (size_t)( ( size - 44 ) / 2 );
-		try { samples.resize( count ); }
-		catch( const std::bad_alloc& ) { return E_OUTOFMEMORY; }
-		CHECK( file.Seek( 44, FILE_BEGIN ) );
-		std::vector<int16_t> chunk( 1 << 16 );
-		for( size_t done = 0; done < count; )
-		{
-			const size_t n = std::min( chunk.size(), count - done );
-			DWORD got = 0;
-			CHECK( file.Read( chunk.data(), (DWORD)( n * 2 ), got ) );
-			if( got != n * 2 )
-				return HRESULT_FROM_WIN32( ERROR_HANDLE_EOF );
-			for( size_t i = 0; i < n; i++ )
-				samples[ done + i ] = (float)chunk[ i ] / 32768.0f;
-			done += n;
-		}
-		return S_OK;
-	}
-
 
 	// Next to the subtitles: every suspicious span with what the audio said about it.
 	// Report-file errors are warnings; they never invalidate a successfully written transcript.
@@ -3227,139 +3185,14 @@ namespace
 
 	template<class OnProgress>
 	HRESULT writeWavFromReader( const CString& path, Whisper::iAudioReader* audioReader,
-		const std::atomic<bool>& cancel, int64_t durationTicks, OnProgress&& onProgress )
+		std::atomic<bool>& cancel, int64_t durationTicks, OnProgress&& onProgress )
 	{
-		if( audioReader == nullptr )
-			return E_POINTER;
-
-		CComPtr<IMFSourceReader> reader;
-		CHECK( audioReader->getReader( &reader ) );
-		CHECK( reader->SetStreamSelection( MF_SOURCE_READER_ALL_STREAMS, FALSE ) );
-		CHECK( reader->SetStreamSelection( MF_SOURCE_READER_FIRST_AUDIO_STREAM, TRUE ) );
-
-		CComPtr<IMFMediaType> nativeType;
-		CHECK( reader->GetNativeMediaType( MF_SOURCE_READER_FIRST_AUDIO_STREAM, MF_SOURCE_READER_CURRENT_TYPE_INDEX, &nativeType ) );
-		UINT32 nativeChannels = 0;
-		CHECK( nativeType->GetUINT32( MF_MT_AUDIO_NUM_CHANNELS, &nativeChannels ) );
-		const UINT32 outputChannels = nativeChannels > 1 ? 2u : 1u;
-
-		CComPtr<IMFMediaType> mediaType;
-		CHECK( MFCreateMediaType( &mediaType ) );
-		CHECK( mediaType->SetGUID( MF_MT_MAJOR_TYPE, MFMediaType_Audio ) );
-		CHECK( mediaType->SetGUID( MF_MT_SUBTYPE, MFAudioFormat_Float ) );
-		CHECK( mediaType->SetUINT32( MF_MT_AUDIO_SAMPLES_PER_SECOND, vadAudioSampleRate ) );
-		CHECK( mediaType->SetUINT32( MF_MT_AUDIO_NUM_CHANNELS, outputChannels ) );
-		CHECK( mediaType->SetUINT32( MF_MT_AUDIO_BLOCK_ALIGNMENT, outputChannels * sizeof( float ) ) );
-		CHECK( mediaType->SetUINT32( MF_MT_AUDIO_AVG_BYTES_PER_SECOND, outputChannels * sizeof( float ) * vadAudioSampleRate ) );
-		CHECK( mediaType->SetUINT32( MF_MT_AUDIO_BITS_PER_SAMPLE, 32 ) );
-		CHECK( mediaType->SetUINT32( MF_MT_ALL_SAMPLES_INDEPENDENT, TRUE ) );
-		CHECK( reader->SetCurrentMediaType( MF_SOURCE_READER_FIRST_AUDIO_STREAM, nullptr, mediaType ) );
-
-		CAtlFile file;
-		CHECK( file.Create( path, GENERIC_WRITE, FILE_SHARE_READ, CREATE_ALWAYS ) );
-		const std::vector<uint8_t> emptyHeader = WhisperDesktop::VulkanCli::wavHeader( 0 );
-		CHECK( file.Write( emptyHeader.data(), (DWORD)emptyHeader.size() ) );
-
-		constexpr size_t chunkCapacity = 1u << 16;
-		std::vector<int16_t> pcm( chunkCapacity );
-		std::vector<float> downmix( outputChannels == 2 ? chunkCapacity : 0 );
-		uint64_t totalSamples = 0;
-		uint64_t dataBytes = 0;
-		uint64_t expectedSamples = 0;
-		if( durationTicks > 0 )
-			expectedSamples = (uint64_t)( (long double)durationTicks * vadAudioSampleRate / 10'000'000.0L );
-
-		while( true )
-		{
-			if( cancel.load( std::memory_order_relaxed ) )
-				return HRESULT_FROM_WIN32( ERROR_CANCELLED );
-
-			DWORD flags = 0;
-			CComPtr<IMFSample> sample;
-			HRESULT hr = reader->ReadSample( MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0, nullptr, &flags, nullptr, &sample );
-			if( FAILED( hr ) )
-				return hr;
-
-			if( flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED )
-			{
-				CComPtr<IMFMediaType> currentType;
-				CHECK( reader->GetCurrentMediaType( MF_SOURCE_READER_FIRST_AUDIO_STREAM, &currentType ) );
-				GUID major{}, subtype{};
-				UINT32 rate = 0, channels = 0;
-				CHECK( currentType->GetGUID( MF_MT_MAJOR_TYPE, &major ) );
-				CHECK( currentType->GetGUID( MF_MT_SUBTYPE, &subtype ) );
-				CHECK( currentType->GetUINT32( MF_MT_AUDIO_SAMPLES_PER_SECOND, &rate ) );
-				CHECK( currentType->GetUINT32( MF_MT_AUDIO_NUM_CHANNELS, &channels ) );
-				if( major != MFMediaType_Audio || subtype != MFAudioFormat_Float ||
-					rate != vadAudioSampleRate || channels != outputChannels )
-					return E_UNEXPECTED;
-			}
-
-			if( flags & MF_SOURCE_READERF_ENDOFSTREAM )
-				break;
-			if( !sample )
-				continue;
-
-			CComPtr<IMFMediaBuffer> buffer;
-			hr = sample->ConvertToContiguousBuffer( &buffer );
-			if( FAILED( hr ) )
-				return hr;
-			BYTE* raw = nullptr;
-			DWORD byteCount = 0;
-			hr = buffer->Lock( &raw, nullptr, &byteCount );
-			if( FAILED( hr ) )
-				return hr;
-
-			HRESULT writeHr = S_OK;
-			if( byteCount % ( sizeof( float ) * outputChannels ) != 0 )
-				writeHr = E_INVALIDARG;
-			else
-			{
-				const float* samples = reinterpret_cast<const float*>( raw );
-				const size_t sampleCount = byteCount / ( sizeof( float ) * outputChannels );
-				for( size_t done = 0; done < sampleCount && SUCCEEDED( writeHr ); )
-				{
-					const size_t count = std::min( chunkCapacity, sampleCount - done );
-					if( dataBytes > UINT32_MAX - 36ull ||
-						count > ( UINT32_MAX - 36ull - dataBytes ) / sizeof( int16_t ) )
-					{
-						writeHr = HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
-						break;
-					}
-					if( outputChannels == 1 )
-						WhisperDesktop::VulkanCli::floatToPcm16( samples + done, count, pcm.data() );
-					else
-					{
-						for( size_t i = 0; i < count; i++ )
-							downmix[ i ] = ( samples[ ( done + i ) * 2 ] + samples[ ( done + i ) * 2 + 1 ] ) * 0.5f;
-						WhisperDesktop::VulkanCli::floatToPcm16( downmix.data(), count, pcm.data() );
-					}
-					writeHr = file.Write( pcm.data(), (DWORD)( count * sizeof( int16_t ) ) );
-					if( SUCCEEDED( writeHr ) )
-					{
-						dataBytes += count * sizeof( int16_t );
-						totalSamples += count;
-						done += count;
-					}
-				}
-			}
-
-			const HRESULT unlockHr = buffer->Unlock();
-			if( FAILED( writeHr ) )
-				return writeHr;
-			if( FAILED( unlockHr ) )
-				return unlockHr;
-
-			if( expectedSamples != 0 )
-				onProgress( std::min( 1.0, (double)totalSamples / (double)expectedSamples ) );
-		}
-
-		CHECK( file.Seek( 0, FILE_BEGIN ) );
-		const std::vector<uint8_t> header = WhisperDesktop::VulkanCli::wavHeader( (uint32_t)dataBytes );
-		CHECK( file.Write( header.data(), (DWORD)header.size() ) );
-		onProgress( 1.0 );
-		return S_OK;
+		const std::wstring widePath( (LPCWSTR)path, static_cast<std::size_t>( path.GetLength() ) );
+		return WhisperDesktop::VulkanAudioInput::Host::writeWavFromAudioReader(
+			widePath, audioReader, WhisperDesktop::CancellationToken( cancel ), durationTicks,
+			std::function<void( double )>( onProgress ) );
 	}
+
 }
 
 HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format, WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost )
@@ -3436,23 +3269,26 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	const std::size_t wavCount = preparedAudio.sampleCount( sampleCount );
 	CString notes( preparedAudio.notes.c_str() );
 
-	TempFolder folder;
-	if( !folder.create() )
+	VulkanAudioInput::Workspace audioWorkspace;
+	const HRESULT workspaceHr = audioWorkspace.create();
+	if( FAILED( workspaceHr ) )
 	{
 		transcribeArgs.vulkanSkipReason = L"a temporary folder for the Vulkan engine could not be created";
 		return S_FALSE;
 	}
-	const CString wavPath = folder.path + L"input.wav";
+	const std::wstring folderPath = audioWorkspace.path() + L"\\";
+	const std::wstring wavPath = audioWorkspace.file( L"input.wav" );
 	postJobStage( transcribeStagePreparingAudio );
 	HRESULT wavHr = S_OK;
 	if( fullBuffer )
 	{
-		wavHr = writeWavFile( wavPath, wavSamples, wavCount );
+		wavHr = VulkanAudioInput::Host::writeWavFromPcm( wavPath, wavSamples, wavCount );
 		if( SUCCEEDED( wavHr ) )
 			progressCallback( 0.1 );
 	}
 	else
-		wavHr = writeWavFromReader( wavPath, audioReader, transcribeArgs.cancelRequested, durationTicks,
+		wavHr = VulkanAudioInput::Host::writeWavFromAudioReader( wavPath, audioReader,
+			CancellationToken( transcribeArgs.cancelRequested ), durationTicks,
 			[ this ]( double p ) { progressCallback( 0.1 * p ); } );
 	if( FAILED( wavHr ) )
 	{
@@ -3478,7 +3314,8 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	{
 		// The child runs in this Unicode directory. Keep narrow CLI paths relative.
 		CAtlFile list;
-		if( FAILED( list.Create( folder.path + L"input.list", GENERIC_WRITE, 0, CREATE_NEW ) ) ||
+		const std::wstring listPath = audioWorkspace.file( L"input.list" );
+		if( FAILED( list.Create( listPath.c_str(), GENERIC_WRITE, 0, CREATE_NEW ) ) ||
 			FAILED( list.Write( "input.wav\n", 10 ) ) )
 		{
 			transcribeArgs.vulkanSkipReason = L"cannot write GGUF batch list";
@@ -3486,7 +3323,8 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 		}
 		if( !toShortAnsiPath( appState.source.path, modelPath ) )
 		{
-			if( !CreateHardLinkW( folder.path + L"model.gguf", appState.source.path, nullptr ) )
+			const std::wstring aliasPath = audioWorkspace.file( L"model.gguf" );
+			if( !CreateHardLinkW( aliasPath.c_str(), appState.source.path, nullptr ) )
 			{
 				transcribeArgs.vulkanSkipReason = L"model requires an ASCII alias on the temporary volume";
 				return S_FALSE;
@@ -3495,14 +3333,17 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 		}
 	}
 	else if( !toShortAnsiPath( appState.source.path, modelPath ) ||
-		!toShortAnsiPath( wavPath, inputPath ) || !toShortAnsiPath( folder.path, outputPath ) )
+		!toShortAnsiPath( wavPath, inputPath ) || !toShortAnsiPath( folderPath, outputPath ) )
 	{
 		transcribeArgs.vulkanSkipReason = L"a usable ASCII short path is unavailable for the model or temporary files";
 		return S_FALSE;
 	}
 	options.model = std::move( modelPath );
 	options.input = std::move( inputPath );
-	options.outputPrefix = std::move( outputPath ) + L"out";
+	options.outputPrefix = std::move( outputPath );
+	if( !options.outputPrefix.empty() && options.outputPrefix.back() != L'\\' && options.outputPrefix.back() != L'/' )
+		options.outputPrefix.push_back( L'\\' );
+	options.outputPrefix += L"out";
 	options.language = VulkanCli::languageCode( transcribeArgs.language );
 	options.translate = transcribeArgs.translate;
 	options.wordLevel = ( format == eOutputFormat::SubRipWords );
@@ -3522,15 +3363,14 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	WhisperDesktop::VulkanExecutionRequest executionRequest;
 	executionRequest.gguf = gguf;
 	executionRequest.vadEnabled = transcribeArgs.useVad;
-	executionRequest.wavPath = std::wstring( (LPCWSTR)wavPath, (size_t)wavPath.GetLength() );
+	executionRequest.wavPath = wavPath;
 	executionRequest.sourcePath = std::wstring( (LPCWSTR)transcribeArgs.pathMedia, (size_t)transcribeArgs.pathMedia.GetLength() );
 	executionRequest.modelPath = std::wstring( (LPCWSTR)appState.source.path, (size_t)appState.source.path.GetLength() );
 	executionRequest.finalOutputPath = std::wstring( (LPCWSTR)transcribeArgs.pathFinalOutput, (size_t)transcribeArgs.pathFinalOutput.GetLength() );
 	executionRequest.vadModelPath = std::wstring( (LPCWSTR)transcribeArgs.pathVadModel, (size_t)transcribeArgs.pathVadModel.GetLength() );
 	executionRequest.executablePath = std::wstring( (LPCWSTR)exePath, (size_t)exePath.GetLength() );
-	executionRequest.workingDirectory = std::wstring( (LPCWSTR)folder.path, (size_t)folder.path.GetLength() );
-	const CString vulkanOutputPath = folder.path + L"out.srt";
-	executionRequest.outputPath = std::wstring( (LPCWSTR)vulkanOutputPath, (size_t)vulkanOutputPath.GetLength() );
+	executionRequest.workingDirectory = folderPath;
+	executionRequest.outputPath = audioWorkspace.file( L"out.srt" );
 	executionRequest.options = options;
 	executionRequest.vadPlan = plan;
 	executionRequest.outputFormat = static_cast<int>( format );
@@ -3656,7 +3496,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 			size_t auditSamples = sampleCount;
 			if( auditPcm == nullptr || auditSamples == 0 )
 			{
-				if( SUCCEEDED( readWavSamples( wavPath, wavPcm ) ) && !wavPcm.empty() )
+				if( SUCCEEDED( VulkanAudioInput::Host::readWavSamples( wavPath, wavPcm ) ) && !wavPcm.empty() )
 				{
 					auditPcm = wavPcm.data();
 					auditSamples = wavPcm.size();
