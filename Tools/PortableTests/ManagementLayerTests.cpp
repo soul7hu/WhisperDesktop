@@ -1049,7 +1049,7 @@ static void testEngineExecutionCoordinator()
 		int builtinCalls = 0, reopenCalls = 0;
 		EngineExecutionCallbacks callbacks;
 		callbacks.whisperCppVulkan = []( const EngineInvocation& ) -> std::int32_t
-		{ throw std::runtime_error( "host failure" ); };
+		{ throw 1; };
 		callbacks.builtinWhisper = [&]( const EngineInvocation& ) { ++builtinCalls; return std::int32_t( 0 ); };
 		callbacks.prepareBuiltinFallback = [&] { ++reopenCalls; return std::int32_t( 0 ); };
 		const auto result = EngineExecutionCoordinator::execute(
