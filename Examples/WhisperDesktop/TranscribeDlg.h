@@ -271,6 +271,9 @@ private:
 	bool cancellationRequested() const noexcept override;
 	WhisperDesktop::IEngineExecutionEvents* executionEvents() noexcept override;
 	HRESULT reportProgress( double fraction ) noexcept override;
+	const std::atomic<bool>& cancellationFlag() const noexcept override;
+	Whisper::pfnReportProgress progressCallback() noexcept override;
+	std::uint64_t& progressTicks() noexcept override;
 	void reportStage( WhisperDesktop::BuiltinWhisperHostStage stage ) noexcept override;
 
 	void __stdcall poolCallback() noexcept override final;

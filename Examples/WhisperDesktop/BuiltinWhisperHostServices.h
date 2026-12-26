@@ -4,6 +4,7 @@
 #include "EngineExecutionEvents.h"
 #include "../../Whisper/API/iContext.h"
 #include <Windows.h>
+#include <atomic>
 #include <cstdint>
 
 namespace WhisperDesktop
@@ -21,8 +22,11 @@ namespace WhisperDesktop
 		// Reload the selected model and return an owned COM reference to it.
 		virtual HRESULT reloadModel( Whisper::iModel** model ) noexcept = 0;
 		virtual bool cancellationRequested() const noexcept = 0;
+		virtual const std::atomic<bool>& cancellationFlag() const noexcept = 0;
 		virtual IEngineExecutionEvents* executionEvents() noexcept = 0;
 		virtual HRESULT reportProgress( double fraction ) noexcept = 0;
+		virtual Whisper::pfnReportProgress progressCallback() noexcept = 0;
+		virtual std::uint64_t& progressTicks() noexcept = 0;
 		virtual void reportStage( BuiltinWhisperHostStage stage ) noexcept = 0;
 
 	protected:

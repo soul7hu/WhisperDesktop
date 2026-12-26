@@ -72,8 +72,10 @@ new file mode 100644
 +
 diff --git a/Examples/WhisperDesktop/BuiltinVadExecutor.h b/Examples/WhisperDesktop/BuiltinVadExecutor.h
 new file mode 100644
+index 0000000..0000000
 --- /dev/null
 +++ b/Examples/WhisperDesktop/BuiltinVadExecutor.h
+@@ -0,0 +1,170 @@
 +#pragma once
 +// Executes the built-in Whisper VAD accelerator without depending on WTL or dialog state.
 +// The host retains audio review, verification, transcript serialization and output commits.
@@ -118,8 +120,7 @@ new file mode 100644
 +		Whisper::iAudioBuffer* fullBuffer,
 +		Whisper::eResultFlags resultFlags,
 +		const wchar_t* vadModelPath,
-+		const std::atomic<bool>& cancelRequested,
-+		std::uint64_t& progressTicks,
++		IBuiltinWhisperHostServices& host,
 +		Result& result )
 +	{
 +		result = Result{};
@@ -132,9 +133,9 @@ new file mode 100644
 +
 +		std::wstring vadError;
 +		const HRESULT detectionHr = detectSileroSpeech(
-+			vadModelPath, pcm, sampleCount, result.detectedSpeech, vadError, &cancelRequested );
++			vadModelPath, pcm, sampleCount, result.detectedSpeech, vadError, &host.cancellationFlag() );
 +		const auto detectionDecision = BuiltinVadPolicy::afterDetection(
-+			cancelRequested.load( std::memory_order_relaxed ) ||
++			host.cancellationRequested() ||
 +				detectionHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ),
 +			!FAILED( detectionHr ) );
 +		if( detectionDecision.action == BuiltinVadPolicy::Action::Cancelled )
@@ -175,12 +176,12 @@ new file mode 100644
 +		Whisper::iContext* const context = session.context();
 +		if( context == nullptr )
 +			return E_POINTER;
-+		progressTicks = static_cast<std::uint64_t>( packed.size() ) *
++		host.progressTicks() = static_cast<std::uint64_t>( packed.size() ) *
 +			BuiltinWhisperAudioBuffer::ticksPerSecond / BuiltinWhisperAudioBuffer::sampleRate;
 +		const HRESULT runHr = context->runFull( session.params(), speechBuffer );
-+		progressTicks = 0;
++		host.progressTicks() = 0;
 +		const auto packedRunDecision = BuiltinVadPolicy::afterPackedRun(
-+			cancelRequested.load( std::memory_order_relaxed ),
++			host.cancellationRequested(),
 +			runHr != S_FALSE && SUCCEEDED( runHr ) );
 +		if( packedRunDecision.reason == BuiltinVadPolicy::Reason::Cancelled )
 +		{
@@ -201,7 +202,7 @@ new file mode 100644
 +		hr = result.transcription->getSize( length );
 +		if( FAILED( hr ) )
 +			return hr;
-+		const bool stopped = cancelRequested.load( std::memory_order_relaxed );
++		const bool stopped = host.cancellationRequested();
 +		const auto packedResultDecision = BuiltinVadPolicy::afterPackedResult(
 +			stopped, length.countSegments > 0 );
 +		if( packedResultDecision.reason == BuiltinVadPolicy::Reason::NoWordsInPackedAudio )
@@ -245,14 +246,12 @@ new file mode 100644
 +		return S_OK;
 +	}
 +} }
-+
-
 diff --git a/Examples/WhisperDesktop/BuiltinWhisperFullFileExecutor.h b/Examples/WhisperDesktop/BuiltinWhisperFullFileExecutor.h
 new file mode 100644
 index 0000000..0000000
 --- /dev/null
 +++ b/Examples/WhisperDesktop/BuiltinWhisperFullFileExecutor.h
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,77 @@
 +#pragma once
 +// Runs the original full-file built-in Whisper path without depending on WTL or dialog state.
 +// Audio verification, review publication, timing diagnostics and transcript serialization
@@ -278,9 +277,7 @@ index 0000000..0000000
 +		bool wordLevel,
 +		bool collectResults,
 +		Whisper::eResultFlags resultFlags,
-+		Whisper::pfnReportProgress progressCallback,
-+		void* progressUserData,
-+		std::uint64_t& progressTicks,
++		IBuiltinWhisperHostServices& host,
 +		Result& result )
 +	{
 +		result = Result{};
@@ -294,16 +291,16 @@ index 0000000..0000000
 +			if( fullBuffer == nullptr )
 +				return E_POINTER;
 +			// runFull() has no progress sink; the segment callback reports progress.
-+			progressTicks = static_cast<std::uint64_t>( fullBuffer->countSamples() ) *
++			host.progressTicks() = static_cast<std::uint64_t>( fullBuffer->countSamples() ) *
 +				BuiltinWhisperAudioBuffer::ticksPerSecond / BuiltinWhisperAudioBuffer::sampleRate;
 +			hr = context->runFull( session.params(), fullBuffer );
-+			progressTicks = 0;
++			host.progressTicks() = 0;
 +		}
 +		else
 +		{
-+			if( reader == nullptr || progressCallback == nullptr )
++			if( reader == nullptr || host.progressCallback() == nullptr )
 +				return E_POINTER;
-+			const Whisper::sProgressSink progressSink{ progressCallback, progressUserData };
++			const Whisper::sProgressSink progressSink{ host.progressCallback(), host.executionEvents() };
 +			hr = context->runStreamed( session.params(), progressSink, reader );
 +		}
 +
@@ -332,7 +329,6 @@ index 0000000..0000000
 +		return result.transcription ? S_OK : E_POINTER;
 +	}
 +} }
-
 diff --git a/Examples/WhisperDesktop/BuiltinWhisperAudioVerifier.h b/Examples/WhisperDesktop/BuiltinWhisperAudioVerifier.h
 new file mode 100644
 index 0000000..0000000
@@ -458,7 +454,7 @@ index 0000000..0000000
 +		Whisper::iModel* model,
 +		uint32_t language,
 +		bool translate,
-+		const std::atomic<bool>& cancel,
++		const IBuiltinWhisperHostServices& host,
 +		const std::vector<SpeechRegion>* speech )
 +	{
 +		AudioVerify::Report report;
@@ -474,7 +470,7 @@ index 0000000..0000000
 +			report = AudioVerify::verify( cues, pcm, samples, map,
 +				[&decoder]( uint64_t begin, uint64_t end, AudioVerify::Candidate& candidate )
 +					{ return decoder.decode( begin, end, candidate ); },
-+				[&cancel]() { return cancel.load( std::memory_order_relaxed ); } );
++				[&host]() { return host.cancellationRequested(); } );
 +		}
 +		catch( ... )
 +		{
@@ -488,19 +484,19 @@ index 0000000..0000000
 +		return report;
 +	}
 +} }
-
 diff --git a/Examples/WhisperDesktop/BuiltinWhisperHostServices.h b/Examples/WhisperDesktop/BuiltinWhisperHostServices.h
 new file mode 100644
 index 0000000..0000000
 --- /dev/null
 +++ b/Examples/WhisperDesktop/BuiltinWhisperHostServices.h
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,35 @@
 +#pragma once
 +// Host-neutral services needed by built-in Whisper execution.
 +// Implementations may use WTL/UI internally; the contract does not expose those types.
 +#include "EngineExecutionEvents.h"
 +#include "../../Whisper/API/iContext.h"
 +#include <Windows.h>
++#include <atomic>
 +#include <cstdint>
 +
 +namespace WhisperDesktop
@@ -518,8 +514,11 @@ index 0000000..0000000
 +		// Reload the selected model and return an owned COM reference to it.
 +		virtual HRESULT reloadModel( Whisper::iModel** model ) noexcept = 0;
 +		virtual bool cancellationRequested() const noexcept = 0;
++		virtual const std::atomic<bool>& cancellationFlag() const noexcept = 0;
 +		virtual IEngineExecutionEvents* executionEvents() noexcept = 0;
 +		virtual HRESULT reportProgress( double fraction ) noexcept = 0;
++		virtual Whisper::pfnReportProgress progressCallback() noexcept = 0;
++		virtual std::uint64_t& progressTicks() noexcept = 0;
 +		virtual void reportStage( BuiltinWhisperHostStage stage ) noexcept = 0;
 +
 +	protected:

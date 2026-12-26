@@ -117,7 +117,7 @@ namespace WhisperDesktop { namespace BuiltinWhisperAudioVerifier
 		Whisper::iModel* model,
 		uint32_t language,
 		bool translate,
-		const std::atomic<bool>& cancel,
+		const IBuiltinWhisperHostServices& host,
 		const std::vector<SpeechRegion>* speech )
 	{
 		AudioVerify::Report report;
@@ -133,7 +133,7 @@ namespace WhisperDesktop { namespace BuiltinWhisperAudioVerifier
 			report = AudioVerify::verify( cues, pcm, samples, map,
 				[&decoder]( uint64_t begin, uint64_t end, AudioVerify::Candidate& candidate )
 					{ return decoder.decode( begin, end, candidate ); },
-				[&cancel]() { return cancel.load( std::memory_order_relaxed ); } );
+				[&host]() { return host.cancellationRequested(); } );
 		}
 		catch( ... )
 		{

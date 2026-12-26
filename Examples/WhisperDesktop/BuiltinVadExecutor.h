@@ -42,8 +42,7 @@ namespace WhisperDesktop { namespace BuiltinVadExecutor
 		Whisper::iAudioBuffer* fullBuffer,
 		Whisper::eResultFlags resultFlags,
 		const wchar_t* vadModelPath,
-		const std::atomic<bool>& cancelRequested,
-		std::uint64_t& progressTicks,
+		IBuiltinWhisperHostServices& host,
 		Result& result )
 	{
 		result = Result{};
@@ -56,9 +55,9 @@ namespace WhisperDesktop { namespace BuiltinVadExecutor
 
 		std::wstring vadError;
 		const HRESULT detectionHr = detectSileroSpeech(
-			vadModelPath, pcm, sampleCount, result.detectedSpeech, vadError, &cancelRequested );
+			vadModelPath, pcm, sampleCount, result.detectedSpeech, vadError, &host.cancellationFlag() );
 		const auto detectionDecision = BuiltinVadPolicy::afterDetection(
-			cancelRequested.load( std::memory_order_relaxed ) ||
+			host.cancellationRequested() ||
 				detectionHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ),
 			!FAILED( detectionHr ) );
 		if( detectionDecision.action == BuiltinVadPolicy::Action::Cancelled )
@@ -99,12 +98,12 @@ namespace WhisperDesktop { namespace BuiltinVadExecutor
 		Whisper::iContext* const context = session.context();
 		if( context == nullptr )
 			return E_POINTER;
-		progressTicks = static_cast<std::uint64_t>( packed.size() ) *
+		host.progressTicks() = static_cast<std::uint64_t>( packed.size() ) *
 			BuiltinWhisperAudioBuffer::ticksPerSecond / BuiltinWhisperAudioBuffer::sampleRate;
 		const HRESULT runHr = context->runFull( session.params(), speechBuffer );
-		progressTicks = 0;
+		host.progressTicks() = 0;
 		const auto packedRunDecision = BuiltinVadPolicy::afterPackedRun(
-			cancelRequested.load( std::memory_order_relaxed ),
+			host.cancellationRequested(),
 			runHr != S_FALSE && SUCCEEDED( runHr ) );
 		if( packedRunDecision.reason == BuiltinVadPolicy::Reason::Cancelled )
 		{
@@ -125,7 +124,7 @@ namespace WhisperDesktop { namespace BuiltinVadExecutor
 		hr = result.transcription->getSize( length );
 		if( FAILED( hr ) )
 			return hr;
-		const bool stopped = cancelRequested.load( std::memory_order_relaxed );
+		const bool stopped = host.cancellationRequested();
 		const auto packedResultDecision = BuiltinVadPolicy::afterPackedResult(
 			stopped, length.countSegments > 0 );
 		if( packedResultDecision.reason == BuiltinVadPolicy::Reason::NoWordsInPackedAudio )

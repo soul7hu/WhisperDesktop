@@ -3746,7 +3746,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 			{
 				postJobStage( transcribeStageVerifyingAudio );
 				const auto report = WhisperDesktop::BuiltinWhisperAudioVerifier::verifyWithBuiltinWhisper( cues, auditPcm, auditSamples, appState.model, transcribeArgs.language,
-					transcribeArgs.translate, transcribeArgs.cancelRequested, &detectedSpeech );
+					transcribeArgs.translate, *this, &detectedSpeech );
 				if( report.cancelled || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
 				{
 					transcribeArgs.vulkanUsed = true;
@@ -4285,7 +4285,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 
 		reportStage( WhisperDesktop::BuiltinWhisperHostStage::VerifyingAudio );
 		const auto report = WhisperDesktop::BuiltinWhisperAudioVerifier::verifyWithBuiltinWhisper( cues, pcm, samples, appState.model, transcribeArgs.language,
-			transcribeArgs.translate, transcribeArgs.cancelRequested, speech );
+			transcribeArgs.translate, *this, speech );
 		appendAudioReviewReport( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
 			transcribeArgs.jobId, report, pcm, samples );
 		const std::string summary = report.summary();
@@ -4316,7 +4316,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 		WhisperDesktop::BuiltinVadExecutor::Result vadResult;
 		CHECK_EX( WhisperDesktop::BuiltinVadExecutor::run(
 			session, fullBuffer, transcribeArgs.resultFlags, transcribeArgs.pathVadModel,
-			transcribeArgs.cancelRequested, transcribeArgs.progressTicks, vadResult ) );
+			*this, vadResult ) );
 
 		using VadStatus = WhisperDesktop::BuiltinVadExecutor::Status;
 		using VadNote = WhisperDesktop::BuiltinVadExecutor::Note;
@@ -4395,9 +4395,7 @@ fullFileTranscription:
 	const HRESULT transcriptionHr = WhisperDesktop::BuiltinWhisperFullFileExecutor::run(
 		session, reader, fullBuffer, format == eOutputFormat::SubRipWords,
 		format != eOutputFormat::None, transcribeArgs.resultFlags,
-		&progressCallbackStatic,
-		static_cast<WhisperDesktop::IEngineExecutionEvents*>( activeExecutionContext.get() ),
-		transcribeArgs.progressTicks, fullFileResult );
+		*this, fullFileResult );
 	if( transcriptionHr == S_FALSE )
 	{
 		transcribeArgs.errorMessage = L"Whisper could not process this audio interval because it is shorter than one second.";
@@ -4496,6 +4494,21 @@ void TranscribeDlg::reportStage( WhisperDesktop::BuiltinWhisperHostStage stage )
 		postJobStage( transcribeStagePreparingAudio );
 		break;
 	}
+}
+
+const std::atomic<bool>& TranscribeDlg::cancellationFlag() const noexcept
+{
+	return transcribeArgs.cancelRequested;
+}
+
+Whisper::pfnReportProgress TranscribeDlg::progressCallback() noexcept
+{
+	return &progressCallbackStatic;
+}
+
+std::uint64_t& TranscribeDlg::progressTicks() noexcept
+{
+	return transcribeArgs.progressTicks;
 }
 
 HRESULT __cdecl TranscribeDlg::progressCallbackStatic( double p, Whisper::iContext* ctx, void* pv ) noexcept

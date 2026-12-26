@@ -23,9 +23,7 @@ namespace WhisperDesktop { namespace BuiltinWhisperFullFileExecutor
 		bool wordLevel,
 		bool collectResults,
 		Whisper::eResultFlags resultFlags,
-		Whisper::pfnReportProgress progressCallback,
-		void* progressUserData,
-		std::uint64_t& progressTicks,
+		IBuiltinWhisperHostServices& host,
 		Result& result )
 	{
 		result = Result{};
@@ -39,16 +37,16 @@ namespace WhisperDesktop { namespace BuiltinWhisperFullFileExecutor
 			if( fullBuffer == nullptr )
 				return E_POINTER;
 			// runFull() has no progress sink; the segment callback reports progress.
-			progressTicks = static_cast<std::uint64_t>( fullBuffer->countSamples() ) *
+			host.progressTicks() = static_cast<std::uint64_t>( fullBuffer->countSamples() ) *
 				BuiltinWhisperAudioBuffer::ticksPerSecond / BuiltinWhisperAudioBuffer::sampleRate;
 			hr = context->runFull( session.params(), fullBuffer );
-			progressTicks = 0;
+			host.progressTicks() = 0;
 		}
 		else
 		{
-			if( reader == nullptr || progressCallback == nullptr )
+			if( reader == nullptr || host.progressCallback() == nullptr )
 				return E_POINTER;
-			const Whisper::sProgressSink progressSink{ progressCallback, progressUserData };
+			const Whisper::sProgressSink progressSink{ host.progressCallback(), host.executionEvents() };
 			hr = context->runStreamed( session.params(), progressSink, reader );
 		}
 
