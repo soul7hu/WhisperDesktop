@@ -8697,7 +8697,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
 --- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj
 +++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
-@@ -1,210 +1,231 @@
+@@ -1,210 +1,232 @@
 -<?xml version="1.0" encoding="utf-8"?>
 -<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
 -  <ItemGroup Label="ProjectConfigurations">
@@ -9044,6 +9044,7 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
 +    <ClInclude Include="VulkanChunkRunner.h" />
 +    <ClInclude Include="VulkanEngineProcess.h" />
 +    <ClInclude Include="VulkanExecutionHost.h" />
++    <ClInclude Include="VulkanJobServices.h" />
 +    <ClInclude Include="VulkanAudioPreparation.h" />
 +    <ClInclude Include="VulkanAudioInputHost.h" />
 +    <ClInclude Include="TranscriptionReviewHost.h" />
@@ -9164,13 +9165,14 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
      <ClInclude Include="TranscribeDlg.h">
        <Filter>Header Files</Filter>
      </ClInclude>
-@@ -79,6 +87,27 @@
+@@ -79,6 +87,28 @@
      <ClInclude Include="VulkanChunkRunner.h">
        <Filter>Header Files</Filter>
      </ClInclude>
 +    <ClInclude Include="VulkanExecutionHost.h">
 +      <Filter>Header Files</Filter>
 +    </ClInclude>
++    <ClInclude Include="VulkanJobServices.h"><Filter>Header Files</Filter></ClInclude>
 +    <ClInclude Include="TranscriptionReviewServices.h">
 +      <Filter>Header Files</Filter>
 +    </ClInclude>
@@ -9192,7 +9194,7 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
      <ClInclude Include="VulkanEngineProcess.h">
        <Filter>Header Files</Filter>
      </ClInclude>
-@@ -94,6 +123,9 @@
+@@ -94,6 +124,9 @@
      <ClInclude Include="TranscribeDeviceProbeState.h">
        <Filter>Header Files</Filter>
      </ClInclude>
@@ -9202,7 +9204,7 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
      <ClInclude Include="BuiltinVadTimeline.h">
        <Filter>Header Files</Filter>
      </ClInclude>
-@@ -104,6 +136,21 @@
+@@ -104,6 +137,21 @@
        <Filter>Header Files</Filter>
      </ClInclude>
      <ClInclude Include="BuiltinWhisperParams.h">
@@ -9224,7 +9226,7 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
        <Filter>Header Files</Filter>
      </ClInclude>
      <ClInclude Include="TranscriptModel.h">
-@@ -217,12 +264,4 @@
+@@ -217,12 +265,4 @@
    </ItemGroup>
    <ItemGroup>
      <Manifest Include="WhisperDesktop.manifest" />
