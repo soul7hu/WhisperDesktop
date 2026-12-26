@@ -1872,3 +1872,54 @@ Paired exact-SHA validation:
 - Both workflows tested the exact same implementation SHA above.
 
 No physical GPU or real-audio smoke test is implied. Next bounded slice: inspect and extract the `SubRipWords` word-grouping/timing-resolution logic into a WTL-free seam, preserving DTW intervals, fallback timing, leading-space handling, CJK token grouping, special tokens, existing `printTime` formatting and UTF-8 BOM/output behavior. Keep the output transaction and final file commit host-owned. 92C remains blocked.
+
+
+## Current live checkpoint — December 26, 2026
+
+Repository: soul7hu/WhisperDesktop  
+Branch: test/reliability-patches  
+Last reconciled source commit: 389b8323cd57436af81176a4f14e98856f9a2601  
+Last reconciled patch/replay-manifest commit: 2bba9cf6693a9c354a10fa2902b4bd98923a43e0
+
+Recheck the live branch HEAD before acting. The branch may advance through CI automation. This handoff is authoritative only when reconciled against the live branch and the exact workflow jobs.
+
+### SubRipWords
+- Extracted word grouping/timing into TranscriptSerializer.h; output BOM, printTime, file writes and transaction remain host-owned.
+- Initial commit 66ab7a86cf09ed334a08cdaa376ae9381a54aa5a.
+- Failure #690 was a bad test fixture containing literal backslash + t instead of a tab; serializer correctly trims tabs/spaces.
+- Fix 6e0a389e8cb98de47aadb907a5732270840d3032; Reliability #702 51932338073 and Build Examples #322 51932338062 passed exact SHA.
+- Explicit real-tab coverage restored in db569e83b67604c4c44c0b11b17334e89a038eaa.
+- Reliability #704 51933931883: cancelled, not failed; sanitizer job passed, Windows job was cancelled while optional Vulkan setup/build was running.
+- Build Examples #324 51933931873: success on exact SHA db569e8.
+- Do not claim #704 passed. Final SubRip closure requires a completed exact-SHA Reliability + Build Examples pair with the explicit tab test.
+
+### Coordinator and lifecycle work
+- 8b59eeafb765aa6af44498779e69087749cd0895: WTL-free EngineExecutionCoordinator.h.
+- 45b8b22dc59726b2d3592dae0a041a42c888da13: dialog integration; engine callbacks remain host callbacks.
+- 389b8323cd57436af81176a4f14e98856f9a2601: integration regression tests.
+- 5d67504d17eaf3db87816465ec8c3cd2b031764d, 67ce8bf7cdffd211d320eb3bdf7df774373ba9d3, 61eb88a6d2dbbc9429c04423f293ea3a6e1dc8db, 92deab46e0cf764e1f4d1c6202e167204034c4d0: JobCoordinator becomes sole cancellation/commit authority; context delegates by job ID; cancellation-vs-commit/stale-context tests.
+- 7b1d6e4f3d2cf112d7ab95b1799707e23abcb277: thread include for race test.
+- 2bba9cf6693a9c354a10fa2902b4bd98923a43e0: Patch 93 clean-replay manifest now includes all modified lifecycle/test paths.
+
+### Validation history and package evidence
+- Build Examples #324 passed on db569e8; artifact IDs: 17907506275 (WhisperDesktop-x64), 17907247508 (WhisperDesktop-release-x64), 17907232524 (main-x64).
+- Downloaded release wrapper SHA-256: 931f4e103ddbb3e74e0b7754b2ee1a3563270f7dd0f9f2c392758d61f06e64c9.
+- Inner WhisperDesktop.zip SHA-256: 0a0d3a4aa6918ef2009efd3fe4c4bcc59cb4e9a506abee2b0b7530e8b43462a6; main.zip: a1e84883342b11042a513a7f1bcb562c5456cda678f4352ee4a7cee42ec78f4b. Both match wrapper SHA256SUMS.txt.
+- Release inventory: WhisperDesktop.exe, Whisper.dll, vulkan/whisper-cli.exe, gguf-vulkan/transcribe-cli.exe, silero_vad.onnx, engines.manifest, licenses/notices and ONNX Runtime DLLs.
+- No .bin/.gguf model weights and no CrispASR files.
+- Engine manifest hashes match the packaged classic Vulkan and GGUF CLI executables. Silero hash 1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3 matches pinned upstream hash in .github/upstream-sources.json.
+- CI/package evidence does not establish physical GPU execution or real-audio quality.
+
+### Current workflow state at this checkpoint
+- Original #704/#324 pair belongs to SHA db569e8: Build Examples passed; Reliability was cancelled as described above.
+- Later implementation attempts triggered by intermediate commits were superseded/cancelled. The latest coordinator/lifecycle source commit is 389b832; patch metadata is at 2bba9cf. Require a new exact-SHA pair after this handoff commit and inspect every job/failed step.
+- Do not count queued/in-progress jobs, sanitizer-only success or another SHA as a paired pass.
+
+### Confirmed / proposed / pending
+Confirmed: WTL-free planning/dispatch composition exists and is integrated; cancellation/commit state is now delegated to JobCoordinator; output staging/publication remains in the runner/transaction; SubRip serializer is extracted; Build Examples #324 package was inspected.
+
+Proposed next: extract a concrete WTL-independent execution host with owned backend adapters, rather than further enlarging dialog callback closures.
+
+Pending: exact-SHA paired CI on the current source+docs commit; final SubRip closure; full concrete execution-host extraction; 92C headless startup; CUDA dependency discovery/selective loading; physical GPU/audio smoke testing; manual Explorer drag/drop test.
+
+Before pausing, re-read this file, overhaul.md, ARCHITECTURE-OVERHAUL.md and TESTING-STATUS.md, compare them with the live branch and workflow jobs, then update all handoffs together.
