@@ -445,8 +445,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 92B2B1.' }
           Write-Host 'Applied generated Patch 92B2B1 from the exact post-Patch-92B2A source tree.'
 
-          # Patch 93 extracts the built-in Whisper word-level subtitle grouping/timing seam.
-          Apply-Patch 'patches/93-subrip-word-cue-preparation.patch'
+          # Generate Patch 93 against the exact post-Patch-92B2B1 worktree. This
+          # avoids stale hunk context when earlier generated patches already cover a path.
+          $generatedPatch93 = Join-Path $env:RUNNER_TEMP 'patch93-generated.patch'
+          $generationReport93 = Join-Path $evidenceDir 'patch93-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\\93-subrip-word-cue-preparation.patch') --output $generatedPatch93 --report $generationReport93
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 93 from the exact post-Patch-92B2B1 source tree.' }
+          Copy-Item $generatedPatch93 (Join-Path $evidenceDir '93-generated-from-post92b2b1.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch93
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 93 does not apply to the clean post-Patch-92B2B1 worktree.' }
+          git apply --ignore-whitespace $generatedPatch93
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 93.' }
+          Write-Host 'Applied generated Patch 93 from the exact post-Patch-92B2B1 source tree.'
 
 
 
