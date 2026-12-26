@@ -3102,6 +3102,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	const float* const wavSamples = preparedAudio.sampleData( pcm );
 	const std::size_t wavCount = preparedAudio.sampleCount( sampleCount );
 	CString notes( preparedAudio.notes.c_str() );
+	if( !notes.IsEmpty() ) transcribeArgs.vadNote = notes;
 
 	const HRESULT workspaceHr = vulkanExecutionHost.createAudioInputWorkspace();
 	if( FAILED( workspaceHr ) )
@@ -3120,7 +3121,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 			(void)jobServices.reportProgress( 0.1 );
 	}
 	else
-		wavHr = writeWavFromReader( wavPath, audioReader, transcribeArgs.cancelRequested, durationTicks,
+		wavHr = writeWavFromReader( wavPath, audioReader, jobServices.cancellationToken(), durationTicks,
 			[ &jobServices ]( double p ) { (void)jobServices.reportProgress( 0.1 * p ); } );
 	if( FAILED( wavHr ) )
 	{
