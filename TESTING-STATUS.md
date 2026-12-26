@@ -1874,3 +1874,44 @@ Paired exact-SHA validation:
 - Both workflows tested the exact same implementation SHA above.
 
 No physical GPU or real-audio smoke test is implied. Next bounded slice: inspect and extract the `SubRipWords` word-grouping/timing-resolution logic into a WTL-free seam, preserving DTW intervals, fallback timing, leading-space handling, CJK token grouping, special tokens, existing `printTime` formatting and UTF-8 BOM/output behavior. Keep the output transaction and final file commit host-owned. 92C remains blocked.
+
+
+## December 26, 2026 — SubRipWords and management coordinator evidence
+
+### SubRipWords
+- Extraction commit: 66ab7a86cf09ed334a08cdaa376ae9381a54aa5a.
+- Failure #690 (51929120580): word-cue test failed because the fixture encoded literal backslash + t instead of a real tab. The serializer's leading whitespace behavior was correct.
+- Fix 6e0a389e8cb98de47aadb907a5732270840d3032; Reliability #702 (51932338073) and Build Examples #322 (51932338062) passed exact SHA.
+- Later explicit tab test added at db569e83b67604c4c44c0b11b17334e89a038eaa.
+- Reliability #704 (51933931883) cancelled: sanitizer job passed, Windows job cancelled during optional Vulkan setup/build; no failed step.
+- Build Examples #324 (51933931873) passed exact SHA db569e8. This package was downloaded and inspected.
+
+### Build Examples #324 package inspection
+- Artifact WhisperDesktop-release-x64, ID 17907247508.
+- Wrapper SHA-256: 931f4e103ddbb3e74e0b7754b2ee1a3563270f7dd0f9f2c392758d61f06e64c9.
+- Wrapper SHA256SUMS.txt correctly matches nested WhisperDesktop.zip (0a0d3a4aa6918ef2009efd3fe4c4bcc59cb4e9a506abee2b0b7530e8b43462a6) and main.zip (a1e84883342b11042a513a7f1bcb562c5456cda678f4352ee4a7cee42ec78f4b).
+- WhisperDesktop.zip contains built-in app/executable and Whisper.dll, classic Vulkan whisper-cli.exe, GGUF Vulkan transcribe-cli.exe, silero_vad.onnx, engines.manifest, licenses/notices and ONNX Runtime DLLs.
+- It contains no .bin or .gguf model weights and no CrispASR files.
+- engines.manifest hashes match both CLI executables. Silero SHA-256 matches the pinned upstream hash in .github/upstream-sources.json.
+- This is release packaging/CI evidence, not a physical GPU or real-audio smoke test.
+
+### Engine execution coordinator and lifecycle consolidation
+- 8b59eeafb765aa6af44498779e69087749cd0895: WTL-free EngineExecutionCoordinator.h composes planEngine, adapter registry and existing dispatcher.
+- 45b8b22dc59726b2d3592dae0a041a42c888da13: application integration into TranscribeDlg::transcribe().
+- 389b8323cd57436af81176a4f14e98856f9a2601: coordinator tests for planning gates, Unsupported-only fallback, cancellation, audio reuse/reopen and failures.
+- 5d67504d17eaf3db87816465ec8c3cd2b031764d: JobCoordinator job-scoped snapshots, cancellation latch and idempotent commit.
+- 67ce8bf7cdffd211d320eb3bdf7df774373ba9d3: EngineExecutionContext delegates state/cancel/commit to JobCoordinator; duplicate atomics removed.
+- 61eb88a6d2dbbc9429c04423f293ea3a6e1dc8db: dialog uses one cancellation path and coordinator-backed state.
+- 92deab46e0cf764e1f4d1c6202e167204034c4d0 plus 389b8323cd57436af81176a4f14e98856f9a2601: stale-context, terminal cancellation, duplicate commit and concurrent cancellation-versus-commit tests.
+- 2bba9cf6693a9c354a10fa2902b4bd98923a43e0: Patch 93 replay manifest updated to include the new coordinator and modified lifecycle/test source paths.
+
+### Validation state
+Intermediate runs were repeatedly superseded by subsequent commits. Do not count them as completed paired validation. At the last source checkpoint, the #389b run was cancelled after only early setup steps; it did not provide a test result. Require Reliability and Build Examples to complete on the exact current commit after this documentation update. Inspect completed job logs and all failed steps.
+
+The previous #704 cancellation is not a code failure. The only confirmed SubRipWords regression failure was the invalid test fixture described above. No evidence currently establishes a physical GPU run or actual-audio smoke test.
+
+### Next
+1. Complete exact-SHA Reliability and Build Examples for the current coordinator/lifecycle/doc commit; fix any root cause without reducing tests.
+2. Extract a concrete, WTL-independent execution host with owned backend adapters and explicit model/media/VAD/workspace/process/review/progress/output host contracts. The current coordinator still receives callbacks backed by dialog-owned COM/Media Foundation state.
+3. Keep 92C headless startup blocked until that host executes without constructing TranscribeDlg/WTL.
+4. Continue preserving the three bundled engines, no model weights, bundled Silero VAD, product version 1.0.0, English UI, Persian RTL fixes, GPU paths and selective future CUDA DLL loading.
