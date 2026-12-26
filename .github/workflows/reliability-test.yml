@@ -584,6 +584,21 @@ jobs:
           git apply --ignore-whitespace $generatedPatch98
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 98.' }
           Write-Host 'Applied generated Patch 98 from the exact post-Patch-97 source tree.'
+          
+          # Patch 99 classifies chunk-runner operational failures separately from
+          # genuine unsupported long-recording plans. The committed manifest names
+          # the source path; the diff is regenerated from exact post-Patch-98 and
+          # event-SHA worktrees, then applied before source parity is checked.
+          $generatedPatch99 = Join-Path $env:RUNNER_TEMP 'patch99-generated.patch'
+          $generationReport99 = Join-Path $evidenceDir 'patch99-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\\99-vulkan-chunk-failure-classification.patch') --output $generatedPatch99 --report $generationReport99
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 99 from the exact post-Patch-98 source tree.' }
+          Copy-Item $generatedPatch99 (Join-Path $evidenceDir '99-generated-from-post98.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch99
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 99 does not apply to the clean post-Patch-98 worktree.' }
+          git apply --ignore-whitespace $generatedPatch99
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 99.' }
+          Write-Host 'Applied generated Patch 99 from the exact post-Patch-98 source tree.'
 
 
 
