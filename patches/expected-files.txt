@@ -165,3 +165,4 @@ WhisperNet/Internal/iTranscribeResult.cs
 WhisperPS/Internal/iTranscribeResult.cs
 Examples/WhisperDesktop/EngineExecutionCoordinator.h
 Examples/WhisperDesktop/VulkanExecutionHost.h
+Examples/WhisperDesktop/VulkanAudioPreparation.h

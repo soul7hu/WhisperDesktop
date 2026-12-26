@@ -27,6 +27,7 @@
 #include "VulkanProcessOutput.h"
 #include "VulkanChunkRunner.h"
 #include "VulkanExecutionHost.h"
+#include "VulkanAudioPreparation.h"
 #include "WhisperCppVulkanEngine.h"
 #include "TranscribeCppVulkanEngine.h"
 #include "EngineDispatcher.h"
@@ -3404,41 +3405,36 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 		return E_FAIL;
 	}
 
-	// Silero VAD cuts out the long silences, the same way as for the built-in engine
-	std::vector<VadPlan::Chunk> plan;
-	std::vector<float> packed;
-	const float* wavSamples = pcm;
-	size_t wavCount = sampleCount;
-	CString notes;
-	// Kept after the VAD block: the audio check below reuses the detections
-	std::vector<SpeechRegion> detectedSpeech;
-	if( transcribeArgs.useVad )
+	// VAD planning and packed-audio ownership live in a WTL-free backend helper.
+	VulkanAudioPreparation::Request audioRequest;
+	audioRequest.enabled = transcribeArgs.useVad;
+	audioRequest.modelPath.assign( (LPCWSTR)transcribeArgs.pathVadModel,
+		static_cast<std::size_t>( transcribeArgs.pathVadModel.GetLength() ) );
+	audioRequest.samples = pcm;
+	audioRequest.sampleCount = sampleCount;
+
+	VulkanAudioPreparation::Services audioServices;
+	audioServices.detectSpeech = []( const std::wstring& modelPath, const float* samples,
+		std::size_t count, std::vector<SpeechRegion>& regions, std::wstring& error,
+		const CancellationToken& cancellation ) -> HRESULT
 	{
-		std::wstring vadError;
-		const HRESULT vadHr = detectSileroSpeech( transcribeArgs.pathVadModel, pcm, sampleCount, detectedSpeech, vadError, &transcribeArgs.cancelRequested );
-		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) || vadHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) )
-			return S_OK;
-		if( SUCCEEDED( vadHr ) )
-		{
-			plan = VadPlan::makePlan( detectedSpeech, sampleCount );
-			if( VadPlan::worthUsing( plan, sampleCount ) )
-			{
-				packed = VadPlan::packAudio( plan, pcm );
-				wavSamples = packed.data();
-				wavCount = packed.size();
-				notes.Format( L"\nSpeech detection skipped %.0f%% of the recording.", 100.0 * (double)( sampleCount - wavCount ) / (double)sampleCount );
-			}
-			else
-			{
-				notes = detectedSpeech.empty() ?
-					L"\nNo speech was detected, the whole recording was transcribed." :
-					L"\nSilence is under 10% of the recording, it was transcribed whole.";
-				plan.clear();
-			}
-		}
-		else
-			notes = L"\nSpeech detection failed, the whole recording was transcribed.";
-	}
+		return detectSileroSpeech( modelPath.c_str(), samples, count, regions, error,
+			cancellation.nativeFlag() );
+	};
+
+	VulkanAudioPreparation::Result preparedAudio;
+	const HRESULT preparationHr = VulkanAudioPreparation::prepare(
+		audioRequest, CancellationToken( transcribeArgs.cancelRequested ), audioServices, preparedAudio );
+	if( FAILED( preparationHr ) )
+		return preparationHr;
+	if( preparedAudio.cancelled )
+		return S_OK;
+
+	std::vector<VadPlan::Chunk> plan = std::move( preparedAudio.timeline );
+	std::vector<SpeechRegion> detectedSpeech = std::move( preparedAudio.detectedSpeech );
+	const float* const wavSamples = preparedAudio.sampleData( pcm );
+	const std::size_t wavCount = preparedAudio.sampleCount( sampleCount );
+	CString notes( preparedAudio.notes.c_str() );
 
 	TempFolder folder;
 	if( !folder.create() )

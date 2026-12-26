@@ -22,6 +22,7 @@
 #include "../../Examples/WhisperDesktop/VulkanChunkResult.h"
 #include "../../Examples/WhisperDesktop/VulkanChunkRunner.h"
 #include "../../Examples/WhisperDesktop/VulkanExecutionHost.h"
+#include "../../Examples/WhisperDesktop/VulkanAudioPreparation.h"
 #include "../../Examples/WhisperDesktop/BuiltinWhisperAudioBuffer.h"
 #include "../../Examples/WhisperDesktop/BuiltinWhisperParams.h"
 
@@ -1125,7 +1126,7 @@ namespace
 		};
 		services.readOutput = []( const std::wstring&, std::string& contents ) -> std::int32_t
 		{
-			contents = "1\\n00:00:00,000 --> 00:00:00,001\\nhello\\n\\n";
+			contents = "1\n00:00:00,000 --> 00:00:00,001\nhello\n\n";
 			return S_OK;
 		};
 
@@ -1180,7 +1181,7 @@ namespace
 			CHECK( !cancellation.requested() );
 			const std::wstring index = std::to_wstring( chunkCalls++ );
 			const std::wstring resultPath = directory + L"chunk-000" + index + L".srt";
-			CHECK( writeFile( resultPath, "1\\n00:00:00,000 --> 00:00:00,001\\nchunk\\n\\n" ) );
+			CHECK( writeFile( resultPath, "1\n00:00:00,000 --> 00:00:00,001\nchunk\n\n" ) );
 			exitCode = 0;
 			return S_OK;
 		};
@@ -1195,6 +1196,115 @@ namespace
 		chunkHost.releaseResources( true );
 		CHECK( !chunkHost.hasWorkspaceLease() );
 		CHECK( GetFileAttributesW( completedWorkspace.c_str() ) == INVALID_FILE_ATTRIBUTES );
+	}
+
+	void testVulkanAudioPreparation()
+	{
+		using namespace WhisperDesktop;
+		const std::size_t rate = VadPlan::sampleRate;
+		std::vector<float> pcm( rate * 100, 0.25f );
+		VulkanAudioPreparation::Request request;
+		request.enabled = true;
+		request.modelPath = L"silero-test.onnx";
+		request.samples = pcm.data();
+		request.sampleCount = pcm.size();
+		std::atomic<bool> cancellationFlag{ false };
+		int detectorCalls = 0;
+
+		VulkanAudioPreparation::Services services;
+		services.detectSpeech = [&]( const std::wstring& modelPath, const float* samples,
+			std::size_t count, std::vector<SpeechRegion>& regions, std::wstring&,
+			const CancellationToken& cancellation ) -> HRESULT
+		{
+			++detectorCalls;
+			CHECK( modelPath == request.modelPath );
+			CHECK( samples == pcm.data() && count == pcm.size() );
+			CHECK( !cancellation.requested() );
+			regions.push_back( { 0, rate * 10 } );
+			regions.push_back( { rate * 80, rate * 90 } );
+			return S_OK;
+		};
+
+		VulkanAudioPreparation::Result prepared;
+		CHECK( VulkanAudioPreparation::prepare(
+			request, CancellationToken( cancellationFlag ), services, prepared ) == S_OK );
+		CHECK( detectorCalls == 1 );
+		CHECK( !prepared.cancelled && prepared.usesPackedAudio );
+		CHECK( prepared.detectedSpeech.size() == 2 );
+		CHECK( prepared.timeline.size() == 2 );
+		CHECK( prepared.sampleData( pcm.data() ) == prepared.packedPcm.data() );
+		CHECK( prepared.sampleCount( pcm.size() ) == prepared.packedPcm.size() );
+		CHECK( prepared.packedPcm.size() < pcm.size() );
+		CHECK( prepared.notes.find( L"Speech detection skipped " ) == 0 );
+
+		// Disabled VAD must not call the detector or allocate a packed buffer.
+		request.enabled = false;
+		VulkanAudioPreparation::Result disabled;
+		CHECK( VulkanAudioPreparation::prepare(
+			request, CancellationToken( cancellationFlag ), services, disabled ) == S_OK );
+		CHECK( detectorCalls == 1 );
+		CHECK( !disabled.usesPackedAudio && disabled.timeline.empty() );
+		CHECK( disabled.sampleData( pcm.data() ) == pcm.data() );
+		CHECK( disabled.sampleCount( pcm.size() ) == pcm.size() );
+
+		// Detector failure remains fail-open and preserves the original PCM.
+		request.enabled = true;
+		VulkanAudioPreparation::Services failedServices;
+		failedServices.detectSpeech = []( const std::wstring&, const float*, std::size_t,
+			std::vector<SpeechRegion>&, std::wstring&, const CancellationToken& ) -> HRESULT
+		{
+			return E_FAIL;
+		};
+		VulkanAudioPreparation::Result failedDetection;
+		CHECK( VulkanAudioPreparation::prepare(
+			request, CancellationToken( cancellationFlag ), failedServices, failedDetection ) == S_OK );
+		CHECK( !failedDetection.cancelled && !failedDetection.usesPackedAudio );
+		CHECK( failedDetection.timeline.empty() );
+		CHECK( failedDetection.sampleData( pcm.data() ) == pcm.data() );
+		CHECK( failedDetection.notes == L"\nSpeech detection failed, the whole recording was transcribed." );
+
+		// No speech keeps the whole recording and reports the established note.
+		VulkanAudioPreparation::Services noSpeechServices;
+		noSpeechServices.detectSpeech = []( const std::wstring&, const float*, std::size_t,
+			std::vector<SpeechRegion>&, std::wstring&, const CancellationToken& ) -> HRESULT
+		{
+			return S_OK;
+		};
+		VulkanAudioPreparation::Result noSpeech;
+		CHECK( VulkanAudioPreparation::prepare(
+			request, CancellationToken( cancellationFlag ), noSpeechServices, noSpeech ) == S_OK );
+		CHECK( noSpeech.detectedSpeech.empty() && noSpeech.timeline.empty() );
+		CHECK( !noSpeech.usesPackedAudio );
+		CHECK( noSpeech.notes == L"\nNo speech was detected, the whole recording was transcribed." );
+
+		// A plan saving less than ten percent is deliberately not used.
+		VulkanAudioPreparation::Services smallSavingsServices;
+		smallSavingsServices.detectSpeech = [&]( const std::wstring&, const float*, std::size_t,
+			std::vector<SpeechRegion>& regions, std::wstring&, const CancellationToken& ) -> HRESULT
+		{
+			regions.push_back( { 0, rate * 95 } );
+			return S_OK;
+		};
+		VulkanAudioPreparation::Result smallSavings;
+		CHECK( VulkanAudioPreparation::prepare(
+			request, CancellationToken( cancellationFlag ), smallSavingsServices, smallSavings ) == S_OK );
+		CHECK( !smallSavings.usesPackedAudio && smallSavings.timeline.empty() );
+		CHECK( smallSavings.notes == L"\nSilence is under 10% of the recording, it was transcribed whole." );
+
+		// Cancellation during VAD stops preparation without packing or continuing.
+		std::atomic<bool> cancelDuringDetection{ false };
+		VulkanAudioPreparation::Services cancelServices;
+		cancelServices.detectSpeech = []( const std::wstring&, const float*, std::size_t,
+			std::vector<SpeechRegion>&, std::wstring&, const CancellationToken& cancellation ) -> HRESULT
+		{
+			cancellation.request();
+			return HRESULT_FROM_WIN32( ERROR_CANCELLED );
+		};
+		VulkanAudioPreparation::Result cancelled;
+		CHECK( VulkanAudioPreparation::prepare(
+			request, CancellationToken( cancelDuringDetection ), cancelServices, cancelled ) == S_OK );
+		CHECK( cancelled.cancelled && !cancelled.usesPackedAudio );
+		CHECK( cancelled.timeline.empty() && cancelled.packedPcm.empty() );
 	}
 
 }
@@ -1268,6 +1378,7 @@ int main( int argc, char** argv )
 		testChunkRestartLifecycle( temp );
 		testVulkanChunkRunnerLifecycle( temp );
 		testVulkanExecutionHost( temp );
+		testVulkanAudioPreparation();
 		testWindowsShortPath( temp );
 		testCrispAsrEngineLocator( temp );
 		testVulkanEngineLocator( temp );

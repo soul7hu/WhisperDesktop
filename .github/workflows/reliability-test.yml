@@ -23,6 +23,7 @@ jobs:
       - name: Checkout test branch
         uses: actions/checkout@v7
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: true
 
@@ -465,6 +466,18 @@ jobs:
           git apply --ignore-whitespace $generatedPatch94
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 94.' }
           Write-Host 'Applied generated Patch 94 from the exact post-Patch-93 source tree.'
+
+          # Patch 95 extracts Vulkan VAD planning and packed-audio ownership.
+          $generatedPatch95 = Join-Path $env:RUNNER_TEMP 'patch95-generated.patch'
+          $generationReport95 = Join-Path $evidenceDir 'patch95-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\\95-vulkan-audio-preparation.patch') --output $generatedPatch95 --report $generationReport95
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 95 from the exact post-Patch-94 source tree.' }
+          Copy-Item $generatedPatch95 (Join-Path $evidenceDir '95-generated-from-post94.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch95
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 95 does not apply to the clean post-Patch-94 worktree.' }
+          git apply --ignore-whitespace $generatedPatch95
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 95.' }
+          Write-Host 'Applied generated Patch 95 from the exact post-Patch-94 source tree.'
 
 
 
@@ -1103,6 +1116,9 @@ jobs:
     steps:
       - name: Checkout test branch
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
 
       - name: Compile portable tests with sanitizers
         run: |
