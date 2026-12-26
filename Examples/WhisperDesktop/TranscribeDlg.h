@@ -17,6 +17,7 @@
 #include "ManagementLayer.h"
 #include "EngineExecutionEvents.h"
 #include "BuiltinWhisperHostServices.h"
+#include "TranscriptionReviewHost.h"
 #include "EngineExecutionContext.h"
 #include "JobQueue.h"
 
@@ -101,6 +102,7 @@ public:
 
 private:
 	WhisperDesktop::JobCoordinator jobCoordinator;
+	WhisperDesktop::TranscriptionReviewHost reviewHost;
 	std::unique_ptr<WhisperDesktop::EngineExecutionContext> activeExecutionContext;
 	WhisperDesktop::SequentialJobQueue jobQueue;
 	std::uint64_t activeQueueItemId = 0;
@@ -258,9 +260,6 @@ private:
 		CString pathVadModel;
 		// Shown after the run: what the speech detection did
 		CString vadNote;
-		// Read-only audio verification and uncertain-decode review data from the most recent job.
-		std::vector<WhisperDesktop::AudioReviewItem> audioReviewItems;
-		CString audioReviewFolder;
 		// Length of the audio of a runFull() call, in ticks, to report progress from the segment callback
 		uint64_t progressTicks = 0;
 	};

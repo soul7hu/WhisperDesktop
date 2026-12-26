@@ -540,6 +540,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 96.' }
           Write-Host 'Applied generated Patch 96 from the exact post-Patch-95 source tree.'
 
+          # Patch 97 extracts per-job review storage and Vulkan verification/fallback orchestration.
+          $generatedPatch97 = Join-Path $env:RUNNER_TEMP 'patch97-generated.patch'
+          $generationReport97 = Join-Path $evidenceDir 'patch97-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\\97-transcription-review-host.patch') --output $generatedPatch97 --report $generationReport97
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 97 from the exact post-Patch-96 source tree.' }
+          Copy-Item $generatedPatch97 (Join-Path $evidenceDir '97-generated-from-post96.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch97
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 97 does not apply to the clean post-Patch-96 worktree.' }
+          git apply --ignore-whitespace $generatedPatch97
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 97.' }
+          Write-Host 'Applied generated Patch 97 from the exact post-Patch-96 source tree.'
+
 
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
