@@ -1821,3 +1821,48 @@ Paired exact-SHA validation:
 - Both workflows tested the exact same implementation SHA above.
 
 No physical GPU or real-audio smoke test is implied. Next bounded slice: inspect and extract the `SubRipWords` word-grouping/timing-resolution logic into a WTL-free seam, preserving DTW intervals, fallback timing, leading-space handling, CJK token grouping, special tokens, existing `printTime` formatting and UTF-8 BOM/output behavior. Keep the output transaction and final file commit host-owned. 92C remains blocked.
+
+
+## December 26, 2026 — SubRipWords extraction and regression evidence reconciled
+
+SubRip word grouping and timing resolution were extracted into the WTL-free Examples/WhisperDesktop/TranscriptSerializer.h helper. TranscribeDlg::writeSubRipWords retains UTF-8 BOM emission, file writes, existing printTime formatting and the output transaction boundary. The helper preserves DTW/fallback timing, CJK token boundaries, special-token handling and leading-space/tab trimming. Both VAD and full-file result paths continue to use the word serializer.
+
+Implementation history:
+- 66ab7a86cf09ed334a08cdaa376ae9381a54aa5a: initial SubRipWords extraction and regression tests.
+- Reliability #690 (51929120580) failed on the word-cue regression. The diagnostic proved the fixture contained the two literal characters backslash and t, not a tab. Serializer behavior was correct; the fixture was wrong.
+- 6e0a389e8cb98de47aadb907a5732270840d3032: corrected leading-space fixture. Reliability #702 (51932338073) and Build Examples #322 (51932338062) both passed on this exact SHA.
+- The #702/#322 pass did not prove leading-tab coverage. db569e83b67604c4c44c0b11b17334e89a038eaa added an independent leading-tab case using the C++ hexadecimal escape.
+- Reliability #704 (51933931883) was cancelled after its sanitizer job passed and while the Windows job was still in optional Vulkan setup/build. It had no failed job/step; later branch pushes superseded it.
+- Build Examples #324 (51933931873) completed successfully on exact SHA db569e83b67604c4c44c0b11b17334e89a038eaa. Its Release x64 build and both optional Vulkan CLIs passed. The release artifact was inspected; see TESTING-STATUS.md.
+
+The SubRipWords code is accepted at implementation level, but its final exact-SHA paired CI closure is carried forward to the current coordinator/lifecycle validation pair. Do not describe #704 as passed.
+
+## December 26, 2026 — WTL-free planning/dispatch coordinator integrated
+
+Implementation:
+- 8b59eeafb765aa6af44498779e69087749cd0895: added Examples/WhisperDesktop/EngineExecutionCoordinator.h, a WTL-free composition of the existing planner, adapter registry and dispatcher.
+- 45b8b22dc59726b2d3592dae0a041a42c888da13: integrated it into TranscribeDlg::transcribe(). The dialog retains Windows media/model discovery, UI diagnostics and backend host callbacks; the coordinator owns plan notification, callback adapter registration, dispatch and fallback policy.
+- 389b8323cd57436af81176a4f14e98856f9a2601: added coordinator composition tests for unsupported-only fallback, explicit format/output rejection, exact five-minute and unknown-duration planning, unavailable Vulkan selection, cancellation suppression, reusable PCM, failed result and reader preparation failure.
+- 2bba9cf6693a9c354a10fa2902b4bd98923a43e0: clean-replay Patch 93 manifest now includes ManagementLayer.h, EngineExecutionContext.h, ManagementLayerTests.cpp and the new coordinator header, so those later edits are regenerated from the post-92B2B1 base instead of being omitted from clean replay.
+
+The coordinator delegates to existing planEngine, EngineAdapterRegistry and EngineDispatch; it does not duplicate those frameworks. Auto Vulkan retains model-format/engine-availability checks, output requirement, word-timestamp restriction and known duration >= five minutes. Explicit Vulkan incompatibility is a hard preflight failure. Only a Vulkan Unsupported result may fallback; cancellation and Failed never fallback. Reader reopen occurs only when no reusable full PCM buffer exists. Output staging/publication remains with TranscriptionJobRunner and OutputTransaction.
+
+## December 26, 2026 — JobCoordinator is now the sole cancellation/commit authority
+
+The previous EngineExecutionContext duplicated the JobCoordinator state machine in private atomics. That duplication created a double-transition hazard: the runner had already entered Committing before the dialog's commit-boundary callback asked the context to enter Committing independently. The same duplication existed on Stop.
+
+Implementation:
+- 5d67504d17eaf3db87816465ec8c3cd2b031764d: JobCoordinator now exposes job-ID-scoped snapshots, latches cancellation through terminal Stopped, and treats repeated beginCommit for the same Committing job as idempotent.
+- 67ce8bf7cdffd211d320eb3bdf7df774373ba9d3: EngineExecutionContext no longer owns execution-state/cancellation atomics; state queries and transitions delegate to JobCoordinator by immutable job ID, while event forwarding remains.
+- 61eb88a6d2dbbc9429c04423f293ea3a6e1dc8db: dialog construction/cancellation/state queries use the coordinator-backed context and remove the duplicate context start transition.
+- 92deab46e0cf764e1f4d1c6202e167204034c4d0 and 389b8323cd57436af81176a4f14e98856f9a2601: tests cover stale job IDs, cancellation latching, idempotent commit, event suppression, and a repeated cancel-versus-commit race.
+
+This is a lifecycle ownership consolidation, not yet a WTL-independent concrete execution host. The engine callbacks still capture dialog-owned COM/Media Foundation/audio/output state. The dialog remains the Windows host. 92C headless startup remains explicitly blocked.
+
+## Confirmed scope and next boundary
+
+- Bundled first-class transcription engines remain exactly built-in Whisper, classic whisper.cpp Vulkan and transcribe.cpp/GGUF Vulkan. No Whisper model weights are bundled. The required Silero VAD ONNX file is bundled.
+- CrispASR is not an approved bundled engine. Its legacy compatibility code must not expand the packaged engine set.
+- Keep GPU execution paths; no accidental CPU fallback. Local CUDA-folder recursive discovery, dependency/version/architecture inspection and selective DLL loading remain pending. A folder alone is not evidence that a CUDA engine is usable.
+- Product version remains 1.0.0 on master. Preserve English UI and Persian RTL corrections. Rust migration remains out of scope.
+- Next substantial extraction: replace dialog-capturing engine lambdas with an owned, WTL-free execution host and concrete host-owned adapters. Move model/media/VAD/workspace/process/review/progress/output services behind narrow host contracts, preserve COM/event-sink lifetime, and keep TranscriptionJobRunner/OutputTransaction as the publication boundary. Do not mark 92C headless startup complete until a headless host can execute without constructing TranscribeDlg or WTL.
