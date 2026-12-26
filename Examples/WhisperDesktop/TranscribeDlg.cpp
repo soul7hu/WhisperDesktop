@@ -3171,17 +3171,6 @@ HRESULT TranscribeDlg::transcribeVulkan(
 	case EngineOutputFormat::None: default: break;
 	}
 
-	CComPtr<IMFSourceReader> sourceReader;
-	if( !fullBuffer )
-	{
-		if( audioReader == nullptr )
-			return E_POINTER;
-		const HRESULT readerHr = audioReader->getReader( &sourceReader );
-		if( FAILED( readerHr ) )
-			return readerHr;
-	}
-
-
 	VulkanJobExecutor::Request request;
 	request.modelPath = configuration.modelPath;
 	request.sourcePath = configuration.inputPath;
@@ -3190,7 +3179,7 @@ HRESULT TranscribeDlg::transcribeVulkan(
 	request.durationTicks = durationTicks;
 	request.originalPcm = fullBuffer ? fullBuffer->getPcmMono() : nullptr;
 	request.originalSampleCount = fullBuffer ? fullBuffer->countSamples() : 0;
-	request.sourceReader = sourceReader;
+	request.audioReader = audioReader;
 	request.vadEnabled = configuration.useVad;
 	request.verifyAudio = configuration.verifyAudio;
 	request.translate = configuration.translate;

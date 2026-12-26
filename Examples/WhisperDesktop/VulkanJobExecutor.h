@@ -27,7 +27,7 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 		std::int64_t durationTicks = 0;
 		const float* originalPcm = nullptr;
 		std::size_t originalSampleCount = 0;
-		IMFSourceReader* sourceReader = nullptr;
+		Whisper::iAudioReader* audioReader = nullptr;
 		bool vadEnabled = false, verifyAudio = true, translate = false;
 		std::uint32_t language = 0;
 		VulkanOutputCoordinator::OutputFormat format = VulkanOutputCoordinator::OutputFormat::None;
@@ -181,6 +181,31 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 	}
 
 
+	inline HRESULT acquireSourceReader( Whisper::iAudioReader* audioReader,
+		CComPtr<IMFSourceReader>& sourceReader ) noexcept
+	{
+		sourceReader.Release();
+		if( audioReader == nullptr )
+			return E_POINTER;
+		try
+		{
+			const HRESULT hr = audioReader->getReader( &sourceReader );
+			if( FAILED( hr ) )
+			{
+				sourceReader.Release();
+				return hr;
+			}
+			if( !sourceReader )
+				return E_POINTER;
+			return hr;
+		}
+		catch( ... )
+		{
+			sourceReader.Release();
+			return E_FAIL;
+		}
+	}
+
 	inline HRESULT applicationDirectory( std::wstring& directory )
 	{
 		std::vector<wchar_t> path( 32768, L'\0' );
@@ -211,7 +236,6 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 		try
 		{
 			const CancellationToken& cancellation = jobServices.cancellationToken();
-			if( request.sourceReader != nullptr ) jobServices.setSourceReaderOwner( request.sourceReader );
 			if( cancellation.requested() ) return cancelled( result, false );
 
 			std::uint32_t magic = 0;
@@ -285,10 +309,13 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 			}
 			else
 			{
-				if( request.sourceReader == nullptr )
-					return fail( result, E_POINTER, L"The media source reader is unavailable for Vulkan WAV preparation." );
+				CComPtr<IMFSourceReader> sourceReader;
+				const HRESULT readerHr = acquireSourceReader( request.audioReader, sourceReader );
+				if( FAILED( readerHr ) )
+					return fail( result, readerHr, L"The media source reader is unavailable for Vulkan WAV preparation." );
+				jobServices.setSourceReaderOwner( sourceReader );
 				hr = VulkanAudioInput::Host::writeWavFromSourceReader(
-					wavPath, request.sourceReader, cancellation, request.durationTicks,
+					wavPath, sourceReader, cancellation, request.durationTicks,
 					[&jobServices]( double fraction ) { (void)jobServices.reportProgress( 0.1 * fraction ); } );
 			}
 			if( FAILED( hr ) )

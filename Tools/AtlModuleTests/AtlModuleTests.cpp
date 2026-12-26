@@ -34,6 +34,36 @@
 #include <mfapi.h>
 #include <mfreadwrite.h>
 #include "../../Examples/WhisperDesktop/BuiltinWhisperAudioBuffer.h"
+	struct TestWhisperAudioReader : public CComObjectRootEx<CComMultiThreadModel>, public Whisper::iAudioReader
+	{
+		CComPtr<IMFSourceReader> sourceReader;
+		HRESULT getReaderResult = S_OK;
+		mutable int getReaderCalls = 0;
+
+		BEGIN_COM_MAP( TestWhisperAudioReader )
+			COM_INTERFACE_ENTRY( Whisper::iAudioReader )
+		END_COM_MAP()
+
+		HRESULT getDuration( int64_t& duration ) const override
+		{
+			duration = 0;
+			return S_OK;
+		}
+		HRESULT getReader( IMFSourceReader** reader ) const override
+		{
+			if( reader == nullptr )
+				return E_POINTER;
+			*reader = nullptr;
+			++getReaderCalls;
+			if( FAILED( getReaderResult ) )
+				return getReaderResult;
+			if( !sourceReader )
+				return E_POINTER;
+			return sourceReader.CopyTo( reader );
+		}
+		HRESULT requestedStereo() const override { return S_OK; }
+	};
+
 #include "../../Examples/WhisperDesktop/BuiltinWhisperParams.h"
 
 namespace
@@ -2122,6 +2152,46 @@ void testWavChunk( const TempDirectory& temp )
 		CHECK( stagingSize == 0 );
 	}
 
+	void testVulkanJobExecutorSourceReader( const TempDirectory& temp )
+	{
+		using WhisperDesktop::VulkanJobExecutor::acquireSourceReader;
+		CComPtr<IMFSourceReader> resolved;
+		CHECK( acquireSourceReader( nullptr, resolved ) == E_POINTER );
+		CHECK( !resolved );
+
+		const std::wstring sourcePath = temp.file( L"vulkan-source-reader.wav" );
+		CHECK( createTestWav( sourcePath, 1 ) );
+		CComPtr<IMFSourceReader> mediaReader;
+		CHECK( SUCCEEDED( MFCreateSourceReaderFromURL( sourcePath.c_str(), nullptr, &mediaReader ) ) );
+		if( !mediaReader )
+			return;
+
+		CComObject<TestWhisperAudioReader>* raw = nullptr;
+		CHECK( SUCCEEDED( CComObject<TestWhisperAudioReader>::CreateInstance( &raw ) ) );
+		if( raw == nullptr )
+			return;
+		raw->AddRef();
+		raw->sourceReader = mediaReader;
+		CComPtr<Whisper::iAudioReader> audioReader;
+		audioReader.Attach( raw );
+
+		CHECK( acquireSourceReader( audioReader, resolved ) == S_OK );
+		CHECK( resolved.p == mediaReader.p );
+		CHECK( raw->getReaderCalls == 1 );
+
+		resolved.Release();
+		raw->getReaderResult = E_FAIL;
+		CHECK( acquireSourceReader( audioReader, resolved ) == E_FAIL );
+		CHECK( !resolved );
+		CHECK( raw->getReaderCalls == 2 );
+
+		raw->getReaderResult = S_OK;
+		raw->sourceReader.Release();
+		CHECK( acquireSourceReader( audioReader, resolved ) == E_POINTER );
+		CHECK( !resolved );
+		CHECK( raw->getReaderCalls == 3 );
+	}
+
 	void testVulkanExecutionHost( const TempDirectory& temp )
 	{
 		using namespace WhisperDesktop;
@@ -2797,6 +2867,7 @@ int main( int argc, char** argv )
 		testVulkanJobServices( temp );
 		testVulkanJobExecutorExecutionGate();
 		testVulkanJobExecutorPreflight( temp );
+		testVulkanJobExecutorSourceReader( temp );
 		testVulkanExecutionHost( temp );
 			testVulkanOutputCoordinatorIntegration( temp );
 		testTranscriptionReviewHost( temp );

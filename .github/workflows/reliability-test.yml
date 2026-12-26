@@ -685,6 +685,17 @@ jobs:
           git apply --ignore-whitespace $generatedPatch107
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 107.' }
           Write-Host 'Applied generated Patch 107 from the exact post-Patch-106 source tree.'
+          # Patch 108 moves IMFSourceReader acquisition into the WTL-free Vulkan job executor.
+          $generatedPatch108 = Join-Path $env:RUNNER_TEMP 'patch108-generated.patch'
+          $generationReport108 = Join-Path $evidenceDir 'patch108-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\108-vulkan-audio-reader-boundary.patch') --output $generatedPatch108 --report $generationReport108
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 108 from the exact post-Patch-107 source tree.' }
+          Copy-Item $generatedPatch108 (Join-Path $evidenceDir '108-generated-from-post107.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch108
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 108 does not apply to the clean post-Patch-107 worktree.' }
+          git apply --ignore-whitespace $generatedPatch108
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 108.' }
+          Write-Host 'Applied generated Patch 108 from the exact post-Patch-107 source tree.'
 
           
 
