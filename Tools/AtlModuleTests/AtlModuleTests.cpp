@@ -36,7 +36,7 @@
 #include "../../Examples/WhisperDesktop/BuiltinWhisperAudioBuffer.h"
 	struct TestWhisperAudioReader : public CComObjectRootEx<CComMultiThreadModel>, public Whisper::iAudioReader
 	{
-		CComPtr<IMFSourceReader> sourceReader;
+		mutable CComPtr<IMFSourceReader> sourceReader;
 		HRESULT getReaderResult = S_OK;
 		mutable int getReaderCalls = 0;
 
