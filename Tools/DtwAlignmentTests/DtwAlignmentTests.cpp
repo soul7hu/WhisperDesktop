@@ -87,13 +87,18 @@ bool testWordCueGrouping()
 	leading[1].timeDtwStart.ticks=100; leading[1].timeDtw.ticks=500;
 	std::vector<OwnedCue> leadingCues;
 	if(!forEachWordCue(&one,1,leading,[&](const WordCueView& cue){return collect(leadingCues,cue);}))return fail("leading-space iteration returned false");
-	if(leadingCues.size()==1)std::printf("leading cue: text=[%s] len=%zu begin=%llu end=%llu\n",
-		leadingCues[0].text.c_str(),leadingCues[0].text.size(),
-		static_cast<unsigned long long>(leadingCues[0].begin),
-		static_cast<unsigned long long>(leadingCues[0].end));
-	else std::printf("leading cue count: %zu\n",leadingCues.size());
 	if(leadingCues.size()!=1||leadingCues[0].text!="word"||
 		leadingCues[0].begin!=0||leadingCues[0].end!=500)return fail("leading-space grouping or DTW interval differs");
+
+	// Keep tab trimming independently covered; use a hex escape so the fixture
+	// cannot accidentally become the two literal characters backslash and 't'.
+	leading[0].text="\\x09";
+	leadingCues.clear();
+	if(!forEachWordCue(&one,1,leading,[&](const WordCueView& cue){return collect(leadingCues,cue);}))
+		return fail("leading-tab iteration returned false");
+	if(leadingCues.size()!=1||leadingCues[0].text!="word")
+		return fail("leading-tab trimming differs");
+	leading[0].text=" ";
 
 	leading[0].timeDtwStart.ticks=UINT64_MAX; leading[0].timeDtw.ticks=0;
 	leading[1].timeDtwStart.ticks=UINT64_MAX; leading[1].timeDtw.ticks=0;
