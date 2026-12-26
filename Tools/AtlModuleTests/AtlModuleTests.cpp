@@ -158,9 +158,9 @@ namespace
 			bytes[at + i] = static_cast<unsigned char>( value >> ( i * 8 ) );
 	}
 
-	bool createTestWav( const std::wstring& path )
+	bool createTestWav( const std::wstring& path, std::uint32_t seconds = 0 )
 	{
-		const std::uint32_t dataBytes = 16 * 2;
+		const std::uint32_t dataBytes = seconds == 0 ? 16 * 2 : seconds * 16000u * 2u;
 		std::vector<unsigned char> wav( 44 + dataBytes, 0 );
 		std::memcpy( wav.data(), "RIFF", 4 );
 		put32( wav, 4, 36 + dataBytes );
@@ -1085,7 +1085,7 @@ namespace
 		const std::wstring modelPath = temp.file( L"execution-host-model.bin" );
 		const std::wstring executablePath = temp.file( L"execution-host-vulkan.exe" );
 		const std::wstring finalPath = temp.file( L"execution-host-output.srt" );
-		CHECK( createTestWav( wavPath ) );
+		CHECK( createTestWav( wavPath, 100 ) );
 		CHECK( writeFile( modelPath, "execution host model" ) );
 		CHECK( writeFile( executablePath, "execution host executable" ) );
 
@@ -1118,15 +1118,16 @@ namespace
 		};
 		services.runProcess = [&]( const std::wstring&, const std::wstring&,
 			const CancellationToken& cancellation, std::uint32_t& exitCode,
-			const VulkanEngineProcess::LineHandler& ) -> std::int32_t
+			const VulkanEngineProcess::LineHandler& onLine ) -> std::int32_t
 		{
 			CHECK( !cancellation.requested() );
+			CHECK( onLine( "mock-process-finished" ) );
 			exitCode = 0;
 			return S_OK;
 		};
 		services.readOutput = []( const std::wstring&, std::string& contents ) -> std::int32_t
 		{
-			contents = "1\n00:00:00,000 --> 00:00:00,001\nhello\n\n";
+			contents = "1\n00:00:10,000 --> 00:00:12,000\nhello\n\n";
 			return S_OK;
 		};
 
@@ -1168,20 +1169,21 @@ namespace
 
 		VulkanExecutionRequest chunkRequest = request;
 		chunkRequest.jobId = 9102;
-		chunkRequest.maximumChunkTicks = 5000;
-		chunkRequest.overlapTicks = 1000;
+		chunkRequest.maximumChunkTicks = 60 * Chunking::ticksPerSecond;
+		chunkRequest.overlapTicks = 10 * Chunking::ticksPerSecond;
 		int chunkCalls = 0, chunkRelease = 0, chunkRestore = 0;
 		VulkanExecutionServices chunkServices = services;
 		chunkServices.releaseWhisperModel = [&] { ++chunkRelease; return S_OK; };
 		chunkServices.restoreWhisperModel = [&] { ++chunkRestore; return S_OK; };
 		chunkServices.runProcess = [&]( const std::wstring&, const std::wstring& directory,
 			const CancellationToken& cancellation, std::uint32_t& exitCode,
-			const VulkanEngineProcess::LineHandler& ) -> std::int32_t
+			const VulkanEngineProcess::LineHandler& onLine ) -> std::int32_t
 		{
 			CHECK( !cancellation.requested() );
+			CHECK( onLine( "mock-process-finished" ) );
 			const std::wstring index = std::to_wstring( chunkCalls++ );
 			const std::wstring resultPath = directory + L"chunk-000" + index + L".srt";
-			CHECK( writeFile( resultPath, "1\n00:00:00,000 --> 00:00:00,001\nchunk\n\n" ) );
+			CHECK( writeFile( resultPath, "1\n00:00:10,000 --> 00:00:12,000\nchunk\n\n" ) );
 			exitCode = 0;
 			return S_OK;
 		};
