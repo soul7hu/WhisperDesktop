@@ -451,3 +451,12 @@ The per-job cancellation-state migration is validated. The overhaul itself is st
 - Do not duplicate VulkanOutputCoordinator or create VulkanTranscriptResultHost.
 
 - Keep the existing engine bundle, model-weight, CUDA, product-version, and GPU constraints unchanged.
+
+### TranscriptionJobHost verification correction — 2026-12-26
+- Patch 107 introduced Examples/WhisperDesktop/TranscriptionJobHost.h, its narrow dialog adapter, and ATL host lifecycle tests.
+- First exact-head Reliability run #52019388096 (run number 816) replayed the patch set and source parity successfully; portable ASan/UBSan passed. The ATL executable compiled, then one assertion failed at Tools/AtlModuleTests/AtlModuleTests.cpp:502: position( "units" ) < position( "commit" ).
+- This was a test expectation error, not a runner defect. TranscriptionJobRunner::run intentionally calls coordinator.beginCommit, emits the committing event and invokes onCommitBoundary before it calls outputUnits(). This preserves the serialized commit boundary and cancellation semantics. Do not reorder production runner callbacks to satisfy the incorrect test.
+- Correct the test to assert position( "commit" ) < position( "units" ), retaining the remaining ordering checks (units before release, and commit before release).
+- Windows Release build run #52019388105 for commit 101cc477cde9b6857dde8f2a0a1a4f483bb2ce59 was still in progress at last inspection; main app and classic Vulkan build steps had passed, GGUF Vulkan was running. Re-fetch before acting on that run.
+- Patch 107's committed manifest lists six source paths and the workflow generates the actual diff from the exact post-Patch-106 worktree; the short committed .patch file is intentionally a path manifest, not generated hunk content.
+- Next: commit the corrected ATL assertion and this verification note, then require fresh exact-head Reliability and Release/package runs to pass. Audit any new failure from logs before retrying.

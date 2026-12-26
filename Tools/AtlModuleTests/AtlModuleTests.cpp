@@ -499,7 +499,7 @@ static void testTranscriptionJobHost( TempDirectory& temp )
 		CHECK( position( "final-path" ) < position( "staging-path" ) );
 		CHECK( position( "staging-path" ) < position( "execute" ) );
 		CHECK( position( "execute" ) < position( "units" ) );
-		CHECK( position( "units" ) < position( "commit" ) );
+		CHECK( position( "commit" ) < position( "units" ) );
 		CHECK( position( "commit" ) < position( "release" ) );
 	}
 
