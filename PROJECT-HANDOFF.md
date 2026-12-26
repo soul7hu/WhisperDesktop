@@ -1771,7 +1771,7 @@ Both the built-in Whisper and Vulkan paths now use this shared component. The di
 Failure history:
 - Build Examples #291 (`51872744462`) failed during the Windows app compile because one Vulkan call site still referenced the removed `auditCues()` function. Root cause was an incomplete call-site migration, not a verifier algorithm or compiler incompatibility.
 - Reliability #671 (`51872744468`) was cancelled after the follow-up commit was pushed; it is superseded, not a failed validation.
-- Correction: route the Vulkan call site through `BuiltinWhisperAudioVerifier::auditCues()`. The existing replay/source-parity and sanitizer gates remain unchanged.
+- Follow-up: the same `auditCues()` API passed the next paired validation (#673/#293), so the initial C3861 was not reproducible and its exact cause is unconfirmed. The final accepted commit renames the public entry point to `verifyWithBuiltinWhisper`; replay/source-parity and sanitizer gates were not weakened.
 
 Paired exact-SHA validation:
 - Reliability #672 (`51873099653`): **success** — portable ASan/UBSan, clean replay/source parity, Windows validation and optional Vulkan CLI builds passed.
@@ -1805,3 +1805,14 @@ Failure and recovery record:
   - Build Examples #294 (`51876725471`): **success**. Windows Release x64 app, both optional Vulkan CLI builds and release ZIP packaging passed.
 
 No physical RTX 3050 Ti or real-audio run was performed. Next: define and extract the remaining WTL-free host-service contracts while keeping GUI publication and output transaction commit host-owned.
+
+## December 26, 2026 — Next bounded slice: explicit built-in host-service contract
+
+The current source audit confirms these remaining dialog responsibilities:
+- Model/session setup: `appState.reloadModel()`, model access, `BuiltinWhisperParams::Configuration`, session initialization/reset.
+- Execution coordination: cancellation reads, callback-router access, progress ticks/callbacks and job-stage messages.
+- Verification/review host work: loading source PCM when needed, audio-verification preference, report sidecar writing, review item/clip persistence and uncertain-interval review publication.
+- Output: Text/TextTimestamps/SubRip/WebVTT already use the WTL-free `TranscriptSerializer`; SubRipWords still depends on DTW word-boundary resolution and dialog-owned file writing.
+- The dialog and output transaction remain authoritative for UI publication, destination selection, atomic commit/replace and cancellation-before-commit behavior.
+
+Next implementation slice should introduce a small WTL-free execution-host contract first, limited to model reload/access, cancellation state, execution-event callbacks, progress and neutral stage notifications. Adapt the dialog as its host without changing execution behavior. Do not mix review-file persistence or transcript output into this first interface; design those as separate host contracts after the execution contract is validated. Preserve the existing callback router and COM lifetimes. Add focused portable contract tests where possible, then require the paired Reliability and Build Examples workflows on one exact SHA. 92C remains blocked.

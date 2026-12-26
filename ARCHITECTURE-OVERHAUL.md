@@ -1745,7 +1745,7 @@ Next bounded work: define the remaining explicit host-service seams for model re
 
 The Whisper audio re-decoder and audio-verification orchestration are now extracted into WTL-free `BuiltinWhisperAudioVerifier.h`. It owns the reusable Whisper context for clip re-decodes, the NoContext/translation/language parameters, clip-to-source timestamp offsets, token-confidence aggregation, energy/Silero speech-map combination and fail-closed `AudioVerify::Report` behavior. Both built-in Whisper and Vulkan transcription paths call the same extracted verifier. The dialog still owns audio source loading, verification preference, progress-stage display, review-item/clip publication, audit sidecar writing and warning notes.
 
-The first integration attempt missed the Vulkan call site: Build Examples #291 failed because the shared `auditCues()` definition had been removed while the Vulkan path still called its old name. Reliability #671 was cancelled after the correction push; it is a superseded run, not a test failure. The Vulkan call was redirected to the new verifier, and no tests or source-parity checks were weakened.
+Build Examples #291 failed with MSVC C3861 (`auditCues` identifier not found) at the Vulkan verification call. The same API subsequently passed paired validation #673/#293 on `3bc3336f56a098902aabe53c3bcc88b241e75369`, so the precise original cause is unconfirmed; do not record a missing call-site migration as a proven root cause. The final accepted commit gives the entry point the distinct name `verifyWithBuiltinWhisper`. Reliability #671 was cancelled as superseded, not counted as a failure.
 
 Paired validation passed on exact SHA `d499e99588c1476f465527f5726e89399d16fccc`: Reliability [#672](https://github.com/soul7hu/WhisperDesktop/actions/runs/51873099653) and Build Examples [#292](https://github.com/soul7hu/WhisperDesktop/actions/runs/51873099658). Reliability passed portable ASan/UBSan, clean-source replay/exact source parity, Windows validation and optional Vulkan CLI builds. Build Examples passed the Windows Release x64 app, both optional Vulkan CLI builds and packaging. This is CI evidence only, not physical-GPU or real-audio verification.
 
@@ -1763,3 +1763,14 @@ Validation accepted on exact SHA `0032c0c31fff95e68b1c9054abcd4a94e823caf2`:
 - Reliability #671 was cancelled after its portable sanitizer job passed; it is superseded by #673 and #674. Reliability #673 and Build Examples #293 both succeeded on their exact same SHA `3bc3336f56a098902aabe53c3bcc88b241e75369`.
 
 CI does not establish physical GPU/audio smoke-test results. Next: continue with the remaining host-service boundaries (model/context setup, progress/cancellation, audio-review publication and transcript/output services) without moving WTL publication or output transaction ownership into the executor. 92C remains blocked.
+
+## December 26, 2026 — Next bounded slice: explicit built-in host-service contract
+
+The current source audit confirms these remaining dialog responsibilities:
+- Model/session setup: `appState.reloadModel()`, model access, `BuiltinWhisperParams::Configuration`, session initialization/reset.
+- Execution coordination: cancellation reads, callback-router access, progress ticks/callbacks and job-stage messages.
+- Verification/review host work: loading source PCM when needed, audio-verification preference, report sidecar writing, review item/clip persistence and uncertain-interval review publication.
+- Output: Text/TextTimestamps/SubRip/WebVTT already use the WTL-free `TranscriptSerializer`; SubRipWords still depends on DTW word-boundary resolution and dialog-owned file writing.
+- The dialog and output transaction remain authoritative for UI publication, destination selection, atomic commit/replace and cancellation-before-commit behavior.
+
+Next implementation slice should introduce a small WTL-free execution-host contract first, limited to model reload/access, cancellation state, execution-event callbacks, progress and neutral stage notifications. Adapt the dialog as its host without changing execution behavior. Do not mix review-file persistence or transcript output into this first interface; design those as separate host contracts after the execution contract is validated. Preserve the existing callback router and COM lifetimes. Add focused portable contract tests where possible, then require the paired Reliability and Build Examples workflows on one exact SHA. 92C remains blocked.

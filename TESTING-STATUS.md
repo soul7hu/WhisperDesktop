@@ -1813,7 +1813,7 @@ Accepted SHA: `d499e99588c1476f465527f5726e89399d16fccc`.
 - Reliability [#672](https://github.com/soul7hu/WhisperDesktop/actions/runs/51873099653): **success**. Portable ASan/UBSan, clean-source replay, exact source parity, Windows validation and optional Vulkan CLI builds passed.
 - Build Examples [#292](https://github.com/soul7hu/WhisperDesktop/actions/runs/51873099658): **success**. Windows Release x64 app build, classic whisper.cpp Vulkan build, transcribe.cpp GGUF/Vulkan build and packaging passed.
 - Both workflows completed on the exact same SHA.
-- Build Examples #291 failed before correction because the Vulkan path still called the removed `auditCues()` name. The call site was migrated; Reliability #671 was cancelled as superseded. No validation gate was weakened.
+- Build Examples #291 failed with MSVC C3861 (`auditCues` identifier not found) at the Vulkan verification call. The same API passed subsequent paired validation #673/#293, so the exact cause of the initial compile error is unconfirmed. The final accepted commit renames the entry point to `verifyWithBuiltinWhisper`. Reliability #671 was cancelled as superseded; no validation gate was weakened.
 - This is compile/CI validation only. Physical RTX 3050 Ti execution and real-audio verification remain untested.
 
 The shared Whisper audio-verification decoder is now outside the dialog. Remaining host responsibilities include audio loading, review/report publication, progress/stage UI, model reload/context setup and transcript writing/output commit.
@@ -1831,3 +1831,7 @@ Accepted SHA: `0032c0c31fff95e68b1c9054abcd4a94e823caf2`.
 - CI evidence only; no physical GPU or real-audio smoke test is claimed.
 
 The new WTL-free verifier owns suspicious-cue re-decoding, per-clip Whisper inference, confidence extraction and timeline mapping. The dialog still owns audio-review publication, audit report persistence, stage updates, fallback messaging and output transaction. Next: continue extracting explicit host-service seams for model/context setup, cancellation/progress, review publication and transcript/output services. Keep 92C blocked.
+
+## December 26, 2026 — Next implementation boundary
+
+The remaining built-in host work has been audited. Next bounded slice: define and integrate a WTL-free execution-host contract for model reload/access, cancellation, callback routing, progress and neutral stage notifications. Keep audio-review file persistence, transcript output and output transaction ownership as separate later host boundaries. Existing Text/TextTimestamps/SubRip/WebVTT already use `TranscriptSerializer`; SubRipWords still contains DTW word-boundary and file-writing logic. See the latest `PROJECT-HANDOFF.md` and `ARCHITECTURE-OVERHAUL.md` checkpoint for exact scope and invariants. 92C remains blocked.
