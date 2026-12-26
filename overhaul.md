@@ -369,3 +369,40 @@ No new workflow was started to investigate these failures: the existing exact-HE
 The per-job cancellation-state migration is validated. The overhaul itself is still **in progress**. Remaining substantive work is the WTL-independent execution-host extraction: move engine request construction, callback wiring and result mapping out of `TranscribeDlg::transcribe()`/`transcribeVulkan()`, and move the remaining model/session, event, audio-reader, review and staging-writer adapters into the job-scoped host. Reuse the existing `VulkanOutputCoordinator`, `VulkanOutputReview`, `VulkanJobExecutor`, `VulkanJobServices`, `TranscriptionJobRunner` and `OutputTransaction`; do not add a duplicate result coordinator.
 
 92C remains blocked until the complete invoked service graph is demonstrably independent of `TranscribeDlg`, WTL controls, dialog-owned state and dialog-capturing callbacks. CI success is not physical GPU inference or real-audio validation. CUDA recursive discovery/selective dependency loading and manual Explorer/GPU/audio checks remain pending.
+
+## Live reconciliation — December 26, 2026, 22:42 CET (supersedes the 17:17 checkpoint)
+
+### Authoritative branch and exact-SHA validation
+
+- Repository: `soul7hu/WhisperDesktop`; branch: `test/reliability-patches`.
+- Live branch checkpoint: `cac2ad9628022aabd2c469d56e13979d546d38b3`, parent `17147ba535794e2e786f98e08440a1ca1a584f66`. The implementation parent contains the code; `cac2ad9` is a documentation-only reconciliation across `ARCHITECTURE-OVERHAUL.md`, `PROJECT-HANDOFF.md`, `TESTING-STATUS.md` and this index.
+- Exact-HEAD Reliability #52009637150: **success**. Windows preparation/build/ATL job #160808737032 passed all steps; portable ASan/UBSan job #160808737280 passed all steps.
+- Exact-HEAD Build Examples #52009637206: **success**. Release x64 job #160808737521 passed, including application, classic whisper.cpp Vulkan CLI, transcribe.cpp/GGUF Vulkan CLI, package validation and artifact upload.
+- The immediately preceding implementation SHA `17147ba535794e2e786f98e08440a1ca1a584f66` also had an exact-SHA paired pass: Reliability #52007578256 and Build Examples #52007578215. The final reconciliation commit changed documentation only.
+- Earlier Patch 96 pair #51972000381/#51972000441 passed on `8189e234dbef31a7299d08777bf887a8be2f5915`. It is historical validation, superseded by later exact-SHA pairs.
+
+### Failure history and current disposition
+
+The failed runs recorded in `TESTING-STATUS.md` remain failures in GitHub; they must not be erased or relabelled. Their root causes were fixed in descendant commits and the exact-HEAD paired runs above passed the corresponding replay, portable, ATL and Release checks. The latest failure groups included stale transcript-writer APIs, ATL include/link and namespace wiring, incorrect execution-result fixtures, missing patch-manifest coverage, per-job cancellation-token API drift, and Patch 106 replay marker drift. Specific run IDs and fixes remain in the testing ledger.
+
+### Current implementation boundary — next milestone
+
+The management coordinator, job-scoped cancellation, transactional output, Vulkan execution host, audio-input host, output coordinator, review host, job services and Vulkan job executor are integrated and validated by the exact-SHA checks. Do not infer that the full WTL-independent execution host is complete.
+
+The remaining orchestration seam is in `Examples/WhisperDesktop/TranscribeDlg.cpp`:
+
+- `TranscribeDlg::poolCallback` constructs `AppStateVulkanModelSession`, `VulkanExecutionHost`, `OutputTransaction` and `VulkanJobServices`; it assembles `RunnerServices` callbacks capturing dialog state and invokes `TranscriptionJobRunner::run`.
+- `TranscribeDlg::transcribe` opens the audio reader and optional PCM buffer, constructs `EngineRequest`, resolves model format and CLI availability, assembles built-in/Vulkan/Crisp/fallback/planned callbacks, invokes `EngineExecutionCoordinator::execute`, and maps the result back to dialog state.
+- `TranscribeDlg::transcribeVulkan` maps dialog/AppState values into `VulkanJobExecutor::Request`, obtains the Media Foundation source reader, injects Silero detection and maps the executor result back into dialog state.
+- `TranscribeDlg::transcribeBuiltin` still contains built-in session/VAD orchestration, inline suspect/audio-verification policy, review-note mapping and transcript-format dispatch.
+
+Ownership constraints for the next extraction:
+
+- `VulkanJobServices` owns its audio/full-buffer/source-reader COM references, Media Foundation COM reference and shared `TranscriptionReviewHost`, but currently borrows `IVulkanModelSession&`, `IEngineExecutionEvents*` and `CAtlFile*`. Its service callbacks capture the job-services object and transcript-file pointer.
+- `EngineExecutionContext` owns its immutable configuration and cancellation token, but borrows `JobCoordinator&` and its event sink (currently the dialog).
+- `VulkanJobExecutor::Request` borrows the original PCM pointer and source-reader pointer. The executor retains the source reader in job services; PCM lifetime is currently covered by the job-owned full buffer during synchronous execution.
+- Keep these lifetimes explicit when moving ownership. Do not make asynchronous callbacks outlive their borrowed owners.
+
+Next implementation should move engine request construction, callback wiring and result mapping out of `TranscribeDlg::transcribe`/`transcribeVulkan` behind a job-scoped, WTL-independent host and explicit services. Reuse `EngineExecutionContext`, `EngineExecutionCoordinator`, `VulkanJobExecutor`, `VulkanJobServices`, `VulkanOutputCoordinator`, `VulkanOutputReview`, `TranscriptionReviewHost`, `TranscriptionJobRunner` and `OutputTransaction`. Do not add a duplicate result coordinator. Add fake-host/adapter and GUI regression tests for cancellation, fallback, note/warning propagation, writer lifetime and commit arbitration.
+
+92C headless startup remains blocked until the complete invoked service graph is independent of `TranscribeDlg`, WTL controls, dialog-owned state and dialog-capturing callbacks. Manual Explorer drag/drop, physical RTX 3050 Ti GPU/audio smoke testing, and recursive CUDA dependency discovery/selective DLL loading remain pending. Product and packaging constraints in this index remain unchanged.
