@@ -21,7 +21,7 @@
 #include "EngineExecutionContext.h"
 #include "JobQueue.h"
 
-namespace WhisperDesktop { class VulkanExecutionHost; }
+namespace WhisperDesktop { class VulkanExecutionHost; class VulkanJobServices; }
 
 class TranscribeDlg :
 	public CDialogImpl<TranscribeDlg>,
