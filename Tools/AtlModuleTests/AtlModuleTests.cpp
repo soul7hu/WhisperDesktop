@@ -1852,6 +1852,31 @@ namespace
 			writerFailureServices, writerFailure ) == E_ACCESSDENIED );
 		CHECK( writerFailure.disposition == VulkanOutputCoordinator::Disposition::Failed );
 		CHECK( writerFailure.usedVulkan && writerFailure.outputUnits == 1 && failedWrites == 1 );
+
+		// A failed process launch, callback abort without cancellation, or nonzero
+		// child exit is an execution failure, never a built-in fallback decision.
+		auto expectProcessFailure = [&]( std::int32_t processCode, std::uint32_t exitCode,
+			HRESULT expected )
+		{
+			VulkanExecutionResult failedExecution = ordinaryExecution;
+			failedExecution.processCode = processCode;
+			failedExecution.outputCode = S_OK;
+			failedExecution.exitCode = exitCode;
+			int failureWrites = 0;
+			VulkanOutputCoordinator::Services failureServices;
+			failureServices.writeTranscript = [&]( const std::vector<VulkanOutputReview::Cue>&,
+				VulkanOutputCoordinator::OutputFormat ) { ++failureWrites; return S_OK; };
+			VulkanOutputCoordinator::Result failureResult;
+			CHECK( VulkanOutputCoordinator::run( failedExecution, ordinaryRequest,
+				failureServices, failureResult ) == expected );
+			CHECK( failureResult.disposition == VulkanOutputCoordinator::Disposition::Failed );
+			CHECK( failureResult.code == expected && !failureResult.usedVulkan );
+			CHECK( failureWrites == 0 );
+		};
+		expectProcessFailure( E_ACCESSDENIED, 0, E_ACCESSDENIED );
+		expectProcessFailure( S_FALSE, 0, E_ABORT );
+		expectProcessFailure( S_OK, 7, E_FAIL );
+
 		CHECK( VulkanOutputCoordinator::requiresBuiltinOutput(
 			VulkanOutputCoordinator::OutputFormat::SubRipWords ) );
 		CHECK( !VulkanOutputCoordinator::requiresBuiltinOutput(

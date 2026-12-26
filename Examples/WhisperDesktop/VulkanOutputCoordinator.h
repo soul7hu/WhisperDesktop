@@ -156,6 +156,13 @@ namespace WhisperDesktop { namespace VulkanOutputCoordinator
 		const HRESULT readHr = static_cast<HRESULT>( execution.outputCode );
 		const DWORD exitCode = static_cast<DWORD>( execution.exitCode );
 
+		// Process/runner failures are not evidence that Vulkan merely declined
+		// this input. In particular, callback termination (S_FALSE) without a
+		// requested cancellation must not be hidden by the built-in fallback.
+		if( processHr == S_FALSE ) return fail( result, E_ABORT );
+		if( FAILED( processHr ) ) return fail( result, processHr );
+		if( processHr != S_OK || exitCode != 0 ) return fail( result, E_FAIL );
+
 		// Preserve the legacy audioVerify=0 repeat guard and missing-output guard.
 		// These checks precede timeline remapping and never trigger a WAV reload.
 		if( ( !request.verifyAudio && VulkanCli::repeating( execution.cues ) ) ||

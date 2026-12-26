@@ -187,3 +187,36 @@ Artifact #17921124592 was downloaded and inspected. Its 15-entry nested `Whisper
 Both workflows check out exact `${{ github.sha }}` with full history; neither has a concurrency cancellation group. Reliability repairs Patch 88 in an isolated worktree while keeping the event checkout pinned, then replays the event-SHA patch stack and verifies source parity. Build Examples builds the complete triggering commit.
 
 SubRipWords is already formally accepted (real leading-tab regression included). Patch 94/95/96 are now accepted at this SHA. Next milestone: extract Vulkan suspect detection, audio verification, review/report persistence and transcript publication behind a WTL-free coordinator and explicit services. 92C remains blocked until the execution host is genuinely WTL-independent. CUDA selective dependency discovery, Explorer drag/drop manual test and real GPU/audio smoke tests remain pending.
+
+
+## GitHub-direct reconciliation and Vulkan failure-classification checkpoint — December 26, 2026
+
+### Live branch and workflow evidence
+
+The authoritative live branch is `test/reliability-patches` at `45c83564fc397bbe983283e1c1cec84f72023681`, parent `7c2e5676e9058d849cdbab4b3137508032a086c1`. A GitHub compare confirms that the only change in `45c83564` relative to `7c2e5676` is the canonical Patch 88 artifact (`patches/88-builtin-directcompute-readiness-evidence.patch`, 723 additions); it does not change application source. The four handoff files were behind this live checkpoint and are being reconciled by this entry.
+
+The current GitHub source contains `VulkanOutputCoordinator.h` and `VulkanOutputReview.h`. It does **not** contain `VulkanJobExecutor.h`; do not treat the uncommitted local draft as branch source or revive the rejected duplicate transcript-result coordinator. The dialog still calls the existing output coordinator and retains UI-owned callbacks for built-in verification, review and staged transcript writing. 92C remains blocked until the execution host is genuinely WTL-independent.
+
+Latest relevant Actions evidence before this source fix:
+- Reliability #51984424038 on `7c2e5676`: failed Windows ATL compile in `Tools/AtlModuleTests/AtlModuleTests.cpp` at lines 1713 and 1716 (C2664: `TempDirectory::file(const wchar_t*)` received a `std::wstring`). Portable ASan/UBSan job #160728109184 passed; Windows job #160728108868 failed. This is a test-source compile failure; ATL runtime tests did not execute.
+- Build Examples #51984424006 on the same SHA: passed.
+- Reliability #51983816585 failed source parity in `EngineManifestTests.cpp`; Build Examples #51983816541 passed.
+- Reliability #51983201120 failed Patch 97 generation because `VulkanAudioVerificationHost.h` was absent from both compared trees; Build Examples #51983201156 passed.
+- Reliability #51982195458 failed because generated Patch 91 was corrupt at line 63 and could not apply to the clean post-Patch-90 worktree; Build Examples #51982195428 passed.
+These are historical outcomes and are not validation of the current commit.
+
+### Corrected Vulkan process failure classification
+
+In the existing `VulkanOutputCoordinator::run`, process launch/runner status and child exit code were not checked before repeat detection and the output-read fallback path. As a result, a process failure could be represented as `UseBuiltin`, masking an operational failure as an ordinary engine fallback. The coordinator now classifies:
+- `processCode == S_FALSE` without cancellation as callback/runner abort and returns `E_ABORT`;
+- a failed process HRESULT as that failure HRESULT;
+- any other non-success process status or nonzero child exit as `E_FAIL`;
+- only after successful process completion does it evaluate repeat/missing-output and review policy.
+
+ATL integration coverage now exercises launch failure, callback abort without cancellation, and nonzero child exit. Each case asserts a failed disposition and confirms the transcript writer is not called. This change does not alter the existing policy for successfully executed Vulkan processes whose output is missing/invalid, nor cancellation handling.
+
+### Still-open execution-host correctness work
+
+The separate `VulkanChunkRunner` audit remains important: it currently returns `S_FALSE` for several operational failures (fingerprint, workspace, WAV-slice, process, GGUF protocol, SRT parse, checkpoint/journal, allocation and unexpected exceptions). Those must be separated into true unsupported-plan outcomes versus failing HRESULTs before chunk failures can be safely interpreted as fallback. The existing output coordinator's chunk `S_FALSE` path must remain limited to explicitly approved unsupported cases. Next implementation slice: correct chunk-runner HRESULT classification with focused ATL tests, then integrate a WTL-free job-scoped executor around the existing output coordinator rather than duplicating it.
+
+Validation for the new process-classification change is pending the exact-SHA Reliability and Build Examples runs. Do not mark this patch accepted until both workflows complete successfully on the same commit SHA and the Windows ATL job passes. No local branch or checkout was created; all repository work is being performed against GitHub's live branch.
