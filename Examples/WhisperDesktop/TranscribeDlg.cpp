@@ -83,9 +83,7 @@ namespace
 		return ::DefSubclassProc( hwnd, message, wParam, lParam );
 	}
 
-	HRESULT writeTranscriptModelCues(
-		const WhisperDesktop::TranscriptModel::Cue* cues, size_t length, CAtlFile& file,
-		WhisperDesktop::TranscriptSerializer::Format format );
+
 }
 
 
@@ -3052,31 +3050,7 @@ HRESULT TranscribeDlg::transcribeVulkan(
 			return readerHr;
 	}
 
-	jobServices.setTranscriptWriter(
-		[ &outputFile ]( const std::vector<VulkanOutputReview::Cue>& outputCues,
-			VulkanOutputCoordinator::OutputFormat outputFormatValue ) -> HRESULT
-	{
-		TranscriptSerializer::Format serializerFormat;
-		switch( outputFormatValue )
-		{
-		case VulkanOutputCoordinator::OutputFormat::Text:
-			serializerFormat = TranscriptSerializer::Format::Text;
-			break;
-		case VulkanOutputCoordinator::OutputFormat::TextTimestamps:
-			serializerFormat = TranscriptSerializer::Format::TextTimestamps;
-			break;
-		case VulkanOutputCoordinator::OutputFormat::SubRip:
-			serializerFormat = TranscriptSerializer::Format::SubRip;
-			break;
-		case VulkanOutputCoordinator::OutputFormat::WebVtt:
-			serializerFormat = TranscriptSerializer::Format::WebVtt;
-			break;
-		default:
-			return E_FAIL;
-		}
-		return writeTranscriptModelCues(
-			outputCues.data(), outputCues.size(), outputFile, serializerFormat );
-	} );
+	jobServices.setTranscriptFile( outputFile );
 
 	VulkanJobExecutor::Request request;
 	request.modelPath = toWide( appState.source.path );
@@ -3904,45 +3878,6 @@ namespace
 		return S_OK;
 	}
 
-	HRESULT writeTranscriptModelCues(
-		const WhisperDesktop::TranscriptModel::Cue* cues, size_t length, CAtlFile& file,
-		WhisperDesktop::TranscriptSerializer::Format format )
-	{
-		if( length != 0 && cues == nullptr )
-			return E_POINTER;
-
-		HRESULT writeResult = S_OK;
-		bool complete = false;
-		try
-		{
-			complete = WhisperDesktop::TranscriptSerializer::writeModel(
-				cues, length, format,
-				[&]( std::string_view bytes ) -> bool
-				{
-					if( bytes.empty() )
-						return true;
-					if( bytes.size() > MAXDWORD )
-					{
-						writeResult = HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
-						return false;
-					}
-					writeResult = file.Write( bytes.data(), static_cast<DWORD>( bytes.size() ) );
-					return SUCCEEDED( writeResult );
-				} );
-		}
-		catch( const std::bad_alloc& )
-		{
-			return E_OUTOFMEMORY;
-		}
-		catch( ... )
-		{
-			return E_FAIL;
-		}
-
-		if( !complete )
-			return FAILED( writeResult ) ? writeResult : E_INVALIDARG;
-		return S_OK;
-	}
 }
 
 HRESULT TranscribeDlg::writeTextFile( const sSegment* const segments, const size_t length, CAtlFile& file, bool timestamps )

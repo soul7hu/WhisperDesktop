@@ -9,6 +9,7 @@
 #include "VulkanAudioInputHost.h"
 #include "VulkanExecutionHost.h"
 #include "VulkanOutputCoordinator.h"
+#include "VulkanTranscriptWriter.h"
 #include <atlbase.h>
 #include <atlfile.h>
 #include <atomic>
@@ -50,7 +51,7 @@ namespace WhisperDesktop
 		CComPtr<IUnknown> fullBufferOwner_;
 		CComPtr<IMFSourceReader> sourceReaderOwner_;
 		std::shared_ptr<TranscriptionReviewHost> reviewHost_;
-		TranscriptWriter transcriptWriter_;
+		CAtlFile* transcriptFile_ = nullptr;
 		static std::int32_t runProcess(
 			const std::wstring& command, const std::wstring& directory,
 			const CancellationToken& cancellation, std::uint32_t& childExitCode,
@@ -115,7 +116,7 @@ namespace WhisperDesktop
 		{ audioReaderOwner_ = audioReader; fullBufferOwner_ = fullBuffer; }
 		void setProgressTicks( std::uint64_t ticks ) noexcept { progressTicks_ = ticks; }
 		void setAuditOutputPath( const std::wstring& path ) { reviewHost_->setAuditOutputPath( path ); }
-		void setTranscriptWriter( TranscriptWriter writer ) { transcriptWriter_ = std::move( writer ); }
+		void setTranscriptFile( CAtlFile& file ) noexcept { transcriptFile_ = &file; }
 		std::shared_ptr<TranscriptionReviewHost> reviewSnapshot() const noexcept { return reviewHost_; }
 		const CancellationToken& cancellationToken() const noexcept { return cancellation_; }
 		VulkanExecutionServices executionServices()
@@ -149,10 +150,15 @@ namespace WhisperDesktop
 				};
 			services.reportVerifyingStage = [this] { reportEngineStage( EngineExecutionStage::VerifyingAudio ); };
 			services.reviewServices = reviewHost_.get();
-			services.writeTranscript = [this](
+			CAtlFile* const transcriptFile = transcriptFile_;
+			services.writeTranscript = [transcriptFile](
 				const std::vector<VulkanOutputReview::Cue>& cues,
 				VulkanOutputCoordinator::OutputFormat format ) -> HRESULT
-			{ return transcriptWriter_ ? transcriptWriter_( cues, format ) : E_POINTER; };
+			{
+				return transcriptFile != nullptr
+					? VulkanTranscriptWriter::write( cues.data(), cues.size(), *transcriptFile, format )
+					: E_POINTER;
+			};
 			return services;
 		}
 		HRESULT reloadModel( Whisper::iModel** model ) noexcept override { return modelSession_.reloadModel( model ); }
