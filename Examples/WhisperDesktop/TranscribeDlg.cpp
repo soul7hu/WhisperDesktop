@@ -3012,7 +3012,7 @@ namespace
 
 	template<class OnProgress>
 	HRESULT writeWavFromReader( const CString& path, Whisper::iAudioReader* audioReader,
-		std::atomic<bool>& cancel, int64_t durationTicks, OnProgress&& onProgress )
+		const WhisperDesktop::CancellationToken& cancellation, int64_t durationTicks, OnProgress&& onProgress )
 	{
 		return writeWavFromReader(
 			std::wstring( (LPCWSTR)path, static_cast<std::size_t>( path.GetLength() ) ),
