@@ -3050,7 +3050,6 @@ HRESULT TranscribeDlg::transcribeVulkan(
 		const HRESULT readerHr = audioReader->getReader( &sourceReader );
 		if( FAILED( readerHr ) )
 			return readerHr;
-		jobServices.setSourceReaderOwner( sourceReader );
 	}
 
 	jobServices.setTranscriptWriter(
@@ -3101,7 +3100,7 @@ HRESULT TranscribeDlg::transcribeVulkan(
 	request.jobId = transcribeArgs.jobId;
 
 	VulkanJobExecutor::Result result;
-	const HRESULT hr = VulkanJobExecutor::Services executorServices;
+	VulkanJobExecutor::Services executorServices;
 	executorServices.audioPreparation.detectSpeech =
 		[]( const std::wstring& modelPath, const float* samples, std::size_t count,
 			std::vector<SpeechRegion>& regions, std::wstring& error,
@@ -3110,7 +3109,7 @@ HRESULT TranscribeDlg::transcribeVulkan(
 			return detectSileroSpeech(
 				modelPath.c_str(), samples, count, regions, error, cancellation.nativeFlag() );
 		};
-	VulkanJobExecutor::run( request, vulkanExecutionHost, jobServices, executorServices, result );
+	const HRESULT hr = VulkanJobExecutor::run( request, vulkanExecutionHost, jobServices, executorServices, result );
 	transcribeArgs.vulkanSkipReason = result.skipReason.c_str();
 	if( !result.notes.empty() )
 		transcribeArgs.vadNote = result.notes.c_str();
