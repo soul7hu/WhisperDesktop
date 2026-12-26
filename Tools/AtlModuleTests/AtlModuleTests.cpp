@@ -1550,7 +1550,8 @@ namespace
 		request.finalOutputPath = finalPath;
 		request.executablePath = executablePath;
 		request.workingDirectory = temp.path + L"\\";
-		request.outputPath = temp.file( L"execution-host-output.srt" );
+			const std::wstring outputName = std::wstring( L"output-coordinator-" ) + std::to_wstring( jobId ) + L".srt";
+			request.outputPath = temp.file( outputName.c_str() );
 		request.options.executable = executablePath;
 		request.options.model = modelPath;
 		request.options.input = wavPath;
@@ -1710,7 +1711,8 @@ namespace
 			request.wavPath = wavPath;
 			request.sourcePath = wavPath;
 			request.modelPath = modelPath;
-			request.finalOutputPath = temp.file( L"output-coordinator-final-" + std::to_wstring( jobId ) + L".srt" );
+			const std::wstring finalName = std::wstring( L"output-coordinator-final-" ) + std::to_wstring( jobId ) + L".srt";
+			request.finalOutputPath = temp.file( finalName.c_str() );
 			request.executablePath = executablePath;
 			request.workingDirectory = temp.path + L"\\";
 			request.outputPath = temp.file( L"output-coordinator-" + std::to_wstring( jobId ) + L".srt" );
