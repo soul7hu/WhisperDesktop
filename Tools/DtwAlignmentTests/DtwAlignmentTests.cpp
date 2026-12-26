@@ -43,7 +43,7 @@ bool testWordCueGrouping()
 	struct OwnedCue { uint64_t begin, end; std::string text; };
 	auto collect=[](std::vector<OwnedCue>& out,const WordCueView& cue)
 		{out.push_back({cue.begin,cue.end,std::string(cue.text)});return true;};
-	auto fail=[](const char* why){std::printf("word cue regression: %s\\n",why);return false;};
+	auto fail=[](const char* why){std::printf("word cue regression: %s\n",why);return false;};
 
 	sSegment segments[2]{};
 	segments[0].time.begin.ticks=100; segments[0].time.end.ticks=900;
@@ -78,7 +78,7 @@ bool testWordCueGrouping()
 
 	sSegment one{}; one.time.begin.ticks=0; one.time.end.ticks=1000; one.countTokens=2;
 	sToken leading[2]{};
-	leading[0].text=" \\t"; leading[0].vlen=0.1f;
+	leading[0].text=" \t"; leading[0].vlen=0.1f;
 	leading[0].time.begin.ticks=0; leading[0].time.end.ticks=100;
 	leading[0].timeDtwStart.ticks=0; leading[0].timeDtw.ticks=100;
 	leading[1].text="word"; leading[1].vlen=0.4f;
@@ -86,11 +86,11 @@ bool testWordCueGrouping()
 	leading[1].timeDtwStart.ticks=100; leading[1].timeDtw.ticks=500;
 	std::vector<OwnedCue> leadingCues;
 	if(!forEachWordCue(&one,1,leading,[&](const WordCueView& cue){return collect(leadingCues,cue);}))return fail("leading-space iteration returned false");
-	if(leadingCues.size()==1)std::printf("leading cue: text=[%s] len=%zu begin=%llu end=%llu\\n",
+	if(leadingCues.size()==1)std::printf("leading cue: text=[%s] len=%zu begin=%llu end=%llu\n",
 		leadingCues[0].text.c_str(),leadingCues[0].text.size(),
 		static_cast<unsigned long long>(leadingCues[0].begin),
 		static_cast<unsigned long long>(leadingCues[0].end));
-	else std::printf("leading cue count: %zu\\n",leadingCues.size());
+	else std::printf("leading cue count: %zu\n",leadingCues.size());
 	if(leadingCues.size()!=1||leadingCues[0].text!="word"||
 		leadingCues[0].begin!=0||leadingCues[0].end!=500)return fail("leading-space grouping or DTW interval differs");
 
