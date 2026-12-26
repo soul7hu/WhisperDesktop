@@ -611,6 +611,19 @@ jobs:
           git apply --ignore-whitespace $generatedPatch100
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 100.' }
           Write-Host 'Applied generated Patch 100 from the exact post-Patch-99 source tree.'
+          
+          # Patch 101 gives the mid-stream cancellation test a fresh source reader;
+          # the preceding successful conversion has consumed its reader to EOS.
+          $generatedPatch101 = Join-Path $env:RUNNER_TEMP 'patch101-generated.patch'
+          $generationReport101 = Join-Path $evidenceDir 'patch101-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\101-vulkan-source-reader-cancellation-test.patch') --output $generatedPatch101 --report $generationReport101
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 101 from the exact post-Patch-100 source tree.' }
+          Copy-Item $generatedPatch101 (Join-Path $evidenceDir '101-generated-from-post100.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch101
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 101 does not apply to the clean post-Patch-100 worktree.' }
+          git apply --ignore-whitespace $generatedPatch101
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 101.' }
+          Write-Host 'Applied generated Patch 101 from the exact post-Patch-100 source tree.'
 
 
 

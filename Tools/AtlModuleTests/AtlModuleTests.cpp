@@ -2019,18 +2019,23 @@ namespace
 				HRESULT_FROM_WIN32( ERROR_CANCELLED ) );
 			CHECK( GetFileAttributesW( cancelledPath.c_str() ) == INVALID_FILE_ATTRIBUTES );
 
-			std::atomic<bool> cancelDuringStream{ false };
-			int streamProgressCalls = 0;
-			const HRESULT midStreamHr = Host::writeWavFromSourceReader(
-				workspace.file( L"cancel-during-source-read.wav" ), sourceReader,
-				CancellationToken( cancelDuringStream ), 10'000'000,
-				[&]( double )
-				{
-					if( ++streamProgressCalls == 1 )
-						cancelDuringStream.store( true, std::memory_order_release );
-				} );
-			CHECK( midStreamHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) );
-			CHECK( streamProgressCalls == 1 );
+			CComPtr<IMFSourceReader> midStreamReader;
+			CHECK( SUCCEEDED( MFCreateSourceReaderFromURL( sourcePath.c_str(), nullptr, &midStreamReader ) ) );
+			if( midStreamReader )
+			{
+				std::atomic<bool> cancelDuringStream{ false };
+				int streamProgressCalls = 0;
+				const HRESULT midStreamHr = Host::writeWavFromSourceReader(
+					workspace.file( L"cancel-during-source-read.wav" ), midStreamReader,
+					CancellationToken( cancelDuringStream ), 10'000'000,
+					[&]( double )
+					{
+						if( ++streamProgressCalls == 1 )
+							cancelDuringStream.store( true, std::memory_order_release );
+					} );
+				CHECK( midStreamHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) );
+				CHECK( streamProgressCalls == 1 );
+			}
 		}
 
 		const std::wstring workspacePath = workspace.path();
