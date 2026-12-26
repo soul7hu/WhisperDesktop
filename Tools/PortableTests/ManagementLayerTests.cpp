@@ -8,6 +8,7 @@
 #include "../../Examples/WhisperDesktop/EngineBackend.h"
 #include "../../Examples/WhisperDesktop/EngineBackendSelection.h"
 #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
+#include "../../Examples/WhisperDesktop/EngineExecutionCoordinator.h"
 #include "../../Examples/WhisperDesktop/CrispAsrCommand.h"
 #include "../../Examples/WhisperDesktop/CrispAsrProcessAdapter.h"
 #include "../../Examples/WhisperDesktop/WhisperCppVulkanEngine.h"
