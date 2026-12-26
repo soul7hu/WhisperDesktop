@@ -137,6 +137,7 @@
     <ClInclude Include="VulkanAudioPreparation.h" />
     <ClInclude Include="VulkanAudioInputHost.h" />
     <ClInclude Include="TranscriptionReviewHost.h" />
+    <ClInclude Include="TranscriptionReviewServices.h" />
     <ClInclude Include="VulkanAudioVerificationHost.h" />
     <ClInclude Include="WhisperCppVulkanEngine.h" />
     <ClInclude Include="TranscribeCppVulkanEngine.h" />

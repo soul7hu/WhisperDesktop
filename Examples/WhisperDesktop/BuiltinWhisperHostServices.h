@@ -2,7 +2,7 @@
 // Host-neutral services needed by built-in Whisper execution.
 // Implementations may use WTL/UI internally; the contract does not expose those types.
 #include "EngineExecutionEvents.h"
-#include "AudioVerify.h"
+#include "TranscriptionReviewServices.h"
 #include "../../Whisper/API/iContext.h"
 #include "../../Whisper/API/sFullParams.h"
 #include <Windows.h>
@@ -17,22 +17,6 @@ namespace WhisperDesktop
 		Starting,
 		VerifyingAudio,
 		PreparingAudio
-	};
-
-	// Review/report operations remain host-owned and expose no WTL or dialog types.
-	// They are shared by built-in and Vulkan orchestration.
-	class ITranscriptionReviewServices
-	{
-	public:
-		virtual void publishVerificationReview(
-			const AudioVerify::Report& report, const float* pcm, std::size_t sampleCount ) noexcept = 0;
-		virtual void publishUncertainIntervals(
-			const Whisper::sTimeInterval* intervals, std::uint32_t count,
-			const float* pcm, std::size_t sampleCount ) noexcept = 0;
-		virtual HRESULT persistAuditReport( const AudioVerify::Report& report ) noexcept = 0;
-
-	protected:
-		virtual ~ITranscriptionReviewServices() = default;
 	};
 
 	class IBuiltinWhisperHostServices

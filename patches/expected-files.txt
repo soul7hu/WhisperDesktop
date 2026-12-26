@@ -169,3 +169,4 @@ Examples/WhisperDesktop/VulkanAudioPreparation.h
 Examples/WhisperDesktop/VulkanAudioInputHost.h
 Examples/WhisperDesktop/TranscriptionReviewHost.h
 Examples/WhisperDesktop/VulkanAudioVerificationHost.h
+Examples/WhisperDesktop/TranscriptionReviewServices.h

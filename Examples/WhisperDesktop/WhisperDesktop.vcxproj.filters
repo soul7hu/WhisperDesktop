@@ -90,6 +90,9 @@
     <ClInclude Include="VulkanExecutionHost.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="TranscriptionReviewServices.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="TranscriptionReviewHost.h">
       <Filter>Header Files</Filter>
     </ClInclude>

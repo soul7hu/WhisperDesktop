@@ -2,7 +2,7 @@
 // WTL-free orchestration for Vulkan subtitle verification and fallback decisions.
 // Review/audit storage is supplied by the job-owned ITranscriptionReviewServices host.
 #include "AudioVerify.h"
-#include "BuiltinWhisperHostServices.h"
+#include "TranscriptionReviewServices.h"
 #include "SileroVad.h"
 #include "VulkanCli.h"
 #include <climits>

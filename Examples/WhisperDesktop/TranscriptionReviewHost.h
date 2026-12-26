@@ -4,7 +4,7 @@
 #include "AudioReview.h"
 #include "AudioReviewStorage.h"
 #include "AudioVerify.h"
-#include "BuiltinWhisperHostServices.h"
+#include "TranscriptionReviewServices.h"
 #include <atlfile.h>
 #include <climits>
 #include <cstdint>
