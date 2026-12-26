@@ -146,6 +146,7 @@
     <ClInclude Include="BuiltinVadExecutor.h" />
     <ClInclude Include="BuiltinWhisperFullFileExecutor.h" />
     <ClInclude Include="BuiltinWhisperAudioVerifier.h" />
+    <ClInclude Include="BuiltinWhisperHostServices.h" />
     <ClInclude Include="TranscriptModel.h" />
     <ClInclude Include="TranscriptSerializer.h" />
     <ClInclude Include="TranscriptEditor.h" />

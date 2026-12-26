@@ -3,6 +3,7 @@
 // This is an engine-side lifetime boundary: the dialog supplies the model and
 // callback configuration, while inference code consumes the session accessors.
 #include "BuiltinWhisperParams.h"
+#include "BuiltinWhisperHostServices.h"
 #include "../../Whisper/API/iContext.h"
 #include <atlbase.h>
 
@@ -25,6 +26,17 @@ namespace WhisperDesktop
 			model_ = model;
 			configuration_ = configuration;
 			return reset();
+		}
+
+		HRESULT initialize(
+			IBuiltinWhisperHostServices& host,
+			const BuiltinWhisperParams::Configuration& configuration )
+		{
+			CComPtr<Whisper::iModel> model;
+			const HRESULT hr = host.reloadModel( &model );
+			if( FAILED( hr ) )
+				return hr;
+			return initialize( model, configuration );
 		}
 
 		// Recreate the context after a failed VAD-packed attempt, preserving the

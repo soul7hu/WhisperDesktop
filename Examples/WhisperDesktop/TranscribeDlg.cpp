@@ -33,6 +33,7 @@
 #include "WavChunk.h"
 #include "AudioVerify.h"
 #include "BuiltinWhisperAudioVerifier.h"
+#include "BuiltinWhisperHostServices.h"
 #include "TranscriptSerializer.h"
 #include "AudioReviewStorage.h"
 #include "OutputPath.h"
@@ -4198,20 +4199,21 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 	CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format )
 {
 	using namespace Whisper;
-	postJobStage( transcribeStageBuiltin );
-	CHECK_EX( appState.reloadModel() );
+	reportStage( WhisperDesktop::BuiltinWhisperHostStage::Starting );
+
+
 	const WhisperDesktop::BuiltinWhisperParams::Configuration fullParamsConfig{
 		transcribeArgs.language,
 		transcribeArgs.translate,
 		format == eOutputFormat::SubRipWords,
 		&newSegmentCallbackStatic,
-		static_cast<WhisperDesktop::IEngineExecutionEvents*>( activeExecutionContext.get() ),
+		executionEvents(),
 		&encoderBeginCallback,
-		static_cast<WhisperDesktop::IEngineExecutionEvents*>( activeExecutionContext.get() )
+		executionEvents()
 	};
 	WhisperDesktop::BuiltinWhisperSession session;
-	CHECK_EX( session.initialize( appState.model, fullParamsConfig ) );
-	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+	CHECK_EX( session.initialize( *this, fullParamsConfig ) );
+	if( cancellationRequested() )
 		return S_OK;
 	CComPtr<iContext>& context = session.context();
 	sFullParams& fullParams = session.params();
@@ -4453,6 +4455,48 @@ inline HRESULT TranscribeDlg::progressCallback( double p ) noexcept
 	int pos = lround( mul * p );
 	progressBar.PostMessage( PBM_SETPOS, pos, 0 );
 	return S_OK;
+}
+
+HRESULT TranscribeDlg::reloadModel( Whisper::iModel** model ) noexcept
+{
+	if( model == nullptr )
+		return E_POINTER;
+	*model = nullptr;
+	const HRESULT hr = appState.reloadModel();
+	if( FAILED( hr ) )
+		return hr;
+	return appState.model.CopyTo( model );
+}
+
+bool TranscribeDlg::cancellationRequested() const noexcept
+{
+	return transcribeArgs.cancelRequested.load( std::memory_order_relaxed );
+}
+
+WhisperDesktop::IEngineExecutionEvents* TranscribeDlg::executionEvents() noexcept
+{
+	return activeExecutionContext.get();
+}
+
+HRESULT TranscribeDlg::reportProgress( double fraction ) noexcept
+{
+	return progressCallback( fraction );
+}
+
+void TranscribeDlg::reportStage( WhisperDesktop::BuiltinWhisperHostStage stage ) noexcept
+{
+	switch( stage )
+	{
+	case WhisperDesktop::BuiltinWhisperHostStage::Starting:
+		postJobStage( transcribeStageBuiltin );
+		break;
+	case WhisperDesktop::BuiltinWhisperHostStage::VerifyingAudio:
+		postJobStage( transcribeStageVerifyingAudio );
+		break;
+	case WhisperDesktop::BuiltinWhisperHostStage::PreparingAudio:
+		postJobStage( transcribeStagePreparingAudio );
+		break;
+	}
 }
 
 HRESULT __cdecl TranscribeDlg::progressCallbackStatic( double p, Whisper::iContext* ctx, void* pv ) noexcept

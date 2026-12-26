@@ -1,0 +1,31 @@
+#pragma once
+// Host-neutral services needed by built-in Whisper execution.
+// Implementations may use WTL/UI internally; the contract does not expose those types.
+#include "EngineExecutionEvents.h"
+#include "../../Whisper/API/iContext.h"
+#include <Windows.h>
+#include <cstdint>
+
+namespace WhisperDesktop
+{
+	enum class BuiltinWhisperHostStage : std::uint8_t
+	{
+		Starting,
+		VerifyingAudio,
+		PreparingAudio
+	};
+
+	class IBuiltinWhisperHostServices
+	{
+	public:
+		// Reload the selected model and return an owned COM reference to it.
+		virtual HRESULT reloadModel( Whisper::iModel** model ) noexcept = 0;
+		virtual bool cancellationRequested() const noexcept = 0;
+		virtual IEngineExecutionEvents* executionEvents() noexcept = 0;
+		virtual HRESULT reportProgress( double fraction ) noexcept = 0;
+		virtual void reportStage( BuiltinWhisperHostStage stage ) noexcept = 0;
+
+	protected:
+		virtual ~IBuiltinWhisperHostServices() = default;
+	};
+}

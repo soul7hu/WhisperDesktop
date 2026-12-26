@@ -16,6 +16,7 @@
 #include "Utils/PendingState.h"
 #include "ManagementLayer.h"
 #include "EngineExecutionEvents.h"
+#include "BuiltinWhisperHostServices.h"
 #include "EngineExecutionContext.h"
 #include "JobQueue.h"
 
@@ -265,6 +266,11 @@ private:
 	std::int32_t onNewSegments( Whisper::iContext* context, std::uint32_t count ) noexcept override;
 	std::int32_t onProgress( double fraction ) noexcept override;
 	WhisperDesktop::EngineExecutionState executionState() const noexcept override;
+	HRESULT reloadModel( Whisper::iModel** model ) noexcept override;
+	bool cancellationRequested() const noexcept override;
+	WhisperDesktop::IEngineExecutionEvents* executionEvents() noexcept override;
+	HRESULT reportProgress( double fraction ) noexcept override;
+	void reportStage( WhisperDesktop::BuiltinWhisperHostStage stage ) noexcept override;
 
 	void __stdcall poolCallback() noexcept override final;
 

@@ -20,6 +20,7 @@ Examples/WhisperDesktop/BuiltinWhisperParams.h
 Examples/WhisperDesktop/BuiltinWhisperSession.h
 Examples/WhisperDesktop/BuiltinWhisperFullFileExecutor.h
 Examples/WhisperDesktop/BuiltinWhisperAudioVerifier.h
+Examples/WhisperDesktop/BuiltinWhisperHostServices.h
 Examples/WhisperDesktop/CaptureDlg.cpp
 Examples/WhisperDesktop/ChunkPlan.h
 Examples/WhisperDesktop/CrispAsrCommand.h
