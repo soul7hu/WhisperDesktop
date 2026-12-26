@@ -36,8 +36,6 @@ namespace WhisperDesktop
 	class VulkanJobServices final : public IBuiltinWhisperHostServices
 	{
 	public:
-		using TranscriptWriter = std::function<HRESULT(
-			const std::vector<VulkanOutputReview::Cue>&, VulkanOutputCoordinator::OutputFormat)>;
 	private:
 		IVulkanModelSession& modelSession_;
 		std::atomic<bool>& cancellationFlag_;

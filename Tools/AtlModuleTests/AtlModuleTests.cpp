@@ -1596,7 +1596,7 @@ namespace
 	}
 
 
-	void testVulkanJobServices()
+	void testVulkanJobServices( const TempDirectory& temp )
 	{
 		struct ModelSession final : WhisperDesktop::IVulkanModelSession
 		{
@@ -1633,8 +1633,11 @@ namespace
 			CHECK( review != nullptr );
 			services.setAudioOwners( &reader, &buffer );
 			CHECK( reader.references == 2 && buffer.references == 2 );
-			services.setTranscriptWriter( []( const std::vector<WhisperDesktop::VulkanOutputReview::Cue>&,
-				WhisperDesktop::VulkanOutputCoordinator::OutputFormat ) { return E_ACCESSDENIED; } );
+			const std::wstring transcriptPath = temp.file( L"vulkan-job-services-output.srt" );
+			CAtlFile transcriptFile;
+			CHECK( SUCCEEDED( transcriptFile.Create(
+				transcriptPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, CREATE_ALWAYS ) ) );
+			services.setTranscriptFile( transcriptFile );
 			auto execution = services.executionServices();
 			CHECK( execution.releaseWhisperModel() == S_OK && model.releases == 1 );
 			CHECK( execution.restoreWhisperModel() == S_OK && model.reloads == 1 );
@@ -1644,7 +1647,15 @@ namespace
 			CHECK( events.stageJobId == 77 && events.progress == 0.25 );
 			auto output = services.outputServices();
 			CHECK( output.reviewServices == review.get() );
-			CHECK( output.writeTranscript( {}, WhisperDesktop::VulkanOutputCoordinator::OutputFormat::Text ) == E_ACCESSDENIED );
+			const std::vector<WhisperDesktop::TranscriptModel::Cue> modelCues{
+				{ 0, 10'000'000, "job-scoped transcript writer" } };
+			CHECK( output.writeTranscript( modelCues, WhisperDesktop::VulkanOutputCoordinator::OutputFormat::SubRip ) == S_OK );
+			transcriptFile.Close();
+			std::string serialized;
+			CHECK( readFile( transcriptPath, serialized ) );
+			CHECK( serialized.find( "job-scoped transcript writer" ) != std::string::npos );
+			CHECK( output.writeTranscript( modelCues, WhisperDesktop::VulkanOutputCoordinator::OutputFormat::SubRip ) == E_HANDLE );
+			CHECK( output.writeTranscript( modelCues, WhisperDesktop::VulkanOutputCoordinator::OutputFormat::SubRipWords ) == E_INVALIDARG );
 			if( output.reportVerifyingStage ) output.reportVerifyingStage();
 			CHECK( events.stage == WhisperDesktop::EngineExecutionStage::VerifyingAudio );
 			CHECK( !output.cancellation.requested() );
@@ -2431,7 +2442,7 @@ int main( int argc, char** argv )
 		testJobWorkspace( temp );
 		testChunkRestartLifecycle( temp );
 		testVulkanChunkRunnerLifecycle( temp );
-		testVulkanJobServices();
+		testVulkanJobServices( temp );
 		testVulkanJobExecutorExecutionGate();
 		testVulkanJobExecutorPreflight( temp );
 		testVulkanExecutionHost( temp );
