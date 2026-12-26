@@ -29,6 +29,7 @@
 #include "WhisperCppVulkanEngine.h"
 #include "TranscribeCppVulkanEngine.h"
 #include "EngineDispatcher.h"
+#include "EngineExecutionCoordinator.h"
 #include "JobWorkspace.h"
 #include "WavChunk.h"
 #include "AudioVerify.h"
@@ -4137,45 +4138,47 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile )
 		else if( engineRequest.modelFormat == WhisperDesktop::ModelFormat::ClassicGgml && !classicReason.IsEmpty() )
 			transcribeArgs.vulkanSkipReason = classicReason;
 	}
-	const WhisperDesktop::EnginePlan enginePlan = WhisperDesktop::planEngine( engineRequest );
-	transcribeArgs.plannedEngine = CA2W( WhisperDesktop::engineName( enginePlan.selected ), CP_UTF8 );
-	if( enginePlan.fallback != WhisperDesktop::EngineFallback::None && transcribeArgs.vulkanSkipReason.IsEmpty() )
-		transcribeArgs.vulkanSkipReason = CA2W( WhisperDesktop::engineFallbackReason( enginePlan.fallback ), CP_UTF8 );
-	postJobStage( transcribeStageEnginePlanned );
-	if( enginePlan.fallback != WhisperDesktop::EngineFallback::None &&
-		!enginePlan.allowBuiltinFallback )
+	WhisperDesktop::EngineExecutionCallbacks engineCallbacks;
+	engineCallbacks.builtinWhisper = [ & ]( const WhisperDesktop::EngineInvocation& ) -> std::int32_t
+	{
+		return static_cast<std::int32_t>( transcribeBuiltin( reader, fullBuffer, outputFile, format ) );
+	};
+	engineCallbacks.whisperCppVulkan = [ & ]( const WhisperDesktop::EngineInvocation& ) -> std::int32_t
+	{
+		return static_cast<std::int32_t>( transcribeVulkan( durationTicks, reader, fullBuffer, outputFile, format ) );
+	};
+	engineCallbacks.transcribeCppVulkan = engineCallbacks.whisperCppVulkan;
+	engineCallbacks.crispAsr = [ & ]( const WhisperDesktop::EngineInvocation& ) -> std::int32_t
+	{
+		return static_cast<std::int32_t>( transcribeCrispAsr( reader, outputFile, format ) );
+	};
+	engineCallbacks.prepareBuiltinFallback = [ & ]() -> std::int32_t
+	{
+		reader.Release();
+		return static_cast<std::int32_t>(
+			appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
+	};
+	engineCallbacks.onPlanned = [ & ]( const WhisperDesktop::EnginePlan& plan )
+	{
+		transcribeArgs.plannedEngine = CA2W( WhisperDesktop::engineName( plan.selected ), CP_UTF8 );
+		if( plan.fallback != WhisperDesktop::EngineFallback::None && transcribeArgs.vulkanSkipReason.IsEmpty() )
+			transcribeArgs.vulkanSkipReason = CA2W( WhisperDesktop::engineFallbackReason( plan.fallback ), CP_UTF8 );
+		postJobStage( transcribeStageEnginePlanned );
+	};
+
+	const WhisperDesktop::EngineExecutionResult coordinated = WhisperDesktop::EngineExecutionCoordinator::execute(
+		engineRequest, transcribeArgs.jobId,
+		WhisperDesktop::CancellationToken( transcribeArgs.cancelRequested ),
+		fullBuffer != nullptr, engineCallbacks );
+	const WhisperDesktop::EnginePlan& enginePlan = coordinated.plan;
+	const WhisperDesktop::EngineResult& engineResult = coordinated.engine;
+
+	if( coordinated.disposition == WhisperDesktop::EngineExecutionDisposition::RejectedByPlan )
 	{
 		transcribeArgs.errorMessage = L"The selected engine cannot run this job: ";
 		transcribeArgs.errorMessage += CA2W( WhisperDesktop::engineFallbackReason( enginePlan.fallback ), CP_UTF8 );
-		return HRESULT_FROM_WIN32( ERROR_NOT_SUPPORTED );
+		return static_cast<HRESULT>( engineResult.nativeCode );
 	}
-
-
-	// The engine adapter registry invokes the chosen external engine once.
-	WhisperDesktop::CallbackEngineAdapter builtinAdapter( WhisperDesktop::EngineKind::BuiltinWhisper,
-		[ & ]() -> std::int32_t { return static_cast<std::int32_t>( transcribeBuiltin( reader, fullBuffer, outputFile, format ) ); } );
-	WhisperDesktop::CallbackEngineAdapter classicAdapter( WhisperDesktop::EngineKind::WhisperCppVulkan,
-		[ & ]() -> std::int32_t { return static_cast<std::int32_t>( transcribeVulkan( durationTicks, reader, fullBuffer, outputFile, format ) ); } );
-	WhisperDesktop::CallbackEngineAdapter ggufAdapter( WhisperDesktop::EngineKind::TranscribeCppVulkan,
-		[ & ]() -> std::int32_t { return static_cast<std::int32_t>( transcribeVulkan( durationTicks, reader, fullBuffer, outputFile, format ) ); } );
-	WhisperDesktop::CallbackEngineAdapter crispAdapter( WhisperDesktop::EngineKind::CrispAsr,
-		[ & ]() -> std::int32_t { return static_cast<std::int32_t>( transcribeCrispAsr( reader, outputFile, format ) ); } );
-
-	WhisperDesktop::EngineAdapterRegistry adapters;
-	if( !adapters.add( builtinAdapter ) || !adapters.add( classicAdapter ) ||
-		!adapters.add( ggufAdapter ) || !adapters.add( crispAdapter ) )
-		return E_UNEXPECTED;
-	const WhisperDesktop::EngineInvocation invocation{ transcribeArgs.jobId,
-		WhisperDesktop::CancellationToken( transcribeArgs.cancelRequested ), enginePlan };
-	const WhisperDesktop::EngineResult engineResult = WhisperDesktop::EngineDispatch::dispatch(
-		adapters, invocation, fullBuffer != nullptr,
-		[&]() -> std::int32_t
-		{
-			reader.Release();
-			return static_cast<std::int32_t>(
-				appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
-		} );
-
 	if( engineResult.status == WhisperDesktop::EngineRunStatus::Cancelled )
 		return S_OK;
 	if( engineResult.status == WhisperDesktop::EngineRunStatus::Unsupported &&
