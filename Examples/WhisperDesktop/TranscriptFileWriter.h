@@ -40,6 +40,7 @@ namespace WhisperDesktop { namespace TranscriptFileWriter
 	inline HRESULT writeModelCues( const TranscriptModel::Cue* cues, std::size_t count,
 		CAtlFile& file, TranscriptSerializer::Format format ) noexcept
 	{
+		if( count != 0 && cues == nullptr ) return E_POINTER;
 		return writeBlocks( file, [&]( auto&& sink )
 		{
 			return TranscriptSerializer::writeModel( cues, count, format, sink );
@@ -49,6 +50,7 @@ namespace WhisperDesktop { namespace TranscriptFileWriter
 	inline HRESULT writeSegments( const Whisper::sSegment* segments, std::size_t count,
 		CAtlFile& file, TranscriptSerializer::Format format ) noexcept
 	{
+		if( count != 0 && segments == nullptr ) return E_POINTER;
 		return writeBlocks( file, [&]( auto&& sink )
 		{
 			return TranscriptSerializer::writeSegments( segments, count, format, sink );

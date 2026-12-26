@@ -3022,7 +3022,7 @@ namespace
 
 HRESULT TranscribeDlg::transcribeVulkan(
 	int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader,
-	CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile,
+	CComPtr<Whisper::iAudioBuffer>& fullBuffer,
 	eOutputFormat format, WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost,
 	WhisperDesktop::VulkanJobServices& jobServices )
 {
@@ -3050,7 +3050,6 @@ HRESULT TranscribeDlg::transcribeVulkan(
 			return readerHr;
 	}
 
-	jobServices.setTranscriptFile( outputFile );
 
 	VulkanJobExecutor::Request request;
 	request.modelPath = toWide( appState.source.path );
@@ -3397,6 +3396,7 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 			return S_OK;
 	}
 	jobServices.setAudioOwners( reader.p, fullBuffer.p );
+	jobServices.setTranscriptFile( outputFile );
 
 	transcribeArgs.resultFlags = eResultFlags::Timestamps | eResultFlags::Tokens;
 
@@ -3426,11 +3426,11 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 	WhisperDesktop::EngineExecutionCallbacks engineCallbacks;
 	engineCallbacks.builtinWhisper = [ & ]( const WhisperDesktop::EngineInvocation& ) -> std::int32_t
 	{
-		return static_cast<std::int32_t>( transcribeBuiltin( reader, fullBuffer, outputFile, format, jobServices, appState.dwordLoad( L"audioVerify", 1u ) != 0 ) );
+		return static_cast<std::int32_t>( transcribeBuiltin( reader, fullBuffer, format, jobServices, appState.dwordLoad( L"audioVerify", 1u ) != 0 ) );
 	};
 	engineCallbacks.whisperCppVulkan = [ & ]( const WhisperDesktop::EngineInvocation& ) -> std::int32_t
 	{
-		return static_cast<std::int32_t>( transcribeVulkan( durationTicks, reader, fullBuffer, outputFile, format, vulkanExecutionHost, jobServices ) );
+		return static_cast<std::int32_t>( transcribeVulkan( durationTicks, reader, fullBuffer, format, vulkanExecutionHost, jobServices ) );
 	};
 	engineCallbacks.transcribeCppVulkan = engineCallbacks.whisperCppVulkan;
 	engineCallbacks.crispAsr = [ & ]( const WhisperDesktop::EngineInvocation& ) -> std::int32_t
@@ -3484,7 +3484,7 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 }
 
 HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader,
-	CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format,
+	CComPtr<Whisper::iAudioBuffer>& fullBuffer, eOutputFormat format,
 	WhisperDesktop::VulkanJobServices& jobServices, bool verifyAudioSetting )
 {
 	using namespace Whisper;
@@ -3663,12 +3663,16 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 
 		switch( format )
 		{
-		case eOutputFormat::Text: return writeTextFile( outSegments, outCount, outputFile, false );
-		case eOutputFormat::TextTimestamps: return writeTextFile( outSegments, outCount, outputFile, true );
-		case eOutputFormat::SubRip: return writeSubRip( outSegments, outCount, outputFile );
-		case eOutputFormat::SubRipWords: return writeSubRipWords(
-			vadResult.segments.data(), vadResult.segments.size(), vadResult.tokens.data(), outputFile );
-		case eOutputFormat::WebVTT: return writeWebVTT( outSegments, outCount, outputFile );
+		case eOutputFormat::Text:
+			return jobServices.writeSegments( outSegments, outCount, WhisperDesktop::TranscriptSerializer::Format::Text );
+		case eOutputFormat::TextTimestamps:
+			return jobServices.writeSegments( outSegments, outCount, WhisperDesktop::TranscriptSerializer::Format::TextTimestamps );
+		case eOutputFormat::SubRip:
+			return jobServices.writeSegments( outSegments, outCount, WhisperDesktop::TranscriptSerializer::Format::SubRip );
+		case eOutputFormat::SubRipWords:
+			return jobServices.writeWordSegments( vadResult.segments.data(), vadResult.segments.size(), vadResult.tokens.data() );
+		case eOutputFormat::WebVTT:
+			return jobServices.writeSegments( outSegments, outCount, WhisperDesktop::TranscriptSerializer::Format::WebVtt );
 		default: return E_FAIL;
 		}
 	}
