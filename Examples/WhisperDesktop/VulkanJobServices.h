@@ -1,4 +1,5 @@
 #pragma once
+#include "../../Whisper/API/iContext.h"
 #include "BuiltinWhisperAudioVerifier.h"
 #include "BuiltinWhisperHostServices.h"
 #include "EngineExecutionEvents.h"
@@ -8,7 +9,6 @@
 #include "VulkanAudioInputHost.h"
 #include "VulkanExecutionHost.h"
 #include "VulkanOutputCoordinator.h"
-#include "../../Whisper/API/iModel.h"
 #include <atlbase.h>
 #include <atlfile.h>
 #include <atomic>
