@@ -2,6 +2,7 @@
 
 #include <atlbase.h>
 #include <mfapi.h>
+#include <mfidl.h>
 #include <mfreadwrite.h>
 #include "../../Whisper/API/iMediaFoundation.h"
 #include <string>
