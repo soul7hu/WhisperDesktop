@@ -3744,7 +3744,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 			if( auditPcm != nullptr && auditSamples > 0 )
 			{
 				postJobStage( transcribeStageVerifyingAudio );
-				const auto report = WhisperDesktop::BuiltinWhisperAudioVerifier::auditCues( cues, auditPcm, auditSamples, appState.model, transcribeArgs.language,
+				const auto report = WhisperDesktop::BuiltinWhisperAudioVerifier::verifyWithBuiltinWhisper( cues, auditPcm, auditSamples, appState.model, transcribeArgs.language,
 					transcribeArgs.translate, transcribeArgs.cancelRequested, &detectedSpeech );
 				if( report.cancelled || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
 				{
@@ -4283,7 +4283,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 		}
 
 		postJobStage( transcribeStageVerifyingAudio );
-		const auto report = WhisperDesktop::BuiltinWhisperAudioVerifier::auditCues( cues, pcm, samples, appState.model, transcribeArgs.language,
+		const auto report = WhisperDesktop::BuiltinWhisperAudioVerifier::verifyWithBuiltinWhisper( cues, pcm, samples, appState.model, transcribeArgs.language,
 			transcribeArgs.translate, transcribeArgs.cancelRequested, speech );
 		appendAudioReviewReport( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
 			transcribeArgs.jobId, report, pcm, samples );

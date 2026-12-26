@@ -110,7 +110,7 @@ namespace WhisperDesktop { namespace BuiltinWhisperAudioVerifier
 
 	// Check finished subtitles against the audio; cues are repaired in place.
 	// Silero detections are combined with the energy map when both are available.
-	inline AudioVerify::Report auditCues(
+	inline AudioVerify::Report verifyWithBuiltinWhisper(
 		std::vector<VulkanCli::Cue>& cues,
 		const float* pcm,
 		size_t samples,
