@@ -3184,13 +3184,27 @@ namespace
 	}
 
 	template<class OnProgress>
+	HRESULT writeWavFromReader( const std::wstring& path, Whisper::iAudioReader* audioReader,
+		std::atomic<bool>& cancel, int64_t durationTicks, OnProgress&& onProgress )
+	{
+		if( audioReader == nullptr )
+			return E_POINTER;
+		CComPtr<IMFSourceReader> sourceReader;
+		const HRESULT readerHr = audioReader->getReader( &sourceReader );
+		if( FAILED( readerHr ) )
+			return readerHr;
+		return WhisperDesktop::VulkanAudioInput::Host::writeWavFromSourceReader(
+			path, sourceReader, WhisperDesktop::CancellationToken( cancel ), durationTicks,
+			std::function<void( double )>( onProgress ) );
+	}
+
+	template<class OnProgress>
 	HRESULT writeWavFromReader( const CString& path, Whisper::iAudioReader* audioReader,
 		std::atomic<bool>& cancel, int64_t durationTicks, OnProgress&& onProgress )
 	{
-		const std::wstring widePath( (LPCWSTR)path, static_cast<std::size_t>( path.GetLength() ) );
-		return WhisperDesktop::VulkanAudioInput::Host::writeWavFromAudioReader(
-			widePath, audioReader, WhisperDesktop::CancellationToken( cancel ), durationTicks,
-			std::function<void( double )>( onProgress ) );
+		return writeWavFromReader(
+			std::wstring( (LPCWSTR)path, static_cast<std::size_t>( path.GetLength() ) ),
+			audioReader, cancel, durationTicks, onProgress );
 	}
 
 }
@@ -3287,8 +3301,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 			progressCallback( 0.1 );
 	}
 	else
-		wavHr = VulkanAudioInput::Host::writeWavFromAudioReader( wavPath, audioReader,
-			CancellationToken( transcribeArgs.cancelRequested ), durationTicks,
+		wavHr = writeWavFromReader( wavPath, audioReader, transcribeArgs.cancelRequested, durationTicks,
 			[ this ]( double p ) { progressCallback( 0.1 * p ); } );
 	if( FAILED( wavHr ) )
 	{

@@ -22,7 +22,6 @@
 #include <vector>
 #include "ManagementLayer.h"
 #include "VulkanCli.h"
-#include "../../Whisper/API/iMediaFoundation.cl.h"
 
 #pragma comment(lib, "Ole32.lib")
 #pragma comment(lib, "Mfplat.lib")
@@ -188,14 +187,14 @@ namespace WhisperDesktop { namespace VulkanAudioInput
 			{
 				CComPtr<IMFSourceReader> reader;
 				reader = sourceReader;
-				HRESULT hr = reader->SetStreamSelection( MF_SOURCE_READER_ALL_STREAMS, FALSE );
+				HRESULT hr = reader->SetStreamSelection( static_cast<DWORD>( MF_SOURCE_READER_ALL_STREAMS ), FALSE );
 				if( FAILED( hr ) ) return hr;
-				hr = reader->SetStreamSelection( MF_SOURCE_READER_FIRST_AUDIO_STREAM, TRUE );
+				hr = reader->SetStreamSelection( static_cast<DWORD>( MF_SOURCE_READER_FIRST_AUDIO_STREAM ), TRUE );
 				if( FAILED( hr ) ) return hr;
 
 				CComPtr<IMFMediaType> nativeType;
-				hr = reader->GetNativeMediaType( MF_SOURCE_READER_FIRST_AUDIO_STREAM,
-					MF_SOURCE_READER_CURRENT_TYPE_INDEX, &nativeType );
+				hr = reader->GetNativeMediaType( static_cast<DWORD>( MF_SOURCE_READER_FIRST_AUDIO_STREAM ),
+					static_cast<DWORD>( MF_SOURCE_READER_CURRENT_TYPE_INDEX ), &nativeType );
 				if( FAILED( hr ) ) return hr;
 				UINT32 nativeChannels = 0;
 				hr = nativeType->GetUINT32( MF_MT_AUDIO_NUM_CHANNELS, &nativeChannels );
@@ -222,7 +221,7 @@ namespace WhisperDesktop { namespace VulkanAudioInput
 				if( FAILED( hr ) ) return hr;
 				hr = mediaType->SetUINT32( MF_MT_ALL_SAMPLES_INDEPENDENT, TRUE );
 				if( FAILED( hr ) ) return hr;
-				hr = reader->SetCurrentMediaType( MF_SOURCE_READER_FIRST_AUDIO_STREAM, nullptr, mediaType );
+				hr = reader->SetCurrentMediaType( static_cast<DWORD>( MF_SOURCE_READER_FIRST_AUDIO_STREAM ), nullptr, mediaType );
 				if( FAILED( hr ) ) return hr;
 
 				CAtlFile file;
@@ -245,14 +244,14 @@ namespace WhisperDesktop { namespace VulkanAudioInput
 						return HRESULT_FROM_WIN32( ERROR_CANCELLED );
 					DWORD flags = 0;
 					CComPtr<IMFSample> sample;
-					hr = reader->ReadSample( MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0,
+					hr = reader->ReadSample( static_cast<DWORD>( MF_SOURCE_READER_FIRST_AUDIO_STREAM ), 0,
 						nullptr, &flags, nullptr, &sample );
 					if( FAILED( hr ) ) return hr;
 
 					if( ( flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED ) != 0 )
 					{
 						CComPtr<IMFMediaType> currentType;
-						hr = reader->GetCurrentMediaType( MF_SOURCE_READER_FIRST_AUDIO_STREAM, &currentType );
+						hr = reader->GetCurrentMediaType( static_cast<DWORD>( MF_SOURCE_READER_FIRST_AUDIO_STREAM ), &currentType );
 						if( FAILED( hr ) ) return hr;
 						GUID major{}, subtype{};
 						UINT32 rate = 0, channels = 0;
@@ -327,18 +326,6 @@ namespace WhisperDesktop { namespace VulkanAudioInput
 			}
 			catch( const std::bad_alloc& ) { return E_OUTOFMEMORY; }
 			catch( ... ) { return E_FAIL; }
-		}
-
-		static HRESULT writeWavFromAudioReader( const std::wstring& path,
-			Whisper::iAudioReader* audioReader, const CancellationToken& cancellation,
-			std::int64_t durationTicks, const std::function<void( double )>& onProgress = {} ) noexcept
-		{
-			if( audioReader == nullptr ) return E_POINTER;
-			if( cancellation.requested() ) return HRESULT_FROM_WIN32( ERROR_CANCELLED );
-			CComPtr<IMFSourceReader> reader;
-			const HRESULT hr = audioReader->getReader( &reader );
-			if( FAILED( hr ) ) return hr;
-			return writeWavFromSourceReader( path, reader, cancellation, durationTicks, onProgress );
 		}
 
 		static HRESULT readWavSamples( const std::wstring& path, std::vector<float>& samples ) noexcept
