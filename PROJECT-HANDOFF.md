@@ -1923,3 +1923,10 @@ Proposed next: extract a concrete WTL-independent execution host with owned back
 Pending: exact-SHA paired CI on the current source+docs commit; final SubRip closure; full concrete execution-host extraction; 92C headless startup; CUDA dependency discovery/selective loading; physical GPU/audio smoke testing; manual Explorer drag/drop test.
 
 Before pausing, re-read this file, overhaul.md, ARCHITECTURE-OVERHAUL.md and TESTING-STATUS.md, compare them with the live branch and workflow jobs, then update all handoffs together.
+
+
+## December 26, 2026 — Latest source checkpoint before final paired validation
+
+Source/test commit: db73bd815a2b24a926ab33c2d5de5d93e6158b3b. It extends coordinator tests with GGUF adapter routing, pre-dispatch cancellation and host-callback exception mapping. The preceding implementation remains as described above: coordinator commit 389b8323cd57436af81176a4f14e98856f9a2601, lifecycle consolidation commits 5d67504/67ce8bf/61eb88a/92deab4, and Patch 93 replay manifest commit 2bba9cf.
+
+The four handoff files were reconciled in the documentation checkpoint that follows this source commit. A completed Reliability + Build Examples pair on the same final documentation commit is still required. Do not treat earlier cancelled attempts as validation.

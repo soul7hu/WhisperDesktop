@@ -1915,3 +1915,10 @@ The previous #704 cancellation is not a code failure. The only confirmed SubRipW
 2. Extract a concrete, WTL-independent execution host with owned backend adapters and explicit model/media/VAD/workspace/process/review/progress/output host contracts. The current coordinator still receives callbacks backed by dialog-owned COM/Media Foundation state.
 3. Keep 92C headless startup blocked until that host executes without constructing TranscribeDlg/WTL.
 4. Continue preserving the three bundled engines, no model weights, bundled Silero VAD, product version 1.0.0, English UI, Persian RTL fixes, GPU paths and selective future CUDA DLL loading.
+
+
+## December 26, 2026 — Coordinator integration test extension
+
+Source/test commit db73bd815a2b24a926ab33c2d5de5d93e6158b3b adds coordinator-level assertions for GGUF Vulkan adapter selection, cancellation before any adapter callback, and exception containment at the WTL-free host callback boundary. Earlier coordinator tests cover automatic classic Vulkan, exact five-minute eligibility, unknown duration, output requirements, unavailable engine, unsupported-only fallback, cancellation after engine execution, PCM reuse, reader reopen, failure without fallback, and preparation failure. Lifecycle tests cover stale job IDs, cancellation latching, idempotent commit and concurrent cancel-versus-commit arbitration.
+
+The exact-SHA paired workflows for the complete implementation plus documentation checkpoint remain pending. A sanitizer-only success or a run cancelled by a subsequent push is not acceptance.

@@ -1866,3 +1866,10 @@ This is a lifecycle ownership consolidation, not yet a WTL-independent concrete 
 - Keep GPU execution paths; no accidental CPU fallback. Local CUDA-folder recursive discovery, dependency/version/architecture inspection and selective DLL loading remain pending. A folder alone is not evidence that a CUDA engine is usable.
 - Product version remains 1.0.0 on master. Preserve English UI and Persian RTL corrections. Rust migration remains out of scope.
 - Next substantial extraction: replace dialog-capturing engine lambdas with an owned, WTL-free execution host and concrete host-owned adapters. Move model/media/VAD/workspace/process/review/progress/output services behind narrow host contracts, preserve COM/event-sink lifetime, and keep TranscriptionJobRunner/OutputTransaction as the publication boundary. Do not mark 92C headless startup complete until a headless host can execute without constructing TranscribeDlg or WTL.
+
+
+## December 26, 2026 — Coordinator integration coverage extended
+
+The coordinator integration suite was extended in commit db73bd815a2b24a926ab33c2d5de5d93e6158b3b to cover GGUF auto-selection to transcribe.cpp Vulkan, cancellation already requested before dispatch, and exceptions crossing the host callback boundary. The existing test suite also covers the five-minute duration boundary, unknown duration, output requirement, unavailable Vulkan engine, Unsupported-only fallback, cancellation during execution, reusable PCM versus reader reopen, failed engine results, and fallback input preparation failure.
+
+The coordinator remains a WTL-free policy/composition layer. Concrete engine callbacks still capture dialog-owned COM/Media Foundation and output objects, so the next execution-host milestone remains pending and 92C headless startup remains blocked. The exact-SHA paired CI run for the current source and documentation checkpoint is required before accepting this extension.
