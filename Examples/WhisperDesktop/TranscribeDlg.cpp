@@ -3496,7 +3496,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 		transcribeArgs.translate,
 		format == eOutputFormat::SubRipWords,
 		&newSegmentCallbackStatic,
-		jobServices.jobServices.executionEvents(),
+		jobServices.executionEvents(),
 		&encoderBeginCallback,
 		jobServices.executionEvents()
 	};
