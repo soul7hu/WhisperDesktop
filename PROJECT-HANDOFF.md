@@ -270,3 +270,10 @@ Validation for the new process-classification change is pending the exact-SHA Re
 ## Follow-up correction — ATL test path construction — December 26, 2026
 
 The new Reliability run for process-failure classification exposed an existing Windows ATL compile error inherited from the preceding source: two `TempDirectory::file(const wchar_t*)` calls passed concatenated `std::wstring` values instead of C-string pointers. The test now builds named `std::wstring` values first and passes their `.c_str()` pointers. This is a test-only compile correction; no production path or output behavior changes. The first process-classification commit remains unaccepted until a new exact-SHA Reliability + Build Examples pair passes. The earlier failed run #51984424038 and its successful portable job remain recorded.
+
+
+## Vulkan chunk-runner error classification — December 26, 2026
+
+The long-recording runner previously returned `S_FALSE` for both legitimate non-chunkable input and operational failures. This conflated unsupported capability with fingerprint, workspace, WAV-slice, child-process, malformed-output, checkpoint/journal, allocation and unexpected failures, allowing `EngineExecutionCoordinator` to treat them as eligible built-in fallback. The runner now reserves `S_FALSE` for audio that does not require chunking or a plan that is genuinely not safely chunkable. Operational failures return their underlying HRESULT where available; callback abort without cancellation returns `E_ABORT`; nonzero process exit returns `E_FAIL`; malformed/incomplete result data returns `ERROR_INVALID_DATA`; allocation failure returns `E_OUTOFMEMORY`. Cancellation remains a successful stopped result and retains resumable checkpoints.
+
+ATL lifecycle coverage now expects failing HRESULTs for nonzero child exit and malformed SRT, and adds launch-failure and callback-abort cases. Existing successful chunk/resume, cancellation and GGUF batch coverage remains. The change is pending exact-SHA Windows ATL, portable ASan/UBSan and Build Examples validation; do not mark it accepted before both workflows pass on the same SHA.

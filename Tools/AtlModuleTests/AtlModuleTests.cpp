@@ -728,6 +728,8 @@ namespace
 			CHECK( writeFile( directory + invocation.outputPrefix + L".srt", content ) );
 			exitCode = stem == "chunk-0001" && chunkOneMode == "nonzero" ? 7u : 0u;
 			CHECK( onLine( "mock-process-finished" ) );
+			if( stem == "chunk-0001" && chunkOneMode == "launch-failure" ) return E_ACCESSDENIED;
+			if( stem == "chunk-0001" && chunkOneMode == "abort" ) return S_FALSE;
 			return S_OK;
 		};
 		auto clearChunkFiles = [&]
@@ -762,7 +764,7 @@ namespace
 		notes.clear(); skipReason.clear(); stopped = false;
 		hr = VulkanChunkRunner::run( request, cancel, lease, workspace, merged,
 			notes, skipReason, stopped, mockProcess, []( WPARAM ) {}, []( double ) {} );
-		CHECK( hr == S_FALSE && !stopped && !skipReason.empty() );
+		CHECK( hr == E_FAIL && !stopped && !skipReason.empty() );
 		CHECK( processCounts["chunk-0000"] == 1 && processCounts["chunk-0001"] == 1 );
 		CHECK( readFile( outputPath, outputData ) && outputData == "previous transcript" );
 		JobWorkspace::releaseLease( lease );
@@ -773,13 +775,31 @@ namespace
 		notes.clear(); skipReason.clear(); stopped = false;
 		hr = VulkanChunkRunner::run( request, cancel, lease, workspace, merged,
 			notes, skipReason, stopped, mockProcess, []( WPARAM ) {}, []( double ) {} );
-		CHECK( hr == S_FALSE && !stopped && !skipReason.empty() );
+		CHECK( hr == HRESULT_FROM_WIN32( ERROR_INVALID_DATA ) && !stopped && !skipReason.empty() );
 		CHECK( processCounts["chunk-0000"] == 1 && processCounts["chunk-0001"] == 2 );
 		CHECK( readFile( outputPath, outputData ) && outputData == "previous transcript" );
 		JobWorkspace::releaseLease( lease );
 		clearChunkFiles();
 
 		request.jobId = 3004;
+		chunkOneMode = "launch-failure";
+		notes.clear(); skipReason.clear(); stopped = false;
+		hr = VulkanChunkRunner::run( request, cancel, lease, workspace, merged,
+			notes, skipReason, stopped, mockProcess, []( WPARAM ) {}, []( double ) {} );
+		CHECK( hr == E_ACCESSDENIED && !stopped && !skipReason.empty() );
+		JobWorkspace::releaseLease( lease );
+		clearChunkFiles();
+
+		request.jobId = 3005;
+		chunkOneMode = "abort";
+		notes.clear(); skipReason.clear(); stopped = false;
+		hr = VulkanChunkRunner::run( request, cancel, lease, workspace, merged,
+			notes, skipReason, stopped, mockProcess, []( WPARAM ) {}, []( double ) {} );
+		CHECK( hr == E_ABORT && !stopped && !skipReason.empty() );
+		JobWorkspace::releaseLease( lease );
+		clearChunkFiles();
+
+		request.jobId = 3006;
 		chunkOneMode = "valid";
 		notes.clear(); skipReason.clear(); stopped = false;
 		hr = VulkanChunkRunner::run( request, cancel, lease, workspace, merged,
@@ -792,7 +812,7 @@ namespace
 			CHECK( merged[0].begin == 10 * Chunking::ticksPerSecond );
 			CHECK( merged[1].begin == 60 * Chunking::ticksPerSecond );
 		}
-		CHECK( processCounts["chunk-0000"] == 1 && processCounts["chunk-0001"] == 3 );
+		CHECK( processCounts["chunk-0000"] == 1 && processCounts["chunk-0001"] == 5 );
 		CHECK( readFile( outputPath, outputData ) && outputData == "previous transcript" );
 
 		OutputTransaction transaction;
@@ -813,7 +833,7 @@ namespace
 		const std::wstring ggufOutputPath = temp.file( L"runner-gguf-output.srt" );
 		CHECK( writeFile( ggufOutputPath, "previous GGUF transcript" ) );
 		request.gguf = true;
-		request.jobId = 3005;
+		request.jobId = 3007;
 		request.finalOutputPath = ggufOutputPath;
 		request.baseOptions.model = L"mock-model.gguf";
 		std::map<std::string, unsigned> ggufProcessCounts;

@@ -134,11 +134,20 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 		{
 			std::uint64_t totalFrames = 0, durationTicks = 0;
 			HRESULT hr = WavChunk::inspect( settings.wavPath, totalFrames, durationTicks );
-			if( FAILED( hr ) || settings.maximumChunkTicks == 0 ||
-				settings.overlapTicks >= settings.maximumChunkTicks ||
-				durationTicks <= settings.maximumChunkTicks )
+			if( FAILED( hr ) )
 			{
-				skipReason = L"The prepared audio is not suitable for safe chunk processing.";
+				skipReason = L"The prepared audio could not be inspected for chunk processing.";
+				return hr;
+			}
+			if( settings.maximumChunkTicks == 0 ||
+				settings.overlapTicks >= settings.maximumChunkTicks )
+			{
+				skipReason = L"The configured Vulkan chunk limits are invalid.";
+				return E_INVALIDARG;
+			}
+			if( durationTicks <= settings.maximumChunkTicks )
+			{
+				skipReason = L"The prepared audio does not require long-recording chunk processing.";
 				return S_FALSE;
 			}
 
@@ -165,19 +174,19 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 			if( FAILED( hr ) )
 			{
 				skipReason = L"The source recording could not be fingerprinted for safe resume.";
-				return S_FALSE;
+				return hr;
 			}
 			hr = fingerprint( settings.modelPath, request.model );
 			if( FAILED( hr ) )
 			{
 				skipReason = L"The recognition model could not be fingerprinted for safe resume.";
-				return S_FALSE;
+				return hr;
 			}
 			hr = WindowsFileHash::toUtf8( settings.finalOutputPath, request.outputPath );
 			if( FAILED( hr ) || request.outputPath.empty() )
 			{
 				skipReason = L"The final transcript path is unavailable for safe resume.";
-				return S_FALSE;
+				return FAILED( hr ) ? hr : E_INVALIDARG;
 			}
 			request.language = settings.baseOptions.language;
 			request.translate = settings.baseOptions.translate;
@@ -187,7 +196,7 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 			if( FAILED( hr ) )
 			{
 				skipReason = L"The Vulkan executable could not be fingerprinted for safe resume.";
-				return S_FALSE;
+				return hr;
 			}
 
 			const bool standardPolicy =
@@ -209,7 +218,7 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 				if( FAILED( hr ) )
 				{
 					skipReason = L"The Silero VAD model could not be fingerprinted for safe resume.";
-					return S_FALSE;
+					return hr;
 				}
 				request.profile += ";vad-model=" + vadFingerprint.path +
 					";vad-sha256=" + vadFingerprint.sha256;
@@ -221,7 +230,7 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 				if( request.profile.size() > 2u * 1024u * 1024u )
 				{
 					skipReason = L"The VAD timeline is too large to record safely for resume.";
-					return S_FALSE;
+					return HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
 				}
 			}
 			for( const auto& chunk : plan )
@@ -235,7 +244,7 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 			if( FAILED( hr ) )
 			{
 				skipReason = L"A persistent resume workspace could not be prepared.";
-				return S_FALSE;
+				return hr;
 			}
 			if( retainedLease != INVALID_HANDLE_VALUE )
 				JobWorkspace::releaseLease( retainedLease );
@@ -258,7 +267,7 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 				if( std::snprintf( stemBuffer, sizeof( stemBuffer ), "chunk-%04zu", index ) <= 0 )
 				{
 					skipReason = L"A temporary chunk filename could not be created.";
-					return S_FALSE;
+					return E_FAIL;
 				}
 				const std::string stem( stemBuffer );
 				const std::string waveName = stem + ".wav";
@@ -296,7 +305,7 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 						if( FAILED( hr ) )
 						{
 							skipReason = L"A damaged checkpoint could not be reset.";
-							return S_FALSE;
+							return hr;
 						}
 					}
 				}
@@ -320,7 +329,7 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 				{
 					skipReason = L"The WAV slice for chunk " + std::to_wstring( index + 1 ) +
 						L" could not be created (0x" + std::to_wstring( static_cast<unsigned>( hr ) ) + L").";
-					return S_FALSE;
+					return hr;
 				}
 
 				VulkanCli::Options options = settings.baseOptions;
@@ -335,7 +344,7 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 					if( FAILED( hr ) )
 					{
 						skipReason = L"The GGUF chunk input list could not be created or written.";
-						return S_FALSE;
+						return hr;
 					}
 				}
 
@@ -392,7 +401,7 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 							skipReason += wide;
 						}
 					}
-					return S_FALSE;
+					return FAILED( runHr ) ? runHr : ( runHr == S_FALSE ? E_ABORT : E_FAIL );
 				}
 
 				if( settings.gguf )
@@ -401,7 +410,7 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 					{
 						skipReason = L"Vulkan chunk " + std::to_wstring( index + 1 ) +
 							L" returned incomplete GGUF batch data.";
-						return S_FALSE;
+						return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
 					}
 					localCues = processOutput.batch.takeCues();
 				}
@@ -413,13 +422,13 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 					{
 						skipReason = L"The SRT result for Vulkan chunk " +
 							std::to_wstring( index + 1 ) + L" is missing.";
-						return S_FALSE;
+						return resultHr;
 					}
 					if( !VulkanChunkResult::parseSrtResult( processOutput.resultData, localCues ) )
 					{
 						skipReason = L"The SRT result for Vulkan chunk " +
 							std::to_wstring( index + 1 ) + L" was invalid.";
-						return S_FALSE;
+						return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
 					}
 				}
 
@@ -430,7 +439,7 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 				if( FAILED( hr ) )
 				{
 					skipReason = L"A completed Vulkan chunk could not be saved to the resume workspace.";
-					return S_FALSE;
+					return hr;
 				}
 				checkpoint.complete = true;
 				checkpoint.resultFile = checkpointName;
@@ -439,7 +448,7 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 				if( FAILED( hr ) )
 				{
 					skipReason = L"The resume journal could not be updated after a completed chunk.";
-					return S_FALSE;
+					return hr;
 				}
 
 				results[ index ].successful = true;
@@ -461,7 +470,7 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 			if( !merged.complete )
 			{
 				skipReason = L"The saved Vulkan chunks could not be merged safely.";
-				return S_FALSE;
+				return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
 			}
 			mergedCues.clear();
 			mergedCues.reserve( merged.cues.size() );
@@ -477,12 +486,12 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 		catch( const std::bad_alloc& )
 		{
 			skipReason = L"Not enough memory to process and save long-recording chunks.";
-			return S_FALSE;
+			return E_OUTOFMEMORY;
 		}
 		catch( ... )
 		{
 			skipReason = L"An unexpected error interrupted long-recording chunk processing.";
-			return S_FALSE;
+			return E_FAIL;
 		}
 	}
 } }
