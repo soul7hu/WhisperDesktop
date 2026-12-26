@@ -1086,15 +1086,19 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  
  	// Next to the subtitles: every suspicious span with what the audio said about it.
  	// Report-file errors are warnings; they never invalidate a successfully written transcript.
-@@ -3343,7 +3745,7 @@
+@@ -3342,9 +3744,9 @@
+ 
  			if( auditPcm != nullptr && auditSamples > 0 )
  			{
- 				postJobStage( transcribeStageVerifyingAudio );
+-				postJobStage( transcribeStageVerifyingAudio );
 -				const auto report = auditCues( cues, auditPcm, auditSamples, appState.model, transcribeArgs.language,
+-					transcribeArgs.translate, transcribeArgs.cancelRequested, &detectedSpeech );
++				reportStage( WhisperDesktop::BuiltinWhisperHostStage::VerifyingAudio );
 +				const auto report = WhisperDesktop::BuiltinWhisperAudioVerifier::verifyWithBuiltinWhisper( cues, auditPcm, auditSamples, appState.model, transcribeArgs.language,
- 					transcribeArgs.translate, transcribeArgs.cancelRequested, &detectedSpeech );
++					transcribeArgs.translate, *this, &detectedSpeech );
  				if( report.cancelled || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
  				{
+ 					transcribeArgs.vulkanUsed = true;
 @@ -3797,34 +4199,28 @@
  	CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format )
  {
@@ -1141,17 +1145,19 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	};
  
  	// Optional audio check of the finished subtitles (registry value audioVerify, on by default). The word
-@@ -3887,8 +4283,8 @@
+@@ -3887,9 +4283,9 @@
  			return;
  		}
  
 -		postJobStage( transcribeStageVerifyingAudio );
 -		const auto report = auditCues( cues, pcm, samples, appState.model, transcribeArgs.language,
+-			transcribeArgs.translate, transcribeArgs.cancelRequested, speech );
 +		reportStage( WhisperDesktop::BuiltinWhisperHostStage::VerifyingAudio );
 +		const auto report = WhisperDesktop::BuiltinWhisperAudioVerifier::verifyWithBuiltinWhisper( cues, pcm, samples, appState.model, transcribeArgs.language,
- 			transcribeArgs.translate, transcribeArgs.cancelRequested, speech );
++			transcribeArgs.translate, *this, speech );
  		appendAudioReviewReport( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
  			transcribeArgs.jobId, report, pcm, samples );
+ 		const std::string summary = report.summary();
 @@ -3917,132 +4313,76 @@
  
  	if( transcribeArgs.useVad )
@@ -1177,7 +1183,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +		WhisperDesktop::BuiltinVadExecutor::Result vadResult;
 +		CHECK_EX( WhisperDesktop::BuiltinVadExecutor::run(
 +			session, fullBuffer, transcribeArgs.resultFlags, transcribeArgs.pathVadModel,
-+			transcribeArgs.cancelRequested, transcribeArgs.progressTicks, vadResult ) );
++			*this, vadResult ) );
 +
 +		using VadStatus = WhisperDesktop::BuiltinVadExecutor::Status;
 +		using VadNote = WhisperDesktop::BuiltinVadExecutor::Note;
@@ -1337,7 +1343,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		case eOutputFormat::WebVTT: return writeWebVTT( outSegments, outCount, outputFile );
  		default: return E_FAIL;
  		}
-@@ -4051,17 +4391,13 @@
+@@ -4051,17 +4391,11 @@
  fullFileTranscription:
  	// VAD is only an optional accelerator. This original full-file Whisper path
  	// remains the authority whenever VAD returns no reliable transcription.
@@ -1356,13 +1362,11 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +	const HRESULT transcriptionHr = WhisperDesktop::BuiltinWhisperFullFileExecutor::run(
 +		session, reader, fullBuffer, format == eOutputFormat::SubRipWords,
 +		format != eOutputFormat::None, transcribeArgs.resultFlags,
-+		&progressCallbackStatic,
-+		static_cast<WhisperDesktop::IEngineExecutionEvents*>( activeExecutionContext.get() ),
-+		transcribeArgs.progressTicks, fullFileResult );
++		*this, fullFileResult );
  	if( transcriptionHr == S_FALSE )
  	{
  		transcribeArgs.errorMessage = L"Whisper could not process this audio interval because it is shorter than one second.";
-@@ -4073,12 +4409,14 @@
+@@ -4073,12 +4407,14 @@
  		return transcriptionHr;
  	}
  
@@ -1382,7 +1386,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		fullBuffer ? fullBuffer->getPcmMono() : nullptr,
  		fullBuffer ? fullBuffer->countSamples() : 0 );
  
-@@ -4087,8 +4425,7 @@
+@@ -4087,8 +4423,7 @@
  	if( format == eOutputFormat::None )
  		return S_OK;
  
@@ -1392,7 +1396,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	sTranscribeLength len{};
  	CHECK_EX( result->getSize( len ) );
  	const sSegment* const segments = result->getSegments();
-@@ -4108,6 +4445,7 @@
+@@ -4108,6 +4443,7 @@
  	default: return E_FAIL;
  	}
  }
@@ -1400,7 +1404,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  #undef CHECK_EX
  
  inline HRESULT TranscribeDlg::progressCallback( double p ) noexcept
-@@ -4118,10 +4456,54 @@
+@@ -4118,10 +4454,69 @@
  	return S_OK;
  }
  
@@ -1446,6 +1450,21 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +	}
 +}
 +
++const std::atomic<bool>& TranscribeDlg::cancellationFlag() const noexcept
++{
++	return transcribeArgs.cancelRequested;
++}
++
++Whisper::pfnReportProgress TranscribeDlg::progressCallback() noexcept
++{
++	return &progressCallbackStatic;
++}
++
++std::uint64_t& TranscribeDlg::progressTicks() noexcept
++{
++	return transcribeArgs.progressTicks;
++}
++
  HRESULT __cdecl TranscribeDlg::progressCallbackStatic( double p, Whisper::iContext* ctx, void* pv ) noexcept
  {
 -	TranscribeDlg* dlg = (TranscribeDlg*)pv;
@@ -1457,7 +1476,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  }
  
  namespace
-@@ -4336,26 +4718,52 @@
+@@ -4336,26 +4731,52 @@
  	return logNewSegments( result, n_new );
  }
  
@@ -1521,7 +1540,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	default:
  		return E_UNEXPECTED;
  	}
-@@ -4365,6 +4773,7 @@
+@@ -4365,6 +4786,7 @@
  {
  	if( transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Idle )
  	{
@@ -1529,7 +1548,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		EndDialog( IDCANCEL );
  		return;
  	}
-@@ -4379,6 +4788,8 @@
+@@ -4379,6 +4801,8 @@
  
  	if( res == IDYES )
  	{
