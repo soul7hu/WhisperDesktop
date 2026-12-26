@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 #include "VulkanChunkRunner.h"
+#include "VulkanAudioInputHost.h"
 #include "VulkanEngineProcess.h"
 #include "WhisperCppVulkanEngine.h"
 #include "TranscribeCppVulkanEngine.h"
@@ -62,6 +63,7 @@ namespace WhisperDesktop
 	{
 		HANDLE workspaceLease_ = INVALID_HANDLE_VALUE;
 		std::wstring workspaceDirectory_;
+		VulkanAudioInput::Workspace audioInputWorkspace_;
 
 		struct RestoreOnce
 		{
@@ -85,6 +87,9 @@ namespace WhisperDesktop
 
 		bool hasWorkspaceLease() const noexcept { return workspaceLease_ != INVALID_HANDLE_VALUE; }
 		const std::wstring& workspaceDirectory() const noexcept { return workspaceDirectory_; }
+		HRESULT createAudioInputWorkspace() noexcept { return audioInputWorkspace_.create(); }
+		const std::wstring& audioInputWorkspacePath() const noexcept { return audioInputWorkspace_.path(); }
+		std::wstring audioInputWorkspaceFile( const wchar_t* name ) const { return audioInputWorkspace_.file( name ); }
 
 		// Stop/failure releases the exclusive lease but retains checkpoints.
 		// Cleanup is allowed only after the output transaction publishes.
@@ -98,6 +103,7 @@ namespace WhisperDesktop
 			if( transcriptPublished && !workspaceDirectory_.empty() )
 				JobWorkspace::cleanupCompletedWorkspace( workspaceDirectory_ );
 			workspaceDirectory_.clear();
+			audioInputWorkspace_.cleanup();
 		}
 
 		VulkanExecutionResult execute( const VulkanExecutionRequest& request,

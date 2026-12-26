@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
 #include <functional>
 #include <iterator>
 #include <new>
@@ -32,35 +33,47 @@ namespace WhisperDesktop { namespace VulkanAudioInput
 {
 	inline void removeDirectoryTree( const std::wstring& directory ) noexcept
 	{
+		if( directory.empty() )
+			return;
+		HANDLE search = INVALID_HANDLE_VALUE;
 		try
 		{
-		WIN32_FIND_DATAW entry{};
-		const std::wstring pattern = directory + L"\\*";
-		HANDLE search = FindFirstFileW( pattern.c_str(), &entry );
-		if( search != INVALID_HANDLE_VALUE )
-		{
-			do
+			WIN32_FIND_DATAW entry{};
+			const std::wstring pattern = directory + L"\\*";
+			search = FindFirstFileW( pattern.c_str(), &entry );
+			if( search != INVALID_HANDLE_VALUE )
 			{
-				if( wcscmp( entry.cFileName, L"." ) == 0 || wcscmp( entry.cFileName, L".." ) == 0 )
-					continue;
-				const std::wstring child = directory + L"\\" + entry.cFileName;
-				if( ( entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) != 0 )
+				try
 				{
-					if( ( entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT ) != 0 )
-						RemoveDirectoryW( child.c_str() );
-					else
-						removeDirectoryTree( child );
+					do
+					{
+						if( std::wcscmp( entry.cFileName, L"." ) == 0 ||
+							std::wcscmp( entry.cFileName, L".." ) == 0 )
+							continue;
+						const std::wstring child = directory + L"\\" + entry.cFileName;
+						if( ( entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) != 0 )
+						{
+							if( ( entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT ) != 0 )
+								RemoveDirectoryW( child.c_str() );
+							else
+								removeDirectoryTree( child );
+						}
+						else
+							DeleteFileW( child.c_str() );
+					} while( FindNextFileW( search, &entry ) );
 				}
-				else
-					DeleteFileW( child.c_str() );
-			} while( FindNextFileW( search, &entry ) );
-			FindClose( search );
+				catch( ... ) { }
+				FindClose( search );
+				search = INVALID_HANDLE_VALUE;
+			}
+		}
+		catch( ... )
+		{
+			if( search != INVALID_HANDLE_VALUE )
+				FindClose( search );
 		}
 		RemoveDirectoryW( directory.c_str() );
-		}
-		catch( ... ) { }
 	}
-
 	class Workspace final
 	{
 		std::wstring directory_;
@@ -91,9 +104,12 @@ namespace WhisperDesktop { namespace VulkanAudioInput
 			if( !directory_.empty() )
 				return S_FALSE;
 			wchar_t tempPath[MAX_PATH + 1]{};
-			const DWORD length = GetTempPathW( MAX_PATH, tempPath );
-			if( length == 0 || length > MAX_PATH )
+			const DWORD capacity = static_cast<DWORD>( std::size( tempPath ) );
+			const DWORD length = GetTempPathW( capacity, tempPath );
+			if( length == 0 )
 				return HRESULT_FROM_WIN32( GetLastError() );
+			if( length >= capacity )
+				return HRESULT_FROM_WIN32( ERROR_INSUFFICIENT_BUFFER );
 			std::wstring root( tempPath, length );
 			if( !root.empty() && root.back() != L'\\' && root.back() != L'/' )
 				root.push_back( L'\\' );

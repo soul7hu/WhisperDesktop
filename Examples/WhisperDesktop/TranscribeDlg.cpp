@@ -3283,15 +3283,14 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	const std::size_t wavCount = preparedAudio.sampleCount( sampleCount );
 	CString notes( preparedAudio.notes.c_str() );
 
-	VulkanAudioInput::Workspace audioWorkspace;
-	const HRESULT workspaceHr = audioWorkspace.create();
+	const HRESULT workspaceHr = vulkanExecutionHost.createAudioInputWorkspace();
 	if( FAILED( workspaceHr ) )
 	{
 		transcribeArgs.vulkanSkipReason = L"a temporary folder for the Vulkan engine could not be created";
 		return S_FALSE;
 	}
-	const std::wstring folderPath = audioWorkspace.path() + L"\\";
-	const std::wstring wavPath = audioWorkspace.file( L"input.wav" );
+	const std::wstring folderPath = vulkanExecutionHost.audioInputWorkspacePath() + L"\\";
+	const std::wstring wavPath = vulkanExecutionHost.audioInputWorkspaceFile( L"input.wav" );
 	postJobStage( transcribeStagePreparingAudio );
 	HRESULT wavHr = S_OK;
 	if( fullBuffer )
@@ -3327,7 +3326,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	{
 		// The child runs in this Unicode directory. Keep narrow CLI paths relative.
 		CAtlFile list;
-		const std::wstring listPath = audioWorkspace.file( L"input.list" );
+		const std::wstring listPath = vulkanExecutionHost.audioInputWorkspaceFile( L"input.list" );
 		if( FAILED( list.Create( listPath.c_str(), GENERIC_WRITE, 0, CREATE_NEW ) ) ||
 			FAILED( list.Write( "input.wav\n", 10 ) ) )
 		{
@@ -3336,7 +3335,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 		}
 		if( !toShortAnsiPath( appState.source.path, modelPath ) )
 		{
-			const std::wstring aliasPath = audioWorkspace.file( L"model.gguf" );
+			const std::wstring aliasPath = vulkanExecutionHost.audioInputWorkspaceFile( L"model.gguf" );
 			if( !CreateHardLinkW( aliasPath.c_str(), appState.source.path, nullptr ) )
 			{
 				transcribeArgs.vulkanSkipReason = L"model requires an ASCII alias on the temporary volume";
@@ -3383,7 +3382,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	executionRequest.vadModelPath = std::wstring( (LPCWSTR)transcribeArgs.pathVadModel, (size_t)transcribeArgs.pathVadModel.GetLength() );
 	executionRequest.executablePath = std::wstring( (LPCWSTR)exePath, (size_t)exePath.GetLength() );
 	executionRequest.workingDirectory = folderPath;
-	executionRequest.outputPath = audioWorkspace.file( L"out.srt" );
+	executionRequest.outputPath = vulkanExecutionHost.audioInputWorkspaceFile( L"out.srt" );
 	executionRequest.options = options;
 	executionRequest.vadPlan = plan;
 	executionRequest.outputFormat = static_cast<int>( format );

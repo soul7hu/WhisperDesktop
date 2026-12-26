@@ -1201,6 +1201,40 @@ namespace
 		chunkHost.releaseResources( true );
 		CHECK( !chunkHost.hasWorkspaceLease() );
 		CHECK( GetFileAttributesW( completedWorkspace.c_str() ) == INVALID_FILE_ATTRIBUTES );
+
+		// The job-scoped execution host now owns the temporary WAV workspace.
+		// It must survive the Vulkan callback and be removed on every job exit path.
+		std::wstring failedJobAudioDirectory;
+		{
+			VulkanExecutionHost failedJobHost;
+			CHECK( SUCCEEDED( failedJobHost.createAudioInputWorkspace() ) );
+			failedJobAudioDirectory = failedJobHost.audioInputWorkspacePath();
+			CHECK( !failedJobAudioDirectory.empty() );
+			const std::wstring marker = failedJobHost.audioInputWorkspaceFile( L"failure-marker.tmp" );
+			CHECK( writeFile( marker, "failure path" ) );
+			CHECK( GetFileAttributesW( marker.c_str() ) != INVALID_FILE_ATTRIBUTES );
+			failedJobHost.releaseResources( false );
+			CHECK( GetFileAttributesW( failedJobAudioDirectory.c_str() ) == INVALID_FILE_ATTRIBUTES );
+		}
+
+		std::wstring completedJobAudioDirectory;
+		{
+			VulkanExecutionHost completedJobHost;
+			CHECK( SUCCEEDED( completedJobHost.createAudioInputWorkspace() ) );
+			completedJobAudioDirectory = completedJobHost.audioInputWorkspacePath();
+			const std::wstring marker = completedJobHost.audioInputWorkspaceFile( L"success-marker.tmp" );
+			CHECK( writeFile( marker, "success path" ) );
+			completedJobHost.releaseResources( true );
+			CHECK( GetFileAttributesW( completedJobAudioDirectory.c_str() ) == INVALID_FILE_ATTRIBUTES );
+		}
+
+		std::wstring abandonedJobAudioDirectory;
+		{
+			VulkanExecutionHost abandonedJobHost;
+			CHECK( SUCCEEDED( abandonedJobHost.createAudioInputWorkspace() ) );
+			abandonedJobAudioDirectory = abandonedJobHost.audioInputWorkspacePath();
+		}
+		CHECK( GetFileAttributesW( abandonedJobAudioDirectory.c_str() ) == INVALID_FILE_ATTRIBUTES );
 	}
 
 	void testVulkanAudioInputHost( const TempDirectory& temp )
