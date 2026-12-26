@@ -50,7 +50,13 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  #include "TranscribeDeviceProbeRunner.h"
  #include "VulkanProcessOutput.h"
  #include "VulkanChunkRunner.h"
-@@ -32,12 +37,15 @@
+@@ -27,17 +32,21 @@
+ #include "JobWorkspace.h"
+ #include "WavChunk.h"
+ #include "AudioVerify.h"
++#include "BuiltinWhisperAudioVerifier.h"
+ #include "TranscriptSerializer.h"
+ #include "AudioReviewStorage.h"
  #include "OutputPath.h"
  #include "OutputTransaction.h"
  #include "TranscriptionOutcome.h"
@@ -66,7 +72,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  #include <mmsystem.h>
  #pragma comment(lib, "Shell32.lib")
  #pragma comment(lib, "Winmm.lib")
-@@ -48,6 +56,23 @@
+@@ -48,6 +57,23 @@
  
  namespace
  {
@@ -90,7 +96,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	HRESULT writeTranscriptModelCues(
  		const WhisperDesktop::TranscriptModel::Cue* cues, size_t length, CAtlFile& file,
  		WhisperDesktop::TranscriptSerializer::Format format );
-@@ -244,6 +269,13 @@
+@@ -244,6 +270,13 @@
  {
  	// First DDX call, hooks up variables to controls.
  	DoDataExchange( false );
@@ -104,7 +110,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	engineSelector.AddString( L"Built-in Whisper" );
  	engineSelector.AddString( L"Auto Vulkan (files over 5 minutes)" );
  	engineSelector.AddString( L"whisper.cpp Vulkan (GGML)" );
-@@ -324,6 +356,7 @@
+@@ -324,6 +357,7 @@
  	::EnableWindow( GetDlgItem( IDC_REFINE_TERMS ), appState.model ? TRUE : FALSE );
  	::EnableWindow( GetDlgItem( IDC_CAPTURE ), appState.model ? TRUE : FALSE );
  	updateEngineSelectionControls();
@@ -112,7 +118,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  
  	appState.lastScreenSave( SCREEN_TRANSCRIBE );
  	appState.setupIcon( this );
-@@ -1207,7 +1240,8 @@
+@@ -1207,7 +1241,8 @@
  
  static WhisperDesktop::EngineReadiness::Assessment assessEngineReadiness(
  	WhisperDesktop::EngineKind engine, bool modelCompatible, bool binaryVerified,
@@ -122,7 +128,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  {
  	using namespace WhisperDesktop;
  	const auto mapping = EngineBackendSelection::mapEngineKind( engine );
-@@ -1223,6 +1257,11 @@
+@@ -1223,6 +1258,11 @@
  	if( engine == EngineKind::TranscribeCppVulkan && transcribeVulkanProbePassed )
  	{
  		evidence.runtime = EngineReadiness::Evidence::Present;
@@ -134,7 +140,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		evidence.driver = EngineReadiness::Evidence::Present;
  		evidence.device = EngineReadiness::Evidence::Present;
  	}
-@@ -1377,12 +1416,16 @@
+@@ -1377,12 +1417,16 @@
  		status = L"Not ready: no Whisper model is loaded. Press Back to load one, or choose CrispASR.";
  	else if( choice == WhisperDesktop::EngineChoice::BuiltinWhisper )
  	{
@@ -154,7 +160,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	}
  	else if( choice == WhisperDesktop::EngineChoice::AutoVulkan )
  	{
-@@ -1392,9 +1435,13 @@
+@@ -1392,9 +1436,13 @@
  		{
  			const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
  				transcribeDeviceProbeComplete && transcribeDeviceProbeConfirmed;
@@ -169,7 +175,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  			if( plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
  				!transcribeDeviceProbeComplete )
  				status = L"Auto: checking transcribe.cpp Vulkan runtime, driver and GPU device asynchronously...";
-@@ -1433,9 +1480,13 @@
+@@ -1433,9 +1481,13 @@
  	{
  		const bool transcribeProbePassed = plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
  			transcribeDeviceProbeComplete && transcribeDeviceProbeConfirmed;
@@ -184,7 +190,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		if( plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
  			!transcribeDeviceProbeComplete )
  			status = L"Checking transcribe.cpp Vulkan runtime, driver and GPU device asynchronously...";
-@@ -1575,6 +1626,12 @@
+@@ -1575,6 +1627,12 @@
  LRESULT TranscribeDlg::onDeviceProbeDestroy( UINT, WPARAM, LPARAM, BOOL& handled )
  {
  	handled = FALSE;
@@ -197,7 +203,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	// WM_DESTROY runs while the dialog object and its HWND are still valid.
  	// Cancel the bounded child and join before the dialog can be torn down.
  	cancelTranscribeDeviceProbe();
-@@ -1645,9 +1702,419 @@
+@@ -1645,9 +1703,419 @@
  	showCrispAsrOptions( appState, m_hWnd );
  }
  
@@ -617,7 +623,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  }
  
  void TranscribeDlg::transcribeError( LPCTSTR text, HRESULT hr )
-@@ -1889,6 +2356,12 @@
+@@ -1889,6 +2357,12 @@
  	{
  		if( jobCoordinator.requestCancel( transcribeArgs.jobId ) )
  		{
@@ -630,7 +636,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  			auto expected = eVisualState::Running;
  			if( transcribeArgs.visualState.compare_exchange_strong(
  				expected, eVisualState::Stopping, std::memory_order_acq_rel, std::memory_order_acquire ) )
-@@ -1973,30 +2446,35 @@
+@@ -1973,30 +2447,35 @@
  			transcribeError( L"Please select an output text file" );
  			return;
  		}
@@ -688,7 +694,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		}
  		appState.stringStore( regValOutPath, transcribeArgs.pathOutput );
  	}
-@@ -2054,96 +2532,102 @@
+@@ -2054,96 +2533,102 @@
  	::SetWindowText( GetDlgItem( IDC_PENDING_TEXT ), L"Starting transcription..." );
  	progressBar.PostMessage( PBM_SETPOS, 0, 0 );
  	transcribeArgs.visualState.store( eVisualState::Running, std::memory_order_relaxed );
@@ -865,7 +871,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		if( resumeWorkspaceLease != INVALID_HANDLE_VALUE )
  		{
  			WhisperDesktop::JobWorkspace::releaseLease( resumeWorkspaceLease );
-@@ -2151,16 +2635,39 @@
+@@ -2151,16 +2636,39 @@
  				WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( resumeWorkspaceDirectory );
  			resumeWorkspaceDirectory.clear();
  		}
@@ -914,7 +920,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  }
  
  
-@@ -2206,24 +2713,36 @@
+@@ -2206,24 +2714,36 @@
  	}
  	work.wait();
  	setPending( false );
@@ -953,7 +959,133 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	if( FAILED( hr ) )
  	{
  		CString failureSummary = L"Transcription failed.";
-@@ -3799,32 +4318,26 @@
+@@ -2500,125 +3020,6 @@
+ 		return S_OK;
+ 	}
+ 
+-	// Re-decodes clips of the recording for WhisperDesktop::AudioVerify. One context serves all the clips:
+-	// NoContext makes every runFull() forget the previous text, so a clip never inherits a loop.
+-	class AuditDecoder
+-	{
+-		Whisper::iModel* const model;
+-		const float* const pcm;
+-		const size_t samples;
+-		const uint32_t language;
+-		const bool translate;
+-		CComPtr<Whisper::iContext> context;
+-
+-	public:
+-		AuditDecoder( Whisper::iModel* m, const float* p, size_t n, uint32_t lang, bool tr ) :
+-			model( m ), pcm( p ), samples( n ), language( lang ), translate( tr ) { }
+-
+-		bool decode( uint64_t beginTicks, uint64_t endTicks, WhisperDesktop::AudioVerify::Candidate& out )
+-		{
+-			using namespace Whisper;
+-			out = WhisperDesktop::AudioVerify::Candidate{};
+-			try
+-			{
+-				const size_t first = (size_t)std::min<uint64_t>( beginTicks / 625, samples );
+-				const size_t last = (size_t)std::min<uint64_t>( endTicks / 625, samples );
+-				out.ok = true;
+-				// Under half a second there is nothing to recognize
+-				if( last <= first + vadAudioSampleRate / 2 )
+-					return true;
+-
+-				CComPtr<iAudioBuffer> clip;
+-				if( FAILED( WhisperDesktop::BuiltinWhisperAudioBuffer::create( pcm + first, last - first, 0, clip ) ) )
+-					return false;
+-				if( !context && ( model == nullptr || FAILED( model->createContext( &context ) ) ) )
+-					return false;
+-
+-				sFullParams params{};
+-				if( FAILED( context->fullDefaultParams( eSamplingStrategy::Greedy, &params ) ) )
+-					return false;
+-				params.language = language;
+-				params.setFlag( eFullParamsFlags::NoContext );
+-				params.setFlag( eFullParamsFlags::Translate, translate );
+-				params.resetFlag( eFullParamsFlags::PrintRealtime );
+-				if( context->runFull( params, clip ) != S_OK )
+-					return false;
+-
+-				CComPtr<iTranscribeResult> result;
+-				sTranscribeLength length{};
+-				if( FAILED( context->getResults( eResultFlags::Tokens | eResultFlags::Timestamps, &result ) ) ||
+-					FAILED( result->getSize( length ) ) )
+-					return false;
+-
+-				// Times in the result start at the beginning of the clip
+-				const uint64_t origin = (uint64_t)first * 625;
+-				const sSegment* const segments = result->getSegments();
+-				for( uint32_t i = 0; segments != nullptr && i < length.countSegments; i++ )
+-				{
+-					std::string text = segments[ i ].text ? segments[ i ].text : "";
+-					const size_t a = text.find_first_not_of( " \t\r\n" );
+-					if( a == std::string::npos )
+-						continue;
+-					text = text.substr( a, text.find_last_not_of( " \t\r\n" ) - a + 1 );
+-					WhisperDesktop::AudioVerify::Cue cue;
+-					cue.begin = origin + segments[ i ].time.begin.ticks;
+-					cue.end = origin + segments[ i ].time.end.ticks;
+-					cue.text = std::move( text );
+-					out.cues.push_back( std::move( cue ) );
+-				}
+-				const sToken* const tokens = result->getTokens();
+-				double sum = 0;
+-				for( uint32_t i = 0; tokens != nullptr && i < length.countTokens; i++ )
+-				{
+-					if( ( tokens[ i ].flags & eTokenFlags::Special ) || !( tokens[ i ].probability >= 0.0f && tokens[ i ].probability <= 1.0f ) )
+-						continue;
+-					sum += tokens[ i ].probability;
+-					out.tokens++;
+-				}
+-				out.meanProbability = out.tokens ? sum / (double)out.tokens : 0.0;
+-				return true;
+-			}
+-			catch( const std::exception& )
+-			{
+-				return false;
+-			}
+-		}
+-	};
+-
+-	// Check finished subtitles against the audio; `cues` are repaired in place.
+-	// `speech` are the Silero detections when there are any, otherwise the loudness of the audio decides.
+-	WhisperDesktop::AudioVerify::Report auditCues( std::vector<WhisperDesktop::VulkanCli::Cue>& cues, const float* pcm, size_t samples,
+-		Whisper::iModel* model, uint32_t language, bool translate, const std::atomic<bool>& cancel,
+-		const std::vector<WhisperDesktop::SpeechRegion>* speech )
+-	{
+-		using namespace WhisperDesktop::AudioVerify;
+-		Report report;
+-		try
+-		{
+-			// Loudness decides alone when there are no detections (or the recording is too flat for it);
+-			// with both, a cue is called silent only if neither one hears speech
+-			SpeechMap map = analyseEnergy( pcm, samples );
+-			if( speech != nullptr && !speech->empty() )
+-			{
+-				const SpeechMap detected = fromRegions( *speech, samples );
+-				map = map.reliable ? unionOf( map, detected ) : detected;
+-			}
+-			AuditDecoder decoder( model, pcm, samples, language, translate );
+-			report = verify( cues, pcm, samples, map,
+-				[ &decoder ]( uint64_t a, uint64_t b, Candidate& out ) { return decoder.decode( a, b, out ); },
+-				[ &cancel ]() { return cancel.load( std::memory_order_relaxed ); } );
+-		}
+-		catch( ... )
+-		{
+-			// Any verifier failure must fail closed: keep the original cues and report the problem.
+-			report = Report{};
+-			report.decodes = report.failedDecodes = 1;
+-			report.decoderUnavailable = true;
+-			report.unresolved = true;
+-			report.verificationFailed = true;
+-		}
+-		return report;
+-	}
+ 
+ 	// Next to the subtitles: every suspicious span with what the audio said about it.
+ 	// Report-file errors are warnings; they never invalidate a successfully written transcript.
+@@ -3799,32 +4200,26 @@
  	using namespace Whisper;
  	postJobStage( transcribeStageBuiltin );
  	CHECK_EX( appState.reloadModel() );
@@ -994,7 +1126,16 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	};
  
  	// Optional audio check of the finished subtitles (registry value audioVerify, on by default). The word
-@@ -3917,132 +4430,76 @@
+@@ -3888,7 +4283,7 @@
+ 		}
+ 
+ 		postJobStage( transcribeStageVerifyingAudio );
+-		const auto report = auditCues( cues, pcm, samples, appState.model, transcribeArgs.language,
++		const auto report = WhisperDesktop::BuiltinWhisperAudioVerifier::auditCues( cues, pcm, samples, appState.model, transcribeArgs.language,
+ 			transcribeArgs.translate, transcribeArgs.cancelRequested, speech );
+ 		appendAudioReviewReport( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
+ 			transcribeArgs.jobId, report, pcm, samples );
+@@ -3917,132 +4312,76 @@
  
  	if( transcribeArgs.useVad )
  	{
@@ -1179,7 +1320,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		case eOutputFormat::WebVTT: return writeWebVTT( outSegments, outCount, outputFile );
  		default: return E_FAIL;
  		}
-@@ -4051,17 +4508,13 @@
+@@ -4051,17 +4390,13 @@
  fullFileTranscription:
  	// VAD is only an optional accelerator. This original full-file Whisper path
  	// remains the authority whenever VAD returns no reliable transcription.
@@ -1204,7 +1345,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	if( transcriptionHr == S_FALSE )
  	{
  		transcribeArgs.errorMessage = L"Whisper could not process this audio interval because it is shorter than one second.";
-@@ -4073,12 +4526,14 @@
+@@ -4073,12 +4408,14 @@
  		return transcriptionHr;
  	}
  
@@ -1224,7 +1365,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		fullBuffer ? fullBuffer->getPcmMono() : nullptr,
  		fullBuffer ? fullBuffer->countSamples() : 0 );
  
-@@ -4087,8 +4542,7 @@
+@@ -4087,8 +4424,7 @@
  	if( format == eOutputFormat::None )
  		return S_OK;
  
@@ -1234,7 +1375,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	sTranscribeLength len{};
  	CHECK_EX( result->getSize( len ) );
  	const sSegment* const segments = result->getSegments();
-@@ -4108,6 +4562,7 @@
+@@ -4108,6 +4444,7 @@
  	default: return E_FAIL;
  	}
  }
@@ -1242,7 +1383,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  #undef CHECK_EX
  
  inline HRESULT TranscribeDlg::progressCallback( double p ) noexcept
-@@ -4120,8 +4575,10 @@
+@@ -4120,8 +4457,10 @@
  
  HRESULT __cdecl TranscribeDlg::progressCallbackStatic( double p, Whisper::iContext* ctx, void* pv ) noexcept
  {
@@ -1255,7 +1396,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  }
  
  namespace
-@@ -4336,26 +4793,52 @@
+@@ -4336,26 +4675,52 @@
  	return logNewSegments( result, n_new );
  }
  
@@ -1319,7 +1460,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	default:
  		return E_UNEXPECTED;
  	}
-@@ -4365,6 +4848,7 @@
+@@ -4365,6 +4730,7 @@
  {
  	if( transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Idle )
  	{
@@ -1327,7 +1468,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		EndDialog( IDCANCEL );
  		return;
  	}
-@@ -4379,6 +4863,8 @@
+@@ -4379,6 +4745,8 @@
  
  	if( res == IDYES )
  	{
@@ -1361,7 +1502,7 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
      <ClInclude Include="TranscribeDlg.h" />
      <ClInclude Include="EngineBackend.h" />
      <ClInclude Include="EngineBackendSelection.h" />
-@@ -129,10 +137,14 @@
+@@ -129,10 +137,15 @@
      <ClInclude Include="TranscribeCppVulkanEngine.h" />
      <ClInclude Include="TranscribeDeviceProbeRunner.h" />
      <ClInclude Include="TranscribeDeviceProbeState.h" />
@@ -1373,13 +1514,14 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
 +    <ClInclude Include="BuiltinWhisperSession.h" />
 +    <ClInclude Include="BuiltinVadExecutor.h" />
 +    <ClInclude Include="BuiltinWhisperFullFileExecutor.h" />
++    <ClInclude Include="BuiltinWhisperAudioVerifier.h" />
      <ClInclude Include="TranscriptModel.h" />
      <ClInclude Include="TranscriptSerializer.h" />
      <ClInclude Include="TranscriptEditor.h" />
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 --- a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 +++ b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
-@@ -1,228 +1,248 @@
+@@ -1,228 +1,251 @@
 -﻿<?xml version="1.0" encoding="utf-8"?>
 -<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
 -  <ItemGroup>
@@ -1515,6 +1657,9 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
 +      <Filter>Header Files</Filter>
 +    </ClInclude>
 +    <ClInclude Include="BuiltinWhisperParams.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
++    <ClInclude Include="BuiltinWhisperAudioVerifier.h">
 +      <Filter>Header Files</Filter>
 +    </ClInclude>
 +    <ClInclude Include="BuiltinWhisperFullFileExecutor.h">
