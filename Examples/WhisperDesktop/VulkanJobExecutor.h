@@ -92,7 +92,8 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 		const auto appendExecutionNotes = [&]()
 		{
 			appendNote( result.notes, execution.notes );
-			appendNote( result.notes, VulkanOutputCoordinator::diagnosticText( execution.diagnosticTail ) );
+			for( const std::string& diagnostic : execution.diagnosticTail )
+				appendNote( result.notes, VulkanOutputCoordinator::diagnosticText( diagnostic ) );
 		};
 		if( FAILED( execution.modelReleaseCode ) )
 		{
