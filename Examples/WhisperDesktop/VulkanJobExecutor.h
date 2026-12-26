@@ -1,0 +1,332 @@
+#pragma once
+
+#include <Windows.h>
+#include <atlfile.h>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+#include "SileroVad.h"
+#include "VulkanAudioInputHost.h"
+#include "VulkanAudioPreparation.h"
+#include "VulkanCli.h"
+#include "VulkanExecutionHost.h"
+#include "VulkanJobServices.h"
+#include "VulkanOutputCoordinator.h"
+#include "WindowsShortPath.h"
+#include "WindowsVulkanEngineLocator.h"
+
+namespace WhisperDesktop { namespace VulkanJobExecutor
+{
+	enum class Outcome : std::uint8_t { Succeeded, Unsupported, Cancelled, Failed };
+
+	struct Request
+	{
+		std::wstring applicationDirectory;
+		std::wstring modelPath, sourcePath, finalOutputPath, vadModelPath;
+		std::int64_t durationTicks = 0;
+		const float* originalPcm = nullptr;
+		std::size_t originalSampleCount = 0;
+		IMFSourceReader* sourceReader = nullptr;
+		bool vadEnabled = false, verifyAudio = true, translate = false;
+		std::uint32_t language = 0;
+		VulkanOutputCoordinator::OutputFormat format = VulkanOutputCoordinator::OutputFormat::None;
+		int outputFormatValue = 0;
+		std::uint32_t classicThreads = 0, classicDevice = 0xFFFFFFFFu;
+		std::uint32_t ggufThreads = 0, ggufDevice = 0xFFFFFFFFu;
+		std::uint64_t jobId = 0;
+	};
+
+	struct Result
+	{
+		Outcome outcome = Outcome::Failed;
+		HRESULT code = E_FAIL;
+		std::wstring skipReason, notes, errorMessage;
+		std::size_t outputUnits = 0;
+		std::int64_t mediaDuration = 0;
+		bool usedVulkan = false;
+	};
+
+	inline void appendNote( std::wstring& target, const std::wstring& value )
+	{
+		if( value.empty() ) return;
+		if( !target.empty() ) target += L"\n";
+		target += value;
+	}
+
+	inline HRESULT fail( Result& result, HRESULT hr, const std::wstring& message = L"Vulkan execution failed." )
+	{
+		result.outcome = Outcome::Failed;
+		result.code = FAILED( hr ) ? hr : E_FAIL;
+		result.errorMessage = message;
+		return result.code;
+	}
+
+	inline HRESULT unsupported( Result& result, const std::wstring& reason )
+	{
+		result.outcome = Outcome::Unsupported;
+		result.code = S_FALSE;
+		result.skipReason = reason;
+		return S_FALSE;
+	}
+
+	inline HRESULT cancelled( Result& result, bool usedVulkan )
+	{
+		result.outcome = Outcome::Cancelled;
+		result.code = S_OK;
+		result.usedVulkan = usedVulkan;
+		return S_OK;
+	}
+
+	inline HRESULT applicationDirectory( std::wstring& directory )
+	{
+		std::vector<wchar_t> path( 32768, L'\0' );
+		const DWORD length = GetModuleFileNameW( nullptr, path.data(), static_cast<DWORD>( path.size() ) );
+		if( length == 0 )
+		{
+			DWORD error = GetLastError();
+			if( error == ERROR_SUCCESS ) error = ERROR_GEN_FAILURE;
+			return HRESULT_FROM_WIN32( error );
+		}
+		if( length >= path.size() )
+			return HRESULT_FROM_WIN32( ERROR_INSUFFICIENT_BUFFER );
+		const std::wstring fullPath( path.data(), length );
+		const std::size_t separator = fullPath.find_last_of( L"\\/" );
+		if( separator == std::wstring::npos ) return E_UNEXPECTED;
+		directory.assign( fullPath.data(), separator );
+		return S_OK;
+	}
+
+	// All backend orchestration is synchronous and WTL-independent. The job
+	// services own the source reader, PCM buffer, review host, callbacks and
+	// staging writer until TranscriptionJobRunner releases resources after commit.
+	inline HRESULT run( const Request& request, VulkanExecutionHost& executionHost,
+		VulkanJobServices& jobServices, Result& result )
+	{
+		result = Result{};
+		result.mediaDuration = request.durationTicks;
+		try
+		{
+			const CancellationToken& cancellation = jobServices.cancellationToken();
+			if( cancellation.requested() ) return cancelled( result, false );
+
+			std::uint32_t magic = 0;
+			{
+				CAtlFile modelFile;
+				HRESULT hr = modelFile.Create(
+					request.modelPath.c_str(), GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING );
+				if( FAILED( hr ) ) return fail( result, hr, L"The Vulkan model file could not be opened." );
+				DWORD bytesRead = 0;
+				hr = modelFile.Read( &magic, sizeof( magic ), bytesRead );
+				if( FAILED( hr ) ) return fail( result, hr, L"The Vulkan model header could not be read." );
+				if( bytesRead != sizeof( magic ) )
+					return fail( result, HRESULT_FROM_WIN32( ERROR_HANDLE_EOF ), L"The Vulkan model header is incomplete." );
+			}
+
+			const bool requiresBuiltinOutput = VulkanOutputCoordinator::requiresBuiltinOutput( request.format );
+			const VulkanCli::Route route = VulkanCli::route( magic, requiresBuiltinOutput );
+			if( route == VulkanCli::Route::Builtin )
+				return unsupported( result, requiresBuiltinOutput
+					? L"word alignment uses the built-in engine" : L"unknown model header" );
+			const bool gguf = route == VulkanCli::Route::Gguf;
+
+			std::wstring appDirectory = request.applicationDirectory;
+			if( appDirectory.empty() )
+			{
+				const HRESULT hr = applicationDirectory( appDirectory );
+				if( FAILED( hr ) ) return fail( result, hr, L"The application directory could not be resolved." );
+			}
+			std::wstring executablePath, verificationReason;
+			if( !WindowsVulkanEngineLocator::findInDirectory(
+				appDirectory, gguf, executablePath, verificationReason ) )
+				return unsupported( result, verificationReason.empty()
+					? ( gguf ? L"GGUF Vulkan engine is not installed." : L"classic Vulkan engine is not installed." )
+					: verificationReason );
+
+			if( request.vadEnabled && ( request.originalPcm == nullptr || request.originalSampleCount == 0 ) )
+				return fail( result, E_INVALIDARG, L"VAD requires a decoded PCM audio buffer." );
+			if( request.originalPcm != nullptr && request.originalSampleCount == 0 )
+				return fail( result, E_INVALIDARG, L"The decoded PCM audio buffer is empty." );
+
+			VulkanAudioPreparation::Request audioRequest;
+			audioRequest.enabled = request.vadEnabled;
+			audioRequest.modelPath = request.vadModelPath;
+			audioRequest.samples = request.originalPcm;
+			audioRequest.sampleCount = request.originalSampleCount;
+			VulkanAudioPreparation::Services audioServices;
+			audioServices.detectSpeech = []( const std::wstring& modelPath, const float* samples,
+				std::size_t count, std::vector<SpeechRegion>& regions, std::wstring& error,
+				const CancellationToken& token ) -> HRESULT
+			{
+				return detectSileroSpeech( modelPath.c_str(), samples, count, regions, error, token.nativeFlag() );
+			};
+			VulkanAudioPreparation::Result preparedAudio;
+			HRESULT hr = VulkanAudioPreparation::prepare(
+				audioRequest, cancellation, audioServices, preparedAudio );
+			if( FAILED( hr ) ) return fail( result, hr, L"Vulkan audio preparation failed." );
+			result.notes = preparedAudio.notes;
+			if( preparedAudio.cancelled || cancellation.requested() ) return cancelled( result, false );
+
+			std::vector<VadPlan::Chunk> plan = std::move( preparedAudio.timeline );
+			std::vector<SpeechRegion> detectedSpeech = std::move( preparedAudio.detectedSpeech );
+			const float* const wavSamples = preparedAudio.sampleData( request.originalPcm );
+			const std::size_t wavCount = preparedAudio.sampleCount( request.originalSampleCount );
+
+			hr = executionHost.createAudioInputWorkspace();
+			if( FAILED( hr ) ) return fail( result, hr, L"The temporary Vulkan workspace could not be created." );
+			const std::wstring folderPath = executionHost.audioInputWorkspacePath() + L"\\";
+			const std::wstring wavPath = executionHost.audioInputWorkspaceFile( L"input.wav" );
+			jobServices.reportStage( BuiltinWhisperHostStage::PreparingAudio );
+
+			if( request.originalPcm != nullptr )
+			{
+				hr = VulkanAudioInput::Host::writeWavFromPcm( wavPath, wavSamples, wavCount, cancellation );
+				if( SUCCEEDED( hr ) ) (void)jobServices.reportProgress( 0.1 );
+			}
+			else
+			{
+				if( request.sourceReader == nullptr )
+					return fail( result, E_POINTER, L"The media source reader is unavailable for Vulkan WAV preparation." );
+				hr = VulkanAudioInput::Host::writeWavFromSourceReader(
+					wavPath, request.sourceReader, cancellation, request.durationTicks,
+					[&jobServices]( double fraction ) { (void)jobServices.reportProgress( 0.1 * fraction ); } );
+			}
+			if( FAILED( hr ) )
+			{
+				if( cancellation.requested() || hr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) )
+					return cancelled( result, true );
+				return fail( result, hr, L"The temporary WAV input for Vulkan could not be written." );
+			}
+			if( cancellation.requested() ) return cancelled( result, true );
+
+			VulkanCli::Options options;
+			options.executable = executablePath;
+			std::wstring modelArgument, inputArgument, outputArgument;
+			if( gguf )
+			{
+				const std::wstring listPath = executionHost.audioInputWorkspaceFile( L"input.list" );
+				CAtlFile list;
+				hr = list.Create( listPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, CREATE_NEW );
+				if( FAILED( hr ) ) return fail( result, hr, L"The GGUF input list could not be created." );
+				hr = list.Write( "input.wav\n", 10 );
+				if( FAILED( hr ) ) return fail( result, hr, L"The GGUF input list could not be written." );
+				hr = list.Flush();
+				if( FAILED( hr ) ) return fail( result, hr, L"The GGUF input list could not be flushed." );
+				hr = list.Close();
+				if( FAILED( hr ) ) return fail( result, hr, L"The GGUF input list could not be closed." );
+
+				if( !WindowsShortPath::toShortAnsiPath( request.modelPath, modelArgument ) )
+				{
+					const std::wstring aliasPath = executionHost.audioInputWorkspaceFile( L"model.gguf" );
+					if( !::CreateHardLinkW( aliasPath.c_str(), request.modelPath.c_str(),
+						static_cast<LPSECURITY_ATTRIBUTES>( nullptr ) ) )
+					{
+						DWORD error = GetLastError();
+						if( error == ERROR_SUCCESS ) error = ERROR_GEN_FAILURE;
+						if( error == ERROR_NOT_SAME_DEVICE || error == ERROR_INVALID_NAME ||
+							error == ERROR_FILENAME_EXCED_RANGE || error == ERROR_NOT_SUPPORTED ||
+							error == ERROR_TOO_MANY_LINKS )
+							return unsupported( result, L"The GGUF model cannot be given an ASCII alias on the temporary volume." );
+						return fail( result, HRESULT_FROM_WIN32( error ), L"The GGUF model alias could not be created." );
+					}
+					modelArgument = L"model.gguf";
+				}
+			}
+			else if( !WindowsShortPath::toShortAnsiPath( request.modelPath, modelArgument ) ||
+				!WindowsShortPath::toShortAnsiPath( wavPath, inputArgument ) ||
+				!WindowsShortPath::toShortAnsiPath( folderPath, outputArgument ) )
+				return unsupported( result, L"A usable ASCII short path is unavailable for the model or temporary files." );
+
+			options.model = std::move( modelArgument );
+			options.input = std::move( inputArgument );
+			options.outputPrefix = std::move( outputArgument );
+			if( !options.outputPrefix.empty() && options.outputPrefix.back() != L'\\' &&
+				options.outputPrefix.back() != L'/' ) options.outputPrefix.push_back( L'\\' );
+			options.outputPrefix += L"out";
+			options.language = VulkanCli::languageCode( request.language );
+			options.translate = request.translate;
+			options.wordLevel = false;
+			const std::uint32_t storedThreads = gguf ? request.ggufThreads : request.classicThreads;
+			options.threads = storedThreads <= 256u ? static_cast<int>( storedThreads ) : 0;
+			const std::uint32_t storedDevice = gguf ? request.ggufDevice : request.classicDevice;
+			options.device = storedDevice == 0xFFFFFFFFu ? -1 :
+				( storedDevice <= 127u ? static_cast<int>( storedDevice ) : -1 );
+
+			VulkanExecutionRequest executionRequest;
+			executionRequest.gguf = gguf;
+			executionRequest.vadEnabled = request.vadEnabled;
+			executionRequest.wavPath = wavPath;
+			executionRequest.sourcePath = request.sourcePath;
+			executionRequest.modelPath = request.modelPath;
+			executionRequest.finalOutputPath = request.finalOutputPath;
+			executionRequest.vadModelPath = request.vadModelPath;
+			executionRequest.executablePath = executablePath;
+			executionRequest.workingDirectory = folderPath;
+			executionRequest.outputPath = executionHost.audioInputWorkspaceFile( L"out.srt" );
+			executionRequest.options = options;
+			executionRequest.vadPlan = plan;
+			executionRequest.outputFormat = request.outputFormatValue;
+			executionRequest.jobId = request.jobId;
+
+			VulkanExecutionServices executionServices = jobServices.executionServices();
+			VulkanExecutionResult execution = executionHost.execute(
+				executionRequest, cancellation, executionServices );
+			VulkanOutputCoordinator::Request outputRequest;
+			outputRequest.format = request.format;
+			outputRequest.verifyAudio = request.verifyAudio;
+			outputRequest.sourceTicks = request.originalPcm != nullptr
+				? static_cast<std::uint64_t>( request.originalSampleCount ) * 10'000'000ULL / vadAudioSampleRate
+				: ( request.durationTicks > 0 ? static_cast<std::uint64_t>( request.durationTicks ) : 0 );
+			outputRequest.mediaDuration = request.durationTicks;
+			outputRequest.wavPath = wavPath;
+			outputRequest.vadTimeline = &plan;
+			outputRequest.originalPcm = request.originalPcm;
+			outputRequest.originalSampleCount = request.originalSampleCount;
+			outputRequest.detectedSpeech = &detectedSpeech;
+			outputRequest.preparationNotes = result.notes;
+
+			VulkanOutputCoordinator::Services outputServices = jobServices.outputServices();
+			VulkanOutputCoordinator::Result outputResult;
+			const HRESULT outputHr = VulkanOutputCoordinator::run(
+				execution, outputRequest, outputServices, outputResult );
+			result.notes = outputResult.notes;
+			result.skipReason = outputResult.skipReason;
+			result.outputUnits = outputResult.outputUnits;
+			result.mediaDuration = outputResult.mediaDuration;
+			result.usedVulkan = outputResult.usedVulkan;
+
+			switch( outputResult.disposition )
+			{
+			case VulkanOutputCoordinator::Disposition::Written:
+				if( FAILED( outputHr ) ) return fail( result, outputHr, L"The Vulkan transcript could not be written." );
+				result.outcome = Outcome::Succeeded;
+				result.code = S_OK;
+				return S_OK;
+			case VulkanOutputCoordinator::Disposition::UseBuiltin:
+				result.outcome = Outcome::Unsupported;
+				result.code = S_FALSE;
+				return S_FALSE;
+			case VulkanOutputCoordinator::Disposition::Cancelled:
+				result.outcome = Outcome::Cancelled;
+				result.code = S_OK;
+				return S_OK;
+			case VulkanOutputCoordinator::Disposition::Failed:
+				result.outcome = Outcome::Failed;
+				result.code = FAILED( outputHr ) ? outputHr : E_FAIL;
+				result.errorMessage = outputResult.skipReason.empty()
+					? L"Vulkan output processing failed." : outputResult.skipReason;
+				return result.code;
+			}
+			return fail( result, E_UNEXPECTED, L"Vulkan output processing returned an unknown disposition." );
+		}
+		catch( const std::bad_alloc& )
+		{
+			return fail( result, E_OUTOFMEMORY, L"Vulkan job orchestration ran out of memory." );
+		}
+		catch( ... )
+		{
+			return fail( result, E_FAIL, L"Vulkan job orchestration failed unexpectedly." );
+		}
+	}
+} }
