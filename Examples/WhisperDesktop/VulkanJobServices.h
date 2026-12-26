@@ -10,7 +10,7 @@
 #include "VulkanAudioInputHost.h"
 #include "VulkanExecutionHost.h"
 #include "VulkanOutputCoordinator.h"
-#include "VulkanTranscriptWriter.h"
+#include "TranscriptFileWriter.h"
 #include <atlbase.h>
 #include <atlfile.h>
 #include <atomic>
@@ -102,6 +102,18 @@ namespace WhisperDesktop
 			return events != nullptr ? static_cast<HRESULT>( events->onProgress( fraction ) ) : S_OK;
 		}
 	public:
+		static TranscriptSerializer::Format transcriptFormat( VulkanOutputCoordinator::OutputFormat format ) noexcept
+		{
+			switch( format )
+			{
+			case VulkanOutputCoordinator::OutputFormat::Text: return TranscriptSerializer::Format::Text;
+			case VulkanOutputCoordinator::OutputFormat::TextTimestamps: return TranscriptSerializer::Format::TextTimestamps;
+			case VulkanOutputCoordinator::OutputFormat::SubRip: return TranscriptSerializer::Format::SubRip;
+			case VulkanOutputCoordinator::OutputFormat::WebVtt: return TranscriptSerializer::Format::WebVtt;
+			default: return static_cast<TranscriptSerializer::Format>( 0xFF );
+			}
+		}
+
 		VulkanJobServices( IVulkanModelSession& modelSession, std::atomic<bool>& cancellationFlag,
 			IEngineExecutionEvents* events, std::uint64_t jobId, std::uint32_t language, bool translate )
 			: modelSession_( modelSession ), cancellationFlag_( cancellationFlag ),
@@ -124,6 +136,21 @@ namespace WhisperDesktop
 		void setProgressTicks( std::uint64_t ticks ) noexcept { progressTicks_ = ticks; }
 		void setAuditOutputPath( const std::wstring& path ) { reviewHost_->setAuditOutputPath( path ); }
 		void setTranscriptFile( CAtlFile& file ) noexcept { transcriptFile_ = &file; }
+		HRESULT writeSegments( const Whisper::sSegment* segments, std::size_t count,
+			TranscriptSerializer::Format format ) noexcept
+		{
+			return transcriptFile_ != nullptr
+				? TranscriptFileWriter::writeSegments( segments, count, *transcriptFile_, format )
+				: E_POINTER;
+		}
+		HRESULT writeWordSegments( const Whisper::sSegment* segments, std::size_t count,
+			const Whisper::sToken* tokens ) noexcept
+		{
+			return transcriptFile_ != nullptr
+				? TranscriptFileWriter::writeWordSegments( segments, count, tokens, *transcriptFile_ )
+				: E_POINTER;
+		}
+
 		std::shared_ptr<TranscriptionReviewHost> reviewSnapshot() const noexcept { return reviewHost_; }
 		void publishVerificationReview( const AudioVerify::Report& report,
 			const float* pcm, std::size_t sampleCount ) noexcept override
@@ -171,7 +198,7 @@ namespace WhisperDesktop
 				VulkanOutputCoordinator::OutputFormat format ) -> HRESULT
 			{
 				return transcriptFile != nullptr
-					? VulkanTranscriptWriter::write( cues.data(), cues.size(), *transcriptFile, format )
+					? TranscriptFileWriter::writeModelCues( cues.data(), cues.size(), *transcriptFile, transcriptFormat( format ) )
 					: E_POINTER;
 			};
 			return services;

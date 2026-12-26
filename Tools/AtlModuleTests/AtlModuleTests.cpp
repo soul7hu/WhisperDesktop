@@ -1656,6 +1656,41 @@ namespace
 			CHECK( serialized.find( "job-scoped transcript writer" ) != std::string::npos );
 			CHECK( output.writeTranscript( modelCues, WhisperDesktop::VulkanOutputCoordinator::OutputFormat::SubRip ) == E_HANDLE );
 			CHECK( output.writeTranscript( modelCues, WhisperDesktop::VulkanOutputCoordinator::OutputFormat::SubRipWords ) == E_INVALIDARG );
+
+			const std::wstring segmentPath = temp.file( L"vulkan-job-services-segments.srt" );
+			CAtlFile segmentFile;
+			CHECK( SUCCEEDED( segmentFile.Create(
+				segmentPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, CREATE_ALWAYS ) ) );
+			services.setTranscriptFile( segmentFile );
+			Whisper::sSegment segment{};
+			segment.text = "segment writer";
+			segment.time.begin.ticks = 0;
+			segment.time.end.ticks = 10'000'000;
+			CHECK( services.writeSegments( &segment, 1, WhisperDesktop::TranscriptSerializer::Format::SubRip ) == S_OK );
+			segmentFile.Close();
+			std::string segmentBytes;
+			CHECK( readFile( segmentPath, segmentBytes ) );
+			CHECK( segmentBytes.find( "segment writer" ) != std::string::npos );
+
+			const std::wstring wordPath = temp.file( L"vulkan-job-services-words.srt" );
+			CAtlFile wordFile;
+			CHECK( SUCCEEDED( wordFile.Create(
+				wordPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, CREATE_ALWAYS ) ) );
+			services.setTranscriptFile( wordFile );
+			Whisper::sToken token{};
+			token.text = " word";
+			token.time.begin.ticks = 0;
+			token.time.end.ticks = 10'000'000;
+			token.timeDtwStart.ticks = 0;
+			token.timeDtw.ticks = 10'000'000;
+			token.vlen = 1.0f;
+			segment.firstToken = 0;
+			segment.countTokens = 1;
+			CHECK( services.writeWordSegments( &segment, 1, &token ) == S_OK );
+			wordFile.Close();
+			std::string wordBytes;
+			CHECK( readFile( wordPath, wordBytes ) );
+			CHECK( wordBytes.find( "word" ) != std::string::npos );
 			if( output.reportVerifyingStage ) output.reportVerifyingStage();
 			CHECK( events.stage == WhisperDesktop::EngineExecutionStage::VerifyingAudio );
 			CHECK( !output.cancellation.requested() );

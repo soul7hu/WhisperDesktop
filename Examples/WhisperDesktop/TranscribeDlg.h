@@ -280,11 +280,7 @@ private:
 	void getThreadError();
 	void postJobStage( WPARAM stage ) noexcept;
 
-	static HRESULT writeTextFile( const Whisper::sSegment* const segments, const size_t length, CAtlFile& file, bool timestamps );
-	static HRESULT writeSubRip( const Whisper::sSegment* const segments, const size_t length, CAtlFile& file );
 	// [EXPERIMENTAL] word-level SubRip subtitles from the DTW token timestamps
-	static HRESULT writeSubRipWords( const Whisper::sSegment* const segments, const size_t length, const Whisper::sToken* const tokens, CAtlFile& file );
-	static HRESULT writeWebVTT( const Whisper::sSegment* const segments, const size_t length, CAtlFile& file );
 
 	static HRESULT __cdecl newSegmentCallbackStatic( Whisper::iContext* ctx, uint32_t n_new, void* user_data ) noexcept;
 	static HRESULT __cdecl encoderBeginCallback( Whisper::iContext* ctx, void* user_data ) noexcept;
