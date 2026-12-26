@@ -4645,80 +4645,28 @@ HRESULT TranscribeDlg::writeSubRip( const sSegment* const segments, const size_t
 
 HRESULT TranscribeDlg::writeSubRipWords( const sSegment* const segments, const size_t length, const Whisper::sToken* const tokens, CAtlFile& file )
 {
-	using namespace Whisper;
+	using namespace WhisperDesktop::TranscriptSerializer;
 	CHECK( writeUtf8Bom( file ) );
 	uint32_t cue = 0;
-	for( size_t i = 0; i < length; i++ )
-	{
-		const sSegment& seg = segments[ i ];
-		CStringA wordText;
-		const sToken* wordFirst = nullptr;
-		const sToken* wordLast = nullptr;
-		uint64_t totalFallbackWeight = 0;
-		for( uint32_t j = 0; j < seg.countTokens; j++ )
+	HRESULT writeResult = S_OK;
+	const bool complete = forEachWordCue( segments, length, tokens,
+		[&]( const WordCueView& word ) -> bool
 		{
-			const sToken& token = tokens[ seg.firstToken + j ];
-			if( ( token.flags & eTokenFlags::Special ) || nullptr == token.text ) continue;
-			const uint64_t weight = WhisperDesktop::Dtw::fallbackTokenWeight( token.vlen, token.text );
-			if( weight > UINT64_MAX - totalFallbackWeight )
-				totalFallbackWeight = UINT64_MAX;
-			else
-				totalFallbackWeight += weight;
-		}
-		if( 0 == totalFallbackWeight )
-			totalFallbackWeight = 1;
-
-		uint64_t wordFallbackOffset = 0;
-		uint64_t wordFallbackWeight = 0;
-		auto emitWord = [&]() -> HRESULT
-		{
-			if( nullptr == wordFirst || nullptr == wordLast || wordText.IsEmpty() ) return S_OK;
-			const uint64_t weight = wordFallbackWeight ? wordFallbackWeight : 1;
-			WhisperDesktop::Dtw::WordInterval interval;
-			if( WhisperDesktop::Dtw::resolveWordIntervalPreservingText(
-				wordFirst->timeDtwStart.ticks, wordLast->timeDtw.ticks,
-				wordFirst->time.begin.ticks, wordLast->time.end.ticks,
-				seg.time.begin.ticks, seg.time.end.ticks,
-				wordFallbackOffset, weight, totalFallbackWeight, interval ) )
-			{
-				CStringA line;
-				line.Format( "%u\r\n", cue + 1 );
-				printTime( line, sTimeSpan{ interval.startTicks }, true );
-				line += " --> ";
-				printTime( line, sTimeSpan{ interval.endTicks }, true );
-				line += "\r\n";
-				line += skipBlank( wordText );
-				line += "\r\n\r\n";
-				CHECK( write( file, line ) );
-				cue++;
-			}
-			if( wordFallbackOffset > totalFallbackWeight || weight > totalFallbackWeight - wordFallbackOffset )
-				wordFallbackOffset = totalFallbackWeight;
-			else
-				wordFallbackOffset += weight;
-			wordFallbackWeight = 0;
-			wordText.Empty(); wordFirst = nullptr; wordLast = nullptr;
-			return S_OK;
-		};
-		for( uint32_t j = 0; j < seg.countTokens; j++ )
-		{
-			const sToken& token = tokens[ seg.firstToken + j ];
-			if( ( token.flags & eTokenFlags::Special ) || nullptr == token.text ) continue;
-			const bool startsWord = nullptr == wordFirst || token.text[ 0 ] == ' ' ||
-				WhisperDesktop::Dtw::startsWithCjkCodePoint( token.text );
-			if( startsWord && nullptr != wordFirst ) CHECK( emitWord() );
-			if( nullptr == wordFirst ) wordFirst = &token;
-			wordLast = &token;
-			const uint64_t weight = WhisperDesktop::Dtw::fallbackTokenWeight( token.vlen, token.text );
-			if( weight > UINT64_MAX - wordFallbackWeight )
-				wordFallbackWeight = UINT64_MAX;
-			else
-				wordFallbackWeight += weight;
-			wordText += token.text;
-		}
-		CHECK( emitWord() );
-	}
-	return S_OK;
+			CStringA line;
+			line.Format( "%u\r\n", cue + 1 );
+			printTime( line, Whisper::sTimeSpan{ word.begin }, true );
+			line += " --> ";
+			printTime( line, Whisper::sTimeSpan{ word.end }, true );
+			line += "\r\n";
+			line.Append( word.text.data(), static_cast<int>( word.text.size() ) );
+			line += "\r\n\r\n";
+			writeResult = file.Write( cstr( line ), static_cast<DWORD>( line.GetLength() ) );
+			if( FAILED( writeResult ) )
+				return false;
+			++cue;
+			return true;
+		} );
+	return complete ? S_OK : ( FAILED( writeResult ) ? writeResult : E_FAIL );
 }
 
 HRESULT TranscribeDlg::writeWebVTT( const sSegment* const segments, const size_t length, CAtlFile& file )

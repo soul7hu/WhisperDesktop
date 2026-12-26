@@ -4,6 +4,9 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <limits>
+#include "../../Whisper/API/TranscribeStructs.h"
+#include "../../Whisper/Whisper/DtwWordTiming.h"
 #include "TranscriptModel.h"
 
 namespace WhisperDesktop { namespace TranscriptSerializer
@@ -218,6 +221,94 @@ namespace WhisperDesktop { namespace TranscriptSerializer
 			};
 		};
 		return detail::writeRange( count, format, cueAt, sink );
+	}
+
+	// Word-level SubRip preparation. Grouping and timing are portable; the host
+	// retains BOM/file writes and the established Windows timestamp formatter.
+	struct WordCueView
+	{
+		std::uint64_t begin;
+		std::uint64_t end;
+		std::string_view text;
+	};
+
+	template<class Segment, class Token, class Sink>
+	inline bool forEachWordCue(
+		const Segment* segments, std::size_t segmentCount,
+		const Token* tokens, Sink&& sink )
+	{
+		if( segmentCount != 0 && ( segments == nullptr || tokens == nullptr ) )
+			return false;
+		for( std::size_t i = 0; i < segmentCount; ++i )
+		{
+			const Segment& segment = segments[ i ];
+			std::uint64_t totalFallbackWeight = 0;
+			for( std::uint32_t j = 0; j < segment.countTokens; ++j )
+			{
+				const Token& token = tokens[ segment.firstToken + j ];
+				if( ( token.flags & Whisper::eTokenFlags::Special ) || token.text == nullptr )
+					continue;
+				const std::uint64_t weight = Dtw::fallbackTokenWeight( token.vlen, token.text );
+				totalFallbackWeight = weight > ( std::numeric_limits<std::uint64_t>::max )() - totalFallbackWeight
+					? ( std::numeric_limits<std::uint64_t>::max )() : totalFallbackWeight + weight;
+			}
+			if( totalFallbackWeight == 0 )
+				totalFallbackWeight = 1;
+
+			std::uint64_t wordFallbackOffset = 0;
+			std::uint64_t wordFallbackWeight = 0;
+			std::string wordText;
+			const Token* wordFirst = nullptr;
+			const Token* wordLast = nullptr;
+			auto emitWord = [&]() -> bool
+			{
+				if( wordFirst == nullptr || wordLast == nullptr || wordText.empty() )
+					return true;
+				const std::uint64_t weight = wordFallbackWeight ? wordFallbackWeight : 1;
+				Dtw::WordInterval interval;
+				if( Dtw::resolveWordIntervalPreservingText(
+					wordFirst->timeDtwStart.ticks, wordLast->timeDtw.ticks,
+					wordFirst->time.begin.ticks, wordLast->time.end.ticks,
+					segment.time.begin.ticks, segment.time.end.ticks,
+					wordFallbackOffset, weight, totalFallbackWeight, interval ) )
+				{
+					const std::string_view text = detail::skipLeadingSpaceAndTab( wordText );
+					if( !sink( WordCueView{ interval.startTicks, interval.endTicks, text } ) )
+						return false;
+				}
+				if( wordFallbackOffset > totalFallbackWeight ||
+					weight > totalFallbackWeight - wordFallbackOffset )
+					wordFallbackOffset = totalFallbackWeight;
+				else
+					wordFallbackOffset += weight;
+				wordFallbackWeight = 0;
+				wordText.clear();
+				wordFirst = nullptr;
+				wordLast = nullptr;
+				return true;
+			};
+
+			for( std::uint32_t j = 0; j < segment.countTokens; ++j )
+			{
+				const Token& token = tokens[ segment.firstToken + j ];
+				if( ( token.flags & Whisper::eTokenFlags::Special ) || token.text == nullptr )
+					continue;
+				const bool startsWord = wordFirst == nullptr || token.text[ 0 ] == ' ' ||
+					Dtw::startsWithCjkCodePoint( token.text );
+				if( startsWord && wordFirst != nullptr && !emitWord() )
+					return false;
+				if( wordFirst == nullptr )
+					wordFirst = &token;
+				wordLast = &token;
+				const std::uint64_t weight = Dtw::fallbackTokenWeight( token.vlen, token.text );
+				wordFallbackWeight = weight > ( std::numeric_limits<std::uint64_t>::max )() - wordFallbackWeight
+					? ( std::numeric_limits<std::uint64_t>::max )() : wordFallbackWeight + weight;
+				wordText += token.text;
+			}
+			if( !emitWord() )
+				return false;
+		}
+		return true;
 	}
 
 } }
