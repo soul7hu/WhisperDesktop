@@ -2106,6 +2106,22 @@ namespace
 		expectProcessFailure( S_FALSE, 0, E_ABORT );
 		expectProcessFailure( S_OK, 7, E_FAIL );
 
+		// A successful child process with a failed output read/parser is also a
+		// hard failure; neither review nor the writer may run and no fallback is allowed.
+		VulkanExecutionResult unreadableExecution = ordinaryExecution;
+		unreadableExecution.processCode = S_OK;
+		unreadableExecution.exitCode = 0;
+		unreadableExecution.outputCode = E_ACCESSDENIED;
+		int unreadableWrites = 0;
+		VulkanOutputCoordinator::Services unreadableServices;
+		unreadableServices.writeTranscript = [&]( const std::vector<VulkanOutputReview::Cue>&,
+			VulkanOutputCoordinator::OutputFormat ) { ++unreadableWrites; return S_OK; };
+		VulkanOutputCoordinator::Result unreadableResult;
+		CHECK( VulkanOutputCoordinator::run( unreadableExecution, ordinaryRequest,
+			unreadableServices, unreadableResult ) == E_ACCESSDENIED );
+		CHECK( unreadableResult.disposition == VulkanOutputCoordinator::Disposition::Failed );
+		CHECK( unreadableResult.code == E_ACCESSDENIED && unreadableWrites == 0 );
+
 		CHECK( VulkanOutputCoordinator::requiresBuiltinOutput(
 			VulkanOutputCoordinator::OutputFormat::SubRipWords ) );
 		CHECK( !VulkanOutputCoordinator::requiresBuiltinOutput(

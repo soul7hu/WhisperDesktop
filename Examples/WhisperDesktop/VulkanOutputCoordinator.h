@@ -167,6 +167,15 @@ namespace WhisperDesktop { namespace VulkanOutputCoordinator
 		if( processHr == S_FALSE ) return fail( result, E_ABORT );
 		if( FAILED( processHr ) ) return fail( result, processHr );
 		if( processHr != S_OK || exitCode != 0 ) return fail( result, E_FAIL );
+		// The engine process succeeded, but the engine-specific output reader or
+		// parser did not. This is a real I/O/protocol failure, not unsupported
+		// capability and must never be converted into built-in fallback.
+		if( FAILED( readHr ) )
+		{
+			if( !execution.diagnosticTail.empty() )
+				appendNotes( result.notes, diagnosticText( execution.diagnosticTail.back() ) );
+			return fail( result, readHr );
+		}
 
 		// Preserve the legacy audioVerify=0 repeat guard and missing-output guard.
 		// These checks precede timeline remapping and never trigger a WAV reload.
@@ -175,33 +184,6 @@ namespace WhisperDesktop { namespace VulkanOutputCoordinator
 		{
 			return useBuiltin( result, execution.cues.empty()
 				? L"missing or invalid Vulkan segments" : L"repeating Vulkan subtitles" );
-		}
-
-		if( FAILED( readHr ) )
-		{
-			std::wstring reason;
-			if( !execution.skipReason.empty() )
-				reason = execution.skipReason;
-			else if( FAILED( processHr ) )
-			{
-				wchar_t text[ 96 ]{};
-				swprintf_s( text, L"the Vulkan tool could not be started (error 0x%08X)",
-					static_cast<unsigned>( processHr ) );
-				reason = text;
-			}
-			else
-			{
-				wchar_t text[ 96 ]{};
-				swprintf_s( text, L"the Vulkan engine failed (exit code %u)",
-					static_cast<unsigned>( exitCode ) );
-				reason = text;
-			}
-			if( !execution.diagnosticTail.empty() )
-			{
-				if( !reason.empty() ) reason += L": ";
-				reason += diagnosticText( execution.diagnosticTail.back() );
-			}
-			return useBuiltin( result, std::move( reason ) );
 		}
 
 		VulkanOutputReview::Request reviewRequest;
