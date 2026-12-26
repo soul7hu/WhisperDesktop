@@ -74,6 +74,11 @@ namespace WhisperDesktop { namespace VulkanAudioVerification
 		// Keep the cheap text-only scan ahead of any second audio read.
 		const auto suspects = AudioVerify::findSuspects( cues, nullptr, request.sourceTicks );
 		if( suspects.empty() ) return S_OK;
+		if( services.cancellationRequested && services.cancellationRequested() )
+		{
+			result.cancelled = true;
+			return S_OK;
+		}
 
 		const float* auditPcm = request.originalPcm;
 		std::size_t auditSamples = request.originalSampleCount;
@@ -87,6 +92,14 @@ namespace WhisperDesktop { namespace VulkanAudioVerification
 				auditPcm = loadedPcm.data();
 				auditSamples = loadedPcm.size();
 			}
+		}
+
+		// A cancel that arrived during the WAV reload must stop before re-decode
+		// or review publication.
+		if( services.cancellationRequested && services.cancellationRequested() )
+		{
+			result.cancelled = true;
+			return S_OK;
 		}
 
 		if( auditPcm == nullptr || auditSamples == 0 )

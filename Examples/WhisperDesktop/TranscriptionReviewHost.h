@@ -182,7 +182,8 @@ namespace WhisperDesktop
 
 		HRESULT persistAuditReport( const AudioVerify::Report& report ) noexcept override
 		{
-			if( ( report.entries.empty() && !report.verificationFailed && !report.audioNotChecked ) ||
+			if( ( report.entries.empty() && !report.verificationFailed && !report.audioNotChecked &&
+				!report.tooBroken && !report.unresolved && !report.decoderUnavailable ) ||
 				auditOutputPath_.empty() )
 				return S_FALSE;
 

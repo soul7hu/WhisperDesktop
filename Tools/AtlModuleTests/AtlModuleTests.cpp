@@ -27,6 +27,7 @@
 #include "../../Examples/WhisperDesktop/VulkanAudioInputHost.h"
 #include "../../Examples/WhisperDesktop/TranscriptionReviewHost.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioVerificationHost.h"
+#include "../../Examples/WhisperDesktop/GgufCli.h"
 #include <mfapi.h>
 #include <mfreadwrite.h>
 #include "../../Examples/WhisperDesktop/BuiltinWhisperAudioBuffer.h"
@@ -1151,6 +1152,31 @@ namespace
 		host.publishVerificationReview( notice, nullptr, 0 );
 		CHECK( host.items().size() == 3 );
 		CHECK( host.items()[2].kind == AudioReviewKind::VerificationNotice );
+		CHECK( host.persistAuditReport( notice ) == S_OK );
+
+		AudioVerify::Report unresolvedNotice;
+		unresolvedNotice.suspects = 1;
+		unresolvedNotice.unresolved = true;
+		unresolvedNotice.statusReason = "the suspicious span could not be resolved";
+		host.publishVerificationReview( unresolvedNotice, nullptr, 0 );
+		CHECK( host.items().size() == 4 && host.items()[3].kind == AudioReviewKind::VerificationNotice );
+		CHECK( host.persistAuditReport( unresolvedNotice ) == S_OK );
+
+		AudioVerify::Report tooBrokenNotice;
+		tooBrokenNotice.suspects = 1;
+		tooBrokenNotice.tooBroken = true;
+		tooBrokenNotice.statusReason = "too many suspicious spans";
+		host.publishVerificationReview( tooBrokenNotice, nullptr, 0 );
+		CHECK( host.items().size() == 5 && host.items()[4].kind == AudioReviewKind::VerificationNotice );
+		CHECK( host.persistAuditReport( tooBrokenNotice ) == S_OK );
+
+		AudioVerify::Report decoderNotice;
+		decoderNotice.suspects = 1;
+		decoderNotice.decoderUnavailable = true;
+		decoderNotice.statusReason = "the decoder is unavailable";
+		host.publishVerificationReview( decoderNotice, nullptr, 0 );
+		CHECK( host.items().size() == 6 && host.items()[5].kind == AudioReviewKind::VerificationNotice );
+		CHECK( host.persistAuditReport( decoderNotice ) == S_OK );
 
 		const std::wstring folder = host.folder();
 		const std::wstring clipA = host.items()[0].audioAPath;
@@ -1168,6 +1194,7 @@ namespace
 		{
 			int published = 0, persisted = 0;
 			bool lastAudioNotChecked = false;
+			HRESULT persistResult = S_OK;
 			void publishVerificationReview( const AudioVerify::Report& report,
 				const float*, std::size_t ) noexcept override
 			{
@@ -1179,7 +1206,7 @@ namespace
 			HRESULT persistAuditReport( const AudioVerify::Report& ) noexcept override
 			{
 				++persisted;
-				return S_OK;
+				return persistResult;
 			}
 		};
 
@@ -1233,6 +1260,7 @@ namespace
 			request.sourceTicks = 30'000'000;
 			request.wavPath = L"missing-source.wav";
 			ReviewSink review;
+			review.persistResult = E_FAIL;
 			VulkanAudioVerification::Services services;
 			services.readWavSamples = []( const std::wstring&, std::vector<float>& ) { return E_FAIL; };
 			services.hasRepeatingCues = []( const std::vector<VulkanCli::Cue>& ) { return true; };
@@ -1242,6 +1270,7 @@ namespace
 			CHECK( result.fallback );
 			CHECK( result.fallbackReason == L"repeating Vulkan subtitles, and the audio is unavailable to check them" );
 			CHECK( review.published == 1 && review.persisted == 1 && review.lastAudioNotChecked );
+			CHECK( result.notes.find( L"Warning: audio-verification details" ) != std::wstring::npos );
 		}
 
 		// Unresolved repeated text falls back only when the repeat guard still sees a loop.
@@ -1328,6 +1357,76 @@ namespace
 			CHECK( result.cancelled && !result.fallback );
 			CHECK( review.published == 0 && review.persisted == 0 );
 		}
+		// Cancellation arriving during the source-WAV read stops before the verifier.
+		{
+			auto cues = repeatedCues();
+			VulkanAudioVerification::Request request;
+			request.enabled = true;
+			request.sourceTicks = 30'000'000;
+			request.wavPath = L"source.wav";
+			bool cancelled = false;
+			int verifies = 0;
+			ReviewSink review;
+			VulkanAudioVerification::Services services;
+			services.readWavSamples = [&]( const std::wstring&, std::vector<float>& loaded )
+			{
+				loaded = pcm;
+				cancelled = true;
+				return S_OK;
+			};
+			services.cancellationRequested = [&] { return cancelled; };
+			services.verify = [&]( std::vector<VulkanCli::Cue>&, const float*, std::size_t,
+				const std::vector<SpeechRegion>* )
+			{
+				++verifies;
+				return AudioVerify::Report{};
+			};
+			services.hasRepeatingCues = []( const std::vector<VulkanCli::Cue>& ) { return true; };
+			services.review = &review;
+			VulkanAudioVerification::Result result;
+			CHECK( VulkanAudioVerification::run( cues, request, services, result ) == S_OK );
+			CHECK( result.cancelled && !result.fallback );
+			CHECK( verifies == 0 && review.published == 0 && review.persisted == 0 );
+		}
+
+		// The actual legacy Vulkan repeat predicate, not the broader audio-suspect scan,
+		// remains the gate for switching engines after an unresolved verification.
+		{
+			std::vector<VulkanCli::Cue> cues;
+			for( std::uint64_t i = 0; i < 4; ++i )
+			{
+				VulkanCli::Cue cue;
+				cue.begin = i * 10'000'000;
+				cue.end = cue.begin + 5'000'000;
+				cue.text = "This is a repeated subtitle line.";
+				cues.push_back( std::move( cue ) );
+			}
+			VulkanAudioVerification::Request request;
+			request.enabled = true;
+			request.sourceTicks = 40'000'000;
+			request.originalPcm = pcm.data();
+			request.originalSampleCount = pcm.size();
+			ReviewSink review;
+			VulkanAudioVerification::Services services;
+			services.verify = []( std::vector<VulkanCli::Cue>&, const float*, std::size_t,
+				const std::vector<SpeechRegion>* )
+			{
+				AudioVerify::Report report;
+				report.suspects = 1;
+				report.unresolved = true;
+				return report;
+			};
+			services.hasRepeatingCues = []( const std::vector<VulkanCli::Cue>& values )
+			{
+				return VulkanCli::repeating( values );
+			};
+			services.review = &review;
+			VulkanAudioVerification::Result result;
+			CHECK( VulkanAudioVerification::run( cues, request, services, result ) == S_OK );
+			CHECK( result.fallback );
+			CHECK( review.published == 1 && review.persisted == 0 );
+		}
+
 	}
 
 	void testVulkanExecutionHost( const TempDirectory& temp )

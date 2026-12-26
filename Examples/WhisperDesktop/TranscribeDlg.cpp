@@ -3221,7 +3221,7 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 		executionRequest, CancellationToken( transcribeArgs.cancelRequested ), executionServices );
 	if( !execution.notes.empty() )
 	{
-		if( !notes.IsEmpty() ) notes += L"\\n";
+		if( !notes.IsEmpty() ) notes += L"\n";
 		notes += CString( execution.notes.c_str() );
 	}
 	if( !execution.skipReason.empty() )
@@ -3334,11 +3334,17 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	if( verification.fallback )
 	{
 		transcribeArgs.vulkanSkipReason = CString( verification.fallbackReason.c_str() );
+		if( !verification.notes.empty() )
+		{
+			if( !transcribeArgs.vulkanSkipReason.IsEmpty() )
+				transcribeArgs.vulkanSkipReason += L"\n";
+			transcribeArgs.vulkanSkipReason += CString( verification.notes.c_str() );
+		}
 		return S_FALSE;
 	}
 	if( !verification.notes.empty() )
 	{
-		if( !notes.IsEmpty() ) notes += L"\\n";
+		if( !notes.IsEmpty() ) notes += L"\n";
 		notes += CString( verification.notes.c_str() );
 	}
 
