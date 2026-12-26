@@ -16,6 +16,7 @@
 #include "../../Examples/WhisperDesktop/WavChunk.h"
 #include "../../Examples/WhisperDesktop/OutputTransaction.h"
 #include "../../Examples/WhisperDesktop/TranscriptionJobHost.h"
+#include "../../Examples/WhisperDesktop/TranscriptionAudioInputHost.h"
 #include "../../Examples/WhisperDesktop/ChunkPlan.h"
 #include "../../Examples/WhisperDesktop/ExternalProcessRunner.h"
 #include "../../Examples/WhisperDesktop/WindowsShortPath.h"
@@ -39,6 +40,9 @@
 		mutable CComPtr<IMFSourceReader> sourceReader;
 		HRESULT getReaderResult = S_OK;
 		mutable int getReaderCalls = 0;
+		int* destroyed = nullptr;
+
+		~TestWhisperAudioReader() { if( destroyed != nullptr ) ++*destroyed; }
 
 		BEGIN_COM_MAP( TestWhisperAudioReader )
 			COM_INTERFACE_ENTRY( Whisper::iAudioReader )
@@ -62,6 +66,89 @@
 			return sourceReader.CopyTo( reader );
 		}
 		HRESULT requestedStereo() const override { return S_OK; }
+	};
+
+	struct TestWhisperAudioBuffer : public CComObjectRootEx<CComMultiThreadModel>, public Whisper::iAudioBuffer
+	{
+		std::vector<float> samples{ 0.25f, -0.25f, 0.5f };
+		int* destroyed = nullptr;
+
+		BEGIN_COM_MAP( TestWhisperAudioBuffer )
+			COM_INTERFACE_ENTRY( Whisper::iAudioBuffer )
+		END_COM_MAP()
+
+		~TestWhisperAudioBuffer() { if( destroyed != nullptr ) ++*destroyed; }
+		uint32_t countSamples() const override { return static_cast<uint32_t>( samples.size() ); }
+		const float* getPcmMono() const override { return samples.data(); }
+		const float* getPcmStereo() const override { return nullptr; }
+		HRESULT getTime( int64_t& time ) const override { time = 0; return S_OK; }
+	};
+
+	struct TestWhisperMediaFoundation : public CComObjectRootEx<CComMultiThreadModel>, public Whisper::iMediaFoundation
+	{
+		Whisper::iAudioReader* reader = nullptr; // Borrowed test fixture; returned interfaces are AddRef'd.
+		Whisper::iAudioBuffer* buffer = nullptr;
+		HRESULT openResult = S_OK;
+		HRESULT loadResult = S_OK;
+		mutable int openCalls = 0;
+		mutable int loadCalls = 0;
+		mutable std::wstring lastOpenPath;
+		mutable std::wstring lastLoadPath;
+		mutable bool lastOpenStereo = false;
+		mutable bool lastLoadStereo = false;
+		int* destroyed = nullptr;
+
+		BEGIN_COM_MAP( TestWhisperMediaFoundation )
+			COM_INTERFACE_ENTRY( Whisper::iMediaFoundation )
+		END_COM_MAP()
+
+		~TestWhisperMediaFoundation() { if( destroyed != nullptr ) ++*destroyed; }
+
+		HRESULT loadAudioFile( LPCTSTR path, bool stereo, Whisper::iAudioBuffer** output ) const override
+		{
+			if( output == nullptr )
+				return E_POINTER;
+			*output = nullptr;
+			++loadCalls;
+			lastLoadPath = path != nullptr ? path : L"";
+			lastLoadStereo = stereo;
+			if( FAILED( loadResult ) )
+				return loadResult;
+			if( buffer == nullptr )
+				return E_POINTER;
+			buffer->AddRef();
+			*output = buffer;
+			return loadResult;
+		}
+
+		HRESULT openAudioFile( LPCTSTR path, bool stereo, Whisper::iAudioReader** output ) override
+		{
+			if( output == nullptr )
+				return E_POINTER;
+			*output = nullptr;
+			++openCalls;
+			lastOpenPath = path != nullptr ? path : L"";
+			lastOpenStereo = stereo;
+			if( FAILED( openResult ) )
+				return openResult;
+			if( reader == nullptr )
+				return E_POINTER;
+			reader->AddRef();
+			*output = reader;
+			return openResult;
+		}
+
+		HRESULT loadAudioFileData( const void*, uint64_t, bool, Whisper::iAudioReader** output ) const override
+		{
+			if( output != nullptr ) *output = nullptr;
+			return E_NOTIMPL;
+		}
+		HRESULT listCaptureDevices( Whisper::pfnFoundCaptureDevices, void* ) override { return E_NOTIMPL; }
+		HRESULT openCaptureDevice( LPCTSTR, const Whisper::sCaptureParams&, Whisper::iAudioCapture** output ) override
+		{
+			if( output != nullptr ) *output = nullptr;
+			return E_NOTIMPL;
+		}
 	};
 
 #include "../../Examples/WhisperDesktop/BuiltinWhisperParams.h"
@@ -1943,6 +2030,87 @@ void testWavChunk( const TempDirectory& temp )
 	}
 
 
+	void testTranscriptionAudioInputHost()
+	{
+		using WhisperDesktop::TranscriptionAudioInputHost;
+		int readerDestroyed = 0, bufferDestroyed = 0, mediaFoundationDestroyed = 0;
+		CComObject<TestWhisperAudioReader>* rawReader = nullptr;
+		CHECK( SUCCEEDED( CComObject<TestWhisperAudioReader>::CreateInstance( &rawReader ) ) );
+		if( rawReader == nullptr )
+			return;
+		rawReader->AddRef();
+		rawReader->destroyed = &readerDestroyed;
+		CComPtr<Whisper::iAudioReader> reader;
+		reader.Attach( rawReader );
+
+		CComObject<TestWhisperAudioBuffer>* rawBuffer = nullptr;
+		CHECK( SUCCEEDED( CComObject<TestWhisperAudioBuffer>::CreateInstance( &rawBuffer ) ) );
+		if( rawBuffer == nullptr )
+			return;
+		rawBuffer->AddRef();
+		rawBuffer->destroyed = &bufferDestroyed;
+		CComPtr<Whisper::iAudioBuffer> buffer;
+		buffer.Attach( rawBuffer );
+
+		CComObject<TestWhisperMediaFoundation>* rawMediaFoundation = nullptr;
+		CHECK( SUCCEEDED( CComObject<TestWhisperMediaFoundation>::CreateInstance( &rawMediaFoundation ) ) );
+		if( rawMediaFoundation == nullptr )
+			return;
+		rawMediaFoundation->AddRef();
+		rawMediaFoundation->destroyed = &mediaFoundationDestroyed;
+		rawMediaFoundation->reader = reader.p;
+		rawMediaFoundation->buffer = buffer.p;
+		CComPtr<Whisper::iMediaFoundation> mediaFoundation;
+		mediaFoundation.Attach( rawMediaFoundation );
+
+		{
+			TranscriptionAudioInputHost host;
+			CComPtr<Whisper::iAudioReader> opened;
+			CComPtr<Whisper::iAudioBuffer> loaded;
+			CHECK( host.openAudioFile( L"audio-host.wav", false, opened ) == E_POINTER );
+			CHECK( !opened );
+			CHECK( host.loadAudioFile( L"audio-host.wav", false, loaded ) == E_POINTER );
+			CHECK( !loaded );
+
+			host.setMediaFoundation( mediaFoundation );
+			CHECK( host.openAudioFile( L"audio-host.wav", false, opened ) == S_OK );
+			CHECK( opened.p == reader.p );
+			CHECK( rawMediaFoundation->openCalls == 1 );
+			CHECK( rawMediaFoundation->lastOpenPath == L"audio-host.wav" );
+			CHECK( !rawMediaFoundation->lastOpenStereo );
+
+			CHECK( host.loadAudioFile( L"audio-host.wav", false, loaded ) == S_OK );
+			CHECK( loaded.p == buffer.p );
+			CHECK( rawMediaFoundation->loadCalls == 1 );
+			CHECK( rawMediaFoundation->lastLoadPath == L"audio-host.wav" );
+			CHECK( !rawMediaFoundation->lastLoadStereo );
+
+			opened.Release();
+			loaded.Release();
+			reader.Release();
+			buffer.Release();
+			mediaFoundation.Release();
+			CHECK( readerDestroyed == 0 && bufferDestroyed == 0 && mediaFoundationDestroyed == 0 );
+
+			rawMediaFoundation->openResult = E_FAIL;
+			CHECK( host.openAudioFile( L"failed.wav", false, opened ) == E_FAIL );
+			CHECK( !opened && readerDestroyed == 1 );
+			rawMediaFoundation->loadResult = E_FAIL;
+			CHECK( host.loadAudioFile( L"failed.wav", false, loaded ) == E_FAIL );
+			CHECK( !loaded && bufferDestroyed == 1 );
+
+			rawMediaFoundation->openResult = S_OK;
+			rawMediaFoundation->reader = nullptr;
+			CHECK( host.openAudioFile( L"missing-reader.wav", false, opened ) == E_POINTER );
+			CHECK( !opened );
+			rawMediaFoundation->loadResult = S_OK;
+			rawMediaFoundation->buffer = nullptr;
+			CHECK( host.loadAudioFile( L"missing-buffer.wav", false, loaded ) == E_POINTER );
+			CHECK( !loaded );
+		}
+		CHECK( mediaFoundationDestroyed == 1 );
+	}
+
 	void testVulkanJobServices( const TempDirectory& temp )
 	{
 		struct ModelSession final : WhisperDesktop::IVulkanModelSession
@@ -2864,6 +3032,7 @@ int main( int argc, char** argv )
 		testJobWorkspace( temp );
 		testChunkRestartLifecycle( temp );
 		testVulkanChunkRunnerLifecycle( temp );
+		testTranscriptionAudioInputHost();
 		testVulkanJobServices( temp );
 		testVulkanJobExecutorExecutionGate();
 		testVulkanJobExecutorPreflight( temp );

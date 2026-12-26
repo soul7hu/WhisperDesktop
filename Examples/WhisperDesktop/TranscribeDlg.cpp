@@ -2646,10 +2646,7 @@ public:
 	std::int32_t prepareBuiltinFallback() override
 	{
 		reader_.Release();
-		const HRESULT reopenHr = dialog_.appState.mediaFoundation->openAudioFile(
-			configuration_.inputPath.c_str(), false, &reader_ );
-		if( SUCCEEDED( reopenHr ) )
-			jobServices_.setAudioOwners( reader_.p, fullBuffer_.p );
+		const HRESULT reopenHr = jobServices_.openAudioFile( configuration_.inputPath, reader_ );
 		return static_cast<std::int32_t>( reopenHr );
 	}
 
@@ -3508,17 +3505,16 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 	CComPtr<iAudioReader> reader;
 	CComPtr<iAudioBuffer> fullBuffer;
 
-	CHECK_EX( appState.mediaFoundation->openAudioFile( configuration.inputPath.c_str(), false, &reader ) );
+	CHECK_EX( jobServices.openAudioFile( configuration.inputPath, reader ) );
 	if( jobServices.cancellationRequested() )
 		return S_OK;
 
 	if( !configuration.useCrispAsr && ( configuration.useVad || format == eOutputFormat::SubRipWords ) )
 	{
-		CHECK_EX( appState.mediaFoundation->loadAudioFile( configuration.inputPath.c_str(), false, &fullBuffer ) );
+		CHECK_EX( jobServices.loadAudioFile( configuration.inputPath, fullBuffer ) );
 		if( jobServices.cancellationRequested() )
 			return S_OK;
 	}
-	jobServices.setAudioOwners( reader.p, fullBuffer.p );
 	jobServices.setTranscriptFile( outputFile );
 
 	transcribeArgs.resultFlags = eResultFlags::Timestamps | eResultFlags::Tokens;

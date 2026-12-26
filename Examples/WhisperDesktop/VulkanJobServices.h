@@ -11,6 +11,7 @@
 #include "VulkanExecutionHost.h"
 #include "VulkanOutputCoordinator.h"
 #include "TranscriptFileWriter.h"
+#include "TranscriptionAudioInputHost.h"
 #include <atlbase.h>
 #include <atlfile.h>
 #include <atomic>
@@ -39,16 +40,13 @@ namespace WhisperDesktop
 	public:
 	private:
 		IVulkanModelSession& modelSession_;
-		CComPtr<Whisper::iMediaFoundation> mediaFoundation_;
+		TranscriptionAudioInputHost audioInput_;
 		CancellationToken cancellation_;
 		IEngineExecutionEvents* events_ = nullptr;
 		std::uint64_t jobId_ = 0;
 		std::uint32_t language_ = 0;
 		bool translate_ = false;
 		std::uint64_t progressTicks_ = 0;
-		CComPtr<IUnknown> audioReaderOwner_;
-		CComPtr<IUnknown> fullBufferOwner_;
-		CComPtr<IMFSourceReader> sourceReaderOwner_;
 		std::shared_ptr<TranscriptionReviewHost> reviewHost_;
 		CAtlFile* transcriptFile_ = nullptr;
 		static std::int32_t runProcess(
@@ -122,16 +120,15 @@ namespace WhisperDesktop
 		{
 			reviewHost_->beginJob( jobId_ );
 		}
-		void setMediaFoundation( Whisper::iMediaFoundation* value ) noexcept { mediaFoundation_ = value; }
+		void setMediaFoundation( Whisper::iMediaFoundation* value ) noexcept { audioInput_.setMediaFoundation( value ); }
+		HRESULT openAudioFile( const std::wstring& path, CComPtr<Whisper::iAudioReader>& reader ) noexcept
+		{ return audioInput_.openAudioFile( path, false, reader ); }
 		HRESULT loadAudioFile( const std::wstring& path, CComPtr<Whisper::iAudioBuffer>& buffer ) noexcept
-		{
-			if( !mediaFoundation_ ) return E_POINTER;
-			return mediaFoundation_->loadAudioFile( path.c_str(), false, &buffer );
-		}
+		{ return audioInput_.loadAudioFile( path, false, buffer ); }
 		Whisper::iModel* currentModel() noexcept { return modelSession_.currentModel(); }
-		void setSourceReaderOwner( IMFSourceReader* reader ) noexcept { sourceReaderOwner_ = reader; }
+		void setSourceReaderOwner( IMFSourceReader* reader ) noexcept { audioInput_.setSourceReaderOwner( reader ); }
 		void setAudioOwners( IUnknown* audioReader, IUnknown* fullBuffer ) noexcept
-		{ audioReaderOwner_ = audioReader; fullBufferOwner_ = fullBuffer; }
+		{ audioInput_.setAudioOwners( audioReader, fullBuffer ); }
 		void setProgressTicks( std::uint64_t ticks ) noexcept { progressTicks_ = ticks; }
 		void setAuditOutputPath( const std::wstring& path ) { reviewHost_->setAuditOutputPath( path ); }
 		void setTranscriptFile( CAtlFile& file ) noexcept { transcriptFile_ = &file; }

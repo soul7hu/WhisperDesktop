@@ -68,6 +68,7 @@ Examples/WhisperDesktop/TranscribeDlg.h
 Examples/WhisperDesktop/TranscriptEditor.cpp
 Examples/WhisperDesktop/TranscriptEditor.h
 Examples/WhisperDesktop/TranscriptionJobHost.h
+Examples/WhisperDesktop/TranscriptionAudioInputHost.h
 Examples/WhisperDesktop/TranscriptionJobRunner.h
 Examples/WhisperDesktop/TranscriptionOutcome.h
 Examples/WhisperDesktop/TranscriptModel.h

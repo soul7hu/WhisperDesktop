@@ -733,6 +733,17 @@ jobs:
 
 
 
+          # Patch 109 extracts Media Foundation and COM audio ownership into a job-scoped host.
+          $generatedPatch109 = Join-Path $env:RUNNER_TEMP 'patch109-generated.patch'
+          $generationReport109 = Join-Path $evidenceDir 'patch109-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\109-transcription-audio-input-host.patch') --output $generatedPatch109 --report $generationReport109
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 109 from the exact post-Patch-108 source tree.' }
+          Copy-Item $generatedPatch109 (Join-Path $evidenceDir '109-generated-from-post108.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch109
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 109 does not apply to the clean post-Patch-108 worktree.' }
+          git apply --ignore-whitespace $generatedPatch109
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 109.' }
+          Write-Host 'Applied generated Patch 109 from the exact post-Patch-108 source tree.'
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force
           git diff --check
