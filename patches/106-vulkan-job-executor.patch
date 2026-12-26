@@ -6,3 +6,5 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlModuleTests.cpp
 diff --git a/patches/expected-files.txt b/patches/expected-files.txt
+diff --git a/Examples/WhisperDesktop/VulkanOutputCoordinator.h b/Examples/WhisperDesktop/VulkanOutputCoordinator.h
+diff --git a/Examples/WhisperDesktop/VulkanTranscriptWriter.h b/Examples/WhisperDesktop/VulkanTranscriptWriter.h
