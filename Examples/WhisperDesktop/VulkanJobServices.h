@@ -1,5 +1,6 @@
 #pragma once
 #include "../../Whisper/API/iContext.h"
+#include "../../Whisper/API/iMediaFoundation.h"
 #include "BuiltinWhisperAudioVerifier.h"
 #include "BuiltinWhisperHostServices.h"
 #include "EngineExecutionEvents.h"
@@ -33,11 +34,12 @@ namespace WhisperDesktop
 		virtual ~IVulkanModelSession() = default;
 	};
 	// Owns all non-UI services for one Vulkan job through output publication and cleanup.
-	class VulkanJobServices final : public IBuiltinWhisperHostServices
+	class VulkanJobServices final : public IBuiltinWhisperHostServices, public ITranscriptionReviewServices
 	{
 	public:
 	private:
 		IVulkanModelSession& modelSession_;
+		CComPtr<Whisper::iMediaFoundation> mediaFoundation_;
 		std::atomic<bool>& cancellationFlag_;
 		CancellationToken cancellation_;
 		IEngineExecutionEvents* events_ = nullptr;
@@ -109,6 +111,13 @@ namespace WhisperDesktop
 		{
 			reviewHost_->beginJob( jobId_ );
 		}
+		void setMediaFoundation( Whisper::iMediaFoundation* value ) noexcept { mediaFoundation_ = value; }
+		HRESULT loadAudioFile( const std::wstring& path, CComPtr<Whisper::iAudioBuffer>& buffer ) noexcept
+		{
+			if( !mediaFoundation_ ) return E_POINTER;
+			return mediaFoundation_->loadAudioFile( path.c_str(), false, &buffer );
+		}
+		Whisper::iModel* currentModel() noexcept { return modelSession_.currentModel(); }
 		void setSourceReaderOwner( IMFSourceReader* reader ) noexcept { sourceReaderOwner_ = reader; }
 		void setAudioOwners( IUnknown* audioReader, IUnknown* fullBuffer ) noexcept
 		{ audioReaderOwner_ = audioReader; fullBufferOwner_ = fullBuffer; }
@@ -116,6 +125,14 @@ namespace WhisperDesktop
 		void setAuditOutputPath( const std::wstring& path ) { reviewHost_->setAuditOutputPath( path ); }
 		void setTranscriptFile( CAtlFile& file ) noexcept { transcriptFile_ = &file; }
 		std::shared_ptr<TranscriptionReviewHost> reviewSnapshot() const noexcept { return reviewHost_; }
+		void publishVerificationReview( const AudioVerify::Report& report,
+			const float* pcm, std::size_t sampleCount ) noexcept override
+		{ if( reviewHost_ ) reviewHost_->publishVerificationReview( report, pcm, sampleCount ); }
+		void publishUncertainIntervals( const Whisper::sTimeInterval* intervals,
+			std::uint32_t count, const float* pcm, std::size_t sampleCount ) noexcept override
+		{ if( reviewHost_ ) reviewHost_->publishUncertainIntervals( intervals, count, pcm, sampleCount ); }
+		HRESULT persistAuditReport( const AudioVerify::Report& report ) noexcept override
+		{ return reviewHost_ ? reviewHost_->persistAuditReport( report ) : E_POINTER; }
 		const CancellationToken& cancellationToken() const noexcept { return cancellation_; }
 		VulkanExecutionServices executionServices()
 		{

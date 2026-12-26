@@ -2595,6 +2595,7 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 		new WhisperDesktop::VulkanJobServices(
 			modelSession, transcribeArgs.cancelRequested, activeExecutionContext.get(),
 			transcribeArgs.jobId, transcribeArgs.language, transcribeArgs.translate ) );
+	jobServices->setMediaFoundation( appState.mediaFoundation );
 	reviewSnapshot = jobServices->reviewSnapshot();
 	CAtlFile unusedOutput;
 	CString finalPath;
@@ -3426,7 +3427,7 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 	WhisperDesktop::EngineExecutionCallbacks engineCallbacks;
 	engineCallbacks.builtinWhisper = [ & ]( const WhisperDesktop::EngineInvocation& ) -> std::int32_t
 	{
-		return static_cast<std::int32_t>( transcribeBuiltin( reader, fullBuffer, outputFile, format ) );
+		return static_cast<std::int32_t>( transcribeBuiltin( reader, fullBuffer, outputFile, format, jobServices, appState.dwordLoad( L"audioVerify", 1u ) != 0 ) );
 	};
 	engineCallbacks.whisperCppVulkan = [ & ]( const WhisperDesktop::EngineInvocation& ) -> std::int32_t
 	{
@@ -3484,23 +3485,24 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 }
 
 HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader,
-	CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format )
+	CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format,
+	WhisperDesktop::VulkanJobServices& jobServices, bool verifyAudioSetting )
 {
 	using namespace Whisper;
-	reportStage( WhisperDesktop::BuiltinWhisperHostStage::Starting );
+	jobServices.reportStage( WhisperDesktop::BuiltinWhisperHostStage::Starting );
 
 	const WhisperDesktop::BuiltinWhisperParams::Configuration fullParamsConfig{
 		transcribeArgs.language,
 		transcribeArgs.translate,
 		format == eOutputFormat::SubRipWords,
 		&newSegmentCallbackStatic,
-		executionEvents(),
+		jobServices.executionEvents(),
 		&encoderBeginCallback,
 		executionEvents()
 	};
 	WhisperDesktop::BuiltinWhisperSession session;
-	CHECK_EX( session.initialize( *this, fullParamsConfig ) );
-	if( cancellationRequested() )
+	CHECK_EX( session.initialize( jobServices, fullParamsConfig ) );
+	if( jobServices.cancellationRequested() )
 		return S_OK;
 	CComPtr<iContext>& context = session.context();
 	sFullParams& fullParams = session.params();
@@ -3515,14 +3517,14 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 	// level format keeps its own timing and is not touched. A repaired list replaces `segments` / `length`;
 	// the text lives in auditedCues until the output is written.
 	const bool verifyAudio = format != eOutputFormat::SubRipWords && format != eOutputFormat::None &&
-		appState.dwordLoad( L"audioVerify", 1u ) != 0;
+		verifyAudioSetting;
 	std::vector<WhisperDesktop::VulkanCli::Cue> auditedCues;
 	std::vector<sSegment> auditedSegments;
 	auto auditResult = [ & ]( const sSegment*& segments, size_t& length, const float* pcm, size_t samples,
 		const std::vector<WhisperDesktop::SpeechRegion>* speech )
 	{
 		using namespace WhisperDesktop::AudioVerify;
-		if( !verifyAudio || length == 0 || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+		if( !verifyAudio || length == 0 || jobServices.cancellationRequested() )
 			return;
 
 		std::vector<WhisperDesktop::VulkanCli::Cue> cues( length );
@@ -3542,7 +3544,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 		CComPtr<iAudioBuffer> loaded;
 		if( pcm == nullptr || samples == 0 )
 		{
-			if( FAILED( appState.mediaFoundation->loadAudioFile( transcribeArgs.pathMedia, false, &loaded ) ) ||
+			if( FAILED( jobServices.loadAudioFile( std::wstring( (LPCWSTR)transcribeArgs.pathMedia, (std::size_t)transcribeArgs.pathMedia.GetLength() ), loaded ) ) ||
 				!loaded || !loaded->getPcmMono() || !loaded->countSamples() )
 			{
 				Report skipped;
@@ -3551,7 +3553,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 				const std::string summary = skipped.summary();
 				if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"\n";
 				transcribeArgs.vadNote += CString( CA2W( summary.c_str(), CP_UTF8 ) );
-				appendAuditWriteWarning( transcribeArgs.vadNote, persistAuditReport( skipped ) );
+				appendAuditWriteWarning( transcribeArgs.vadNote, jobServices.persistAuditReport( skipped ) );
 				return;
 			}
 			pcm = loaded->getPcmMono();
@@ -3563,17 +3565,17 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 			skipped.audioNotChecked = true;
 			skipped.statusReason = "the source audio decoder returned no samples";
 			const std::string summary = skipped.summary();
-			publishVerificationReview( skipped, nullptr, 0 );
+			jobServices.publishVerificationReview( skipped, nullptr, 0 );
 			if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"\n";
 			transcribeArgs.vadNote += CString( CA2W( summary.c_str(), CP_UTF8 ) );
 			appendAuditWriteWarning( transcribeArgs.vadNote, persistAuditReport( skipped ) );
 			return;
 		}
 
-		reportStage( WhisperDesktop::BuiltinWhisperHostStage::VerifyingAudio );
-		const auto report = WhisperDesktop::BuiltinWhisperAudioVerifier::verifyWithBuiltinWhisper( cues, pcm, samples, appState.model, transcribeArgs.language,
-			transcribeArgs.translate, *this, speech );
-		publishVerificationReview( report, pcm, samples );
+		jobServices.reportStage( WhisperDesktop::BuiltinWhisperHostStage::VerifyingAudio );
+		const auto report = WhisperDesktop::BuiltinWhisperAudioVerifier::verifyWithBuiltinWhisper( cues, pcm, samples, jobServices.currentModel(), transcribeArgs.language,
+			transcribeArgs.translate, jobServices, speech );
+		jobServices.publishVerificationReview( report, pcm, samples );
 		const std::string summary = report.summary();
 		if( !summary.empty() )
 		{
@@ -3581,7 +3583,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 				transcribeArgs.vadNote += L"\n";
 			transcribeArgs.vadNote += CString( CA2W( summary.c_str(), CP_UTF8 ) );
 		}
-		appendAuditWriteWarning( transcribeArgs.vadNote, persistAuditReport( report ) );
+		appendAuditWriteWarning( transcribeArgs.vadNote, jobServices.persistAuditReport( report ) );
 		if( report.cancelled || !report.changed() )
 			return;
 		auditedCues = std::move( cues );
@@ -3602,7 +3604,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 		WhisperDesktop::BuiltinVadExecutor::Result vadResult;
 		CHECK_EX( WhisperDesktop::BuiltinVadExecutor::run(
 			session, fullBuffer, transcribeArgs.resultFlags, transcribeArgs.pathVadModel,
-			*this, vadResult ) );
+			jobServices, vadResult ) );
 
 		using VadStatus = WhisperDesktop::BuiltinVadExecutor::Status;
 		using VadNote = WhisperDesktop::BuiltinVadExecutor::Note;
@@ -3644,7 +3646,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 		appendUncertainIntervalsNote( transcribeArgs.vadNote,
 			vadResult.uncertainIntervals.empty() ? nullptr : vadResult.uncertainIntervals.data(),
 			static_cast<uint32_t>( vadResult.uncertainIntervals.size() ) );
-		publishUncertainIntervals( vadResult.uncertainIntervals.empty() ? nullptr : vadResult.uncertainIntervals.data(),
+		jobServices.publishUncertainIntervals( vadResult.uncertainIntervals.empty() ? nullptr : vadResult.uncertainIntervals.data(),
 			static_cast<uint32_t>( vadResult.uncertainIntervals.size() ),
 			fullBuffer->getPcmMono(), fullBuffer->countSamples() );
 
@@ -3679,7 +3681,7 @@ fullFileTranscription:
 	const HRESULT transcriptionHr = WhisperDesktop::BuiltinWhisperFullFileExecutor::run(
 		session, reader, fullBuffer, format == eOutputFormat::SubRipWords,
 		format != eOutputFormat::None, transcribeArgs.resultFlags,
-		*this, fullFileResult );
+		jobServices, fullFileResult );
 	if( transcriptionHr == S_FALSE )
 	{
 		transcribeArgs.errorMessage = L"Whisper could not process this audio interval because it is shorter than one second.";
@@ -3695,7 +3697,7 @@ fullFileTranscription:
 	appendUncertainIntervalsNote( transcribeArgs.vadNote,
 		uncertainIntervals.empty() ? nullptr : uncertainIntervals.data(),
 		static_cast<uint32_t>( uncertainIntervals.size() ) );
-	publishUncertainIntervals( uncertainIntervals.empty() ? nullptr : uncertainIntervals.data(),
+	jobServices.publishUncertainIntervals( uncertainIntervals.empty() ? nullptr : uncertainIntervals.data(),
 		static_cast<uint32_t>( uncertainIntervals.size() ),
 		fullBuffer ? fullBuffer->getPcmMono() : nullptr,
 		fullBuffer ? fullBuffer->countSamples() : 0 );
