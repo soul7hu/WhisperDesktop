@@ -2373,4 +2373,4 @@ reliability-test.yml now runs scripts/test_patch88_repair_guard.py. scripts/patc
 - Release app compile passed on 3e741c50; Reliability app compile also passed. Optional engine/package steps remain in progress at last inspection.
 
 ### Next verification
-Recheck the four in-progress runs above before another source change. Once they settle, update this matrix with final conclusions. Next implementation work is the smallest safe poolCallback resource-ownership extraction, not a broad rewrite. Keep overhaul.md as primary roadmap and preserve the engine/GPU/product constraints.
+Recheck final statuses for #52016835250 and #52016835255 before another source change; both were still in optional-engine builds at the last inspection. The guard-commit pair #52015909973/#52015909959 completed successfully. After the corrected pair settles, implement the TranscriptionJobHost slice described above and add ATL host-lifecycle tests. Keep overhaul.md as primary roadmap and preserve the engine/GPU/product constraints.

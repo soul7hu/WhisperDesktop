@@ -401,8 +401,10 @@ Commit 92898bb98bfbb7b574870f0992704a531ce512c9 left a stale tail of the old res
 
 ### Next
 1. Check final statuses for #52016835250, #52016835255, #52015909973, and #52015909959.
-2. Collect the read-only exact-source resource-boundary audit. Ignore its earlier stale-workspace result; it has been instructed to inspect GitHub at the exact source checkpoint.
-3. Choose one small extraction from poolCallback with explicit lifetime/ordering tests. It still owns AppStateVulkanModelSession, VulkanExecutionHost, VulkanJobServices, OutputTransaction, output file and RunnerServices.
+2. Implement the recommended WTL-free TranscriptionJobHost slice: move OutputTransaction, no-output CAtlFile, final-path snapshot, RunnerServices callback composition and the synchronous TranscriptionJobRunner::run call out of poolCallback.
+3. Keep a narrow TranscribeDlg service adapter for execution, output-unit count, staging-path propagation, commit UI, audit warning, event handling and resource release. Snapshot the final path before Runner starts when hasOutput is true so pre-cancel cannot restore an empty path.
+4. Add ATL host tests for pre-cancel, begin/execute failure, cancel-before-commit, successful publication, publish failure, audit warning, exactly-once release and callback order. Reuse existing portable Runner tests rather than duplicating their state-machine assertions.
+5. Keep AppStateVulkanModelSession, VulkanExecutionHost, VulkanJobServices and the dialog-backed event sink outside this slice. 92C remains blocked; do not create a duplicate Vulkan output host.
 4. Keep 92C blocked until the dialog-backed event sink is separated.
 5. Update all handoff documents after the next verified slice.
 
