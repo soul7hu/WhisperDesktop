@@ -1,7 +1,8 @@
 #pragma once
-// Per-job execution configuration and lifecycle state shared by GUI and non-GUI hosts.
-// This contract intentionally contains no WTL, HWND, CString, AppState, or dialog types.
+// Per-job immutable configuration and callback forwarding. JobCoordinator is
+// the sole authority for cancellation and commit state.
 #include "EngineExecutionEvents.h"
+#include "ManagementLayer.h"
 #include <atomic>
 #include <cstdint>
 #include <string>
@@ -26,8 +27,7 @@ namespace WhisperDesktop
 		SubRipWords
 	};
 
-	// Immutable after construction. A host builds one configuration per accepted job;
-	// mutable progress/cancellation data lives separately in EngineExecutionContext.
+	// Immutable after construction. A host builds one configuration per accepted job.
 	struct EngineExecutionConfiguration
 	{
 		std::uint64_t jobId = 0;
@@ -45,18 +45,37 @@ namespace WhisperDesktop
 		bool replaceExistingOutput = false;
 	};
 
-	// Owns the execution state used by engine callbacks. Cancellation and commit race
-	// through one atomic state transition: exactly one of Stopping or Committing wins.
+	// This object does not own a second state machine. All state queries and
+	// transitions are job-ID-scoped operations against the shared coordinator.
 	class EngineExecutionContext final : public IEngineExecutionEvents
 	{
+		JobCoordinator& coordinator_;
 		const EngineExecutionConfiguration configuration_;
-		std::atomic<EngineExecutionState> state_{ EngineExecutionState::Idle };
-		std::atomic<bool> cancellationRequested_{ false };
+		std::atomic<bool>& cancellationFlag_;
 		IEngineExecutionEvents* const eventSink_;
 
+		JobSnapshot snapshot() const noexcept
+		{
+			return coordinator_.snapshot( configuration_.jobId );
+		}
+
+		static EngineExecutionState mapState( const JobSnapshot& current ) noexcept
+		{
+			if( current.id == 0 ) return EngineExecutionState::Invalid;
+			if( current.state == JobState::Committing ) return EngineExecutionState::Committing;
+			if( current.state == JobState::Stopped ) return EngineExecutionState::Stopping;
+			if( current.state == JobState::Running || current.state == JobState::Verifying )
+				return current.cancellationRequested ? EngineExecutionState::Stopping : EngineExecutionState::Running;
+			if( current.state == JobState::Preparing ) return EngineExecutionState::Idle;
+			return EngineExecutionState::Invalid;
+		}
+
 	public:
-		explicit EngineExecutionContext( EngineExecutionConfiguration configuration, IEngineExecutionEvents* eventSink = nullptr )
-			: configuration_( std::move( configuration ) ), eventSink_( eventSink ) { }
+		explicit EngineExecutionContext( JobCoordinator& coordinator,
+			EngineExecutionConfiguration configuration, std::atomic<bool>& cancellationFlag,
+			IEngineExecutionEvents* eventSink = nullptr )
+			: coordinator_( coordinator ), configuration_( std::move( configuration ) ),
+				cancellationFlag_( cancellationFlag ), eventSink_( eventSink ) { }
 
 		EngineExecutionContext( const EngineExecutionContext& ) = delete;
 		EngineExecutionContext& operator=( const EngineExecutionContext& ) = delete;
@@ -68,49 +87,34 @@ namespace WhisperDesktop
 
 		EngineExecutionState state() const noexcept
 		{
-			return state_.load( std::memory_order_acquire );
-		}
-
-		bool start() noexcept
-		{
-			auto expected = EngineExecutionState::Idle;
-			return state_.compare_exchange_strong( expected, EngineExecutionState::Running,
-				std::memory_order_acq_rel, std::memory_order_acquire );
+			return mapState( snapshot() );
 		}
 
 		bool requestCancellation() noexcept
 		{
-			auto current = state_.load( std::memory_order_acquire );
-			for( ;; )
-			{
-				if( current == EngineExecutionState::Stopping )
-					return true;
-				if( current != EngineExecutionState::Running )
-					return false;
-				if( state_.compare_exchange_weak( current, EngineExecutionState::Stopping,
-					std::memory_order_acq_rel, std::memory_order_acquire ) )
-				{
-					cancellationRequested_.store( true, std::memory_order_release );
-					return true;
-				}
-			}
+			return coordinator_.requestCancel( configuration_.jobId );
 		}
 
 		bool beginCommit() noexcept
 		{
-			auto expected = EngineExecutionState::Running;
-			return state_.compare_exchange_strong( expected, EngineExecutionState::Committing,
-				std::memory_order_acq_rel, std::memory_order_acquire );
+			return coordinator_.beginCommit( configuration_.jobId );
 		}
 
 		bool cancellationRequested() const noexcept
 		{
-			return cancellationRequested_.load( std::memory_order_acquire );
+			return snapshot().cancellationRequested;
 		}
 
 		bool mayPublishOutput() const noexcept
 		{
-			return state() == EngineExecutionState::Committing && !cancellationRequested();
+			const JobSnapshot current = snapshot();
+			return current.id != 0 && current.state == JobState::Committing &&
+				!current.cancellationRequested;
+		}
+
+		const std::atomic<bool>& cancellationFlag() const noexcept
+		{
+			return cancellationFlag_;
 		}
 
 		std::int32_t onNewSegments( Whisper::iContext* context, std::uint32_t count ) noexcept override
