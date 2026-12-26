@@ -109,6 +109,7 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 		try
 		{
 			const CancellationToken& cancellation = jobServices.cancellationToken();
+			if( request.sourceReader != nullptr ) jobServices.setSourceReaderOwner( request.sourceReader );
 			if( cancellation.requested() ) return cancelled( result, false );
 
 			std::uint32_t magic = 0;
@@ -213,8 +214,7 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 				if( FAILED( hr ) ) return fail( result, hr, L"The GGUF input list could not be written." );
 				hr = list.Flush();
 				if( FAILED( hr ) ) return fail( result, hr, L"The GGUF input list could not be flushed." );
-				hr = list.Close();
-				if( FAILED( hr ) ) return fail( result, hr, L"The GGUF input list could not be closed." );
+				list.Close();
 
 				if( !WindowsShortPath::toShortAnsiPath( request.modelPath, modelArgument ) )
 				{
@@ -276,7 +276,7 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 			outputRequest.format = request.format;
 			outputRequest.verifyAudio = request.verifyAudio;
 			outputRequest.sourceTicks = request.originalPcm != nullptr
-				? static_cast<std::uint64_t>( request.originalSampleCount ) * 10'000'000ULL / vadAudioSampleRate
+				? static_cast<std::uint64_t>( request.originalSampleCount ) * 10'000'000ULL / 16000ULL
 				: ( request.durationTicks > 0 ? static_cast<std::uint64_t>( request.durationTicks ) : 0 );
 			outputRequest.mediaDuration = request.durationTicks;
 			outputRequest.wavPath = wavPath;
