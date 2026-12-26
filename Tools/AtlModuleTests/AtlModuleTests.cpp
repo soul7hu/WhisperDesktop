@@ -1218,7 +1218,7 @@ namespace
 		CHECK( decoded.size() == std::size( pcm ) );
 		if( decoded.size() == std::size( pcm ) )
 		{
-			CHECK( decoded[0] == -1.0f );
+			CHECK( decoded[0] < -0.999f && decoded[0] > -1.0f );
 			CHECK( decoded[1] == -0.5f );
 			CHECK( decoded[2] == 0.0f );
 			CHECK( decoded[3] == 0.5f );
