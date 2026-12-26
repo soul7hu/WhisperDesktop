@@ -549,13 +549,26 @@ jobs:
           # Patch 97 extracts per-job review storage and Vulkan verification/fallback orchestration.
           $generatedPatch97 = Join-Path $env:RUNNER_TEMP 'patch97-generated.patch'
           $generationReport97 = Join-Path $evidenceDir 'patch97-generation-report.json'
-          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\\97-transcription-review-host.patch') --output $generatedPatch97 --report $generationReport97
+          # Patch 98 deletes VulkanAudioVerificationHost.h, which Patch 97 adds.
+          # Therefore Patch 97 must be generated from its preserved pre-98
+          # source snapshot, not from the final event checkout where that file
+          # no longer exists. Patch 98 below is generated against the final tree.
+          $patch97TargetSha = '14fdb48369119b39ca45c465b2f94ae59a0eaf22'
+          git -C $env:GITHUB_WORKSPACE merge-base --is-ancestor $patch97TargetSha $eventCheckoutSha
+          if ($LASTEXITCODE -ne 0) { throw "Patch 97 target snapshot $patch97TargetSha is not an ancestor of event SHA $eventCheckoutSha." }
+          $patch97TargetWorktree = Join-Path $env:RUNNER_TEMP 'patch97-target-pre98'
+          git -C $env:GITHUB_WORKSPACE worktree add --detach $patch97TargetWorktree $patch97TargetSha
+          if ($LASTEXITCODE -ne 0) { throw "Could not create preserved Patch 97 target snapshot $patch97TargetSha." }
+          Write-Host "Generating Patch 97 against preserved pre-Patch-98 snapshot $patch97TargetSha."
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $patch97TargetWorktree --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\\97-transcription-review-host.patch') --output $generatedPatch97 --report $generationReport97
           if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 97 from the exact post-Patch-96 source tree.' }
           Copy-Item $generatedPatch97 (Join-Path $evidenceDir '97-generated-from-post96.patch') -Force
           git apply --ignore-whitespace --check $generatedPatch97
           if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 97 does not apply to the clean post-Patch-96 worktree.' }
           git apply --ignore-whitespace $generatedPatch97
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 97.' }
+          git -C $env:GITHUB_WORKSPACE worktree remove --force $patch97TargetWorktree
+          if ($LASTEXITCODE -ne 0) { Write-Warning 'Could not remove the temporary Patch 97 target worktree; the runner will clean it up.' }
           Write-Host 'Applied generated Patch 97 from the exact post-Patch-96 source tree.'
 
           # Patch 98 consolidates Vulkan process results, VAD remapping,
