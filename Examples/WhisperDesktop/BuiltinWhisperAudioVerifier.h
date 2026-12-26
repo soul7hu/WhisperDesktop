@@ -2,6 +2,7 @@
 // Re-decodes suspicious subtitle spans with the existing built-in Whisper model.
 // This component has no WTL, dialog, registry, file-publication or review-UI dependency.
 #include "AudioVerify.h"
+#include "BuiltinWhisperHostServices.h"
 #include "BuiltinWhisperAudioBuffer.h"
 #include "SileroVad.h"
 #include "VulkanCli.h"

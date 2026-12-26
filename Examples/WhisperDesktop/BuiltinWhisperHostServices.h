@@ -3,6 +3,7 @@
 // Implementations may use WTL/UI internally; the contract does not expose those types.
 #include "EngineExecutionEvents.h"
 #include "../../Whisper/API/iContext.h"
+#include "../../Whisper/API/sFullParams.h"
 #include <Windows.h>
 #include <atomic>
 #include <cstdint>

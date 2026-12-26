@@ -2,6 +2,7 @@
 // Executes the built-in Whisper VAD accelerator without depending on WTL or dialog state.
 // The host retains audio review, verification, transcript serialization and output commits.
 #include "BuiltinWhisperSession.h"
+#include "BuiltinWhisperHostServices.h"
 #include "BuiltinWhisperAudioBuffer.h"
 #include "BuiltinVadPolicy.h"
 #include "BuiltinVadTimeline.h"

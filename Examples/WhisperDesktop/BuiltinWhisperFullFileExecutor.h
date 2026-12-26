@@ -3,6 +3,7 @@
 // Audio verification, review publication, timing diagnostics and transcript serialization
 // remain host responsibilities.
 #include "BuiltinWhisperSession.h"
+#include "BuiltinWhisperHostServices.h"
 #include "BuiltinWhisperAudioBuffer.h"
 #include <cstdint>
 #include <vector>
