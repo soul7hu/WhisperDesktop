@@ -1167,14 +1167,17 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	}
  
  	// Next to the subtitles: every suspicious span with what the audio said about it.
-@@ -2836,142 +3185,17 @@
+@@ -2835,143 +3184,32 @@
+ 	}
  
  	template<class OnProgress>
- 	HRESULT writeWavFromReader( const CString& path, Whisper::iAudioReader* audioReader,
+-	HRESULT writeWavFromReader( const CString& path, Whisper::iAudioReader* audioReader,
 -		const std::atomic<bool>& cancel, int64_t durationTicks, OnProgress&& onProgress )
--	{
--		if( audioReader == nullptr )
--			return E_POINTER;
++	HRESULT writeWavFromReader( const std::wstring& path, Whisper::iAudioReader* audioReader,
++		std::atomic<bool>& cancel, int64_t durationTicks, OnProgress&& onProgress )
+ 	{
+ 		if( audioReader == nullptr )
+ 			return E_POINTER;
 -
 -		CComPtr<IMFSourceReader> reader;
 -		CHECK( audioReader->getReader( &reader ) );
@@ -1307,12 +1310,22 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 -}
 -
 -HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format )
++		CComPtr<IMFSourceReader> sourceReader;
++		const HRESULT readerHr = audioReader->getReader( &sourceReader );
++		if( FAILED( readerHr ) )
++			return readerHr;
++		return WhisperDesktop::VulkanAudioInput::Host::writeWavFromSourceReader(
++			path, sourceReader, WhisperDesktop::CancellationToken( cancel ), durationTicks,
++			std::function<void( double )>( onProgress ) );
++	}
++
++	template<class OnProgress>
++	HRESULT writeWavFromReader( const CString& path, Whisper::iAudioReader* audioReader,
 +		std::atomic<bool>& cancel, int64_t durationTicks, OnProgress&& onProgress )
 +	{
-+		const std::wstring widePath( (LPCWSTR)path, static_cast<std::size_t>( path.GetLength() ) );
-+		return WhisperDesktop::VulkanAudioInput::Host::writeWavFromAudioReader(
-+			widePath, audioReader, WhisperDesktop::CancellationToken( cancel ), durationTicks,
-+			std::function<void( double )>( onProgress ) );
++		return writeWavFromReader(
++			std::wstring( (LPCWSTR)path, static_cast<std::size_t>( path.GetLength() ) ),
++			audioReader, cancel, durationTicks, onProgress );
 +	}
 +
 +}
@@ -1321,7 +1334,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  {
  	using namespace Whisper;
  	using namespace WhisperDesktop;
-@@ -3014,59 +3238,57 @@
+@@ -3014,54 +3252,51 @@
  		return E_FAIL;
  	}
  
@@ -1413,14 +1426,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		if( SUCCEEDED( wavHr ) )
  			progressCallback( 0.1 );
  	}
- 	else
--		wavHr = writeWavFromReader( wavPath, audioReader, transcribeArgs.cancelRequested, durationTicks,
-+		wavHr = VulkanAudioInput::Host::writeWavFromAudioReader( wavPath, audioReader,
-+			CancellationToken( transcribeArgs.cancelRequested ), durationTicks,
- 			[ this ]( double p ) { progressCallback( 0.1 * p ); } );
- 	if( FAILED( wavHr ) )
- 	{
-@@ -3092,7 +3314,8 @@
+@@ -3092,7 +3327,8 @@
  	{
  		// The child runs in this Unicode directory. Keep narrow CLI paths relative.
  		CAtlFile list;
@@ -1430,7 +1436,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  			FAILED( list.Write( "input.wav\n", 10 ) ) )
  		{
  			transcribeArgs.vulkanSkipReason = L"cannot write GGUF batch list";
-@@ -3100,7 +3323,8 @@
+@@ -3100,7 +3336,8 @@
  		}
  		if( !toShortAnsiPath( appState.source.path, modelPath ) )
  		{
@@ -1440,7 +1446,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  			{
  				transcribeArgs.vulkanSkipReason = L"model requires an ASCII alias on the temporary volume";
  				return S_FALSE;
-@@ -3109,14 +3333,17 @@
+@@ -3109,14 +3346,17 @@
  		}
  	}
  	else if( !toShortAnsiPath( appState.source.path, modelPath ) ||
@@ -1460,7 +1466,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	options.language = VulkanCli::languageCode( transcribeArgs.language );
  	options.translate = transcribeArgs.translate;
  	options.wordLevel = ( format == eOutputFormat::SubRipWords );
-@@ -3130,153 +3357,89 @@
+@@ -3130,153 +3370,89 @@
  
  	transcribeArgs.mediaDuration = durationTicks;
  
@@ -1692,7 +1698,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	if( FAILED( reloadHr ) )
  		return reloadHr;
  
-@@ -3333,7 +3496,7 @@
+@@ -3333,7 +3509,7 @@
  			size_t auditSamples = sampleCount;
  			if( auditPcm == nullptr || auditSamples == 0 )
  			{
@@ -1701,7 +1707,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  				{
  					auditPcm = wavPcm.data();
  					auditSamples = wavPcm.size();
-@@ -3342,16 +3505,15 @@
+@@ -3342,16 +3518,15 @@
  
  			if( auditPcm != nullptr && auditSamples > 0 )
  			{
@@ -1722,7 +1728,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  				if( ( report.tooBroken || report.decoderUnavailable || report.unresolved ) && VulkanCli::repeating( cues ) )
  				{
  					// Nothing could be checked, and the text does repeat: the whole file goes to the built-in engine as before.
-@@ -3365,7 +3527,7 @@
+@@ -3365,7 +3540,7 @@
  					notes += L"\n";
  					notes += CString( CA2W( summary.c_str(), CP_UTF8 ) );
  				}
@@ -1731,7 +1737,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  			}
  			else
  			{
-@@ -3373,11 +3535,10 @@
+@@ -3373,11 +3548,10 @@
  				skipped.audioNotChecked = true;
  				skipped.statusReason = "the temporary source audio could not be loaded";
  				const std::string summary = skipped.summary();
@@ -1745,7 +1751,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  				if( VulkanCli::repeating( cues ) )
  				{
  					transcribeArgs.vulkanSkipReason = L"repeating Vulkan subtitles, and the audio is unavailable to check them";
-@@ -3683,7 +3844,7 @@
+@@ -3683,7 +3857,7 @@
  	return S_OK;
  }
  
@@ -1754,7 +1760,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  {
  	transcribeArgs.outputUnits = 0;
  	transcribeArgs.startTime = GetTickCount64();
-@@ -3737,45 +3898,47 @@
+@@ -3737,45 +3911,47 @@
  		else if( engineRequest.modelFormat == WhisperDesktop::ModelFormat::ClassicGgml && !classicReason.IsEmpty() )
  			transcribeArgs.vulkanSkipReason = classicReason;
  	}
@@ -1838,7 +1844,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	if( engineResult.status == WhisperDesktop::EngineRunStatus::Cancelled )
  		return S_OK;
  	if( engineResult.status == WhisperDesktop::EngineRunStatus::Unsupported &&
-@@ -3797,34 +3960,28 @@
+@@ -3797,34 +3973,28 @@
  	CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format )
  {
  	using namespace Whisper;
@@ -1884,7 +1890,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	};
  
  	// Optional audio check of the finished subtitles (registry value audioVerify, on by default). The word
-@@ -3867,7 +4024,7 @@
+@@ -3867,7 +4037,7 @@
  				const std::string summary = skipped.summary();
  				if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"\n";
  				transcribeArgs.vadNote += CString( CA2W( summary.c_str(), CP_UTF8 ) );
@@ -1893,7 +1899,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  				return;
  			}
  			pcm = loaded->getPcmMono();
-@@ -3879,19 +4036,17 @@
+@@ -3879,19 +4049,17 @@
  			skipped.audioNotChecked = true;
  			skipped.statusReason = "the source audio decoder returned no samples";
  			const std::string summary = skipped.summary();
@@ -1919,7 +1925,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		const std::string summary = report.summary();
  		if( !summary.empty() )
  		{
-@@ -3899,7 +4054,7 @@
+@@ -3899,7 +4067,7 @@
  				transcribeArgs.vadNote += L"\n";
  			transcribeArgs.vadNote += CString( CA2W( summary.c_str(), CP_UTF8 ) );
  		}
@@ -1928,7 +1934,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		if( report.cancelled || !report.changed() )
  			return;
  		auditedCues = std::move( cues );
-@@ -3917,132 +4072,74 @@
+@@ -3917,132 +4085,74 @@
  
  	if( transcribeArgs.useVad )
  	{
@@ -2112,7 +2118,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		case eOutputFormat::WebVTT: return writeWebVTT( outSegments, outCount, outputFile );
  		default: return E_FAIL;
  		}
-@@ -4051,17 +4148,11 @@
+@@ -4051,17 +4161,11 @@
  fullFileTranscription:
  	// VAD is only an optional accelerator. This original full-file Whisper path
  	// remains the authority whenever VAD returns no reliable transcription.
@@ -2135,7 +2141,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	if( transcriptionHr == S_FALSE )
  	{
  		transcribeArgs.errorMessage = L"Whisper could not process this audio interval because it is shorter than one second.";
-@@ -4073,12 +4164,12 @@
+@@ -4073,12 +4177,12 @@
  		return transcriptionHr;
  	}
  
@@ -2154,7 +2160,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		fullBuffer ? fullBuffer->getPcmMono() : nullptr,
  		fullBuffer ? fullBuffer->countSamples() : 0 );
  
-@@ -4087,8 +4178,7 @@
+@@ -4087,8 +4191,7 @@
  	if( format == eOutputFormat::None )
  		return S_OK;
  
@@ -2164,7 +2170,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	sTranscribeLength len{};
  	CHECK_EX( result->getSize( len ) );
  	const sSegment* const segments = result->getSegments();
-@@ -4108,6 +4198,7 @@
+@@ -4108,6 +4211,7 @@
  	default: return E_FAIL;
  	}
  }
@@ -2172,7 +2178,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  #undef CHECK_EX
  
  inline HRESULT TranscribeDlg::progressCallback( double p ) noexcept
-@@ -4118,10 +4209,91 @@
+@@ -4118,10 +4222,91 @@
  	return S_OK;
  }
  
@@ -2266,7 +2272,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  }
  
  namespace
-@@ -4237,80 +4409,28 @@
+@@ -4237,80 +4422,28 @@
  
  HRESULT TranscribeDlg::writeSubRipWords( const sSegment* const segments, const size_t length, const Whisper::sToken* const tokens, CAtlFile& file )
  {
@@ -2367,7 +2373,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  }
  
  HRESULT TranscribeDlg::writeWebVTT( const sSegment* const segments, const size_t length, CAtlFile& file )
-@@ -4336,26 +4456,46 @@
+@@ -4336,26 +4469,46 @@
  	return logNewSegments( result, n_new );
  }
  
@@ -2425,7 +2431,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  	default:
  		return E_UNEXPECTED;
  	}
-@@ -4365,6 +4505,7 @@
+@@ -4365,6 +4518,7 @@
  {
  	if( transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Idle )
  	{
@@ -2433,7 +2439,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  		EndDialog( IDCANCEL );
  		return;
  	}
-@@ -4379,6 +4520,8 @@
+@@ -4379,6 +4533,8 @@
  
  	if( res == IDYES )
  	{
