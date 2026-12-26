@@ -678,56 +678,124 @@ static void testTranscriptionJobRunner()
 static void testEngineExecutionContext()
 {
 	using namespace WhisperDesktop;
-	EngineExecutionConfiguration configuration;
-	configuration.jobId = 42;
-	configuration.inputPath = L"input.wav";
-	configuration.modelPath = L"medium.bin";
-	configuration.backend = EngineExecutionBackend::WhisperCppVulkan;
-	configuration.outputFormat = EngineOutputFormat::SubRip;
-	configuration.useVad = true;
-	EngineExecutionContext context( std::move( configuration ) );
-	CHECK( context.configuration().jobId == 42 );
-	CHECK( context.configuration().inputPath == L"input.wav" );
-	CHECK( context.configuration().backend == EngineExecutionBackend::WhisperCppVulkan );
-	CHECK( context.state() == EngineExecutionState::Idle );
-	CHECK( !context.cancellationRequested() );
-	CHECK( !context.mayPublishOutput() );
-	CHECK( context.start() );
-	CHECK( !context.start() );
-	CHECK( context.state() == EngineExecutionState::Running );
-	CHECK( context.beginCommit() );
-	CHECK( context.state() == EngineExecutionState::Committing );
-	CHECK( context.mayPublishOutput() );
-	CHECK( !context.requestCancellation() );
-
-	EngineExecutionConfiguration cancellableConfiguration;
-	cancellableConfiguration.jobId = 43;
-	EngineExecutionContext cancellable( std::move( cancellableConfiguration ) );
-	CHECK( cancellable.start() );
-	CHECK( cancellable.requestCancellation() );
-	CHECK( cancellable.requestCancellation() );
-	CHECK( cancellable.state() == EngineExecutionState::Stopping );
-	CHECK( cancellable.cancellationRequested() );
-	CHECK( !cancellable.beginCommit() );
-	CHECK( !cancellable.mayPublishOutput() );
+	JobCoordinator coordinator;
+	std::atomic<bool> cancel{ false };
+	const JobHandle job = coordinator.beginJob( cancel );
+	CHECK( job );
+	CHECK( coordinator.transition( job.id, JobState::Running ) );
 
 	class Sink final : public IEngineExecutionEvents
 	{
 	public:
 		int segments = 0;
 		int progress = 0;
-		std::int32_t onNewSegments( Whisper::iContext*, std::uint32_t ) noexcept override { ++segments; return 7; }
-		std::int32_t onProgress( double ) noexcept override { ++progress; return 9; }
-		EngineExecutionState executionState() const noexcept override { return EngineExecutionState::Running; }
+		std::int32_t onNewSegments( Whisper::iContext*, std::uint32_t ) noexcept override
+		{ ++segments; return 7; }
+		std::int32_t onProgress( double ) noexcept override
+		{ ++progress; return 9; }
+		EngineExecutionState executionState() const noexcept override
+		{ return EngineExecutionState::Running; }
 	} sink;
-	EngineExecutionConfiguration routedConfiguration;
-	EngineExecutionContext routed( std::move( routedConfiguration ), &sink );
-	CHECK( routed.start() );
-	CHECK( routed.executionState() == EngineExecutionState::Running );
-	CHECK( routed.onNewSegments( nullptr, 3 ) == 7 && sink.segments == 1 );
-	CHECK( routed.onProgress( 0.5 ) == 9 && sink.progress == 1 );
-	CHECK( routed.requestCancellation() );
-	CHECK( routed.onNewSegments( nullptr, 1 ) == 1 && sink.segments == 1 );
+
+	EngineExecutionConfiguration configuration;
+	configuration.jobId = job.id;
+	configuration.inputPath = L"input.wav";
+	configuration.modelPath = L"medium.bin";
+	configuration.backend = EngineExecutionBackend::WhisperCppVulkan;
+	configuration.outputFormat = EngineOutputFormat::SubRip;
+	configuration.useVad = true;
+	EngineExecutionContext context( coordinator, std::move( configuration ), cancel, &sink );
+	CHECK( context.configuration().jobId == job.id );
+	CHECK( context.configuration().inputPath == L"input.wav" );
+	CHECK( context.configuration().backend == EngineExecutionBackend::WhisperCppVulkan );
+	CHECK( context.state() == EngineExecutionState::Running );
+	CHECK( !context.cancellationRequested() );
+	CHECK( !context.mayPublishOutput() );
+	CHECK( context.onNewSegments( nullptr, 3 ) == 7 && sink.segments == 1 );
+	CHECK( context.onProgress( 0.5 ) == 9 && sink.progress == 1 );
+
+	// Stop and commit are serialized by the same JobCoordinator lock.
+	CHECK( context.requestCancellation() );
+	CHECK( context.requestCancellation() ); // idempotent while stopping
+	CHECK( context.state() == EngineExecutionState::Stopping );
+	CHECK( context.cancellationRequested() );
+	CHECK( cancel.load( std::memory_order_acquire ) );
+	CHECK( !context.beginCommit() );
+	CHECK( !context.mayPublishOutput() );
+	CHECK( context.onNewSegments( nullptr, 1 ) == 1 && sink.segments == 1 );
+	CHECK( coordinator.finishJob( job.id, JobState::Stopped ) );
+	CHECK( context.state() == EngineExecutionState::Stopping );
+	CHECK( context.cancellationRequested() );
+
+	// A second job proves the runner and host may both enter the same commit
+	// boundary without creating two state machines or losing the transition.
+	std::atomic<bool> secondCancel{ false };
+	const JobHandle second = coordinator.beginJob( secondCancel );
+	CHECK( second && second.id > job.id );
+	CHECK( coordinator.transition( second.id, JobState::Running ) );
+	EngineExecutionConfiguration secondConfiguration;
+	secondConfiguration.jobId = second.id;
+	EngineExecutionContext committing( coordinator, std::move( secondConfiguration ), secondCancel );
+	CHECK( committing.state() == EngineExecutionState::Running );
+	CHECK( coordinator.beginCommit( second.id ) );
+	CHECK( committing.beginCommit() ); // duplicate beginCommit is explicitly idempotent
+	CHECK( committing.state() == EngineExecutionState::Committing );
+	CHECK( committing.mayPublishOutput() );
+	CHECK( !committing.requestCancellation() );
+	CHECK( !committing.cancellationRequested() );
+	CHECK( coordinator.finishJob( second.id, JobState::Completed ) );
+	CHECK( committing.state() == EngineExecutionState::Invalid );
+
+	// A stale context cannot see or mutate the next job.
+	std::atomic<bool> thirdCancel{ false };
+	const JobHandle third = coordinator.beginJob( thirdCancel );
+	CHECK( third && third.id > second.id );
+	CHECK( coordinator.transition( third.id, JobState::Running ) );
+	CHECK( context.state() == EngineExecutionState::Invalid );
+	CHECK( !context.requestCancellation() );
+	CHECK( !context.beginCommit() );
+	CHECK( coordinator.requestCancel( third.id ) );
+	CHECK( coordinator.finishJob( third.id, JobState::Stopped ) );
+
+	// Two racing operations share one arbitration point: either Stop wins or
+	// commit wins, but both must never be accepted.
+	for( int iteration = 0; iteration < 100; ++iteration )
+	{
+		std::atomic<bool> raceCancel{ false };
+		const JobHandle race = coordinator.beginJob( raceCancel );
+		CHECK( race );
+		CHECK( coordinator.transition( race.id, JobState::Running ) );
+		std::atomic<int> ready{ 0 };
+		bool cancelWon = false, commitWon = false;
+		std::thread cancelThread( [&]
+		{
+			ready.fetch_add( 1, std::memory_order_release );
+			while( ready.load( std::memory_order_acquire ) != 2 ) std::this_thread::yield();
+			cancelWon = coordinator.requestCancel( race.id );
+		} );
+		std::thread commitThread( [&]
+		{
+			ready.fetch_add( 1, std::memory_order_release );
+			while( ready.load( std::memory_order_acquire ) != 2 ) std::this_thread::yield();
+			commitWon = coordinator.beginCommit( race.id );
+		} );
+		cancelThread.join();
+		commitThread.join();
+		CHECK( cancelWon != commitWon );
+		const JobSnapshot snapshot = coordinator.snapshot( race.id );
+		if( cancelWon )
+		{
+			CHECK( snapshot.state == JobState::Running && snapshot.cancellationRequested );
+			CHECK( !coordinator.beginCommit( race.id ) );
+			CHECK( coordinator.finishJob( race.id, JobState::Stopped ) );
+		}
+		else
+		{
+			CHECK( snapshot.state == JobState::Committing && !snapshot.cancellationRequested );
+			CHECK( !coordinator.requestCancel( race.id ) );
+			CHECK( coordinator.finishJob( race.id, JobState::Completed ) );
+		}
+	}
 }
 
 class FakeEngineExecutionEvents final : public IEngineExecutionEvents
