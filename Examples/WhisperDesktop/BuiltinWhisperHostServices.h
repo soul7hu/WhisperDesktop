@@ -1,6 +1,6 @@
 #pragma once
 // Host-neutral services needed by built-in Whisper execution.
-// Implementations may use WTL/UI internally; the contract does not expose those types.
+// Implementations must be job-scoped and independent of WTL controls, dialog state, and dialog-capturing callbacks. UI code receives only the generic execution-event stream.
 #include "EngineExecutionEvents.h"
 #include "TranscriptionReviewServices.h"
 #include "../../Whisper/API/iContext.h"

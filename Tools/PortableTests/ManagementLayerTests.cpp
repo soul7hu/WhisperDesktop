@@ -555,9 +555,9 @@ static void testEngineBackendCapabilityContract()
 
 static void testTranscriptionJobRunner()
 {
-	const auto start = []( JobCoordinator& coordinator, std::atomic<bool>& cancel )
+	const auto start = []( JobCoordinator& coordinator )
 	{
-		const JobHandle handle = coordinator.beginJob( cancel );
+		const JobHandle handle = coordinator.beginJob();
 		CHECK( handle );
 		CHECK( coordinator.transition( handle.id, JobState::Running ) );
 		return handle;
@@ -565,8 +565,8 @@ static void testTranscriptionJobRunner()
 
 	// Success publishes the staged transcript, then treats audit publication as optional.
 	{
-		JobCoordinator coordinator; std::atomic<bool> cancel{ false };
-		const JobHandle job = start( coordinator, cancel );
+		JobCoordinator coordinator;
+		const JobHandle job = start( coordinator );
 		int begins = 0, executes = 0, publishes = 0, audits = 0, releases = 0;
 		bool releasedAsPublished = false, commitCallback = false;
 		RunnerServices services;
@@ -588,8 +588,8 @@ static void testTranscriptionJobRunner()
 
 	// Execution failure never enters publication and releases the uncommitted workspace.
 	{
-		JobCoordinator coordinator; std::atomic<bool> cancel{ false };
-		const JobHandle job = start( coordinator, cancel );
+		JobCoordinator coordinator;
+		const JobHandle job = start( coordinator );
 		int publishes = 0, releases = 0;
 		RunnerServices services;
 		services.beginOutput = [] { return 0; };
@@ -606,8 +606,8 @@ static void testTranscriptionJobRunner()
 
 	// A stop accepted during execution wins before the commit boundary.
 	{
-		JobCoordinator coordinator; std::atomic<bool> cancel{ false };
-		const JobHandle job = start( coordinator, cancel );
+		JobCoordinator coordinator;
+		const JobHandle job = start( coordinator );
 		int publishes = 0, commits = 0, releases = 0;
 		RunnerServices services;
 		services.beginOutput = [] { return 0; };
@@ -625,8 +625,8 @@ static void testTranscriptionJobRunner()
 
 	// A destination collision/failure from the transaction host is terminal and does not overwrite.
 	{
-		JobCoordinator coordinator; std::atomic<bool> cancel{ false };
-		const JobHandle job = start( coordinator, cancel );
+		JobCoordinator coordinator;
+		const JobHandle job = start( coordinator );
 		int releases = 0;
 		RunnerServices services;
 		services.beginOutput = [] { return 0; };
@@ -644,8 +644,8 @@ static void testTranscriptionJobRunner()
 
 	// Empty output is rejected; no-output mode still completes without opening a transaction.
 	{
-		JobCoordinator coordinator; std::atomic<bool> cancel{ false };
-		const JobHandle job = start( coordinator, cancel );
+		JobCoordinator coordinator;
+		const JobHandle job = start( coordinator );
 		int publishes = 0, begins = 0, releases = 0;
 		RunnerServices services;
 		services.execute = [] { return 0; };
@@ -659,8 +659,8 @@ static void testTranscriptionJobRunner()
 		CHECK( publishes == 0 && releases == 1 );
 	}
 	{
-		JobCoordinator coordinator; std::atomic<bool> cancel{ false };
-		const JobHandle job = start( coordinator, cancel );
+		JobCoordinator coordinator;
+		const JobHandle job = start( coordinator );
 		int begins = 0, publishes = 0, releases = 0;
 		RunnerServices services;
 		services.beginOutput = [&] { ++begins; return 0; };
@@ -680,8 +680,7 @@ static void testEngineExecutionContext()
 {
 	using namespace WhisperDesktop;
 	JobCoordinator coordinator;
-	std::atomic<bool> cancel{ false };
-	const JobHandle job = coordinator.beginJob( cancel );
+	const JobHandle job = coordinator.beginJob();
 	CHECK( job );
 	CHECK( coordinator.transition( job.id, JobState::Running ) );
 
@@ -705,7 +704,7 @@ static void testEngineExecutionContext()
 	configuration.backend = EngineExecutionBackend::WhisperCppVulkan;
 	configuration.outputFormat = EngineOutputFormat::SubRip;
 	configuration.useVad = true;
-	EngineExecutionContext context( coordinator, std::move( configuration ), cancel, &sink );
+	EngineExecutionContext context( coordinator, std::move( configuration ), job.cancellation, &sink );
 	CHECK( context.configuration().jobId == job.id );
 	CHECK( context.configuration().inputPath == L"input.wav" );
 	CHECK( context.configuration().backend == EngineExecutionBackend::WhisperCppVulkan );
@@ -720,7 +719,7 @@ static void testEngineExecutionContext()
 	CHECK( context.requestCancellation() ); // idempotent while stopping
 	CHECK( context.state() == EngineExecutionState::Stopping );
 	CHECK( context.cancellationRequested() );
-	CHECK( cancel.load( std::memory_order_acquire ) );
+	CHECK( job.cancellation.requested() );
 	CHECK( !context.beginCommit() );
 	CHECK( !context.mayPublishOutput() );
 	CHECK( context.onNewSegments( nullptr, 1 ) == 1 && sink.segments == 1 );
@@ -730,13 +729,12 @@ static void testEngineExecutionContext()
 
 	// A second job proves the runner and host may both enter the same commit
 	// boundary without creating two state machines or losing the transition.
-	std::atomic<bool> secondCancel{ false };
-	const JobHandle second = coordinator.beginJob( secondCancel );
+	const JobHandle second = coordinator.beginJob();
 	CHECK( second && second.id > job.id );
 	CHECK( coordinator.transition( second.id, JobState::Running ) );
 	EngineExecutionConfiguration secondConfiguration;
 	secondConfiguration.jobId = second.id;
-	EngineExecutionContext committing( coordinator, std::move( secondConfiguration ), secondCancel );
+	EngineExecutionContext committing( coordinator, std::move( secondConfiguration ), second.cancellation );
 	CHECK( committing.state() == EngineExecutionState::Running );
 	CHECK( coordinator.beginCommit( second.id ) );
 	CHECK( committing.beginCommit() ); // duplicate beginCommit is explicitly idempotent
@@ -748,9 +746,10 @@ static void testEngineExecutionContext()
 	CHECK( committing.state() == EngineExecutionState::Invalid );
 
 	// A stale context cannot see or mutate the next job.
-	std::atomic<bool> thirdCancel{ false };
-	const JobHandle third = coordinator.beginJob( thirdCancel );
+	const JobHandle third = coordinator.beginJob();
 	CHECK( third && third.id > second.id );
+	CHECK( job.cancellation.requested() );
+	CHECK( !second.cancellation.requested() );
 	CHECK( coordinator.transition( third.id, JobState::Running ) );
 	CHECK( context.state() == EngineExecutionState::Invalid );
 	CHECK( !context.requestCancellation() );
@@ -762,8 +761,7 @@ static void testEngineExecutionContext()
 	// commit wins, but both must never be accepted.
 	for( int iteration = 0; iteration < 100; ++iteration )
 	{
-		std::atomic<bool> raceCancel{ false };
-		const JobHandle race = coordinator.beginJob( raceCancel );
+		const JobHandle race = coordinator.beginJob();
 		CHECK( race );
 		CHECK( coordinator.transition( race.id, JobState::Running ) );
 		std::atomic<int> ready{ 0 };
@@ -1169,10 +1167,9 @@ int main()
 
 
 	JobCoordinator jobs;
-	std::atomic<bool> cancel{ true };
-	const JobHandle first = jobs.beginJob( cancel );
+	const JobHandle first = jobs.beginJob();
 	CHECK( first && first.id != 0 );
-	CHECK( !cancel.load() );
+	CHECK( !first.cancellation.requested() );
 	CHECK( jobs.snapshot().state == JobState::Preparing );
 	CHECK( jobs.transition( first.id, JobState::Running ) );
 	JobEvent event = jobs.progressEvent( first.id, 4, 0.45, "transcribing" );
@@ -1183,8 +1180,10 @@ int main()
 	CHECK( jobs.finishJob( first.id, JobState::Stopped ) );
 	CHECK( jobs.snapshot().state == JobState::Stopped );
 
-	const JobHandle second = jobs.beginJob( cancel );
+	const JobHandle second = jobs.beginJob();
 	CHECK( second && second.id > first.id );
+	CHECK( first.cancellation.requested() );
+	CHECK( !second.cancellation.requested() );
 	CHECK( jobs.transition( second.id, JobState::Running ) );
 	CHECK( jobs.transition( second.id, JobState::Verifying ) );
 	CHECK( jobs.beginCommit( second.id ) );

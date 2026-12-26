@@ -1628,7 +1628,7 @@ namespace
 		} reader, buffer;
 		std::atomic<bool> cancelled{ false };
 		{
-			WhisperDesktop::VulkanJobServices services( model, cancelled, &events, 77, 1, false );
+			WhisperDesktop::VulkanJobServices services( model, CancellationToken( cancelled ), &events, 77, 1, false );
 			const auto review = services.reviewSnapshot();
 			CHECK( review != nullptr );
 			services.setAudioOwners( &reader, &buffer );
@@ -1783,7 +1783,7 @@ namespace
 			Whisper::iModel* currentModel() noexcept override { return nullptr; }
 		} model;
 		std::atomic<bool> cancelled{ false };
-		WhisperDesktop::VulkanJobServices services( model, cancelled, nullptr, 9101, 1, false );
+		WhisperDesktop::VulkanJobServices services( model, CancellationToken( cancelled ), nullptr, 9101, 1, false );
 		WhisperDesktop::VulkanExecutionHost executionHost;
 		const std::wstring stagingPath = temp.file( L"unsupported-output-staging.srt" );
 		CAtlFile stagingFile;
