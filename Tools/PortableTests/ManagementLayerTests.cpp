@@ -839,8 +839,177 @@ static void testEngineExecutionEventContract()
 	CHECK( engineCallbackDecision( host.executionState() ) == EngineCallbackDecision::Stop );
 }
 
+static void testEngineExecutionCoordinator()
+{
+	using namespace WhisperDesktop;
+	EngineRequest request;
+	request.choice = EngineChoice::AutoVulkan;
+	request.hasWhisperModel = true;
+	request.hasOutput = true;
+	request.durationKnown = true;
+	request.durationTicks = minimumVulkanDuration;
+	request.modelFormat = ModelFormat::ClassicGgml;
+	request.hasClassicVulkan = true;
+
+	// Unsupported is the only runtime outcome that permits the planned fallback.
+	{
+		std::atomic<bool> cancel{ false };
+		int classicCalls = 0, builtinCalls = 0, reopenCalls = 0, plannedCalls = 0;
+		EngineExecutionCallbacks callbacks;
+		callbacks.whisperCppVulkan = [&]( const EngineInvocation& invocation )
+		{
+			++classicCalls; CHECK( invocation.plan.selected == EngineKind::WhisperCppVulkan );
+			return std::int32_t( 1 );
+		};
+		callbacks.builtinWhisper = [&]( const EngineInvocation& invocation )
+		{
+			++builtinCalls; CHECK( invocation.plan.selected == EngineKind::BuiltinWhisper );
+			return std::int32_t( 0 );
+		};
+		callbacks.prepareBuiltinFallback = [&] { ++reopenCalls; return std::int32_t( 0 ); };
+		callbacks.onPlanned = [&]( const EnginePlan& plan )
+		{ ++plannedCalls; CHECK( plan.selected == EngineKind::WhisperCppVulkan ); };
+		const auto result = EngineExecutionCoordinator::execute(
+			request, 101, CancellationToken( cancel ), false, callbacks );
+		CHECK( result.disposition == EngineExecutionDisposition::Dispatched );
+		CHECK( result.plan.selected == EngineKind::WhisperCppVulkan );
+		CHECK( result.engine.status == EngineRunStatus::Completed );
+		CHECK( result.engine.engine == EngineKind::BuiltinWhisper );
+		CHECK( result.runtimeBuiltinFallback );
+		CHECK( classicCalls == 1 && builtinCalls == 1 && reopenCalls == 1 && plannedCalls == 1 );
+	}
+
+	// Reusable PCM avoids reopening the media reader during fallback.
+	{
+		std::atomic<bool> cancel{ false };
+		int builtinCalls = 0, reopenCalls = 0;
+		EngineExecutionCallbacks callbacks;
+		callbacks.whisperCppVulkan = []( const EngineInvocation& ) { return std::int32_t( 1 ); };
+		callbacks.builtinWhisper = [&]( const EngineInvocation& ) { ++builtinCalls; return std::int32_t( 0 ); };
+		callbacks.prepareBuiltinFallback = [&] { ++reopenCalls; return std::int32_t( 0 ); };
+		const auto result = EngineExecutionCoordinator::execute(
+			request, 102, CancellationToken( cancel ), true, callbacks );
+		CHECK( result.engine.status == EngineRunStatus::Completed );
+		CHECK( builtinCalls == 1 && reopenCalls == 0 );
+	}
+
+	// Cancellation during the Vulkan callback suppresses both reader reopen and fallback.
+	{
+		std::atomic<bool> cancel{ false };
+		int builtinCalls = 0, reopenCalls = 0;
+		EngineExecutionCallbacks callbacks;
+		callbacks.whisperCppVulkan = [&]( const EngineInvocation& )
+		{ cancel.store( true, std::memory_order_release ); return std::int32_t( 1 ); };
+		callbacks.builtinWhisper = [&]( const EngineInvocation& ) { ++builtinCalls; return std::int32_t( 0 ); };
+		callbacks.prepareBuiltinFallback = [&] { ++reopenCalls; return std::int32_t( 0 ); };
+		const auto result = EngineExecutionCoordinator::execute(
+			request, 103, CancellationToken( cancel ), false, callbacks );
+		CHECK( result.engine.status == EngineRunStatus::Cancelled );
+		CHECK( builtinCalls == 0 && reopenCalls == 0 );
+	}
+
+	// Explicit model-format mismatch remains a hard preflight failure.
+	{
+		std::atomic<bool> cancel{ false };
+		EngineRequest explicitRequest = request;
+		explicitRequest.choice = EngineChoice::WhisperCppVulkan;
+		explicitRequest.modelFormat = ModelFormat::Gguf;
+		int calls = 0;
+		EngineExecutionCallbacks callbacks;
+		callbacks.whisperCppVulkan = [&]( const EngineInvocation& ) { ++calls; return std::int32_t( 0 ); };
+		callbacks.builtinWhisper = [&]( const EngineInvocation& ) { ++calls; return std::int32_t( 0 ); };
+		const auto result = EngineExecutionCoordinator::execute(
+			explicitRequest, 104, CancellationToken( cancel ), false, callbacks );
+		CHECK( result.disposition == EngineExecutionDisposition::RejectedByPlan );
+		CHECK( result.plan.fallback == EngineFallback::ModelFormatMismatch );
+		CHECK( result.engine.status == EngineRunStatus::Failed );
+		CHECK( calls == 0 );
+	}
+
+	// Auto mode preserves the exact five-minute boundary and requires known duration.
+	{
+		std::atomic<bool> cancel{ false };
+		EngineRequest shortRequest = request;
+		shortRequest.durationTicks = minimumVulkanDuration - 1;
+		int classicCalls = 0, builtinCalls = 0;
+		EngineExecutionCallbacks callbacks;
+		callbacks.whisperCppVulkan = [&]( const EngineInvocation& ) { ++classicCalls; return std::int32_t( 0 ); };
+		callbacks.builtinWhisper = [&]( const EngineInvocation& ) { ++builtinCalls; return std::int32_t( 0 ); };
+		const auto result = EngineExecutionCoordinator::execute(
+			shortRequest, 105, CancellationToken( cancel ), false, callbacks );
+		CHECK( result.plan.fallback == EngineFallback::RecordingTooShort );
+		CHECK( result.engine.engine == EngineKind::BuiltinWhisper && result.engine.status == EngineRunStatus::Completed );
+		CHECK( builtinCalls == 1 && classicCalls == 0 );
+		EngineRequest unknown = request;
+		unknown.durationKnown = false;
+		unknown.durationTicks = 0;
+		const auto unknownResult = EngineExecutionCoordinator::execute(
+			unknown, 106, CancellationToken( cancel ), false, callbacks );
+		CHECK( unknownResult.plan.fallback == EngineFallback::DurationUnknown );
+	}
+
+	// Explicit Vulkan without an output file is rejected without running either adapter.
+	{
+		std::atomic<bool> cancel{ false };
+		EngineRequest noOutput = request;
+		noOutput.choice = EngineChoice::WhisperCppVulkan;
+		noOutput.hasOutput = false;
+		int calls = 0;
+		EngineExecutionCallbacks callbacks;
+		callbacks.whisperCppVulkan = [&]( const EngineInvocation& ) { ++calls; return std::int32_t( 0 ); };
+		callbacks.builtinWhisper = [&]( const EngineInvocation& ) { ++calls; return std::int32_t( 0 ); };
+		const auto result = EngineExecutionCoordinator::execute(
+			noOutput, 107, CancellationToken( cancel ), false, callbacks );
+		CHECK( result.disposition == EngineExecutionDisposition::RejectedByPlan );
+		CHECK( result.plan.fallback == EngineFallback::OutputRequired && calls == 0 );
+	}
+
+	// Auto mode uses the built-in engine when the matching Vulkan executable is unavailable.
+	{
+		std::atomic<bool> cancel{ false };
+		EngineRequest unavailable = request;
+		unavailable.hasClassicVulkan = false;
+		int classicCalls = 0, builtinCalls = 0;
+		EngineExecutionCallbacks callbacks;
+		callbacks.whisperCppVulkan = [&]( const EngineInvocation& ) { ++classicCalls; return std::int32_t( 0 ); };
+		callbacks.builtinWhisper = [&]( const EngineInvocation& ) { ++builtinCalls; return std::int32_t( 0 ); };
+		const auto result = EngineExecutionCoordinator::execute(
+			unavailable, 108, CancellationToken( cancel ), false, callbacks );
+		CHECK( result.plan.fallback == EngineFallback::EngineUnavailable );
+		CHECK( result.engine.engine == EngineKind::BuiltinWhisper );
+		CHECK( builtinCalls == 1 && classicCalls == 0 );
+	}
+
+	// Failed is not Unsupported: no built-in retry or reader reopen is allowed.
+	{
+		std::atomic<bool> cancel{ false };
+		int builtinCalls = 0, reopenCalls = 0;
+		EngineExecutionCallbacks callbacks;
+		callbacks.whisperCppVulkan = []( const EngineInvocation& ) { return std::int32_t( -77 ); };
+		callbacks.builtinWhisper = [&]( const EngineInvocation& ) { ++builtinCalls; return std::int32_t( 0 ); };
+		callbacks.prepareBuiltinFallback = [&] { ++reopenCalls; return std::int32_t( 0 ); };
+		const auto result = EngineExecutionCoordinator::execute(
+			request, 109, CancellationToken( cancel ), false, callbacks );
+		CHECK( result.engine.status == EngineRunStatus::Failed && result.engine.nativeCode == -77 );
+		CHECK( builtinCalls == 0 && reopenCalls == 0 );
+	}
+
+	// Failed input preparation must not proceed into built-in transcription.
+	{
+		std::atomic<bool> cancel{ false };
+		EngineExecutionCallbacks callbacks;
+		callbacks.whisperCppVulkan = []( const EngineInvocation& ) { return std::int32_t( 1 ); };
+		callbacks.builtinWhisper = []( const EngineInvocation& ) { return std::int32_t( 0 ); };
+		callbacks.prepareBuiltinFallback = [] { return std::int32_t( -23 ); };
+		const auto result = EngineExecutionCoordinator::execute(
+			request, 110, CancellationToken( cancel ), false, callbacks );
+		CHECK( result.engine.status == EngineRunStatus::Failed && result.engine.nativeCode == -23 );
+	}
+}
+
 int main()
 {
+	testEngineExecutionCoordinator();
 	testEngineExecutionContext();
 	testEngineExecutionEventContract();
 	testTranscriptionJobRunner();
