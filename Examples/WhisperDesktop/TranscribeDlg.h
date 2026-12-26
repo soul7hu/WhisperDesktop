@@ -103,6 +103,7 @@ public:
 private:
 	WhisperDesktop::JobCoordinator jobCoordinator;
 	WhisperDesktop::TranscriptionReviewHost reviewHost;
+	std::shared_ptr<WhisperDesktop::TranscriptionReviewHost> reviewSnapshot;
 	std::unique_ptr<WhisperDesktop::EngineExecutionContext> activeExecutionContext;
 	WhisperDesktop::SequentialJobQueue jobQueue;
 	std::uint64_t activeQueueItemId = 0;
@@ -266,6 +267,7 @@ private:
 	TranscribeArgs transcribeArgs;
 	std::int32_t onNewSegments( Whisper::iContext* context, std::uint32_t count ) noexcept override;
 	std::int32_t onProgress( double fraction ) noexcept override;
+	void onStage( WhisperDesktop::EngineExecutionStage stage, std::uint64_t jobId ) noexcept override;
 	WhisperDesktop::EngineExecutionState executionState() const noexcept override;
 	HRESULT reloadModel( Whisper::iModel** model ) noexcept override;
 	bool cancellationRequested() const noexcept override;
@@ -286,11 +288,11 @@ private:
 	LRESULT onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled );
 	LRESULT onCallbackStage( UINT, WPARAM stage, LPARAM, BOOL& bHandled );
 
-	HRESULT transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost );
+	HRESULT transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost, WhisperDesktop::VulkanJobServices& jobServices );
 	HRESULT transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format );
 	HRESULT transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audioReader, CAtlFile& outputFile, eOutputFormat format );
 		// S_OK: done, or stopped. S_FALSE: the engine is not usable here, transcribeArgs.vadNote tells why, the caller continues with the built-in engine
-		HRESULT transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format, WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost );
+		HRESULT transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format, WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost, WhisperDesktop::VulkanJobServices& jobServices );
 	void getThreadError();
 	void postJobStage( WPARAM stage ) noexcept;
 

@@ -27,6 +27,7 @@
 #include "VulkanProcessOutput.h"
 #include "VulkanChunkRunner.h"
 #include "VulkanExecutionHost.h"
+#include "VulkanJobServices.h"
 #include "VulkanAudioPreparation.h"
 #include "VulkanAudioInputHost.h"
 #include "TranscriptionReviewHost.h"
@@ -2328,6 +2329,7 @@ namespace
 void TranscribeDlg::clearAudioReview() noexcept
 {
 	PlaySoundW( nullptr, nullptr, 0 );
+	reviewSnapshot.reset();
 	reviewHost.clear();
 	if( reviewAudioButton.IsWindow() )
 	{
@@ -2338,9 +2340,11 @@ void TranscribeDlg::clearAudioReview() noexcept
 
 void TranscribeDlg::onReviewAudio()
 {
-	if( reviewHost.items().empty() )
+	const auto& items = reviewSnapshot && !reviewSnapshot->items().empty()
+		? reviewSnapshot->items() : reviewHost.items();
+	if( items.empty() )
 		return;
-	AudioReviewDlg dialog( reviewHost.items() );
+	AudioReviewDlg dialog( items );
 	const INT_PTR result = dialog.DoModal( m_hWnd );
 	if( result == -1 )
 		transcribeError( L"Could not open the audio review window.",
@@ -2558,14 +2562,41 @@ void TranscribeDlg::onTranscribe()
 	work.post();
 }
 
+namespace
+{
+	class AppStateVulkanModelSession final : public WhisperDesktop::IVulkanModelSession
+	{
+		AppState& state_;
+	public:
+		explicit AppStateVulkanModelSession( AppState& state ) noexcept : state_( state ) { }
+		HRESULT reloadModel( Whisper::iModel** model ) noexcept override
+		{
+			if( model == nullptr ) return E_POINTER;
+			*model = nullptr;
+			const HRESULT hr = state_.reloadModel();
+			if( FAILED( hr ) ) return hr;
+			return state_.model.CopyTo( model );
+		}
+		void releaseModel() noexcept override { state_.model = nullptr; }
+		Whisper::iModel* currentModel() noexcept override { return state_.model; }
+	};
+}
+
 void __stdcall TranscribeDlg::poolCallback() noexcept
 {
 	reviewHost.beginJob( transcribeArgs.jobId );
+	reviewSnapshot.reset();
 	WhisperDesktop::VulkanExecutionHost vulkanExecutionHost;
 	try
 	{
 	const bool hasOutput = transcribeArgs.format != eOutputFormat::None;
 	WhisperDesktop::OutputTransaction transaction;
+	AppStateVulkanModelSession modelSession( appState );
+	std::unique_ptr<WhisperDesktop::VulkanJobServices> jobServices(
+		new WhisperDesktop::VulkanJobServices(
+			modelSession, transcribeArgs.cancelRequested, activeExecutionContext.get(),
+			transcribeArgs.jobId, transcribeArgs.language, transcribeArgs.translate ) );
+	reviewSnapshot = jobServices->reviewSnapshot();
 	CAtlFile unusedOutput;
 	CString finalPath;
 	WhisperDesktop::RunnerServices services;
@@ -2580,6 +2611,7 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 		{
 			transcribeArgs.pathOutput = CString( transaction.stagingPath().c_str() );
 			reviewHost.setAuditOutputPath( transaction.stagingPath() );
+			jobServices->setAuditOutputPath( transaction.stagingPath() );
 		}
 		else
 			transcribeArgs.errorMessage = L"Could not create a unique temporary output file.";
@@ -2587,7 +2619,7 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 	};
 	services.execute = [ & ]() -> std::int32_t
 	{
-		try { return transcribe( hasOutput ? transaction.file() : unusedOutput, vulkanExecutionHost ); }
+		try { return transcribe( hasOutput ? transaction.file() : unusedOutput, vulkanExecutionHost, *jobServices ); }
 		catch( const std::bad_alloc& )
 		{
 			transcribeArgs.errorMessage = L"Not enough memory to complete the transcription job.";
@@ -2716,7 +2748,7 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL
 		refreshQueueList();
 		if( !closeWhenDone && jobQueue.pendingCount() != 0 ) PostMessage( WM_QUEUE_ADVANCE, 0, 0 );
 	}
-	const bool hasAudioReview = !reviewHost.items().empty();
+	const bool hasAudioReview = ( reviewSnapshot && !reviewSnapshot->items().empty() ) || !reviewHost.items().empty();
 	reviewAudioButton.EnableWindow( hasAudioReview );
 	reviewAudioButton.ShowWindow( hasAudioReview ? SW_SHOW : SW_HIDE );
 	updateEngineSelectionControls();
@@ -2953,20 +2985,6 @@ namespace
 		}
 	};
 
-	HRESULT readWholeFile( const CString& path, std::string& text )
-	{
-		CAtlFile file;
-		CHECK( file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING ) );
-		ULONGLONG size = 0;
-		CHECK( file.GetSize( size ) );
-		if( size > 512ull * 1024 * 1024 )
-			return HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
-		try { text.resize( (size_t)size ); }
-		catch( const std::bad_alloc& ) { return E_OUTOFMEMORY; }
-		if( size > 0 )
-			CHECK( file.Read( text.data(), (DWORD)size ) );
-		return S_OK;
-	}
 
 	void appendAuditWriteWarning( CString& notes, HRESULT hr )
 	{
@@ -2979,7 +2997,7 @@ namespace
 
 	template<class OnProgress>
 	HRESULT writeWavFromReader( const std::wstring& path, Whisper::iAudioReader* audioReader,
-		std::atomic<bool>& cancel, int64_t durationTicks, OnProgress&& onProgress )
+		const WhisperDesktop::CancellationToken& cancellation, int64_t durationTicks, OnProgress&& onProgress )
 	{
 		if( audioReader == nullptr )
 			return E_POINTER;
@@ -2988,7 +3006,7 @@ namespace
 		if( FAILED( readerHr ) )
 			return readerHr;
 		return WhisperDesktop::VulkanAudioInput::Host::writeWavFromSourceReader(
-			path, sourceReader, WhisperDesktop::CancellationToken( cancel ), durationTicks,
+			path, sourceReader, cancellation, durationTicks,
 			std::function<void( double )>( onProgress ) );
 	}
 
@@ -2998,12 +3016,12 @@ namespace
 	{
 		return writeWavFromReader(
 			std::wstring( (LPCWSTR)path, static_cast<std::size_t>( path.GetLength() ) ),
-			audioReader, cancel, durationTicks, onProgress );
+			audioReader, cancellation, durationTicks, onProgress );
 	}
 
 }
 
-HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format, WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost )
+HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, CAtlFile& outputFile, eOutputFormat format, WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost, WhisperDesktop::VulkanJobServices& jobServices )
 {
 	using namespace Whisper;
 	using namespace WhisperDesktop;
@@ -3093,17 +3111,17 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	}
 	const std::wstring folderPath = vulkanExecutionHost.audioInputWorkspacePath() + L"\\";
 	const std::wstring wavPath = vulkanExecutionHost.audioInputWorkspaceFile( L"input.wav" );
-	postJobStage( transcribeStagePreparingAudio );
+	jobServices.reportStage( BuiltinWhisperHostStage::PreparingAudio );
 	HRESULT wavHr = S_OK;
 	if( fullBuffer )
 	{
-		wavHr = VulkanAudioInput::Host::writeWavFromPcm( wavPath, wavSamples, wavCount );
+		wavHr = VulkanAudioInput::Host::writeWavFromPcm( wavPath, wavSamples, wavCount, jobServices.cancellationToken() );
 		if( SUCCEEDED( wavHr ) )
-			progressCallback( 0.1 );
+			(void)jobServices.reportProgress( 0.1 );
 	}
 	else
 		wavHr = writeWavFromReader( wavPath, audioReader, transcribeArgs.cancelRequested, durationTicks,
-			[ this ]( double p ) { progressCallback( 0.1 * p ); } );
+			[ &jobServices ]( double p ) { (void)jobServices.reportProgress( 0.1 * p ); } );
 	if( FAILED( wavHr ) )
 	{
 		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) ||
@@ -3190,43 +3208,10 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	executionRequest.outputFormat = static_cast<int>( format );
 	executionRequest.jobId = transcribeArgs.jobId;
 
-	WhisperDesktop::VulkanExecutionServices executionServices;
-	executionServices.releaseWhisperModel = [ this ]() -> std::int32_t
-	{
-		appState.model = nullptr;
-		return static_cast<std::int32_t>( S_OK );
-	};
-	executionServices.restoreWhisperModel = [ this ]() -> std::int32_t
-	{
-		const HRESULT hr = appState.reloadModel();
-		if( FAILED( hr ) )
-			getThreadError();
-		return static_cast<std::int32_t>( hr );
-	};
-	executionServices.onLoading = [ this ] { postJobStage( transcribeStageLoadingVulkan ); };
-	executionServices.onRestoring = [ this ] { postJobStage( transcribeStageRestoringModel ); };
-	executionServices.onRunning = [ this ] { postJobStage( transcribeStageVulkanRunning ); };
-	executionServices.onProgress = [ this ]( double value ) { progressCallback( value ); };
-	executionServices.runProcess = []( const std::wstring& command,
-	const std::wstring& directory, const CancellationToken& cancellation,
-	std::uint32_t& childExitCode, const VulkanEngineProcess::LineHandler& onLine ) -> std::int32_t
-{
-	const std::atomic<bool>* cancelFlag = cancellation.nativeFlag();
-	if( cancelFlag == nullptr )
-		return static_cast<std::int32_t>( E_POINTER );
-	DWORD nativeExitCode = 0;
-	const HRESULT processHr = ExternalProcess::runHiddenProcess(
-		command, directory.c_str(), *cancelFlag, nativeExitCode, onLine );
-	childExitCode = static_cast<std::uint32_t>( nativeExitCode );
-	return static_cast<std::int32_t>( processHr );
-};
-	executionServices.readOutput = []( const std::wstring& path, std::string& contents ) -> std::int32_t
-{
-	return static_cast<std::int32_t>( readWholeFile( CString( path.c_str() ), contents ) );
-};
+	WhisperDesktop::VulkanExecutionServices executionServices = jobServices.executionServices();
 
 	WhisperDesktop::VulkanExecutionResult execution = vulkanExecutionHost.execute(
-		executionRequest, CancellationToken( transcribeArgs.cancelRequested ), executionServices );
+		executionRequest, jobServices.cancellationToken(), executionServices );
 	const bool verifyAudio = appState.dwordLoad( L"audioVerify", 1u ) != 0;
 	VulkanOutputCoordinator::Request outputRequest;
 	outputRequest.format = outputFormat;
@@ -3243,51 +3228,22 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 	outputRequest.preparationNotes.assign( (LPCWSTR)notes,
 		static_cast<std::size_t>( notes.GetLength() ) );
 
-	VulkanOutputCoordinator::Services outputServices;
-	outputServices.cancellation = CancellationToken( transcribeArgs.cancelRequested );
-	outputServices.loadWavSamplesWithCancellation = []( const std::wstring& path,
-		std::vector<float>& samples, const CancellationToken& cancellation ) -> HRESULT
-	{
-		return VulkanAudioInput::Host::readWavSamples( path, samples, cancellation );
-	};
-	outputServices.verifyWithBuiltinWhisper = [ this ]( std::vector<VulkanOutputReview::Cue>& verifyCues,
-		const float* audioPcm, std::size_t audioSamples,
-		const std::vector<SpeechRegion>* speech ) -> AudioVerify::Report
-	{
-		return BuiltinWhisperAudioVerifier::verifyWithBuiltinWhisper(
-			verifyCues, audioPcm, audioSamples, appState.model, transcribeArgs.language,
-			transcribeArgs.translate, *this, speech );
-	};
-	outputServices.cancellationRequested = [ this ] { return cancellationRequested(); };
-	outputServices.reportVerifyingStage = [ this ]
-	{
-		reportStage( BuiltinWhisperHostStage::VerifyingAudio );
-	};
-	outputServices.reviewServices = &reviewHost;
-	outputServices.writeTranscript = [ &outputFile ](
-		const std::vector<VulkanOutputReview::Cue>& outputCues,
-		VulkanOutputCoordinator::OutputFormat outputFormat ) -> HRESULT
+	jobServices.setTranscriptWriter(
+		[ &outputFile ]( const std::vector<VulkanOutputReview::Cue>& outputCues,
+			VulkanOutputCoordinator::OutputFormat outputFormat ) -> HRESULT
 	{
 		TranscriptSerializer::Format serializerFormat;
 		switch( outputFormat )
 		{
-		case VulkanOutputCoordinator::OutputFormat::Text:
-			serializerFormat = TranscriptSerializer::Format::Text;
-			break;
-		case VulkanOutputCoordinator::OutputFormat::TextTimestamps:
-			serializerFormat = TranscriptSerializer::Format::TextTimestamps;
-			break;
-		case VulkanOutputCoordinator::OutputFormat::SubRip:
-			serializerFormat = TranscriptSerializer::Format::SubRip;
-			break;
-		case VulkanOutputCoordinator::OutputFormat::WebVtt:
-			serializerFormat = TranscriptSerializer::Format::WebVtt;
-			break;
-		default:
-			return E_FAIL;
+		case VulkanOutputCoordinator::OutputFormat::Text: serializerFormat = TranscriptSerializer::Format::Text; break;
+		case VulkanOutputCoordinator::OutputFormat::TextTimestamps: serializerFormat = TranscriptSerializer::Format::TextTimestamps; break;
+		case VulkanOutputCoordinator::OutputFormat::SubRip: serializerFormat = TranscriptSerializer::Format::SubRip; break;
+		case VulkanOutputCoordinator::OutputFormat::WebVtt: serializerFormat = TranscriptSerializer::Format::WebVtt; break;
+		default: return E_FAIL;
 		}
 		return writeTranscriptModelCues( outputCues.data(), outputCues.size(), outputFile, serializerFormat );
-	};
+	} );
+	VulkanOutputCoordinator::Services outputServices = jobServices.outputServices();
 
 	VulkanOutputCoordinator::Result outputResult;
 	const HRESULT outputHr = VulkanOutputCoordinator::run(
@@ -3366,7 +3322,7 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 	}
 	CString wav=folder.path+L"input.wav";
 	postJobStage( transcribeStageLoadingCrispAsr );
-	HRESULT wavHr=writeWavFromReader(wav,audioReader,transcribeArgs.cancelRequested,duration,
+	HRESULT wavHr=writeWavFromReader(wav,audioReader,WhisperDesktop::CancellationToken(transcribeArgs.cancelRequested),duration,
 		[this](double p){progressCallback(0.12*p);});
 	if(transcribeArgs.cancelRequested.load(std::memory_order_relaxed)||wavHr==HRESULT_FROM_WIN32(ERROR_CANCELLED))
 	{
@@ -3583,7 +3539,7 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 	return S_OK;
 }
 
-HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost )
+HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost, WhisperDesktop::VulkanJobServices& jobServices )
 {
 	transcribeArgs.outputUnits = 0;
 	transcribeArgs.startTime = GetTickCount64();
@@ -3612,6 +3568,7 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
 			return S_OK;
 	}
+	jobServices.setAudioOwners( reader.p, fullBuffer.p );
 
 	transcribeArgs.resultFlags = eResultFlags::Timestamps | eResultFlags::Tokens;
 
@@ -3626,6 +3583,7 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 	const HRESULT durationHr = reader->getDuration( durationTicks );
 	engineRequest.durationKnown = SUCCEEDED( durationHr ) && durationTicks >= 0;
 	engineRequest.durationTicks = engineRequest.durationKnown ? static_cast<std::uint64_t>( durationTicks ) : 0;
+	jobServices.setProgressTicks( durationTicks >= 0 ? static_cast<std::uint64_t>( durationTicks ) : 0 );
 	if( engineRequest.useVulkan )
 	{
 		engineRequest.modelFormat = inspectWhisperModelFormat( appState.source.path );
@@ -3644,7 +3602,7 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 	};
 	engineCallbacks.whisperCppVulkan = [ & ]( const WhisperDesktop::EngineInvocation& ) -> std::int32_t
 	{
-		return static_cast<std::int32_t>( transcribeVulkan( durationTicks, reader, fullBuffer, outputFile, format, vulkanExecutionHost ) );
+		return static_cast<std::int32_t>( transcribeVulkan( durationTicks, reader, fullBuffer, outputFile, format, vulkanExecutionHost, jobServices ) );
 	};
 	engineCallbacks.transcribeCppVulkan = engineCallbacks.whisperCppVulkan;
 	engineCallbacks.crispAsr = [ & ]( const WhisperDesktop::EngineInvocation& ) -> std::int32_t
@@ -3654,8 +3612,10 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 	engineCallbacks.prepareBuiltinFallback = [ & ]() -> std::int32_t
 	{
 		reader.Release();
-		return static_cast<std::int32_t>(
-			appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
+		const HRESULT reopenHr = appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader );
+		if( SUCCEEDED( reopenHr ) )
+			jobServices.setAudioOwners( reader.p, fullBuffer.p );
+		return static_cast<std::int32_t>( reopenHr );
 	};
 	engineCallbacks.onPlanned = [ & ]( const WhisperDesktop::EnginePlan& plan )
 	{
@@ -4202,6 +4162,23 @@ std::int32_t TranscribeDlg::onNewSegments( Whisper::iContext* context, std::uint
 std::int32_t TranscribeDlg::onProgress( double fraction ) noexcept
 {
 	return progressCallback( fraction );
+}
+
+void TranscribeDlg::onStage( WhisperDesktop::EngineExecutionStage stage, std::uint64_t jobId ) noexcept
+{
+	if( jobId != transcribeArgs.jobId ) return;
+	WPARAM uiStage = transcribeStageStarting;
+	switch( stage )
+	{
+	case WhisperDesktop::EngineExecutionStage::Starting: uiStage = transcribeStageLoadingVulkan; break;
+	case WhisperDesktop::EngineExecutionStage::PreparingAudio: uiStage = transcribeStagePreparingAudio; break;
+	case WhisperDesktop::EngineExecutionStage::LoadingEngine: uiStage = transcribeStageLoadingVulkan; break;
+	case WhisperDesktop::EngineExecutionStage::RunningEngine: uiStage = transcribeStageVulkanRunning; break;
+	case WhisperDesktop::EngineExecutionStage::RestoringModel: uiStage = transcribeStageRestoringModel; break;
+	case WhisperDesktop::EngineExecutionStage::VerifyingAudio: uiStage = transcribeStageVerifyingAudio; break;
+	case WhisperDesktop::EngineExecutionStage::Committing: uiStage = transcribeStageCommitting; break;
+	}
+	postJobStage( uiStage );
 }
 
 WhisperDesktop::EngineExecutionState TranscribeDlg::executionState() const noexcept
