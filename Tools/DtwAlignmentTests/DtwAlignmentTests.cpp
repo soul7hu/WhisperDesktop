@@ -92,7 +92,7 @@ bool testWordCueGrouping()
 
 	// Keep tab trimming independently covered; use a hex escape so the fixture
 	// cannot accidentally become the two literal characters backslash and 't'.
-	leading[0].text="\\x09";
+	leading[0].text="\x09";
 	leadingCues.clear();
 	if(!forEachWordCue(&one,1,leading,[&](const WordCueView& cue){return collect(leadingCues,cue);}))
 		return fail("leading-tab iteration returned false");
