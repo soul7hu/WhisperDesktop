@@ -162,6 +162,18 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 			fail( result, E_FAIL, message );
 			return Outcome::Failed;
 		}
+		// A zero process exit is not enough: the engine-specific output reader
+		// must also have completed successfully. Do not turn file I/O or parser
+		// failures into a built-in fallback. Empty-but-valid output remains an
+		// output-quality decision owned by VulkanOutputCoordinator.
+		if( FAILED( static_cast<HRESULT>( execution.outputCode ) ) )
+		{
+			result.usedVulkan = true;
+			appendExecutionNotes();
+			fail( result, static_cast<HRESULT>( execution.outputCode ),
+				L"The Vulkan engine completed, but its output could not be read or validated." );
+			return Outcome::Failed;
+		}
 		result.outcome = Outcome::Succeeded;
 		result.code = S_OK;
 		result.usedVulkan = true;

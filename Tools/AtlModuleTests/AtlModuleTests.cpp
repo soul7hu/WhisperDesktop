@@ -1706,10 +1706,16 @@ namespace
 		CHECK( result.code == E_ACCESSDENIED );
 
 		execution = WhisperDesktop::VulkanExecutionResult{};
-		execution.outputCode = E_FAIL;
+		execution.outputCode = S_OK;
 		result = WhisperDesktop::VulkanJobExecutor::Result{};
 		CHECK( WhisperDesktop::VulkanJobExecutor::classifyExecution(
 			execution, cancellation, result ) == WhisperDesktop::VulkanJobExecutor::Outcome::Succeeded );
+
+		execution.outputCode = E_ACCESSDENIED;
+		result = WhisperDesktop::VulkanJobExecutor::Result{};
+		CHECK( WhisperDesktop::VulkanJobExecutor::classifyExecution(
+			execution, cancellation, result ) == WhisperDesktop::VulkanJobExecutor::Outcome::Failed );
+		CHECK( result.code == E_ACCESSDENIED );
 
 		cancellationFlag.store( true, std::memory_order_relaxed );
 		execution = WhisperDesktop::VulkanExecutionResult{};
