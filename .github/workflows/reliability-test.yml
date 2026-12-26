@@ -35,6 +35,12 @@ jobs:
           if ($checkedOutSha -ne $eventSha) { throw "Reliability checkout $checkedOutSha does not match event SHA $eventSha." }
           Write-Host "Reliability Windows job starts on exact event SHA $checkedOutSha."
 
+      - name: Test Patch 88 branch-repair safety guard
+        shell: pwsh
+        run: |
+          python scripts/test_patch88_repair_guard.py
+          if ($LASTEXITCODE -ne 0) { throw 'Patch 88 branch-repair guard tests failed.' }
+
       - name: Portable logic tests (VAD plan, decode fallback)
         shell: pwsh
         run: |
@@ -289,6 +295,9 @@ jobs:
           if ($canRepairBranch) {
             $branchName = $env:GITHUB_REF_NAME
             $repairSucceeded = $false
+            $repairSkipped = $false
+            $repairSkipReason = ''
+            $repairBranchTip = ''
             $repairCommitSha = ''
             for ($attempt = 1; $attempt -le 3; $attempt++) {
               $repairWorktree = Join-Path $env:RUNNER_TEMP ("patch88-repair-{0}-{1}" -f $env:GITHUB_RUN_ID, $attempt)
@@ -299,6 +308,29 @@ jobs:
                 git -C $env:GITHUB_WORKSPACE worktree add --detach $repairWorktree "refs/remotes/origin/$branchName"
                 if ($LASTEXITCODE -ne 0) { throw "Could not create isolated Patch 88 repair worktree for attempt $attempt." }
                 $worktreeCreated = $true
+
+                $guardReport = Join-Path $evidenceDir ("patch88-branch-repair-guard-{0}.json" -f $attempt)
+                python (Join-Path $env:GITHUB_WORKSPACE 'scripts\patch88_repair_guard.py') --event-root $env:GITHUB_WORKSPACE --repair-root $repairWorktree --event-sha $eventCheckoutSha --output $guardReport
+                $guardExit = $LASTEXITCODE
+                if ($guardExit -eq 2) {
+                  $guard = Get-Content -LiteralPath $guardReport -Raw | ConvertFrom-Json
+                  $repairSkipped = $true
+                  $repairSkipReason = [string]$guard.reason
+                  $repairBranchTip = [string]$guard.branch_tip
+                  Write-Warning "Patch 88 branch repair skipped by safety guard: $repairSkipReason"
+                  @(
+                    "event_sha=$eventCheckoutSha"
+                    "branch=$branchName"
+                    "branch_tip=$repairBranchTip"
+                    "repair_skipped=true"
+                    "reason=$repairSkipReason"
+                  ) | Set-Content -LiteralPath (Join-Path $evidenceDir 'patch88-branch-repair-skipped.txt') -Encoding UTF8
+                  break
+                }
+                if ($guardExit -ne 0) { throw "Patch 88 branch-repair guard failed with exit code $guardExit." }
+                $guard = Get-Content -LiteralPath $guardReport -Raw | ConvertFrom-Json
+                if (-not $guard.safe) { throw "Patch 88 repair guard returned an unsafe result with exit code 0: $($guard.reason)" }
+                Write-Host "Patch 88 repair base verified: event SHA $eventCheckoutSha is an ancestor of branch tip $($guard.branch_tip), and patches 01-87 match."
 
                 $branchGeneratedPatch = Join-Path $env:RUNNER_TEMP ("patch88-branch-{0}-{1}.patch" -f $env:GITHUB_RUN_ID, $attempt)
                 $branchGenerationReport = Join-Path $evidenceDir ("patch88-branch-generation-{0}.json" -f $attempt)
@@ -343,21 +375,26 @@ jobs:
                   }
                 }
               }
-              if ($repairSucceeded) { break }
+              if ($repairSucceeded -or $repairSkipped) { break }
               Start-Sleep -Seconds 1
             }
-            if (-not $repairSucceeded) { throw 'Patch 88 could not be canonicalized after three isolated-worktree attempts.' }
-            git -C $env:GITHUB_WORKSPACE fetch origin "+refs/heads/${branchName}:refs/remotes/origin/${branchName}"
-            if ($LASTEXITCODE -ne 0) { throw 'Could not verify the branch after isolated Patch 88 repair.' }
-            git -C $env:GITHUB_WORKSPACE merge-base --is-ancestor $repairCommitSha "refs/remotes/origin/$branchName"
-            if ($LASTEXITCODE -ne 0) { throw "Patch 88 repair commit $repairCommitSha is not an ancestor of the latest branch tip." }
-            $branchTipAfterRepair = (git -C $env:GITHUB_WORKSPACE rev-parse "refs/remotes/origin/$branchName").Trim()
-            @(
-              "event_sha=$eventCheckoutSha"
-              "branch=$branchName"
-              "repair_commit=$repairCommitSha"
-              "branch_tip_after_repair=$branchTipAfterRepair"
-            ) | Set-Content -LiteralPath (Join-Path $evidenceDir 'patch88-branch-repair.txt') -Encoding UTF8
+            if (-not $repairSucceeded -and -not $repairSkipped) { throw 'Patch 88 could not be canonicalized after three isolated-worktree attempts.' }
+            if ($repairSucceeded) {
+              git -C $env:GITHUB_WORKSPACE fetch origin "+refs/heads/${branchName}:refs/remotes/origin/${branchName}"
+              if ($LASTEXITCODE -ne 0) { throw 'Could not verify the branch after isolated Patch 88 repair.' }
+              git -C $env:GITHUB_WORKSPACE merge-base --is-ancestor $repairCommitSha "refs/remotes/origin/$branchName"
+              if ($LASTEXITCODE -ne 0) { throw "Patch 88 repair commit $repairCommitSha is not an ancestor of the latest branch tip." }
+              $branchTipAfterRepair = (git -C $env:GITHUB_WORKSPACE rev-parse "refs/remotes/origin/$branchName").Trim()
+              @(
+                "event_sha=$eventCheckoutSha"
+                "branch=$branchName"
+                "repair_commit=$repairCommitSha"
+                "branch_tip_after_repair=$branchTipAfterRepair"
+              ) | Set-Content -LiteralPath (Join-Path $evidenceDir 'patch88-branch-repair.txt') -Encoding UTF8
+            }
+            elseif ($repairSkipped) {
+              Write-Warning 'Patch 88 branch repair was skipped by the safety guard. The event-SHA-generated patch will still be replayed and validated; no branch write was attempted.'
+            }
           }
           else {
             Write-Warning 'This is not a push or branch workflow_dispatch event; no branch write will be attempted. The event-generated Patch 88 will still be replayed.'
