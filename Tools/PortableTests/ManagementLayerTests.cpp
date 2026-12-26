@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <initializer_list>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace WhisperDesktop;
