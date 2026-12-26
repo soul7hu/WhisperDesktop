@@ -27,6 +27,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: true
 
+      - name: Verify exact event SHA checkout
+        shell: pwsh
+        run: |
+          $checkedOutSha = (git -C $env:GITHUB_WORKSPACE rev-parse HEAD).Trim().ToLowerInvariant()
+          $eventSha = $env:GITHUB_SHA.ToLowerInvariant()
+          if ($checkedOutSha -ne $eventSha) { throw "Reliability checkout $checkedOutSha does not match event SHA $eventSha." }
+          Write-Host "Reliability Windows job starts on exact event SHA $checkedOutSha."
+
       - name: Portable logic tests (VAD plan, decode fallback)
         shell: pwsh
         run: |
@@ -253,6 +261,12 @@ jobs:
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\TranscribeDlg.cpp') (Join-Path $evidenceDir 'TranscribeDlg.cpp.branch-target') -Force
           git --version | Out-File (Join-Path $evidenceDir 'git-version.txt') -Encoding utf8
           git config --list --show-origin | Out-File (Join-Path $evidenceDir 'git-config.txt') -Encoding utf8
+          $eventCheckoutSha = (git -C $env:GITHUB_WORKSPACE rev-parse HEAD).Trim().ToLowerInvariant()
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read the Reliability event checkout SHA.' }
+          $expectedEventSha = $env:GITHUB_SHA.ToLowerInvariant()
+          if ($eventCheckoutSha -ne $expectedEventSha) { throw "Reliability workspace $eventCheckoutSha does not match event SHA $expectedEventSha before replay." }
+          Set-Content -LiteralPath (Join-Path $evidenceDir 'event-checkout-sha.txt') -Value $eventCheckoutSha -Encoding ASCII
+
           $generatedPatch = Join-Path $env:RUNNER_TEMP 'patch88-generated.patch'
           $generationReport = Join-Path $evidenceDir 'patch88-generation-report.json'
           python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\88-builtin-directcompute-readiness-evidence.patch') --output $generatedPatch --report $generationReport
@@ -264,65 +278,100 @@ jobs:
           Write-Host "Patch 88 committed SHA-256: $committedHash"
           Write-Host "Patch 88 regenerated SHA-256: $generatedHash"
           if ($committedHash -ne $generatedHash) {
-            if ($env:GITHUB_EVENT_NAME -ne 'push') { throw 'Patch 88 mismatch detected outside a push event; refusing to write to the branch.' }
-            Write-Warning 'Committed Patch 88 differs from the deterministic post-Patch-87 diff. Repairing the artifact against the latest branch tip.'
-            git -C $env:GITHUB_WORKSPACE config user.name 'github-actions[bot]'
-            git -C $env:GITHUB_WORKSPACE config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-
+          Write-Warning 'Committed Patch 88 differs from the event checkout. Repairing the branch in an isolated worktree; the Reliability event checkout will remain pinned.'
+          $canRepairBranch = (($env:GITHUB_EVENT_NAME -eq 'push') -or ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch')) -and ($env:GITHUB_REF_TYPE -eq 'branch')
+          if ($canRepairBranch) {
+            $branchName = $env:GITHUB_REF_NAME
             $repairSucceeded = $false
+            $repairCommitSha = ''
             for ($attempt = 1; $attempt -le 3; $attempt++) {
-              Write-Host "Patch 88 repair attempt $attempt of 3."
-              # Earlier Windows regression tests run in GITHUB_WORKSPACE and can
-              # leave tracked or ignored outputs. Preserve them while syncing the
-              # branch; otherwise rebase rejects a dirty checkout.
-              git -C $env:GITHUB_WORKSPACE stash push --all -m "patch88-repair-$env:GITHUB_RUN_ID-$attempt"
-              if ($LASTEXITCODE -ne 0) { throw 'Could not preserve workspace changes before Patch 88 repair.' }
-              git -C $env:GITHUB_WORKSPACE fetch origin "$env:GITHUB_REF_NAME"
-              if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the latest reliability branch before Patch 88 repair.' }
-              git -C $env:GITHUB_WORKSPACE rebase "origin/$env:GITHUB_REF_NAME"
-              if ($LASTEXITCODE -ne 0) {
-                git -C $env:GITHUB_WORKSPACE rebase --abort
-                git -C $env:GITHUB_WORKSPACE stash pop
-                throw 'Could not rebase the Patch 88 repair onto the latest reliability branch.'
+              $repairWorktree = Join-Path $env:RUNNER_TEMP ("patch88-repair-{0}-{1}" -f $env:GITHUB_RUN_ID, $attempt)
+              $worktreeCreated = $false
+              try {
+                git -C $env:GITHUB_WORKSPACE fetch origin "+refs/heads/${branchName}:refs/remotes/origin/${branchName}"
+                if ($LASTEXITCODE -ne 0) { throw "Could not fetch latest branch tip for Patch 88 repair attempt $attempt." }
+                git -C $env:GITHUB_WORKSPACE worktree add --detach $repairWorktree "refs/remotes/origin/$branchName"
+                if ($LASTEXITCODE -ne 0) { throw "Could not create isolated Patch 88 repair worktree for attempt $attempt." }
+                $worktreeCreated = $true
+          
+                $branchGeneratedPatch = Join-Path $env:RUNNER_TEMP ("patch88-branch-{0}-{1}.patch" -f $env:GITHUB_RUN_ID, $attempt)
+                $branchGenerationReport = Join-Path $evidenceDir ("patch88-branch-generation-{0}.json" -f $attempt)
+                $branchManifest = Join-Path $repairWorktree 'patches\88-builtin-directcompute-readiness-evidence.patch'
+                python (Join-Path $repairWorktree 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $repairWorktree --manifest-patch $branchManifest --output $branchGeneratedPatch --report $branchGenerationReport
+                if ($LASTEXITCODE -ne 0) { throw "Could not generate canonical Patch 88 for latest branch tip on attempt $attempt." }
+                Copy-Item $branchGeneratedPatch $branchManifest -Force
+                git -C $repairWorktree add -- 'patches/88-builtin-directcompute-readiness-evidence.patch'
+                if ($LASTEXITCODE -ne 0) { throw "Could not stage canonical Patch 88 on attempt $attempt." }
+                git -C $repairWorktree diff --cached --quiet
+                $diffExit = $LASTEXITCODE
+                if ($diffExit -eq 0) {
+                  $repairCommitSha = (git -C $repairWorktree rev-parse HEAD).Trim()
+                  $repairSucceeded = $true
+                  Write-Host "Latest branch already has canonical Patch 88 at $repairCommitSha."
+                }
+                elseif ($diffExit -eq 1) {
+                  git -C $repairWorktree config user.name "github-actions[bot]"
+                  git -C $repairWorktree config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                  git -C $repairWorktree commit -m "chore: canonicalize Patch 88 upstream artifact"
+                  if ($LASTEXITCODE -ne 0) { throw "Could not commit canonical Patch 88 on attempt $attempt." }
+                  $repairCommitSha = (git -C $repairWorktree rev-parse HEAD).Trim()
+                  git -C $repairWorktree push origin "HEAD:refs/heads/$branchName"
+                  if ($LASTEXITCODE -eq 0) {
+                    $repairSucceeded = $true
+                    Write-Host "Pushed isolated Patch 88 repair commit $repairCommitSha."
+                  }
+                  else {
+                    Write-Warning "Patch 88 repair push raced with another branch update on attempt $attempt; retrying from the latest tip."
+                  }
+                }
+                else {
+                  throw "git diff --cached returned unexpected status $diffExit during Patch 88 repair."
+                }
               }
-              git -C $env:GITHUB_WORKSPACE stash pop
-              if ($LASTEXITCODE -ne 0) { throw 'Could not restore workspace changes after Patch 88 branch synchronization.' }
-
-              # Regenerate after rebasing so the artifact always represents the
-              # latest branch target, not a possibly stale checkout from job start.
-              python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $committedPatch --output $generatedPatch --report $generationReport
-              if ($LASTEXITCODE -ne 0) { throw 'Could not regenerate canonical Patch 88 against the latest branch tip.' }
-              Copy-Item $generatedPatch (Join-Path $evidenceDir '88-generated-from-post87.patch') -Force
-              Copy-Item $generatedPatch $committedPatch -Force
-              $latestGeneratedHash = (Get-FileHash -LiteralPath $generatedPatch -Algorithm SHA256).Hash.ToLowerInvariant()
-              Write-Host "Latest canonical Patch 88 SHA-256: $latestGeneratedHash"
-              git -C $env:GITHUB_WORKSPACE add -- 'patches/88-builtin-directcompute-readiness-evidence.patch'
-              git -C $env:GITHUB_WORKSPACE diff --cached --quiet
-              if ($LASTEXITCODE -eq 0) {
-                Write-Host 'Latest branch already contains the canonical Patch 88 artifact.'
-                $repairSucceeded = $true
-                break
+              finally {
+                if ($worktreeCreated) {
+                  git -C $env:GITHUB_WORKSPACE worktree remove --force $repairWorktree
+                  if ($LASTEXITCODE -ne 0) {
+                    Write-Warning "Could not fully remove temporary repair worktree $repairWorktree; pruning stale worktree metadata."
+                    git -C $env:GITHUB_WORKSPACE worktree prune
+                  }
+                }
               }
-              git -C $env:GITHUB_WORKSPACE commit -m 'Canonicalize Patch 88 from post-Patch-87 source'
-              if ($LASTEXITCODE -ne 0) { throw 'Could not commit the regenerated canonical Patch 88 artifact.' }
-              git -C $env:GITHUB_WORKSPACE push origin "HEAD:$env:GITHUB_REF_NAME"
-              if ($LASTEXITCODE -eq 0) {
-                $repairSucceeded = $true
-                break
-              }
-              Write-Warning 'Branch moved during the repair push; retrying from the new remote tip.'
+              if ($repairSucceeded) { break }
+              Start-Sleep -Seconds 1
             }
-            if (-not $repairSucceeded) { throw 'Could not push canonical Patch 88 after three latest-tip repair attempts.' }
-            Write-Host 'Patch 88 repair is committed. Verify and apply the exact committed artifact, then continue this replay.'
-            $committedHashAfterRepair = (Get-FileHash -LiteralPath $committedPatch -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($committedHashAfterRepair -ne $latestGeneratedHash) { throw 'Committed Patch 88 changed after repair; refusing to apply an unverified artifact.' }
-            Apply-Patch 'patches/88-builtin-directcompute-readiness-evidence.patch'
+            if (-not $repairSucceeded) { throw 'Patch 88 could not be canonicalized after three isolated-worktree attempts.' }
+            git -C $env:GITHUB_WORKSPACE fetch origin "+refs/heads/${branchName}:refs/remotes/origin/${branchName}"
+            if ($LASTEXITCODE -ne 0) { throw 'Could not verify the branch after isolated Patch 88 repair.' }
+            git -C $env:GITHUB_WORKSPACE merge-base --is-ancestor $repairCommitSha "refs/remotes/origin/$branchName"
+            if ($LASTEXITCODE -ne 0) { throw "Patch 88 repair commit $repairCommitSha is not an ancestor of the latest branch tip." }
+            $branchTipAfterRepair = (git -C $env:GITHUB_WORKSPACE rev-parse "refs/remotes/origin/$branchName").Trim()
+            @(
+              "event_sha=$eventCheckoutSha"
+              "branch=$branchName"
+              "repair_commit=$repairCommitSha"
+              "branch_tip_after_repair=$branchTipAfterRepair"
+            ) | Set-Content -LiteralPath (Join-Path $evidenceDir 'patch88-branch-repair.txt') -Encoding UTF8
           }
           else {
-            Write-Host 'Committed Patch 88 matches the canonical post-Patch-87 diff; applying the committed artifact.'
+            Write-Warning 'This is not a push or branch workflow_dispatch event; no branch write will be attempted. The event-generated Patch 88 will still be replayed.'
+          }
+          
+          # Replay the patch generated from this run's event SHA, never the latest branch tip.
+          Copy-Item $generatedPatch (Join-Path $patchDir '88-generated-for-event-sha.patch') -Force
+          Copy-Item $generatedPatch (Join-Path $evidenceDir '88-generated-from-event-sha.patch') -Force
+          Apply-Patch 'patches/88-generated-for-event-sha.patch'
+          }
+          else {
+            Write-Host 'Committed Patch 88 matches the exact event checkout.'
             Apply-Patch 'patches/88-builtin-directcompute-readiness-evidence.patch'
           }
-
+          
+          $eventCheckoutAfterRepair = (git -C $env:GITHUB_WORKSPACE rev-parse HEAD).Trim().ToLowerInvariant()
+          if ($LASTEXITCODE -ne 0 -or $eventCheckoutAfterRepair -ne $eventCheckoutSha) {
+            throw "Patch 88 repair moved the Reliability event checkout from $eventCheckoutSha to $eventCheckoutAfterRepair."
+          }
+          Write-Host "Verified the Reliability checkout remained pinned to event SHA $eventCheckoutSha."
           # Generate Patch 89 against the exact clean post-Patch-88 tree.
           $generatedPatch89 = Join-Path $env:RUNNER_TEMP 'patch89-generated.patch'
           $generationReport89 = Join-Path $evidenceDir 'patch89-generation-report.json'
@@ -1131,6 +1180,14 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
+
+      - name: Verify exact event SHA checkout for portable sanitizer
+        shell: pwsh
+        run: |
+          $checkedOutSha = (git -C $env:GITHUB_WORKSPACE rev-parse HEAD).Trim().ToLowerInvariant()
+          $eventSha = $env:GITHUB_SHA.ToLowerInvariant()
+          if ($checkedOutSha -ne $eventSha) { throw "Portable sanitizer checkout $checkedOutSha does not match event SHA $eventSha." }
+          Write-Host "Portable sanitizer starts on exact event SHA $checkedOutSha."
 
       - name: Compile portable tests with sanitizers
         run: |

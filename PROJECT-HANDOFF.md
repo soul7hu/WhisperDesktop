@@ -148,3 +148,50 @@ The branch advanced to `e82c550f02e05b765399329dc07f3adbf14ede4f` after `6079937
 The corrected COM-interface integration built successfully in both the application and ATL test executable. Reliability #51971514566 passed its portable ASan/UBSan job and compiled/ran the ATL test, but the new PCM round-trip test failed one assertion: it expected decoding `-1.0f` to produce exactly `-1.0f`. The established `VulkanCli::floatToPcm16` quantizer multiplies by 32767, so the valid result is `-32767 / 32768` (approximately `-0.999969`). The implementation is unchanged; the assertion now checks the correct quantization range, retaining the conversion behavior. The remaining test assertions passed.
 
 Build Examples #51971514631 on the same SHA was still running at the classic whisper.cpp Vulkan build step. A GitHub Actions bot commit `381bf07...` changed only the Patch 88 canonicalization patch and preserves the source ancestry. The next corrective commit is based on this latest HEAD; the new exact-SHA pair must pass before Patch 96 is accepted.
+
+
+## Live repository reconciliation — December 26, 2026, 17:08 CET
+
+### Confirmed branch state and ancestry
+
+Live branch \`test/reliability-patches\` is at \`8189e234dbef31a7299d08777bf887a8be2f5915\`, parent \`381bf07...\`. Its ancestry includes \`5bd50e4...\`, \`e82c550...\`, \`6079937...\`, accepted package/engine work \`228dcff...\`, the management coordinator work at \`b3dbc971...\`, and cancellation-policy commit \`b17a3a70...\`. No branch reset, snapshot replacement, or cherry-pick-only rebuild was observed. The local Chat-on-Steroids current directory is not a Git checkout; repository truth is read from the live GitHub branch.
+
+### Vulkan execution-host failure history
+
+- Initial job-scoped Vulkan host extraction: \`dbd703da250bba79cab07f7bdcf63b09d75b8713\`.
+- Reliability #51967046161: portable ASan/UBSan job \`160673110080\` passed. Windows x64 job \`160673110468\` failed in the step named “Run ATL module and CComObject lifetime smoke test”; the log shows compile errors in \`VulkanExecutionHost.h\`, not a runtime ATL assertion. The callback lambda attempted to construct \`CancellationToken\` from the chunk runner's \`const std::atomic<bool>&\`, but the token constructor correctly requires a mutable atomic reference. The same lambda's generic \`auto&& onLine\` did not match the process service's \`VulkanEngineProcess::LineHandler\` callable contract, producing C2064.
+- Build Examples #51967046125: Release x64 job \`160673110826\` failed in “Build WhisperDesktop and main examples” with the same C2440 const-atomic conversion and C2064 process callback mismatch. Engine CLI builds and packaging were skipped after the application build failed.
+- Confirmed correction: \`abc56c3db9e3c4b77011d3bd076d56ee88b4dcb5\` changes the chunk callback to accept the exact \`VulkanEngineProcess::LineHandler const&\` and forwards the original job \`CancellationToken\` instead of reconstructing it from the const atomic. This preserves const-correct cancellation semantics; no \`const_cast\` and no weakened cancellation behavior.
+- Next Patch 96 issue: \`6079937...\` included the cross-platform ComLight \`iMediaFoundation.cl.h\` from the Windows host header, conflicting with the Windows interface declarations used by ATL. \`5bd50e4...\` removed Whisper interface declarations from the WTL-free host contract and keeps the adapter conversion in \`TranscribeDlg\`.
+- Next test correction: Reliability #51971514566 failed the WAV round-trip assertion because it expected exact -1.0 after PCM16 conversion; the established quantizer maps -1.0 to -32767/32768. Commit \`8189e234...\` corrects the test tolerance without changing conversion behavior.
+
+### Current exact-SHA validation status at this checkpoint
+
+- Reliability #51972000381 is running on exact event SHA \`8189e234...\`. Its portable ASan/UBSan job \`160688812319\` passed; Windows job \`160688812731\` was still building the isolated transcribe.cpp Vulkan CLI at last inspection.
+- Build Examples #51972000441 is running on \`8189e234...\`; Release x64 job \`160688812071\` had built the app and classic whisper.cpp Vulkan engine and was building transcribe.cpp GGUF Vulkan. No failed steps at last inspection.
+- Do not mark Patch 96 accepted until both workflows finish successfully on the same exact cumulative SHA and individual job logs are inspected. #51971514566 is a failure, not a pass; #51971514631 was still running at last inspection.
+- Older successful baseline: Reliability #51969143729 and Build Examples #51969143669 passed exact SHA \`228dcff...\`. This closes SubRipWords (including the real leading-tab regression \`db569e8...\`), Patch 94/95, and the strict package gate. Artifact \`17920342960\` was inspected and contains \`WhisperDesktop.exe\`, \`Whisper.dll\`, classic Vulkan CLI, GGUF Vulkan CLI, \`silero_vad.onnx\`, and \`engines.manifest\`; it excludes Whisper model weights and CrispASR. Manifest executable hashes and ZIP checksums matched. No real GPU/audio hardware smoke test was performed.
+- Coordinator work at \`b3dbc971...\` passed Reliability #51962417543 and Build Examples #51962417558; cancellation-policy commit \`b17a3a7...\` passed Reliability #51963472651 and Build Examples #51963472636. Both commits remain ancestors of live HEAD.
+
+### Cumulative-build safeguards — correction required and now applied
+
+Both workflows use \`actions/checkout@v7\` with \`ref: \${{ github.sha }}\` and \`fetch-depth: 0\`; Build Examples builds the checked-out complete commit. Neither workflow has a concurrency cancellation group, so later pushes do not supersede useful active/pending runs. Build Examples also has an explicit checkout SHA assertion.
+
+A separate Reliability integrity defect was found: when Patch 88's committed artifact differed from the generated patch, the old repair handler stashed and rebased the main \`GITHUB_WORKSPACE\` checkout onto the latest branch. That made \`github.sha\`/run metadata differ from the actual source tree later used for replay and parity. The correction now keeps the event checkout pinned, verifies it against \`GITHUB_SHA\`, repairs Patch 88 in a detached isolated worktree based on the latest branch tip, retries push races, then applies the patch generated from the original event SHA to the clean replay base. It verifies the primary checkout still equals the event SHA before replay continues. The sanitizer job also asserts its checkout SHA. The branch repair commit, if needed, remains an ordinary descendant commit; it does not rewrite or omit earlier history.
+
+The corrected workflow is being introduced as a descendant of \`8189e234...\`; its exact-SHA paired validation is required. The in-progress #519720 Reliability run uses the previous workflow implementation and must be inspected for whether it entered the old rebase repair path before counting it as exact-source evidence.
+
+### Remaining implementation work
+
+Patch 96 currently splits Vulkan responsibilities across:
+- \`VulkanAudioPreparation\`: WTL-free VAD planning and packed-audio ownership.
+- \`VulkanAudioInputHost\`: WTL-free (no WTL/Whisper interface) temporary directory, PCM/Media Foundation WAV writing and WAV sample loading.
+- \`VulkanExecutionHost\`: process/chunk execution, model release/restore callbacks and resumable chunk workspace lease.
+- \`VulkanEngineProcess\` / \`VulkanProcessOutput\`: child process execution/output parsing.
+- \`TranscribeDlg::transcribeVulkan\`: still owns the overall Vulkan orchestration, temporary audio workspace lifetime, GGUF list/model alias, CLI option selection, mapping/review of output cues, built-in audio verification, review publication and transcript serialization.
+
+The next safe ownership slice is to move the temporary audio workspace into the job-scoped \`VulkanExecutionHost\` (whose lifetime already spans the full \`TranscriptionJobRunner\` job), with ATL tests proving cleanup on success, cancellation and failure. Then extract WTL-free Vulkan output review/remapping behind explicit verification/review service callbacks. Do not claim the execution host is complete until dialog-owned orchestration and review are removed. 92C headless startup remains blocked.
+
+### Product constraints and pending hardware validation
+
+Preserve exactly the built-in Whisper, classic whisper.cpp Vulkan and transcribe.cpp/GGUF Vulkan bundled engines; no Whisper \`.bin\`/\`.gguf\` weights, no CrispASR or other third-party transcription engine; bundle Silero VAD ONNX. Keep future modular on-demand engine management, selective CUDA dependency discovery/loading, product version 1.0.0 on master, English UI, Persian RTL fixes, no Rust migration. CUDA discovery and real RTX 3050 Ti GPU/audio smoke tests remain pending.

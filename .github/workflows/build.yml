@@ -27,6 +27,14 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
 
+      - name: Verify exact event SHA checkout
+        shell: pwsh
+        run: |
+          $checkedOutSha = (git rev-parse HEAD).Trim().ToLowerInvariant()
+          $eventSha = $env:GITHUB_SHA.ToLowerInvariant()
+          if ($checkedOutSha -ne $eventSha) { throw "Build Examples checkout $checkedOutSha does not match event SHA $eventSha." }
+          Write-Host "Build Examples is building exact event SHA $checkedOutSha."
+
       - name: Setup .NET SDK (for CompressShaders tool)
         uses: actions/setup-dotnet@v6
         with:
