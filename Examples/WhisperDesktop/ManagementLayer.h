@@ -7,6 +7,7 @@
 #include <functional>
 #include <mutex>
 #include <memory>
+#include <new>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -174,7 +175,9 @@ namespace WhisperDesktop
 
 		JobHandle beginJob()
 		{
-			auto cancellation = std::make_shared<std::atomic<bool>>( false );
+			std::shared_ptr<std::atomic<bool>> cancellation;
+			try { cancellation = std::make_shared<std::atomic<bool>>( false ); }
+			catch( const std::bad_alloc& ) { return {}; }
 			std::lock_guard<std::mutex> lock( mutex_ );
 			if( active( state_ ) || nextId_ == 0 )
 				return {};
@@ -230,7 +233,7 @@ namespace WhisperDesktop
 				return false;
 			if( terminal == JobState::Completed && state_ != JobState::Committing )
 				return false;
-			if( terminal == JobState::Stopped && static_cast<bool>( cancellation_ ) &&
+			if( terminal == JobState::Stopped && cancellation_ &&
 				!cancellation_->load( std::memory_order_acquire ) )
 				return false;
 			state_ = terminal;
@@ -243,7 +246,7 @@ namespace WhisperDesktop
 		JobSnapshot snapshot() const
 		{
 			std::lock_guard<std::mutex> lock( mutex_ );
-			return { activeId_, state_, cancellationLatched_ || ( static_cast<bool>( cancellation_ ) &&
+			return { activeId_, state_, cancellationLatched_ || ( cancellation_ &&
 				cancellation_->load( std::memory_order_acquire ) ) };
 		}
 
@@ -254,9 +257,11 @@ namespace WhisperDesktop
 			std::lock_guard<std::mutex> lock( mutex_ );
 			if( id == 0 || id != activeId_ )
 				return {};
-			return { activeId_, state_, cancellationLatched_ || ( static_cast<bool>( cancellation_ ) &&
+			return { activeId_, state_, cancellationLatched_ || ( cancellation_ &&
 				cancellation_->load( std::memory_order_acquire ) ) };
-		}		CancellationToken cancellationToken( std::uint64_t id ) const noexcept
+		}
+
+		CancellationToken cancellationToken( std::uint64_t id ) const noexcept
 		{
 			std::lock_guard<std::mutex> lock( mutex_ );
 			if( id == 0 || id != activeId_ || !active( state_ ) || !cancellation_ )
