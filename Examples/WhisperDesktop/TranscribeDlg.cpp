@@ -2357,9 +2357,11 @@ void TranscribeDlg::onTranscribe()
 	{
 	case eVisualState::Running:
 	{
-		if( jobCoordinator.requestCancel( transcribeArgs.jobId ) )
+		const bool cancellationAccepted = activeExecutionContext
+			? activeExecutionContext->requestCancellation()
+			: jobCoordinator.requestCancel( transcribeArgs.jobId );
+		if( cancellationAccepted )
 		{
-			if( activeExecutionContext ) activeExecutionContext->requestCancellation();
 			if( activeQueueItemId != 0 )
 			{
 				jobQueue.cancelPending();
@@ -2554,13 +2556,8 @@ void TranscribeDlg::onTranscribe()
 	default: executionConfiguration.backend = WhisperDesktop::EngineExecutionBackend::BuiltinWhisper; break;
 	}
 	activeExecutionContext.reset( new WhisperDesktop::EngineExecutionContext(
-		std::move( executionConfiguration ), static_cast<WhisperDesktop::IEngineExecutionEvents*>( this ) ) );
-	if( !activeExecutionContext->start() )
-	{
-		transcribeArgs.visualState.store( eVisualState::Idle, std::memory_order_relaxed );
-		transcribeError( L"Could not initialize the engine execution context." );
-		return;
-	}
+		jobCoordinator, std::move( executionConfiguration ), transcribeArgs.cancelRequested,
+		static_cast<WhisperDesktop::IEngineExecutionEvents*>( this ) ) );
 	transcribeButton.SetWindowText( L"Stop" );
 	work.post();
 }
@@ -4462,7 +4459,8 @@ HRESULT TranscribeDlg::reloadModel( Whisper::iModel** model ) noexcept
 
 bool TranscribeDlg::cancellationRequested() const noexcept
 {
-	return transcribeArgs.cancelRequested.load( std::memory_order_relaxed );
+	return activeExecutionContext ? activeExecutionContext->cancellationRequested()
+		: transcribeArgs.cancelRequested.load( std::memory_order_acquire );
 }
 
 WhisperDesktop::IEngineExecutionEvents* TranscribeDlg::executionEvents() noexcept
@@ -4708,14 +4706,8 @@ std::int32_t TranscribeDlg::onProgress( double fraction ) noexcept
 
 WhisperDesktop::EngineExecutionState TranscribeDlg::executionState() const noexcept
 {
-	switch( transcribeArgs.visualState.load( std::memory_order_acquire ) )
-	{
-	case eVisualState::Idle: return WhisperDesktop::EngineExecutionState::Idle;
-	case eVisualState::Running: return WhisperDesktop::EngineExecutionState::Running;
-	case eVisualState::Stopping: return WhisperDesktop::EngineExecutionState::Stopping;
-	case eVisualState::Committing: return WhisperDesktop::EngineExecutionState::Committing;
-	default: return WhisperDesktop::EngineExecutionState::Invalid;
-	}
+	return activeExecutionContext ? activeExecutionContext->executionState()
+		: WhisperDesktop::EngineExecutionState::Invalid;
 }
 
 HRESULT __cdecl TranscribeDlg::newSegmentCallbackStatic( Whisper::iContext* ctx, uint32_t n_new, void* user_data ) noexcept
