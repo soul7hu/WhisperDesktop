@@ -1,8 +1,10 @@
 #include "../../Whisper/Whisper/DtwAlignment.h"
 #include "../../Whisper/Whisper/DtwWordTiming.h"
 #include "../../Whisper/API/TranscribeStructs.h"
+#include "../../Examples/WhisperDesktop/TranscriptSerializer.h"
 #include <cstdio>
 #include <vector>
+#include <string>
 namespace {
 using Whisper::Dtw::PathPoint;
 bool samePath(const std::vector<float>& costs,uint32_t tokens,uint32_t frames,const PathPoint* expected,size_t count,const char* name)
