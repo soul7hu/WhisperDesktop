@@ -163,3 +163,4 @@ Whisper/Whisper/WhisperModel.h
 WhisperNet/API/eLanguage.cs
 WhisperNet/Internal/iTranscribeResult.cs
 WhisperPS/Internal/iTranscribeResult.cs
+Examples/WhisperDesktop/EngineExecutionCoordinator.h
