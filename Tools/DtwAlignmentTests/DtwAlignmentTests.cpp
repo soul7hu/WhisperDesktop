@@ -114,7 +114,7 @@ bool testWordCueGrouping()
 
 bool testWordIntervals()
 {
- auto fail=[](int line){std::printf("word interval regression failed at line %d\n",line);return fail(__LINE__);};
+ auto fail=[](int line){std::printf("word interval regression failed at line %d\n",line);return false;};
  using WhisperDesktop::Dtw::WordInterval;WordInterval v;
  if(!WhisperDesktop::Dtw::resolveWordInterval(200,700,180,720,100,900,v)||v.startTicks!=200||v.endTicks!=700)return fail(__LINE__);
  if(!WhisperDesktop::Dtw::resolveWordInterval(50,1200,250,500,100,900,v)||v.startTicks!=100||v.endTicks!=900)return fail(__LINE__);
