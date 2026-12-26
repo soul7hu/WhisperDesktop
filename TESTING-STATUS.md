@@ -1,9 +1,9 @@
 # WhisperDesktop — current testing status
 
-Last reconciled: 2026-12-25  
+Last reconciled: 2026-12-26  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Last fully verified source commit: `9e02868c647dde489ae6ea8580a159ff3baa31c0` (Patch 64; workflow #368 succeeded).
+Last fully verified source commit: `17147ba535794e2e786f98e08440a1ca1a584f66` (Reliability #52007578256 + Build Examples #52007578215 both succeeded).
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Live `master` is `b90dbff945b284460d75eb6087b29cd55e5d868c` and contains the v1.0.0 resource-version update; candidate version is also 1.0.0 and run #354 exact parity passed.
 
 This branch is a **test candidate**, not a stable release. `master` remains untouched.
@@ -2248,3 +2248,61 @@ Reliability #51993794306 passed its portable ASan/UBSan job (15 steps) but faile
 ## Cancellation-aware review loader guard correction — December 26, 2026
 
 Reliability #51994257760 passed its portable ASan/UBSan job and all earlier Windows preparation/DTW steps, then the ATL runtime suite failed three assertions in the new cancellation-during-WAV-reload case. Root cause: `VulkanOutputReview::run` still guarded WAV reload solely on the legacy `loadWavSamples` callback being present. Production and the new test now supply `loadWavSamplesWithCancellation` instead, so the guard skipped the new callback, left the result uncancelled and proceeded to the skipped-audio review path. The guard now accepts either the token-aware callback or the legacy callback; dispatch still prefers the token-aware path. The existing assertions remain unchanged and now exercise the intended mid-load cancellation. This header is already part of canonical Patch 88 coverage, so no extra patch replay step is added. Exact-SHA validation of the correction is pending.
+
+
+## Current exact-SHA validation and failure repair — December 26, 2026
+
+### Current paired pass
+
+Live candidate: `test/reliability-patches` at `17147ba535794e2e786f98e08440a1ca1a584f66` (parent `599c2d12a7996a2a96de2fc741bae149b3c3a643`). This is the latest fully validated source SHA.
+
+| Workflow | Run | Result | Exact SHA |
+|---|---:|---|---|
+| Reliability | [#52007578256](https://github.com/soul7hu/WhisperDesktop/actions/runs/52007578256) | **success** | `17147ba535794e2e786f98e08440a1ca1a584f66` |
+| Build Examples | [#52007578215](https://github.com/soul7hu/WhisperDesktop/actions/runs/52007578215) | **success** | `17147ba535794e2e786f98e08440a1ca1a584f66` |
+
+Reliability jobs: portable ASan/UBSan passed all serializer, management-layer, Stage 3 and engine-manifest suites; Windows clean-source patch replay and exact source parity passed; ATL/CComObject smoke test passed; Release application, classic whisper.cpp Vulkan and isolated transcribe.cpp GGUF Vulkan builds passed. Build Examples passed the Release x64 application, both Vulkan CLI builds, package verification and uploads. No test assertion was removed or weakened to get this pass.
+
+### Exact package artifacts and inspection
+
+From Build Examples #52007578215:
+- `WhisperDesktop-release-x64`: artifact ID `17936151224`, 39,732,498 bytes.
+- `WhisperDesktop-x64`: artifact ID `17935548028`, 39,587,691 bytes.
+- `main-x64`: artifact ID `17934874969`, 502,158 bytes.
+
+The downloaded release artifact contains outer entries `WhisperDesktop.zip`, `main.zip` and `SHA256SUMS.txt`. `WhisperDesktop.zip` contains 15 entries including `WhisperDesktop.exe`, `Whisper.dll`, `vulkan/whisper-cli.exe`, `gguf-vulkan/transcribe-cli.exe`, ONNX Runtime DLLs, `silero_vad.onnx`, licences/notices, `Readme.txt` and `engines.manifest`. No `.bin`/ `.gguf` model weights, CrispASR or Parakeet entries are present. The readme describes the exact three bundled Whisper engine paths.
+
+Verified hashes:
+- `vulkan/whisper-cli.exe`: `0532c65431adeae8313efd1578996f21e4a68250e89f9bf80078090b4a134421` (matches `engines.manifest`).
+- `gguf-vulkan/transcribe-cli.exe`: `d8611b5e037f4d939f86b1224def2a34592af3fc1c1a3f5c69280fcb5001a02e` (matches `engines.manifest`).
+- Silero VAD v6.2.1: `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3` (matches `.github/upstream-sources.json`).
+- `WhisperDesktop.zip`: `cf1481e75ae9b80771f78491f94dc436b169007d9fa9c845e9115358f533e6e7`.
+- `main.zip`: `121785538d8b743356a86d23592eb1f538536a1449f355188f8455683ca68649`.
+
+The embedded `SHA256SUMS.txt` matches both nested ZIP hashes. Reliability's resource check requires FileVersion/ProductVersion `1.0.0.0` and rejects `1.11.0.0`; the check passed. This is CI/package evidence only, not physical GPU inference or real-audio transcription validation.
+
+### Recent failed runs — root causes and corrections
+
+The following failed runs remain historical failures. Their fixes are included in the current exact-SHA pass:
+
+| Failed run(s) | Confirmed root cause | Correction validated on current SHA |
+|---|---|---|
+| #51997382781 | ATL include errors: `Whisper::iContext` class/struct redefinition, cascading CComPtr interface errors, and incorrect/missing `iModel.h` include path. | Corrected interface declarations/include wiring. |
+| #51999704753, #51999998607 | ATL test target did not link the `detectSileroSpeech` implementation. | Added/corrected test-target implementation wiring. |
+| #51999704753, #52000317310 | Compile defects in the executor/output integration: void-returning `CAtlFile::Close()` treated as HRESULT and an undeclared VAD sample-rate symbol. | Propagate the actual flush HRESULT and use the defined sample-rate value. |
+| #52001054099, #52000317271, #52004105829, #52004389208 | Intermediate dialog extraction had static/member mismatch, stale callback signatures, wrong argument counts and invalid `this` use. | Corrected declarations and callback routing through job services. |
+| #52005383592, #52005424575 | Dialog/tests still called transcript-writer helpers after output writing moved behind job-owned services. | Updated call sites and tests to use the job-owned transcript-file writer. |
+| #52002219469, #52002323537 | One ATL assertion: the synthetic successful execution left `outputCode` at its invalid default instead of modelling a successful output read. | Success fixture now explicitly sets `outputCode = S_OK`; failure assertions remain. |
+| #52002792794, #52002934060 | Exact source parity failed because `VulkanTranscriptWriter.h` was missing from `patches/expected-files.txt`. | Added the file to the replay manifest. |
+| #52003328862 | ATL test called removed `VulkanJobServices::setTranscriptWriter`. | Test uses the current job-owned transcript-file service and exercises serialization. |
+| #52006610292, #52006688007, #52006777592 | Tests/call sites still used the old external-atomic `beginJob`/execution-context APIs after cancellation became per-job owned. | Migrated to returned `CancellationToken` values and added stale-token isolation assertions. |
+| #52006900146 | Patch replay parity omitted the changed `BuiltinWhisperHostServices.h` contract comment. | Updated Patch 106 marker; current replay/source parity passes. |
+| #52007222558, #52007432407 | ATL tests used `CancellationToken` without `WhisperDesktop::` namespace qualification. | Qualified test references in `17147ba`; ATL test passes. |
+
+Other intermediate Build Examples/paired failures in this sequence are not independent regressions: #51998181579/#51998315078/#51998534238/#51998637998/#51998885639/#51999561292/#51999704758/#52001054142/#52004105885/#52004389302/#52005383597/#52005424577/#52006610273/#52006688039 are preserved by their exact run pages and correspond to the patch-replay, include/link, callback or writer integration defects above. Later runs on the corrected cumulative source passed. No failed run has been rewritten as a pass.
+
+### Implementation state and next milestone
+
+The latest commits establish per-job cancellation-state ownership, token propagation through `EngineExecutionContext` and `VulkanJobServices`, removal of `TranscribeArgs::cancelRequested`, and token-isolation tests. The WTL-free `VulkanJobExecutor` reuses the existing output coordinator and job-owned service adapters. The dialog still assembles Vulkan request settings from `appState`/`transcribeArgs`, and `TranscribeDlg::transcribe()` still owns engine callback wiring. The next milestone is to move that remaining orchestration and the model/session/event/audio/review/writer adapters into a job-scoped host. 92C remains blocked until the complete invoked service graph is independent of `TranscribeDlg`, WTL controls and dialog-capturing callbacks.
+
+CUDA folder discovery/selective dependency loading, Explorer drag/drop manual validation, and physical GPU/real-audio smoke tests remain pending.

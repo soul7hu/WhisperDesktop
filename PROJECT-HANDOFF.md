@@ -4,7 +4,7 @@
 
 - Repository: `soul7hu/WhisperDesktop`
 - Branch: `test/reliability-patches`
-- Source parent at this handoff refresh: `02321517c5c300f3ba7d0cca7721bfe2e814203d`
+- Live HEAD at this handoff refresh: `17147ba535794e2e786f98e08440a1ca1a584f66` (parent `599c2d12a7996a2a96de2fc741bae149b3c3a643`).
 - The source branch retains all ancestors from `b3dbc971...` and `b17a3a70...`; do not reset, snapshot-rebuild or cherry-pick only the newest patch.
 
 ## Read before work
@@ -327,3 +327,24 @@ Reliability #51993794306 passed its portable ASan/UBSan job (15 steps) but faile
 ## Cancellation-aware review loader guard correction — December 26, 2026
 
 Reliability #51994257760 passed its portable ASan/UBSan job and all earlier Windows preparation/DTW steps, then the ATL runtime suite failed three assertions in the new cancellation-during-WAV-reload case. Root cause: `VulkanOutputReview::run` still guarded WAV reload solely on the legacy `loadWavSamples` callback being present. Production and the new test now supply `loadWavSamplesWithCancellation` instead, so the guard skipped the new callback, left the result uncancelled and proceeded to the skipped-audio review path. The guard now accepts either the token-aware callback or the legacy callback; dispatch still prefers the token-aware path. The existing assertions remain unchanged and now exercise the intended mid-load cancellation. This header is already part of canonical Patch 88 coverage, so no extra patch replay step is added. Exact-SHA validation of the correction is pending.
+
+
+## Live GitHub checkpoint — December 26, 2026
+
+- Live HEAD: `17147ba535794e2e786f98e08440a1ca1a584f66` (parent `599c2d12a7996a2a96de2fc741bae149b3c3a643`). Repository work is being done directly through GitHub; no local branch or exported snapshot is authoritative.
+- Exact paired pass: Reliability #52007578256 and Build Examples #52007578215 both completed successfully on this exact SHA.
+- Reliability passed portable ASan/UBSan, cumulative patch replay/source parity, Windows ATL/CComObject smoke, main app build, classic Vulkan CLI and transcribe.cpp GGUF CLI.
+- Build Examples passed Release x64 app, both Vulkan CLI builds, package validation and artifact upload.
+- Package inspection verified the three bundled Whisper paths, pinned Silero VAD, no Whisper model weights, no CrispASR/Parakeet, engine-manifest executable hashes, resource version 1.0.0.0 and nested ZIP checksums. Exact artifact IDs/hashes are in `TESTING-STATUS.md`.
+
+### Recent failures now resolved
+
+The latest test failures were caused by intermediate refactor drift: missing ATL include/link wiring; a stale writer-service test method; a success fixture with invalid default output status; missing changed headers in `expected-files.txt`; incomplete migration from external cancellation atomics to per-job tokens; and missing namespace qualification in ATL tests. Earlier app compile failures came from stale dialog callback signatures/static-member declarations after moving built-in output into job services. The current exact-SHA Reliability workflow passed every corresponding stage. Preserve all earlier run IDs as historical failures; do not erase or relabel them.
+
+### Current cancellation contract
+
+`JobCoordinator::beginJob()` allocates job-owned shared cancellation state and returns a token that keeps that state alive. The dialog no longer owns `TranscribeArgs::cancelRequested`. `EngineExecutionContext` and `VulkanJobServices` retain the token by value; stale tokens cannot see later job cancellation. Allocation failure yields an empty job handle. The latest portable sanitizer and ATL suites pass.
+
+### Next action
+
+Continue the execution-host extraction. `TranscribeDlg::transcribe()` still owns engine callback wiring, and `transcribeVulkan()` still maps `appState`/`transcribeArgs` into the executor request. Move that orchestration and the remaining model/session/event/audio/review/writer adapters into a job-scoped host. Do not duplicate the existing output coordinator or change fallback/commit semantics. Keep 92C blocked until the complete service graph is WTL/dialog independent. CUDA selective dependency discovery and physical GPU/real-audio tests remain pending.

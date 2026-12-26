@@ -2167,3 +2167,24 @@ Reliability #51993794306 passed its portable ASan/UBSan job (15 steps) but faile
 ## Cancellation-aware review loader guard correction — December 26, 2026
 
 Reliability #51994257760 passed its portable ASan/UBSan job and all earlier Windows preparation/DTW steps, then the ATL runtime suite failed three assertions in the new cancellation-during-WAV-reload case. Root cause: `VulkanOutputReview::run` still guarded WAV reload solely on the legacy `loadWavSamples` callback being present. Production and the new test now supply `loadWavSamplesWithCancellation` instead, so the guard skipped the new callback, left the result uncancelled and proceeded to the skipped-audio review path. The guard now accepts either the token-aware callback or the legacy callback; dispatch still prefers the token-aware path. The existing assertions remain unchanged and now exercise the intended mid-load cancellation. This header is already part of canonical Patch 88 coverage, so no extra patch replay step is added. Exact-SHA validation of the correction is pending.
+
+
+## December 26, 2026 — job-owned cancellation and paired validation checkpoint
+
+Live branch HEAD is `17147ba535794e2e786f98e08440a1ca1a584f66` (parent `599c2d12a7996a2a96de2fc741bae149b3c3a643`). The implementation now uses one shared cancellation state per accepted job. `JobCoordinator::beginJob()` creates it; the returned `CancellationToken` retains ownership, and both `EngineExecutionContext` and `VulkanJobServices` carry the token by value. `TranscribeArgs::cancelRequested` is removed. Stale tokens retain their own job state and cannot alias a later job. Allocation failure returns an empty job handle. Copy/move ownership is explicit; no `const_cast` or raw cancellation pointer accessor is used.
+
+The job service also owns COM references for audio-reader/full-buffer/source-reader inputs, review-host state, callback adapters and the job staging-file adapter. The executor continues to call the existing `VulkanOutputCoordinator` and `VulkanOutputReview`; no duplicate output/result coordinator was added. Existing WAV cancellation checks and output flush-failure propagation remain in place and are covered by ATL tests.
+
+The following exact-SHA pair passed on `17147ba535794e2e786f98e08440a1ca1a584f66`:
+- Reliability #52007578256: portable ASan/UBSan, Windows source replay/parity, ATL/CComObject smoke test, app build, both Vulkan CLI builds and uploads all succeeded.
+- Build Examples #52007578215: Release x64 app, classic whisper.cpp Vulkan, transcribe.cpp/GGUF Vulkan, package verification and artifact uploads all succeeded.
+
+The package was downloaded and inspected. It contains the built-in app, both approved Vulkan CLI engines, ONNX Runtime and the pinned Silero VAD model; no Whisper `.bin`/`.gguf` weights, CrispASR or Parakeet files are present. Engine-manifest hashes, pinned Silero hash and both nested ZIP checksums match. Release resource version check confirms 1.0.0.0. See the latest `TESTING-STATUS.md` entry for exact artifact IDs and hashes.
+
+Recent failed runs were resolved, not discarded: ATL include/link integration (#51997382781, #51999704753, #51999998607); ATL API/fixture compile issues (#52000317310, #52001054099, #52004105829, #52004389208, #52005383592, #52005424575); executor success-fixture output status (#52002219469, #52002323537); patch manifest omissions (#52002792794, #52002934060, #52006900146); stale writer test API (#52003328862); old cancellation API call sites (#52006610292, #52006688007, #52006777592); and namespace qualification (#52007222558, #52007432407). Detailed causes and exact fixes are recorded in `overhaul.md` and `TESTING-STATUS.md`.
+
+### Next architecture boundary
+
+The next implementation milestone is not another coordinator. It is the remaining adapter/ownership extraction from `TranscribeDlg`: move engine request construction, callback wiring and result mapping out of `TranscribeDlg::transcribe()`/ `transcribeVulkan()` into a job-scoped execution host. The host must own the model-session adapter, event sink, COM/audio readers and buffers, review service, staging writer and execution workspaces through review/audit/commit. The dialog should only create the job request, consume generic events and display the result. Reuse `EngineExecutionCoordinator`, `VulkanJobExecutor`, `VulkanJobServices`, `VulkanOutputCoordinator`, `TranscriptionJobRunner` and `OutputTransaction`.
+
+92C remains blocked until no invoked service depends on `TranscribeDlg`, WTL controls or dialog-capturing callbacks. No physical GPU/audio test is implied by CI success.
