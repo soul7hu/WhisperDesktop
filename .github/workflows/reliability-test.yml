@@ -8,10 +8,6 @@ on:
     types: [ opened, synchronize, reopened, ready_for_review ]
   workflow_dispatch:
 
-concurrency:
-  group: reliability-test-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: write
 
