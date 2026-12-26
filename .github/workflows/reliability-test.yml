@@ -445,6 +445,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 92B2B1.' }
           Write-Host 'Applied generated Patch 92B2B1 from the exact post-Patch-92B2A source tree.'
 
+          # Patch 93 extracts the built-in Whisper word-level subtitle grouping/timing seam.
+          Apply-Patch 'patches/93-subrip-word-cue-preparation.patch'
+
 
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
