@@ -394,18 +394,15 @@ Commit 92898bb98bfbb7b574870f0992704a531ce512c9 left a stale tail of the old res
 ### Current CI snapshot
 - #52014899985 / #52014899988 (5cd02be8): Reliability and Release success.
 - #52014978583 / #52014978547 (e055b199): Reliability and Release success.
-- #52015909973 / #52015909959 (ea8b6b0): no failures so far; optional Vulkan engine builds still in progress at last inspection.
-- #52016835250 (3e741c5): main Release application build passed; Classic Vulkan engine build in progress.
-- #52016835255 (3e741c5): portable sanitizer suite 15/15 passed; Windows app build, patch replay/source parity, patch guard, DTW, and ATL checks passed; optional Vulkan tool build in progress.
-- Recheck run status before claiming green; the last two pairs were still running.
+- #52015909973 / #52015909959 (ea8b6b0): Reliability and Build Examples Release both completed successfully.
+- #52016713516 / #52016713517 (92898bb): intermediate commit failed due stale TranscribeDlg result-mapping tail; fixed in 3e741c50.
+- #52016835250 / #52016835255 (3e741c5): Release and Reliability both completed successfully. Release passed main app, Classic Vulkan, transcribe.cpp GGUF Vulkan and ZIP verification; Reliability passed clean replay/source parity, ASan/UBSan 15/15, Windows app, ATL and optional-engine checks.
 
 ### Next
-1. Check final statuses for #52016835250, #52016835255, #52015909973, and #52015909959.
-2. Implement the recommended WTL-free TranscriptionJobHost slice: move OutputTransaction, no-output CAtlFile, final-path snapshot, RunnerServices callback composition and the synchronous TranscriptionJobRunner::run call out of poolCallback.
-3. Keep a narrow TranscribeDlg service adapter for execution, output-unit count, staging-path propagation, commit UI, audit warning, event handling and resource release. Snapshot the final path before Runner starts when hasOutput is true so pre-cancel cannot restore an empty path.
-4. Add ATL host tests for pre-cancel, begin/execute failure, cancel-before-commit, successful publication, publish failure, audit warning, exactly-once release and callback order. Reuse existing portable Runner tests rather than duplicating their state-machine assertions.
-5. Keep AppStateVulkanModelSession, VulkanExecutionHost, VulkanJobServices and the dialog-backed event sink outside this slice. 92C remains blocked; do not create a duplicate Vulkan output host.
-4. Keep 92C blocked until the dialog-backed event sink is separated.
+1. Implement the recommended WTL-free TranscriptionJobHost slice: move OutputTransaction, no-output CAtlFile, final-path snapshot, RunnerServices callback composition and the synchronous TranscriptionJobRunner::run call out of poolCallback.
+2. Keep a narrow TranscribeDlg service adapter for execution, output-unit count, staging-path propagation, commit UI, audit warning, event handling and resource release. Snapshot the final path before Runner starts when hasOutput is true so pre-cancel cannot restore an empty path.
+3. Add ATL host tests for pre-cancel, begin/execute failure, cancel-before-commit, successful publication, publish failure, audit warning, exactly-once release and callback order. Reuse existing portable Runner tests rather than duplicating their state-machine assertions.
+4. Keep AppStateVulkanModelSession, VulkanExecutionHost, VulkanJobServices and the dialog-backed event sink outside this slice. 92C remains blocked; do not create a duplicate Vulkan output host.
 5. Update all handoff documents after the next verified slice.
 
 overhaul.md remains the primary roadmap and must be read before major work.

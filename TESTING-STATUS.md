@@ -4,7 +4,7 @@ Last reconciled: 2026-12-26
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
 Latest source-code checkpoint: 3e741c50458652fe44d5e87f77692c7c0ef10be5; branch tip may include documentation-only descendants, so re-fetch before editing.
-Last fully paired-verified source commit: ea8b6b0645aafde4f9a6cea4c79d61235b546346 (Reliability #52015909973 and Build Examples #52015909959 both succeeded).
+Last fully paired-verified source commit: 3e741c50458652fe44d5e87f77692c7c0ef10be5 (Reliability #52016835255 and Build Examples #52016835250 both succeeded; portable ASan/UBSan 15/15).
 Current candidate 3e741c50 has passed the application build on both workflows and the portable ASan/UBSan suite, but optional-engine/package steps were still running at last inspection.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Live `master` is `b90dbff945b284460d75eb6087b29cd55e5d868c` and contains the v1.0.0 resource-version update; candidate version is also 1.0.0 and run #354 exact parity passed.
 
@@ -2351,12 +2351,12 @@ The per-job cancellation-state migration is validated. The overhaul itself is st
 | 52014899988 | 5cd02be8 | Build Examples Release | Success |
 | 52014978583 | e055b199 | Reliability | Success |
 | 52014978547 | e055b199 | Build Examples Release | Success |
-| 52015909973 | ea8b6b0 | Reliability | 26/32 Windows steps; optional transcribe.cpp Vulkan CLI build in progress; portable ASan/UBSan 15/15 success |
-| 52015909959 | ea8b6b0 | Build Examples Release | transcribe.cpp GGUF Vulkan engine build in progress |
+| 52015909973 | ea8b6b0 | Reliability | Success; portable ASan/UBSan 15/15 |
+| 52015909959 | ea8b6b0 | Build Examples Release | Success; all 22 steps |
 | 52016713516 | 92898bb | Build Examples Release | Failed at app compile |
 | 52016713517 | 92898bb | Reliability | Failed at app compile |
-| 52016835250 | 3e741c5 | Build Examples Release | app compile passed; Classic Vulkan engine build in progress |
-| 52016835255 | 3e741c5 | Reliability | portable ASan/UBSan 15/15 success; Windows job 25/32; app compile and earlier replay/parity/tests passed; optional Vulkan tool build in progress |
+| 52016835250 | 3e741c5 | Build Examples Release | Success; all 22 steps including app, Classic Vulkan, GGUF Vulkan and ZIP verification |
+| 52016835255 | 3e741c5 | Reliability | Success; both jobs, clean replay/parity, ASan/UBSan 15/15, Windows app/ATL/optional engine checks |
 
 ### Failure details
 The two 92898bb runs failed with cascading C2059, C2143, C2447 errors in TranscribeDlg.cpp lines 3538–3558. The old engineResult/enginePlan mapping remained after the new EngineJobHost::run return because the automated replacement matched the first inner return. 3e741c50 removes the entire stale tail. The portable EngineJobHost sanitizer tests passed on the intermediate commit; the WTL app compile was the failing surface. Do not classify these pinned intermediate runs as current unresolved failures.
@@ -2373,4 +2373,4 @@ reliability-test.yml now runs scripts/test_patch88_repair_guard.py. scripts/patc
 - Release app compile passed on 3e741c50; Reliability app compile also passed. Optional engine/package steps remain in progress at last inspection.
 
 ### Next verification
-Recheck final statuses for #52016835250 and #52016835255 before another source change; both were still in optional-engine builds at the last inspection. The guard-commit pair #52015909973/#52015909959 completed successfully. After the corrected pair settles, implement the TranscriptionJobHost slice described above and add ATL host-lifecycle tests. Keep overhaul.md as primary roadmap and preserve the engine/GPU/product constraints.
+Exact-head source 3e741c50 is now fully verified: Release #52016835250 and Reliability #52016835255 both succeeded. The guard-commit pair #52015909973/#52015909959 also succeeded. Proceed with the TranscriptionJobHost slice described above and add ATL host-lifecycle tests. Keep overhaul.md as primary roadmap and preserve the engine/GPU/product constraints.

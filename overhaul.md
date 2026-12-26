@@ -426,16 +426,17 @@ The per-job cancellation-state migration is validated. The overhaul itself is st
 | #52014899988 | 5cd02be8 | Build Examples Release | Success |
 | #52014978583 | e055b199 | Reliability | Success |
 | #52014978547 | e055b199 | Build Examples Release | Success |
-| #52015909973 | ea8b6b0 | Reliability | Windows job 26/32, no failures; optional isolated transcribe.cpp Vulkan CLI build in progress; portable sanitizer 15/15 success |
-| #52015909959 | ea8b6b0 | Build Examples Release | transcribe.cpp GGUF Vulkan engine build in progress; no failures |
+| #52015909973 | ea8b6b0 | Reliability | Success; all jobs green, portable ASan/UBSan 15/15 |
+| #52015909959 | ea8b6b0 | Build Examples Release | Success; all 22 steps green |
 | #52016713516 | 92898bb | Build Examples Release | Failed; stale dialog mapping errors described above |
 | #52016713517 | 92898bb | Reliability | Failed; same stale dialog mapping errors |
-| #52016835250 | 3e741c5 | Build Examples Release | Main application build passed; classic whisper.cpp Vulkan engine build in progress; no failures |
-| #52016835255 | 3e741c5 | Reliability | Portable sanitizer 15/15 success; Windows job 25/32, main application build passed, patch guard/replay/source parity/portable logic/DTW/ATL checks passed; optional whisper.cpp Vulkan tool build in progress; no failures |
+| #52016835250 | 3e741c5 | Build Examples Release | Success; all 22 steps green, including main app, Classic Vulkan, transcribe.cpp GGUF Vulkan and release ZIP verification |
+| #52016835255 | 3e741c5 | Reliability | Success; both jobs green, portable ASan/UBSan 15/15, Windows app/ATL/optional-engine checks green |
 
 - EngineJobHost portable fake-service tests passed under ASan/UBSan.
-- The corrected Release app build proves the WTL integration compiles. The corrected Reliability run proves clean-source replay and source parity; its optional-engine/package stages still need final status checks.
-- Recheck all in-progress runs and the branch tip before the next commit; do not assume these statuses remain current.
+- Corrected source commit 3e741c50458652fe44d5e87f77692c7c0ef10be5 passed the complete exact-head Reliability run #52016835255 and complete Release/package run #52016835250.
+- Guard-commit runs #52015909973 and #52015909959 also completed successfully. The only recent failures are the pinned intermediate 92898bb runs, already corrected in 3e741c50.
+- Re-fetch the live branch tip before the next source commit; current documentation-only descendants do not change the verified source checkpoint.
 
 ### Current ownership boundary and next action
 - EngineJobHost currently extracts engine request construction, callback wiring, coordinator dispatch, and neutral result mapping.
