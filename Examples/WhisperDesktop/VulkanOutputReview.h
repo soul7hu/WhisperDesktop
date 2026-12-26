@@ -101,7 +101,8 @@ namespace WhisperDesktop { namespace VulkanOutputReview
 			std::size_t auditSamples = request.originalSampleCount;
 			if( auditPcm == nullptr || auditSamples == 0 )
 			{
-				if( services.loadWavSamples && request.wavPath != nullptr && !request.wavPath->empty() )
+				if( ( services.loadWavSamplesWithCancellation || services.loadWavSamples ) &&
+					request.wavPath != nullptr && !request.wavPath->empty() )
 				{
 					try
 					{
