@@ -1792,3 +1792,15 @@ Accepted implementation SHA: `902307ddf16f6419daae87ced0d0f7bfa4e4967c`.
 - CI does not establish physical RTX 3050 Ti execution or real-audio quality. Those remain manual validation items.
 
 The VAD executor extraction is accepted. Next implementation work is the remaining full-file built-in Whisper inference/result-handling extraction behind explicit WTL-free host services. Preserve the GPU path, VAD fallback policy, callback routing, result ownership/timestamps and serialization semantics. Keep UI publication and output transaction ownership outside the executor.
+
+
+## December 26, 2026 — Patch 92B2B2B full-file executor validation
+
+Accepted SHA: `7e3a28b49c979d21e978cc114c3750fa3dd989c8`.
+
+- Reliability [#669](https://github.com/soul7hu/WhisperDesktop/actions/runs/51870574487): **success**. Portable ASan/UBSan, clean-source replay, exact source parity, Windows validation and optional Vulkan CLI builds passed.
+- Build Examples [#289](https://github.com/soul7hu/WhisperDesktop/actions/runs/51870574529): **success**. Windows Release x64 app build, classic whisper.cpp Vulkan build, transcribe.cpp GGUF/Vulkan build and packaging passed.
+- Both workflows completed on the exact same SHA.
+- This validates the extracted full-file executor boundary at CI level only. No physical RTX 3050 Ti or real-audio smoke test was performed.
+
+The dialog still owns model reload/session setup, VAD coordination, audio verification/review publication, timing diagnostics, transcript serialization and output transaction. Next work is to define the remaining WTL-free host-service contracts and move only engine execution responsibilities behind them.

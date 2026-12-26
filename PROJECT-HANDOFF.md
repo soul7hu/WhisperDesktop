@@ -1731,3 +1731,26 @@ Accepted implementation SHA: `902307ddf16f6419daae87ced0d0f7bfa4e4967c`.
 The earlier entry describing the VAD executor as “implementation pending CI” is superseded by this acceptance record. Reliability #666 and Build Examples #286 are the authoritative paired evidence.
 
 **Next step:** continue Patch 92B2B2B by extracting the remaining full-file built-in Whisper inference and result handling. Begin with a dependency audit of the current `TranscribeDlg::transcribeBuiltin()` implementation and define the narrow WTL-free executor request/result and host-service contracts. Preserve GPU inference, callback routing, VAD fallback semantics, segment/token lifetimes, word-level timestamps and output formats. Keep GUI review publication, audio-verification coordination where it depends on dialog UI, transcript/output transaction commit, Vulkan/CrispASR and resume workspace ownership on the host side. 92C remains blocked until the execution host is complete and validated. Manual Patch 91 Explorer drag-and-drop smoke test remains outstanding.
+
+
+## December 26, 2026 — Patch 92B2B2B full-file inference extraction accepted
+
+Implementation SHA: `7e3a28b49c979d21e978cc114c3750fa3dd989c8`.
+
+The new `BuiltinWhisperFullFileExecutor.h` moves the original full-file inference call and result acquisition behind a WTL-free boundary:
+- `runFull` remains the word-level path; `runStreamed` remains the other formats' path.
+- The same progress callback and execution-event user-data are forwarded.
+- Word-level progress ticks retain the original 16 kHz / 10,000,000-ticks-per-second calculation and are reset after inference.
+- `S_FALSE` short-input behavior and failed HRESULTs remain visible to the dialog for existing error handling.
+- Uncertain intervals are copied out of context-owned memory.
+- The COM transcription result remains owned for as long as segment/token text pointers are used.
+- The original result flags are passed unchanged; output format None still skips result acquisition.
+
+The dialog retains model reload/session setup, VAD coordination and user-facing notes, audio verification, review publication, duration/timing diagnostics, transcript serialization and output transaction ownership. No Vulkan, CrispASR or workspace-lease code was moved.
+
+Paired exact-SHA validation:
+- Reliability #669 (`51870574487`): **success** — portable ASan/UBSan, clean replay and exact source parity, Windows validation and optional Vulkan CLI builds passed.
+- Build Examples #289 (`51870574529`): **success** — Windows Release x64 app, both optional Vulkan CLI builds and release packaging passed.
+- Both workflows tested `7e3a28b49c979d21e978cc114c3750fa3dd989c8`.
+
+No real-audio or physical-GPU smoke test is implied. Next: define and extract the remaining WTL-free host-service contracts for model/context setup, cancellation/progress/stage events, audio-verification/review handoff and transcript serialization while keeping UI publication and output transaction commit host-owned. 92C remains blocked.
