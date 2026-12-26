@@ -3534,22 +3534,6 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 		}
 	}
 	return static_cast<HRESULT>( jobResult.code );
-	}
-	if( engineResult.status == WhisperDesktop::EngineRunStatus::Cancelled )
-		return S_OK;
-	if( engineResult.status == WhisperDesktop::EngineRunStatus::Unsupported &&
-		!enginePlan.allowBuiltinFallback )
-	{
-		transcribeArgs.errorMessage = L"The selected engine declined this input.";
-		if( !transcribeArgs.vulkanSkipReason.IsEmpty() )
-		{
-			transcribeArgs.errorMessage += L" ";
-			transcribeArgs.errorMessage += transcribeArgs.vulkanSkipReason;
-		}
-		return HRESULT_FROM_WIN32( ERROR_NOT_SUPPORTED );
-	}
-	return static_cast<HRESULT>( engineResult.nativeCode );
-
 }
 
 HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader,
