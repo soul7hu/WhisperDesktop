@@ -25,7 +25,7 @@ new file mode 100644
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
 --- a/Examples/WhisperDesktop/TranscribeDlg.cpp
 +++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
-@@ -1,4394 +1,4329 @@
+@@ -1,4394 +1,4335 @@
 -#include "stdafx.h"
 -#include "TranscribeDlg.h"
 -#include "CrispAsrOptions.h"
@@ -7643,7 +7643,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +		executionRequest, CancellationToken( transcribeArgs.cancelRequested ), executionServices );
 +	if( !execution.notes.empty() )
 +	{
-+		if( !notes.IsEmpty() ) notes += L"\\n";
++		if( !notes.IsEmpty() ) notes += L"\n";
 +		notes += CString( execution.notes.c_str() );
 +	}
 +	if( !execution.skipReason.empty() )
@@ -7756,11 +7756,17 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 +	if( verification.fallback )
 +	{
 +		transcribeArgs.vulkanSkipReason = CString( verification.fallbackReason.c_str() );
++		if( !verification.notes.empty() )
++		{
++			if( !transcribeArgs.vulkanSkipReason.IsEmpty() )
++				transcribeArgs.vulkanSkipReason += L"\n";
++			transcribeArgs.vulkanSkipReason += CString( verification.notes.c_str() );
++		}
 +		return S_FALSE;
 +	}
 +	if( !verification.notes.empty() )
 +	{
-+		if( !notes.IsEmpty() ) notes += L"\\n";
++		if( !notes.IsEmpty() ) notes += L"\n";
 +		notes += CString( verification.notes.c_str() );
 +	}
 +
