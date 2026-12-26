@@ -3496,9 +3496,9 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 		transcribeArgs.translate,
 		format == eOutputFormat::SubRipWords,
 		&newSegmentCallbackStatic,
-		jobServices.executionEvents(),
+		jobServices.jobServices.executionEvents(),
 		&encoderBeginCallback,
-		executionEvents()
+		jobServices.executionEvents()
 	};
 	WhisperDesktop::BuiltinWhisperSession session;
 	CHECK_EX( session.initialize( jobServices, fullParamsConfig ) );
@@ -3568,7 +3568,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 			jobServices.publishVerificationReview( skipped, nullptr, 0 );
 			if( !transcribeArgs.vadNote.IsEmpty() ) transcribeArgs.vadNote += L"\n";
 			transcribeArgs.vadNote += CString( CA2W( summary.c_str(), CP_UTF8 ) );
-			appendAuditWriteWarning( transcribeArgs.vadNote, persistAuditReport( skipped ) );
+			appendAuditWriteWarning( transcribeArgs.vadNote, jobServices.persistAuditReport( skipped ) );
 			return;
 		}
 
