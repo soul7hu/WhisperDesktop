@@ -16,7 +16,6 @@
 #include "Utils/PendingState.h"
 #include "ManagementLayer.h"
 #include "EngineExecutionEvents.h"
-#include "BuiltinWhisperHostServices.h"
 #include "TranscriptionReviewHost.h"
 #include "EngineExecutionContext.h"
 #include "JobQueue.h"
@@ -28,8 +27,6 @@ class TranscribeDlg :
 	public CWinDataExchange<TranscribeDlg>,
 	public iThreadPoolCallback,
 	public WhisperDesktop::IEngineExecutionEvents,
-	public WhisperDesktop::IBuiltinWhisperHostServices,
-	public WhisperDesktop::ITranscriptionReviewServices
 {
 	AppState& appState;
 
@@ -269,19 +266,6 @@ private:
 	std::int32_t onProgress( double fraction ) noexcept override;
 	void onStage( WhisperDesktop::EngineExecutionStage stage, std::uint64_t jobId ) noexcept override;
 	WhisperDesktop::EngineExecutionState executionState() const noexcept override;
-	HRESULT reloadModel( Whisper::iModel** model ) noexcept override;
-	bool cancellationRequested() const noexcept override;
-	WhisperDesktop::IEngineExecutionEvents* executionEvents() noexcept override;
-	HRESULT reportProgress( double fraction ) noexcept override;
-	const std::atomic<bool>& cancellationFlag() const noexcept override;
-	Whisper::pfnReportProgress progressCallback() noexcept override;
-	std::uint64_t& progressTicks() noexcept override;
-	void reportStage( WhisperDesktop::BuiltinWhisperHostStage stage ) noexcept override;
-	void publishVerificationReview( const WhisperDesktop::AudioVerify::Report& report,
-		const float* pcm, std::size_t sampleCount ) noexcept override;
-	void publishUncertainIntervals( const Whisper::sTimeInterval* intervals, std::uint32_t count,
-		const float* pcm, std::size_t sampleCount ) noexcept override;
-	HRESULT persistAuditReport( const WhisperDesktop::AudioVerify::Report& report ) noexcept override;
 
 	void __stdcall poolCallback() noexcept override final;
 
@@ -306,7 +290,6 @@ private:
 	static HRESULT __cdecl encoderBeginCallback( Whisper::iContext* ctx, void* user_data ) noexcept;
 	HRESULT newSegmentCallback( Whisper::iContext* ctx, uint32_t n_new );
 
-	static HRESULT __cdecl progressCallbackStatic( double p, Whisper::iContext* ctx, void* pv ) noexcept;
 	HRESULT progressCallback( double p ) noexcept;
 
 	void onWmClose();
