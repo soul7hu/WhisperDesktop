@@ -946,9 +946,9 @@ jobs:
                 Remove-Item -LiteralPath $extractRoot -Recurse -Force -ErrorAction SilentlyContinue
                 Invoke-WebRequest -Uri $archiveUrl -OutFile $archivePath -TimeoutSec 180
                 Expand-Archive -LiteralPath $archivePath -DestinationPath $extractRoot -Force
-                $expectedSuffix = '/' + ([string]$vadPin.modelPath).Replace('\\', '/')
+                $expectedSuffix = '/' + ([string]$vadPin.modelPath).Replace('\', '/')
                 $modelMatches = @(Get-ChildItem -LiteralPath $extractRoot -Filter (Split-Path $vadPin.modelPath -Leaf) -Recurse -File |
-                  Where-Object { $_.FullName.Replace('\\', '/').EndsWith($expectedSuffix, [System.StringComparison]::OrdinalIgnoreCase) })
+                  Where-Object { $_.FullName.Replace('\', '/').EndsWith($expectedSuffix, [System.StringComparison]::OrdinalIgnoreCase) })
                 if ($modelMatches.Count -ne 1) { throw "Expected one pinned Silero model in the tag archive, found $($modelMatches.Count)." }
                 Copy-Item -LiteralPath $modelMatches[0].FullName -Destination $vadPath -Force
                 $downloaded = $true
