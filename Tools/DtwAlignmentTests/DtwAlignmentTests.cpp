@@ -114,26 +114,27 @@ bool testWordCueGrouping()
 
 bool testWordIntervals()
 {
+ auto fail=[](int line){std::printf("word interval regression failed at line %d\n",line);return fail(__LINE__);};
  using WhisperDesktop::Dtw::WordInterval;WordInterval v;
- if(!WhisperDesktop::Dtw::resolveWordInterval(200,700,180,720,100,900,v)||v.startTicks!=200||v.endTicks!=700)return false;
- if(!WhisperDesktop::Dtw::resolveWordInterval(50,1200,250,500,100,900,v)||v.startTicks!=100||v.endTicks!=900)return false;
- if(!WhisperDesktop::Dtw::resolveWordInterval(0,0,250,500,100,900,v)||v.startTicks!=250||v.endTicks!=500)return false;
- if(!WhisperDesktop::Dtw::resolveWordInterval(300,300,280,430,100,900,v)||v.startTicks!=280||v.endTicks!=430)return false;
- if(WhisperDesktop::Dtw::resolveWordInterval(0,0,300,300,100,900,v))return false;
- if(!WhisperDesktop::Dtw::resolveWordInterval(0,200,0,200,0,900,v)||v.startTicks!=0||v.endTicks!=200)return false;
- if(!WhisperDesktop::Dtw::resolveWordInterval(UINT64_MAX,700,320,500,100,900,v)||v.startTicks!=320||v.endTicks!=500)return false;
- if(!WhisperDesktop::Dtw::resolveWordIntervalPreservingText(0,0,300,300,100,900,0,1,2,v)||v.startTicks!=100||v.endTicks!=500)return false;
- if(!WhisperDesktop::Dtw::resolveWordIntervalPreservingText(0,0,300,300,100,900,1,1,2,v)||v.startTicks!=500||v.endTicks!=900)return false;
- if(WhisperDesktop::Dtw::resolveWordIntervalPreservingText(0,0,300,300,500,500,0,1,2,v))return false;
+ if(!WhisperDesktop::Dtw::resolveWordInterval(200,700,180,720,100,900,v)||v.startTicks!=200||v.endTicks!=700)return fail(__LINE__);
+ if(!WhisperDesktop::Dtw::resolveWordInterval(50,1200,250,500,100,900,v)||v.startTicks!=100||v.endTicks!=900)return fail(__LINE__);
+ if(!WhisperDesktop::Dtw::resolveWordInterval(0,0,250,500,100,900,v)||v.startTicks!=250||v.endTicks!=500)return fail(__LINE__);
+ if(!WhisperDesktop::Dtw::resolveWordInterval(300,300,280,430,100,900,v)||v.startTicks!=280||v.endTicks!=430)return fail(__LINE__);
+ if(WhisperDesktop::Dtw::resolveWordInterval(0,0,300,300,100,900,v))return fail(__LINE__);
+ if(!WhisperDesktop::Dtw::resolveWordInterval(0,200,0,200,0,900,v)||v.startTicks!=0||v.endTicks!=200)return fail(__LINE__);
+ if(!WhisperDesktop::Dtw::resolveWordInterval(UINT64_MAX,700,320,500,100,900,v)||v.startTicks!=320||v.endTicks!=500)return fail(__LINE__);
+ if(!WhisperDesktop::Dtw::resolveWordIntervalPreservingText(0,0,300,300,100,900,0,1,2,v)||v.startTicks!=100||v.endTicks!=500)return fail(__LINE__);
+ if(!WhisperDesktop::Dtw::resolveWordIntervalPreservingText(0,0,300,300,100,900,1,1,2,v)||v.startTicks!=500||v.endTicks!=900)return fail(__LINE__);
+ if(WhisperDesktop::Dtw::resolveWordIntervalPreservingText(0,0,300,300,500,500,0,1,2,v))return fail(__LINE__);
  if(!WhisperDesktop::Dtw::startsWithCjkCodePoint("\xE6\x97\xA5")||
     !WhisperDesktop::Dtw::startsWithCjkCodePoint("\xE3\x81\x82")||
     WhisperDesktop::Dtw::startsWithCjkCodePoint("English")||
     !WhisperDesktop::Dtw::startsWithCjkCodePoint("\xE6")||
     WhisperDesktop::Dtw::startsWithCjkCodePoint("\xF0\x9F")||
-    WhisperDesktop::Dtw::startsWithCjkCodePoint("\x80"))return false;
- if(WhisperDesktop::Dtw::countUtf8CodePoints("\xE6\x97\xA5\xE6\x9C\xAC")!=2)return false;
- if(WhisperDesktop::Dtw::fallbackTokenWeight(0.0f,"hello")!=5)return false;
- if(WhisperDesktop::Dtw::fallbackTokenWeight(1.25f,"hello")!=1250)return false;
+    WhisperDesktop::Dtw::startsWithCjkCodePoint("\x80"))return fail(__LINE__);
+ if(WhisperDesktop::Dtw::countUtf8CodePoints("\xE6\x97\xA5\xE6\x9C\xAC")!=2)return fail(__LINE__);
+ if(WhisperDesktop::Dtw::fallbackTokenWeight(0.0f,"hello")!=5)return fail(__LINE__);
+ if(WhisperDesktop::Dtw::fallbackTokenWeight(1.25f,"hello")!=1250)return fail(__LINE__);
  return true;
 }
 }
