@@ -2142,10 +2142,11 @@ void testWavChunk( const TempDirectory& temp )
 			ULONG STDMETHODCALLTYPE Release() override { return --references; }
 		} reader, buffer;
 		std::atomic<bool> cancelled{ false };
+		std::shared_ptr<WhisperDesktop::TranscriptionReviewHost> retainedReview;
 		{
 			WhisperDesktop::VulkanJobServices services( model, WhisperDesktop::CancellationToken( cancelled ), &events, 77, 1, false );
-			const auto review = services.reviewSnapshot();
-			CHECK( review != nullptr );
+			retainedReview = services.reviewSnapshot();
+			CHECK( retainedReview != nullptr );
 			services.setAudioOwners( &reader, &buffer );
 			CHECK( reader.references == 2 && buffer.references == 2 );
 			const std::wstring transcriptPath = temp.file( L"vulkan-job-services-output.srt" );
@@ -2161,7 +2162,7 @@ void testWavChunk( const TempDirectory& temp )
 			CHECK( events.stage == WhisperDesktop::EngineExecutionStage::LoadingEngine );
 			CHECK( events.stageJobId == 77 && events.progress == 0.25 );
 			auto output = services.outputServices();
-			CHECK( output.reviewServices == review.get() );
+			CHECK( output.reviewServices == retainedReview.get() );
 			const std::vector<WhisperDesktop::TranscriptModel::Cue> modelCues{
 				{ 0, 10'000'000, "job-scoped transcript writer" } };
 			CHECK( output.writeTranscript( modelCues, WhisperDesktop::VulkanOutputCoordinator::OutputFormat::SubRip ) == S_OK );
@@ -2212,6 +2213,7 @@ void testWavChunk( const TempDirectory& temp )
 			cancelled.store( true, std::memory_order_release );
 			CHECK( output.cancellation.requested() );
 		}
+		CHECK( retainedReview != nullptr );
 		CHECK( reader.references == 1 && buffer.references == 1 );
 	}
 

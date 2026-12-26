@@ -2330,7 +2330,6 @@ void TranscribeDlg::clearAudioReview() noexcept
 {
 	PlaySoundW( nullptr, nullptr, 0 );
 	reviewSnapshot.reset();
-	reviewHost.clear();
 	if( reviewAudioButton.IsWindow() )
 	{
 		reviewAudioButton.EnableWindow( FALSE );
@@ -2340,8 +2339,9 @@ void TranscribeDlg::clearAudioReview() noexcept
 
 void TranscribeDlg::onReviewAudio()
 {
-	const auto& items = reviewSnapshot && !reviewSnapshot->items().empty()
-		? reviewSnapshot->items() : reviewHost.items();
+	if( !reviewSnapshot )
+		return;
+	const auto& items = reviewSnapshot->items();
 	if( items.empty() )
 		return;
 	AudioReviewDlg dialog( items );
@@ -2713,7 +2713,6 @@ public:
 	void onStagingPath( const std::wstring& stagingPath ) override
 	{
 		dialog_.transcribeArgs.pathOutput = CString( stagingPath.c_str() );
-		dialog_.reviewHost.setAuditOutputPath( stagingPath );
 		jobServices_.setAuditOutputPath( stagingPath );
 	}
 
@@ -2770,7 +2769,6 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 	try
 	{
 		finalPath = transcribeArgs.pathOutput;
-		reviewHost.beginJob( transcribeArgs.jobId );
 		reviewSnapshot.reset();
 		AppStateVulkanModelSession modelSession( appState );
 		std::unique_ptr<WhisperDesktop::VulkanJobServices> jobServices(
@@ -2871,7 +2869,7 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL
 		refreshQueueList();
 		if( !closeWhenDone && jobQueue.pendingCount() != 0 ) PostMessage( WM_QUEUE_ADVANCE, 0, 0 );
 	}
-	const bool hasAudioReview = ( reviewSnapshot && !reviewSnapshot->items().empty() ) || !reviewHost.items().empty();
+	const bool hasAudioReview = reviewSnapshot && !reviewSnapshot->items().empty();
 	reviewAudioButton.EnableWindow( hasAudioReview );
 	reviewAudioButton.ShowWindow( hasAudioReview ? SW_SHOW : SW_HIDE );
 	updateEngineSelectionControls();

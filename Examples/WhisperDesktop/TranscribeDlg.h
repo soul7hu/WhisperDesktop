@@ -101,7 +101,6 @@ private:
 	class EngineJobServicesAdapter;
 	class TranscriptionJobServicesAdapter;
 	WhisperDesktop::JobCoordinator jobCoordinator;
-	WhisperDesktop::TranscriptionReviewHost reviewHost;
 	std::shared_ptr<WhisperDesktop::TranscriptionReviewHost> reviewSnapshot;
 	std::unique_ptr<WhisperDesktop::EngineExecutionContext> activeExecutionContext;
 	WhisperDesktop::SequentialJobQueue jobQueue;
