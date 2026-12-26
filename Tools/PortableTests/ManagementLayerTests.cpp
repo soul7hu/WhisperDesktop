@@ -1005,6 +1005,59 @@ static void testEngineExecutionCoordinator()
 			request, 110, CancellationToken( cancel ), false, callbacks );
 		CHECK( result.engine.status == EngineRunStatus::Failed && result.engine.nativeCode == -23 );
 	}
+	// GGUF auto selection must route to the transcribe.cpp Vulkan adapter, not
+	// the classic GGML adapter, while preserving the same host contract.
+	{
+		std::atomic<bool> cancel{ false };
+		EngineRequest gguf = request;
+		gguf.modelFormat = ModelFormat::Gguf;
+		gguf.hasClassicVulkan = false;
+		gguf.hasGgufVulkan = true;
+		int classicCalls = 0, ggufCalls = 0;
+		EngineExecutionCallbacks callbacks;
+		callbacks.whisperCppVulkan = [&]( const EngineInvocation& ) { ++classicCalls; return std::int32_t( 0 ); };
+		callbacks.transcribeCppVulkan = [&]( const EngineInvocation& invocation )
+		{
+			++ggufCalls;
+			CHECK( invocation.plan.selected == EngineKind::TranscribeCppVulkan );
+			return std::int32_t( 0 );
+		};
+		const auto result = EngineExecutionCoordinator::execute(
+			gguf, 111, CancellationToken( cancel ), false, callbacks );
+		CHECK( result.plan.selected == EngineKind::TranscribeCppVulkan );
+		CHECK( result.engine.status == EngineRunStatus::Completed );
+		CHECK( ggufCalls == 1 && classicCalls == 0 );
+	}
+
+	// Cancellation already requested before dispatch prevents any host callback.
+	{
+		std::atomic<bool> cancel{ true };
+		int calls = 0;
+		EngineExecutionCallbacks callbacks;
+		callbacks.whisperCppVulkan = [&]( const EngineInvocation& ) { ++calls; return std::int32_t( 0 ); };
+		callbacks.builtinWhisper = [&]( const EngineInvocation& ) { ++calls; return std::int32_t( 0 ); };
+		const auto result = EngineExecutionCoordinator::execute(
+			request, 112, CancellationToken( cancel ), false, callbacks );
+		CHECK( result.engine.status == EngineRunStatus::Cancelled );
+		CHECK( calls == 0 );
+	}
+
+	// Exceptions at the host boundary become a failed engine result and do not
+	// escape the WTL-free coordinator or initiate a fallback.
+	{
+		std::atomic<bool> cancel{ false };
+		int builtinCalls = 0, reopenCalls = 0;
+		EngineExecutionCallbacks callbacks;
+		callbacks.whisperCppVulkan = []( const EngineInvocation& ) -> std::int32_t
+		{ throw std::runtime_error( "host failure" ); };
+		callbacks.builtinWhisper = [&]( const EngineInvocation& ) { ++builtinCalls; return std::int32_t( 0 ); };
+		callbacks.prepareBuiltinFallback = [&] { ++reopenCalls; return std::int32_t( 0 ); };
+		const auto result = EngineExecutionCoordinator::execute(
+			request, 113, CancellationToken( cancel ), false, callbacks );
+		CHECK( result.engine.status == EngineRunStatus::Failed );
+		CHECK( builtinCalls == 0 && reopenCalls == 0 );
+	}
+
 }
 
 int main()
