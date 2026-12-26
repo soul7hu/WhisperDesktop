@@ -141,9 +141,7 @@ jobs:
           msbuild ${{ env.SOLUTION }} /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m '/t:Examples\WhisperDesktop;Examples\main' /p:BuildProjectReferences=true
           if ($LASTEXITCODE -ne 0) { throw 'WhisperDesktop or main example build failed.' }
 
-      - name: Build whisper.cpp Vulkan tool (optional engine)
-        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/test/reliability-patches'
-        continue-on-error: true
+      - name: Build classic whisper.cpp Vulkan engine
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -173,12 +171,12 @@ jobs:
           if ($null -eq $exe) { throw 'whisper-cli.exe not found' }
           Copy-Item $exe.FullName $dest -Force
           Copy-Item (Join-Path $src 'LICENSE') (Join-Path $dest 'LICENSE-whisper.cpp.txt') -Force
+          & (Join-Path $dest 'whisper-cli.exe') --help
+          if ($LASTEXITCODE -ne 0) { throw 'whisper.cpp Vulkan CLI smoke test failed' }
           Get-ChildItem $dest | Select-Object Name, Length
 
-      - name: Build isolated transcribe.cpp Vulkan CLI
+      - name: Build transcribe.cpp GGUF Vulkan engine
         id: gguf
-        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/test/reliability-patches'
-        continue-on-error: true
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -258,33 +256,32 @@ jobs:
           Write-Host 'CrispASR is external and optional. See Readme.txt for installation instructions.'
 
           $vulkanEngine = Join-Path $env:RUNNER_TEMP 'vulkan-engine'
-          if (Test-Path -LiteralPath (Join-Path $vulkanEngine 'whisper-cli.exe') -PathType Leaf) {
-            $vulkanOut = Join-Path $app 'vulkan'
-            New-Item -ItemType Directory -Force -Path $vulkanOut | Out-Null
-            Copy-Item (Join-Path $vulkanEngine '*') $vulkanOut -Force
-          } else {
-            Write-Warning 'The classic whisper.cpp Vulkan CLI was not built; omitting it from the package.'
+          $vulkanExe = Join-Path $vulkanEngine 'whisper-cli.exe'
+          if (-not (Test-Path -LiteralPath $vulkanExe -PathType Leaf)) {
+            throw 'Required classic whisper.cpp Vulkan CLI is missing.'
           }
+          $vulkanOut = Join-Path $app 'vulkan'
+          New-Item -ItemType Directory -Force -Path $vulkanOut | Out-Null
+          Copy-Item (Join-Path $vulkanEngine '*') $vulkanOut -Force
 
-          if ('${{ steps.gguf.outcome }}' -eq 'success') {
-            $ggufSource = Join-Path $env:RUNNER_TEMP 'gguf-vulkan'
-            if (-not (Test-Path -LiteralPath (Join-Path $ggufSource 'transcribe-cli.exe') -PathType Leaf)) {
-              throw 'The GGUF build reported success but transcribe-cli.exe is missing.'
-            }
-            Copy-Item $ggufSource (Join-Path $app 'gguf-vulkan') -Recurse -Force
-          } else {
-            Write-Warning 'The transcribe.cpp Vulkan CLI was not built; built-in GGUF remains available.'
+          $ggufSource = Join-Path $env:RUNNER_TEMP 'gguf-vulkan'
+          $ggufExe = Join-Path $ggufSource 'transcribe-cli.exe'
+          if (-not (Test-Path -LiteralPath $ggufExe -PathType Leaf)) {
+            throw 'Required transcribe.cpp GGUF Vulkan CLI is missing.'
           }
+          Copy-Item $ggufSource (Join-Path $app 'gguf-vulkan') -Recurse -Force
 
           $tab = [char]9
           $newline = [char]10
+          $expectedEnginePaths = @('vulkan/whisper-cli.exe', 'gguf-vulkan/transcribe-cli.exe')
           $manifestLines = @("WHEM" + $tab + "1")
-          foreach ($relative in @('vulkan/whisper-cli.exe', 'gguf-vulkan/transcribe-cli.exe')) {
+          foreach ($relative in $expectedEnginePaths) {
             $candidate = Join-Path $app ($relative -replace '/', '\')
-            if (Test-Path -LiteralPath $candidate -PathType Leaf) {
-              $sha = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
-              $manifestLines += ($relative + $tab + $sha)
+            if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+              throw "Required engine file is missing before manifest generation: $relative"
             }
+            $sha = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
+            $manifestLines += ($relative + $tab + $sha)
           }
           $manifestText = ($manifestLines -join $newline) + $newline
           [IO.File]::WriteAllText((Join-Path $app 'engines.manifest'), $manifestText, [Text.UTF8Encoding]::new($false))
@@ -317,7 +314,7 @@ jobs:
           $zip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $env:GITHUB_WORKSPACE 'WhisperDesktop.zip'))
           try {
             $names = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
-            $required = @('WhisperDesktop.exe', 'Whisper.dll', 'Readme.txt', 'LICENSE', 'onnxruntime.dll', 'THIRD_PARTY_NOTICES.md', 'engines.manifest', 'silero_vad.onnx')
+            $required = @('WhisperDesktop.exe', 'Whisper.dll', 'Readme.txt', 'LICENSE', 'onnxruntime.dll', 'THIRD_PARTY_NOTICES.md', 'engines.manifest', 'silero_vad.onnx', 'vulkan/whisper-cli.exe', 'gguf-vulkan/transcribe-cli.exe')
             foreach ($name in $required) {
               if ($names -notcontains $name) { throw "Release ZIP is missing required file: $name" }
             }
@@ -345,9 +342,12 @@ jobs:
           }
           $expectedExecutables = @('WhisperDesktop.exe', 'vulkan/whisper-cli.exe', 'gguf-vulkan/transcribe-cli.exe')
           $actualExecutables = @($names | Where-Object { $_.EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase) })
-          foreach ($exe in $actualExecutables) {
-            if ($expectedExecutables -notcontains $exe) {
-              throw "Unexpected engine executable in the standard package: $exe"
+          if ($actualExecutables.Count -ne $expectedExecutables.Count) {
+            throw "Release ZIP must contain exactly the three approved engine executables; found: $($actualExecutables -join ', ')"
+          }
+          foreach ($exe in $expectedExecutables) {
+            if ($actualExecutables -notcontains $exe) {
+              throw "Release ZIP is missing an approved engine executable: $exe"
             }
           }
 
@@ -370,7 +370,13 @@ jobs:
 
           $manifestPath = Join-Path $env:GITHUB_WORKSPACE 'artifacts\WhisperDesktop\engines.manifest'
           $manifestLines = @(Get-Content -LiteralPath $manifestPath)
-          if ($manifestLines.Count -eq 0 -or $manifestLines[0] -ne ("WHEM" + [char]9 + "1")) { throw 'Engine manifest header is invalid.' }
+          if ($manifestLines.Count -ne 3 -or $manifestLines[0] -ne ("WHEM" + [char]9 + "1")) {
+            throw 'Engine manifest must contain its version header and exactly two approved engine entries.'
+          }
+          $manifestPaths = @($manifestLines | Select-Object -Skip 1 | ForEach-Object { $_.Split([char]9)[0] })
+          foreach ($requiredPath in @('vulkan/whisper-cli.exe', 'gguf-vulkan/transcribe-cli.exe')) {
+            if ($manifestPaths -notcontains $requiredPath) { throw "Engine manifest is missing required entry: $requiredPath" }
+          }
           foreach ($line in ($manifestLines | Select-Object -Skip 1)) {
             if ([string]::IsNullOrWhiteSpace($line)) { continue }
             $parts = $line.Split([char]9)
@@ -384,6 +390,45 @@ jobs:
             if (-not (Test-Path -LiteralPath $enginePath -PathType Leaf)) { throw "Manifest engine file is missing: $enginePath" }
             $actual = (Get-FileHash -LiteralPath $enginePath -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($actual -ne $parts[1]) { throw "Manifest SHA-256 mismatch: $enginePath" }
+          }
+
+
+          # Verify the uploaded ZIP entries themselves, not only the staging directory.
+          function Get-ZipEntrySha256($entry) {
+            $stream = $entry.Open()
+            $algorithm = [System.Security.Cryptography.SHA256]::Create()
+            try {
+              return [BitConverter]::ToString($algorithm.ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
+            } finally {
+              $stream.Dispose()
+              $algorithm.Dispose()
+            }
+          }
+          $zip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $env:GITHUB_WORKSPACE 'WhisperDesktop.zip'))
+          try {
+            foreach ($relative in @('vulkan/whisper-cli.exe', 'gguf-vulkan/transcribe-cli.exe')) {
+              $entry = $zip.GetEntry($relative)
+              if ($null -eq $entry) { throw "Release ZIP is missing engine entry: $relative" }
+              $line = @($manifestLines | Select-Object -Skip 1 | Where-Object { $_.StartsWith($relative + [char]9) })[0]
+              $expectedHash = $line.Split([char]9)[1]
+              $zipHash = Get-ZipEntrySha256 $entry
+              if ($zipHash -ne $expectedHash) { throw "Release ZIP engine SHA-256 mismatch: $relative" }
+            }
+            $vadEntry = $zip.GetEntry('silero_vad.onnx')
+            if ($null -eq $vadEntry) { throw 'Release ZIP is missing Silero VAD.' }
+            $zipVadHash = Get-ZipEntrySha256 $vadEntry
+            if ($zipVadHash -ne ([string]$vadPin.sha256).ToLowerInvariant()) {
+              throw "Release ZIP Silero VAD SHA-256 mismatch: $zipVadHash"
+            }
+            $manifestEntry = $zip.GetEntry('engines.manifest')
+            if ($null -eq $manifestEntry) { throw 'Release ZIP is missing engines.manifest.' }
+            $manifestStream = $manifestEntry.Open()
+            $reader = [System.IO.StreamReader]::new($manifestStream, [Text.Encoding]::UTF8)
+            try { $zipManifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            $diskManifest = [IO.File]::ReadAllText($manifestPath)
+            if ($zipManifest -ne $diskManifest) { throw 'The engines.manifest inside the ZIP differs from the validated manifest.' }
+          } finally {
+            $zip.Dispose()
           }
 
           $mainZip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $env:GITHUB_WORKSPACE 'main.zip'))
