@@ -1090,7 +1090,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  			{
  				postJobStage( transcribeStageVerifyingAudio );
 -				const auto report = auditCues( cues, auditPcm, auditSamples, appState.model, transcribeArgs.language,
-+				const auto report = WhisperDesktop::BuiltinWhisperAudioVerifier::auditCues( cues, auditPcm, auditSamples, appState.model, transcribeArgs.language,
++				const auto report = WhisperDesktop::BuiltinWhisperAudioVerifier::verifyWithBuiltinWhisper( cues, auditPcm, auditSamples, appState.model, transcribeArgs.language,
  					transcribeArgs.translate, transcribeArgs.cancelRequested, &detectedSpeech );
  				if( report.cancelled || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
  				{
@@ -1140,7 +1140,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  
  		postJobStage( transcribeStageVerifyingAudio );
 -		const auto report = auditCues( cues, pcm, samples, appState.model, transcribeArgs.language,
-+		const auto report = WhisperDesktop::BuiltinWhisperAudioVerifier::auditCues( cues, pcm, samples, appState.model, transcribeArgs.language,
++		const auto report = WhisperDesktop::BuiltinWhisperAudioVerifier::verifyWithBuiltinWhisper( cues, pcm, samples, appState.model, transcribeArgs.language,
  			transcribeArgs.translate, transcribeArgs.cancelRequested, speech );
  		appendAudioReviewReport( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
  			transcribeArgs.jobId, report, pcm, samples );
