@@ -1779,3 +1779,16 @@ A second extraction slice moves the optional VAD accelerator path from `Transcri
 The dialog remains the host: it translates typed fallback reasons into existing user-facing notes, appends uncertain-decode review items, obtains reader duration and timing diagnostics, coordinates audio verification, and serializes the selected output format. Full-file inference, callback routing, Whisper session lifetime, Vulkan/CrispASR paths and output transaction ownership are unchanged. The executor uses the existing loaded Whisper context and GPU path; Silero remains the existing CPU ONNX detector.
 
 Existing Stage 3 portable tests cover VAD policy branches (detection cancellation/failure, no speech, insufficient savings, packed-run cancellation/failure, no-word fallback and successful packed result) plus packed/source timeline mapping, DTW sentinels and uncertain interval mapping. This extraction requires paired Reliability and Build Examples validation on one exact SHA. CI compilation is not a physical GPU/audio smoke test.
+
+
+## December 26, 2026 — Patch 92B2B2B VAD executor validation
+
+Accepted implementation SHA: `902307ddf16f6419daae87ced0d0f7bfa4e4967c`.
+
+- Reliability [#666](https://github.com/soul7hu/WhisperDesktop/actions/runs/51867138885): **success**. Both portable sanitizer tests and Windows clean replay/source-parity/build validation passed.
+- Build Examples [#286](https://github.com/soul7hu/WhisperDesktop/actions/runs/51867138921): **success**. Windows Release x64 application build and packaging passed.
+- Both runs completed successfully on the exact same source SHA.
+- The current branch head is `3c2f0fd7bbac60e54443dc37b7161a05b65df767`; the only commit after the validated SHA canonicalizes the Patch 88 artifact. The compare shows no product source changes.
+- CI does not establish physical RTX 3050 Ti execution or real-audio quality. Those remain manual validation items.
+
+The VAD executor extraction is accepted. Next implementation work is the remaining full-file built-in Whisper inference/result-handling extraction behind explicit WTL-free host services. Preserve the GPU path, VAD fallback policy, callback routing, result ownership/timestamps and serialization semantics. Keep UI publication and output transaction ownership outside the executor.

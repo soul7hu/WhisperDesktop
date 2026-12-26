@@ -1717,3 +1717,17 @@ A second extraction slice moves the optional VAD accelerator path from `Transcri
 The dialog remains the host: it translates typed fallback reasons into existing user-facing notes, appends uncertain-decode review items, obtains reader duration and timing diagnostics, coordinates audio verification, and serializes the selected output format. Full-file inference, callback routing, Whisper session lifetime, Vulkan/CrispASR paths and output transaction ownership are unchanged. The executor uses the existing loaded Whisper context and GPU path; Silero remains the existing CPU ONNX detector.
 
 Existing Stage 3 portable tests cover VAD policy branches (detection cancellation/failure, no speech, insufficient savings, packed-run cancellation/failure, no-word fallback and successful packed result) plus packed/source timeline mapping, DTW sentinels and uncertain interval mapping. This extraction requires paired Reliability and Build Examples validation on one exact SHA. CI compilation is not a physical GPU/audio smoke test.
+
+
+## December 26, 2026 — Patch 92B2B2B VAD executor accepted
+
+Accepted implementation SHA: `902307ddf16f6419daae87ced0d0f7bfa4e4967c`.
+
+- Reliability #666 (`51867138885`): **success**. Portable ASan/UBSan and Windows clean replay/source-parity/build jobs both passed.
+- Build Examples #286 (`51867138921`): **success**. Windows Release x64 build and packaging passed.
+- Both workflows tested the exact same SHA. This is CI evidence only; no physical GPU or real-audio smoke test is implied.
+- The branch later advanced one commit to `3c2f0fd7bbac60e54443dc37b7161a05b65df767`, a patch-artifact-only canonicalization of Patch 88. Compare confirms no product source changes after the validated SHA.
+
+The earlier entry describing the VAD executor as “implementation pending CI” is superseded by this acceptance record. Reliability #666 and Build Examples #286 are the authoritative paired evidence.
+
+**Next step:** continue Patch 92B2B2B by extracting the remaining full-file built-in Whisper inference and result handling. Begin with a dependency audit of the current `TranscribeDlg::transcribeBuiltin()` implementation and define the narrow WTL-free executor request/result and host-service contracts. Preserve GPU inference, callback routing, VAD fallback semantics, segment/token lifetimes, word-level timestamps and output formats. Keep GUI review publication, audio-verification coordination where it depends on dialog UI, transcript/output transaction commit, Vulkan/CrispASR and resume workspace ownership on the host side. 92C remains blocked until the execution host is complete and validated. Manual Patch 91 Explorer drag-and-drop smoke test remains outstanding.
