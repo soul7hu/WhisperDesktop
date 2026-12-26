@@ -612,30 +612,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 100.' }
           Write-Host 'Applied generated Patch 100 from the exact post-Patch-99 source tree.'
           
-          # Patch 101 gives the mid-stream cancellation test a fresh source reader;
-          # the preceding successful conversion has consumed its reader to EOS.
-          $generatedPatch101 = Join-Path $env:RUNNER_TEMP 'patch101-generated.patch'
-          $generationReport101 = Join-Path $evidenceDir 'patch101-generation-report.json'
-          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\101-vulkan-source-reader-cancellation-test.patch') --output $generatedPatch101 --report $generationReport101
-          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 101 from the exact post-Patch-100 source tree.' }
-          Copy-Item $generatedPatch101 (Join-Path $evidenceDir '101-generated-from-post100.patch') -Force
-          git apply --ignore-whitespace --check $generatedPatch101
-          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 101 does not apply to the clean post-Patch-100 worktree.' }
-          git apply --ignore-whitespace $generatedPatch101
-          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 101.' }
-          Write-Host 'Applied generated Patch 101 from the exact post-Patch-100 source tree.'
+
           
-          # Patch 102 aligns the publication path with ATL CAtlFile::Close's void contract.
-          $generatedPatch102 = Join-Path $env:RUNNER_TEMP 'patch102-generated.patch'
-          $generationReport102 = Join-Path $evidenceDir 'patch102-generation-report.json'
-          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\102-fix-atl-file-close-contract.patch') --output $generatedPatch102 --report $generationReport102
-          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 102 from the exact post-Patch-101 source tree.' }
-          Copy-Item $generatedPatch102 (Join-Path $evidenceDir '102-generated-from-post101.patch') -Force
-          git apply --ignore-whitespace --check $generatedPatch102
-          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 102 does not apply to the clean post-Patch-101 worktree.' }
-          git apply --ignore-whitespace $generatedPatch102
-          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 102.' }
-          Write-Host 'Applied generated Patch 102 from the exact post-Patch-101 source tree.'
+
 
 
 

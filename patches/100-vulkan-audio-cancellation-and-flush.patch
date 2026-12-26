@@ -1,6 +1,1 @@
-diff --git a/Examples/WhisperDesktop/VulkanAudioInputHost.h b/Examples/WhisperDesktop/VulkanAudioInputHost.h
-diff --git a/Examples/WhisperDesktop/VulkanOutputReview.h b/Examples/WhisperDesktop/VulkanOutputReview.h
-diff --git a/Examples/WhisperDesktop/VulkanOutputCoordinator.h b/Examples/WhisperDesktop/VulkanOutputCoordinator.h
-diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
 diff --git a/Examples/WhisperDesktop/OutputTransaction.h b/Examples/WhisperDesktop/OutputTransaction.h
-diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlModuleTests.cpp
