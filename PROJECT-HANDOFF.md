@@ -1779,3 +1779,29 @@ Paired exact-SHA validation:
 - Both workflows tested `d499e99588c1476f465527f5726e89399d16fccc`.
 
 No real-audio or physical-GPU smoke test is implied. Next: define and extract the remaining WTL-free host-service seams for model/context setup, cancellation and stage/progress, audio source/review/report handoff, and transcript writing. Keep the GUI and output transaction commit boundary outside the executor. 92C remains blocked.
+
+
+## December 26, 2026 — Audio-verification extraction and final validation
+
+Current accepted branch SHA: `0032c0c31fff95e68b1c9054abcd4a94e823caf2`.
+
+New WTL-free component: `Examples/WhisperDesktop/BuiltinWhisperAudioVerifier.h`.
+- Owns the Whisper decoder used to re-check suspicious subtitle spans against original PCM.
+- Reuses a Whisper context across clips and uses `NoContext` between clips to prevent text leakage.
+- Preserves clip-to-source timestamps, cue text and token confidence scoring.
+- Combines the existing energy speech map with Silero regions when available.
+- Honors cancellation and fails closed, preserving original cues if verification cannot complete.
+- Public entry point: `BuiltinWhisperAudioVerifier::verifyWithBuiltinWhisper`.
+
+Host responsibilities intentionally retained in `TranscribeDlg`: stage/progress UI, audio-review item publication, audit report file writing, user-facing fallback messages, Vulkan-to-built-in fallback selection and output transaction.
+
+Failure and recovery record:
+- Build Examples #291 (`51872744462`) failed on SHA `378f84da2c8fcbb65625abe5f429090640a05f36`; MSVC reported C3861 for `auditCues` at `TranscribeDlg.cpp(3747,25)`.
+- Reliability #671 (`51872744468`) had its portable ASan/UBSan job pass but was cancelled while the Windows job was still running; it is not acceptance evidence.
+- The next paired run on SHA `3bc3336f56a098902aabe53c3bcc88b241e75369` passed: Reliability #673 (`51874823608`) and Build Examples #293 (`51874823627`). The original unresolved-identifier error was not reproduced; its precise root cause remains unconfirmed.
+- The final change renamed the verifier entry point to `verifyWithBuiltinWhisper` and updated its two call sites and replay patch.
+- Final paired evidence on exact SHA `0032c0c31fff95e68b1c9054abcd4a94e823caf2`:
+  - Reliability #674 (`51876725489`): **success**. ASan/UBSan portable tests, clean replay/source parity, Windows x64 test build, DTW regression checks, ATL lifetime smoke test and both optional Vulkan CLI builds passed.
+  - Build Examples #294 (`51876725471`): **success**. Windows Release x64 app, both optional Vulkan CLI builds and release ZIP packaging passed.
+
+No physical RTX 3050 Ti or real-audio run was performed. Next: define and extract the remaining WTL-free host-service contracts while keeping GUI publication and output transaction commit host-owned.

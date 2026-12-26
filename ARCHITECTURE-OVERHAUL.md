@@ -1750,3 +1750,16 @@ The first integration attempt missed the Vulkan call site: Build Examples #291 f
 Paired validation passed on exact SHA `d499e99588c1476f465527f5726e89399d16fccc`: Reliability [#672](https://github.com/soul7hu/WhisperDesktop/actions/runs/51873099653) and Build Examples [#292](https://github.com/soul7hu/WhisperDesktop/actions/runs/51873099658). Reliability passed portable ASan/UBSan, clean-source replay/exact source parity, Windows validation and optional Vulkan CLI builds. Build Examples passed the Windows Release x64 app, both optional Vulkan CLI builds and packaging. This is CI evidence only, not physical-GPU or real-audio verification.
 
 Next: define the remaining WTL-free host-service contracts for model reload/context configuration, stage/progress/cancellation reporting, audio source loading and review/report publication, and transcript writing. Keep UI publication and the output transaction/commit boundary host-owned. Do not start 92C until the complete dialog-independent execution host is implemented and validated.
+
+
+## December 26, 2026 — Built-in audio-verification extraction validated
+
+The Vulkan/built-in audio re-decode implementation is now separated into the WTL-free `BuiltinWhisperAudioVerifier.h`. The component owns the per-clip Whisper decoder/context, clip PCM creation, inference parameters, segment/token confidence extraction and source-timeline remapping; the verifier coordinates energy/Silero speech maps, suspicious-cue verification, cancellation and fail-closed behavior. The dialog continues to own job-stage publication, audio-review item persistence, audit-report writing, fallback decisions and output commit. The entry point is named `verifyWithBuiltinWhisper`.
+
+Validation accepted on exact SHA `0032c0c31fff95e68b1c9054abcd4a94e823caf2`:
+- Reliability #674: success — portable tests with ASan/UBSan; clean-source patch replay/source parity; Windows x64 test build; DTW reference/word-boundary and capture-layout regression checks; ATL module/CComObject lifetime smoke test; optional whisper.cpp Vulkan and transcribe.cpp Vulkan CLI builds.
+- Build Examples #294: success — Windows Release x64 app, whisper.cpp Vulkan tool, transcribe.cpp GGUF/Vulkan CLI, binary collection and release ZIP packaging.
+- Earlier Build Examples #291 failed with MSVC C3861 at the new `auditCues` call. The same API subsequently passed paired runs #673/#293 on `3bc3336f56a098902aabe53c3bcc88b241e75369`; the final `0032c0c` commit gives the entry point a distinct explicit name and both final workflows passed. The original C3861 was not reproducible in the subsequent paired build, so do not claim a proven compiler root cause.
+- Reliability #671 was cancelled after its portable sanitizer job passed; it is superseded by #673 and #674. Reliability #673 and Build Examples #293 both succeeded on their exact same SHA `3bc3336f56a098902aabe53c3bcc88b241e75369`.
+
+CI does not establish physical GPU/audio smoke-test results. Next: continue with the remaining host-service boundaries (model/context setup, progress/cancellation, audio-review publication and transcript/output services) without moving WTL publication or output transaction ownership into the executor. 92C remains blocked.

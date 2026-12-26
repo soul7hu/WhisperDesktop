@@ -1817,3 +1817,17 @@ Accepted SHA: `d499e99588c1476f465527f5726e89399d16fccc`.
 - This is compile/CI validation only. Physical RTX 3050 Ti execution and real-audio verification remain untested.
 
 The shared Whisper audio-verification decoder is now outside the dialog. Remaining host responsibilities include audio loading, review/report publication, progress/stage UI, model reload/context setup and transcript writing/output commit.
+
+
+## December 26, 2026 — Audio-verification extraction accepted
+
+Accepted SHA: `0032c0c31fff95e68b1c9054abcd4a94e823caf2`.
+
+- Reliability #674 (`51876725489`): **success** — portable ASan/UBSan, clean patch replay and source parity, Windows x64 test build, DTW regression checks, ATL lifetime smoke test and both optional Vulkan CLI builds.
+- Build Examples #294 (`51876725471`): **success** — Windows Release x64 app, classic whisper.cpp Vulkan, transcribe.cpp GGUF/Vulkan and release packaging.
+- Both workflows tested the exact same SHA.
+- Earlier Build Examples #291 failed with MSVC C3861 for `auditCues`; the subsequent paired #673/#293 run passed on `3bc3336f56a098902aabe53c3bcc88b241e75369` with that API still present, so the precise original cause is unconfirmed. The final accepted commit renames the entry point to `verifyWithBuiltinWhisper` and is fully green.
+- Reliability #671 was cancelled after its sanitizer job passed; superseded by #673 and #674.
+- CI evidence only; no physical GPU or real-audio smoke test is claimed.
+
+The new WTL-free verifier owns suspicious-cue re-decoding, per-clip Whisper inference, confidence extraction and timeline mapping. The dialog still owns audio-review publication, audit report persistence, stage updates, fallback messaging and output transaction. Next: continue extracting explicit host-service seams for model/context setup, cancellation/progress, review publication and transcript/output services. Keep 92C blocked.
