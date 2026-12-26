@@ -2035,3 +2035,40 @@ The next safe ownership slice is to move the temporary audio workspace into the 
 ### Product constraints and pending hardware validation
 
 Preserve exactly the built-in Whisper, classic whisper.cpp Vulkan and transcribe.cpp/GGUF Vulkan bundled engines; no Whisper \`.bin\`/\`.gguf\` weights, no CrispASR or other third-party transcription engine; bundle Silero VAD ONNX. Keep future modular on-demand engine management, selective CUDA dependency discovery/loading, product version 1.0.0 on master, English UI, Persian RTL fixes, no Rust migration. CUDA discovery and real RTX 3050 Ti GPU/audio smoke tests remain pending.
+
+
+## Exact cumulative checkpoint — December 26, 2026, 17:17 CET
+
+Live branch checkpoint: `test/reliability-patches`, HEAD `8189e234dbef31a7299d08777bf887a8be2f5915` (parent `381bf07...`). This remains a descendant of the management coordinator (`b3dbc971...`), cancellation-policy fix (`b17a3a70...`), Vulkan execution host (Patch 94), VAD preparation (Patch 95), audio-input host (Patch 96), and the SubRipWords real-tab regression correction (`db569e8...`). No reset, snapshot replacement, or ancestry-breaking cherry-pick was performed.
+
+### Patch 96 now accepted at exact cumulative HEAD
+
+- Reliability run **#51972000381** succeeded on this SHA. Portable ASan/UBSan job **#160688812319** passed all portable, management-layer, Stage 3 and engine-manifest tests. Windows x64 job **#160688812731** passed the cumulative replay, source parity, DTW regressions, ATL module/CComObject lifetime tests, and Windows x64 test build.
+- Build Examples run **#51972000441** succeeded on the same SHA. Release x64 job **#160688812071** built WhisperDesktop, classic whisper.cpp Vulkan, transcribe.cpp/GGUF Vulkan, staged all package files, validated the ZIP, and uploaded the release artifacts.
+- Reliability replay explicitly generated and applied Patches 94, 95 and 96 in sequence from the clean post-93 source tree. The Windows job log confirms each generated patch applied, then the ATL and Stage 3 file/journal tests passed. This is cumulative source validation, not a patch-only build.
+- Earlier failures remain recorded, not erased: Patch 94's first integration (`dbd703d...`) failed because the chunk adapter tried to construct a mutable-token wrapper from a const atomic and used an incompatible callback signature. `abc56c3...` forwards the original job-scoped token and exact `LineHandler` type. Patch 96's first interface attempt (`6079937...`) mixed ComLight and Windows Media Foundation interfaces; `5bd50e4...` removed Whisper interface declarations from the WTL-free host contract and leaves conversion in the dialog adapter. Reliability #51971514566 then caught a test-only PCM expectation error: PCM16 maps -1.0 to -32767/32768. `8189e234...` corrects the expected quantization range without changing production conversion.
+
+### Exact artifact inspection — Build Examples #51972000441
+
+Downloaded release artifact **17921124592** (`WhisperDesktop-release-x64.zip`) and inspected the actual nested ZIP bytes. It contains exactly 15 entries, including `WhisperDesktop.exe`, `Whisper.dll`, `vulkan/whisper-cli.exe`, `gguf-vulkan/transcribe-cli.exe`, `silero_vad.onnx`, and `engines.manifest`. No `.bin`, `.gguf`, CrispASR executable or unapproved ONNX model is present. The manifest contains WHEM v1 and exactly the two approved Vulkan CLI paths; both SHA-256 values match the executable bytes in the ZIP:
+- classic Vulkan: `3b10aa4ee9913f59f990ceb1895a3d5cada2e479999cd1bad3c6b0eadce051ad`
+- GGUF Vulkan: `78841210df25669328e774026d5c5e7dfce606663969928dbf52251d2404ea79`
+- Silero VAD: `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`, matching the pinned model hash.
+
+The embedded `SHA256SUMS.txt` matches the downloaded ZIP contents: `WhisperDesktop.zip` = `df825292fb1a239af60936657abaea6e9957a9c88544008f254801790457413c`; `main.zip` = `05c94c4ca26df4b64a23e135be3d083064266d72b93e07f72b7c088b24659c32`. Package inspection confirms redistribution policy and integrity, not physical GPU inference or real-audio quality.
+
+### Build-history safeguards verified
+
+- Both Reliability and Build Examples use `actions/checkout@v7`, explicitly set `ref: ${{ github.sha }}`, and use `fetch-depth: 0`.
+- Neither workflow defines a concurrency cancellation group. Pushes do not silently cancel useful active/pending validations.
+- Reliability keeps its event checkout pinned and verifies it against `GITHUB_SHA`. Patch 88 repair is performed in a separate detached worktree from the latest branch tip; the generated patch for the original event SHA is replayed in the pinned validation checkout. The workflow verifies that checkout SHA is unchanged after repair.
+- Reliability replays the cumulative patch stack and checks exact source parity. Build Examples builds the complete triggering commit and now requires both approved Vulkan CLI engines in the release package.
+- Older cancelled runs remain cancelled validations, never passes. Their commits remain ancestors and the successful exact-HEAD pair above validates the inherited cumulative source. No useful run was cancelled to clear the queue.
+
+### Remaining implementation — do not overstate completion
+
+Patch 94/95/96 are accepted at this exact cumulative SHA. SubRipWords was already formally closed by the exact-SHA pairs on `b3dbc971...` and `b17a3a70...`, including the real leading-tab regression. The planning/dispatch coordinator and cancellation arbitration are integrated. The job-scoped Vulkan host now owns process/chunk execution, resumable workspace lease, audio temporary workspace, PCM/WAV conversion and Media Foundation audio input. `VulkanEngineProcess`/output parsing remain separate helpers.
+
+The next substantive extraction is **Vulkan output verification/review and transcript-result publication**: move suspect detection, audio reload policy, built-in Whisper verification invocation, review publication, audit report persistence and fallback decision into a WTL-free coordinator with explicit services. Keep the dialog as a UI adapter only. Preserve COM model/session lifetime, verifier/event-sink callback lifetime, cancellation checks, exact repeat/missing-segment policy, note text, output format serialization and OutputTransaction commit arbitration. The dialog still owns overall Vulkan planning/CLI option setup and post-process orchestration, so the execution host is not yet a complete headless execution host.
+
+92C headless startup remains blocked until a genuinely WTL-independent execution host is integrated. CUDA folder discovery/dependency analysis/selective DLL loading, Explorer drag/drop manual smoke test, and real RTX 3050 Ti GPU/audio smoke tests remain pending. CI does not prove hardware inference. Keep product version 1.0.0 on master, exactly three bundled engines, no bundled Whisper model weights/CrispASR/other third-party engines, Silero VAD ONNX bundled, English UI and Persian RTL corrections, and no Rust migration.
