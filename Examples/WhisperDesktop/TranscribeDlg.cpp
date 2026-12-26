@@ -2544,14 +2544,19 @@ void TranscribeDlg::onTranscribe()
 	executionConfiguration.useVad = transcribeArgs.useVad;
 	executionConfiguration.verifyAudio = appState.dwordLoad( L"audioVerify", 1u ) != 0;
 	executionConfiguration.replaceExistingOutput = transcribeArgs.replaceOutput;
-	switch( transcribeArgs.engineChoice )
-	{
-	case WhisperDesktop::EngineChoice::WhisperCppVulkan:
-		executionConfiguration.backend = WhisperDesktop::EngineExecutionBackend::WhisperCppVulkan; break;
-	case WhisperDesktop::EngineChoice::TranscribeCppVulkan:
-		executionConfiguration.backend = WhisperDesktop::EngineExecutionBackend::TranscribeCppVulkan; break;
-	default: executionConfiguration.backend = WhisperDesktop::EngineExecutionBackend::BuiltinWhisper; break;
-	}
+	executionConfiguration.engineChoice = transcribeArgs.engineChoice;
+	executionConfiguration.useCrispAsr = transcribeArgs.useCrispAsr;
+	executionConfiguration.useVulkan = transcribeArgs.useVulkan;
+	executionConfiguration.modelPath = std::wstring(
+		(LPCWSTR)appState.source.path, static_cast<std::size_t>( appState.source.path.GetLength() ) );
+	executionConfiguration.vadModelPath = std::wstring(
+		(LPCWSTR)transcribeArgs.pathVadModel, static_cast<std::size_t>( transcribeArgs.pathVadModel.GetLength() ) );
+	executionConfiguration.vulkanOptions.classicThreads = appState.dwordLoad( L"whisperCppVulkanThreads", 0u );
+	executionConfiguration.vulkanOptions.classicDevice = appState.dwordLoad( L"whisperCppVulkanDevice", 0xFFFFFFFFu );
+	executionConfiguration.vulkanOptions.ggufThreads = appState.dwordLoad( L"transcribeCppVulkanThreads", 0u );
+	executionConfiguration.vulkanOptions.ggufDevice = appState.dwordLoad( L"transcribeCppVulkanDevice", 0xFFFFFFFFu );
+	// EngineOutputFormat intentionally mirrors the stable zero-based UI format values.
+	executionConfiguration.outputFormat = static_cast<WhisperDesktop::EngineOutputFormat>( transcribeArgs.format );
 	activeExecutionContext.reset( new WhisperDesktop::EngineExecutionContext(
 		jobCoordinator, std::move( executionConfiguration ), job.cancellation,
 		static_cast<WhisperDesktop::IEngineExecutionEvents*>( this ) ) );
@@ -3026,18 +3031,22 @@ HRESULT TranscribeDlg::transcribeVulkan(
 	WhisperDesktop::VulkanJobServices& jobServices )
 {
 	using namespace WhisperDesktop;
-	const auto toWide = []( const CString& value )
-	{
-		return std::wstring( (LPCWSTR)value, static_cast<std::size_t>( value.GetLength() ) );
-	};
+	if( !activeExecutionContext )
+		return E_UNEXPECTED;
+	const auto& configuration = activeExecutionContext->configuration();
+	if( format != static_cast<eOutputFormat>( configuration.outputFormat ) )
+		return E_INVALIDARG;
 
-	const VulkanOutputCoordinator::OutputFormat outputFormat =
-		format == eOutputFormat::Text ? VulkanOutputCoordinator::OutputFormat::Text :
-		format == eOutputFormat::TextTimestamps ? VulkanOutputCoordinator::OutputFormat::TextTimestamps :
-		format == eOutputFormat::SubRip ? VulkanOutputCoordinator::OutputFormat::SubRip :
-		format == eOutputFormat::SubRipWords ? VulkanOutputCoordinator::OutputFormat::SubRipWords :
-		format == eOutputFormat::WebVTT ? VulkanOutputCoordinator::OutputFormat::WebVtt :
-		VulkanOutputCoordinator::OutputFormat::None;
+	VulkanOutputCoordinator::OutputFormat outputFormat = VulkanOutputCoordinator::OutputFormat::None;
+	switch( configuration.outputFormat )
+	{
+	case EngineOutputFormat::Text: outputFormat = VulkanOutputCoordinator::OutputFormat::Text; break;
+	case EngineOutputFormat::TextTimestamps: outputFormat = VulkanOutputCoordinator::OutputFormat::TextTimestamps; break;
+	case EngineOutputFormat::SubRip: outputFormat = VulkanOutputCoordinator::OutputFormat::SubRip; break;
+	case EngineOutputFormat::SubRipWords: outputFormat = VulkanOutputCoordinator::OutputFormat::SubRipWords; break;
+	case EngineOutputFormat::WebVtt: outputFormat = VulkanOutputCoordinator::OutputFormat::WebVtt; break;
+	case EngineOutputFormat::None: default: break;
+	}
 
 	CComPtr<IMFSourceReader> sourceReader;
 	if( !fullBuffer )
@@ -3051,25 +3060,25 @@ HRESULT TranscribeDlg::transcribeVulkan(
 
 
 	VulkanJobExecutor::Request request;
-	request.modelPath = toWide( appState.source.path );
-	request.sourcePath = toWide( transcribeArgs.pathMedia );
-	request.finalOutputPath = toWide( transcribeArgs.pathFinalOutput );
-	request.vadModelPath = toWide( transcribeArgs.pathVadModel );
+	request.modelPath = configuration.modelPath;
+	request.sourcePath = configuration.inputPath;
+	request.finalOutputPath = configuration.finalOutputPath;
+	request.vadModelPath = configuration.vadModelPath;
 	request.durationTicks = durationTicks;
 	request.originalPcm = fullBuffer ? fullBuffer->getPcmMono() : nullptr;
 	request.originalSampleCount = fullBuffer ? fullBuffer->countSamples() : 0;
 	request.sourceReader = sourceReader;
-	request.vadEnabled = transcribeArgs.useVad;
-	request.verifyAudio = appState.dwordLoad( L"audioVerify", 1u ) != 0;
-	request.translate = transcribeArgs.translate;
-	request.language = transcribeArgs.language;
+	request.vadEnabled = configuration.useVad;
+	request.verifyAudio = configuration.verifyAudio;
+	request.translate = configuration.translate;
+	request.language = configuration.language;
 	request.format = outputFormat;
-	request.outputFormatValue = static_cast<int>( format );
-	request.classicThreads = appState.dwordLoad( L"whisperCppVulkanThreads", 0u );
-	request.classicDevice = appState.dwordLoad( L"whisperCppVulkanDevice", 0xFFFFFFFFu );
-	request.ggufThreads = appState.dwordLoad( L"transcribeCppVulkanThreads", 0u );
-	request.ggufDevice = appState.dwordLoad( L"transcribeCppVulkanDevice", 0xFFFFFFFFu );
-	request.jobId = transcribeArgs.jobId;
+	request.outputFormatValue = static_cast<int>( configuration.outputFormat );
+	request.classicThreads = configuration.vulkanOptions.classicThreads;
+	request.classicDevice = configuration.vulkanOptions.classicDevice;
+	request.ggufThreads = configuration.vulkanOptions.ggufThreads;
+	request.ggufDevice = configuration.vulkanOptions.ggufDevice;
+	request.jobId = configuration.jobId;
 
 	VulkanJobExecutor::Result result;
 	VulkanJobExecutor::Services executorServices;
@@ -3379,18 +3388,21 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 	transcribeArgs.plannedEngine = L"";
 	transcribeArgs.progressTicks = 0;
 
+	if( !activeExecutionContext )
+		return E_UNEXPECTED;
+	const auto& configuration = activeExecutionContext->configuration();
 	using namespace Whisper;
-	const eOutputFormat format = transcribeArgs.format;
+	const eOutputFormat format = static_cast<eOutputFormat>( configuration.outputFormat );
 	CComPtr<iAudioReader> reader;
 	CComPtr<iAudioBuffer> fullBuffer;
 
-	CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
+	CHECK_EX( appState.mediaFoundation->openAudioFile( configuration.inputPath.c_str(), false, &reader ) );
 	if( jobServices.cancellationRequested() )
 		return S_OK;
 
 	if( !transcribeArgs.useCrispAsr && ( transcribeArgs.useVad || format == eOutputFormat::SubRipWords ) )
 	{
-		CHECK_EX( appState.mediaFoundation->loadAudioFile( transcribeArgs.pathMedia, false, &fullBuffer ) );
+		CHECK_EX( appState.mediaFoundation->loadAudioFile( configuration.inputPath.c_str(), false, &fullBuffer ) );
 		if( jobServices.cancellationRequested() )
 			return S_OK;
 	}
@@ -3399,33 +3411,34 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 
 	transcribeArgs.resultFlags = eResultFlags::Timestamps | eResultFlags::Tokens;
 
-	WhisperDesktop::EngineRequest engineRequest;
-	engineRequest.choice = transcribeArgs.engineChoice;
-	engineRequest.useCrispAsr = transcribeArgs.useCrispAsr;
-	engineRequest.useVulkan = transcribeArgs.useVulkan;
-	engineRequest.hasWhisperModel = !appState.source.path.IsEmpty();
-	engineRequest.hasOutput = format != eOutputFormat::None;
-	engineRequest.wordTimestamps = format == eOutputFormat::SubRipWords;
+	WhisperDesktop::EngineExecutionRuntimeFacts runtimeFacts;
 	int64_t durationTicks = 0;
 	const HRESULT durationHr = reader->getDuration( durationTicks );
-	engineRequest.durationKnown = SUCCEEDED( durationHr ) && durationTicks >= 0;
-	engineRequest.durationTicks = engineRequest.durationKnown ? static_cast<std::uint64_t>( durationTicks ) : 0;
+	runtimeFacts.durationKnown = SUCCEEDED( durationHr ) && durationTicks >= 0;
+	runtimeFacts.durationTicks = runtimeFacts.durationKnown ? static_cast<std::uint64_t>( durationTicks ) : 0;
 	jobServices.setProgressTicks( durationTicks >= 0 ? static_cast<std::uint64_t>( durationTicks ) : 0 );
-	if( engineRequest.useVulkan )
+	const bool requestsVulkan = configuration.useVulkan ||
+		configuration.engineChoice == WhisperDesktop::EngineChoice::AutoVulkan ||
+		configuration.engineChoice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
+		configuration.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppVulkan;
+	if( requestsVulkan )
 	{
-		engineRequest.modelFormat = inspectWhisperModelFormat( appState.source.path );
+		const CString modelPath( configuration.modelPath.c_str() );
+		runtimeFacts.modelFormat = inspectWhisperModelFormat( modelPath );
 		CString classicVulkanExe, ggufVulkanExe, classicReason, ggufReason;
-		engineRequest.hasClassicVulkan = findVulkanEngine( classicVulkanExe, false, &classicReason );
-		engineRequest.hasGgufVulkan = findVulkanEngine( ggufVulkanExe, true, &ggufReason );
-		if( engineRequest.modelFormat == WhisperDesktop::ModelFormat::Gguf && !ggufReason.IsEmpty() )
+		runtimeFacts.hasClassicVulkan = findVulkanEngine( classicVulkanExe, false, &classicReason );
+		runtimeFacts.hasGgufVulkan = findVulkanEngine( ggufVulkanExe, true, &ggufReason );
+		if( runtimeFacts.modelFormat == WhisperDesktop::ModelFormat::Gguf && !ggufReason.IsEmpty() )
 			transcribeArgs.vulkanSkipReason = ggufReason;
-		else if( engineRequest.modelFormat == WhisperDesktop::ModelFormat::ClassicGgml && !classicReason.IsEmpty() )
+		else if( runtimeFacts.modelFormat == WhisperDesktop::ModelFormat::ClassicGgml && !classicReason.IsEmpty() )
 			transcribeArgs.vulkanSkipReason = classicReason;
 	}
+	const WhisperDesktop::EngineRequest engineRequest =
+		WhisperDesktop::buildEngineRequest( configuration, runtimeFacts );
 	WhisperDesktop::EngineExecutionCallbacks engineCallbacks;
 	engineCallbacks.builtinWhisper = [ & ]( const WhisperDesktop::EngineInvocation& ) -> std::int32_t
 	{
-		return static_cast<std::int32_t>( transcribeBuiltin( reader, fullBuffer, format, jobServices, appState.dwordLoad( L"audioVerify", 1u ) != 0 ) );
+		return static_cast<std::int32_t>( transcribeBuiltin( reader, fullBuffer, format, jobServices, configuration.verifyAudio ) );
 	};
 	engineCallbacks.whisperCppVulkan = [ & ]( const WhisperDesktop::EngineInvocation& ) -> std::int32_t
 	{
@@ -3439,7 +3452,7 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 	engineCallbacks.prepareBuiltinFallback = [ & ]() -> std::int32_t
 	{
 		reader.Release();
-		const HRESULT reopenHr = appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader );
+		const HRESULT reopenHr = appState.mediaFoundation->openAudioFile( configuration.inputPath.c_str(), false, &reader );
 		if( SUCCEEDED( reopenHr ) )
 			jobServices.setAudioOwners( reader.p, fullBuffer.p );
 		return static_cast<std::int32_t>( reopenHr );
@@ -3453,7 +3466,7 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 	};
 
 	const WhisperDesktop::EngineExecutionResult coordinated = WhisperDesktop::EngineExecutionCoordinator::execute(
-		engineRequest, transcribeArgs.jobId,
+		engineRequest, configuration.jobId,
 		jobServices.cancellationToken(),
 		fullBuffer != nullptr, engineCallbacks );
 	const WhisperDesktop::EnginePlan& enginePlan = coordinated.plan;

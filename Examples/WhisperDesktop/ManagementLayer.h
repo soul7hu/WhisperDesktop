@@ -419,6 +419,14 @@ enum class EngineChoice : std::uint8_t
 		}
 	}
 
+	struct VulkanEngineOptions
+	{
+		std::uint32_t classicThreads = 0;
+		std::uint32_t classicDevice = 0xFFFFFFFFu;
+		std::uint32_t ggufThreads = 0;
+		std::uint32_t ggufDevice = 0xFFFFFFFFu;
+	};
+
 	struct EngineRequest
 	{
 		EngineChoice choice = EngineChoice::Legacy;
@@ -432,6 +440,7 @@ enum class EngineChoice : std::uint8_t
 		ModelFormat modelFormat = ModelFormat::Unknown;
 		bool hasClassicVulkan = false;
 		bool hasGgufVulkan = false;
+		VulkanEngineOptions vulkanOptions;
 	};
 
 	struct EnginePlan

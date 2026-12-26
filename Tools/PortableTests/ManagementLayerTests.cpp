@@ -679,6 +679,83 @@ static void testTranscriptionJobRunner()
 static void testEngineExecutionContext()
 {
 	using namespace WhisperDesktop;
+
+	// The immutable execution snapshot is the sole source for the engine planner.
+	EngineExecutionConfiguration requestConfiguration;
+	requestConfiguration.modelPath = L"medium.bin";
+	requestConfiguration.engineChoice = EngineChoice::AutoVulkan;
+	requestConfiguration.useVulkan = true;
+	requestConfiguration.outputFormat = EngineOutputFormat::SubRip;
+	requestConfiguration.vulkanOptions.classicThreads = 6;
+	requestConfiguration.vulkanOptions.classicDevice = 1;
+	requestConfiguration.vulkanOptions.ggufThreads = 8;
+	requestConfiguration.vulkanOptions.ggufDevice = 2;
+	EngineExecutionRuntimeFacts runtime;
+	runtime.durationKnown = true;
+	runtime.durationTicks = minimumVulkanDuration;
+	runtime.modelFormat = ModelFormat::ClassicGgml;
+	runtime.hasClassicVulkan = true;
+	runtime.hasGgufVulkan = true;
+	EngineRequest built = buildEngineRequest( requestConfiguration, runtime );
+	CHECK( built.choice == EngineChoice::AutoVulkan );
+	CHECK( built.useVulkan && !built.useCrispAsr && built.hasWhisperModel );
+	CHECK( built.hasOutput && !built.wordTimestamps && built.durationKnown );
+	CHECK( built.durationTicks == minimumVulkanDuration );
+	CHECK( built.modelFormat == ModelFormat::ClassicGgml && built.hasClassicVulkan && built.hasGgufVulkan );
+	CHECK( planEngine( built ).selected == EngineKind::WhisperCppVulkan );
+	CHECK( built.vulkanOptions.classicThreads == 6 && built.vulkanOptions.classicDevice == 1 );
+	CHECK( built.vulkanOptions.ggufThreads == 8 && built.vulkanOptions.ggufDevice == 2 );
+
+	runtime.modelFormat = ModelFormat::Gguf;
+	built = buildEngineRequest( requestConfiguration, runtime );
+	CHECK( built.choice == EngineChoice::AutoVulkan );
+	CHECK( planEngine( built ).selected == EngineKind::TranscribeCppVulkan );
+
+	requestConfiguration.engineChoice = EngineChoice::WhisperCppVulkan;
+	built = buildEngineRequest( requestConfiguration, runtime );
+	CHECK( planEngine( built ).fallback == EngineFallback::ModelFormatMismatch );
+	CHECK( !planEngine( built ).allowBuiltinFallback );
+
+	requestConfiguration.engineChoice = EngineChoice::TranscribeCppVulkan;
+	built = buildEngineRequest( requestConfiguration, runtime );
+	CHECK( planEngine( built ).selected == EngineKind::TranscribeCppVulkan );
+
+	requestConfiguration.engineChoice = EngineChoice::CrispAsr;
+	requestConfiguration.useCrispAsr = true;
+	requestConfiguration.useVulkan = false;
+	requestConfiguration.modelPath.clear();
+	built = buildEngineRequest( requestConfiguration, runtime );
+	CHECK( built.choice == EngineChoice::CrispAsr && built.useCrispAsr );
+	CHECK( planEngine( built ).selected == EngineKind::CrispAsr );
+
+	requestConfiguration.engineChoice = EngineChoice::Legacy;
+	requestConfiguration.useCrispAsr = false;
+	requestConfiguration.useVulkan = true;
+	requestConfiguration.modelPath = L"medium.bin";
+	requestConfiguration.outputFormat = EngineOutputFormat::None;
+	built = buildEngineRequest( requestConfiguration, runtime );
+	CHECK( !built.hasOutput && planEngine( built ).fallback == EngineFallback::OutputRequired );
+	requestConfiguration.outputFormat = EngineOutputFormat::SubRipWords;
+	built = buildEngineRequest( requestConfiguration, runtime );
+	CHECK( built.wordTimestamps && planEngine( built ).fallback == EngineFallback::WordTimestampsRequireBuiltin );
+
+	requestConfiguration.outputFormat = EngineOutputFormat::SubRip;
+	requestConfiguration.modelPath.clear();
+	built = buildEngineRequest( requestConfiguration, runtime );
+	CHECK( !built.hasWhisperModel && planEngine( built ).fallback == EngineFallback::MissingModel );
+	requestConfiguration.modelPath = L"medium.bin";
+	runtime.durationKnown = false;
+	built = buildEngineRequest( requestConfiguration, runtime );
+	CHECK( !built.durationKnown && planEngine( built ).fallback == EngineFallback::DurationUnknown );
+	runtime.durationKnown = true;
+	runtime.modelFormat = ModelFormat::Unknown;
+	built = buildEngineRequest( requestConfiguration, runtime );
+	CHECK( planEngine( built ).fallback == EngineFallback::UnknownModelFormat );
+	runtime.modelFormat = ModelFormat::ClassicGgml;
+	runtime.hasClassicVulkan = false;
+	built = buildEngineRequest( requestConfiguration, runtime );
+	CHECK( planEngine( built ).fallback == EngineFallback::EngineUnavailable );
+
 	JobCoordinator coordinator;
 	const JobHandle job = coordinator.beginJob();
 	CHECK( job );
@@ -701,13 +778,17 @@ static void testEngineExecutionContext()
 	configuration.jobId = job.id;
 	configuration.inputPath = L"input.wav";
 	configuration.modelPath = L"medium.bin";
-	configuration.backend = EngineExecutionBackend::WhisperCppVulkan;
+	configuration.engineChoice = EngineChoice::AutoVulkan;
 	configuration.outputFormat = EngineOutputFormat::SubRip;
 	configuration.useVad = true;
+	configuration.vulkanOptions.classicThreads = 6;
+	configuration.vulkanOptions.classicDevice = 1;
 	EngineExecutionContext context( coordinator, std::move( configuration ), job.cancellation, &sink );
 	CHECK( context.configuration().jobId == job.id );
 	CHECK( context.configuration().inputPath == L"input.wav" );
-	CHECK( context.configuration().backend == EngineExecutionBackend::WhisperCppVulkan );
+	CHECK( context.configuration().engineChoice == EngineChoice::AutoVulkan );
+	CHECK( context.configuration().vulkanOptions.classicThreads == 6 );
+	CHECK( context.configuration().vulkanOptions.classicDevice == 1 );
 	CHECK( context.state() == EngineExecutionState::Running );
 	CHECK( !context.cancellationRequested() );
 	CHECK( !context.mayPublishOutput() );

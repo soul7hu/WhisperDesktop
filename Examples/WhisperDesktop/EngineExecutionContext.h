@@ -10,13 +10,6 @@
 
 namespace WhisperDesktop
 {
-	enum class EngineExecutionBackend : std::uint8_t
-	{
-		BuiltinWhisper,
-		WhisperCppVulkan,
-		TranscribeCppVulkan
-	};
-
 	enum class EngineOutputFormat : std::uint8_t
 	{
 		None,
@@ -37,13 +30,47 @@ namespace WhisperDesktop
 		std::wstring outputPath;
 		std::wstring finalOutputPath;
 		std::uint32_t language = 0;
-		EngineExecutionBackend backend = EngineExecutionBackend::BuiltinWhisper;
+		EngineChoice engineChoice = EngineChoice::Legacy;
 		EngineOutputFormat outputFormat = EngineOutputFormat::SubRip;
+		VulkanEngineOptions vulkanOptions;
+		bool useCrispAsr = false;
+		bool useVulkan = false;
 		bool translate = false;
 		bool useVad = false;
 		bool verifyAudio = true;
 		bool replaceExistingOutput = false;
 	};
+
+	// Facts that are only available once the job has opened its input and probed
+	// the installed engines. All user-selected settings remain in the immutable config.
+	struct EngineExecutionRuntimeFacts
+	{
+		bool durationKnown = false;
+		std::uint64_t durationTicks = 0;
+		ModelFormat modelFormat = ModelFormat::Unknown;
+		bool hasClassicVulkan = false;
+		bool hasGgufVulkan = false;
+	};
+
+	inline EngineRequest buildEngineRequest(
+		const EngineExecutionConfiguration& configuration,
+		const EngineExecutionRuntimeFacts& runtime ) noexcept
+	{
+		EngineRequest request;
+		request.choice = configuration.engineChoice;
+		request.useCrispAsr = configuration.useCrispAsr;
+		request.useVulkan = configuration.useVulkan;
+		request.hasWhisperModel = !configuration.modelPath.empty();
+		request.hasOutput = configuration.outputFormat != EngineOutputFormat::None;
+		request.wordTimestamps = configuration.outputFormat == EngineOutputFormat::SubRipWords;
+		request.durationKnown = runtime.durationKnown;
+		request.durationTicks = runtime.durationKnown ? runtime.durationTicks : 0;
+		request.modelFormat = runtime.modelFormat;
+		request.hasClassicVulkan = runtime.hasClassicVulkan;
+		request.hasGgufVulkan = runtime.hasGgufVulkan;
+		request.vulkanOptions = configuration.vulkanOptions;
+		return request;
+	}
 
 	// This object does not own a second state machine. All state queries and
 	// transitions are job-ID-scoped operations against the shared coordinator.
