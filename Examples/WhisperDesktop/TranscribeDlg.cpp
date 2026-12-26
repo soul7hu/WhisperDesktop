@@ -2538,7 +2538,7 @@ void TranscribeDlg::onTranscribe()
 	executionConfiguration.jobId = transcribeArgs.jobId;
 	executionConfiguration.inputPath = std::wstring( (LPCWSTR)transcribeArgs.pathMedia );
 	executionConfiguration.outputPath = std::wstring( (LPCWSTR)transcribeArgs.pathOutput );
-	executionConfiguration.finalOutputPath = std::wstring( (LPCWSTR)transcribeArgs.pathFinalOutput );
+	executionConfiguration.finalOutputPath = std::wstring( (LPCWSTR)transcribeArgs.pathOutput );
 	executionConfiguration.language = transcribeArgs.language;
 	executionConfiguration.translate = transcribeArgs.translate;
 	executionConfiguration.useVad = transcribeArgs.useVad;
@@ -3400,7 +3400,7 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 	if( jobServices.cancellationRequested() )
 		return S_OK;
 
-	if( !transcribeArgs.useCrispAsr && ( transcribeArgs.useVad || format == eOutputFormat::SubRipWords ) )
+	if( !configuration.useCrispAsr && ( configuration.useVad || format == eOutputFormat::SubRipWords ) )
 	{
 		CHECK_EX( appState.mediaFoundation->loadAudioFile( configuration.inputPath.c_str(), false, &fullBuffer ) );
 		if( jobServices.cancellationRequested() )

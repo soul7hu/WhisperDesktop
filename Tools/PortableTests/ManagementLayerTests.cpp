@@ -712,6 +712,11 @@ static void testEngineExecutionContext()
 	CHECK( planEngine( built ).selected == EngineKind::TranscribeCppVulkan );
 
 	requestConfiguration.engineChoice = EngineChoice::WhisperCppVulkan;
+	runtime.modelFormat = ModelFormat::ClassicGgml;
+	built = buildEngineRequest( requestConfiguration, runtime );
+	CHECK( planEngine( built ).selected == EngineKind::WhisperCppVulkan );
+	CHECK( !planEngine( built ).allowBuiltinFallback );
+	runtime.modelFormat = ModelFormat::Gguf;
 	built = buildEngineRequest( requestConfiguration, runtime );
 	CHECK( planEngine( built ).fallback == EngineFallback::ModelFormatMismatch );
 	CHECK( !planEngine( built ).allowBuiltinFallback );
@@ -729,6 +734,16 @@ static void testEngineExecutionContext()
 	CHECK( planEngine( built ).selected == EngineKind::CrispAsr );
 
 	requestConfiguration.engineChoice = EngineChoice::Legacy;
+	requestConfiguration.useCrispAsr = false;
+	requestConfiguration.useVulkan = false;
+	requestConfiguration.modelPath = L"medium.bin";
+	requestConfiguration.outputFormat = EngineOutputFormat::SubRip;
+	built = buildEngineRequest( requestConfiguration, runtime );
+	CHECK( planEngine( built ).selected == EngineKind::BuiltinWhisper );
+	requestConfiguration.useCrispAsr = true;
+	requestConfiguration.modelPath.clear();
+	built = buildEngineRequest( requestConfiguration, runtime );
+	CHECK( planEngine( built ).selected == EngineKind::CrispAsr );
 	requestConfiguration.useCrispAsr = false;
 	requestConfiguration.useVulkan = true;
 	requestConfiguration.modelPath = L"medium.bin";
@@ -755,6 +770,22 @@ static void testEngineExecutionContext()
 	runtime.hasClassicVulkan = false;
 	built = buildEngineRequest( requestConfiguration, runtime );
 	CHECK( planEngine( built ).fallback == EngineFallback::EngineUnavailable );
+	requestConfiguration.engineChoice = EngineChoice::TranscribeCppVulkan;
+	runtime.modelFormat = ModelFormat::Gguf;
+	runtime.hasGgufVulkan = false;
+	built = buildEngineRequest( requestConfiguration, runtime );
+	CHECK( planEngine( built ).fallback == EngineFallback::EngineUnavailable );
+	requestConfiguration.engineChoice = EngineChoice::Legacy;
+	runtime.hasGgufVulkan = true;
+	for( const EngineOutputFormat output : { EngineOutputFormat::None, EngineOutputFormat::Text,
+		EngineOutputFormat::TextTimestamps, EngineOutputFormat::SubRip, EngineOutputFormat::WebVtt,
+		EngineOutputFormat::SubRipWords } )
+	{
+		requestConfiguration.outputFormat = output;
+		built = buildEngineRequest( requestConfiguration, runtime );
+		CHECK( built.hasOutput == ( output != EngineOutputFormat::None ) );
+		CHECK( built.wordTimestamps == ( output == EngineOutputFormat::SubRipWords ) );
+	}
 
 	JobCoordinator coordinator;
 	const JobHandle job = coordinator.beginJob();
