@@ -282,3 +282,8 @@ ATL lifecycle coverage now expects failing HRESULTs for nonzero child exit and m
 ## ATL path correction follow-through — December 26, 2026
 
 A review of the follow-up commit found that the first ATL test fix had corrected the final-output path expression but had missed the second `TempDirectory::file` call for the intermediate output path. Both calls in `testVulkanOutputCoordinatorIntegration` now pass named `std::wstring::c_str()` values. The earlier #51991155958 run failed on the original two expressions; the exact-SHA validation of the corrected pair is pending. This follow-through is included before accepting either process-classification or chunk-runner changes.
+
+
+## Final ATL test-path correction — December 26, 2026
+
+The Windows compile of the intermediate commit exposed that the automated path replacement had also touched the similarly named `request.outputPath` in `testVulkanExecutionHost`, where `jobId` is not in scope. That unrelated test line is restored to its original fixed filename (`execution-host-output.srt`). The two dynamic paths in `testVulkanOutputCoordinatorIntegration` now both use local `std::wstring` values and `.c_str()`. The previous #51991295351 and #51991421110 Windows ATL compile attempts are failures from intermediate commits, not validation of this corrected source. The exact current-head run must be inspected for a clean ATL compile and runtime pass.
