@@ -114,6 +114,7 @@ namespace WhisperDesktop
 		std::uint64_t activeId_ = 0;
 		JobState state_ = JobState::Idle;
 		std::atomic<bool>* cancellation_ = nullptr;
+		bool cancellationLatched_ = false;
 
 		static bool active( JobState state ) noexcept
 		{
@@ -150,6 +151,7 @@ namespace WhisperDesktop
 				return {};
 			const std::uint64_t id = nextId_++;
 			cancellationFlag.store( false, std::memory_order_release );
+			cancellationLatched_ = false;
 			activeId_ = id;
 			state_ = JobState::Preparing;
 			cancellation_ = &cancellationFlag;
@@ -172,15 +174,21 @@ namespace WhisperDesktop
 				state_ == JobState::Committing || cancellation_ == nullptr )
 				return false;
 			cancellation_->store( true, std::memory_order_release );
+			cancellationLatched_ = true;
 			return true;
 		}
 
 		bool beginCommit( std::uint64_t id )
 		{
 			std::lock_guard<std::mutex> lock( mutex_ );
-			if( id == 0 || id != activeId_ ||
-				( state_ != JobState::Running && state_ != JobState::Verifying ) ||
-				cancellation_ == nullptr || cancellation_->load( std::memory_order_acquire ) )
+			if( id == 0 || id != activeId_ || cancellation_ == nullptr )
+				return false;
+			// The runner owns the first transition. The host callback may repeat
+			// the same request to synchronize its view; make that idempotent.
+			if( state_ == JobState::Committing )
+				return true;
+			if( ( state_ != JobState::Running && state_ != JobState::Verifying ) ||
+				cancellation_->load( std::memory_order_acquire ) )
 				return false;
 			state_ = JobState::Committing;
 			return true;
@@ -198,6 +206,8 @@ namespace WhisperDesktop
 				!cancellation_->load( std::memory_order_acquire ) )
 				return false;
 			state_ = terminal;
+			if( terminal == JobState::Stopped )
+				cancellationLatched_ = true;
 			cancellation_ = nullptr;
 			return true;
 		}
@@ -205,8 +215,25 @@ namespace WhisperDesktop
 		JobSnapshot snapshot() const
 		{
 			std::lock_guard<std::mutex> lock( mutex_ );
-			return { activeId_, state_, cancellation_ != nullptr &&
-				cancellation_->load( std::memory_order_acquire ) };
+			return { activeId_, state_, cancellationLatched_ || ( cancellation_ != nullptr &&
+				cancellation_->load( std::memory_order_acquire ) ) };
+		}
+
+		// A context is permanently bound to one job. Never let a stale callback
+		// from an earlier job observe the state or cancellation flag of a later one.
+		JobSnapshot snapshot( std::uint64_t id ) const
+		{
+			std::lock_guard<std::mutex> lock( mutex_ );
+			if( id == 0 || id != activeId_ )
+				return {};
+			return { activeId_, state_, cancellationLatched_ || ( cancellation_ != nullptr &&
+				cancellation_->load( std::memory_order_acquire ) ) };
+		}
+
+		const std::atomic<bool>* cancellationFlag( std::uint64_t id ) const noexcept
+		{
+			std::lock_guard<std::mutex> lock( mutex_ );
+			return id != 0 && id == activeId_ ? cancellation_ : nullptr;
 		}
 
 		JobEvent progressEvent( std::uint64_t id, std::uint32_t stage,
