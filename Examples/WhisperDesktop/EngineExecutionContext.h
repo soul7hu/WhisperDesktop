@@ -51,7 +51,7 @@ namespace WhisperDesktop
 	{
 		JobCoordinator& coordinator_;
 		const EngineExecutionConfiguration configuration_;
-		std::atomic<bool>& cancellationFlag_;
+		CancellationToken cancellation_;
 		IEngineExecutionEvents* const eventSink_;
 
 		JobSnapshot snapshot() const noexcept
@@ -72,10 +72,10 @@ namespace WhisperDesktop
 
 	public:
 		explicit EngineExecutionContext( JobCoordinator& coordinator,
-			EngineExecutionConfiguration configuration, std::atomic<bool>& cancellationFlag,
+			EngineExecutionConfiguration configuration, CancellationToken cancellation,
 			IEngineExecutionEvents* eventSink = nullptr )
 			: coordinator_( coordinator ), configuration_( std::move( configuration ) ),
-				cancellationFlag_( cancellationFlag ), eventSink_( eventSink ) { }
+				cancellation_( std::move( cancellation ) ), eventSink_( eventSink ) { }
 
 		EngineExecutionContext( const EngineExecutionContext& ) = delete;
 		EngineExecutionContext& operator=( const EngineExecutionContext& ) = delete;
@@ -114,8 +114,12 @@ namespace WhisperDesktop
 
 		const std::atomic<bool>& cancellationFlag() const noexcept
 		{
-			return cancellationFlag_;
+			static const std::atomic<bool> noCancellation{ false };
+			const auto* flag = cancellation_.nativeFlag();
+			return flag != nullptr ? *flag : noCancellation;
 		}
+
+		CancellationToken cancellationToken() const noexcept { return cancellation_; }
 
 		std::int32_t onNewSegments( Whisper::iContext* context, std::uint32_t count ) noexcept override
 		{

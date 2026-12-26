@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <memory>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -66,19 +67,26 @@ namespace WhisperDesktop
 
 	class CancellationToken
 	{
-		std::atomic<bool>* flag_ = nullptr;
+		std::shared_ptr<std::atomic<bool>> owner_;
+		const std::atomic<bool>* flag_ = nullptr;
+		std::atomic<bool>* mutableFlag_ = nullptr;
 	public:
 		CancellationToken() = default;
-		explicit CancellationToken( std::atomic<bool>& flag ) noexcept : flag_( &flag ) { }
+		explicit CancellationToken( std::atomic<bool>& flag ) noexcept
+			: flag_( &flag ), mutableFlag_( &flag ) { }
+		explicit CancellationToken( const std::atomic<bool>& flag ) noexcept
+			: flag_( &flag ) { }
+		explicit CancellationToken( std::shared_ptr<std::atomic<bool>> owner ) noexcept
+			: owner_( std::move( owner ) ), flag_( owner_.get() ), mutableFlag_( owner_.get() ) { }
 		bool requested( std::memory_order order = std::memory_order_acquire ) const noexcept
 		{
 			return flag_ != nullptr && flag_->load( order );
 		}
 		void request( std::memory_order order = std::memory_order_release ) const noexcept
 		{
-			if( flag_ != nullptr ) flag_->store( true, order );
+			if( mutableFlag_ != nullptr ) mutableFlag_->store( true, order );
 		}
-		std::atomic<bool>* nativeFlag() const noexcept { return flag_; }
+		const std::atomic<bool>* nativeFlag() const noexcept { return flag_; }
 	};
 
 	struct JobHandle
@@ -113,7 +121,7 @@ namespace WhisperDesktop
 		std::uint64_t nextId_ = 1;
 		std::uint64_t activeId_ = 0;
 		JobState state_ = JobState::Idle;
-		std::atomic<bool>* cancellation_ = nullptr;
+		std::shared_ptr<std::atomic<bool>> cancellation_;
 		bool cancellationLatched_ = false;
 
 		static bool active( JobState state ) noexcept
@@ -144,18 +152,18 @@ namespace WhisperDesktop
 		JobCoordinator( const JobCoordinator& ) = delete;
 		JobCoordinator& operator=( const JobCoordinator& ) = delete;
 
-		JobHandle beginJob( std::atomic<bool>& cancellationFlag )
+		JobHandle beginJob()
 		{
+			auto cancellation = std::make_shared<std::atomic<bool>>( false );
 			std::lock_guard<std::mutex> lock( mutex_ );
 			if( active( state_ ) || nextId_ == 0 )
 				return {};
 			const std::uint64_t id = nextId_++;
-			cancellationFlag.store( false, std::memory_order_release );
 			cancellationLatched_ = false;
 			activeId_ = id;
 			state_ = JobState::Preparing;
-			cancellation_ = &cancellationFlag;
-			return { id, CancellationToken( cancellationFlag ) };
+			cancellation_ = std::move( cancellation );
+			return { id, CancellationToken( cancellation_ ) };
 		}
 
 		bool transition( std::uint64_t id, JobState next )
@@ -171,7 +179,7 @@ namespace WhisperDesktop
 		{
 			std::lock_guard<std::mutex> lock( mutex_ );
 			if( id == 0 || id != activeId_ || !active( state_ ) ||
-				state_ == JobState::Committing || cancellation_ == nullptr )
+				state_ == JobState::Committing || !cancellation_ )
 				return false;
 			cancellation_->store( true, std::memory_order_release );
 			cancellationLatched_ = true;
@@ -181,7 +189,7 @@ namespace WhisperDesktop
 		bool beginCommit( std::uint64_t id )
 		{
 			std::lock_guard<std::mutex> lock( mutex_ );
-			if( id == 0 || id != activeId_ || cancellation_ == nullptr )
+			if( id == 0 || id != activeId_ || !cancellation_ )
 				return false;
 			// The runner owns the first transition. The host callback may repeat
 			// the same request to synchronize its view; make that idempotent.
@@ -202,20 +210,20 @@ namespace WhisperDesktop
 				return false;
 			if( terminal == JobState::Completed && state_ != JobState::Committing )
 				return false;
-			if( terminal == JobState::Stopped && cancellation_ != nullptr &&
+			if( terminal == JobState::Stopped && static_cast<bool>( cancellation_ ) &&
 				!cancellation_->load( std::memory_order_acquire ) )
 				return false;
 			state_ = terminal;
 			if( terminal == JobState::Stopped )
 				cancellationLatched_ = true;
-			cancellation_ = nullptr;
+			cancellation_.reset();
 			return true;
 		}
 
 		JobSnapshot snapshot() const
 		{
 			std::lock_guard<std::mutex> lock( mutex_ );
-			return { activeId_, state_, cancellationLatched_ || ( cancellation_ != nullptr &&
+			return { activeId_, state_, cancellationLatched_ || ( static_cast<bool>( cancellation_ ) &&
 				cancellation_->load( std::memory_order_acquire ) ) };
 		}
 
@@ -226,14 +234,23 @@ namespace WhisperDesktop
 			std::lock_guard<std::mutex> lock( mutex_ );
 			if( id == 0 || id != activeId_ )
 				return {};
-			return { activeId_, state_, cancellationLatched_ || ( cancellation_ != nullptr &&
+			return { activeId_, state_, cancellationLatched_ || ( static_cast<bool>( cancellation_ ) &&
 				cancellation_->load( std::memory_order_acquire ) ) };
 		}
 
 		const std::atomic<bool>* cancellationFlag( std::uint64_t id ) const noexcept
 		{
 			std::lock_guard<std::mutex> lock( mutex_ );
-			return id != 0 && id == activeId_ ? cancellation_ : nullptr;
+			return id != 0 && id == activeId_ && active( state_ ) && cancellation_
+				? cancellation_.get() : nullptr;
+		}
+
+		CancellationToken cancellationToken( std::uint64_t id ) const noexcept
+		{
+			std::lock_guard<std::mutex> lock( mutex_ );
+			if( id == 0 || id != activeId_ || !active( state_ ) || !cancellation_ )
+				return {};
+			return CancellationToken( cancellation_ );
 		}
 
 		JobEvent progressEvent( std::uint64_t id, std::uint32_t stage,
