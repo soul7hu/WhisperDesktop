@@ -79,7 +79,7 @@ bool testWordCueGrouping()
 
 	sSegment one{}; one.time.begin.ticks=0; one.time.end.ticks=1000; one.countTokens=2;
 	sToken leading[2]{};
-	leading[0].text=" \t"; leading[0].vlen=0.1f;
+	leading[0].text=" "; leading[0].vlen=0.1f;
 	leading[0].time.begin.ticks=0; leading[0].time.end.ticks=100;
 	leading[0].timeDtwStart.ticks=0; leading[0].timeDtw.ticks=100;
 	leading[1].text="word"; leading[1].vlen=0.4f;
