@@ -1085,6 +1085,15 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
  
  	// Next to the subtitles: every suspicious span with what the audio said about it.
  	// Report-file errors are warnings; they never invalidate a successfully written transcript.
+@@ -3343,7 +3744,7 @@
+ 			if( auditPcm != nullptr && auditSamples > 0 )
+ 			{
+ 				postJobStage( transcribeStageVerifyingAudio );
+-				const auto report = auditCues( cues, auditPcm, auditSamples, appState.model, transcribeArgs.language,
++				const auto report = WhisperDesktop::BuiltinWhisperAudioVerifier::auditCues( cues, auditPcm, auditSamples, appState.model, transcribeArgs.language,
+ 					transcribeArgs.translate, transcribeArgs.cancelRequested, &detectedSpeech );
+ 				if( report.cancelled || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+ 				{
 @@ -3799,32 +4200,26 @@
  	using namespace Whisper;
  	postJobStage( transcribeStageBuiltin );
