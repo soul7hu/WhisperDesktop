@@ -34,6 +34,7 @@ Examples/WhisperDesktop/EngineBinaryLocator.h
 Examples/WhisperDesktop/EngineDispatcher.h
 Examples/WhisperDesktop/EngineExecutionContext.h
 Examples/WhisperDesktop/EngineExecutionEvents.h
+Examples/WhisperDesktop/EngineJobHost.h
 Examples/WhisperDesktop/EngineManifest.h
 Examples/WhisperDesktop/EngineReadiness.h
 Examples/WhisperDesktop/ExternalProcessRunner.h

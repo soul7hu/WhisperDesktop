@@ -37,6 +37,7 @@
 #include "TranscribeCppVulkanEngine.h"
 #include "EngineDispatcher.h"
 #include "EngineExecutionCoordinator.h"
+#include "EngineJobHost.h"
 #include "JobWorkspace.h"
 #include "WavChunk.h"
 #include "AudioVerify.h"
@@ -2584,6 +2585,86 @@ namespace
 	};
 }
 
+class TranscribeDlg::EngineJobServicesAdapter final : public WhisperDesktop::IEngineJobServices
+{
+	TranscribeDlg& dialog_;
+	CComPtr<Whisper::iAudioReader>& reader_;
+	CComPtr<Whisper::iAudioBuffer>& fullBuffer_;
+	CAtlFile& outputFile_;
+	eOutputFormat format_;
+	int64_t durationTicks_;
+	WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost_;
+	WhisperDesktop::VulkanJobServices& jobServices_;
+	const WhisperDesktop::EngineExecutionConfiguration& configuration_;
+
+public:
+	EngineJobServicesAdapter(
+		TranscribeDlg& dialog,
+		CComPtr<Whisper::iAudioReader>& reader,
+		CComPtr<Whisper::iAudioBuffer>& fullBuffer,
+		CAtlFile& outputFile,
+		eOutputFormat format,
+		int64_t durationTicks,
+		WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost,
+		WhisperDesktop::VulkanJobServices& jobServices,
+		const WhisperDesktop::EngineExecutionConfiguration& configuration )
+		: dialog_( dialog ), reader_( reader ), fullBuffer_( fullBuffer ),
+		  outputFile_( outputFile ), format_( format ), durationTicks_( durationTicks ),
+		  vulkanExecutionHost_( vulkanExecutionHost ), jobServices_( jobServices ),
+		  configuration_( configuration )
+	{
+	}
+
+	std::int32_t runBuiltinWhisper( const WhisperDesktop::EngineInvocation& invocation ) override
+	{
+		if( invocation.jobId != configuration_.jobId ||
+			invocation.plan.selected != WhisperDesktop::EngineKind::BuiltinWhisper )
+			return E_UNEXPECTED;
+		return static_cast<std::int32_t>( dialog_.transcribeBuiltin(
+			reader_, fullBuffer_, format_, jobServices_, configuration_.verifyAudio ) );
+	}
+
+	std::int32_t runVulkan( const WhisperDesktop::EngineInvocation& invocation ) override
+	{
+		if( invocation.jobId != configuration_.jobId ||
+			!WhisperDesktop::EngineDispatch::isVulkanEngine( invocation.plan.selected ) )
+			return E_UNEXPECTED;
+		return static_cast<std::int32_t>( dialog_.transcribeVulkan(
+			durationTicks_, reader_, fullBuffer_, format_, vulkanExecutionHost_, jobServices_ ) );
+	}
+
+	std::int32_t runCrispAsr( const WhisperDesktop::EngineInvocation& invocation ) override
+	{
+		if( invocation.jobId != configuration_.jobId ||
+			invocation.plan.selected != WhisperDesktop::EngineKind::CrispAsr )
+			return E_UNEXPECTED;
+		return static_cast<std::int32_t>( dialog_.transcribeCrispAsr(
+			reader_, outputFile_, format_, jobServices_ ) );
+	}
+
+	std::int32_t prepareBuiltinFallback() override
+	{
+		reader_.Release();
+		const HRESULT reopenHr = dialog_.appState.mediaFoundation->openAudioFile(
+			configuration_.inputPath.c_str(), false, &reader_ );
+		if( SUCCEEDED( reopenHr ) )
+			jobServices_.setAudioOwners( reader_.p, fullBuffer_.p );
+		return static_cast<std::int32_t>( reopenHr );
+	}
+
+	void onPlanned( const WhisperDesktop::EnginePlan& plan ) override
+	{
+		dialog_.transcribeArgs.plannedEngine = CA2W( WhisperDesktop::engineName( plan.selected ), CP_UTF8 );
+		if( plan.fallback != WhisperDesktop::EngineFallback::None &&
+			dialog_.transcribeArgs.vulkanSkipReason.IsEmpty() )
+			dialog_.transcribeArgs.vulkanSkipReason = CA2W(
+				WhisperDesktop::engineFallbackReason( plan.fallback ), CP_UTF8 );
+		dialog_.postJobStage( transcribeStageEnginePlanned );
+	}
+};
+
+
+
 void __stdcall TranscribeDlg::poolCallback() noexcept
 {
 	reviewHost.beginJob( transcribeArgs.jobId );
@@ -3433,50 +3514,26 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 		else if( runtimeFacts.modelFormat == WhisperDesktop::ModelFormat::ClassicGgml && !classicReason.IsEmpty() )
 			transcribeArgs.vulkanSkipReason = classicReason;
 	}
-	const WhisperDesktop::EngineRequest engineRequest =
-		WhisperDesktop::buildEngineRequest( configuration, runtimeFacts );
-	WhisperDesktop::EngineExecutionCallbacks engineCallbacks;
-	engineCallbacks.builtinWhisper = [ & ]( const WhisperDesktop::EngineInvocation& ) -> std::int32_t
+	EngineJobServicesAdapter engineServices(
+		*this, reader, fullBuffer, outputFile, format, durationTicks,
+		vulkanExecutionHost, jobServices, configuration );
+	const WhisperDesktop::EngineJobResult jobResult = WhisperDesktop::EngineJobHost::run(
+		configuration, runtimeFacts, jobServices.cancellationToken(),
+		fullBuffer != nullptr, engineServices );
+	if( !jobResult.diagnostic.empty() )
 	{
-		return static_cast<std::int32_t>( transcribeBuiltin( reader, fullBuffer, format, jobServices, configuration.verifyAudio ) );
-	};
-	engineCallbacks.whisperCppVulkan = [ & ]( const WhisperDesktop::EngineInvocation& ) -> std::int32_t
-	{
-		return static_cast<std::int32_t>( transcribeVulkan( durationTicks, reader, fullBuffer, format, vulkanExecutionHost, jobServices ) );
-	};
-	engineCallbacks.transcribeCppVulkan = engineCallbacks.whisperCppVulkan;
-	engineCallbacks.crispAsr = [ & ]( const WhisperDesktop::EngineInvocation& ) -> std::int32_t
-	{
-		return static_cast<std::int32_t>( transcribeCrispAsr( reader, outputFile, format, jobServices ) );
-	};
-	engineCallbacks.prepareBuiltinFallback = [ & ]() -> std::int32_t
-	{
-		reader.Release();
-		const HRESULT reopenHr = appState.mediaFoundation->openAudioFile( configuration.inputPath.c_str(), false, &reader );
-		if( SUCCEEDED( reopenHr ) )
-			jobServices.setAudioOwners( reader.p, fullBuffer.p );
-		return static_cast<std::int32_t>( reopenHr );
-	};
-	engineCallbacks.onPlanned = [ & ]( const WhisperDesktop::EnginePlan& plan )
-	{
-		transcribeArgs.plannedEngine = CA2W( WhisperDesktop::engineName( plan.selected ), CP_UTF8 );
-		if( plan.fallback != WhisperDesktop::EngineFallback::None && transcribeArgs.vulkanSkipReason.IsEmpty() )
-			transcribeArgs.vulkanSkipReason = CA2W( WhisperDesktop::engineFallbackReason( plan.fallback ), CP_UTF8 );
-		postJobStage( transcribeStageEnginePlanned );
-	};
-
-	const WhisperDesktop::EngineExecutionResult coordinated = WhisperDesktop::EngineExecutionCoordinator::execute(
-		engineRequest, configuration.jobId,
-		jobServices.cancellationToken(),
-		fullBuffer != nullptr, engineCallbacks );
-	const WhisperDesktop::EnginePlan& enginePlan = coordinated.plan;
-	const WhisperDesktop::EngineResult& engineResult = coordinated.engine;
-
-	if( coordinated.disposition == WhisperDesktop::EngineExecutionDisposition::RejectedByPlan )
-	{
-		transcribeArgs.errorMessage = L"The selected engine cannot run this job: ";
-		transcribeArgs.errorMessage += CA2W( WhisperDesktop::engineFallbackReason( enginePlan.fallback ), CP_UTF8 );
-		return static_cast<HRESULT>( engineResult.nativeCode );
+		transcribeArgs.errorMessage = CA2W( jobResult.diagnostic.c_str(), CP_UTF8 );
+		if( jobResult.execution.engine.status == WhisperDesktop::EngineRunStatus::Unsupported &&
+			!jobResult.execution.plan.allowBuiltinFallback &&
+			!transcribeArgs.vulkanSkipReason.IsEmpty() )
+		{
+			CString error = transcribeArgs.errorMessage;
+			error += L" ";
+			error += transcribeArgs.vulkanSkipReason;
+			transcribeArgs.errorMessage = error;
+		}
+	}
+	return static_cast<HRESULT>( jobResult.code );
 	}
 	if( engineResult.status == WhisperDesktop::EngineRunStatus::Cancelled )
 		return S_OK;

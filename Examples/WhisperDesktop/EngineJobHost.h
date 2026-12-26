@@ -1,0 +1,111 @@
+#pragma once
+// WTL-free synchronous orchestration for one immutable engine job.
+// IEngineJobServices is borrowed only for the duration of run(); no callback or
+// EngineInvocation reference is retained after the call returns.
+#include "EngineExecutionContext.h"
+#include "EngineExecutionCoordinator.h"
+#include <cstdint>
+#include <string>
+
+namespace WhisperDesktop
+{
+	class IEngineJobServices
+	{
+	public:
+		virtual std::int32_t runBuiltinWhisper( const EngineInvocation& invocation ) = 0;
+		virtual std::int32_t runVulkan( const EngineInvocation& invocation ) = 0;
+		// Legacy external compatibility only; CrispASR is not a bundled engine.
+		virtual std::int32_t runCrispAsr( const EngineInvocation& invocation ) = 0;
+		virtual std::int32_t prepareBuiltinFallback() = 0;
+		virtual void onPlanned( const EnginePlan& plan ) = 0;
+
+	protected:
+		virtual ~IEngineJobServices() = default;
+	};
+
+	struct EngineJobResult
+	{
+		EngineExecutionResult execution{};
+		std::int32_t code = 0;
+		bool cancelled = false;
+		std::string diagnostic;
+	};
+
+	class EngineJobHost final
+	{
+	public:
+		// All service calls are synchronous. The caller must keep services and
+		// every object they borrow alive until run() returns.
+		static EngineJobResult run(
+			const EngineExecutionConfiguration& configuration,
+			const EngineExecutionRuntimeFacts& runtime,
+			const CancellationToken& cancellation,
+			bool hasReusableAudioBuffer,
+			IEngineJobServices& services ) noexcept
+		{
+			EngineJobResult result;
+			try
+			{
+				const EngineRequest request = buildEngineRequest( configuration, runtime );
+				EngineExecutionCallbacks callbacks;
+				callbacks.builtinWhisper = [&services]( const EngineInvocation& invocation )
+				{
+					return services.runBuiltinWhisper( invocation );
+				};
+				callbacks.whisperCppVulkan = [&services]( const EngineInvocation& invocation )
+				{
+					return services.runVulkan( invocation );
+				};
+				callbacks.transcribeCppVulkan = [&services]( const EngineInvocation& invocation )
+				{
+					return services.runVulkan( invocation );
+				};
+				callbacks.crispAsr = [&services]( const EngineInvocation& invocation )
+				{
+					return services.runCrispAsr( invocation );
+				};
+				callbacks.prepareBuiltinFallback = [&services]()
+				{
+					return services.prepareBuiltinFallback();
+				};
+				callbacks.onPlanned = [&services]( const EnginePlan& plan )
+				{
+					services.onPlanned( plan );
+				};
+
+				result.execution = EngineExecutionCoordinator::execute(
+					request, configuration.jobId, cancellation, hasReusableAudioBuffer, callbacks );
+
+				if( result.execution.disposition == EngineExecutionDisposition::RejectedByPlan )
+				{
+					result.code = result.execution.engine.nativeCode;
+					result.diagnostic = std::string( "The selected engine cannot run this job: " ) +
+						engineFallbackReason( result.execution.plan.fallback );
+				}
+				else if( result.execution.engine.status == EngineRunStatus::Cancelled )
+				{
+					result.cancelled = true;
+					result.code = 0;
+				}
+				else if( result.execution.engine.status == EngineRunStatus::Unsupported &&
+					!result.execution.plan.allowBuiltinFallback )
+				{
+					result.code = EngineExecutionCoordinator::unsupportedPlanCode;
+					result.diagnostic = "The selected engine declined this input.";
+				}
+				else
+					result.code = result.execution.engine.nativeCode;
+			}
+			catch( ... )
+			{
+				result.code = -1;
+				result.cancelled = false;
+				result.diagnostic.clear();
+				result.execution.disposition = EngineExecutionDisposition::Dispatched;
+				result.execution.engine = {
+					EngineKind::BuiltinWhisper, EngineRunStatus::Failed, {}, -1 };
+			}
+			return result;
+		}
+	};
+}

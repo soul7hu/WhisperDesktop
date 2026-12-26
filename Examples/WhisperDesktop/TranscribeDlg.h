@@ -98,6 +98,7 @@ public:
 	END_DDX_MAP()
 
 private:
+	class EngineJobServicesAdapter;
 	WhisperDesktop::JobCoordinator jobCoordinator;
 	WhisperDesktop::TranscriptionReviewHost reviewHost;
 	std::shared_ptr<WhisperDesktop::TranscriptionReviewHost> reviewSnapshot;

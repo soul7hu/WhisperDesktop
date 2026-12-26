@@ -9,6 +9,7 @@
 #include "../../Examples/WhisperDesktop/EngineBackendSelection.h"
 #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
 #include "../../Examples/WhisperDesktop/EngineExecutionCoordinator.h"
+#include "../../Examples/WhisperDesktop/EngineJobHost.h"
 #include "../../Examples/WhisperDesktop/CrispAsrCommand.h"
 #include "../../Examples/WhisperDesktop/CrispAsrProcessAdapter.h"
 #include "../../Examples/WhisperDesktop/WhisperCppVulkanEngine.h"
@@ -19,6 +20,7 @@
 #include <atomic>
 #include <cstdio>
 #include <initializer_list>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -931,6 +933,210 @@ public:
 	EngineExecutionState executionState() const noexcept override { return state; }
 };
 
+struct FakeEngineJobServices final : IEngineJobServices
+{
+	int builtinCalls = 0;
+	int vulkanCalls = 0;
+	int crispCalls = 0;
+	int fallbackCalls = 0;
+	int plannedCalls = 0;
+	std::int32_t builtinCode = 0;
+	std::int32_t vulkanCode = 0;
+	std::int32_t crispCode = 0;
+	std::int32_t fallbackCode = 0;
+	EngineKind lastBuiltinKind = EngineKind::WhisperCppVulkan;
+	EngineKind lastVulkanKind = EngineKind::BuiltinWhisper;
+	EnginePlan planned{};
+	bool cancelOnVulkan = false;
+	std::shared_ptr<std::atomic<bool>> cancellationFlag;
+
+	std::int32_t runBuiltinWhisper( const EngineInvocation& invocation ) override
+	{
+		++builtinCalls;
+		lastBuiltinKind = invocation.plan.selected;
+		return builtinCode;
+	}
+	std::int32_t runVulkan( const EngineInvocation& invocation ) override
+	{
+		++vulkanCalls;
+		lastVulkanKind = invocation.plan.selected;
+		if( cancelOnVulkan && cancellationFlag )
+			cancellationFlag->store( true );
+		return vulkanCode;
+	}
+	std::int32_t runCrispAsr( const EngineInvocation& ) override
+	{
+		++crispCalls;
+		return crispCode;
+	}
+	std::int32_t prepareBuiltinFallback() override
+	{
+		++fallbackCalls;
+		return fallbackCode;
+	}
+	void onPlanned( const EnginePlan& plan ) override
+	{
+		++plannedCalls;
+		planned = plan;
+	}
+};
+
+static void testEngineJobHost()
+{
+	using namespace WhisperDesktop;
+	EngineExecutionConfiguration configuration;
+	configuration.jobId = 301;
+	configuration.modelPath = L"medium.bin";
+	configuration.outputFormat = EngineOutputFormat::SubRip;
+	configuration.engineChoice = EngineChoice::AutoVulkan;
+	configuration.useVulkan = true;
+	EngineExecutionRuntimeFacts runtime;
+	runtime.durationKnown = true;
+	runtime.durationTicks = minimumVulkanDuration;
+	runtime.modelFormat = ModelFormat::ClassicGgml;
+	runtime.hasClassicVulkan = true;
+	runtime.hasGgufVulkan = true;
+
+	{
+		auto cancellation = std::make_shared<std::atomic<bool>>( false );
+		FakeEngineJobServices services;
+		services.vulkanCode = 1; // The selected Vulkan engine declines this input.
+		const EngineJobResult result = EngineJobHost::run(
+			configuration, runtime, CancellationToken( cancellation ), false, services );
+		CHECK( result.code == 0 && !result.cancelled );
+		CHECK( result.execution.runtimeBuiltinFallback );
+		CHECK( result.execution.engine.engine == EngineKind::BuiltinWhisper );
+		CHECK( services.plannedCalls == 1 && services.vulkanCalls == 1 );
+		CHECK( services.lastVulkanKind == EngineKind::WhisperCppVulkan );
+		CHECK( services.fallbackCalls == 1 && services.builtinCalls == 1 );
+		CHECK( services.lastBuiltinKind == EngineKind::BuiltinWhisper );
+	}
+
+	{
+		auto cancellation = std::make_shared<std::atomic<bool>>( false );
+		FakeEngineJobServices services;
+		services.vulkanCode = 1;
+		const EngineJobResult result = EngineJobHost::run(
+			configuration, runtime, CancellationToken( cancellation ), true, services );
+		CHECK( result.code == 0 && result.execution.runtimeBuiltinFallback );
+		CHECK( services.fallbackCalls == 0 && services.builtinCalls == 1 );
+	}
+
+	{
+		EngineExecutionConfiguration ggufConfiguration = configuration;
+		EngineExecutionRuntimeFacts ggufRuntime = runtime;
+		ggufRuntime.modelFormat = ModelFormat::Gguf;
+		FakeEngineJobServices services;
+		const EngineJobResult result = EngineJobHost::run(
+			ggufConfiguration, ggufRuntime, CancellationToken(), false, services );
+		CHECK( result.code == 0 && !result.cancelled );
+		CHECK( result.execution.plan.selected == EngineKind::TranscribeCppVulkan );
+		CHECK( services.vulkanCalls == 1 && services.lastVulkanKind == EngineKind::TranscribeCppVulkan );
+		CHECK( services.builtinCalls == 0 && services.fallbackCalls == 0 );
+	}
+
+	{
+		EngineExecutionConfiguration explicitClassic = configuration;
+		explicitClassic.engineChoice = EngineChoice::WhisperCppVulkan;
+		EngineExecutionRuntimeFacts mismatch = runtime;
+		mismatch.modelFormat = ModelFormat::Gguf;
+		FakeEngineJobServices services;
+		const EngineJobResult result = EngineJobHost::run(
+			explicitClassic, mismatch, CancellationToken(), false, services );
+		CHECK( result.execution.disposition == EngineExecutionDisposition::RejectedByPlan );
+		CHECK( result.code == EngineExecutionCoordinator::unsupportedPlanCode );
+		CHECK( result.diagnostic.find( "cannot run this job" ) != std::string::npos );
+		CHECK( services.plannedCalls == 1 && services.vulkanCalls == 0 && services.builtinCalls == 0 );
+	}
+
+	{
+		EngineExecutionConfiguration crisp = configuration;
+		crisp.engineChoice = EngineChoice::CrispAsr;
+		crisp.useCrispAsr = true;
+		crisp.useVulkan = false;
+		crisp.modelPath.clear();
+		FakeEngineJobServices services;
+		const EngineJobResult result = EngineJobHost::run(
+			crisp, runtime, CancellationToken(), false, services );
+		CHECK( result.code == 0 && services.crispCalls == 1 );
+		CHECK( services.builtinCalls == 0 && services.vulkanCalls == 0 );
+	}
+
+	{
+		EngineExecutionConfiguration builtin = configuration;
+		builtin.engineChoice = EngineChoice::BuiltinWhisper;
+		builtin.useVulkan = false;
+		FakeEngineJobServices services;
+		services.builtinCode = -77;
+		const EngineJobResult result = EngineJobHost::run(
+			builtin, runtime, CancellationToken(), false, services );
+		CHECK( result.code == -77 );
+		CHECK( result.execution.engine.status == EngineRunStatus::Failed );
+		CHECK( services.builtinCalls == 1 && services.plannedCalls == 1 );
+	}
+
+	{
+		EngineExecutionConfiguration legacyCrisp = configuration;
+		legacyCrisp.engineChoice = EngineChoice::Legacy;
+		legacyCrisp.useCrispAsr = true;
+		legacyCrisp.useVulkan = false;
+		legacyCrisp.modelPath.clear();
+		FakeEngineJobServices services;
+		const EngineJobResult result = EngineJobHost::run(
+			legacyCrisp, runtime, CancellationToken(), false, services );
+		CHECK( result.code == 0 && services.crispCalls == 1 );
+	}
+
+	{
+		EngineExecutionConfiguration legacyBuiltin = configuration;
+		legacyBuiltin.engineChoice = EngineChoice::Legacy;
+		legacyBuiltin.useCrispAsr = false;
+		legacyBuiltin.useVulkan = false;
+		FakeEngineJobServices services;
+		const EngineJobResult result = EngineJobHost::run(
+			legacyBuiltin, runtime, CancellationToken(), false, services );
+		CHECK( result.code == 0 && services.builtinCalls == 1 );
+	}
+
+	{
+		auto cancellation = std::make_shared<std::atomic<bool>>( true );
+		EngineExecutionConfiguration builtin = configuration;
+		builtin.engineChoice = EngineChoice::BuiltinWhisper;
+		builtin.useVulkan = false;
+		FakeEngineJobServices services;
+		const EngineJobResult result = EngineJobHost::run(
+			builtin, runtime, CancellationToken( cancellation ), false, services );
+		CHECK( result.cancelled && result.code == 0 );
+		CHECK( services.plannedCalls == 1 && services.builtinCalls == 0 );
+	}
+
+	{
+		auto cancellation = std::make_shared<std::atomic<bool>>( false );
+		EngineExecutionConfiguration autoVulkan = configuration;
+		FakeEngineJobServices services;
+		services.vulkanCode = 1;
+		services.cancelOnVulkan = true;
+		services.cancellationFlag = cancellation;
+		const EngineJobResult result = EngineJobHost::run(
+			autoVulkan, runtime, CancellationToken( cancellation ), false, services );
+		CHECK( result.cancelled && result.code == 0 );
+		CHECK( services.vulkanCalls == 1 && services.fallbackCalls == 0 && services.builtinCalls == 0 );
+	}
+
+	{
+		FakeEngineJobServices services;
+		services.vulkanCode = 1;
+		services.fallbackCode = -9;
+		const EngineJobResult result = EngineJobHost::run(
+			configuration, runtime, CancellationToken(), false, services );
+		CHECK( result.code == -9 );
+		CHECK( result.execution.engine.status == EngineRunStatus::Failed );
+		CHECK( services.fallbackCalls == 1 && services.builtinCalls == 0 );
+	}
+}
+
+
+
 static void testEngineExecutionEventContract()
 {
 	CHECK( engineCallbackDecision( EngineExecutionState::Running ) == EngineCallbackDecision::Allow );
@@ -1210,6 +1416,7 @@ int main()
 {
 	testEngineExecutionCoordinator();
 	testEngineExecutionContext();
+	testEngineJobHost();
 	testEngineExecutionEventContract();
 	testTranscriptionJobRunner();
 	testEngineBackendCapabilityContract();

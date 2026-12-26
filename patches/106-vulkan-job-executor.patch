@@ -11,6 +11,7 @@ diff --git a/Examples/WhisperDesktop/TranscriptFileWriter.h b/Examples/WhisperDe
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.rc b/Examples/WhisperDesktop/WhisperDesktop.rc
 diff --git a/Examples/WhisperDesktop/ManagementLayer.h b/Examples/WhisperDesktop/ManagementLayer.h
 diff --git a/Examples/WhisperDesktop/EngineExecutionContext.h b/Examples/WhisperDesktop/EngineExecutionContext.h
+diff --git a/Examples/WhisperDesktop/EngineJobHost.h b/Examples/WhisperDesktop/EngineJobHost.h
 diff --git a/Examples/WhisperDesktop/BuiltinWhisperHostServices.h b/Examples/WhisperDesktop/BuiltinWhisperHostServices.h
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.h b/Examples/WhisperDesktop/TranscribeDlg.h
 diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
