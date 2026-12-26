@@ -449,5 +449,5 @@ The per-job cancellation-state migration is validated. The overhaul itself is st
 - Existing portable TranscriptionJobRunner tests already cover execute failure, cancellation during execute, publish failure, zero output units, no-output completion, audit warning, and exactly-once release. Add ATL host tests for pre-cancel/final-path preservation, beginOutput failure, execute failure cleanup, cancel before commit, real transcript publication, publish failure, audit warning, staging/audit cleanup and callback order.
 - Keep AppStateVulkanModelSession, VulkanExecutionHost, VulkanJobServices, review host and EngineJobServicesAdapter outside this host for this slice. This extracts transaction/runner ownership only; 92C remains blocked until dialog-backed event sinks and callbacks are removed.
 - Do not duplicate VulkanOutputCoordinator or create VulkanTranscriptResultHost.
-- Continue reusing VulkanOutputCoordinator; do not create VulkanTranscriptResultHost.
+
 - Keep the existing engine bundle, model-weight, CUDA, product-version, and GPU constraints unchanged.

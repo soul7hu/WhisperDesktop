@@ -2370,7 +2370,7 @@ reliability-test.yml now runs scripts/test_patch88_repair_guard.py. scripts/patc
 - TranscribeDlg::transcribe now delegates through TranscribeDlg::EngineJobServicesAdapter and EngineJobHost::run.
 - Added testEngineJobHost() to ManagementLayerTests.cpp.
 - The portable ASan/UBSan test job passed 15/15 on corrected commit 3e741c50.
-- Release app compile passed on 3e741c50; Reliability app compile also passed. Optional engine/package steps remain in progress at last inspection.
+- Release app compile and all optional engine/package steps passed on 3e741c50; Reliability app compile and all optional-engine checks also passed. Runs #52016835250 and #52016835255 are both fully green.
 
 ### Next verification
 Exact-head source 3e741c50 is now fully verified: Release #52016835250 and Reliability #52016835255 both succeeded. The guard-commit pair #52015909973/#52015909959 also succeeded. Proceed with the TranscriptionJobHost slice described above and add ATL host-lifecycle tests. Keep overhaul.md as primary roadmap and preserve the engine/GPU/product constraints.
