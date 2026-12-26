@@ -164,8 +164,12 @@ namespace WhisperDesktop { namespace VulkanAudioInput
 
 	public:
 		static HRESULT writeWavFromPcm( const std::wstring& path,
-			const float* samples, std::size_t count ) noexcept
+			const float* samples, std::size_t count,
+			const CancellationToken& cancellation = CancellationToken{},
+			const std::function<void( double )>& onProgress = std::function<void( double )>{} ) noexcept
 		{
+			if( cancellation.requested() )
+				return HRESULT_FROM_WIN32( ERROR_CANCELLED );
 			if( count != 0 && samples == nullptr )
 				return E_POINTER;
 			if( count > ( UINT32_MAX - 64u ) / 2u )
@@ -181,12 +185,18 @@ namespace WhisperDesktop { namespace VulkanAudioInput
 				std::vector<std::int16_t> chunk( 1u << 16 );
 				for( std::size_t done = 0; done < count; )
 				{
+					if( cancellation.requested() )
+						return HRESULT_FROM_WIN32( ERROR_CANCELLED );
 					const std::size_t n = std::min( chunk.size(), count - done );
 					VulkanCli::floatToPcm16( samples + done, n, chunk.data() );
 					hr = file.Write( chunk.data(), static_cast<DWORD>( n * sizeof( std::int16_t ) ) );
 					if( FAILED( hr ) ) return hr;
 					done += n;
+					if( onProgress ) onProgress( static_cast<double>( done ) / static_cast<double>( count ) );
 				}
+				if( cancellation.requested() )
+					return HRESULT_FROM_WIN32( ERROR_CANCELLED );
+				if( count == 0 && onProgress ) onProgress( 1.0 );
 				return file.Flush();
 			}
 			catch( const std::bad_alloc& ) { return E_OUTOFMEMORY; }
@@ -301,6 +311,11 @@ namespace WhisperDesktop { namespace VulkanAudioInput
 						const std::size_t sampleCount = byteCount / ( sizeof( float ) * outputChannels );
 						for( std::size_t done = 0; done < sampleCount && SUCCEEDED( writeHr ); )
 						{
+							if( cancellation.requested() )
+							{
+								writeHr = HRESULT_FROM_WIN32( ERROR_CANCELLED );
+								break;
+							}
 							const std::size_t count = std::min( chunkCapacity, sampleCount - done );
 							if( dataBytes > UINT32_MAX - 36ull ||
 								count > ( UINT32_MAX - 36ull - dataBytes ) / sizeof( std::int16_t ) )
@@ -344,8 +359,15 @@ namespace WhisperDesktop { namespace VulkanAudioInput
 			catch( ... ) { return E_FAIL; }
 		}
 
-		static HRESULT readWavSamples( const std::wstring& path, std::vector<float>& samples ) noexcept
+		static HRESULT readWavSamples( const std::wstring& path, std::vector<float>& samples,
+			const CancellationToken& cancellation = CancellationToken{},
+			const std::function<void( double )>& onProgress = std::function<void( double )>{} ) noexcept
 		{
+			if( cancellation.requested() )
+			{
+				samples.clear();
+				return HRESULT_FROM_WIN32( ERROR_CANCELLED );
+			}
 			try
 			{
 				CAtlFile file;
@@ -363,6 +385,11 @@ namespace WhisperDesktop { namespace VulkanAudioInput
 				std::vector<std::int16_t> chunk( 1u << 16 );
 				for( std::size_t done = 0; done < count; )
 				{
+					if( cancellation.requested() )
+					{
+						samples.clear();
+						return HRESULT_FROM_WIN32( ERROR_CANCELLED );
+					}
 					const std::size_t n = std::min( chunk.size(), count - done );
 					DWORD got = 0;
 					hr = file.Read( chunk.data(), static_cast<DWORD>( n * sizeof( std::int16_t ) ), got );
@@ -372,7 +399,14 @@ namespace WhisperDesktop { namespace VulkanAudioInput
 					for( std::size_t i = 0; i < n; ++i )
 						samples[done + i] = static_cast<float>( chunk[i] ) / 32768.0f;
 					done += n;
+					if( onProgress ) onProgress( static_cast<double>( done ) / static_cast<double>( count ) );
 				}
+				if( cancellation.requested() )
+				{
+					samples.clear();
+					return HRESULT_FROM_WIN32( ERROR_CANCELLED );
+				}
+				if( count == 0 && onProgress ) onProgress( 1.0 );
 				return S_OK;
 			}
 			catch( const std::bad_alloc& ) { samples.clear(); return E_OUTOFMEMORY; }

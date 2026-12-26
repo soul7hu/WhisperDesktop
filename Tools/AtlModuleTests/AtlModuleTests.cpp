@@ -327,6 +327,14 @@ namespace
 		CHECK( readFile( finalPath, content ) && content == "old transcript" );
 
 		{
+			WhisperDesktop::OutputTransaction flushFailure;
+			CHECK( SUCCEEDED( flushFailure.begin( finalPath ) ) );
+			CHECK( SUCCEEDED( flushFailure.file().Write( "not durable", 11 ) ) );
+			CHECK( flushFailure.publishTranscriptWithFlush( true, [] { return E_ACCESSDENIED; } ) == E_ACCESSDENIED );
+		}
+		CHECK( readFile( finalPath, content ) && content == "old transcript" );
+
+		{
 			WhisperDesktop::OutputTransaction transaction;
 			CHECK( SUCCEEDED( transaction.begin( finalPath ) ) );
 			CHECK( SUCCEEDED( transaction.file().Write( "new transcript", 14 ) ) );
@@ -1550,6 +1558,39 @@ namespace
 			CHECK( SUCCEEDED( result.status ) && result.cancelled );
 			CHECK( sink.published == 0 && sink.persisted == 0 );
 		}
+
+		// Cancellation during token-aware WAV reload suppresses all later review work.
+		{
+			ReviewSink sink;
+			auto cues = repeatedCues();
+			VulkanOutputReview::Request request;
+			request.enabled = true;
+			request.cues = &cues;
+			const std::wstring inputPath = L"cancel-during-review-load.wav";
+			request.wavPath = &inputPath;
+			request.sourceTicks = 40'000'000ULL;
+			auto services = makeServices( sink );
+			std::atomic<bool> cancelDuringLoad{ false };
+			services.cancellation = CancellationToken( cancelDuringLoad );
+			int loads = 0, decodes = 0;
+			services.loadWavSamplesWithCancellation = [&]( const std::wstring&, std::vector<float>&,
+				const CancellationToken& cancellation )
+			{
+				++loads;
+				cancellation.request();
+				return HRESULT_FROM_WIN32( ERROR_CANCELLED );
+			};
+			services.verifyWithBuiltinWhisper = [&]( std::vector<VulkanOutputReview::Cue>&,
+				const float*, std::size_t, const std::vector<SpeechRegion>* )
+			{
+				++decodes;
+				return AudioVerify::Report{};
+			};
+			const auto result = VulkanOutputReview::run( request, services );
+			CHECK( SUCCEEDED( result.status ) && result.cancelled );
+			CHECK( loads == 1 && decodes == 0 );
+			CHECK( sink.published == 0 && sink.persisted == 0 );
+		}
 	}
 
 	void testVulkanExecutionHost( const TempDirectory& temp )
@@ -1928,6 +1969,31 @@ namespace
 		}
 		CHECK( Host::writeWavFromPcm( workspace.file( L"invalid.wav" ), nullptr, 1 ) == E_POINTER );
 
+		std::vector<float> longPcm( 1u << 20, 0.125f );
+		std::atomic<bool> cancelPcmWrite{ false };
+		int pcmWriteChunks = 0;
+		const HRESULT pcmWriteHr = Host::writeWavFromPcm(
+			workspace.file( L"cancel-during-pcm-write.wav" ), longPcm.data(), longPcm.size(),
+			CancellationToken( cancelPcmWrite ), [&]( double )
+			{
+				if( ++pcmWriteChunks == 1 ) cancelPcmWrite.store( true, std::memory_order_release );
+			} );
+		CHECK( pcmWriteHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) );
+		CHECK( pcmWriteChunks == 1 );
+
+		const std::wstring longWavPath = workspace.file( L"long-read.wav" );
+		CHECK( SUCCEEDED( Host::writeWavFromPcm( longWavPath, longPcm.data(), longPcm.size() ) ) );
+		std::atomic<bool> cancelWavRead{ false };
+		int wavReadChunks = 0;
+		std::vector<float> partialRead;
+		const HRESULT wavReadHr = Host::readWavSamples(
+			longWavPath, partialRead, CancellationToken( cancelWavRead ), [&]( double )
+			{
+				if( ++wavReadChunks == 1 ) cancelWavRead.store( true, std::memory_order_release );
+			} );
+		CHECK( wavReadHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) );
+		CHECK( wavReadChunks == 1 && partialRead.empty() );
+
 		const std::wstring sourcePath = temp.file( L"mf-source.wav" );
 		const std::wstring streamedPath = workspace.file( L"streamed.wav" );
 		CHECK( createTestWav( sourcePath, 1 ) );
@@ -1952,6 +2018,19 @@ namespace
 				cancelledPath, sourceReader, CancellationToken( cancelledBeforeStart ), 10'000'000 ) ==
 				HRESULT_FROM_WIN32( ERROR_CANCELLED ) );
 			CHECK( GetFileAttributesW( cancelledPath.c_str() ) == INVALID_FILE_ATTRIBUTES );
+
+			std::atomic<bool> cancelDuringStream{ false };
+			int streamProgressCalls = 0;
+			const HRESULT midStreamHr = Host::writeWavFromSourceReader(
+				workspace.file( L"cancel-during-source-read.wav" ), sourceReader,
+				CancellationToken( cancelDuringStream ), 10'000'000,
+				[&]( double )
+				{
+					if( ++streamProgressCalls == 1 )
+						cancelDuringStream.store( true, std::memory_order_release );
+				} );
+			CHECK( midStreamHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) );
+			CHECK( streamProgressCalls == 1 );
 		}
 
 		const std::wstring workspacePath = workspace.path();

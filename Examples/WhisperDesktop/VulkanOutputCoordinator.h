@@ -51,6 +51,9 @@ namespace WhisperDesktop { namespace VulkanOutputCoordinator
 	struct Services
 	{
 		std::function<HRESULT( const std::wstring&, std::vector<float>& )> loadWavSamples;
+		std::function<HRESULT( const std::wstring&, std::vector<float>&, const CancellationToken& )>
+			loadWavSamplesWithCancellation;
+		CancellationToken cancellation;
 		std::function<AudioVerify::Report( std::vector<VulkanOutputReview::Cue>&,
 			const float*, std::size_t, const std::vector<SpeechRegion>* )> verifyWithBuiltinWhisper;
 		std::function<bool()> cancellationRequested;
@@ -84,6 +87,8 @@ namespace WhisperDesktop { namespace VulkanOutputCoordinator
 
 	inline bool cancelled( const Services& services ) noexcept
 	{
+		if( services.cancellation.requested() )
+			return true;
 		try { return services.cancellationRequested && services.cancellationRequested(); }
 		catch( ... ) { return true; }
 	}
@@ -211,6 +216,8 @@ namespace WhisperDesktop { namespace VulkanOutputCoordinator
 
 		VulkanOutputReview::Services reviewServices;
 		reviewServices.loadWavSamples = services.loadWavSamples;
+		reviewServices.loadWavSamplesWithCancellation = services.loadWavSamplesWithCancellation;
+		reviewServices.cancellation = services.cancellation;
 		reviewServices.verifyWithBuiltinWhisper = services.verifyWithBuiltinWhisper;
 		reviewServices.hasRepeatingSubtitles = []( const std::vector<VulkanOutputReview::Cue>& cues )
 		{

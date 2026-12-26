@@ -34,13 +34,21 @@ namespace WhisperDesktop
 		const std::wstring& stagingPath() const noexcept { return stagingPath_; }
 		HRESULT publishTranscript( bool replaceExisting ) noexcept
 		{
+			return publishTranscriptWithFlush( replaceExisting, [this]() { return file_.Flush(); } );
+		}
+		template<class Flush>
+		HRESULT publishTranscriptWithFlush( bool replaceExisting, Flush&& flush ) noexcept
+		{
 			if( stagingPath_.empty() || finalPath_.empty() ) return E_UNEXPECTED;
 			ULONGLONG size = 0;
 			HRESULT hr = file_.GetSize( size );
 			if( FAILED( hr ) ) return hr;
 			if( size == 0 ) return HRESULT_FROM_WIN32( ERROR_NO_DATA );
-			file_.Flush();
-			file_.Close();
+			try { hr = flush(); }
+			catch( ... ) { return E_FAIL; }
+			if( FAILED( hr ) ) return hr;
+			hr = file_.Close();
+			if( FAILED( hr ) ) return hr;
 			const DWORD flags = MOVEFILE_WRITE_THROUGH | ( replaceExisting ? MOVEFILE_REPLACE_EXISTING : 0 );
 			if( !MoveFileExW( stagingPath_.c_str(), finalPath_.c_str(), flags ) ) return HRESULT_FROM_WIN32( GetLastError() );
 			transcriptPublished_ = true; return S_OK;

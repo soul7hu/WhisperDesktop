@@ -3244,9 +3244,11 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 		static_cast<std::size_t>( notes.GetLength() ) );
 
 	VulkanOutputCoordinator::Services outputServices;
-	outputServices.loadWavSamples = []( const std::wstring& path, std::vector<float>& samples ) -> HRESULT
+	outputServices.cancellation = CancellationToken( transcribeArgs.cancelRequested );
+	outputServices.loadWavSamplesWithCancellation = []( const std::wstring& path,
+		std::vector<float>& samples, const CancellationToken& cancellation ) -> HRESULT
 	{
-		return VulkanAudioInput::Host::readWavSamples( path, samples );
+		return VulkanAudioInput::Host::readWavSamples( path, samples, cancellation );
 	};
 	outputServices.verifyWithBuiltinWhisper = [ this ]( std::vector<VulkanOutputReview::Cue>& verifyCues,
 		const float* audioPcm, std::size_t audioSamples,

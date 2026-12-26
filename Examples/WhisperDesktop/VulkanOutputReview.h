@@ -2,6 +2,7 @@
 // WTL-free review service for Vulkan subtitle verification, review publication
 // and audit persistence. VulkanOutputCoordinator owns the outer fallback policy.
 #include "AudioVerify.h"
+#include "ManagementLayer.h"
 #include "SileroVad.h"
 #include "TranscriptModel.h"
 #include "TranscriptionReviewServices.h"
@@ -33,6 +34,9 @@ namespace WhisperDesktop { namespace VulkanOutputReview
 	struct Services
 	{
 		std::function<HRESULT( const std::wstring&, std::vector<float>& )> loadWavSamples;
+		std::function<HRESULT( const std::wstring&, std::vector<float>&, const CancellationToken& )>
+			loadWavSamplesWithCancellation;
+		CancellationToken cancellation;
 		std::function<AudioVerify::Report( std::vector<Cue>&, const float*, std::size_t,
 			const std::vector<SpeechRegion>* )> verifyWithBuiltinWhisper;
 		std::function<bool( const std::vector<Cue>& )> hasRepeatingSubtitles;
@@ -53,6 +57,8 @@ namespace WhisperDesktop { namespace VulkanOutputReview
 
 	inline bool cancelled( const Services& services ) noexcept
 	{
+		if( services.cancellation.requested() )
+			return true;
 		try { return services.cancellationRequested && services.cancellationRequested(); }
 		catch( ... ) { return true; }
 	}
@@ -99,13 +105,29 @@ namespace WhisperDesktop { namespace VulkanOutputReview
 				{
 					try
 					{
-						if( SUCCEEDED( services.loadWavSamples( *request.wavPath, loadedPcm ) ) && !loadedPcm.empty() )
+						HRESULT loadHr = E_NOTIMPL;
+						if( services.loadWavSamplesWithCancellation )
+							loadHr = services.loadWavSamplesWithCancellation(
+								*request.wavPath, loadedPcm, services.cancellation );
+						else if( services.loadWavSamples )
+							loadHr = services.loadWavSamples( *request.wavPath, loadedPcm );
+						if( loadHr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) || cancelled( services ) )
+						{
+							result.cancelled = true;
+							return result;
+						}
+						if( SUCCEEDED( loadHr ) && !loadedPcm.empty() )
 						{
 							auditPcm = loadedPcm.data();
 							auditSamples = loadedPcm.size();
 						}
 					}
 					catch( ... ) { loadedPcm.clear(); }
+					if( cancelled( services ) )
+					{
+						result.cancelled = true;
+						return result;
+					}
 				}
 			}
 			if( cancelled( services ) )
