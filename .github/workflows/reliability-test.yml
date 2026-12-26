@@ -66,6 +66,12 @@ jobs:
         with:
           vs-version: latest
 
+      - name: Test cumulative patch generator line endings
+        shell: pwsh
+        run: |
+          python scripts/test_generate_patch_from_worktree.py
+          if ($LASTEXITCODE -ne 0) { throw 'Patch generator mixed-line-ending/EOF regression test failed' }
+
       - name: Prepare clean source tree from master and apply patches
         shell: pwsh
         run: |

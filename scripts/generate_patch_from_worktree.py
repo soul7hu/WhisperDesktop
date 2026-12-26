@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Generate Patch 88 from the exact post-Patch-87 worktree.
+"""Generate a cumulative source patch from two exact worktree snapshots.
 
-The committed Patch 88 file supplies the intended file list only. The actual
-unified diff is regenerated from the clean worktree after patches 01..87 and
-the corresponding final source files in the checked-out branch. This removes
-manual hunk-offset/context editing from the replay path.
+The committed patch file supplies the intended file list only. The actual
+unified diff is regenerated from the clean cumulative worktree and the exact
+checked-out branch source. This removes manual hunk-offset/context editing.
+Files without a final newline are marked explicitly so the next file header
+cannot be concatenated onto the final hunk line.
 """
 from __future__ import annotations
 
@@ -53,6 +54,7 @@ def main() -> int:
 
     chunks: list[str] = []
     report_files: list[dict[str, object]] = []
+    no_newline_markers = 0
     for relative in paths:
         old_path = args.base_root / relative
         new_path = args.target_root / relative
@@ -79,10 +81,17 @@ def main() -> int:
             chunks.append("new file mode 100644\n")
         elif not new_exists:
             chunks.append("deleted file mode 100644\n")
-        chunks.extend(difflib.unified_diff(
+        diff_lines = difflib.unified_diff(
             old_lines, new_lines, fromfile=from_name, tofile=to_name,
             n=3, lineterm="\n"
-        ))
+        )
+        for diff_line in diff_lines:
+            if diff_line and diff_line[0] in " +-" and not diff_line.endswith("\n"):
+                chunks.append(diff_line + "\n")
+                chunks.append("\\ No newline at end of file\n")
+                no_newline_markers += 1
+            else:
+                chunks.append(diff_line)
         report_files.append({
             "path": relative,
             "old_exists": old_exists,
@@ -105,6 +114,7 @@ def main() -> int:
         "method": "diff exact post-Patch-87 worktree against checked-out branch source",
         "paths_from_committed_patch88": paths,
         "changed_files": report_files,
+        "no_newline_markers": no_newline_markers,
         "generated_patch_bytes": len(output_bytes),
         "generated_patch_sha256": sha256(output_bytes),
     }
