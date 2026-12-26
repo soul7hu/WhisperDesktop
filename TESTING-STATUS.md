@@ -2306,3 +2306,29 @@ Other intermediate Build Examples/paired failures in this sequence are not indep
 The latest commits establish per-job cancellation-state ownership, token propagation through `EngineExecutionContext` and `VulkanJobServices`, removal of `TranscribeArgs::cancelRequested`, and token-isolation tests. The WTL-free `VulkanJobExecutor` reuses the existing output coordinator and job-owned service adapters. The dialog still assembles Vulkan request settings from `appState`/`transcribeArgs`, and `TranscribeDlg::transcribe()` still owns engine callback wiring. The next milestone is to move that remaining orchestration and the model/session/event/audio/review/writer adapters into a job-scoped host. 92C remains blocked until the complete invoked service graph is independent of `TranscribeDlg`, WTL controls and dialog-capturing callbacks.
 
 CUDA folder discovery/selective dependency loading, Explorer drag/drop manual validation, and physical GPU/real-audio smoke tests remain pending.
+
+
+## Reconciled GitHub validation checkpoint — December 26, 2026 (22:42 CET)
+
+- Live branch HEAD at this checkpoint: `cac2ad9628022aabd2c469d56e13979d546d38b3`. The immediately preceding implementation checkpoint is `17147ba535794e2e786f98e08440a1ca1a584f66`; `cac2ad9` changes only these four handoff documents.
+- Exact-HEAD Reliability run #52009637150: completed **success**. Windows preparation/build/ATL job #160808737032 passed; portable ASan/UBSan job #160808737280 passed.
+- Exact-HEAD Build Examples run #52009637206: completed **success**. Release x64 job #160808737521 passed.
+- Reliability artifacts: source #17936687445, test x64 #17936349168, Patch 88 preparation evidence #17936077949. Release artifacts: #17937260004 (39,732,640 bytes), #17937165123 (39,587,687 bytes), #17936891147 (502,158 bytes). The exact-HEAD Release job passed its packaging/verification steps; the previously downloaded and independently inspected package evidence is from the code-identical implementation parent `17147ba` (the `cac2ad9` delta is documentation-only). Do not imply that the new artifact #17937260004 itself has been downloaded and inspected unless that separate inspection is completed.
+
+### Failures found and disposition before this paired pass
+
+The historical failures were real and were not test flakiness. Their causes and corrections are:
+
+- #52006610292, #52006688007, #52006777592: portable tests still passed an external `std::atomic<bool>&` to the new no-argument `JobCoordinator::beginJob()` and passed atomics to `EngineExecutionContext`. The implementation had moved to per-job `CancellationToken` ownership but tests had not. The test call sites were migrated and stale-token isolation assertions added; the portable sanitizer job passed on the corrected descendant.
+- #52006688039 and #52006610273: Release build failed on stale transcript writer helper calls (`writeTextFile`, `writeSubRip`, `writeSubRipWords`, `writeWebVTT`) after writer ownership moved into job services. Those call sites/declarations were corrected in the subsequent writer-service integration; later Release builds passed.
+- #52006900146: Patch 106 clean-source replay failed exact source parity because `BuiltinWhisperHostServices.h` had a changed WTL-independence contract comment absent from the patch marker. The Patch 106 marker was updated; subsequent exact replay/source-parity validation passed.
+- #52007222558 and #52007432407: ATL test compilation failed with MSVC C3861 because two test fixtures used unqualified `CancellationToken`. Commit `17147ba535794e2e786f98e08440a1ca1a584f66` qualifies both as `WhisperDesktop::CancellationToken`; the later ATL smoke test passed.
+- Earlier callback/static-member and constructor signature failures, ATL include/link failures, invalid success-fixture output status, stale writer test API, and missing replay-manifest entries remain documented in the historical tables above. The exact-HEAD Reliability job passed the cumulative replay, source parity, portable sanitizer and ATL stages; the exact-HEAD Release job passed.
+
+No new workflow was started to investigate these failures: the existing exact-HEAD paired runs were inspected and both were already complete and green. Historical failed runs remain failed in GitHub and in this record; they are not erased or relabelled.
+
+### Current engineering boundary
+
+The per-job cancellation-state migration is validated. The overhaul itself is still **in progress**. Remaining substantive work is the WTL-independent execution-host extraction: move engine request construction, callback wiring and result mapping out of `TranscribeDlg::transcribe()`/`transcribeVulkan()`, and move the remaining model/session, event, audio-reader, review and staging-writer adapters into the job-scoped host. Reuse the existing `VulkanOutputCoordinator`, `VulkanOutputReview`, `VulkanJobExecutor`, `VulkanJobServices`, `TranscriptionJobRunner` and `OutputTransaction`; do not add a duplicate result coordinator.
+
+92C remains blocked until the complete invoked service graph is demonstrably independent of `TranscribeDlg`, WTL controls, dialog-owned state and dialog-capturing callbacks. CI success is not physical GPU inference or real-audio validation. CUDA recursive discovery/selective dependency loading and manual Explorer/GPU/audio checks remain pending.
