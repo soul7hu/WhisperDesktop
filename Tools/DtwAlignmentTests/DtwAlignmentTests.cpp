@@ -67,6 +67,12 @@ bool testWordCueGrouping()
 
 	std::vector<OwnedCue> cues;
 	if(!forEachWordCue(segments,2,tokens,[&](const WordCueView& cue){return collect(cues,cue);}))return fail("main iteration returned false");
+	std::printf("CJK test bytes: %02X %02X %02X / %02X %02X %02X; classifiers=%d,%d\\n",
+		(unsigned char)tokens[5].text[0],(unsigned char)tokens[5].text[1],(unsigned char)tokens[5].text[2],
+		(unsigned char)tokens[6].text[0],(unsigned char)tokens[6].text[1],(unsigned char)tokens[6].text[2],
+		WhisperDesktop::Dtw::startsWithCjkCodePoint(tokens[5].text),
+		WhisperDesktop::Dtw::startsWithCjkCodePoint(tokens[6].text));
+	for(size_t i=0;i<cues.size();++i)std::printf("cue %zu text=[%s]\\n",i,cues[i].text.c_str());
 	if(cues.size()!=5){std::printf("observed cue count: %zu\n",cues.size());return fail("expected five English/CJK cues");}
 	if(cues[0].text!="Hello"||cues[1].text!="world"||cues[2].text!="!"||
 		cues[3].text!="\xE6\x97\xA5"||cues[4].text!="\xE6\x9C\xAC"){
