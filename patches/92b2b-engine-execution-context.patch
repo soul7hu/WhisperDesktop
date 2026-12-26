@@ -252,12 +252,13 @@ new file mode 100644
 index 0000000..0000000
 --- /dev/null
 +++ b/Examples/WhisperDesktop/BuiltinWhisperFullFileExecutor.h
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,79 @@
 +#pragma once
 +// Runs the original full-file built-in Whisper path without depending on WTL or dialog state.
 +// Audio verification, review publication, timing diagnostics and transcript serialization
 +// remain host responsibilities.
 +#include "BuiltinWhisperSession.h"
++#include "BuiltinWhisperAudioBuffer.h"
 +#include <cstdint>
 +#include <vector>
 +
@@ -307,7 +308,7 @@ index 0000000..0000000
 +		}
 +
 +		// Preserve S_FALSE (short input) and all native failures for host-side reporting.
-+		if( hr != S_OK )
++		if( hr == S_FALSE || FAILED( hr ) )
 +			return hr;
 +
 +		const Whisper::sTimeInterval* uncertain = nullptr;

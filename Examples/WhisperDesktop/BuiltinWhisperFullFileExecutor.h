@@ -3,6 +3,7 @@
 // Audio verification, review publication, timing diagnostics and transcript serialization
 // remain host responsibilities.
 #include "BuiltinWhisperSession.h"
+#include "BuiltinWhisperAudioBuffer.h"
 #include <cstdint>
 #include <vector>
 
@@ -52,7 +53,7 @@ namespace WhisperDesktop { namespace BuiltinWhisperFullFileExecutor
 		}
 
 		// Preserve S_FALSE (short input) and all native failures for host-side reporting.
-		if( hr != S_OK )
+		if( hr == S_FALSE || FAILED( hr ) )
 			return hr;
 
 		const Whisper::sTimeInterval* uncertain = nullptr;
