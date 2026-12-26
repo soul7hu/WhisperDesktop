@@ -2490,7 +2490,6 @@ void TranscribeDlg::onTranscribe()
 	cbTranslate.saveSelection( appState );
 	appState.stringStore( regValInput, transcribeArgs.pathMedia );
 
-	transcribeArgs.cancelRequested.store( false, std::memory_order_relaxed );
 	transcribeArgs.noSpeechDetected.store( false, std::memory_order_relaxed );
 	transcribeArgs.useVad = false;
 	transcribeArgs.useVulkan = false;
@@ -2511,7 +2510,7 @@ void TranscribeDlg::onTranscribe()
 		appState.dwordStore( regValVulkanEnabled, transcribeArgs.useVulkan ? 1u : 0u );
 	}
 
-	const WhisperDesktop::JobHandle job = jobCoordinator.beginJob( transcribeArgs.cancelRequested );
+	const WhisperDesktop::JobHandle job = jobCoordinator.beginJob();
 	if( !job )
 	{
 		transcribeError( L"Another transcription job is still active." );
@@ -2554,7 +2553,7 @@ void TranscribeDlg::onTranscribe()
 	default: executionConfiguration.backend = WhisperDesktop::EngineExecutionBackend::BuiltinWhisper; break;
 	}
 	activeExecutionContext.reset( new WhisperDesktop::EngineExecutionContext(
-		jobCoordinator, std::move( executionConfiguration ), transcribeArgs.cancelRequested,
+		jobCoordinator, std::move( executionConfiguration ), job.cancellation,
 		static_cast<WhisperDesktop::IEngineExecutionEvents*>( this ) ) );
 	transcribeButton.SetWindowText( L"Stop" );
 	work.post();
@@ -2592,7 +2591,7 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 	AppStateVulkanModelSession modelSession( appState );
 	std::unique_ptr<WhisperDesktop::VulkanJobServices> jobServices(
 		new WhisperDesktop::VulkanJobServices(
-			modelSession, transcribeArgs.cancelRequested, activeExecutionContext.get(),
+			modelSession, jobCoordinator.cancellationToken( transcribeArgs.jobId ), activeExecutionContext.get(),
 			transcribeArgs.jobId, transcribeArgs.language, transcribeArgs.translate ) );
 	jobServices->setMediaFoundation( appState.mediaFoundation );
 	reviewSnapshot = jobServices->reviewSnapshot();
@@ -2669,7 +2668,7 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 			transcribeArgs.errorMessage = L"No transcript cues were produced. No output file was published, and any existing transcript was preserved.";
 	};
 	const WhisperDesktop::RunnerResult run = WhisperDesktop::TranscriptionJobRunner::run(
-		jobCoordinator, transcribeArgs.jobId, WhisperDesktop::CancellationToken( transcribeArgs.cancelRequested ),
+		jobCoordinator, transcribeArgs.jobId, jobCoordinator.cancellationToken( transcribeArgs.jobId ),
 		hasOutput, transcribeArgs.replaceOutput, services );
 	HRESULT result = static_cast<HRESULT>( run.code );
 	if( run.status == WhisperDesktop::RunnerStatus::Stopped )
@@ -3130,7 +3129,7 @@ namespace
 	}
 }
 
-HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audioReader, CAtlFile& outputFile, eOutputFormat format )
+HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audioReader, CAtlFile& outputFile, eOutputFormat format, WhisperDesktop::VulkanJobServices& jobServices )
 {
 	CString exe;
 	if(!findCrispAsrEngine(exe))
@@ -3149,9 +3148,9 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 	}
 	CString wav=folder.path+L"input.wav";
 	postJobStage( transcribeStageLoadingCrispAsr );
-	HRESULT wavHr=writeWavFromReader(wav,audioReader,WhisperDesktop::CancellationToken(transcribeArgs.cancelRequested),duration,
+	HRESULT wavHr=writeWavFromReader(wav,audioReader,jobServices.cancellationToken(),duration,
 		[this](double p){progressCallback(0.12*p);});
-	if(transcribeArgs.cancelRequested.load(std::memory_order_relaxed)||wavHr==HRESULT_FROM_WIN32(ERROR_CANCELLED))
+	if(jobServices.cancellationRequested()||wavHr==HRESULT_FROM_WIN32(ERROR_CANCELLED))
 	{
 		transcribeArgs.crispAsrUsed=true;
 		return S_OK;
@@ -3317,7 +3316,7 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 	const WhisperDesktop::CrispAsrProcess::Result processResult =
 		WhisperDesktop::CrispAsrProcess::run(
 			processRequest,
-			WhisperDesktop::CancellationToken( transcribeArgs.cancelRequested ),
+			jobServices.cancellationToken(),
 			processServices );
 
 	switch( processResult.failure )
@@ -3386,13 +3385,13 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 	CComPtr<iAudioBuffer> fullBuffer;
 
 	CHECK_EX( appState.mediaFoundation->openAudioFile( transcribeArgs.pathMedia, false, &reader ) );
-	if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+	if( jobServices.cancellationRequested() )
 		return S_OK;
 
 	if( !transcribeArgs.useCrispAsr && ( transcribeArgs.useVad || format == eOutputFormat::SubRipWords ) )
 	{
 		CHECK_EX( appState.mediaFoundation->loadAudioFile( transcribeArgs.pathMedia, false, &fullBuffer ) );
-		if( transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
+		if( jobServices.cancellationRequested() )
 			return S_OK;
 	}
 	jobServices.setAudioOwners( reader.p, fullBuffer.p );
@@ -3435,7 +3434,7 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 	engineCallbacks.transcribeCppVulkan = engineCallbacks.whisperCppVulkan;
 	engineCallbacks.crispAsr = [ & ]( const WhisperDesktop::EngineInvocation& ) -> std::int32_t
 	{
-		return static_cast<std::int32_t>( transcribeCrispAsr( reader, outputFile, format ) );
+		return static_cast<std::int32_t>( transcribeCrispAsr( reader, outputFile, format, jobServices ) );
 	};
 	engineCallbacks.prepareBuiltinFallback = [ & ]() -> std::int32_t
 	{
@@ -3455,7 +3454,7 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 
 	const WhisperDesktop::EngineExecutionResult coordinated = WhisperDesktop::EngineExecutionCoordinator::execute(
 		engineRequest, transcribeArgs.jobId,
-		WhisperDesktop::CancellationToken( transcribeArgs.cancelRequested ),
+		jobServices.cancellationToken(),
 		fullBuffer != nullptr, engineCallbacks );
 	const WhisperDesktop::EnginePlan& enginePlan = coordinated.plan;
 	const WhisperDesktop::EngineResult& engineResult = coordinated.engine;
