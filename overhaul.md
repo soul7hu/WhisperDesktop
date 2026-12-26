@@ -174,3 +174,16 @@ The next safe ownership slice is to move the temporary audio workspace into the 
 ### Product constraints and pending hardware validation
 
 Preserve exactly the built-in Whisper, classic whisper.cpp Vulkan and transcribe.cpp/GGUF Vulkan bundled engines; no Whisper \`.bin\`/\`.gguf\` weights, no CrispASR or other third-party transcription engine; bundle Silero VAD ONNX. Keep future modular on-demand engine management, selective CUDA dependency discovery/loading, product version 1.0.0 on master, English UI, Persian RTL fixes, no Rust migration. CUDA discovery and real RTX 3050 Ti GPU/audio smoke tests remain pending.
+
+
+## Latest live checkpoint — December 26, 2026, 17:17 CET
+
+HEAD `8189e234dbef31a7299d08777bf887a8be2f5915` (parent `381bf07...`) retains the full coordinator, cancellation-policy, SubRipWords and Vulkan Patch 94/95/96 ancestry. No reset or snapshot replacement.
+
+**Patch 96 exact-SHA pair passed:** Reliability #51972000381 (ASan/UBSan job #160688812319; Windows x64 job #160688812731) and Build Examples #51972000441 (Release x64 job #160688812071). Reliability replayed Patches 94, 95 and 96 cumulatively and passed ATL/Stage 3 tests. Build Examples built the app and both Vulkan CLIs and packaged the approved files.
+
+Artifact #17921124592 was downloaded and inspected. Its 15-entry nested `WhisperDesktop.zip` contains the built-in app, classic Vulkan CLI, GGUF Vulkan CLI, Silero VAD ONNX and WHEM v1 manifest. Manifest hashes match the actual CLI bytes; Silero hash matches the pinned model; embedded ZIP checksums match. No Whisper weights, CrispASR executable or unapproved ONNX model appears. This is not GPU/audio hardware validation.
+
+Both workflows check out exact `${{ github.sha }}` with full history; neither has a concurrency cancellation group. Reliability repairs Patch 88 in an isolated worktree while keeping the event checkout pinned, then replays the event-SHA patch stack and verifies source parity. Build Examples builds the complete triggering commit.
+
+SubRipWords is already formally accepted (real leading-tab regression included). Patch 94/95/96 are now accepted at this SHA. Next milestone: extract Vulkan suspect detection, audio verification, review/report persistence and transcript publication behind a WTL-free coordinator and explicit services. 92C remains blocked until the execution host is genuinely WTL-independent. CUDA selective dependency discovery, Explorer drag/drop manual test and real GPU/audio smoke tests remain pending.
