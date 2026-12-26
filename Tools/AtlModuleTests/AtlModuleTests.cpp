@@ -1660,6 +1660,7 @@ namespace
 		WhisperDesktop::CancellationToken cancellation( cancellationFlag );
 		WhisperDesktop::VulkanJobExecutor::Result result;
 		WhisperDesktop::VulkanExecutionResult execution;
+		execution.outputCode = S_OK;
 
 		CHECK( WhisperDesktop::VulkanJobExecutor::classifyExecution(
 			execution, cancellation, result ) == WhisperDesktop::VulkanJobExecutor::Outcome::Succeeded );
