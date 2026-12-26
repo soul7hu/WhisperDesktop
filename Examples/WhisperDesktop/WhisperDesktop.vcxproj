@@ -133,6 +133,7 @@
     <ClInclude Include="CrispAsrProcessAdapter.h" />
     <ClInclude Include="VulkanChunkRunner.h" />
     <ClInclude Include="VulkanEngineProcess.h" />
+    <ClInclude Include="VulkanExecutionHost.h" />
     <ClInclude Include="WhisperCppVulkanEngine.h" />
     <ClInclude Include="TranscribeCppVulkanEngine.h" />
     <ClInclude Include="TranscribeDeviceProbeRunner.h" />

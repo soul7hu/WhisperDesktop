@@ -21,6 +21,7 @@
 #include "../../Examples/WhisperDesktop/CrispAsrEngineLocator.h"
 #include "../../Examples/WhisperDesktop/VulkanChunkResult.h"
 #include "../../Examples/WhisperDesktop/VulkanChunkRunner.h"
+#include "../../Examples/WhisperDesktop/VulkanExecutionHost.h"
 #include "../../Examples/WhisperDesktop/BuiltinWhisperAudioBuffer.h"
 #include "../../Examples/WhisperDesktop/BuiltinWhisperParams.h"
 
@@ -1076,6 +1077,126 @@ namespace
 		CHECK( cancel.load( std::memory_order_acquire ) );
 	}
 
+	void testVulkanExecutionHost( const TempDirectory& temp )
+	{
+		using namespace WhisperDesktop;
+		const std::wstring wavPath = temp.file( L"execution-host-input.wav" );
+		const std::wstring modelPath = temp.file( L"execution-host-model.bin" );
+		const std::wstring executablePath = temp.file( L"execution-host-vulkan.exe" );
+		const std::wstring finalPath = temp.file( L"execution-host-output.srt" );
+		CHECK( createTestWav( wavPath ) );
+		CHECK( writeFile( modelPath, "execution host model" ) );
+		CHECK( writeFile( executablePath, "execution host executable" ) );
+
+		VulkanExecutionRequest request;
+		request.wavPath = wavPath;
+		request.sourcePath = wavPath;
+		request.modelPath = modelPath;
+		request.finalOutputPath = finalPath;
+		request.executablePath = executablePath;
+		request.workingDirectory = temp.path + L"\\";
+		request.outputPath = temp.file( L"execution-host-output.srt" );
+		request.options.executable = executablePath;
+		request.options.model = modelPath;
+		request.options.input = wavPath;
+		request.options.outputPrefix = L"out";
+		request.options.language = "en";
+		request.options.device = 0;
+		request.jobId = 9101;
+
+		int releaseCalls = 0, restoreCalls = 0;
+		std::vector<int> modelEvents;
+		VulkanExecutionServices services;
+		services.releaseWhisperModel = [&]() -> std::int32_t
+		{
+			++releaseCalls; modelEvents.push_back( 1 ); return S_OK;
+		};
+		services.restoreWhisperModel = [&]() -> std::int32_t
+		{
+			++restoreCalls; modelEvents.push_back( 2 ); return S_OK;
+		};
+		services.runProcess = [&]( const std::wstring&, const std::wstring&,
+			const CancellationToken& cancellation, std::uint32_t& exitCode,
+			const VulkanEngineProcess::LineHandler& ) -> std::int32_t
+		{
+			CHECK( !cancellation.requested() );
+			exitCode = 0;
+			return S_OK;
+		};
+		services.readOutput = []( const std::wstring&, std::string& contents ) -> std::int32_t
+		{
+			contents = "1\\n00:00:00,000 --> 00:00:00,001\\nhello\\n\\n";
+			return S_OK;
+		};
+
+		VulkanExecutionHost oneShotHost;
+		std::atomic<bool> cancel{ false };
+		const VulkanExecutionResult oneShot = oneShotHost.execute(
+			request, CancellationToken( cancel ), services );
+		CHECK( !oneShot.chunkedInput );
+		CHECK( oneShot.processCode == S_OK && oneShot.outputCode == S_OK );
+		CHECK( oneShot.cues.size() == 1 );
+		CHECK( releaseCalls == 1 && restoreCalls == 1 );
+		CHECK( modelEvents.size() == 2 && modelEvents[0] == 1 && modelEvents[1] == 2 );
+
+		VulkanExecutionHost cancelHost;
+		std::atomic<bool> cancelDuringRun{ false };
+		int cancelRelease = 0, cancelRestore = 0;
+		VulkanExecutionServices cancelServices = services;
+		cancelServices.releaseWhisperModel = [&] { ++cancelRelease; return S_OK; };
+		cancelServices.restoreWhisperModel = [&] { ++cancelRestore; return S_OK; };
+		cancelServices.runProcess = [&]( const std::wstring&, const std::wstring&,
+			const CancellationToken&, std::uint32_t& exitCode,
+			const VulkanEngineProcess::LineHandler& ) -> std::int32_t
+		{
+			cancelDuringRun.store( true, std::memory_order_release );
+			exitCode = 0;
+			return S_OK;
+		};
+		const VulkanExecutionResult cancelled = cancelHost.execute(
+			request, CancellationToken( cancelDuringRun ), cancelServices );
+		CHECK( cancelled.stopped );
+		CHECK( cancelRelease == 1 && cancelRestore == 1 );
+
+		VulkanExecutionHost restoreFailureHost;
+		VulkanExecutionServices restoreFailureServices = services;
+		restoreFailureServices.restoreWhisperModel = [] { return static_cast<std::int32_t>( E_FAIL ); };
+		const VulkanExecutionResult restoreFailure = restoreFailureHost.execute(
+			request, CancellationToken( cancel ), restoreFailureServices );
+		CHECK( restoreFailure.restoreCode == E_FAIL );
+
+		VulkanExecutionRequest chunkRequest = request;
+		chunkRequest.jobId = 9102;
+		chunkRequest.maximumChunkTicks = 5000;
+		chunkRequest.overlapTicks = 1000;
+		int chunkCalls = 0, chunkRelease = 0, chunkRestore = 0;
+		VulkanExecutionServices chunkServices = services;
+		chunkServices.releaseWhisperModel = [&] { ++chunkRelease; return S_OK; };
+		chunkServices.restoreWhisperModel = [&] { ++chunkRestore; return S_OK; };
+		chunkServices.runProcess = [&]( const std::wstring&, const std::wstring& directory,
+			const CancellationToken& cancellation, std::uint32_t& exitCode,
+			const VulkanEngineProcess::LineHandler& ) -> std::int32_t
+		{
+			CHECK( !cancellation.requested() );
+			const std::wstring index = std::to_wstring( chunkCalls++ );
+			const std::wstring resultPath = directory + L"chunk-000" + index + L".srt";
+			CHECK( writeFile( resultPath, "1\\n00:00:00,000 --> 00:00:00,001\\nchunk\\n\\n" ) );
+			exitCode = 0;
+			return S_OK;
+		};
+		VulkanExecutionHost chunkHost;
+		const VulkanExecutionResult chunked = chunkHost.execute(
+			chunkRequest, CancellationToken( cancel ), chunkServices );
+		CHECK( chunked.chunkedInput && chunked.chunkCode == S_OK );
+		CHECK( chunked.outputCode == S_OK && !chunked.cues.empty() );
+		CHECK( chunkCalls >= 2 && chunkRelease == 1 && chunkRestore == 1 );
+		CHECK( chunkHost.hasWorkspaceLease() );
+		const std::wstring completedWorkspace = chunkHost.workspaceDirectory();
+		chunkHost.releaseResources( true );
+		CHECK( !chunkHost.hasWorkspaceLease() );
+		CHECK( GetFileAttributesW( completedWorkspace.c_str() ) == INVALID_FILE_ATTRIBUTES );
+	}
+
 }
 
 int main( int argc, char** argv )
@@ -1146,6 +1267,7 @@ int main( int argc, char** argv )
 		testJobWorkspace( temp );
 		testChunkRestartLifecycle( temp );
 		testVulkanChunkRunnerLifecycle( temp );
+		testVulkanExecutionHost( temp );
 		testWindowsShortPath( temp );
 		testCrispAsrEngineLocator( temp );
 		testVulkanEngineLocator( temp );

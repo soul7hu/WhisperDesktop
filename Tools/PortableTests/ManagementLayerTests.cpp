@@ -1058,6 +1058,42 @@ static void testEngineExecutionCoordinator()
 		CHECK( builtinCalls == 0 && reopenCalls == 0 );
 	}
 
+	// Explicit Vulkan remains strict at runtime: Unsupported must not retry built-in
+	// or reopen the media reader, even when the Vulkan adapter declines the input.
+	{
+		std::atomic<bool> cancel{ false };
+		EngineRequest explicitRequest = request;
+		explicitRequest.choice = EngineChoice::WhisperCppVulkan;
+		int classicCalls = 0, builtinCalls = 0, reopenCalls = 0;
+		EngineExecutionCallbacks callbacks;
+		callbacks.whisperCppVulkan = [&]( const EngineInvocation& ) { ++classicCalls; return std::int32_t( 1 ); };
+		callbacks.builtinWhisper = [&]( const EngineInvocation& ) { ++builtinCalls; return std::int32_t( 0 ); };
+		callbacks.prepareBuiltinFallback = [&] { ++reopenCalls; return std::int32_t( 0 ); };
+		const auto result = EngineExecutionCoordinator::execute(
+			explicitRequest, 114, CancellationToken( cancel ), false, callbacks );
+		CHECK( result.plan.selected == EngineKind::WhisperCppVulkan );
+		CHECK( !result.plan.allowBuiltinFallback );
+		CHECK( result.engine.status == EngineRunStatus::Unsupported );
+		CHECK( result.engine.nativeCode == 1 );
+		CHECK( classicCalls == 1 && builtinCalls == 0 && reopenCalls == 0 );
+	}
+
+	// An explicit Vulkan failure preserves its native error and never retries.
+	{
+		std::atomic<bool> cancel{ false };
+		EngineRequest explicitRequest = request;
+		explicitRequest.choice = EngineChoice::WhisperCppVulkan;
+		int builtinCalls = 0, reopenCalls = 0;
+		EngineExecutionCallbacks callbacks;
+		callbacks.whisperCppVulkan = []( const EngineInvocation& ) { return std::int32_t( -77 ); };
+		callbacks.builtinWhisper = [&]( const EngineInvocation& ) { ++builtinCalls; return std::int32_t( 0 ); };
+		callbacks.prepareBuiltinFallback = [&] { ++reopenCalls; return std::int32_t( 0 ); };
+		const auto result = EngineExecutionCoordinator::execute(
+			explicitRequest, 115, CancellationToken( cancel ), false, callbacks );
+		CHECK( result.engine.status == EngineRunStatus::Failed && result.engine.nativeCode == -77 );
+		CHECK( builtinCalls == 0 && reopenCalls == 0 );
+	}
+
 }
 
 int main()

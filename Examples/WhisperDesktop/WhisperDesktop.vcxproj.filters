@@ -87,6 +87,9 @@
     <ClInclude Include="VulkanChunkRunner.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="VulkanExecutionHost.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="VulkanEngineProcess.h">
       <Filter>Header Files</Filter>
     </ClInclude>
