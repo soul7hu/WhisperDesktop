@@ -138,7 +138,7 @@
 			return openResult;
 		}
 
-		HRESULT loadAudioFileData( const void*, uint64_t, bool, Whisper::iAudioReader** output ) const override
+		HRESULT loadAudioFileData( const void*, uint64_t, bool, Whisper::iAudioReader** output ) override
 		{
 			if( output != nullptr ) *output = nullptr;
 			return E_NOTIMPL;

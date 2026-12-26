@@ -31,6 +31,7 @@ namespace WhisperDesktop
 		{
 			reader.Release();
 			audioReaderOwner_.Release();
+			sourceReaderOwner_.Release();
 			if( !mediaFoundation_ )
 				return E_POINTER;
 			try
