@@ -1774,3 +1774,17 @@ The current source audit confirms these remaining dialog responsibilities:
 - The dialog and output transaction remain authoritative for UI publication, destination selection, atomic commit/replace and cancellation-before-commit behavior.
 
 Next implementation slice should introduce a small WTL-free execution-host contract first, limited to model reload/access, cancellation state, execution-event callbacks, progress and neutral stage notifications. Adapt the dialog as its host without changing execution behavior. Do not mix review-file persistence or transcript output into this first interface; design those as separate host contracts after the execution contract is validated. Preserve the existing callback router and COM lifetimes. Add focused portable contract tests where possible, then require the paired Reliability and Build Examples workflows on one exact SHA. 92C remains blocked.
+
+
+## December 26, 2026 — Built-in host-services contract, first slice accepted
+
+A WTL-free `IBuiltinWhisperHostServices` contract is now defined in `BuiltinWhisperHostServices.h`. The dialog implements the host adapter and currently supplies model reload/owned COM model access, cancellation state, the existing execution-event router, progress reporting and neutral stage notifications. `BuiltinWhisperSession` now has an initialization overload that obtains its model through the host contract; `transcribeBuiltin` uses the host for startup stage, execution-event configuration and its initial cancellation check. Existing model/context lifetime, callback router and UI behavior are preserved.
+
+This is deliberately only the first host-service slice. Existing executor paths still receive some cancellation/progress values directly; migrate those in later bounded steps. Audio source loading, review/report persistence, uncertain-interval publication, transcript serialization and output transaction remain dialog/host responsibilities. The contract does not expose WTL types.
+
+Paired validation passed on exact SHA `ed92b57e162e9bb5205d4096b3cfbba0ec62002b`:
+- Reliability #678 (`51878689867`): **success** — portable ASan/UBSan, clean replay/source parity, Windows x64 validation, DTW regressions, ATL lifetime smoke test and both optional Vulkan CLI builds.
+- Build Examples #298 (`51878689889`): **success** — Windows Release x64 app, both optional Vulkan CLI builds and release packaging.
+No physical GPU or real-audio smoke test is implied.
+
+Next: route the remaining full-file and VAD executor cancellation/progress/event plumbing through this host contract, preserving the existing callback router and progress tick semantics. Then define separate host contracts for audio review/report publication and transcript writing. 92C remains blocked.

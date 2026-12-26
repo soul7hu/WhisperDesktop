@@ -1835,3 +1835,15 @@ The new WTL-free verifier owns suspicious-cue re-decoding, per-clip Whisper infe
 ## December 26, 2026 — Next implementation boundary
 
 The remaining built-in host work has been audited. Next bounded slice: define and integrate a WTL-free execution-host contract for model reload/access, cancellation, callback routing, progress and neutral stage notifications. Keep audio-review file persistence, transcript output and output transaction ownership as separate later host boundaries. Existing Text/TextTimestamps/SubRip/WebVTT already use `TranscriptSerializer`; SubRipWords still contains DTW word-boundary and file-writing logic. See the latest `PROJECT-HANDOFF.md` and `ARCHITECTURE-OVERHAUL.md` checkpoint for exact scope and invariants. 92C remains blocked.
+
+
+## December 26, 2026 — Built-in host-services contract validation
+
+Accepted SHA: `ed92b57e162e9bb5205d4096b3cfbba0ec62002b`.
+
+- Reliability #678 (`51878689867`): **success** — portable ASan/UBSan, clean source replay/parity, Windows x64 test build, DTW regression tests, ATL lifetime smoke test and both optional Vulkan CLI builds.
+- Build Examples #298 (`51878689889`): **success** — Windows Release x64 application, both optional Vulkan CLI builds and release packaging.
+- Both workflows passed on the exact same SHA.
+- This validates the first host-service contract and its dialog adapter at CI level only. No physical GPU or real-audio smoke test is claimed.
+
+Next: route the remaining VAD/full-file executor cancellation, progress and callback plumbing through `IBuiltinWhisperHostServices`; then define separate contracts for audio-review/report publication and transcript output. 92C remains blocked.

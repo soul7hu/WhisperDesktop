@@ -1769,7 +1769,7 @@ The new `BuiltinWhisperAudioVerifier.h` moves `AuditDecoder` and `auditCues()` o
 Both the built-in Whisper and Vulkan paths now use this shared component. The dialog remains responsible for source audio loading, the saved audio-verification preference, stage/progress UI, review item and preview-clip publication, audit sidecar file writing, and warning/note presentation. No output transaction or publication behavior moved.
 
 Failure history:
-- Build Examples #291 (`51872744462`) failed during the Windows app compile because one Vulkan call site still referenced the removed `auditCues()` function. Root cause was an incomplete call-site migration, not a verifier algorithm or compiler incompatibility.
+- Build Examples #291 (`51872744462`) failed during the Windows app compile with MSVC C3861 (`auditCues` identifier not found) at the Vulkan verification call. The same API passed the next paired validation (#673/#293), so the exact cause of the initial compile error is unconfirmed; do not claim an incomplete call-site migration as proven.
 - Reliability #671 (`51872744468`) was cancelled after the follow-up commit was pushed; it is superseded, not a failed validation.
 - Follow-up: the same `auditCues()` API passed the next paired validation (#673/#293), so the initial C3861 was not reproducible and its exact cause is unconfirmed. The final accepted commit renames the public entry point to `verifyWithBuiltinWhisper`; replay/source-parity and sanitizer gates were not weakened.
 
@@ -1816,3 +1816,24 @@ The current source audit confirms these remaining dialog responsibilities:
 - The dialog and output transaction remain authoritative for UI publication, destination selection, atomic commit/replace and cancellation-before-commit behavior.
 
 Next implementation slice should introduce a small WTL-free execution-host contract first, limited to model reload/access, cancellation state, execution-event callbacks, progress and neutral stage notifications. Adapt the dialog as its host without changing execution behavior. Do not mix review-file persistence or transcript output into this first interface; design those as separate host contracts after the execution contract is validated. Preserve the existing callback router and COM lifetimes. Add focused portable contract tests where possible, then require the paired Reliability and Build Examples workflows on one exact SHA. 92C remains blocked.
+
+
+## December 26, 2026 — Built-in host-services contract, first slice accepted
+
+Accepted implementation SHA: `ed92b57e162e9bb5205d4096b3cfbba0ec62002b`.
+
+New contract: `Examples/WhisperDesktop/BuiltinWhisperHostServices.h`.
+- `IBuiltinWhisperHostServices` defines model reload/owned model access, cancellation state, execution-event access, progress reporting and neutral stage notifications.
+- `TranscribeDlg` implements the host interface. The UI-specific stage constants and progress-bar implementation remain inside the dialog adapter.
+- `BuiltinWhisperSession::initialize(host, configuration)` obtains an owned COM model reference from the host, then uses the existing initialization/reset path.
+- Built-in setup now obtains callback routing through `executionEvents()` and checks cancellation through the host contract.
+- No WTL types leak into the interface. Existing model/context COM lifetime and callback-router ownership are unchanged.
+
+This is a staged boundary, not the completed execution host: VAD/full-file executors still receive cancellation/progress arguments directly in places. Audio loading, verification/review publication, report persistence, transcript serialization and output transaction remain host-side.
+
+Paired validation on the exact same SHA:
+- Reliability #678 (`51878689867`): **success** — portable ASan/UBSan, clean replay/source parity, Windows x64 validation, DTW reference/word-boundary and capture-layout regressions, ATL lifetime smoke test and optional Vulkan CLI builds.
+- Build Examples #298 (`51878689889`): **success** — Windows Release x64 app, whisper.cpp Vulkan, transcribe.cpp GGUF/Vulkan and packaging.
+CI only; no physical GPU or real-audio test was performed.
+
+Next: migrate VAD/full-file executor cancellation and progress/event plumbing through this contract without changing callback semantics or progress ticks; then define distinct audio-review/report and transcript-output host services. Keep 92C blocked.
