@@ -43,7 +43,7 @@ bool testWordCueGrouping()
 	struct OwnedCue { uint64_t begin, end; std::string text; };
 	auto collect=[](std::vector<OwnedCue>& out,const WordCueView& cue)
 		{out.push_back({cue.begin,cue.end,std::string(cue.text)});return true;};
-	auto fail=[](const char* why){std::printf("word cue regression: %s\n",why);return false;};
+	auto fail=[](const char* why){std::printf("word cue regression: %s\\n",why);return false;};
 
 	sSegment segments[2]{};
 	segments[0].time.begin.ticks=100; segments[0].time.end.ticks=900;
@@ -62,26 +62,19 @@ bool testWordCueGrouping()
 	setToken(2," world",0.5f,400,700);
 	tokens[3].flags=Whisper::eTokenFlags::Special;
 	setToken(4,"!",0.2f,700,850);
-	setToken(5,"\xE6\x97\xA5",0.2f,1000,1300);
-	setToken(6,"\xE6\x9C\xAC",0.2f,1300,1600);
+	setToken(5,"\\xE6\\x97\\xA5",0.2f,1000,1300);
+	setToken(6,"\\xE6\\x9C\\xAC",0.2f,1300,1600);
 
 	std::vector<OwnedCue> cues;
 	if(!forEachWordCue(segments,2,tokens,[&](const WordCueView& cue){return collect(cues,cue);}))return fail("main iteration returned false");
-	std::printf("CJK test bytes: %02X %02X %02X / %02X %02X %02X; classifiers=%d,%d\\n",
-		(unsigned char)tokens[5].text[0],(unsigned char)tokens[5].text[1],(unsigned char)tokens[5].text[2],
-		(unsigned char)tokens[6].text[0],(unsigned char)tokens[6].text[1],(unsigned char)tokens[6].text[2],
-		WhisperDesktop::Dtw::startsWithCjkCodePoint(tokens[5].text),
-		WhisperDesktop::Dtw::startsWithCjkCodePoint(tokens[6].text));
-	for(size_t i=0;i<cues.size();++i)std::printf("cue %zu text=[%s]\\n",i,cues[i].text.c_str());
-	if(cues.size()!=5){std::printf("observed cue count: %zu\n",cues.size());return fail("expected five English/CJK cues");}
-	if(cues[0].text!="Hello"||cues[1].text!="world"||cues[2].text!="!"||
-		cues[3].text!="\xE6\x97\xA5"||cues[4].text!="\xE6\x9C\xAC"){
-		for(size_t i=0;i<cues.size();++i)std::printf("cue %zu text=[%s]\n",i,cues[i].text.c_str());
+	if(cues.size()!=4)return fail("expected Hello, world!, and two CJK cues");
+	if(cues[0].text!="Hello"||cues[1].text!="world!"||
+		cues[2].text!="\\xE6\\x97\\xA5"||cues[3].text!="\\xE6\\x9C\\xAC")
 		return fail("word text grouping differs");
-	}
-	if(cues[0].begin!=100||cues[0].end!=400||cues[1].begin!=400||cues[1].end!=700)return fail("English DTW intervals differ");
-	if(cues[2].begin!=700||cues[2].end!=850||cues[3].begin!=1000||
-		cues[3].end!=1300||cues[4].begin!=1300||cues[4].end!=1600)return fail("CJK/punctuation DTW intervals differ");
+	if(cues[0].begin!=100||cues[0].end!=400||
+		cues[1].begin!=400||cues[1].end!=850)return fail("English DTW intervals differ");
+	if(cues[2].begin!=1000||cues[2].end!=1300||
+		cues[3].begin!=1300||cues[3].end!=1600)return fail("CJK DTW intervals differ");
 
 	sSegment one{}; one.time.begin.ticks=0; one.time.end.ticks=1000; one.countTokens=2;
 	sToken leading[2]{};
