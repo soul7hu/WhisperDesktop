@@ -62,14 +62,14 @@ bool testWordCueGrouping()
 	setToken(2," world",0.5f,400,700);
 	tokens[3].flags=Whisper::eTokenFlags::Special;
 	setToken(4,"!",0.2f,700,850);
-	setToken(5,"\\xE6\\x97\\xA5",0.2f,1000,1300);
-	setToken(6,"\\xE6\\x9C\\xAC",0.2f,1300,1600);
+	setToken(5,"\xE6\x97\\xA5",0.2f,1000,1300);
+	setToken(6,"\xE6\x9C\xAC",0.2f,1300,1600);
 
 	std::vector<OwnedCue> cues;
 	if(!forEachWordCue(segments,2,tokens,[&](const WordCueView& cue){return collect(cues,cue);}))return fail("main iteration returned false");
 	if(cues.size()!=4)return fail("expected Hello, world!, and two CJK cues");
 	if(cues[0].text!="Hello"||cues[1].text!="world!"||
-		cues[2].text!="\\xE6\\x97\\xA5"||cues[3].text!="\\xE6\\x9C\\xAC")
+		cues[2].text!="\xE6\x97\\xA5"||cues[3].text!="\xE6\x9C\xAC")
 		return fail("word text grouping differs");
 	if(cues[0].begin!=100||cues[0].end!=400||
 		cues[1].begin!=400||cues[1].end!=850)return fail("English DTW intervals differ");
