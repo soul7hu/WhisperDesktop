@@ -1754,3 +1754,28 @@ Paired exact-SHA validation:
 - Both workflows tested `7e3a28b49c979d21e978cc114c3750fa3dd989c8`.
 
 No real-audio or physical-GPU smoke test is implied. Next: define and extract the remaining WTL-free host-service contracts for model/context setup, cancellation/progress/stage events, audio-verification/review handoff and transcript serialization while keeping UI publication and output transaction commit host-owned. 92C remains blocked.
+
+
+## December 26, 2026 — Built-in Whisper audio-verification extraction accepted
+
+The new `BuiltinWhisperAudioVerifier.h` moves `AuditDecoder` and `auditCues()` out of `TranscribeDlg.cpp`. The WTL-free component owns:
+- Reusing one Whisper context across audio-verification clips while setting `NoContext` for every clip.
+- Preserving language, translation and greedy decode settings.
+- Mapping clip-local segment times back to the original recording timeline.
+- Collecting segment text and valid token probabilities into audio-verification candidates.
+- Combining energy-based speech detection with Silero regions.
+- Failing closed on verifier errors, preserving the original cues and returning a verification-failed report.
+
+Both the built-in Whisper and Vulkan paths now use this shared component. The dialog remains responsible for source audio loading, the saved audio-verification preference, stage/progress UI, review item and preview-clip publication, audit sidecar file writing, and warning/note presentation. No output transaction or publication behavior moved.
+
+Failure history:
+- Build Examples #291 (`51872744462`) failed during the Windows app compile because one Vulkan call site still referenced the removed `auditCues()` function. Root cause was an incomplete call-site migration, not a verifier algorithm or compiler incompatibility.
+- Reliability #671 (`51872744468`) was cancelled after the follow-up commit was pushed; it is superseded, not a failed validation.
+- Correction: route the Vulkan call site through `BuiltinWhisperAudioVerifier::auditCues()`. The existing replay/source-parity and sanitizer gates remain unchanged.
+
+Paired exact-SHA validation:
+- Reliability #672 (`51873099653`): **success** — portable ASan/UBSan, clean replay/source parity, Windows validation and optional Vulkan CLI builds passed.
+- Build Examples #292 (`51873099658`): **success** — Windows Release x64 app, both optional Vulkan CLI builds and release packaging passed.
+- Both workflows tested `d499e99588c1476f465527f5726e89399d16fccc`.
+
+No real-audio or physical-GPU smoke test is implied. Next: define and extract the remaining WTL-free host-service seams for model/context setup, cancellation and stage/progress, audio source/review/report handoff, and transcript writing. Keep the GUI and output transaction commit boundary outside the executor. 92C remains blocked.

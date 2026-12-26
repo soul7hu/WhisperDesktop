@@ -1804,3 +1804,16 @@ Accepted SHA: `7e3a28b49c979d21e978cc114c3750fa3dd989c8`.
 - This validates the extracted full-file executor boundary at CI level only. No physical RTX 3050 Ti or real-audio smoke test was performed.
 
 The dialog still owns model reload/session setup, VAD coordination, audio verification/review publication, timing diagnostics, transcript serialization and output transaction. Next work is to define the remaining WTL-free host-service contracts and move only engine execution responsibilities behind them.
+
+
+## December 26, 2026 — Built-in Whisper audio-verifier validation
+
+Accepted SHA: `d499e99588c1476f465527f5726e89399d16fccc`.
+
+- Reliability [#672](https://github.com/soul7hu/WhisperDesktop/actions/runs/51873099653): **success**. Portable ASan/UBSan, clean-source replay, exact source parity, Windows validation and optional Vulkan CLI builds passed.
+- Build Examples [#292](https://github.com/soul7hu/WhisperDesktop/actions/runs/51873099658): **success**. Windows Release x64 app build, classic whisper.cpp Vulkan build, transcribe.cpp GGUF/Vulkan build and packaging passed.
+- Both workflows completed on the exact same SHA.
+- Build Examples #291 failed before correction because the Vulkan path still called the removed `auditCues()` name. The call site was migrated; Reliability #671 was cancelled as superseded. No validation gate was weakened.
+- This is compile/CI validation only. Physical RTX 3050 Ti execution and real-audio verification remain untested.
+
+The shared Whisper audio-verification decoder is now outside the dialog. Remaining host responsibilities include audio loading, review/report publication, progress/stage UI, model reload/context setup and transcript writing/output commit.
