@@ -1654,6 +1654,72 @@ namespace
 		CHECK( reader.references == 1 && buffer.references == 1 );
 	}
 
+	void testVulkanJobExecutorExecutionGate()
+	{
+		std::atomic<bool> cancellationFlag{ false };
+		WhisperDesktop::CancellationToken cancellation( cancellationFlag );
+		WhisperDesktop::VulkanJobExecutor::Result result;
+		WhisperDesktop::VulkanExecutionResult execution;
+
+		CHECK( WhisperDesktop::VulkanJobExecutor::classifyExecution(
+			execution, cancellation, result ) == WhisperDesktop::VulkanJobExecutor::Outcome::Succeeded );
+
+		execution = WhisperDesktop::VulkanExecutionResult{};
+		execution.processCode = S_FALSE;
+		execution.diagnosticTail.push_back( "callback aborted" );
+		result = WhisperDesktop::VulkanJobExecutor::Result{};
+		CHECK( WhisperDesktop::VulkanJobExecutor::classifyExecution(
+			execution, cancellation, result ) == WhisperDesktop::VulkanJobExecutor::Outcome::Failed );
+		CHECK( result.code == E_ABORT );
+		CHECK( result.errorMessage.find( L"callback" ) != std::wstring::npos );
+
+		execution = WhisperDesktop::VulkanExecutionResult{};
+		execution.processCode = E_ACCESSDENIED;
+		result = WhisperDesktop::VulkanJobExecutor::Result{};
+		CHECK( WhisperDesktop::VulkanJobExecutor::classifyExecution(
+			execution, cancellation, result ) == WhisperDesktop::VulkanJobExecutor::Outcome::Failed );
+		CHECK( result.code == E_ACCESSDENIED );
+
+		execution = WhisperDesktop::VulkanExecutionResult{};
+		execution.exitCode = 7;
+		result = WhisperDesktop::VulkanJobExecutor::Result{};
+		CHECK( WhisperDesktop::VulkanJobExecutor::classifyExecution(
+			execution, cancellation, result ) == WhisperDesktop::VulkanJobExecutor::Outcome::Failed );
+		CHECK( result.code == E_FAIL );
+
+		execution = WhisperDesktop::VulkanExecutionResult{};
+		execution.chunkedInput = true;
+		execution.chunkCode = S_FALSE;
+		execution.skipReason = L"chunk mode unsupported";
+		result = WhisperDesktop::VulkanJobExecutor::Result{};
+		CHECK( WhisperDesktop::VulkanJobExecutor::classifyExecution(
+			execution, cancellation, result ) == WhisperDesktop::VulkanJobExecutor::Outcome::Unsupported );
+		CHECK( result.code == S_FALSE );
+		CHECK( result.skipReason == L"chunk mode unsupported" );
+
+		execution = WhisperDesktop::VulkanExecutionResult{};
+		execution.chunkedInput = true;
+		execution.chunkCode = E_ACCESSDENIED;
+		result = WhisperDesktop::VulkanJobExecutor::Result{};
+		CHECK( WhisperDesktop::VulkanJobExecutor::classifyExecution(
+			execution, cancellation, result ) == WhisperDesktop::VulkanJobExecutor::Outcome::Failed );
+		CHECK( result.code == E_ACCESSDENIED );
+
+		execution = WhisperDesktop::VulkanExecutionResult{};
+		execution.outputCode = E_FAIL;
+		result = WhisperDesktop::VulkanJobExecutor::Result{};
+		CHECK( WhisperDesktop::VulkanJobExecutor::classifyExecution(
+			execution, cancellation, result ) == WhisperDesktop::VulkanJobExecutor::Outcome::Succeeded );
+
+		cancellationFlag.store( true, std::memory_order_relaxed );
+		execution = WhisperDesktop::VulkanExecutionResult{};
+		execution.stopped = true;
+		result = WhisperDesktop::VulkanJobExecutor::Result{};
+		CHECK( WhisperDesktop::VulkanJobExecutor::classifyExecution(
+			execution, cancellation, result ) == WhisperDesktop::VulkanJobExecutor::Outcome::Cancelled );
+		CHECK( result.code == S_OK );
+	}
+
 	void testVulkanJobExecutorPreflight( const TempDirectory& temp )
 	{
 		struct ModelSession final : WhisperDesktop::IVulkanModelSession
@@ -2343,6 +2409,7 @@ int main( int argc, char** argv )
 		testChunkRestartLifecycle( temp );
 		testVulkanChunkRunnerLifecycle( temp );
 		testVulkanJobServices();
+		testVulkanJobExecutorExecutionGate();
 		testVulkanJobExecutorPreflight( temp );
 		testVulkanExecutionHost( temp );
 			testVulkanOutputCoordinatorIntegration( temp );

@@ -83,6 +83,91 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 		return S_OK;
 	}
 
+	// This gate deliberately runs before VulkanOutputCoordinator. Only a
+	// successful process/chunk execution may reach output parsing and review.
+	// The output coordinator repeats these checks defensively for direct callers.
+	inline Outcome classifyExecution( const VulkanExecutionResult& execution,
+		const CancellationToken& cancellation, Result& result )
+	{
+		const auto appendExecutionNotes = [&]()
+		{
+			appendNote( result.notes, execution.notes );
+			appendNote( result.notes, VulkanOutputCoordinator::diagnosticText( execution.diagnosticTail ) );
+		};
+		if( FAILED( execution.modelReleaseCode ) )
+		{
+			result.usedVulkan = false;
+			appendExecutionNotes();
+			fail( result, static_cast<HRESULT>( execution.modelReleaseCode ),
+				L"The built-in Whisper model could not be released for Vulkan execution." );
+			return Outcome::Failed;
+		}
+		if( FAILED( execution.restoreCode ) )
+		{
+			result.usedVulkan = true;
+			appendExecutionNotes();
+			fail( result, static_cast<HRESULT>( execution.restoreCode ),
+				L"The built-in Whisper model could not be restored after Vulkan execution." );
+			return Outcome::Failed;
+		}
+		if( execution.stopped || execution.chunkStopped || cancellation.requested() )
+		{
+			appendExecutionNotes();
+			cancelled( result, true );
+			return Outcome::Cancelled;
+		}
+		if( execution.chunkedInput && execution.chunkCode != S_OK )
+		{
+			appendExecutionNotes();
+			if( execution.chunkCode == S_FALSE )
+			{
+				result.usedVulkan = false;
+				unsupported( result, execution.skipReason.empty()
+					? L"Vulkan chunk execution is unsupported for this input." : execution.skipReason );
+				return Outcome::Unsupported;
+			}
+			if( FAILED( execution.chunkCode ) )
+			{
+				result.usedVulkan = true;
+				fail( result, static_cast<HRESULT>( execution.chunkCode ),
+					L"Vulkan chunk execution failed." );
+				return Outcome::Failed;
+			}
+			result.usedVulkan = true;
+			fail( result, E_FAIL, L"Vulkan chunk execution returned an invalid status." );
+			return Outcome::Failed;
+		}
+		if( execution.processCode == S_FALSE )
+		{
+			result.usedVulkan = true;
+			appendExecutionNotes();
+			fail( result, E_ABORT, L"The Vulkan process callback terminated without a cancellation request." );
+			return Outcome::Failed;
+		}
+		if( FAILED( execution.processCode ) )
+		{
+			result.usedVulkan = true;
+			appendExecutionNotes();
+			fail( result, static_cast<HRESULT>( execution.processCode ), L"The Vulkan process could not be launched or completed." );
+			return Outcome::Failed;
+		}
+		if( execution.processCode != S_OK || execution.exitCode != 0 )
+		{
+			result.usedVulkan = true;
+			appendExecutionNotes();
+			std::wstring message = L"The Vulkan engine exited unsuccessfully (exit code ";
+			message += std::to_wstring( execution.exitCode );
+			message += L").";
+			fail( result, E_FAIL, message );
+			return Outcome::Failed;
+		}
+		result.outcome = Outcome::Succeeded;
+		result.code = S_OK;
+		result.usedVulkan = true;
+		return Outcome::Succeeded;
+	}
+
+
 	inline HRESULT applicationDirectory( std::wstring& directory )
 	{
 		std::vector<wchar_t> path( 32768, L'\0' );
@@ -272,6 +357,11 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 			VulkanExecutionServices executionServices = jobServices.executionServices();
 			VulkanExecutionResult execution = executionHost.execute(
 				executionRequest, cancellation, executionServices );
+			const Outcome executionOutcome = classifyExecution( execution, cancellation, result );
+			if( executionOutcome != Outcome::Succeeded )
+				return result.code;
+			if( cancellation.requested() )
+				return cancelled( result, true );
 			VulkanOutputCoordinator::Request outputRequest;
 			outputRequest.format = request.format;
 			outputRequest.verifyAudio = request.verifyAudio;
