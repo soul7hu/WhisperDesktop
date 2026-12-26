@@ -1922,3 +1922,61 @@ The previous #704 cancellation is not a code failure. The only confirmed SubRipW
 Source/test commit db73bd815a2b24a926ab33c2d5de5d93e6158b3b adds coordinator-level assertions for GGUF Vulkan adapter selection, cancellation before any adapter callback, and exception containment at the WTL-free host callback boundary. Earlier coordinator tests cover automatic classic Vulkan, exact five-minute eligibility, unknown duration, output requirements, unavailable engine, unsupported-only fallback, cancellation after engine execution, PCM reuse, reader reopen, failure without fallback, and preparation failure. Lifecycle tests cover stale job IDs, cancellation latching, idempotent commit and concurrent cancel-versus-commit arbitration.
 
 The exact-SHA paired workflows for the complete implementation plus documentation checkpoint remain pending. A sanitizer-only success or a run cancelled by a subsequent push is not acceptance.
+
+
+## December 26, 2026 — Execution host, VAD preparation and mandatory packaging checkpoint
+
+### Exact-SHA workflow evidence
+
+Earlier completed paired passes:
+- `b3dbc971c9bd500359c86b4575b178c1a66e50df`: Reliability #51962417543 **success**; Build Examples #51962417558 **success**.
+- `b17a3a70dbc19666a458c772cff7d0cfdfc05006`: Reliability #51963472651 **success**; Build Examples #51963472636 **success**. Upstream update watch #51963472637 also succeeded.
+
+Later attempts:
+- `dbd703da250bba79cab07f7bdcf63b09d75b8713`: Reliability #51967046161 **failure**; Build Examples #51967046125 **failure**. Both failed in Windows compilation of `VulkanExecutionHost.h`: const atomic-to-CancellationToken construction and the chunk process callback adapter did not match the declared contract. Linux sanitizer checks and cumulative replay/source parity had passed before the Windows failure. The correction is `abc56c3...`.
+- `abc56c3db9e3c4b77011d3bd076d56ee88b4dcb5`: Reliability #51967508957 **failure**; Build Examples #51967509040 was still **in progress**. Reliability's ASan/UBSan sub-job passed and the Windows job passed clean replay/source parity and DTW regressions, then the ATL host test failed five assertions. The test SRT fixtures contained literal backslash-n sequences, and the WAV fixture was only 1 ms while the test forced a 0.5 ms chunk threshold.
+- `f3bea89e287528aa6574cfecdc17372f576a7492`: Reliability #51968116212 and Build Examples #51968116174 were **in progress**. The sanitizer sub-job completed successfully; Windows validation and packaging were not yet complete.
+- `003c3286735e0b3155026f3b799876c11738bb11`: Reliability #51968505543 and Build Examples #51968505563 were **in progress**. The ATL fixture now uses a 100-second WAV, a 60-second maximum chunk duration, 10-second overlap, valid SRT timestamps and explicit process-line callback coverage.
+- `733e909a8edc58c97fbac86aceeb4bf2c4d597dd`: Reliability #51968735683 and Build Examples #51968735644 were **in progress**. This exact pair validates mandatory engine builds and actual ZIP-entry hashing.
+- Upstream update watch #51968116229 completed successfully and canonicalized Patch 88. Bot commit `02321517c5c300f3ba7d0cca7721bfe2e814203d` is now the source parent for this handoff refresh.
+
+All later pairs are on descendants of the earlier source history. The runs are not silently cancelled or superseded by a branch-wide concurrency group. Do not count any in-progress job as passed.
+
+### Patch 94 — Vulkan execution host
+
+`dbd703d...` added the job-scoped WTL-free Vulkan execution host. It owns model release/restore, one-shot classic/GGUF execution, chunk/resume execution, workspace lease lifetime and cleanup. `abc56c3...` corrected the cancellation adapter to forward the original job token. `003c328...` corrected unrealistic integration fixtures. The host still receives dialog-backed callbacks; 92C remains blocked.
+
+### Patch 95 — Vulkan VAD audio preparation
+
+`f3bea89...` added `VulkanAudioPreparation.h` and integrated it into `TranscribeDlg::transcribeVulkan`. Tests exercise VAD disabled, compaction, fail-open, no speech, insufficient savings and cancellation. The result owns packed PCM and timeline data until WAV writing completes. Exact-SHA acceptance is pending the descendant paired runs.
+
+### Release packaging gate
+
+`733e909...` makes the two approved Vulkan CLI builds mandatory on master and the test branch. Package validation requires exactly the three approved executables, the two CLI manifest entries, valid executable hashes, the required Silero VAD ONNX hash, no Whisper model weights, no extra ONNX model, and no CrispASR executable. The actual engine hashes, Silero hash and manifest bytes are checked inside the uploaded ZIP. Outer SHA256SUMS remains generated. Exact-SHA Build Examples #51968735644 was in progress; do not claim this new gate passed until its job and uploaded artifact are inspected.
+
+### Previous package evidence (not a substitute for the new gate)
+
+Build Examples #322 (run ID 51932338062) on `6e0a389...` was previously inspected:
+- Artifact `WhisperDesktop-release-x64`, artifact ID 17907247508.
+- Wrapper SHA-256: `931f4e103ddbb3e74e0b7754b2ee1a3563270f7dd0f9f2c392758d61f06e64c9`.
+- Nested `WhisperDesktop.zip` SHA-256: `0a0d3a4aa6918ef2009efd3fe4c4bcc59cb4e9a506abee2b0b7530e8b43462a6`.
+- `main.zip` SHA-256: `a1e84883342b11042a513a7f1bcb562c5456cda678f4352ee4a7cee42ec78f4b`.
+- Inventory included `WhisperDesktop.exe`, `Whisper.dll`, classic Vulkan `whisper-cli.exe`, GGUF Vulkan `transcribe-cli.exe`, `silero_vad.onnx`, `engines.manifest`, notices/licenses and ONNX Runtime DLLs.
+- No `.bin`/`.gguf` model weights and no CrispASR files.
+- CLI manifest hashes matched both packaged CLI executables; Silero hash matched the pinned upstream hash; wrapper checksums matched both nested ZIPs.
+- This older artifact is package evidence only; it is not physical GPU or real-audio validation and does not prove the new mandatory workflow gate passed.
+
+### Cumulative-build safeguards
+
+- Reliability and Build Examples have no concurrency cancellation group.
+- Both workflows pin checkout to `${{ github.sha }}` and use full history.
+- Reliability replays cumulative patches from its pinned clean base and checks exact source parity.
+- Build Examples builds the complete checked-out commit.
+- Patch 88 canonicalization bot commits remain in branch ancestry; the next exact-SHA pair must include them.
+
+### Remaining limitations
+
+- SubRipWords: the real leading-tab test is committed in `db569e8...`; formally close only after a successful exact-SHA pair includes it.
+- No physical GPU execution, no real-audio English/Persian smoke test and no CUDA 12.4 dependency discovery/selective loading are established by CI.
+- Explorer multi-file drag/drop manual smoke test remains pending.
+- 92C headless startup remains blocked until the execution host can run without constructing `TranscribeDlg`/WTL.

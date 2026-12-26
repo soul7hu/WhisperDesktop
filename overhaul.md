@@ -1,43 +1,65 @@
 # WhisperDesktop overhaul — authoritative project index
 
-Repository: soul7hu/WhisperDesktop  
-Branch: test/reliability-patches
+This file is the required starting point for every WhisperDesktop overhaul session. Read it, then reconcile the live branch with the detailed architecture history, operational handoff and testing ledger before changing code.
 
-## Source of truth
+## Canonical records
 
-The live Git branch and exact commits are authoritative for implementation. This file is the canonical project index. Before pausing, reconcile it with ARCHITECTURE-OVERHAUL.md, PROJECT-HANDOFF.md and TESTING-STATUS.md, and inspect exact workflow jobs rather than relying on summaries.
+- `ARCHITECTURE-OVERHAUL.md` — decisions, design constraints and chronological implementation history.
+- `PROJECT-HANDOFF.md` — concise live branch state, next milestone and pause/resume procedure.
+- `TESTING-STATUS.md` — exact workflow IDs/SHA, job outcomes, failure diagnoses, package inspection and validation limits.
 
-- ARCHITECTURE-OVERHAUL.md — accepted design history and architecture decisions.
-- PROJECT-HANDOFF.md — current branch, constraints, next milestone and pause/resume procedure.
-- TESTING-STATUS.md — exact workflow IDs/SHA, job outcomes, failure causes, artifacts and validation limits.
+A paired pass means Reliability and Build Examples both complete successfully on the same exact commit SHA. A sanitizer-only success, a running/queued job, a cancelled run, or success on a different SHA is not a paired pass.
 
-A paired pass means both Reliability and Build Examples completed successfully on the same exact SHA. A sanitizer-only pass, queued/in-progress job, cancelled run, or success on another SHA is not a paired pass.
+## Live source checkpoint — December 26, 2026
 
-## Current implementation checkpoint — December 26, 2026
+Repository: `soul7hu/WhisperDesktop`
+Branch: `test/reliability-patches`
+Source parent before this documentation checkpoint: `02321517c5c300f3ba7d0cca7721bfe2e814203d`
 
-- Source/test checkpoint: db73bd815a2b24a926ab33c2d5de5d93e6158b3b.
-- Patch 93 replay manifest checkpoint: 2bba9cf6693a9c354a10fa2902b4bd98923a43e0.
-- SubRipWords grouping/timing is extracted. The confirmed regression failure was a fixture containing literal backslash + t rather than a real tab. Build Examples #324 passed on db569e8; Reliability #704 was cancelled after sanitizer success and during Windows optional Vulkan setup. The real-tab regression exists, but final exact-SHA paired closure remains pending.
-- A WTL-free EngineExecutionCoordinator composes existing planning, adapter registration, dispatch and fallback, and is integrated into TranscribeDlg::transcribe().
-- JobCoordinator is the sole cancellation/commit state authority. EngineExecutionContext delegates by job ID and preserves event forwarding.
-- The concrete backend execution host remains dialog-backed: callbacks still capture COM/Media Foundation/audio/output state. 92C headless startup is explicitly blocked.
+The branch retains full ancestry from the coordinator work at `b3dbc971c9bd500359c86b4575b178c1a66e50df`, through the workflow cancellation fix at `b17a3a70dbc19666a458c772cff7d0cfdfc05006`, and the subsequent Vulkan execution-host, VAD and packaging changes. No patch-only snapshot or cherry-pick replaced that history.
+
+### Confirmed implementation
+
+- The WTL-free planning/dispatch coordinator is integrated and reuses the existing planner, registry, dispatcher, JobCoordinator, TranscriptionJobRunner and OutputTransaction.
+- JobCoordinator is the sole cancellation/commit state authority; EngineExecutionContext delegates by job ID.
+- Patch 94 adds `VulkanExecutionHost.h`: job-scoped Vulkan one-shot/chunk execution, model release/restore, resume-workspace lease ownership and cleanup move behind a WTL-free request/services/result boundary.
+- Patch 95 adds `VulkanAudioPreparation.h`: Silero VAD decision policy, packed PCM ownership and source-timeline plan move out of `TranscribeDlg`, with fake-detector regression tests.
+- Build Examples now requires the classic whisper.cpp Vulkan and transcribe.cpp/GGUF Vulkan CLIs on every build, including master. Packaging verifies the exact three approved executables, both CLI hashes in the actual ZIP, the engine manifest and the pinned Silero VAD hash.
+- Root `overhaul.md` exists and this handoff set is being reconciled with the live branch.
+
+### Validation checkpoint
+
+Earlier exact-SHA pairs passed:
+- `b3dbc971...`: Reliability #51962417543 and Build Examples #51962417558.
+- `b17a3a70...`: Reliability #51963472651 and Build Examples #51963472636.
+
+Later validation history:
+- `dbd703d...`: Reliability #51967046161 and Build Examples #51967046125 failed during Windows compilation of the first Vulkan host integration. The adapter attempted to construct a CancellationToken from a const atomic reference and did not match the process callback contract. The original job-scoped token is now forwarded.
+- `abc56c3...`: Reliability #51967508957 failed in ATL host tests; Build Examples #51967509040 was still running at this checkpoint. The tests had malformed SRT line-ending fixtures and a 1 ms WAV with a 0.5 ms chunk threshold.
+- `f3bea89...`: Reliability #51968116212 and Build Examples #51968116174 were in progress.
+- `003c328...`: Reliability #51968505543 and Build Examples #51968505563 were in progress. This commit corrects the test WAV to 100 seconds and uses realistic 60-second/10-second chunk/overlap values, while retaining the SRT parser and chunk/resume assertions.
+- `733e909...`: Reliability #51968735683 and Build Examples #51968735644 were in progress. This validates the mandatory-engine packaging policy.
+- Upstream update watch #51968116229 completed successfully. It canonicalized Patch 88 and added bot commit `02321517...` after `733e909`.
+
+Do not mark Patch 94/95, SubRipWords or the new packaging gate accepted until a later exact-SHA paired run completes and its individual jobs are inspected.
 
 ## Non-negotiable product constraints
 
-- Exactly three bundled first-class engines: built-in Whisper, classic whisper.cpp Vulkan and transcribe.cpp/GGUF Vulkan.
-- No bundled Whisper model weights; bundle the required Silero VAD ONNX.
-- No CrispASR or other third-party engine bundling.
-- Preserve modular/on-demand engine management and GPU execution paths; no accidental CPU fallback.
-- Future local CUDA support must recursively inspect folders, DLL versions, architectures and dependencies, then load only the required dependency closure. Folder presence alone is not proof of capability.
-- Product version 1.0.0 on master; preserve English UI and Persian RTL corrections.
-- Rust migration is out of scope.
+- Exactly three bundled first-class transcription engines: built-in Whisper, classic whisper.cpp Vulkan and transcribe.cpp/GGUF Vulkan.
+- Bundle the required Silero VAD ONNX model.
+- Do not bundle Whisper model weights, CrispASR or other third-party transcription engines.
+- Preserve modular/on-demand engine management and GPU execution paths; never silently fall back to CPU.
+- Future local CUDA support must recursively inspect folders, DLL versions, architectures and dependencies, then load only the required dependency closure. A folder alone is not proof of CUDA capability.
+- Keep product version 1.0.0 on master.
+- Preserve the English UI and Persian RTL corrections.
+- Rust migration remains out of scope.
 
-## Validation facts
+## Current blockers and next substantial milestone
 
-Build Examples #324 (51933931873) passed on exact SHA db569e83b67604c4c44c0b11b17334e89a038eaa. Reliability #704 (51933931883) was cancelled, not failed: ASan/UBSan passed; Windows validation was cancelled during optional Vulkan setup after later branch pushes. The inspected package contained WhisperDesktop.exe, Whisper.dll, classic and GGUF Vulkan CLIs, silero_vad.onnx and engines.manifest; it contained no model weights or CrispASR. Outer/nested SHA256 sums, CLI manifest hashes and pinned Silero hash matched. CI does not establish physical GPU or real-audio behavior.
+1. Finish exact-SHA Reliability and Build Examples runs, including the mandatory classic and GGUF CLI builds, package inventory, manifest and ZIP hash checks.
+2. Formally close SubRipWords only after its real leading-tab regression is included in a successful exact-SHA pair.
+3. Continue the concrete execution-host extraction. The next large boundary is Media Foundation audio-reader/WAV preparation and temporary-file ownership; then move remaining verification/review/output responsibilities behind host-owned services while preserving COM and event-sink lifetimes.
+4. Keep 92C headless startup blocked until execution can run without constructing `TranscribeDlg` or WTL.
+5. Continue the remaining management-layer roadmap, CUDA dependency discovery/selective loading and manual integration checks.
 
-The latest coordinator/lifecycle source and this documentation checkpoint still require a new completed exact-SHA Reliability + Build Examples pair.
-
-## Next substantial milestone
-
-Extract a concrete WTL-independent execution host with owned backend adapters and explicit model/media/VAD/workspace/process/review/progress/output host contracts. Preserve COM/event-sink lifetime and keep TranscriptionJobRunner/OutputTransaction as the output-publication boundary. Validate with headless fake-host integration tests. Do not declare 92C headless startup complete until execution works without constructing TranscribeDlg or WTL.
+CI does not establish physical GPU execution or real-audio quality. Explorer drag/drop, physical GPU/audio smoke testing and CUDA runtime discovery remain pending.

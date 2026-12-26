@@ -1873,3 +1873,56 @@ This is a lifecycle ownership consolidation, not yet a WTL-independent concrete 
 The coordinator integration suite was extended in commit db73bd815a2b24a926ab33c2d5de5d93e6158b3b to cover GGUF auto-selection to transcribe.cpp Vulkan, cancellation already requested before dispatch, and exceptions crossing the host callback boundary. The existing test suite also covers the five-minute duration boundary, unknown duration, output requirement, unavailable Vulkan engine, Unsupported-only fallback, cancellation during execution, reusable PCM versus reader reopen, failed engine results, and fallback input preparation failure.
 
 The coordinator remains a WTL-free policy/composition layer. Concrete engine callbacks still capture dialog-owned COM/Media Foundation and output objects, so the next execution-host milestone remains pending and 92C headless startup remains blocked. The exact-SHA paired CI run for the current source and documentation checkpoint is required before accepting this extension.
+
+
+## December 26, 2026 — Patch 94: job-scoped Vulkan execution host
+
+Implementation commit: `dbd703da250bba79cab07f7bdcf63b09d75b8713`.
+
+Changed areas:
+- Added `Examples/WhisperDesktop/VulkanExecutionHost.h`, a WTL-free request/services/result boundary.
+- Integrated a job-scoped host in `TranscribeDlg::poolCallback`; the host now owns the Vulkan workspace lease until the job runner finishes and releases/cleans it according to transcript publication.
+- Moved model release/restore, one-shot classic/GGUF process execution, long-recording chunk/resume execution, result cues/diagnostics and workspace cleanup into the host.
+- Added ATL integration coverage for one-shot execution, chunked execution, model release/restore order, cancellation, restore failure and successful workspace cleanup.
+- The host's callbacks remain implemented by the dialog adapter; they still bridge to COM model state, progress/stages and process launching. This is a concrete extraction, not a fully WTL-independent application execution host.
+
+Validation/failure history:
+- Reliability #51967046161 and Build Examples #51967046125 failed in Windows compilation. The adapter attempted to construct a `CancellationToken` from the chunk runner's const atomic reference and used a mismatched process callback. Commit `abc56c3db9e3c4b77011d3bd076d56ee88b4dcb5` forwards the original job token and uses the exact line-handler type.
+- Reliability #51967508957 then passed sanitizer/portable checks and DTW regressions but failed ATL assertions in the new host integration tests. The fixtures contained literal backslash-n rather than line breaks, and the chunk test used a 1 ms WAV with a 0.5 ms maximum chunk duration.
+- Commit `003c3286735e0b3155026f3b799876c11738bb11` corrects those fixtures: 100-second WAV, 60-second maximum chunk duration, 10-second overlap, valid SRT timestamps and process-line callback coverage. The exact-SHA pair #51968505543/#51968505563 was still running at this checkpoint.
+- Build Examples #51967509040 on `abc56c3...` was still running after the main application build and classic Vulkan CLI build; the transcribe.cpp GGUF CLI was in progress.
+
+The cancellation/commit authority remains JobCoordinator. Output staging/publication remains owned by TranscriptionJobRunner/OutputTransaction. Preserve cancellation-versus-commit arbitration and do not clean resumable workspaces before successful publication.
+
+## December 26, 2026 — Patch 95: Vulkan VAD audio preparation
+
+Implementation commit: `f3bea89e287528aa6574cfecdc17372f576a7492`.
+
+- Added `Examples/WhisperDesktop/VulkanAudioPreparation.h`, a WTL-free backend helper with an injected Silero detector service.
+- It owns VAD enablement, cancellation handling, detected speech regions, `VadPlan` construction, the packed PCM buffer, source-timeline mapping and the existing user-facing VAD notes.
+- `TranscribeDlg::transcribeVulkan` now delegates that policy and keeps the result alive until the temporary WAV has been written; the existing audio verifier still receives the original detected speech regions.
+- ATL fake-detector tests cover VAD disabled, long-silence compaction, detector failure/fail-open behavior, no speech, savings below ten percent, and cancellation.
+- The implementation preserves the previous 10% savings threshold and all existing note text. Detector failure remains fail-open to full-recording transcription. Cancellation suppresses later work.
+- Reliability #51968116212 and Build Examples #51968116174 were still in progress at this checkpoint. The sanitizer sub-job had succeeded; Windows validation and Release packaging had not yet completed.
+
+## December 26, 2026 — Mandatory three-engine release packaging
+
+Workflow commit: `733e909a8edc58c97fbac86aceeb4bf2c4d597dd`.
+
+- Both classic whisper.cpp Vulkan and transcribe.cpp/GGUF Vulkan CLI builds now run on every Build Examples event, including master. They no longer use `continue-on-error` or branch conditions that could omit them.
+- Classic CLI `--help` and the existing GGUF CLI `--help` smoke checks must succeed.
+- Collection fails if either CLI is absent. `engines.manifest` must contain exactly the two approved CLI paths and valid SHA-256 values.
+- Release ZIP validation requires the built-in app/Whisper DLL, both Vulkan CLIs, Silero VAD and the manifest; it rejects model weights, extra ONNX models and CrispASR executables.
+- The executable inventory must be exactly `WhisperDesktop.exe`, `vulkan/whisper-cli.exe` and `gguf-vulkan/transcribe-cli.exe`.
+- The validator hashes the actual CLI entries inside `WhisperDesktop.zip`, verifies those hashes against the manifest, verifies the ZIP's Silero VAD entry against the pinned source hash, and checks that the ZIP manifest equals the validated staging manifest. Existing outer ZIP checksums remain generated and uploaded.
+- Reliability #51968735683 and Build Examples #51968735644 were in progress at this checkpoint. The later Upstream update watch generated bot commit `02321517c5c300f3ba7d0cca7721bfe2e814203d`, which canonicalizes Patch 88 from the post-Patch-87 source. That bot commit is an ancestor of the next documentation checkpoint and must be included in exact-HEAD validation.
+
+## December 26, 2026 — Cumulative validation and remaining execution-host boundary
+
+The successful pairs on `b3dbc971...` (#51962417543/#51962417558) and `b17a3a70...` (#51963472651/#51963472636) establish that the coordinator/lifecycle work and the no-cancel workflow policy were validated on exact SHAs. Later descendant runs are retained rather than cancelled; they build cumulative descendants.
+
+Reliability and Build Examples now explicitly check out `${{ github.sha }}` with `fetch-depth: 0`. Reliability replays the cumulative patch stack from its pinned clean base and checks exact source parity. Build Examples builds the complete checked-out commit. Neither workflow has a concurrency cancellation group.
+
+SubRipWords remains implementation-complete but is not formally closed until the explicit real-tab regression is included in a successful exact-SHA pair. The earlier #704 cancellation is not a failure, but it is not a pass.
+
+92C headless startup remains blocked. The next substantial extraction is the Media Foundation audio-reader/WAV writer and temporary audio-file ownership, followed by the remaining verification/review/output host responsibilities. Keep the three-engine product policy, no model weights, bundled Silero VAD, GPU paths, product version 1.0.0, English UI, Persian RTL and future selective CUDA dependency discovery unchanged.
