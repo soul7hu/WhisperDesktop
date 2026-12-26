@@ -684,7 +684,7 @@ jobs:
           $sourceExtensions = @('.c', '.cpp', '.h', '.hlsl', '.hlsli', '.vcxproj', '.filters', '.rc', '.sln', '.props', '.cs')
           $generatedPaths = @('Whisper/D3D/shaderNames.cpp', 'Whisper/D3D/shaderNames.h')
           function Test-BuildSourcePath([string] $path) {
-            if ($path.StartsWith('.scratch/', [StringComparison]::OrdinalIgnoreCase)) { return $false }
+            if ($path.StartsWith('.scratch/', [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
             $extension = [IO.Path]::GetExtension($path).ToLowerInvariant()
             return ($sourceExtensions -contains $extension) -and ($generatedPaths -notcontains $path)
           }
@@ -948,7 +948,7 @@ jobs:
                 Expand-Archive -LiteralPath $archivePath -DestinationPath $extractRoot -Force
                 $expectedSuffix = '/' + ([string]$vadPin.modelPath).Replace('\\', '/')
                 $modelMatches = @(Get-ChildItem -LiteralPath $extractRoot -Filter (Split-Path $vadPin.modelPath -Leaf) -Recurse -File |
-                  Where-Object { $_.FullName.Replace('\\', '/').EndsWith($expectedSuffix, [StringComparison]::OrdinalIgnoreCase) })
+                  Where-Object { $_.FullName.Replace('\\', '/').EndsWith($expectedSuffix, [System.StringComparison]::OrdinalIgnoreCase) })
                 if ($modelMatches.Count -ne 1) { throw "Expected one pinned Silero model in the tag archive, found $($modelMatches.Count)." }
                 Copy-Item -LiteralPath $modelMatches[0].FullName -Destination $vadPath -Force
                 $downloaded = $true
