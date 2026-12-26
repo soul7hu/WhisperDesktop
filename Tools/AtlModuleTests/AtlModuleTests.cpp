@@ -1750,14 +1750,11 @@ namespace
 		std::atomic<bool> cancelled{ false };
 		WhisperDesktop::VulkanJobServices services( model, cancelled, nullptr, 9101, 1, false );
 		WhisperDesktop::VulkanExecutionHost executionHost;
-		bool writerCalled = false;
-		services.setTranscriptWriter(
-			[&]( const std::vector<WhisperDesktop::VulkanOutputReview::Cue>&,
-				WhisperDesktop::VulkanOutputCoordinator::OutputFormat )
-			{
-				writerCalled = true;
-				return S_OK;
-			} );
+		const std::wstring stagingPath = temp.file( L"unsupported-output-staging.srt" );
+		CAtlFile stagingFile;
+		CHECK( SUCCEEDED( stagingFile.Create(
+			stagingPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, CREATE_ALWAYS ) ) );
+		services.setTranscriptFile( stagingFile );
 		const std::wstring modelPath = temp.file( L"unsupported-model-header.bin" );
 		CHECK( writeFile( modelPath, "xxxx" ) );
 		WhisperDesktop::VulkanJobExecutor::Request request;
@@ -1768,7 +1765,9 @@ namespace
 			request, executionHost, services, WhisperDesktop::VulkanJobExecutor::Services{}, result ) == S_FALSE );
 		CHECK( result.outcome == WhisperDesktop::VulkanJobExecutor::Outcome::Unsupported );
 		CHECK( result.skipReason == L"unknown model header" );
-		CHECK( !writerCalled );
+		ULONGLONG stagingSize = 0;
+		CHECK( SUCCEEDED( stagingFile.GetSize( stagingSize ) ) );
+		CHECK( stagingSize == 0 );
 	}
 
 	void testVulkanExecutionHost( const TempDirectory& temp )
