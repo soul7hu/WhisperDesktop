@@ -40,7 +40,6 @@ namespace WhisperDesktop
 	private:
 		IVulkanModelSession& modelSession_;
 		CComPtr<Whisper::iMediaFoundation> mediaFoundation_;
-		std::atomic<bool>& cancellationFlag_;
 		CancellationToken cancellation_;
 		IEngineExecutionEvents* events_ = nullptr;
 		std::uint64_t jobId_ = 0;
@@ -114,10 +113,10 @@ namespace WhisperDesktop
 			}
 		}
 
-		VulkanJobServices( IVulkanModelSession& modelSession, std::atomic<bool>& cancellationFlag,
+		VulkanJobServices( IVulkanModelSession& modelSession, CancellationToken cancellation,
 			IEngineExecutionEvents* events, std::uint64_t jobId, std::uint32_t language, bool translate )
-			: modelSession_( modelSession ), cancellationFlag_( cancellationFlag ),
-			  cancellation_( cancellationFlag ), events_( events ), jobId_( jobId ),
+			: modelSession_( modelSession ), cancellation_( std::move( cancellation ) ),
+			  events_( events ), jobId_( jobId ),
 			  language_( language ), translate_( translate ),
 			  reviewHost_( std::make_shared<TranscriptionReviewHost>() )
 		{
@@ -205,7 +204,12 @@ namespace WhisperDesktop
 		}
 		HRESULT reloadModel( Whisper::iModel** model ) noexcept override { return modelSession_.reloadModel( model ); }
 		bool cancellationRequested() const noexcept override { return cancellation_.requested(); }
-		const std::atomic<bool>& cancellationFlag() const noexcept override { return cancellationFlag_; }
+		const std::atomic<bool>& cancellationFlag() const noexcept override
+		{
+			static const std::atomic<bool> noCancellation{ false };
+			const auto* flag = cancellation_.nativeFlag();
+			return flag != nullptr ? *flag : noCancellation;
+		}
 		IEngineExecutionEvents* executionEvents() noexcept override { return events_; }
 		HRESULT reportProgress( double fraction ) noexcept override
 		{ return events_ != nullptr ? static_cast<HRESULT>( events_->onProgress( fraction ) ) : S_OK; }
