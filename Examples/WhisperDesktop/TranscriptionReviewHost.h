@@ -18,6 +18,10 @@ namespace WhisperDesktop
 	class TranscriptionReviewHost final : public ITranscriptionReviewServices
 	{
 		std::vector<AudioReviewItem> items_;
+		// Keep every engine's audit in the same job sidecar. A Vulkan fallback may
+		// be followed by built-in verification; replacing the file would erase the
+		// original unresolved/decoder-unavailable evidence.
+		std::string auditDetails_;
 		std::wstring folder_;
 		std::wstring auditOutputPath_;
 		std::uint64_t jobId_ = 0;
@@ -133,6 +137,7 @@ namespace WhisperDesktop
 			catch( ... ) { }
 			folder_.clear();
 			items_.clear();
+			auditDetails_.clear();
 			auditOutputPath_.clear();
 			jobId_ = 0;
 		}
@@ -193,7 +198,10 @@ namespace WhisperDesktop
 			try
 			{
 				const std::string text = report.detail();
-				if( text.size() > MAXDWORD )
+				std::string combined = auditDetails_;
+				if( !combined.empty() ) combined += "\r\n\r\n";
+				combined += text;
+				if( combined.size() > MAXDWORD )
 					return HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
 				reportPath = auditOutputPath_ + L".audit.txt";
 				temporaryPath = reportPath + L".writing";
@@ -202,8 +210,8 @@ namespace WhisperDesktop
 				temporaryCreated = true;
 
 				DWORD written = 0;
-				hr = file.Write( text.data(), static_cast<DWORD>( text.size() ), &written );
-				if( FAILED( hr ) || written != text.size() )
+				hr = file.Write( combined.data(), static_cast<DWORD>( combined.size() ), &written );
+				if( FAILED( hr ) || written != combined.size() )
 				{
 					file.Close();
 					DeleteFileW( temporaryPath.c_str() );
@@ -224,6 +232,7 @@ namespace WhisperDesktop
 					return hr;
 				}
 				temporaryCreated = false;
+				auditDetails_.swap( combined );
 				return S_OK;
 			}
 			catch( const std::bad_alloc& )

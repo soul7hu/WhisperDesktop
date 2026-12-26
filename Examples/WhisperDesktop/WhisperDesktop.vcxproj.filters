@@ -96,7 +96,10 @@
     <ClInclude Include="TranscriptionReviewHost.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="VulkanAudioVerificationHost.h">
+    <ClInclude Include="VulkanOutputReview.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="VulkanOutputCoordinator.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="VulkanAudioInputHost.h">
@@ -261,12 +264,4 @@
   </ItemGroup>
   <ItemGroup>
     <Manifest Include="WhisperDesktop.manifest" />
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="packages.config"><Filter>Resource Files</Filter></None>
-    <None Include="TranscriptEditor.html"><Filter>Resource Files</Filter></None>
-  </ItemGroup>
-  <ItemGroup>
-    <Text Include="Readme.txt" />
-  </ItemGroup>
-</Project>
+  </ItemGro

@@ -30,7 +30,7 @@
 #include "VulkanAudioPreparation.h"
 #include "VulkanAudioInputHost.h"
 #include "TranscriptionReviewHost.h"
-#include "VulkanAudioVerificationHost.h"
+#include "VulkanOutputCoordinator.h"
 #include "WhisperCppVulkanEngine.h"
 #include "TranscribeCppVulkanEngine.h"
 #include "EngineDispatcher.h"
@@ -3019,7 +3019,15 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 			return S_FALSE;
 		}
 	}
-	const auto route = VulkanCli::route( magic, format == eOutputFormat::SubRipWords );
+	const VulkanOutputCoordinator::OutputFormat outputFormat =
+		format == eOutputFormat::Text ? VulkanOutputCoordinator::OutputFormat::Text :
+		format == eOutputFormat::TextTimestamps ? VulkanOutputCoordinator::OutputFormat::TextTimestamps :
+		format == eOutputFormat::SubRip ? VulkanOutputCoordinator::OutputFormat::SubRip :
+		format == eOutputFormat::SubRipWords ? VulkanOutputCoordinator::OutputFormat::SubRipWords :
+		format == eOutputFormat::WebVTT ? VulkanOutputCoordinator::OutputFormat::WebVtt :
+		VulkanOutputCoordinator::OutputFormat::None;
+	const auto route = VulkanCli::route( magic,
+		VulkanOutputCoordinator::requiresBuiltinOutput( outputFormat ) );
 	if( route == VulkanCli::Route::Builtin )
 	{
 		transcribeArgs.vulkanSkipReason = format == eOutputFormat::SubRipWords ? L"word alignment uses the built-in engine" : L"unknown model header";
@@ -3219,90 +3227,28 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 
 	WhisperDesktop::VulkanExecutionResult execution = vulkanExecutionHost.execute(
 		executionRequest, CancellationToken( transcribeArgs.cancelRequested ), executionServices );
-	if( !execution.notes.empty() )
-	{
-		if( !notes.IsEmpty() ) notes += L"\n";
-		notes += CString( execution.notes.c_str() );
-	}
-	if( !execution.skipReason.empty() )
-		transcribeArgs.vulkanSkipReason = CString( execution.skipReason.c_str() );
-
-	const HRESULT modelReleaseHr = static_cast<HRESULT>( execution.modelReleaseCode );
-	const HRESULT reloadHr = static_cast<HRESULT>( execution.restoreCode );
-	const bool chunkedInput = execution.chunkedInput;
-	const HRESULT chunkHr = static_cast<HRESULT>( execution.chunkCode );
-	const bool chunkStopped = execution.chunkStopped;
-	const bool stopped = execution.stopped;
-	const HRESULT runHr = static_cast<HRESULT>( execution.processCode );
-	const DWORD exitCode = static_cast<DWORD>( execution.exitCode );
-	const HRESULT readHr = static_cast<HRESULT>( execution.outputCode );
-	std::deque<std::string> tail = std::move( execution.diagnosticTail );
-	std::vector<VulkanCli::Cue> cues;
-	std::vector<VulkanCli::Cue> oneShotCues;
-	if( chunkedInput )
-		cues = std::move( execution.cues );
-	else
-		oneShotCues = std::move( execution.cues );
-
-	if( FAILED( modelReleaseHr ) )
-		return modelReleaseHr;
-	if( FAILED( reloadHr ) )
-		return reloadHr;
-
-	if( chunkStopped || stopped || transcribeArgs.cancelRequested.load( std::memory_order_relaxed ) )
-	{
-		transcribeArgs.vulkanUsed = true;
-		transcribeArgs.vadNote = notes;
-		transcribeArgs.vadNote.Trim();
-		return S_OK;
-	}
-	if( chunkedInput && chunkHr != S_OK )
-		return chunkHr;
-	if( !chunkedInput && SUCCEEDED( readHr ) )
-		cues = std::move( oneShotCues );
-	// With the audio check on, repeats are verified against the audio further down, and only what cannot be
-	// repaired goes back to the built-in engine. Registry value audioVerify = 0 restores the text-only rule.
 	const bool verifyAudio = appState.dwordLoad( L"audioVerify", 1u ) != 0;
-	if( ( !verifyAudio && VulkanCli::repeating( cues ) ) || ( cues.empty() && exitCode == 0 && runHr == S_OK ) )
-	{
-		transcribeArgs.vulkanSkipReason = cues.empty() ? L"missing or invalid Vulkan segments" : L"repeating Vulkan subtitles";
-		return S_FALSE;
-	}
-	if( FAILED( readHr ) )
-	{
-		CString reason;
-		if( !tail.empty() )
-			reason = CString( CA2W( tail.back().c_str(), CP_UTF8 ) );
-		if( FAILED( runHr ) )
-			transcribeArgs.vulkanSkipReason.Format( L"the Vulkan tool could not be started (error 0x%08X)", (unsigned)runHr );
-		else
-			transcribeArgs.vulkanSkipReason.Format( L"the Vulkan engine failed (exit code %u)", (unsigned)exitCode );
-		if( !reason.IsEmpty() )
-		{
-			transcribeArgs.vulkanSkipReason += L": ";
-			transcribeArgs.vulkanSkipReason += reason;
-		}
-		return S_FALSE;
-	}
+	VulkanOutputCoordinator::Request outputRequest;
+	outputRequest.format = outputFormat;
+	outputRequest.verifyAudio = verifyAudio;
+	outputRequest.sourceTicks = fullBuffer
+		? static_cast<std::uint64_t>( sampleCount ) * 10'000'000ULL / vadAudioSampleRate
+		: static_cast<std::uint64_t>( durationTicks );
+	outputRequest.mediaDuration = durationTicks;
+	outputRequest.wavPath = wavPath;
+	outputRequest.vadTimeline = &plan;
+	outputRequest.originalPcm = pcm;
+	outputRequest.originalSampleCount = sampleCount;
+	outputRequest.detectedSpeech = &detectedSpeech;
+	outputRequest.preparationNotes.assign( (LPCWSTR)notes,
+		static_cast<std::size_t>( notes.GetLength() ) );
 
-	const uint64_t sourceTicks = fullBuffer ? (uint64_t)sampleCount * 10'000'000ULL / vadAudioSampleRate : (uint64_t)durationTicks;
-	if( !plan.empty() )
-		VulkanCli::remapCues( cues, plan, sourceTicks );
-
-	VulkanAudioVerification::Request verificationRequest;
-	verificationRequest.enabled = verifyAudio;
-	verificationRequest.sourceTicks = sourceTicks;
-	verificationRequest.wavPath = wavPath;
-	verificationRequest.originalPcm = pcm;
-	verificationRequest.originalSampleCount = sampleCount;
-	verificationRequest.detectedSpeech = &detectedSpeech;
-
-	VulkanAudioVerification::Services verificationServices;
-	verificationServices.readWavSamples = []( const std::wstring& path, std::vector<float>& samples ) -> HRESULT
+	VulkanOutputCoordinator::Services outputServices;
+	outputServices.loadWavSamples = []( const std::wstring& path, std::vector<float>& samples ) -> HRESULT
 	{
 		return VulkanAudioInput::Host::readWavSamples( path, samples );
 	};
-	verificationServices.verify = [ this ]( std::vector<VulkanCli::Cue>& verifyCues,
+	outputServices.verifyWithBuiltinWhisper = [ this ]( std::vector<VulkanOutputReview::Cue>& verifyCues,
 		const float* audioPcm, std::size_t audioSamples,
 		const std::vector<SpeechRegion>* speech ) -> AudioVerify::Report
 	{
@@ -3310,67 +3256,58 @@ HRESULT TranscribeDlg::transcribeVulkan( int64_t durationTicks, CComPtr<Whisper:
 			verifyCues, audioPcm, audioSamples, appState.model, transcribeArgs.language,
 			transcribeArgs.translate, *this, speech );
 	};
-	verificationServices.hasRepeatingCues = []( const std::vector<VulkanCli::Cue>& values )
-	{
-		return VulkanCli::repeating( values );
-	};
-	verificationServices.cancellationRequested = [ this ] { return cancellationRequested(); };
-	verificationServices.onVerifying = [ this ]
+	outputServices.cancellationRequested = [ this ] { return cancellationRequested(); };
+	outputServices.reportVerifyingStage = [ this ]
 	{
 		reportStage( BuiltinWhisperHostStage::VerifyingAudio );
 	};
-	verificationServices.review = &reviewHost;
+	outputServices.reviewServices = &reviewHost;
+	outputServices.writeTranscript = [ &outputFile ](
+		const std::vector<VulkanOutputReview::Cue>& outputCues,
+		VulkanOutputCoordinator::OutputFormat outputFormat ) -> HRESULT
+	{
+		TranscriptSerializer::Format serializerFormat;
+		switch( outputFormat )
+		{
+		case VulkanOutputCoordinator::OutputFormat::Text:
+			serializerFormat = TranscriptSerializer::Format::Text;
+			break;
+		case VulkanOutputCoordinator::OutputFormat::TextTimestamps:
+			serializerFormat = TranscriptSerializer::Format::TextTimestamps;
+			break;
+		case VulkanOutputCoordinator::OutputFormat::SubRip:
+			serializerFormat = TranscriptSerializer::Format::SubRip;
+			break;
+		case VulkanOutputCoordinator::OutputFormat::WebVtt:
+			serializerFormat = TranscriptSerializer::Format::WebVtt;
+			break;
+		default:
+			return E_FAIL;
+		}
+		return writeTranscriptModelCues( outputCues.data(), outputCues.size(), outputFile, serializerFormat );
+	};
 
-	VulkanAudioVerification::Result verification;
-	const HRESULT verificationHr = VulkanAudioVerification::run(
-		cues, verificationRequest, verificationServices, verification );
-	if( FAILED( verificationHr ) )
-		return verificationHr;
-	if( verification.cancelled || cancellationRequested() )
+	VulkanOutputCoordinator::Result outputResult;
+	const HRESULT outputHr = VulkanOutputCoordinator::run(
+		execution, outputRequest, outputServices, outputResult );
+	if( outputResult.disposition == VulkanOutputCoordinator::Disposition::UseBuiltin )
+	{
+		transcribeArgs.vulkanSkipReason = CString( outputResult.skipReason.c_str() );
+		transcribeArgs.vadNote = CString( outputResult.notes.c_str() );
+		transcribeArgs.vadNote.Trim();
+	}
+	if( outputResult.usedVulkan )
 	{
 		transcribeArgs.vulkanUsed = true;
-		return S_OK;
-	}
-	if( verification.fallback )
-	{
-		transcribeArgs.vulkanSkipReason = CString( verification.fallbackReason.c_str() );
-		if( !verification.notes.empty() )
+		if( outputResult.disposition != VulkanOutputCoordinator::Disposition::Cancelled )
 		{
-			if( !transcribeArgs.vulkanSkipReason.IsEmpty() )
-				transcribeArgs.vulkanSkipReason += L"\n";
-			transcribeArgs.vulkanSkipReason += CString( verification.notes.c_str() );
+			transcribeArgs.outputUnits = outputResult.outputUnits;
+			transcribeArgs.mediaDuration = outputResult.mediaDuration;
 		}
-		return S_FALSE;
+		transcribeArgs.vadNote = CString( outputResult.notes.c_str() );
+		transcribeArgs.vadNote.Trim();
 	}
-	if( !verification.notes.empty() )
-	{
-		if( !notes.IsEmpty() ) notes += L"\n";
-		notes += CString( verification.notes.c_str() );
-	}
-
-	transcribeArgs.outputUnits = cues.size();
-	transcribeArgs.mediaDuration = durationTicks;
-	transcribeArgs.vulkanUsed = true;
-	transcribeArgs.vadNote = notes;
-	transcribeArgs.vadNote.Trim();
-
-	switch( format )
-	{
-	case eOutputFormat::Text:
-		return writeTranscriptModelCues( cues.data(), cues.size(), outputFile,
-			TranscriptSerializer::Format::Text );
-	case eOutputFormat::TextTimestamps:
-		return writeTranscriptModelCues( cues.data(), cues.size(), outputFile,
-			TranscriptSerializer::Format::TextTimestamps );
-	case eOutputFormat::SubRip:
-	case eOutputFormat::SubRipWords:
-		return writeTranscriptModelCues( cues.data(), cues.size(), outputFile,
-			TranscriptSerializer::Format::SubRip );
-	case eOutputFormat::WebVTT:
-		return writeTranscriptModelCues( cues.data(), cues.size(), outputFile,
-			TranscriptSerializer::Format::WebVtt );
-	default: return E_FAIL;
-	}
+	return outputHr;
 }
 
 

@@ -26,7 +26,7 @@
 #include "../../Examples/WhisperDesktop/VulkanAudioPreparation.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioInputHost.h"
 #include "../../Examples/WhisperDesktop/TranscriptionReviewHost.h"
-#include "../../Examples/WhisperDesktop/VulkanAudioVerificationHost.h"
+#include "../../Examples/WhisperDesktop/VulkanOutputCoordinator.h"
 #include "../../Examples/WhisperDesktop/GgufCli.h"
 #include <mfapi.h>
 #include <mfreadwrite.h>
@@ -1129,10 +1129,14 @@ namespace
 			if( file != INVALID_HANDLE_VALUE )
 			{
 				const DWORD size = GetFileSize( file, nullptr );
-				std::string contents( size, '\0' );
-				DWORD read = 0;
-				CHECK( size > 0 && ReadFile( file, contents.data(), size, &read, nullptr ) && read == size );
-				CHECK( contents.find( "corrected" ) != std::string::npos );
+				CHECK( size != INVALID_FILE_SIZE && size > 0 && size < 1024 * 1024 );
+				if( size != INVALID_FILE_SIZE && size > 0 && size < 1024 * 1024 )
+				{
+					std::string contents( size, '\0' );
+					DWORD read = 0;
+					CHECK( ReadFile( file, contents.data(), size, &read, nullptr ) && read == size );
+					CHECK( contents.find( "corrected" ) != std::string::npos );
+				}
 				CloseHandle( file );
 			}
 		}
@@ -1177,6 +1181,28 @@ namespace
 		host.publishVerificationReview( decoderNotice, nullptr, 0 );
 		CHECK( host.items().size() == 6 && host.items()[5].kind == AudioReviewKind::VerificationNotice );
 		CHECK( host.persistAuditReport( decoderNotice ) == S_OK );
+			{
+				HANDLE file = CreateFileW( auditPath.c_str(), GENERIC_READ, FILE_SHARE_READ,
+					nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr );
+				CHECK( file != INVALID_HANDLE_VALUE );
+				if( file != INVALID_HANDLE_VALUE )
+				{
+					const DWORD size = GetFileSize( file, nullptr );
+				CHECK( size != INVALID_FILE_SIZE && size > 0 && size < 1024 * 1024 );
+				if( size != INVALID_FILE_SIZE && size > 0 && size < 1024 * 1024 )
+				{
+					std::string contents( size, '\0' );
+					DWORD read = 0;
+					CHECK( ReadFile( file, contents.data(), size, &read, nullptr ) && read == size );
+					CHECK( contents.find( "corrected" ) != std::string::npos );
+					CHECK( contents.find( "fixture source unavailable" ) != std::string::npos );
+					CHECK( contents.find( "the suspicious span could not be resolved" ) != std::string::npos );
+					CHECK( contents.find( "too many suspicious spans" ) != std::string::npos );
+					CHECK( contents.find( "the decoder is unavailable" ) != std::string::npos );
+				}
+					CloseHandle( file );
+				}
+			}
 
 		const std::wstring folder = host.folder();
 		const std::wstring clipA = host.items()[0].audioAPath;
@@ -1187,246 +1213,323 @@ namespace
 		CHECK( host.persistAuditReport( report ) == S_FALSE );
 	}
 
-	void testVulkanAudioVerificationHost()
+	void testVulkanOutputReviewCoordinator()
 	{
 		using namespace WhisperDesktop;
 		struct ReviewSink final : ITranscriptionReviewServices
 		{
-			int published = 0, persisted = 0;
-			bool lastAudioNotChecked = false;
+			int published = 0;
+			int persisted = 0;
+			bool hadPcm = false;
+			std::size_t sampleCount = 0;
+			float firstSample = 0.0f;
+			AudioVerify::Report lastReport;
 			HRESULT persistResult = S_OK;
 			void publishVerificationReview( const AudioVerify::Report& report,
-				const float*, std::size_t ) noexcept override
+				const float* pcm, std::size_t count ) noexcept override
 			{
 				++published;
-				lastAudioNotChecked = report.audioNotChecked;
+				hadPcm = pcm != nullptr;
+				sampleCount = count;
+				firstSample = pcm != nullptr && count != 0 ? pcm[0] : 0.0f;
+				lastReport = report;
 			}
-			void publishUncertainIntervals( const Whisper::sTimeInterval*,
-				std::uint32_t, const float*, std::size_t ) noexcept override { }
-			HRESULT persistAuditReport( const AudioVerify::Report& ) noexcept override
+			void publishUncertainIntervals( const Whisper::sTimeInterval*, std::uint32_t,
+				const float*, std::size_t ) noexcept override { }
+			HRESULT persistAuditReport( const AudioVerify::Report& report ) noexcept override
 			{
 				++persisted;
+				lastReport = report;
 				return persistResult;
 			}
 		};
-
-		auto repeatedCues = []()
+		auto repeatedCues = []
 		{
-			std::vector<VulkanCli::Cue> cues;
-			for( std::uint64_t i = 0; i < 3; ++i )
-			{
-				VulkanCli::Cue cue;
-				cue.begin = i * 10'000'000;
-				cue.end = cue.begin + 5'000'000;
-				cue.text = "repeat me";
-				cues.push_back( std::move( cue ) );
-			}
+			std::vector<VulkanOutputReview::Cue> cues;
+			for( std::uint64_t i = 0; i < 4; ++i )
+				cues.push_back( { i * 10'000'000ULL, ( i + 1 ) * 10'000'000ULL,
+					"A repeated subtitle segment" } );
 			return cues;
 		};
-		const std::vector<float> pcm( 16000u * 4u, 0.2f );
-
-		// No suspects means no second PCM read, verifier call or review publication.
+		auto makeServices = []( ReviewSink& sink )
 		{
-			std::vector<VulkanCli::Cue> cues;
-			for( int i = 0; i < 3; ++i )
+			VulkanOutputReview::Services services;
+			services.reviewServices = &sink;
+			services.hasRepeatingSubtitles = []( const std::vector<VulkanOutputReview::Cue>& cues )
 			{
-				VulkanCli::Cue cue;
-				cue.begin = static_cast<std::uint64_t>( i ) * 10'000'000;
-				cue.end = cue.begin + 5'000'000;
-				cue.text = i == 0 ? "first" : i == 1 ? "second" : "third";
-				cues.push_back( std::move( cue ) );
-			}
-			VulkanAudioVerification::Request request;
+				return VulkanCli::repeating( cues );
+			};
+			services.cancellationRequested = [] { return false; };
+			return services;
+		};
+
+		// Reuse the original decoded PCM; do not reopen the temporary WAV.
+		{
+			ReviewSink sink;
+			auto cues = repeatedCues();
+			std::vector<float> pcm( 16000, 0.125f );
+			VulkanOutputReview::Request request;
 			request.enabled = true;
-			request.sourceTicks = 30'000'000;
-			int reads = 0, verifies = 0;
-			ReviewSink review;
-			VulkanAudioVerification::Services services;
-			services.readWavSamples = [&]( const std::wstring&, std::vector<float>& ) { ++reads; return S_OK; };
-			services.verify = [&]( std::vector<VulkanCli::Cue>&, const float*, std::size_t,
-				const std::vector<SpeechRegion>* ) { ++verifies; return AudioVerify::Report{}; };
-			services.review = &review;
-			VulkanAudioVerification::Result result;
-			CHECK( VulkanAudioVerification::run( cues, request, services, result ) == S_OK );
-			CHECK( !result.cancelled && !result.fallback );
-			CHECK( reads == 0 && verifies == 0 && review.published == 0 && review.persisted == 0 );
+			request.cues = &cues;
+			request.originalPcm = pcm.data();
+			request.originalSampleCount = pcm.size();
+			request.sourceTicks = 40'000'000ULL;
+			auto services = makeServices( sink );
+			sink.persistResult = E_ACCESSDENIED;
+			int loads = 0, decodes = 0, stages = 0;
+			services.loadWavSamples = [&]( const std::wstring&, std::vector<float>& )
+			{
+				++loads;
+				return E_FAIL;
+			};
+			services.verifyWithBuiltinWhisper = [&]( std::vector<VulkanOutputReview::Cue>&,
+				const float* audio, std::size_t count, const std::vector<SpeechRegion>* )
+			{
+				++decodes;
+				CHECK( audio == pcm.data() );
+				CHECK( count == pcm.size() );
+				AudioVerify::Report report;
+				report.suspects = 1;
+				report.kept = 1;
+				return report;
+			};
+			services.reportVerifyingStage = [&] { ++stages; };
+			const auto result = VulkanOutputReview::run( request, services );
+			CHECK( SUCCEEDED( result.status ) );
+			CHECK( !result.cancelled && !result.requiresBuiltinFallback );
+			CHECK( loads == 0 && decodes == 1 && stages == 1 );
+			CHECK( sink.published == 1 && sink.persisted == 1 );
+			CHECK( sink.hadPcm && sink.sampleCount == pcm.size() );
+			CHECK( sink.firstSample == pcm[0] );
+			CHECK( result.auditWriteResult == E_ACCESSDENIED );
+			CHECK( result.summaryUtf8.find( "Audio check:" ) != std::string::npos );
 		}
 
-		// If source PCM cannot be read, unresolved repeated Vulkan output must fall back.
+		// An unrecoverable repeated result keeps the established built-in fallback
+		// while persisting the unresolved audit before handing control to fallback.
 		{
+			ReviewSink sink;
 			auto cues = repeatedCues();
-			VulkanAudioVerification::Request request;
+			std::vector<float> pcm( 16000, 0.125f );
+			VulkanOutputReview::Request request;
 			request.enabled = true;
-			request.sourceTicks = 30'000'000;
-			request.wavPath = L"missing-source.wav";
-			ReviewSink review;
-			review.persistResult = E_FAIL;
-			VulkanAudioVerification::Services services;
-			services.readWavSamples = []( const std::wstring&, std::vector<float>& ) { return E_FAIL; };
-			services.hasRepeatingCues = []( const std::vector<VulkanCli::Cue>& ) { return true; };
-			services.review = &review;
-			VulkanAudioVerification::Result result;
-			CHECK( VulkanAudioVerification::run( cues, request, services, result ) == S_OK );
-			CHECK( result.fallback );
-			CHECK( result.fallbackReason == L"repeating Vulkan subtitles, and the audio is unavailable to check them" );
-			CHECK( review.published == 1 && review.persisted == 1 && review.lastAudioNotChecked );
-			CHECK( result.notes.find( L"Warning: audio-verification details" ) != std::wstring::npos );
+			request.cues = &cues;
+			request.originalPcm = pcm.data();
+			request.originalSampleCount = pcm.size();
+			request.sourceTicks = 40'000'000ULL;
+			auto services = makeServices( sink );
+			services.verifyWithBuiltinWhisper = []( std::vector<VulkanOutputReview::Cue>&,
+				const float*, std::size_t, const std::vector<SpeechRegion>* )
+			{
+				AudioVerify::Report report;
+				report.tooBroken = true;
+				report.suspects = 1;
+				return report;
+			};
+			const auto result = VulkanOutputReview::run( request, services );
+			CHECK( SUCCEEDED( result.status ) && result.requiresBuiltinFallback );
+			CHECK( result.fallbackReason == L"repeating Vulkan subtitles, too many to repair from the audio" );
+			CHECK( sink.published == 1 && sink.persisted == 1 );
 		}
 
-		// Unresolved repeated text falls back only when the repeat guard still sees a loop.
+		// Each explicit unresolved/decoder failure status is persisted even when
+		// the established repeated-subtitle predicate requires built-in fallback.
+		for( int kind = 0; kind != 2; ++kind )
 		{
+			ReviewSink sink;
 			auto cues = repeatedCues();
-			VulkanAudioVerification::Request request;
+			std::vector<float> pcm( 16000, 0.25f );
+			VulkanOutputReview::Request request;
 			request.enabled = true;
-			request.sourceTicks = 30'000'000;
-			request.wavPath = L"source.wav";
-			int verifies = 0, stages = 0;
-			ReviewSink review;
-			VulkanAudioVerification::Services services;
-			services.readWavSamples = [&]( const std::wstring&, std::vector<float>& loaded )
+			request.cues = &cues;
+			request.originalPcm = pcm.data();
+			request.originalSampleCount = pcm.size();
+			request.sourceTicks = 40'000'000ULL;
+			auto services = makeServices( sink );
+			services.verifyWithBuiltinWhisper = [kind]( std::vector<VulkanOutputReview::Cue>&,
+				const float*, std::size_t, const std::vector<SpeechRegion>* )
 			{
-				loaded = pcm;
+				AudioVerify::Report report;
+				report.suspects = 1;
+				if( kind == 0 ) report.decoderUnavailable = true;
+				else report.unresolved = true;
+				return report;
+			};
+			const auto result = VulkanOutputReview::run( request, services );
+			CHECK( SUCCEEDED( result.status ) && result.requiresBuiltinFallback );
+			CHECK( sink.published == 1 && sink.persisted == 1 );
+		}
+
+		// If audio cannot be loaded, publish and persist the skipped audit before
+		// falling back for repeated subtitles, matching the prior behavior.
+		{
+			ReviewSink sink;
+			auto cues = repeatedCues();
+			VulkanOutputReview::Request request;
+			request.enabled = true;
+			request.cues = &cues;
+			const std::wstring missingAudioPath = L"missing-audio.wav";
+			request.wavPath = &missingAudioPath;
+			request.sourceTicks = 40'000'000ULL;
+			auto services = makeServices( sink );
+			services.loadWavSamples = []( const std::wstring&, std::vector<float>& ) { return E_FAIL; };
+			const auto result = VulkanOutputReview::run( request, services );
+			CHECK( SUCCEEDED( result.status ) && result.requiresBuiltinFallback );
+			CHECK( sink.published == 1 && sink.persisted == 1 );
+			CHECK( !sink.hadPcm && sink.lastReport.audioNotChecked );
+			CHECK( result.summaryUtf8.find( "audio could not be loaded" ) != std::string::npos );
+		}
+
+		// Load the WAV only when no reusable decoded PCM exists; the loaded buffer
+		// remains alive through verification and synchronous review publication.
+		{
+			ReviewSink sink;
+			auto cues = repeatedCues();
+			std::vector<float> loaded( 16000, 0.25f );
+			VulkanOutputReview::Request request;
+			request.enabled = true;
+			request.cues = &cues;
+			const std::wstring inputPath = L"input.wav";
+			request.wavPath = &inputPath;
+			request.sourceTicks = 40'000'000ULL;
+			auto services = makeServices( sink );
+			int loads = 0;
+			services.loadWavSamples = [&]( const std::wstring&, std::vector<float>& samples )
+			{
+				++loads;
+				samples = loaded;
 				return S_OK;
 			};
-			services.verify = [&]( std::vector<VulkanCli::Cue>&, const float* audio,
-				std::size_t count, const std::vector<SpeechRegion>* )
+			services.verifyWithBuiltinWhisper = []( std::vector<VulkanOutputReview::Cue>&,
+				const float* audio, std::size_t count, const std::vector<SpeechRegion>* )
 			{
-				++verifies;
-				CHECK( audio != nullptr && count == pcm.size() && audio[0] == pcm[0] );
+				CHECK( audio != nullptr && count == 16000 );
 				AudioVerify::Report report;
 				report.suspects = 1;
-				report.unresolved = true;
+				report.kept = 1;
 				return report;
 			};
-			services.hasRepeatingCues = []( const std::vector<VulkanCli::Cue>& ) { return true; };
-			services.onVerifying = [&] { ++stages; };
-			services.review = &review;
-			VulkanAudioVerification::Result result;
-			CHECK( VulkanAudioVerification::run( cues, request, services, result ) == S_OK );
-			CHECK( result.fallback );
-			CHECK( result.fallbackReason == L"repeating Vulkan subtitles, which could not be re-decoded from the audio" );
-			CHECK( verifies == 1 && stages == 1 && review.published == 1 && review.persisted == 0 );
+			const auto result = VulkanOutputReview::run( request, services );
+			CHECK( SUCCEEDED( result.status ) && !result.requiresBuiltinFallback );
+			CHECK( loads == 1 && sink.published == 1 && sink.persisted == 1 );
+			CHECK( sink.hadPcm && sink.sampleCount == loaded.size() );
+			CHECK( sink.firstSample == loaded[0] );
 		}
 
-		// An unresolved report without a remaining repeat does not trigger built-in fallback.
+		// AudioVerify may flag an alternating repeated cycle that the established
+		// Vulkan repeat guard does not classify as a full-file fallback. Preserve
+		// that narrower fallback policy even when the audio report is unresolved.
 		{
-			auto cues = repeatedCues();
-			VulkanAudioVerification::Request request;
+			ReviewSink sink;
+			std::vector<VulkanOutputReview::Cue> cues;
+			const std::string first = "First completely different line";
+			const std::string second = "Another unique spoken line";
+			for( std::uint64_t i = 0; i < 6; ++i )
+				cues.push_back( { i * 10'000'000ULL, ( i + 1 ) * 10'000'000ULL,
+					i % 2 == 0 ? first : second } );
+			CHECK( !VulkanCli::repeating( cues ) );
+			std::vector<float> pcm( 16000, 0.125f );
+			VulkanOutputReview::Request request;
 			request.enabled = true;
-			request.sourceTicks = 30'000'000;
+			request.cues = &cues;
 			request.originalPcm = pcm.data();
 			request.originalSampleCount = pcm.size();
-			ReviewSink review;
-			VulkanAudioVerification::Services services;
-			services.verify = []( std::vector<VulkanCli::Cue>&, const float*, std::size_t,
-				const std::vector<SpeechRegion>* )
+			request.sourceTicks = 60'000'000ULL;
+			auto services = makeServices( sink );
+			services.verifyWithBuiltinWhisper = []( std::vector<VulkanOutputReview::Cue>&,
+				const float*, std::size_t, const std::vector<SpeechRegion>* )
 			{
 				AudioVerify::Report report;
-				report.suspects = 1;
+				report.tooBroken = true;
 				report.unresolved = true;
+				report.suspects = 1;
 				return report;
 			};
-			services.hasRepeatingCues = []( const std::vector<VulkanCli::Cue>& ) { return false; };
-			services.review = &review;
-			VulkanAudioVerification::Result result;
-			CHECK( VulkanAudioVerification::run( cues, request, services, result ) == S_OK );
-			CHECK( !result.fallback && review.published == 1 && review.persisted == 1 );
+			const auto result = VulkanOutputReview::run( request, services );
+			CHECK( SUCCEEDED( result.status ) && !result.requiresBuiltinFallback );
+			CHECK( sink.published == 1 && sink.persisted == 1 );
 		}
 
-		// Cancellation during re-decode suppresses review publication and fallback.
+		// No suspects means no audio I/O, decoder, stage callback or review side effect.
 		{
-			auto cues = repeatedCues();
-			VulkanAudioVerification::Request request;
+			ReviewSink sink;
+			std::vector<VulkanOutputReview::Cue> cues{ { 0, 10'000'000ULL, "ordinary sentence" } };
+			VulkanOutputReview::Request request;
 			request.enabled = true;
-			request.sourceTicks = 30'000'000;
+			request.cues = &cues;
+			request.sourceTicks = 10'000'000ULL;
+			auto services = makeServices( sink );
+			int work = 0;
+			services.loadWavSamples = [&]( const std::wstring&, std::vector<float>& ) { ++work; return E_FAIL; };
+			services.verifyWithBuiltinWhisper = [&]( std::vector<VulkanOutputReview::Cue>&,
+				const float*, std::size_t, const std::vector<SpeechRegion>* )
+			{
+				++work;
+				return AudioVerify::Report{};
+			};
+			const auto result = VulkanOutputReview::run( request, services );
+			CHECK( SUCCEEDED( result.status ) && work == 0 );
+			CHECK( sink.published == 0 && sink.persisted == 0 );
+		}
+
+		// Source-timeline remapping belongs to the output coordinator and remains
+		// active even when optional audio verification is disabled.
+		{
+			ReviewSink sink;
+			std::vector<VulkanOutputReview::Cue> cues{ { 0, 10'000'000ULL, "ordinary sentence" } };
+			const std::vector<VadPlan::Chunk> timeline{ { 16000, 0, 32000 } };
+			VulkanOutputReview::Request request;
+			request.enabled = false;
+			request.cues = &cues;
+			request.vadTimeline = &timeline;
+			request.sourceTicks = 30'000'000ULL;
+			auto services = makeServices( sink );
+			const auto result = VulkanOutputReview::run( request, services );
+			CHECK( SUCCEEDED( result.status ) );
+			CHECK( cues[0].begin == 10'000'000ULL && cues[0].end == 20'000'000ULL );
+			CHECK( sink.published == 0 && sink.persisted == 0 );
+		}
+
+		// Cancellation before review suppresses file reads, decoding and publication.
+		{
+			ReviewSink sink;
+			auto cues = repeatedCues();
+			VulkanOutputReview::Request request;
+			request.enabled = true;
+			request.cues = &cues;
+			request.sourceTicks = 40'000'000ULL;
+			auto services = makeServices( sink );
+			int work = 0;
+			services.cancellationRequested = [] { return true; };
+			services.loadWavSamples = [&]( const std::wstring&, std::vector<float>& ) { ++work; return E_FAIL; };
+			const auto result = VulkanOutputReview::run( request, services );
+			CHECK( SUCCEEDED( result.status ) && result.cancelled );
+			CHECK( work == 0 && sink.published == 0 && sink.persisted == 0 );
+		}
+
+		// A decoder cancellation is not published as a completed review.
+		{
+			ReviewSink sink;
+			auto cues = repeatedCues();
+			std::vector<float> pcm( 16000, 0.125f );
+			VulkanOutputReview::Request request;
+			request.enabled = true;
+			request.cues = &cues;
 			request.originalPcm = pcm.data();
 			request.originalSampleCount = pcm.size();
-			ReviewSink review;
-			VulkanAudioVerification::Services services;
-			services.verify = []( std::vector<VulkanCli::Cue>&, const float*, std::size_t,
-				const std::vector<SpeechRegion>* )
+			request.sourceTicks = 40'000'000ULL;
+			auto services = makeServices( sink );
+			services.verifyWithBuiltinWhisper = []( std::vector<VulkanOutputReview::Cue>&,
+				const float*, std::size_t, const std::vector<SpeechRegion>* )
 			{
 				AudioVerify::Report report;
 				report.cancelled = true;
 				return report;
 			};
-			services.hasRepeatingCues = []( const std::vector<VulkanCli::Cue>& ) { return true; };
-			services.review = &review;
-			VulkanAudioVerification::Result result;
-			CHECK( VulkanAudioVerification::run( cues, request, services, result ) == S_OK );
-			CHECK( result.cancelled && !result.fallback );
-			CHECK( review.published == 0 && review.persisted == 0 );
+			const auto result = VulkanOutputReview::run( request, services );
+			CHECK( SUCCEEDED( result.status ) && result.cancelled );
+			CHECK( sink.published == 0 && sink.persisted == 0 );
 		}
-		// Cancellation arriving during the source-WAV read stops before the verifier.
-		{
-			auto cues = repeatedCues();
-			VulkanAudioVerification::Request request;
-			request.enabled = true;
-			request.sourceTicks = 30'000'000;
-			request.wavPath = L"source.wav";
-			bool cancelled = false;
-			int verifies = 0;
-			ReviewSink review;
-			VulkanAudioVerification::Services services;
-			services.readWavSamples = [&]( const std::wstring&, std::vector<float>& loaded )
-			{
-				loaded = pcm;
-				cancelled = true;
-				return S_OK;
-			};
-			services.cancellationRequested = [&] { return cancelled; };
-			services.verify = [&]( std::vector<VulkanCli::Cue>&, const float*, std::size_t,
-				const std::vector<SpeechRegion>* )
-			{
-				++verifies;
-				return AudioVerify::Report{};
-			};
-			services.hasRepeatingCues = []( const std::vector<VulkanCli::Cue>& ) { return true; };
-			services.review = &review;
-			VulkanAudioVerification::Result result;
-			CHECK( VulkanAudioVerification::run( cues, request, services, result ) == S_OK );
-			CHECK( result.cancelled && !result.fallback );
-			CHECK( verifies == 0 && review.published == 0 && review.persisted == 0 );
-		}
-
-		// The actual legacy Vulkan repeat predicate, not the broader audio-suspect scan,
-		// remains the gate for switching engines after an unresolved verification.
-		{
-			std::vector<VulkanCli::Cue> cues;
-			for( std::uint64_t i = 0; i < 4; ++i )
-			{
-				VulkanCli::Cue cue;
-				cue.begin = i * 10'000'000;
-				cue.end = cue.begin + 5'000'000;
-				cue.text = "This is a repeated subtitle line.";
-				cues.push_back( std::move( cue ) );
-			}
-			VulkanAudioVerification::Request request;
-			request.enabled = true;
-			request.sourceTicks = 40'000'000;
-			request.originalPcm = pcm.data();
-			request.originalSampleCount = pcm.size();
-			ReviewSink review;
-			VulkanAudioVerification::Services services;
-			services.verify = []( std::vector<VulkanCli::Cue>&, const float*, std::size_t,
-				const std::vector<SpeechRegion>* )
-			{
-				AudioVerify::Report report;
-				report.suspects = 1;
-				report.unresolved = true;
-				return report;
-			};
-			services.hasRepeatingCues = []( const std::vector<VulkanCli::Cue>& values )
-			{
-				return VulkanCli::repeating( values );
-			};
-			services.review = &review;
-			VulkanAudioVerification::Result result;
-			CHECK( VulkanAudioVerification::run( cues, request, services, result ) == S_OK );
-			CHECK( result.fallback );
-			CHECK( review.published == 1 && review.persisted == 0 );
-		}
-
 	}
 
 	void testVulkanExecutionHost( const TempDirectory& temp )
@@ -1583,6 +1686,176 @@ namespace
 			abandonedJobAudioDirectory = abandonedJobHost.audioInputWorkspacePath();
 		}
 		CHECK( GetFileAttributesW( abandonedJobAudioDirectory.c_str() ) == INVALID_FILE_ATTRIBUTES );
+	}
+
+	void testVulkanOutputCoordinatorIntegration( const TempDirectory& temp )
+	{
+		using namespace WhisperDesktop;
+		const std::wstring wavPath = temp.file( L"output-coordinator-input.wav" );
+		const std::wstring modelPath = temp.file( L"output-coordinator-model.bin" );
+		const std::wstring executablePath = temp.file( L"output-coordinator-vulkan.exe" );
+		CHECK( createTestWav( wavPath, 100 ) );
+		CHECK( writeFile( modelPath, "output coordinator model" ) );
+		CHECK( writeFile( executablePath, "output coordinator executable" ) );
+
+		const std::string repeatedSrt =
+			"1\n00:00:00,000 --> 00:00:01,000\nA repeated subtitle segment\n\n"
+			"2\n00:00:01,000 --> 00:00:02,000\nA repeated subtitle segment\n\n"
+			"3\n00:00:02,000 --> 00:00:03,000\nA repeated subtitle segment\n\n"
+			"4\n00:00:03,000 --> 00:00:04,000\nA repeated subtitle segment\n\n";
+		const std::string ordinarySrt = "1\n00:00:01,000 --> 00:00:02,000\nA single ordinary sentence\n\n";
+		auto executeSrt = [&]( const std::string& srt, std::uint64_t jobId )
+		{
+			VulkanExecutionRequest request;
+			request.wavPath = wavPath;
+			request.sourcePath = wavPath;
+			request.modelPath = modelPath;
+			request.finalOutputPath = temp.file( L"output-coordinator-final-" + std::to_wstring( jobId ) + L".srt" );
+			request.executablePath = executablePath;
+			request.workingDirectory = temp.path + L"\\";
+			request.outputPath = temp.file( L"output-coordinator-" + std::to_wstring( jobId ) + L".srt" );
+			request.options.executable = executablePath;
+			request.options.model = modelPath;
+			request.options.input = wavPath;
+			request.options.outputPrefix = L"coordinator";
+			request.options.language = "en";
+			request.options.device = 0;
+			request.maximumChunkTicks = 600 * Chunking::ticksPerSecond;
+			request.overlapTicks = 10 * Chunking::ticksPerSecond;
+			request.jobId = jobId;
+
+			VulkanExecutionServices executionServices;
+			executionServices.releaseWhisperModel = [] { return S_OK; };
+			executionServices.restoreWhisperModel = [] { return S_OK; };
+			executionServices.runProcess = []( const std::wstring&, const std::wstring&,
+				const CancellationToken& cancellation, std::uint32_t& exitCode,
+				const VulkanEngineProcess::LineHandler& onLine ) -> std::int32_t
+			{
+				CHECK( !cancellation.requested() );
+				CHECK( onLine( "mock Vulkan process completed" ) );
+				exitCode = 0;
+				return S_OK;
+			};
+			executionServices.readOutput = [srt]( const std::wstring&, std::string& contents ) -> std::int32_t
+			{
+				contents = srt;
+				return S_OK;
+			};
+			VulkanExecutionHost host;
+			std::atomic<bool> cancel{ false };
+			return host.execute( request, CancellationToken( cancel ), executionServices );
+		};
+
+		// This is an integration path: the real job-scoped execution host runs the
+		// process adapter and parses SRT before the output coordinator sees the cues.
+		VulkanExecutionResult repeatedExecution = executeSrt( repeatedSrt, 9201 );
+		CHECK( !repeatedExecution.chunkedInput );
+		CHECK( repeatedExecution.processCode == S_OK && repeatedExecution.outputCode == S_OK );
+		CHECK( repeatedExecution.cues.size() == 4 );
+		CHECK( VulkanCli::repeating( repeatedExecution.cues ) );
+
+		struct ReviewSink final : ITranscriptionReviewServices
+		{
+			int published = 0, persisted = 0;
+			HRESULT persistResult = E_ACCESSDENIED;
+			std::vector<int> order;
+			void publishVerificationReview( const AudioVerify::Report&, const float*, std::size_t ) noexcept override
+			{
+				++published; order.push_back( 1 );
+			}
+			void publishUncertainIntervals( const Whisper::sTimeInterval*, std::uint32_t,
+				const float*, std::size_t ) noexcept override { }
+			HRESULT persistAuditReport( const AudioVerify::Report& ) noexcept override
+			{
+				++persisted; order.push_back( 2 ); return persistResult;
+			}
+		} reviewSink;
+
+		std::vector<float> originalPcm( 16000u * 100u, 0.125f );
+		std::vector<SpeechRegion> detectedSpeech;
+		const std::vector<VadPlan::Chunk> vadTimeline{ { 16000u * 10u, 0u, 16000u * 4u } };
+		VulkanOutputCoordinator::Request outputRequest;
+		outputRequest.format = VulkanOutputCoordinator::OutputFormat::SubRip;
+		outputRequest.verifyAudio = true;
+		outputRequest.sourceTicks = 100ULL * Chunking::ticksPerSecond;
+		outputRequest.mediaDuration = 100 * Chunking::ticksPerSecond;
+		outputRequest.wavPath = wavPath;
+		outputRequest.vadTimeline = &vadTimeline;
+		outputRequest.originalPcm = originalPcm.data();
+		outputRequest.originalSampleCount = originalPcm.size();
+		outputRequest.detectedSpeech = &detectedSpeech;
+		VulkanOutputCoordinator::Services outputServices;
+		int wavLoads = 0, verifies = 0, writes = 0;
+		outputServices.loadWavSamples = [&]( const std::wstring&, std::vector<float>& )
+		{
+			++wavLoads; return E_FAIL;
+		};
+		outputServices.verifyWithBuiltinWhisper = [&]( std::vector<VulkanOutputReview::Cue>& cues,
+			const float* pcm, std::size_t samples, const std::vector<SpeechRegion>* )
+		{
+			++verifies;
+			CHECK( pcm == originalPcm.data() && samples == originalPcm.size() );
+			CHECK( !cues.empty() && cues[0].begin == 10ULL * Chunking::ticksPerSecond );
+			AudioVerify::Report report;
+			report.suspects = 1; report.tooBroken = true; report.unresolved = true;
+			return report;
+		};
+		outputServices.cancellationRequested = [] { return false; };
+		outputServices.reviewServices = &reviewSink;
+		outputServices.writeTranscript = [&]( const std::vector<VulkanOutputReview::Cue>&,
+			VulkanOutputCoordinator::OutputFormat ) { ++writes; return S_OK; };
+		VulkanOutputCoordinator::Result outputResult;
+		const HRESULT outputHr = VulkanOutputCoordinator::run(
+			repeatedExecution, outputRequest, outputServices, outputResult );
+		CHECK( outputHr == S_FALSE );
+		CHECK( outputResult.disposition == VulkanOutputCoordinator::Disposition::UseBuiltin );
+		CHECK( !outputResult.usedVulkan && outputResult.skipReason.find( L"too many to repair" ) != std::wstring::npos );
+		CHECK( outputResult.skipReason.find( L"could not be written" ) != std::wstring::npos );
+		CHECK( wavLoads == 0 && verifies == 1 && writes == 0 );
+		CHECK( reviewSink.published == 1 && reviewSink.persisted == 1 );
+		CHECK( reviewSink.order.size() == 2 && reviewSink.order[0] == 1 && reviewSink.order[1] == 2 );
+
+		// audioVerify=0 retains the text-only repeat guard and never calls verification or the writer.
+		VulkanExecutionResult textOnlyExecution = executeSrt( repeatedSrt, 9202 );
+		VulkanOutputCoordinator::Request textOnlyRequest = outputRequest;
+		textOnlyRequest.verifyAudio = false;
+		textOnlyRequest.vadTimeline = nullptr;
+		VulkanOutputCoordinator::Services textOnlyServices;
+		int textOnlyWrites = 0;
+		textOnlyServices.writeTranscript = [&]( const std::vector<VulkanOutputReview::Cue>&,
+			VulkanOutputCoordinator::OutputFormat ) { ++textOnlyWrites; return S_OK; };
+		VulkanOutputCoordinator::Result textOnlyResult;
+		CHECK( VulkanOutputCoordinator::run( textOnlyExecution, textOnlyRequest,
+			textOnlyServices, textOnlyResult ) == S_FALSE );
+		CHECK( textOnlyResult.skipReason == L"repeating Vulkan subtitles" && textOnlyWrites == 0 );
+
+		// Cancellation wins over a repeat fallback.
+		textOnlyExecution.stopped = true;
+		VulkanOutputCoordinator::Result cancelledResult;
+		CHECK( VulkanOutputCoordinator::run( textOnlyExecution, textOnlyRequest,
+			textOnlyServices, cancelledResult ) == S_OK );
+		CHECK( cancelledResult.disposition == VulkanOutputCoordinator::Disposition::Cancelled );
+
+		// Writer HRESULTs are propagated unchanged, while the result still records the Vulkan backend.
+		VulkanExecutionResult ordinaryExecution = executeSrt( ordinarySrt, 9203 );
+		VulkanOutputCoordinator::Request ordinaryRequest;
+		ordinaryRequest.format = VulkanOutputCoordinator::OutputFormat::SubRip;
+		ordinaryRequest.verifyAudio = false;
+		ordinaryRequest.sourceTicks = 100ULL * Chunking::ticksPerSecond;
+		ordinaryRequest.mediaDuration = 100 * Chunking::ticksPerSecond;
+		VulkanOutputCoordinator::Services writerFailureServices;
+		int failedWrites = 0;
+		writerFailureServices.writeTranscript = [&]( const std::vector<VulkanOutputReview::Cue>&,
+			VulkanOutputCoordinator::OutputFormat ) { ++failedWrites; return E_ACCESSDENIED; };
+		VulkanOutputCoordinator::Result writerFailure;
+		CHECK( VulkanOutputCoordinator::run( ordinaryExecution, ordinaryRequest,
+			writerFailureServices, writerFailure ) == E_ACCESSDENIED );
+		CHECK( writerFailure.disposition == VulkanOutputCoordinator::Disposition::Failed );
+		CHECK( writerFailure.usedVulkan && writerFailure.outputUnits == 1 && failedWrites == 1 );
+		CHECK( VulkanOutputCoordinator::requiresBuiltinOutput(
+			VulkanOutputCoordinator::OutputFormat::SubRipWords ) );
+		CHECK( !VulkanOutputCoordinator::requiresBuiltinOutput(
+			VulkanOutputCoordinator::OutputFormat::None ) );
 	}
 
 	void testVulkanAudioInputHost( const TempDirectory& temp )
@@ -1845,8 +2118,9 @@ int main( int argc, char** argv )
 		testChunkRestartLifecycle( temp );
 		testVulkanChunkRunnerLifecycle( temp );
 		testVulkanExecutionHost( temp );
+			testVulkanOutputCoordinatorIntegration( temp );
 		testTranscriptionReviewHost( temp );
-		testVulkanAudioVerificationHost();
+		testVulkanOutputReviewCoordinator();
 		testVulkanAudioPreparation();
 		testVulkanAudioInputHost( temp );
 		testWindowsShortPath( temp );

@@ -89,8 +89,6 @@ Examples/WhisperDesktop/WhisperCppVulkanEngine.h
 Examples/WhisperDesktop/WhisperDesktop.cpp
 Examples/WhisperDesktop/WhisperDesktop.rc
 Examples/WhisperDesktop/WhisperDesktop.vcxproj
-Examples/WhisperDesktop/WhisperDesktop.vcxproj
-Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 Examples/WhisperDesktop/WindowsEngineBinaryLocator.h
 Examples/WhisperDesktop/WindowsEngineManifest.h
@@ -108,7 +106,6 @@ Tools/DtwScoreLayoutTests/DtwScoreLayoutTests.vcxproj
 Tools/PortableTests/AudioVerifyTests.h
 Tools/PortableTests/EngineManifestTests.cpp
 Tools/PortableTests/main.cpp
-Tools/PortableTests/ManagementLayerTests.cpp
 Tools/PortableTests/ManagementLayerTests.cpp
 Tools/PortableTests/Stage3Tests.cpp
 Tools/SerializerBenchmark/main.cpp
@@ -168,5 +165,6 @@ Examples/WhisperDesktop/VulkanExecutionHost.h
 Examples/WhisperDesktop/VulkanAudioPreparation.h
 Examples/WhisperDesktop/VulkanAudioInputHost.h
 Examples/WhisperDesktop/TranscriptionReviewHost.h
-Examples/WhisperDesktop/VulkanAudioVerificationHost.h
 Examples/WhisperDesktop/TranscriptionReviewServices.h
+Examples/WhisperDesktop/VulkanOutputReview.h
+Examples/WhisperDesktop/VulkanOutputCoordinator.h

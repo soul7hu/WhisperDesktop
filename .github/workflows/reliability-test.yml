@@ -293,7 +293,7 @@ jobs:
                 git -C $env:GITHUB_WORKSPACE worktree add --detach $repairWorktree "refs/remotes/origin/$branchName"
                 if ($LASTEXITCODE -ne 0) { throw "Could not create isolated Patch 88 repair worktree for attempt $attempt." }
                 $worktreeCreated = $true
-          
+
                 $branchGeneratedPatch = Join-Path $env:RUNNER_TEMP ("patch88-branch-{0}-{1}.patch" -f $env:GITHUB_RUN_ID, $attempt)
                 $branchGenerationReport = Join-Path $evidenceDir ("patch88-branch-generation-{0}.json" -f $attempt)
                 $branchManifest = Join-Path $repairWorktree 'patches\88-builtin-directcompute-readiness-evidence.patch'
@@ -356,7 +356,7 @@ jobs:
           else {
             Write-Warning 'This is not a push or branch workflow_dispatch event; no branch write will be attempted. The event-generated Patch 88 will still be replayed.'
           }
-          
+
           # Replay the patch generated from this run's event SHA, never the latest branch tip.
           Copy-Item $generatedPatch (Join-Path $patchDir '88-generated-for-event-sha.patch') -Force
           Copy-Item $generatedPatch (Join-Path $evidenceDir '88-generated-from-event-sha.patch') -Force
@@ -366,7 +366,7 @@ jobs:
             Write-Host 'Committed Patch 88 matches the exact event checkout.'
             Apply-Patch 'patches/88-builtin-directcompute-readiness-evidence.patch'
           }
-          
+
           $eventCheckoutAfterRepair = (git -C $env:GITHUB_WORKSPACE rev-parse HEAD).Trim().ToLowerInvariant()
           if ($LASTEXITCODE -ne 0 -or $eventCheckoutAfterRepair -ne $eventCheckoutSha) {
             throw "Patch 88 repair moved the Reliability event checkout from $eventCheckoutSha to $eventCheckoutAfterRepair."
@@ -453,7 +453,7 @@ jobs:
           git apply --ignore-whitespace $generatedPatch92
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 92A.' }
           Write-Host 'Applied generated Patch 92A from the exact post-Patch-91 source tree.'
-          
+
           # Patch 92B extracts the shared WTL-free execution/commit lifecycle.
           $generatedPatch92B = Join-Path $env:RUNNER_TEMP 'patch92b-generated.patch'
           $generationReport92B = Join-Path $evidenceDir 'patch92b-generation-report.json'
@@ -551,6 +551,20 @@ jobs:
           git apply --ignore-whitespace $generatedPatch97
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 97.' }
           Write-Host 'Applied generated Patch 97 from the exact post-Patch-96 source tree.'
+
+          # Patch 98 consolidates Vulkan process results, VAD remapping,
+          # verification/review/audit and transcript publication behind one
+          # WTL-free output coordinator. It also removes the superseded helper.
+          $generatedPatch98 = Join-Path $env:RUNNER_TEMP 'patch98-generated.patch'
+          $generationReport98 = Join-Path $evidenceDir 'patch98-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\98-vulkan-output-coordinator.patch') --output $generatedPatch98 --report $generationReport98
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 98 from the exact post-Patch-97 source tree.' }
+          Copy-Item $generatedPatch98 (Join-Path $evidenceDir '98-generated-from-post97.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch98
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 98 does not apply to the clean post-Patch-97 worktree.' }
+          git apply --ignore-whitespace $generatedPatch98
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 98.' }
+          Write-Host 'Applied generated Patch 98 from the exact post-Patch-97 source tree.'
 
 
 

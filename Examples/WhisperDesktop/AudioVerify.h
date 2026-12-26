@@ -541,6 +541,7 @@ namespace WhisperDesktop { namespace AudioVerify
 			std::string detail()const
 			{
 				std::string s=summary()+"\n";char b[600];std::snprintf(b,sizeof b,"%zu re-decodes (%zu failed), %.0f s of audio decoded\n",decodes,failedDecodes,decodedSeconds);s+=b;
+				if(!statusReason.empty())s+="Status: "+statusReason+"\n";
 				for(const Entry& e:entries){std::snprintf(b,sizeof b,"\n[%s --> %s] loop: %s\n  text agreement %.2f, audio distance ratio %.2f, mean token probability %.2f, %d decode attempt(s)\n  %s\n",clock(e.suspect.begin).c_str(),clock(e.suspect.end).c_str(),verdictName(e.verdict),e.textSimilarity,e.audioRatio,e.meanProbability,e.attempts,e.reason.c_str());s+=b;if(!e.before.empty())s+="  before: "+e.before+"\n";if(!e.after.empty())s+="  heard:  "+e.after+"\n";}
 				return s;
 			}
