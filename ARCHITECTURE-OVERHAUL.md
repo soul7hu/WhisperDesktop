@@ -1788,3 +1788,22 @@ Paired validation passed on exact SHA `ed92b57e162e9bb5205d4096b3cfbba0ec62002b`
 No physical GPU or real-audio smoke test is implied.
 
 Next: route the remaining full-file and VAD executor cancellation/progress/event plumbing through this host contract, preserving the existing callback router and progress tick semantics. Then define separate host contracts for audio review/report publication and transcript writing. 92C remains blocked.
+
+
+## December 26, 2026 — Built-in execution host-service migration accepted
+
+The first host-service contract is now used by the execution components, not merely declared. `IBuiltinWhisperHostServices` supplies:
+- Model reload and an owned COM model reference.
+- Cancellation query and the cancellation atomic used by Silero.
+- Existing `IEngineExecutionEvents` router access.
+- The Whisper progress callback and progress-tick storage.
+- Neutral built-in stage notifications.
+
+`BuiltinWhisperSession` obtains the model through the host. `BuiltinVadExecutor` obtains cancellation and progress state through the host. `BuiltinWhisperFullFileExecutor` obtains the streamed progress callback/user-data and word-level progress ticks through the host. `BuiltinWhisperAudioVerifier` obtains cancellation through the same contract. `TranscribeDlg` implements the adapter; UI stage mapping remains inside it. The Vulkan path still uses its existing orchestration and only uses the host contract when invoking the shared verifier.
+
+Paired validation passed on exact SHA `69c15bf0c68eb42dec6e10b8ed71259f737130a2`:
+- Reliability #681 (`51880185845`): **success** — portable ASan/UBSan, clean replay/source parity, Windows x64 test build, DTW regression tests, ATL lifetime smoke test and both optional Vulkan CLI builds.
+- Build Examples #301 (`51880185848`): **success** — Windows Release x64 app, both optional Vulkan CLI builds and release packaging.
+No physical GPU or real-audio smoke test is implied.
+
+Next bounded slice: define separate WTL-free host contracts for audio-review/uncertain-interval publication and audit sidecar persistence, then extract the remaining SubRipWords writer/host output seam without changing DTW word-boundary behavior or output transaction ownership. 92C remains blocked.

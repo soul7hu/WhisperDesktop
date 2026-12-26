@@ -1847,3 +1847,16 @@ Accepted SHA: `ed92b57e162e9bb5205d4096b3cfbba0ec62002b`.
 - This validates the first host-service contract and its dialog adapter at CI level only. No physical GPU or real-audio smoke test is claimed.
 
 Next: route the remaining VAD/full-file executor cancellation, progress and callback plumbing through `IBuiltinWhisperHostServices`; then define separate contracts for audio-review/report publication and transcript output. 92C remains blocked.
+
+
+## December 26, 2026 — Built-in host-service migration validation
+
+Accepted SHA: `69c15bf0c68eb42dec6e10b8ed71259f737130a2`.
+
+- Reliability #681 (`51880185845`): **success** — portable ASan/UBSan, clean patch replay/source parity, Windows x64 test build, DTW regression tests, ATL lifetime smoke test and both optional Vulkan CLI builds.
+- Build Examples #301 (`51880185848`): **success** — Windows Release x64 app, classic whisper.cpp Vulkan, transcribe.cpp GGUF/Vulkan and release packaging.
+- Both workflows tested the exact same SHA.
+- The host-service contract is now wired through session setup, VAD cancellation/progress, full-file progress callback/ticks and verifier cancellation.
+- CI only; no physical GPU or real-audio smoke test is claimed.
+
+Next: define separate host contracts for audio-review/uncertain-interval publication and audit report persistence, then address the remaining SubRipWords writer seam while preserving DTW word timing and output transaction ownership. 92C remains blocked.

@@ -1837,3 +1837,24 @@ Paired validation on the exact same SHA:
 CI only; no physical GPU or real-audio test was performed.
 
 Next: migrate VAD/full-file executor cancellation and progress/event plumbing through this contract without changing callback semantics or progress ticks; then define distinct audio-review/report and transcript-output host services. Keep 92C blocked.
+
+
+## December 26, 2026 — Host-service plumbing migrated through the built-in executors
+
+Implementation SHA: `69c15bf0c68eb42dec6e10b8ed71259f737130a2`.
+
+The initial `IBuiltinWhisperHostServices` contract is now consumed by all three built-in execution components:
+- Session initialization reloads and acquires the model through the host.
+- VAD execution reads cancellation state/atomic and progress ticks from the host.
+- Full-file execution obtains the progress callback and callback-router user data from the host, and updates the host's word-level progress ticks.
+- Audio verification checks cancellation through the host contract.
+- `TranscribeDlg` implements the WTL adapter and maps neutral stages to existing UI stages.
+
+The callback router, cancellation-before-commit guard, COM result ownership, VAD fallback/reset policy, progress-tick calculations and streamed/full-file mode choice are preserved. Audio loading, review/report persistence, uncertain-interval publication, transcript writing and output transaction remain host-side.
+
+Paired exact-SHA validation:
+- Reliability #681 (`51880185845`): **success** — portable ASan/UBSan, clean replay/source parity, Windows x64 validation, DTW regressions, ATL lifetime smoke test and optional Vulkan CLI builds.
+- Build Examples #301 (`51880185848`): **success** — Windows Release x64 app, both optional Vulkan CLI builds and release ZIP packaging.
+- Both workflows passed on the exact same SHA `69c15bf0c68eb42dec6e10b8ed71259f737130a2`.
+
+No real-audio or physical-GPU validation is implied. Next: separate host contracts for review/report publication and transcript output; preserve DTW word-boundary resolution and keep the output transaction host-owned. 92C remains blocked.
