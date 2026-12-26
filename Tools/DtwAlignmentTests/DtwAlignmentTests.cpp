@@ -43,6 +43,7 @@ bool testWordCueGrouping()
 	struct OwnedCue { uint64_t begin, end; std::string text; };
 	auto collect=[](std::vector<OwnedCue>& out,const WordCueView& cue)
 		{out.push_back({cue.begin,cue.end,std::string(cue.text)});return true;};
+	auto fail=[](const char* why){std::printf("word cue regression: %s\\n",why);return false;};
 
 	sSegment segments[2]{};
 	segments[0].time.begin.ticks=100; segments[0].time.end.ticks=900;
@@ -61,49 +62,49 @@ bool testWordCueGrouping()
 	setToken(2," world",0.5f,400,700);
 	tokens[3].flags=Whisper::eTokenFlags::Special;
 	setToken(4,"!",0.2f,700,850);
-	setToken(5,"\xE6\x97\xA5",0.2f,1000,1300);
-	setToken(6,"\xE6\x9C\xAC",0.2f,1300,1600);
+	setToken(5,"\\xE6\\x97\\xA5",0.2f,1000,1300);
+	setToken(6,"\\xE6\\x9C\\xAC",0.2f,1300,1600);
 
 	std::vector<OwnedCue> cues;
-	if(!forEachWordCue(segments,2,tokens,[&](const WordCueView& cue){return collect(cues,cue);}))return false;
-	if(cues.size()!=5)return false;
+	if(!forEachWordCue(segments,2,tokens,[&](const WordCueView& cue){return collect(cues,cue);}))return fail("main iteration returned false");
+	if(cues.size()!=5){std::printf("observed cue count: %zu\\n",cues.size());return fail("expected five English/CJK cues");}
 	if(cues[0].text!="Hello"||cues[1].text!="world"||cues[2].text!="!"||
-		cues[3].text!="\xE6\x97\xA5"||cues[4].text!="\xE6\x9C\xAC")return false;
-	if(cues[0].begin!=100||cues[0].end!=400||cues[1].begin!=400||cues[1].end!=700)return false;
+		cues[3].text!="\\xE6\\x97\\xA5"||cues[4].text!="\\xE6\\x9C\\xAC"){
+		for(size_t i=0;i<cues.size();++i)std::printf("cue %zu text=[%s]\\n",i,cues[i].text.c_str());
+		return fail("word text grouping differs");
+	}
+	if(cues[0].begin!=100||cues[0].end!=400||cues[1].begin!=400||cues[1].end!=700)return fail("English DTW intervals differ");
 	if(cues[2].begin!=700||cues[2].end!=850||cues[3].begin!=1000||
-		cues[3].end!=1300||cues[4].begin!=1300||cues[4].end!=1600)return false;
+		cues[3].end!=1300||cues[4].begin!=1300||cues[4].end!=1600)return fail("CJK/punctuation DTW intervals differ");
 
-	// Leading spaces/tabs are omitted from text, but remain part of the word timing.
 	sSegment one{}; one.time.begin.ticks=0; one.time.end.ticks=1000; one.countTokens=2;
 	sToken leading[2]{};
-	leading[0].text=" \t"; leading[0].vlen=0.1f;
+	leading[0].text=" \\t"; leading[0].vlen=0.1f;
 	leading[0].time.begin.ticks=0; leading[0].time.end.ticks=100;
 	leading[0].timeDtwStart.ticks=0; leading[0].timeDtw.ticks=100;
 	leading[1].text="word"; leading[1].vlen=0.4f;
 	leading[1].time.begin.ticks=100; leading[1].time.end.ticks=500;
 	leading[1].timeDtwStart.ticks=100; leading[1].timeDtw.ticks=500;
 	std::vector<OwnedCue> leadingCues;
-	if(!forEachWordCue(&one,1,leading,[&](const WordCueView& cue){return collect(leadingCues,cue);}))return false;
+	if(!forEachWordCue(&one,1,leading,[&](const WordCueView& cue){return collect(leadingCues,cue);}))return fail("leading-space iteration returned false");
 	if(leadingCues.size()!=1||leadingCues[0].text!="word"||
-		leadingCues[0].begin!=0||leadingCues[0].end!=500)return false;
+		leadingCues[0].begin!=0||leadingCues[0].end!=500)return fail("leading-space grouping or DTW interval differs");
 
-	// Missing DTW and token intervals fall back to proportional segment timing.
 	leading[0].timeDtwStart.ticks=UINT64_MAX; leading[0].timeDtw.ticks=0;
 	leading[1].timeDtwStart.ticks=UINT64_MAX; leading[1].timeDtw.ticks=0;
 	leading[0].time.begin.ticks=leading[0].time.end.ticks=0;
 	leading[1].time.begin.ticks=leading[1].time.end.ticks=0;
 	leadingCues.clear();
-	if(!forEachWordCue(&one,1,leading,[&](const WordCueView& cue){return collect(leadingCues,cue);}))return false;
-	if(leadingCues.size()!=1||leadingCues[0].begin!=0||leadingCues[0].end!=1000)return false;
+	if(!forEachWordCue(&one,1,leading,[&](const WordCueView& cue){return collect(leadingCues,cue);}))return fail("fallback iteration returned false");
+	if(leadingCues.size()!=1||leadingCues[0].begin!=0||leadingCues[0].end!=1000)return fail("proportional fallback interval differs");
 
-	// Empty/invalid intervals are suppressed, and a failed sink stops immediately.
 	one.time.begin.ticks=one.time.end.ticks=0;
 	leadingCues.clear();
 	if(!forEachWordCue(&one,1,leading,[&](const WordCueView& cue){return collect(leadingCues,cue);})||
-		!leadingCues.empty())return false;
+		!leadingCues.empty())return fail("invalid interval was not suppressed");
 	one.time.end.ticks=1000;
 	int emitted=0;
-	if(forEachWordCue(&one,1,leading,[&](const WordCueView&){++emitted;return false;})||emitted!=1)return false;
+	if(forEachWordCue(&one,1,leading,[&](const WordCueView&){++emitted;return false;})||emitted!=1)return fail("sink failure did not stop after one cue");
 	return true;
 }
 
