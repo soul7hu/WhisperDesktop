@@ -32,6 +32,7 @@
 #include "JobWorkspace.h"
 #include "WavChunk.h"
 #include "AudioVerify.h"
+#include "BuiltinWhisperAudioVerifier.h"
 #include "TranscriptSerializer.h"
 #include "AudioReviewStorage.h"
 #include "OutputPath.h"
@@ -3019,125 +3020,6 @@ namespace
 		return S_OK;
 	}
 
-	// Re-decodes clips of the recording for WhisperDesktop::AudioVerify. One context serves all the clips:
-	// NoContext makes every runFull() forget the previous text, so a clip never inherits a loop.
-	class AuditDecoder
-	{
-		Whisper::iModel* const model;
-		const float* const pcm;
-		const size_t samples;
-		const uint32_t language;
-		const bool translate;
-		CComPtr<Whisper::iContext> context;
-
-	public:
-		AuditDecoder( Whisper::iModel* m, const float* p, size_t n, uint32_t lang, bool tr ) :
-			model( m ), pcm( p ), samples( n ), language( lang ), translate( tr ) { }
-
-		bool decode( uint64_t beginTicks, uint64_t endTicks, WhisperDesktop::AudioVerify::Candidate& out )
-		{
-			using namespace Whisper;
-			out = WhisperDesktop::AudioVerify::Candidate{};
-			try
-			{
-				const size_t first = (size_t)std::min<uint64_t>( beginTicks / 625, samples );
-				const size_t last = (size_t)std::min<uint64_t>( endTicks / 625, samples );
-				out.ok = true;
-				// Under half a second there is nothing to recognize
-				if( last <= first + vadAudioSampleRate / 2 )
-					return true;
-
-				CComPtr<iAudioBuffer> clip;
-				if( FAILED( WhisperDesktop::BuiltinWhisperAudioBuffer::create( pcm + first, last - first, 0, clip ) ) )
-					return false;
-				if( !context && ( model == nullptr || FAILED( model->createContext( &context ) ) ) )
-					return false;
-
-				sFullParams params{};
-				if( FAILED( context->fullDefaultParams( eSamplingStrategy::Greedy, &params ) ) )
-					return false;
-				params.language = language;
-				params.setFlag( eFullParamsFlags::NoContext );
-				params.setFlag( eFullParamsFlags::Translate, translate );
-				params.resetFlag( eFullParamsFlags::PrintRealtime );
-				if( context->runFull( params, clip ) != S_OK )
-					return false;
-
-				CComPtr<iTranscribeResult> result;
-				sTranscribeLength length{};
-				if( FAILED( context->getResults( eResultFlags::Tokens | eResultFlags::Timestamps, &result ) ) ||
-					FAILED( result->getSize( length ) ) )
-					return false;
-
-				// Times in the result start at the beginning of the clip
-				const uint64_t origin = (uint64_t)first * 625;
-				const sSegment* const segments = result->getSegments();
-				for( uint32_t i = 0; segments != nullptr && i < length.countSegments; i++ )
-				{
-					std::string text = segments[ i ].text ? segments[ i ].text : "";
-					const size_t a = text.find_first_not_of( " \t\r\n" );
-					if( a == std::string::npos )
-						continue;
-					text = text.substr( a, text.find_last_not_of( " \t\r\n" ) - a + 1 );
-					WhisperDesktop::AudioVerify::Cue cue;
-					cue.begin = origin + segments[ i ].time.begin.ticks;
-					cue.end = origin + segments[ i ].time.end.ticks;
-					cue.text = std::move( text );
-					out.cues.push_back( std::move( cue ) );
-				}
-				const sToken* const tokens = result->getTokens();
-				double sum = 0;
-				for( uint32_t i = 0; tokens != nullptr && i < length.countTokens; i++ )
-				{
-					if( ( tokens[ i ].flags & eTokenFlags::Special ) || !( tokens[ i ].probability >= 0.0f && tokens[ i ].probability <= 1.0f ) )
-						continue;
-					sum += tokens[ i ].probability;
-					out.tokens++;
-				}
-				out.meanProbability = out.tokens ? sum / (double)out.tokens : 0.0;
-				return true;
-			}
-			catch( const std::exception& )
-			{
-				return false;
-			}
-		}
-	};
-
-	// Check finished subtitles against the audio; `cues` are repaired in place.
-	// `speech` are the Silero detections when there are any, otherwise the loudness of the audio decides.
-	WhisperDesktop::AudioVerify::Report auditCues( std::vector<WhisperDesktop::VulkanCli::Cue>& cues, const float* pcm, size_t samples,
-		Whisper::iModel* model, uint32_t language, bool translate, const std::atomic<bool>& cancel,
-		const std::vector<WhisperDesktop::SpeechRegion>* speech )
-	{
-		using namespace WhisperDesktop::AudioVerify;
-		Report report;
-		try
-		{
-			// Loudness decides alone when there are no detections (or the recording is too flat for it);
-			// with both, a cue is called silent only if neither one hears speech
-			SpeechMap map = analyseEnergy( pcm, samples );
-			if( speech != nullptr && !speech->empty() )
-			{
-				const SpeechMap detected = fromRegions( *speech, samples );
-				map = map.reliable ? unionOf( map, detected ) : detected;
-			}
-			AuditDecoder decoder( model, pcm, samples, language, translate );
-			report = verify( cues, pcm, samples, map,
-				[ &decoder ]( uint64_t a, uint64_t b, Candidate& out ) { return decoder.decode( a, b, out ); },
-				[ &cancel ]() { return cancel.load( std::memory_order_relaxed ); } );
-		}
-		catch( ... )
-		{
-			// Any verifier failure must fail closed: keep the original cues and report the problem.
-			report = Report{};
-			report.decodes = report.failedDecodes = 1;
-			report.decoderUnavailable = true;
-			report.unresolved = true;
-			report.verificationFailed = true;
-		}
-		return report;
-	}
 
 	// Next to the subtitles: every suspicious span with what the audio said about it.
 	// Report-file errors are warnings; they never invalidate a successfully written transcript.
@@ -4401,7 +4283,7 @@ HRESULT TranscribeDlg::transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader
 		}
 
 		postJobStage( transcribeStageVerifyingAudio );
-		const auto report = auditCues( cues, pcm, samples, appState.model, transcribeArgs.language,
+		const auto report = WhisperDesktop::BuiltinWhisperAudioVerifier::auditCues( cues, pcm, samples, appState.model, transcribeArgs.language,
 			transcribeArgs.translate, transcribeArgs.cancelRequested, speech );
 		appendAudioReviewReport( transcribeArgs.audioReviewItems, transcribeArgs.audioReviewFolder,
 			transcribeArgs.jobId, report, pcm, samples );
