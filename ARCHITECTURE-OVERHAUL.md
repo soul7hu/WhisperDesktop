@@ -4,7 +4,9 @@
 
 This document is the consolidated architecture blueprint for the December 20–21, 2026
 WhisperDesktop audit and overhaul work. It is an implementation plan, not a claim that
-unimplemented work has been completed. The target is a modular application with clear
+unimplemented work has been completed.
+
+> Current source pointer (2026-12-26): latest source-code checkpoint 3e741c50458652fe44d5e87f77692c7c0ef10be5; the branch may have documentation-only descendants. Re-fetch the live branch before editing. See the latest EngineJobHost checkpoint in overhaul.md for current implementation and validation. The target is a modular application with clear
 management layers and a UI that lets the user select, configure, and control each supported
 transcription engine on demand.
 

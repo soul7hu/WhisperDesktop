@@ -4,7 +4,7 @@
 
 - Repository: `soul7hu/WhisperDesktop`
 - Branch: `test/reliability-patches`
-- Live HEAD at this handoff refresh: `17147ba535794e2e786f98e08440a1ca1a584f66` (parent `599c2d12a7996a2a96de2fc741bae149b3c3a643`).
+- Latest source-code checkpoint: `3e741c50458652fe44d5e87f77692c7c0ef10be5`. The branch tip has documentation-only descendants; re-fetch the live ref before editing. The old 17147ba pointer is historical and superseded by the latest live handoff at the end of this file.
 - The source branch retains all ancestors from `b3dbc971...` and `b17a3a70...`; do not reset, snapshot-rebuild or cherry-pick only the newest patch.
 
 ## Read before work

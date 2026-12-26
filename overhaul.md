@@ -10,7 +10,14 @@ This file is the required starting point for every WhisperDesktop overhaul sessi
 
 A paired pass means Reliability and Build Examples both complete successfully on the same exact commit SHA. A sanitizer-only success, a running/queued job, a cancelled run, or success on a different SHA is not a paired pass.
 
-## Live source checkpoint — December 26, 2026
+## Current source pointer — December 26, 2026
+
+Repository: soul7hu/WhisperDesktop
+Branch: test/reliability-patches
+Latest source-code checkpoint: 3e741c50458652fe44d5e87f77692c7c0ef10be5.
+The current branch tip may include documentation-only descendants; always fetch the live ref before editing. The older 17147ba checkpoint below is historical and superseded. The latest operational checkpoint is the final “Live checkpoint — Patch 88 safety and EngineJobHost” section at the end of this file.
+
+## Historical source checkpoint — December 26, 2026 (superseded)
 
 Repository: `soul7hu/WhisperDesktop`
 Branch: `test/reliability-patches`

@@ -3,7 +3,9 @@
 Last reconciled: 2026-12-26  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Last fully verified source commit: `17147ba535794e2e786f98e08440a1ca1a584f66` (Reliability #52007578256 + Build Examples #52007578215 both succeeded).
+Latest source-code checkpoint: 3e741c50458652fe44d5e87f77692c7c0ef10be5; branch tip may include documentation-only descendants, so re-fetch before editing.
+Last fully paired-verified source commit: ea8b6b0645aafde4f9a6cea4c79d61235b546346 (Reliability #52015909973 and Build Examples #52015909959 both succeeded).
+Current candidate 3e741c50 has passed the application build on both workflows and the portable ASan/UBSan suite, but optional-engine/package steps were still running at last inspection.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Live `master` is `b90dbff945b284460d75eb6087b29cd55e5d868c` and contains the v1.0.0 resource-version update; candidate version is also 1.0.0 and run #354 exact parity passed.
 
 This branch is a **test candidate**, not a stable release. `master` remains untouched.
