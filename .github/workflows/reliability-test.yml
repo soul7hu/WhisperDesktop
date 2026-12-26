@@ -463,7 +463,7 @@ jobs:
           # Patch 92B extracts the shared WTL-free execution/commit lifecycle.
           $generatedPatch92B = Join-Path $env:RUNNER_TEMP 'patch92b-generated.patch'
           $generationReport92B = Join-Path $evidenceDir 'patch92b-generation-report.json'
-          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\\92b-shared-transcription-runner.patch') --output $generatedPatch92B --report $generationReport92B
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\\92b-shared-transcription-runner.patch') --output $generatedPatch92B --report $generationReport92B
           if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 92B from the exact post-Patch-92A source tree.' }
           Copy-Item $generatedPatch92B (Join-Path $evidenceDir '92b-generated-from-post92a.patch') -Force
           git apply --ignore-whitespace --check $generatedPatch92B
@@ -591,7 +591,7 @@ jobs:
           # event-SHA worktrees, then applied before source parity is checked.
           $generatedPatch99 = Join-Path $env:RUNNER_TEMP 'patch99-generated.patch'
           $generationReport99 = Join-Path $evidenceDir 'patch99-generation-report.json'
-          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\\99-vulkan-chunk-failure-classification.patch') --output $generatedPatch99 --report $generationReport99
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\99-vulkan-chunk-failure-classification.patch') --output $generatedPatch99 --report $generationReport99
           if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 99 from the exact post-Patch-98 source tree.' }
           Copy-Item $generatedPatch99 (Join-Path $evidenceDir '99-generated-from-post98.patch') -Force
           git apply --ignore-whitespace --check $generatedPatch99
