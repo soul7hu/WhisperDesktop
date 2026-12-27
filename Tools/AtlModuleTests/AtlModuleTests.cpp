@@ -2795,32 +2795,35 @@ void testTranscriptionJobExecutionServicesFactory()
 	CComPtr<Whisper::iMediaFoundation> mediaFoundation;
 	mediaFoundation.Attach( rawMediaFoundation );
 
-	VulkanJobServices jobServices( model, CancellationToken( cancellationFlag ), nullptr, 12001, 1, false );
-	jobServices.setMediaFoundation( mediaFoundation );
-	VulkanExecutionHost vulkanExecutionHost;
-	EngineExecutionConfiguration configuration;
-	configuration.jobId = 12001;
-	configuration.inputPath = L"factory-audio.wav";
-	configuration.modelPath = L"factory-model.bin";
-	configuration.engineChoice = EngineChoice::BuiltinWhisper;
-	configuration.outputFormat = EngineOutputFormat::Text;
-	Observer observer;
-	auto services = TranscriptionJobExecutionServicesFactory::create(
-		configuration, jobServices.cancellationToken(), vulkanExecutionHost, jobServices,
-		observer, observer );
-	CHECK( services != nullptr );
-	CAtlFile output;
-	CHECK( services->execute( output ) == S_OK );
-	CHECK( rawMediaFoundation->openCalls == 1 );
-	CHECK( observer.prepared == 1 && observer.results == 1 );
-	CHECK( observer.preparationFailures == 0 && observer.exceptions == 0 && observer.plans == 0 );
-	CHECK( observer.cancelled && observer.outputUnits == 0 && services->outputUnits() == 0 );
-	CHECK( services->execute( output ) == E_UNEXPECTED );
+{
+		VulkanJobServices jobServices( model, CancellationToken( cancellationFlag ), nullptr, 12001, 1, false );
+		jobServices.setMediaFoundation( mediaFoundation );
+		VulkanExecutionHost vulkanExecutionHost;
+		EngineExecutionConfiguration configuration;
+		configuration.jobId = 12001;
+		configuration.inputPath = L"factory-audio.wav";
+		configuration.modelPath = L"factory-model.bin";
+		configuration.engineChoice = EngineChoice::BuiltinWhisper;
+		configuration.outputFormat = EngineOutputFormat::Text;
+		Observer observer;
+		auto services = TranscriptionJobExecutionServicesFactory::create(
+			configuration, jobServices.cancellationToken(), vulkanExecutionHost, jobServices,
+			observer, observer );
+		CHECK( services != nullptr );
+		CAtlFile output;
+		CHECK( services->execute( output ) == S_OK );
+		CHECK( rawMediaFoundation->openCalls == 1 );
+		CHECK( observer.prepared == 1 && observer.results == 1 );
+		CHECK( observer.preparationFailures == 0 && observer.exceptions == 0 && observer.plans == 0 );
+		CHECK( observer.cancelled && observer.outputUnits == 0 && services->outputUnits() == 0 );
+		CHECK( services->execute( output ) == E_UNEXPECTED );
 
-	reader.Release();
-	CHECK( readerDestroyed == 0 ); // The service owns the prepared reader until it is destroyed.
-	services.reset();
-	CHECK( readerDestroyed == 1 );
+		reader.Release();
+		CHECK( readerDestroyed == 0 ); // Prepared state and the job-scoped audio host both retain the reader.
+		services.reset();
+		CHECK( readerDestroyed == 0 ); // The job-scoped VulkanJobServices owner outlives the execution service.
+	}
+	CHECK( readerDestroyed == 1 ); // Releasing the job context releases the final audio-reader owner.
 }
 
 void testVulkanJobExecutionHost()
