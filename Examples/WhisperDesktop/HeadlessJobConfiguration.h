@@ -17,7 +17,7 @@ namespace WhisperDesktop
 		bool legacyVulkanEnabled = false;
 		std::uint32_t language = 0x6E65; // English, the GUI default.
 		bool translate = false;
-		EngineOutputFormat outputFormat = EngineOutputFormat::SubRip;
+		EngineOutputFormat outputFormat = EngineOutputFormat::None;
 		bool vadEnabled = false;
 		std::wstring vadModelPath;
 		bool verifyAudio = true;
@@ -71,7 +71,8 @@ namespace WhisperDesktop
 			selectedFormat = static_cast<EngineOutputFormat>( static_cast<std::uint8_t>( request.outputFormat ) + 1u );
 		if( request.outputMode == HeadlessJob::OutputMode::None )
 			selectedFormat = EngineOutputFormat::None;
-		if( static_cast<std::uint8_t>( selectedFormat ) > static_cast<std::uint8_t>( EngineOutputFormat::SubRipWords ) )
+		if( static_cast<std::uint8_t>( selectedFormat ) > static_cast<std::uint8_t>( EngineOutputFormat::SubRipWords ) ||
+			( request.outputMode == HeadlessJob::OutputMode::File && selectedFormat == EngineOutputFormat::None ) )
 			return { HeadlessConfigurationError::InvalidSavedFormat };
 
 		EngineExecutionConfiguration configuration;

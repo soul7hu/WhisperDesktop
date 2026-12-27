@@ -25,7 +25,7 @@ public:
 	~AppState();
 
 	// Setup the initial things
-	HRESULT startup();
+	HRESULT startup( bool headless = false );
 
 	HRESULT findModelSource();
 

@@ -65,6 +65,7 @@
     </ClInclude>
     <ClInclude Include="JobQueue.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="QueueDropPolicy.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="HeadlessWindowsPathValidation.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="HeadlessJobConfiguration.h"><Filter>Source Files</Filter></ClInclude>
     <ClInclude Include="HeadlessJobRequest.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="EngineExecutionEvents.h"><Filter>Header Files</Filter></ClInclude>

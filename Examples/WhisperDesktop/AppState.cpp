@@ -39,12 +39,12 @@ namespace
 	using Whisper::eModelImplementation;
 }
 
-HRESULT AppState::startup()
+HRESULT AppState::startup( bool headless )
 {
 	HRESULT hr = CoInitializeEx( nullptr, COINIT_MULTITHREADED );
 	if( FAILED( hr ) )
 	{
-		reportFatalError( "CoInitializeEx failed", hr );
+		if( !headless ) reportFatalError( "CoInitializeEx failed", hr );
 		return hr;
 	}
 	coInit = true;
@@ -53,44 +53,51 @@ HRESULT AppState::startup()
 	if( lss != ERROR_SUCCESS )
 	{
 		hr = HRESULT_FROM_WIN32( lss );
-		reportFatalError( "Unable to open the registry key", hr );
+		if( !headless ) reportFatalError( "Unable to open the registry key", hr );
 		return hr;
 	}
 
 	// Record the schema version without rewriting or deleting any existing preference.
 	loadSettings();
 
-	INITCOMMONCONTROLSEX init;
-	init.dwSize = sizeof( init );
-	init.dwICC = ICC_LINK_CLASS | ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES | ICC_TAB_CLASSES;
-	const BOOL icc = InitCommonControlsEx( &init );
-	if( !icc )
+	if( !headless )
 	{
-		reportFatalError( "InitCommonControlsEx failed", HRESULT_FROM_WIN32( GetLastError() ) );
-		return E_FAIL;
+		INITCOMMONCONTROLSEX init;
+		init.dwSize = sizeof( init );
+		init.dwICC = ICC_LINK_CLASS | ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES | ICC_TAB_CLASSES;
+		const BOOL icc = InitCommonControlsEx( &init );
+		if( !icc )
+		{
+			hr = HRESULT_FROM_WIN32( GetLastError() );
+			reportFatalError( "InitCommonControlsEx failed", hr );
+			return hr;
+		}
 	}
 
 	hr = initMediaFoundation( &mediaFoundation );
 	if( FAILED( hr ) )
 	{
-		reportFatalError( "Unable to initialize Media Foundation runtime", hr );
+		if( !headless ) reportFatalError( "Unable to initialize Media Foundation runtime", hr );
 		return hr;
 	}
 
-	hr = console.initialize();
-	if( FAILED( hr ) )
+	if( !headless )
 	{
-		reportFatalError( "Unable to initialize logging", hr );
-		return hr;
-	}
+		hr = console.initialize();
+		if( FAILED( hr ) )
+		{
+			reportFatalError( "Unable to initialize logging", hr );
+			return hr;
+		}
 
-	hr = CircleIndicator::registerClass();
-	if( FAILED( hr ) )
-	{
-		reportFatalError( "Unable to register custom controls", hr );
-		return hr;
+		hr = CircleIndicator::registerClass();
+		if( FAILED( hr ) )
+		{
+			reportFatalError( "Unable to register custom controls", hr );
+			return hr;
+		}
+		appIcon.LoadIcon( IDI_WHISPERDESKTOP );
 	}
-	appIcon.LoadIcon( IDI_WHISPERDESKTOP );
 	return S_OK;
 }
 
