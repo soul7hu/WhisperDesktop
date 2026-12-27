@@ -15,7 +15,7 @@ This branch is a **test candidate**, not a stable release. `master` remains unto
 - Patch 121 exact-SHA pair passed: Reliability #52152906935 and Build Examples #52152906971 on `228464e3ab348b99f1cd8fa20c84c32812fa489f`.
 - Patch 122 initial SHA `3bdc721...` failed Windows application/ATL compilation: C2535 duplicate copy-delete declarations in VulkanJobContext, plus C2065/C2059/C2143 because audit regression tests were outside their function. Portable ASan/UBSan passed.
 - Patch 122 first correction `a8e05fb...` fixed test scope/headers; portable ASan/UBSan passed, but Build Examples #52155324065 still failed C2535. Second correction `39ef1b1...` removed duplicate declarations and added explicit sidecar replacement coverage.
-- Corrected Patch 122 exact-SHA pair #52155381387/#52155381389 is running on `39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a`. Do not accept Patch 122 until both pass and artifacts are inspected.
+- Corrected Patch 122 Reliability #52155381387 passed on `39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a`; artifact #17994872968 was inspected and verified. Build Examples #52155381389 is still running on the same SHA. Do not accept Patch 122 until Build Examples passes and its release artifact is inspected.
 
 ## Patch 116 — exact-SHA validation and package closeout — 2026-12-27
 

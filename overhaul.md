@@ -10,13 +10,13 @@ This file is the required starting point for every WhisperDesktop overhaul sessi
 
 A paired pass means Reliability and Build Examples both complete successfully on the same exact commit SHA. A sanitizer-only success, a running/queued job, a cancelled run, or success on a different SHA is not a paired pass.
 
-## Current source pointer — 2026-12-27 19:00 UTC
+## Current source pointer — 2026-12-27 19:10 UTC
 
 Repository: soul7hu/WhisperDesktop  
 Branch: test/reliability-patches  
 Latest validated source checkpoint: 228464e3ab348b99f1cd8fa20c84c32812fa489f (Patch 121).  
-Current Patch 122 candidate: 39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a. Initial Patch 122 and first correction runs exposed C2535 duplicate declarations and ATL test-scope errors; both have been corrected in the current candidate. Exact-SHA Reliability #52155381387 and Build Examples #52155381389 are running on 39ef.  
-Branch tip before this documentation-only progress update: 39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a.
+Current Patch 122 candidate: 39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a. Reliability #52155381387 passed on this exact SHA and its artifact #17994872968 is verified. Build Examples #52155381389 is still running on the same SHA; Patch 122 remains pending.  
+Branch tip before this documentation-only Reliability-artifact update: ca9bd913ba1885bde153bf29578fa46cff91690e.
 ## Historical source checkpoint — December 26, 2026 (superseded)
 
 Repository: `soul7hu/WhisperDesktop`
@@ -1026,3 +1026,12 @@ This supersedes the earlier "Reliability still pending" status for Patch 121; it
   - Second correction SHA `39ef1b1...`: removed the duplicate declarations and added explicit replacement-sidecar test setup. This is the current candidate.
 - Corrected exact-SHA pair currently running: Reliability #52155381387 (Windows job `161275735617`, portable job `161275735207`) and Build Examples #52155381389 (Release x64 job `161275735148`), all on `39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a`. Do not mark Patch 122 complete until both pass, individual logs are inspected, and the package checks pass.
 - Patch 122 addresses the outstanding audit-sidecar overwrite and dialog-owned Vulkan resource-release findings; 92C still needs the actual headless startup path, headless observer/output bridge, saved-setting resolution and execution without `TranscribeDlg`.
+
+
+### Patch 122 Reliability artifact verified — Build Examples still pending — 2026-12-27 19:10 UTC
+
+- Reliability #52155381387 completed SUCCESS on exact candidate SHA `39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a`. Windows job `161275735617` and portable ASan/UBSan job `161275735207` both passed. Windows checks include clean patch replay/parity, ATL/CComObject tests (including the new sidecar and resource-lifetime tests), app/interop, classic Vulkan and isolated GGUF Vulkan builds, and CLI smoke tests.
+- Reliability artifact `WhisperDesktop-test-x64`, ID `17994872968`, size 39,600,275 bytes, SHA-256 `2153a0139c642def09ae897ad3aab281b2480b2950a0a0dec5f45a2d8d09cec9`. It has exactly 15 files. `engines.manifest` matches classic CLI SHA-256 `213c1ba7a710359d9b8ae0a786ffe71af5f639d8edeb1a607f090740bc0d68d7` and GGUF CLI SHA-256 `ae50432b0c4a991f6d31be56e357c2cc4c54d9e9d12d429adf5dedf2ae6aecb5`. Silero VAD is 2,327,524 bytes and SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`. VERSIONINFO reports FileVersion/ProductVersion `1.0.0.0`. No Whisper model weights, CrispASR or Parakeet payloads.
+- Compiler output contains upstream Vulkan/transcribe.cpp warnings (including C4244/C4267, C4047/C4024, C4068, C4003 and C4319); no project errors. Both CLIs linked and passed `--help` smoke tests.
+- Build Examples #52155381389 is still running on the same exact SHA; its GGUF CLI build and release ZIP/checksum/artifact inspection remain pending. Patch 122 remains unvalidated as a paired milestone until Build Examples passes and its release package is inspected.
+- Correction history now confirmed: Reliability #52155164185 failed ATL with C2535 duplicate copy declarations and test-scope errors; Reliability #52155324224 failed ATL with C2535 after the first correction. The final candidate 39ef removes the duplicate declarations and passed ATL. Build Examples #52155164231 and #52155324065 also failed C2535 on the two earlier SHAs.

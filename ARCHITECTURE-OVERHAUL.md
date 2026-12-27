@@ -1,4 +1,4 @@
-> Current source pointer (2026-12-27 19:00 UTC): Patch 121 remains latest validated source (`228464e3ab348b99f1cd8fa20c84c32812fa489f`). Patch 122 candidate is `39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a`; corrected exact-SHA Reliability #52155381387 and Build Examples #52155381389 are running. Initial Patch 122 failures and both corrections are recorded in overhaul.md. Branch tip before this docs-only update: `39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a`. 92C headless startup remains open.
+> Current source pointer (2026-12-27 19:10 UTC): Patch 121 remains latest validated source (`228464e3ab348b99f1cd8fa20c84c32812fa489f`). Patch 122 candidate `39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a`: Reliability #52155381387 passed and its artifact was verified; Build Examples #52155381389 is still running on the same SHA. Branch tip before this docs-only update: `ca9bd913ba1885bde153bf29578fa46cff91690e`.
 
 ## Decisions
 - Keep the application and existing inference engines in C++ for this overhaul.

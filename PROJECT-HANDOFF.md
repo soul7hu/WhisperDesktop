@@ -3,10 +3,10 @@
 - Repository: soul7hu/WhisperDesktop
 - Branch: test/reliability-patches
 - Latest validated source checkpoint: 228464e3ab348b99f1cd8fa20c84c32812fa489f (Patch 121).
-- Current Patch 122 candidate: 39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a. Exact-SHA Reliability #52155381387 and Build Examples #52155381389 are running.
-- Patch 122 corrects audit-sidecar no-overwrite semantics, adds sidecar-aware auto-numbering, moves Vulkan resource release and borrowed transcript-file clearing into VulkanJobContext/Composition, and adds regression tests.
-- Preserve historical failures: #52155164231/#52155164185 failed on initial 3bdc due duplicate copy declarations and tests outside function; #52155324065 failed on a8e due duplicate declarations. The current 39ef correction fixes both causes.
-- Branch tip before this docs-only progress update: 39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a.
+- Current Patch 122 candidate: 39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a.
+- Reliability #52155381387 passed on the candidate SHA; artifact #17994872968 was inspected (15 files, both CLIs and matching manifest hashes, Silero hash, 1.0.0.0, no model weights/CrispASR/Parakeet).
+- Build Examples #52155381389 remains active on the same SHA; release package validation pending.
+- Branch tip before this docs-only progress update: ca9bd913ba1885bde153bf29578fa46cff91690e.
 
 ## Read before work
 
