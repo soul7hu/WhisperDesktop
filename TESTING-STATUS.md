@@ -2637,3 +2637,11 @@ Remaining roadmap is unchanged: further dialog-free service composition and tran
 - Legacy CrispASR execution is preserved through an explicit callback supplied by the dialog adapter; this does not add CrispASR to the bundled engine set or package.
 - Added ATL fake observer/services coverage proving the planned notification precedes engine-result publication and that neutral result fields arrive intact. Added Patch 114 manifest and cumulative Reliability replay after Patch 113. Both exact-SHA workflows are pending.
 - Remaining WTL boundaries are explicit: the Crisp compatibility callback still calls the dialog, and `TranscriptionJobServicesAdapter::execute` still calls `dialog_.transcribe()`. These are later 92C/service-composition work, not claimed complete by Patch 114.
+
+
+## Patch 114 — first CI failure and fixture correction — 2026-12-27
+
+- Initial Patch 114 source SHA `05226f0cc3c21f19f5e34e8b58ecfc3565f5479b` triggered Reliability #52095411981. Both Windows portable-logic and portable ASan/UBSan jobs failed while compiling `Tools/PortableTests/ManagementLayerTests.cpp`.
+- Root cause was a test-fixture API migration omission, not a production behavior failure: `IEngineJobServices::onPlanned` had moved to `IEngineJobObserver`, and `EngineJobHost::run` now requires both service and observer arguments. The portable `FakeEngineJobServices` still marked `onPlanned` as a service override and eleven test calls still used the old five-argument signature.
+- Corrected in `9cc1b60987fcb4312109ba689b3b07587708f36f`: the portable fake now implements both interfaces and supplies itself as the observer in all eleven calls. The Patch 114 manifest now includes this portable test file, so cumulative replay includes the correction.
+- Reliability #52095411981 is a confirmed failed run and remains part of the audit trail; do not erase or describe it as a pass. Build Examples #52095412065 was running on the earlier SHA `05226f0...` at the time of this note and cannot validate the corrected source. A fresh exact-SHA pair on `9cc1b...` is required.
