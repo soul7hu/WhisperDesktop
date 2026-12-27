@@ -506,3 +506,34 @@ All five failed Reliability runs had successful portable sanitizer jobs; the Win
 - The five failures above are resolved in source/workflow and verified by corrected descendant runs; there are no unexplained failures in this inspected recent sequence.
 - The latest paired CI pass is CI evidence, not physical GPU inference or real-audio validation. CUDA recursive discovery/selective DLL loading, Explorer drag/drop manual validation, and physical GPU/real-audio smoke tests remain pending.
 - Preserve the approved three-engine bundle policy, Silero-only model bundle exception, product version 1.0.0, GPU execution paths, and no-Rust constraint.
+
+
+## Patch 110 — live implementation review and workflow blocker — 2026-12-27
+
+### Repository checkpoint
+- Live branch: `test/reliability-patches`; implementation commit: `84eceb1094f99300d0089a0942922ba600860d83` (parent `4ef98b4a8270a0fa0fa9a73997ffbedd2b45487b`).
+- Patch 110 adds `VulkanJobContext.h`, `IVulkanModelSessionFactory`, an AppState-backed model-session factory, and an ATL `testVulkanJobContext` test. `poolCallback` now creates the factory/context and borrows `executionHost()` and `jobServices()`; it no longer directly constructs `AppStateVulkanModelSession` or `VulkanJobServices`.
+- `VulkanJobContext` member order is `modelSession_`, `executionHost_`, `jobServices_`; reverse destruction therefore releases job services first, then the execution host, then the model session. This preserves the required service-before-session lifetime. `VulkanExecutionHost::~VulkanExecutionHost` calls `releaseResources(false)`, so exception unwinding retains cleanup behavior.
+- `IVulkanModelSession` destructor was made public so a `unique_ptr<IVulkanModelSession>` can safely destroy the concrete session. This is necessary for the new owning factory contract.
+
+### Confirmed blocker — Reliability workflow Patch 110 replay step is incomplete
+- In `.github/workflows/reliability-test.yml`, immediately after the Patch 109 apply step, the newly added Patch 110 block stops at an incomplete PowerShell condition beginning `if ($_ -match '^diff --git a/(.+) b/(.+)`. The manifest-path parsing, generated-patch creation, apply check and apply operations are absent before the next package-documentation step.
+- This makes the Reliability workflow's clean-source replay invalid for Patch 110. Treat this as a confirmed workflow defect; do not start a new Reliability/Build Examples pair until it is repaired and reviewed.
+- No new workflow run is recorded for commit `84eceb1` at this review point. The Patch 110 source implementation and ATL test are therefore **not yet validated** by CI.
+
+### Patch 110 review status
+- Positive: the context owns the model session, job services and Vulkan execution host; service-before-model destruction is explicit; execution-host destructor cleanup is confirmed; the dialog uses borrowed accessors; a factory-null path is rejected; ATL coverage checks factory invocation, cancellation token visibility, review snapshot availability and session destruction.
+- Still to verify/fix: complete the Patch 110 replay step; ensure the patch manifest and generated diff include every source/project/test path; inspect the full workflow replay/parity path; verify exception cleanup and exact job-context lifetime through the output host; inspect the current ATL test formatting and project inclusion.
+- The factory implementation remains a narrow AppState adapter in `TranscribeDlg.cpp`, while the owner itself is WTL-free. The dialog still owns the event sink and UI callbacks through `EngineExecutionContext` and `TranscriptionJobServicesAdapter`. Therefore this is a composition/ownership milestone, **not** 92C completion or fully headless execution.
+
+### Pre-edit scope recorded
+The intended slice, invariants, test plan and explicit non-goals were established before source edits: move only per-job model-session/service/execution-host composition behind a job-scoped owner; preserve `TranscriptionJobHost`, `OutputTransaction`, `VulkanOutputCoordinator`, `VulkanJobExecutor`, audio/COM ownership, review snapshot and all existing engine behavior. Keep the dialog adapter as the UI boundary. Do not duplicate a result coordinator or weaken tests.
+
+### Next action
+1. Repair the incomplete Patch 110 PowerShell replay step using the existing Patch 107–109 generation/check/apply pattern and the exact Patch 110 manifest.
+2. Reconcile `patches/expected-files.txt`, project/filter entries and patch-stack order; run static YAML/PowerShell checks before CI.
+3. Review the Patch 110 source/test diff for lifetime and exception safety; fix any issues before launching builds.
+4. Only then run the Reliability workflow, inspect both Windows and sanitizer jobs/logs, and run Build Examples on the same exact source SHA. Record every failure before the next attempt.
+
+### Roadmap remains open
+No prior overhaul requirement is removed by Patch 110: the full WTL-independent execution graph and 92C gate; remaining result/review/verification callback extraction; exactly three bundled engines and Silero-only model exception; no bundled Whisper weights/Crisp; version 1.0.0; GPU paths/no accidental CPU fallback; CUDA recursive DLL/version/architecture/dependency discovery and selective loading; English UI/Persian RTL; release ZIP/manifest/hash checks; Explorer multi-file drag/drop; physical GPU and real-audio English/Persian tests; and all historical patch, CI and failure evidence remain tracked in the canonical roadmap and testing ledger.
