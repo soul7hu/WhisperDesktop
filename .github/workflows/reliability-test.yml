@@ -840,6 +840,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 115.' }
           Write-Host 'Applied generated Patch 115 from the exact post-Patch-114 source tree.'
 
+          # Patch 116 moves per-job audio preparation and EngineJobHost dispatch behind a WTL-free host.
+          $patch116Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\116-engine-job-execution-host.patch'
+          if (-not (Test-Path -LiteralPath $patch116Manifest -PathType Leaf)) {
+            throw "Missing Patch 116 path manifest: $patch116Manifest"
+          }
+          $generatedPatch116 = Join-Path $env:RUNNER_TEMP 'patch116-generated.patch'
+          $generationReport116 = Join-Path $evidenceDir 'patch116-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch116Manifest --output $generatedPatch116 --report $generationReport116
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 116 from the exact post-Patch-115 source tree.' }
+          Copy-Item $generatedPatch116 (Join-Path $evidenceDir '116-generated-from-post115.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch116
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 116 does not apply to the clean post-Patch-115 worktree.' }
+          git apply --ignore-whitespace $generatedPatch116
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 116.' }
+          Write-Host 'Applied generated Patch 116 from the exact post-Patch-115 source tree.'
+
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force
           git diff --check

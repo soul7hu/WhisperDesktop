@@ -99,6 +99,7 @@
     <ClInclude Include="VulkanJobExecutionHost.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="EngineJobRuntimeProbe.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="EngineJobObserver.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="EngineJobExecutionHost.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="TranscriptionJobObserver.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="TranscriptionReviewServices.h">
       <Filter>Header Files</Filter>

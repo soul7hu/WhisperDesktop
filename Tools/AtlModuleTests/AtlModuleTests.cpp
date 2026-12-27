@@ -31,6 +31,7 @@
 #include "../../Examples/WhisperDesktop/VulkanJobExecutionHost.h"
 #include "../../Examples/WhisperDesktop/EngineJobRuntimeProbe.h"
 #include "../../Examples/WhisperDesktop/EngineJobHost.h"
+#include "../../Examples/WhisperDesktop/EngineJobExecutionHost.h"
 #include "../../Examples/WhisperDesktop/EngineJobObserver.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioPreparation.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioInputHost.h"
@@ -2434,6 +2435,68 @@ struct TestEngineJobServices final : WhisperDesktop::IEngineJobServices
 	std::int32_t prepareBuiltinFallback() override { return S_OK; }
 };
 
+
+void testEngineJobExecutionHost()
+{
+	using namespace WhisperDesktop;
+	EngineExecutionConfiguration configuration;
+	configuration.engineChoice = EngineChoice::BuiltinWhisper;
+	configuration.outputFormat = EngineOutputFormat::SubRip;
+	CHECK( !EngineJobExecutionHost::requiresFullAudioBuffer( configuration ) );
+	configuration.useVad = true;
+	CHECK( EngineJobExecutionHost::requiresFullAudioBuffer( configuration ) );
+	configuration.useVad = false;
+	configuration.outputFormat = EngineOutputFormat::SubRipWords;
+	CHECK( EngineJobExecutionHost::requiresFullAudioBuffer( configuration ) );
+	configuration.useCrispAsr = true;
+	CHECK( !EngineJobExecutionHost::requiresFullAudioBuffer( configuration ) );
+
+	EngineJobExecutionHost::Services preparation;
+	int openCalls = 0, loadCalls = 0, setFileCalls = 0, progressCalls = 0;
+	bool cancelled = true;
+	preparation.openAudioFile = [&]( const std::wstring&, CComPtr<Whisper::iAudioReader>& )
+	{
+		++openCalls;
+		return S_OK;
+	};
+	preparation.loadAudioFile = [&]( const std::wstring&, CComPtr<Whisper::iAudioBuffer>& )
+	{
+		++loadCalls;
+		return S_OK;
+	};
+	preparation.cancellationRequested = [&] { return cancelled; };
+	preparation.setTranscriptFile = [&]( CAtlFile& ) { ++setFileCalls; };
+	preparation.setProgressTicks = [&]( std::uint64_t ) { ++progressCalls; };
+
+	configuration.useCrispAsr = false;
+	configuration.useVad = true;
+	configuration.outputFormat = EngineOutputFormat::SubRip;
+	CAtlFile output;
+	EngineJobExecutionHost::Prepared prepared;
+	CHECK( EngineJobExecutionHost::prepare( configuration, output, preparation, prepared ) == S_OK );
+	CHECK( prepared.cancelled );
+	CHECK( openCalls == 1 && loadCalls == 0 && setFileCalls == 0 && progressCalls == 0 );
+
+	preparation.openAudioFile = [&]( const std::wstring&, CComPtr<Whisper::iAudioReader>& )
+	{
+		++openCalls;
+		return E_ACCESSDENIED;
+	};
+	prepared = EngineJobExecutionHost::Prepared{};
+	CHECK( EngineJobExecutionHost::prepare( configuration, output, preparation, prepared ) == E_ACCESSDENIED );
+	CHECK( openCalls == 2 && loadCalls == 0 && setFileCalls == 0 );
+
+	TestEngineJobObserver observer;
+	TestEngineJobServices engineServices( observer );
+	CancellationToken cancellation;
+	prepared.cancelled = true;
+	const auto result = EngineJobExecutionHost::run(
+		configuration, cancellation, prepared, engineServices, observer );
+	CHECK( result.job.cancelled && result.job.code == 0 );
+	CHECK( engineServices.builtinCalls == 0 && engineServices.vulkanCalls == 0 && engineServices.crispCalls == 0 );
+}
+
+
 void testEngineJobObserverContract()
 {
 	using namespace WhisperDesktop;
@@ -3488,6 +3551,7 @@ int main( int argc, char** argv )
 		testBuiltinWhisperExecutionHost();
 		testVulkanJobExecutionHost();
 		testEngineJobRuntimeProbe( temp );
+		testEngineJobExecutionHost();
 		testEngineJobObserverContract();
 		testVulkanJobServices( temp );
 		testVulkanJobExecutorExecutionGate();
