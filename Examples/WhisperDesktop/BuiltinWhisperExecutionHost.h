@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "BuiltinWhisperAudioVerifier.h"
+#include "BuiltinWhisperParams.h"
 #include "BuiltinWhisperFullFileExecutor.h"
 #include "BuiltinVadExecutor.h"
 #include "BuiltinWhisperSession.h"

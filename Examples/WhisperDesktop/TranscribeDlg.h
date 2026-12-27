@@ -280,9 +280,6 @@ private:
 	void postJobStage( WPARAM stage ) noexcept;
 
 	// [EXPERIMENTAL] word-level SubRip subtitles from the DTW token timestamps
-
-	static HRESULT __cdecl newSegmentCallbackStatic( Whisper::iContext* ctx, uint32_t n_new, void* user_data ) noexcept;
-	static HRESULT __cdecl encoderBeginCallback( Whisper::iContext* ctx, void* user_data ) noexcept;
 	HRESULT newSegmentCallback( Whisper::iContext* ctx, uint32_t n_new );
 
 	HRESULT progressCallback( double p ) noexcept;
