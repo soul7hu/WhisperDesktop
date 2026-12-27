@@ -18,16 +18,6 @@ namespace WhisperDesktop
 {
 	class HeadlessCommandLineHost final
 	{
-		inline static std::atomic<HeadlessTranscriptionJobExecution*> activeJob_{ nullptr };
-
-		static BOOL WINAPI consoleControl( DWORD type ) noexcept
-		{
-			if( type != CTRL_C_EVENT && type != CTRL_BREAK_EVENT && type != CTRL_CLOSE_EVENT ) return FALSE;
-			auto* job = activeJob_.load( std::memory_order_acquire );
-			if( job != nullptr ) (void)job->requestCancellation();
-			return TRUE;
-		}
-
 		static bool validSavedLanguage( std::uint32_t key ) noexcept
 		{
 			Whisper::sLanguageList languages{};
