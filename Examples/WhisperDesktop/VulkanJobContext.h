@@ -48,9 +48,6 @@ namespace WhisperDesktop
 		VulkanJobContext( const VulkanJobContext& ) = delete;
 		VulkanJobContext& operator=( const VulkanJobContext& ) = delete;
 
-		VulkanJobContext( const VulkanJobContext& ) = delete;
-		VulkanJobContext& operator=( const VulkanJobContext& ) = delete;
-
 		void clearTranscriptFile() noexcept
 		{
 			if( jobServices_ ) jobServices_->clearTranscriptFile();

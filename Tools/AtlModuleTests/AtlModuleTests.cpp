@@ -482,6 +482,7 @@ namespace
 			CHECK( flushFailure.publishTranscriptWithFlush( true, [] { return E_ACCESSDENIED; } ) == E_ACCESSDENIED );
 		}
 		CHECK( readFile( finalPath, content ) && content == "old transcript" );
+		CHECK( writeFile( auditPath, "old checked report" ) );
 
 		{
 			WhisperDesktop::OutputTransaction transaction;
