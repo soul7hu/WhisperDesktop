@@ -664,3 +664,9 @@ The canonical full plan remains in `ARCHITECTURE-OVERHAUL.md`; this ledger is th
 - `VulkanJobExecutor`, `VulkanOutputCoordinator`, `VulkanJobServices`, `VulkanExecutionHost` and `OutputTransaction` remain the authoritative execution, review/output, model lifecycle and publication components. No duplicate result host or new engine/backend was introduced.
 - ATL tests cover all six output-format mappings, model/input/VAD/final-output/job settings, duration, reader/PCM identity, per-engine Vulkan thread/device settings, and detector callback presence/forwarding/cancellation pointer. The test-only Silero seam is still isolated to the ATL translation unit; production Silero/ONNX code is unchanged.
 - Added Patch 112 path manifest and cumulative Reliability replay step after Patch 111. Reliability and Build Examples exact-SHA validation is pending. No real model, physical GPU or audio acceptance is implied.
+
+
+## Patch 112 follow-up — metadata line-ending normalization
+
+- Post-commit review found that the newly inserted entries in `WhisperDesktop.vcxproj.filters` and `patches/expected-files.txt` used LF inside files whose established convention is CRLF. Both files are now consistently CRLF; this is a formatting-only correction with no semantic source change.
+- Reliability and Build Examples runs on the original Patch 112 commit remain immutable and are being tracked separately. The follow-up branch tip is the corrected source checkpoint; its own exact-SHA pair is the acceptance gate before Patch 112 is marked validated.
