@@ -3,7 +3,7 @@
 Last reconciled: 2026-12-27  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Latest validated source-code checkpoint: `9da6f66c6fd684a995245c67676f72707aa08ee4` (Patch 118). Reliability #52140329898 and Build Examples #52140329831 both passed on that exact SHA. Branch tip immediately before this docs-only closeout: `4f7902c3e581c2470f00a96e35c5b55a537c58ac`, a docs-only descendant of the validated source. This update changes only the four authoritative handoffs.  
+Latest validated source-code checkpoint: `9da6f66c6fd684a995245c67676f72707aa08ee4` (Patch 118). Reliability #52140329898 and Build Examples #52140329831 both passed on that exact SHA. **Current live branch tip:** `0f103d4a4ea659c441bd25437a52a0cc6f1e5d51` (this pointer update will itself be followed by the remaining three documentation-only pointer corrections). The immediately preceding docs-only commits were `4f7902c3e581c2470f00a96e35c5b55a537c58ac` and `dfad64f9da613f6f8da5c37b2f6d62a90501e7d3`; compare confirmed only the four handoff files changed. These docs-only commits used `[skip ci]`, so no new source validation is implied.  
 Patch 118 is validated; 92C and 92D remain open.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). The candidate remains a test branch; master was not changed by this work. A published `v1.0.0` release exists, but candidate/master resource-version parity remains to be verified in the release-verification milestone.
 
