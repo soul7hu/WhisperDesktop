@@ -2665,7 +2665,7 @@ void testTranscriptionJobExecutionServices()
 		std::size_t units=0;
 		void onPlanned( const EnginePlan& ) override { ++planned; }
 		void onEngineResult( const EngineJobUiResult& ) override { }
-		void onPrepared( const EngineJobExecutionHost::Prepared& ) override { ++prepared; }
+		void onPrepared( EngineJobExecutionHost::Prepared& ) override { ++prepared; }
 		void onPreparationFailed( HRESULT hr ) override { ++prepFailed; prepStatus=hr; }
 		void onExecutionResult( const EngineJobExecutionHost::Result& r, std::size_t n ) override { ++results; last=r; units=n; }
 		void onExecutionException( HRESULT, const wchar_t* ) override { }
@@ -2703,7 +2703,7 @@ void testTranscriptionJobExecutionServices()
 	TranscriptionJobExecutionServices::LegacyServicesFactory noLegacy;
 	int destroyed=0,opens=0,sets=0,ticks=0,calls=0; bool cancel=false;
 	auto reader=readerFactory(&destroyed); Observer observer;
-	TranscriptionJobExecutionServices::EngineServicesFactory factory=[&](const EngineJobExecutionHost::Prepared&,IEngineJobObserver&) {
+	TranscriptionJobExecutionServices::EngineServicesFactory factory=[&](EngineJobExecutionHost::Prepared&,IEngineJobObserver&) {
 		return std::unique_ptr<IEngineJobServices>(new EngineServices(calls,S_OK,7));
 	};
 	{
@@ -2724,7 +2724,7 @@ void testTranscriptionJobExecutionServices()
 		auto prep=preparationFactory(r,S_OK,stop,o,s,t);
 		const auto open=prep.openAudioFile;
 		prep.openAudioFile=[open,&stop](const std::wstring& p,CComPtr<Whisper::iAudioReader>& out){const HRESULT h=open(p,out);stop=true;return h;};
-		TranscriptionJobExecutionServices::EngineServicesFactory never=[&](const EngineJobExecutionHost::Prepared&,IEngineJobObserver&){
+		TranscriptionJobExecutionServices::EngineServicesFactory never=[&](EngineJobExecutionHost::Prepared&,IEngineJobObserver&){
 			++factoryCalls;return std::unique_ptr<IEngineJobServices>(new EngineServices(engineCalls,S_OK,4));};
 		TranscriptionJobExecutionServices service(cfg,CancellationToken(),std::move(prep),never,noLegacy,obs,obs);
 		CAtlFile output; CHECK(service.execute(output)==S_OK);
@@ -2733,7 +2733,7 @@ void testTranscriptionJobExecutionServices()
 	// Preparation failure is propagated before engine-service construction.
 	{
 		int o=0,s=0,t=0,engineCalls=0; bool stop=false; auto r=readerFactory(nullptr); Observer obs; int factoryCalls=0;
-		TranscriptionJobExecutionServices::EngineServicesFactory never=[&](const EngineJobExecutionHost::Prepared&,IEngineJobObserver&){
+		TranscriptionJobExecutionServices::EngineServicesFactory never=[&](EngineJobExecutionHost::Prepared&,IEngineJobObserver&){
 			++factoryCalls;return std::unique_ptr<IEngineJobServices>(new EngineServices(engineCalls,S_OK,3));};
 		TranscriptionJobExecutionServices service(cfg,CancellationToken(),preparationFactory(r,E_ACCESSDENIED,stop,o,s,t),never,noLegacy,obs,obs);
 		CAtlFile output; CHECK(service.execute(output)==E_ACCESSDENIED);
@@ -2742,7 +2742,7 @@ void testTranscriptionJobExecutionServices()
 	// Engine HRESULT failures are preserved and do not report output units.
 	{
 		int o=0,s=0,t=0,c=0; bool stop=false; auto r=readerFactory(nullptr); Observer obs;
-		TranscriptionJobExecutionServices::EngineServicesFactory fail=[&](const EngineJobExecutionHost::Prepared&,IEngineJobObserver&){
+		TranscriptionJobExecutionServices::EngineServicesFactory fail=[&](EngineJobExecutionHost::Prepared&,IEngineJobObserver&){
 			return std::unique_ptr<IEngineJobServices>(new EngineServices(c,E_FAIL,9));};
 		TranscriptionJobExecutionServices service(cfg,CancellationToken(),preparationFactory(r,S_OK,stop,o,s,t),fail,noLegacy,obs,obs);
 		CAtlFile output; CHECK(service.execute(output)==E_FAIL);

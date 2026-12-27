@@ -2790,7 +2790,7 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 		auto& jobServices = jobContext.jobServices();
 		reviewSnapshot = jobServices.reviewSnapshot();
 
-		WhisperDesktop::EngineJobUiObserverAdapter engineObserver( *this );
+		EngineJobUiObserverAdapter engineObserver( *this );
 		WhisperDesktop::EngineJobExecutionHost::Services preparationServices;
 		preparationServices.openAudioFile = [&jobServices]( const std::wstring& path, CComPtr<Whisper::iAudioReader>& reader )
 		{ return jobServices.openAudioFile( path, reader ); };
@@ -2802,7 +2802,7 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 
 		WhisperDesktop::TranscriptionJobExecutionServices::EngineServicesFactory engineServicesFactory =
 			[&vulkanExecutionHost, &jobServices, configuration](
-				const WhisperDesktop::EngineJobExecutionHost::Prepared& prepared,
+				WhisperDesktop::EngineJobExecutionHost::Prepared& prepared,
 				WhisperDesktop::IEngineJobObserver& observer )
 			-> std::unique_ptr<WhisperDesktop::IEngineJobServices>
 		{
@@ -2813,7 +2813,7 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 		};
 		WhisperDesktop::TranscriptionJobExecutionServices::LegacyServicesFactory legacyServicesFactory =
 			[this, &jobServices, configuration](
-				const WhisperDesktop::EngineJobExecutionHost::Prepared& prepared, CAtlFile& outputFile )
+				WhisperDesktop::EngineJobExecutionHost::Prepared& prepared, CAtlFile& outputFile )
 			-> std::unique_ptr<WhisperDesktop::ILegacyEngineJobServices>
 		{
 			if( configuration.engineChoice != WhisperDesktop::EngineChoice::CrispAsr && !configuration.useCrispAsr )
