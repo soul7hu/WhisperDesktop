@@ -4,7 +4,7 @@
 
 - Repository: `soul7hu/WhisperDesktop`
 - Branch: `test/reliability-patches`
-- Latest validated source checkpoint: `07c2cb1cebe2a0cb7c3f63389c1b466003f7d01d` (Patch 119). Exact-SHA Reliability #52145048284 and Build Examples #52145048287 passed on this same SHA. The branch tip at the start of this handoff update is `07c2cb1...`; this handoff commit is documentation-only and does not alter source, tests, workflows, replay metadata or packages. Re-fetch the live ref on resume and distinguish any later docs-only tip from the validated source SHA.
+- Latest validated source checkpoint: `07c2cb1cebe2a0cb7c3f63389c1b466003f7d01d` (Patch 119). Exact-SHA Reliability #52145048284 and Build Examples #52145048287 passed on this same SHA. The validated source checkpoint is `07c2cb1...`. The first synchronized handoff commit `8cff93d2d2c189d0812058850a4cc7f9c2068e8c` is a docs-only descendant; this follow-up is also docs-only and leaves source, tests, workflows, replay metadata and packages unchanged. Re-fetch the live ref on resume and distinguish any later docs-only tip from the validated source SHA.
 - Cumulative ancestry is preserved. Do not reset, snapshot-rebuild or cherry-pick only the newest patch.
 
 
