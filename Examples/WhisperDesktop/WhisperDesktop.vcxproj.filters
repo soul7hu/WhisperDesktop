@@ -153,6 +153,9 @@
     <ClInclude Include="BuiltinWhisperFullFileExecutor.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="BuiltinWhisperExecutionHost.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="BuiltinVadExecutor.h">
       <Filter>Header Files</Filter>
     </ClInclude>

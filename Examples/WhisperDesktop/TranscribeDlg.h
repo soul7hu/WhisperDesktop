@@ -273,7 +273,6 @@ private:
 	LRESULT onCallbackStage( UINT, WPARAM stage, LPARAM, BOOL& bHandled );
 
 	HRESULT transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost, WhisperDesktop::VulkanJobServices& jobServices );
-	HRESULT transcribeBuiltin( CComPtr<Whisper::iAudioReader>& reader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, eOutputFormat format, WhisperDesktop::VulkanJobServices& jobServices, bool verifyAudioSetting );
 	HRESULT transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audioReader, CAtlFile& outputFile, eOutputFormat format, WhisperDesktop::VulkanJobServices& jobServices );
 		// S_OK: done, or stopped. S_FALSE: the engine is not usable here, transcribeArgs.vadNote tells why, the caller continues with the built-in engine
 		HRESULT transcribeVulkan( int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader, CComPtr<Whisper::iAudioBuffer>& fullBuffer, eOutputFormat format, WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost, WhisperDesktop::VulkanJobServices& jobServices );

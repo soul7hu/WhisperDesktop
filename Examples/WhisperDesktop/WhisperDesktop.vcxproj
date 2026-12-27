@@ -158,6 +158,7 @@
     <ClInclude Include="BuiltinWhisperSession.h" />
     <ClInclude Include="BuiltinVadExecutor.h" />
     <ClInclude Include="BuiltinWhisperFullFileExecutor.h" />
+    <ClInclude Include="BuiltinWhisperExecutionHost.h" />
     <ClInclude Include="BuiltinWhisperAudioVerifier.h" />
     <ClInclude Include="BuiltinWhisperHostServices.h" />
     <ClInclude Include="TranscriptModel.h" />

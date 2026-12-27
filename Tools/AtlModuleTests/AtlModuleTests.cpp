@@ -153,6 +153,7 @@
 	};
 
 #include "../../Examples/WhisperDesktop/BuiltinWhisperParams.h"
+#include "../../Examples/WhisperDesktop/BuiltinWhisperExecutionHost.h"
 
 namespace
 {
@@ -2175,6 +2176,88 @@ void testWavChunk( const TempDirectory& temp )
 	CHECK( rejectedEmptySession && emptyFactory.createCalls == 1 );
 }
 
+
+void testBuiltinWhisperExecutionHost()
+{
+	using namespace WhisperDesktop;
+	struct ModelSession final : IVulkanModelSession
+	{
+		int reloadCalls = 0;
+		HRESULT reloadModel( Whisper::iModel** model ) noexcept override
+		{
+			++reloadCalls;
+			if( model == nullptr ) return E_POINTER;
+			*model = nullptr;
+			return S_OK;
+		}
+		void releaseModel() noexcept override { }
+		Whisper::iModel* currentModel() noexcept override { return nullptr; }
+	};
+	struct Events final : IEngineExecutionEvents
+	{
+		EngineExecutionState state = EngineExecutionState::Running;
+		EngineExecutionStage stage = EngineExecutionStage::Starting;
+		std::uint64_t stageJobId = 0;
+		std::int32_t segmentResult = E_ABORT;
+		std::uint32_t segmentCount = 0;
+		std::int32_t onNewSegments( Whisper::iContext*, std::uint32_t count ) noexcept override
+		{
+			segmentCount += count;
+			return segmentResult;
+		}
+		std::int32_t onProgress( double ) noexcept override { return S_OK; }
+		void onStage( EngineExecutionStage value, std::uint64_t jobId ) noexcept override
+		{
+			stage = value;
+			stageJobId = jobId;
+		}
+		EngineExecutionState executionState() const noexcept override { return state; }
+	};
+
+	std::atomic<bool> cancelled{ false };
+	ModelSession model;
+	Events events;
+	VulkanJobServices services( model, CancellationToken( cancelled ), &events, 991, 1, false, nullptr );
+	EngineExecutionConfiguration configuration{};
+	CComPtr<Whisper::iAudioReader> reader;
+	CComPtr<Whisper::iAudioBuffer> fullBuffer;
+	const auto result = BuiltinWhisperExecutionHost::run(
+		configuration,
+		Whisper::eResultFlags::Timestamps | Whisper::eResultFlags::Tokens,
+		reader, fullBuffer, services );
+	CHECK( result.status == E_POINTER );
+	CHECK( result.readThreadError );
+	CHECK( model.reloadCalls == 1 );
+	CHECK( events.stage == EngineExecutionStage::Starting && events.stageJobId == 991 );
+	CHECK( result.mediaDuration == 0 && result.outputUnits == 0 && result.note.empty() && !result.shortAudio );
+
+	CHECK( BuiltinWhisperExecutionHost::newSegmentCallbackStatic( nullptr, 3, &events ) == E_ABORT );
+	CHECK( events.segmentCount == 3 );
+	CHECK( BuiltinWhisperExecutionHost::newSegmentCallbackStatic( nullptr, 1, nullptr ) == S_OK );
+	CHECK( BuiltinWhisperExecutionHost::encoderBeginCallback( nullptr, nullptr ) == S_OK );
+	events.state = EngineExecutionState::Running;
+	CHECK( BuiltinWhisperExecutionHost::encoderBeginCallback( nullptr, &events ) == S_OK );
+	events.state = EngineExecutionState::Stopping;
+	CHECK( BuiltinWhisperExecutionHost::encoderBeginCallback( nullptr, &events ) == S_FALSE );
+	events.state = EngineExecutionState::Idle;
+	CHECK( BuiltinWhisperExecutionHost::encoderBeginCallback( nullptr, &events ) == E_NOT_VALID_STATE );
+	events.state = EngineExecutionState::Committing;
+	CHECK( BuiltinWhisperExecutionHost::encoderBeginCallback( nullptr, &events ) == E_UNEXPECTED );
+	events.state = EngineExecutionState::Invalid;
+	CHECK( BuiltinWhisperExecutionHost::encoderBeginCallback( nullptr, &events ) == E_UNEXPECTED );
+
+	Whisper::sTimeInterval interval{};
+	interval.begin.ticks = 10000000;
+	interval.end.ticks = 25000000;
+	std::wstring note = L"Existing note";
+	BuiltinWhisperExecutionHost::appendUncertainIntervalsNote( note, &interval, 1 );
+	CHECK( note.find( L"Existing note\nWhisper could not confidently decode 1 short interval(s): 1.00-2.50 s" ) != std::wstring::npos );
+	BuiltinWhisperExecutionHost::appendAuditWriteWarning( note, E_FAIL );
+	CHECK( note.find( L"Warning: audio-verification details could not be written to the report file." ) != std::wstring::npos );
+	CHECK( BuiltinWhisperExecutionHost::formatSkippedPercentNote( 50.0 ).find( L"50%" ) != std::wstring::npos );
+	CHECK( BuiltinWhisperExecutionHost::utf8ToWide( "ready" ) == L"ready" );
+}
+
 void testVulkanJobServices( const TempDirectory& temp )
 	{
 		struct ModelSession final : WhisperDesktop::IVulkanModelSession
@@ -3100,6 +3183,7 @@ int main( int argc, char** argv )
 		testVulkanChunkRunnerLifecycle( temp );
 		testTranscriptionAudioInputHost();
 		testVulkanJobContext();
+		testBuiltinWhisperExecutionHost();
 		testVulkanJobServices( temp );
 		testVulkanJobExecutorExecutionGate();
 		testVulkanJobExecutorPreflight( temp );
