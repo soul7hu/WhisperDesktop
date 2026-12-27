@@ -30,6 +30,7 @@ namespace WhisperDesktop
 		VulkanJobServices& jobServices_;
 		const EngineExecutionConfiguration& configuration_;
 		IEngineJobObserver& observer_;
+		std::size_t outputUnits_ = 0;
 
 	public:
 		EngineJobExecutionServicesAdapter(
@@ -57,6 +58,7 @@ namespace WhisperDesktop
 
 			const auto result = BuiltinWhisperExecutionHost::run(
 				configuration_, resultFlags_, reader_, fullBuffer_, jobServices_ );
+			outputUnits_ = result.outputUnits;
 			EngineJobUiResult update;
 			update.engine = invocation.plan.selected;
 			update.status = static_cast<std::int32_t>( result.status );
@@ -82,6 +84,7 @@ namespace WhisperDesktop
 			VulkanJobExecutor::Result result;
 			const HRESULT hr = VulkanJobExecutionHost::run(
 				request, vulkanExecutionHost_, jobServices_, result );
+			outputUnits_ = result.outputUnits;
 			EngineJobUiResult update;
 			update.engine = invocation.plan.selected;
 			update.status = static_cast<std::int32_t>( hr );
@@ -97,9 +100,12 @@ namespace WhisperDesktop
 
 		std::int32_t prepareBuiltinFallback() override
 		{
+			outputUnits_ = 0;
 			reader_.Release();
 			const HRESULT reopenHr = jobServices_.openAudioFile( configuration_.inputPath, reader_ );
 			return static_cast<std::int32_t>( reopenHr );
 		}
+
+		std::size_t outputUnits() const noexcept override { return outputUnits_; }
 	};
 }

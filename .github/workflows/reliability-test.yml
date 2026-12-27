@@ -874,6 +874,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 117.' }
           Write-Host 'Applied generated Patch 117 from the exact post-Patch-116 source tree.'
 
+          # Patch 118 moves concrete transcription-job preparation, engine dispatch and result ownership into a WTL-free service.
+          $patch118Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\118-transcription-job-execution-services.patch'
+          if (-not (Test-Path -LiteralPath $patch118Manifest -PathType Leaf)) {
+            throw "Missing Patch 118 path manifest: $patch118Manifest"
+          }
+          $generatedPatch118 = Join-Path $env:RUNNER_TEMP 'patch118-generated.patch'
+          $generationReport118 = Join-Path $evidenceDir 'patch118-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch118Manifest --output $generatedPatch118 --report $generationReport118
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 118 from the exact post-Patch-117 source tree.' }
+          Copy-Item $generatedPatch118 (Join-Path $evidenceDir '118-generated-from-post117.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch118
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 118 does not apply to the clean post-Patch-117 worktree.' }
+          git apply --ignore-whitespace $generatedPatch118
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 118.' }
+          Write-Host 'Applied generated Patch 118 from the exact post-Patch-117 source tree.'
+
+
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force
           git diff --check

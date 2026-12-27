@@ -100,7 +100,6 @@ public:
 private:
 	class LegacyCrispAsrAdapter;
 	class EngineJobUiObserverAdapter;
-	class TranscriptionJobServicesAdapter;
 	class TranscriptionJobObserverAdapter;
 	WhisperDesktop::JobCoordinator jobCoordinator;
 	std::shared_ptr<WhisperDesktop::TranscriptionReviewHost> reviewSnapshot;

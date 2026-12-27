@@ -182,3 +182,4 @@ Examples/WhisperDesktop/EngineJobObserver.h
 Examples/WhisperDesktop/EngineJobExecutionHost.h
 Examples/WhisperDesktop/TranscriptionJobObserver.h
 Examples/WhisperDesktop/EngineJobExecutionServicesAdapter.h
+Examples/WhisperDesktop/TranscriptionJobExecutionServices.h

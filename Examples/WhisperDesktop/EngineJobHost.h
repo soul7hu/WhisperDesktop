@@ -5,6 +5,7 @@
 #include "EngineExecutionContext.h"
 #include "EngineExecutionCoordinator.h"
 #include "EngineJobObserver.h"
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -15,8 +16,7 @@ namespace WhisperDesktop
 	public:
 		// Optional external compatibility callback. Borrowed only for synchronous EngineJobHost::run().
 		virtual std::int32_t runCrispAsr( const EngineInvocation& invocation ) = 0;
-
-	protected:
+		virtual std::size_t outputUnits() const noexcept { return 0; }
 		virtual ~ILegacyEngineJobServices() = default;
 	};
 
@@ -26,8 +26,7 @@ namespace WhisperDesktop
 		virtual std::int32_t runBuiltinWhisper( const EngineInvocation& invocation ) = 0;
 		virtual std::int32_t runVulkan( const EngineInvocation& invocation ) = 0;
 		virtual std::int32_t prepareBuiltinFallback() = 0;
-
-	protected:
+		virtual std::size_t outputUnits() const noexcept { return 0; }
 		virtual ~IEngineJobServices() = default;
 	};
 
@@ -36,6 +35,7 @@ namespace WhisperDesktop
 		EngineExecutionResult execution{};
 		std::int32_t code = 0;
 		bool cancelled = false;
+		std::size_t outputUnits = 0;
 		std::string diagnostic;
 	};
 
@@ -119,6 +119,12 @@ namespace WhisperDesktop
 				result.execution.disposition = EngineExecutionDisposition::Dispatched;
 				result.execution.engine = {
 					EngineKind::BuiltinWhisper, EngineRunStatus::Failed, {}, -1 };
+			}
+			if( !result.cancelled && result.code >= 0 &&
+				result.execution.engine.status == EngineRunStatus::Completed )
+			{
+				result.outputUnits = result.execution.engine.engine == EngineKind::CrispAsr && legacyServices != nullptr
+					? legacyServices->outputUnits() : services.outputUnits();
 			}
 			return result;
 		}

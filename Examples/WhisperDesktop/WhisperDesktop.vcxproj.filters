@@ -101,6 +101,7 @@
     <ClInclude Include="EngineJobObserver.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="EngineJobExecutionHost.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="EngineJobExecutionServicesAdapter.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="TranscriptionJobExecutionServices.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="TranscriptionJobObserver.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="TranscriptionReviewServices.h">
       <Filter>Header Files</Filter>

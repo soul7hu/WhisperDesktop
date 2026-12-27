@@ -33,6 +33,7 @@
 #include "../../Examples/WhisperDesktop/EngineJobHost.h"
 #include "../../Examples/WhisperDesktop/EngineJobExecutionHost.h"
 #include "../../Examples/WhisperDesktop/EngineJobExecutionServicesAdapter.h"
+#include "../../Examples/WhisperDesktop/TranscriptionJobExecutionServices.h"
 #include "../../Examples/WhisperDesktop/EngineJobObserver.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioPreparation.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioInputHost.h"
@@ -2652,6 +2653,104 @@ void testEngineJobExecutionServicesAdapterBoundary()
 }
 
 
+
+void testTranscriptionJobExecutionServices()
+{
+	using namespace WhisperDesktop;
+	struct Observer final : IEngineJobObserver, ITranscriptionJobExecutionObserver
+	{
+		int planned=0, prepared=0, prepFailed=0, results=0;
+		HRESULT prepStatus=S_OK;
+		EngineJobExecutionHost::Result last{};
+		std::size_t units=0;
+		void onPlanned( const EnginePlan& ) override { ++planned; }
+		void onEngineResult( const EngineJobUiResult& ) override { }
+		void onPrepared( const EngineJobExecutionHost::Prepared& ) override { ++prepared; }
+		void onPreparationFailed( HRESULT hr ) override { ++prepFailed; prepStatus=hr; }
+		void onExecutionResult( const EngineJobExecutionHost::Result& r, std::size_t n ) override { ++results; last=r; units=n; }
+		void onExecutionException( HRESULT, const wchar_t* ) override { }
+	};
+	struct EngineServices final : IEngineJobServices
+	{
+		int& calls; HRESULT code; std::size_t count;
+		EngineServices( int& c, HRESULT h, std::size_t n ) : calls(c), code(h), count(n) { }
+		std::int32_t runBuiltinWhisper( const EngineInvocation& ) override { ++calls; return code; }
+		std::int32_t runVulkan( const EngineInvocation& ) override { ++calls; return code; }
+		std::int32_t prepareBuiltinFallback() override { return S_OK; }
+		std::size_t outputUnits() const noexcept override { return count; }
+	};
+	auto readerFactory=[](int* destroyed) {
+		CComObject<TestWhisperAudioReader>* raw=nullptr;
+		CHECK(SUCCEEDED(CComObject<TestWhisperAudioReader>::CreateInstance(&raw)));
+		if(!raw) return CComPtr<Whisper::iAudioReader>();
+		raw->destroyed=destroyed; raw->AddRef();
+		CComPtr<Whisper::iAudioReader> result; result.Attach(raw); return result;
+	};
+	auto preparationFactory=[](CComPtr<Whisper::iAudioReader>& reader,HRESULT openHr,bool& cancel,int& opens,int& sets,int& ticks) {
+		EngineJobExecutionHost::Services s;
+		s.openAudioFile=[&reader,openHr,&opens](const std::wstring&,CComPtr<Whisper::iAudioReader>& out) {
+			++opens; if(FAILED(openHr)) return openHr; out=reader; return static_cast<HRESULT>(S_OK);
+		};
+		s.loadAudioFile=[](const std::wstring&,CComPtr<Whisper::iAudioBuffer>&){return static_cast<HRESULT>(E_NOTIMPL);};
+		s.cancellationRequested=[&cancel](){return cancel;};
+		s.setTranscriptFile=[&sets](CAtlFile&){++sets;};
+		s.setProgressTicks=[&ticks](std::uint64_t){++ticks;};
+		return s;
+	};
+	EngineExecutionConfiguration cfg;
+	cfg.jobId=11901; cfg.inputPath=L"input.wav"; cfg.modelPath=L"medium.bin";
+	cfg.engineChoice=EngineChoice::BuiltinWhisper; cfg.outputFormat=EngineOutputFormat::Text; cfg.useVulkan=false;
+	TranscriptionJobExecutionServices::LegacyServicesFactory noLegacy;
+	int destroyed=0,opens=0,sets=0,ticks=0,calls=0; bool cancel=false;
+	auto reader=readerFactory(&destroyed); Observer observer;
+	TranscriptionJobExecutionServices::EngineServicesFactory factory=[&](const EngineJobExecutionHost::Prepared&,IEngineJobObserver&) {
+		return std::unique_ptr<IEngineJobServices>(new EngineServices(calls,S_OK,7));
+	};
+	{
+		TranscriptionJobExecutionServices service(cfg,CancellationToken(),preparationFactory(reader,S_OK,cancel,opens,sets,ticks),factory,noLegacy,observer,observer);
+		CAtlFile output;
+		CHECK(service.execute(output)==S_OK); CHECK(service.outputUnits()==7);
+		CHECK(calls==1&&opens==1&&sets==1&&ticks==1);
+		CHECK(observer.prepared==1&&observer.planned==1&&observer.results==1&&observer.units==7);
+		CHECK(service.execute(output)==E_UNEXPECTED);
+		reader.Release(); CHECK(destroyed==0);
+	}
+	CHECK(destroyed==1);
+
+	// Cancellation after audio open prevents service creation and engine dispatch.
+	{
+		int o=0,s=0,t=0,factoryCalls=0,engineCalls=0; bool stop=false;
+		auto r=readerFactory(nullptr); Observer obs;
+		auto prep=preparationFactory(r,S_OK,stop,o,s,t);
+		const auto open=prep.openAudioFile;
+		prep.openAudioFile=[open,&stop](const std::wstring& p,CComPtr<Whisper::iAudioReader>& out){const HRESULT h=open(p,out);stop=true;return h;};
+		TranscriptionJobExecutionServices::EngineServicesFactory never=[&](const EngineJobExecutionHost::Prepared&,IEngineJobObserver&){
+			++factoryCalls;return std::unique_ptr<IEngineJobServices>(new EngineServices(engineCalls,S_OK,4));};
+		TranscriptionJobExecutionServices service(cfg,CancellationToken(),std::move(prep),never,noLegacy,obs,obs);
+		CAtlFile output; CHECK(service.execute(output)==S_OK);
+		CHECK(factoryCalls==0&&engineCalls==0&&obs.prepared==1&&obs.results==1&&obs.last.job.cancelled&&service.outputUnits()==0);
+	}
+	// Preparation failure is propagated before engine-service construction.
+	{
+		int o=0,s=0,t=0,engineCalls=0; bool stop=false; auto r=readerFactory(nullptr); Observer obs; int factoryCalls=0;
+		TranscriptionJobExecutionServices::EngineServicesFactory never=[&](const EngineJobExecutionHost::Prepared&,IEngineJobObserver&){
+			++factoryCalls;return std::unique_ptr<IEngineJobServices>(new EngineServices(engineCalls,S_OK,3));};
+		TranscriptionJobExecutionServices service(cfg,CancellationToken(),preparationFactory(r,E_ACCESSDENIED,stop,o,s,t),never,noLegacy,obs,obs);
+		CAtlFile output; CHECK(service.execute(output)==E_ACCESSDENIED);
+		CHECK(factoryCalls==0&&obs.prepFailed==1&&obs.prepStatus==E_ACCESSDENIED&&service.outputUnits()==0);
+	}
+	// Engine HRESULT failures are preserved and do not report output units.
+	{
+		int o=0,s=0,t=0,c=0; bool stop=false; auto r=readerFactory(nullptr); Observer obs;
+		TranscriptionJobExecutionServices::EngineServicesFactory fail=[&](const EngineJobExecutionHost::Prepared&,IEngineJobObserver&){
+			return std::unique_ptr<IEngineJobServices>(new EngineServices(c,E_FAIL,9));};
+		TranscriptionJobExecutionServices service(cfg,CancellationToken(),preparationFactory(r,S_OK,stop,o,s,t),fail,noLegacy,obs,obs);
+		CAtlFile output; CHECK(service.execute(output)==E_FAIL);
+		CHECK(c==1&&service.outputUnits()==0&&obs.results==1&&obs.last.job.code==E_FAIL);
+	}
+}
+
+
 void testVulkanJobExecutionHost()
 {
 	using namespace WhisperDesktop;
@@ -3680,6 +3779,7 @@ int main( int argc, char** argv )
 		testEngineJobObserverContract();
 		testEngineJobLegacyServiceBoundary();
 		testEngineJobExecutionServicesAdapterBoundary();
+		testTranscriptionJobExecutionServices();
 		testVulkanJobServices( temp );
 		testVulkanJobExecutorExecutionGate();
 		testVulkanJobExecutorPreflight( temp );
