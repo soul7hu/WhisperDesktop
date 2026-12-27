@@ -24,6 +24,7 @@ namespace WhisperDesktop
 		std::unique_ptr<IVulkanModelSession> modelSession_;
 		VulkanExecutionHost executionHost_;
 		std::unique_ptr<VulkanJobServices> jobServices_;
+		bool resourcesReleased_ = false;
 
 	public:
 		VulkanJobContext(
@@ -46,6 +47,24 @@ namespace WhisperDesktop
 
 		VulkanJobContext( const VulkanJobContext& ) = delete;
 		VulkanJobContext& operator=( const VulkanJobContext& ) = delete;
+
+		VulkanJobContext( const VulkanJobContext& ) = delete;
+		VulkanJobContext& operator=( const VulkanJobContext& ) = delete;
+
+		void clearTranscriptFile() noexcept
+		{
+			if( jobServices_ ) jobServices_->clearTranscriptFile();
+		}
+
+		void releaseResources( bool transcriptPublished ) noexcept
+		{
+			if( resourcesReleased_ ) return;
+			resourcesReleased_ = true;
+			clearTranscriptFile();
+			executionHost_.releaseResources( transcriptPublished );
+		}
+
+		~VulkanJobContext() { releaseResources( false ); }
 
 		VulkanExecutionHost& executionHost() noexcept { return executionHost_; }
 		VulkanJobServices& jobServices() noexcept { return *jobServices_; }

@@ -19,4 +19,22 @@ namespace WhisperDesktop
 		result += path.substr( extension );
 		return result;
 	}
+	// Resolve a numbered transcript path only when both the transcript and its audit
+	// sidecar are free. The existence predicate keeps this helper platform-independent.
+	template<class Exists>
+	inline bool chooseUnusedOutputPath(
+		const std::wstring& requested, Exists&& exists, std::wstring& result )
+	{
+		for( uint32_t number = 1; number < 1'000'000; ++number )
+		{
+			std::wstring candidate = withNumberedSuffix( requested, number );
+			if( !exists( candidate ) && !exists( candidate + L".audit.txt" ) )
+			{
+				result = std::move( candidate );
+				return true;
+			}
+		}
+		return false;
+	}
+
 }

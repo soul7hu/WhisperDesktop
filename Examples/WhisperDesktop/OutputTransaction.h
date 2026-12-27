@@ -52,7 +52,7 @@ namespace WhisperDesktop
 			if( !MoveFileExW( stagingPath_.c_str(), finalPath_.c_str(), flags ) ) return HRESULT_FROM_WIN32( GetLastError() );
 			transcriptPublished_ = true; return S_OK;
 		}
-		HRESULT publishAuditReport() noexcept
+		HRESULT publishAuditReport( bool replaceExisting ) noexcept
 		{
 			if( stagingPath_.empty() || finalPath_.empty() ) return E_UNEXPECTED;
 			try
@@ -64,7 +64,8 @@ namespace WhisperDesktop
 					const DWORD e = GetLastError();
 					if( e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND )
 					{
-						if( !DeleteFileW( destination.c_str() ) )
+						// A no-replace transaction must never remove a pre-existing audit sidecar.
+						if( replaceExisting && !DeleteFileW( destination.c_str() ) )
 						{
 							const DWORD de = GetLastError();
 							if( de != ERROR_FILE_NOT_FOUND && de != ERROR_PATH_NOT_FOUND ) return HRESULT_FROM_WIN32( de );
@@ -74,7 +75,8 @@ namespace WhisperDesktop
 					return HRESULT_FROM_WIN32( e );
 				}
 				if( info.nFileSizeHigh == 0 && info.nFileSizeLow == 0 ) return HRESULT_FROM_WIN32( ERROR_NO_DATA );
-				if( !MoveFileExW( staged.c_str(), destination.c_str(), MOVEFILE_WRITE_THROUGH | MOVEFILE_REPLACE_EXISTING ) )
+				const DWORD flags = MOVEFILE_WRITE_THROUGH | ( replaceExisting ? MOVEFILE_REPLACE_EXISTING : 0 );
+				if( !MoveFileExW( staged.c_str(), destination.c_str(), flags ) )
 					return HRESULT_FROM_WIN32( GetLastError() );
 				auditPublished_ = true; return S_OK;
 			}

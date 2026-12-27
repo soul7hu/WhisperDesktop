@@ -6,6 +6,7 @@
 #include "../../Examples/WhisperDesktop/EngineExecutionEvents.h"
 #include "../../Examples/WhisperDesktop/EngineExecutionContext.h"
 #include "../../Examples/WhisperDesktop/HeadlessEngineExecutionEvents.h"
+#include "../../Examples/WhisperDesktop/OutputPath.h"
 #include "../../Examples/WhisperDesktop/EngineBackend.h"
 #include "../../Examples/WhisperDesktop/EngineBackendSelection.h"
 #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
@@ -1436,6 +1437,27 @@ static void testEngineExecutionCoordinator()
 
 }
 
+static void testOutputPathNoOverwrite()
+{
+	using namespace WhisperDesktop;
+	std::vector<std::wstring> occupied =
+	{
+		L"record (1).srt.audit.txt",
+		L"record (2).srt"
+	};
+	auto exists = [&]( const std::wstring& path )
+	{
+		return std::find( occupied.begin(), occupied.end(), path ) != occupied.end();
+	};
+	std::wstring selected;
+	CHECK( chooseUnusedOutputPath( L"record.srt", exists, selected ) );
+	CHECK( selected == L"record (3).srt" );
+	occupied.clear();
+	CHECK( chooseUnusedOutputPath( L"record.srt", exists, selected ) );
+	CHECK( selected == L"record (1).srt" );
+}
+
+
 static void testHeadlessEngineExecutionEvents()
 {
 	using namespace WhisperDesktop;
@@ -1464,6 +1486,7 @@ int main()
 	testEngineExecutionCoordinator();
 	testEngineExecutionContext();
 	testHeadlessEngineExecutionEvents();
+	testOutputPathNoOverwrite();
 	testEngineJobHost();
 	testEngineExecutionEventContract();
 	testTranscriptionJobRunner();

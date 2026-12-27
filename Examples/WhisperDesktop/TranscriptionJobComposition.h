@@ -64,6 +64,8 @@ namespace WhisperDesktop
 		ITranscriptionJobServices& services() noexcept { return *executionServices_; }
 		VulkanExecutionHost& executionHost() noexcept { return jobContext_.executionHost(); }
 		VulkanJobServices& jobServices() noexcept { return jobContext_.jobServices(); }
+		void clearTranscriptFile() noexcept { jobContext_.clearTranscriptFile(); }
+		void releaseResources( bool transcriptPublished ) noexcept { jobContext_.releaseResources( transcriptPublished ); }
 		std::shared_ptr<TranscriptionReviewHost> reviewSnapshot() noexcept
 		{
 			return jobContext_.jobServices().reviewSnapshot();

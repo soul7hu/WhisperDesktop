@@ -489,7 +489,7 @@ namespace
 			CHECK( SUCCEEDED( transaction.file().Write( "new transcript", 14 ) ) );
 			CHECK( writeFile( transaction.stagingPath() + L".audit.txt", "checked: 1" ) );
 			CHECK( SUCCEEDED( transaction.publishTranscript( true ) ) );
-			CHECK( SUCCEEDED( transaction.publishAuditReport() ) );
+			CHECK( SUCCEEDED( transaction.publishAuditReport( true ) ) );
 		}
 		CHECK( readFile( finalPath, content ) && content == "new transcript" );
 		CHECK( readFile( auditPath, content ) && content == "checked: 1" );
@@ -500,6 +500,47 @@ namespace
 			CHECK( FAILED( empty.publishTranscript( true ) ) );
 		}
 		CHECK( readFile( finalPath, content ) && content == "new transcript" );
+	}
+
+	// A no-replace transaction must preserve a sidecar when no new report was staged.
+	const std::wstring noReportPath = temp.file( L"audit-no-report.srt" );
+	const std::wstring noReportSidecar = noReportPath + L".audit.txt";
+	CHECK( writeFile( noReportSidecar, "keep existing report" ) );
+	{
+		WhisperDesktop::OutputTransaction transaction;
+		CHECK( SUCCEEDED( transaction.begin( noReportPath ) ) );
+		CHECK( SUCCEEDED( transaction.file().Write( "transcript", 10 ) ) );
+		CHECK( SUCCEEDED( transaction.publishTranscript( false ) ) );
+		CHECK( transaction.publishAuditReport( false ) == S_FALSE );
+	}
+	CHECK( readFile( noReportSidecar, content ) && content == "keep existing report" );
+
+	// A staged report must not replace an existing sidecar when replacement is disabled.
+	const std::wstring stagedNoReplacePath = temp.file( L"audit-staged-no-replace.srt" );
+	const std::wstring stagedNoReplaceSidecar = stagedNoReplacePath + L".audit.txt";
+	CHECK( writeFile( stagedNoReplaceSidecar, "keep staged conflict" ) );
+	{
+		WhisperDesktop::OutputTransaction transaction;
+		CHECK( SUCCEEDED( transaction.begin( stagedNoReplacePath ) ) );
+		CHECK( SUCCEEDED( transaction.file().Write( "transcript", 10 ) ) );
+		CHECK( writeFile( transaction.stagingPath() + L".audit.txt", "new report" ) );
+		CHECK( SUCCEEDED( transaction.publishTranscript( false ) ) );
+		CHECK( FAILED( transaction.publishAuditReport( false ) ) );
+	}
+	CHECK( readFile( stagedNoReplaceSidecar, content ) && content == "keep staged conflict" );
+
+	// A replacing transcript may remove a stale sidecar when no replacement report exists.
+	const std::wstring replaceNoReportPath = temp.file( L"audit-replace-no-report.srt" );
+	const std::wstring replaceNoReportSidecar = replaceNoReportPath + L".audit.txt";
+	CHECK( writeFile( replaceNoReportSidecar, "stale report" ) );
+	{
+		WhisperDesktop::OutputTransaction transaction;
+		CHECK( SUCCEEDED( transaction.begin( replaceNoReportPath ) ) );
+		CHECK( SUCCEEDED( transaction.file().Write( "transcript", 10 ) ) );
+		CHECK( SUCCEEDED( transaction.publishTranscript( true ) ) );
+		CHECK( transaction.publishAuditReport( true ) == S_FALSE );
+	}
+	CHECK( GetFileAttributesW( replaceNoReportSidecar.c_str() ) == INVALID_FILE_ATTRIBUTES );
 	}
 
 	struct FakeTranscriptionJobServices final : WhisperDesktop::ITranscriptionJobServices, WhisperDesktop::ITranscriptionJobObserver
@@ -2915,6 +2956,14 @@ void testTranscriptionJobComposition()
 		CHECK( observer.cancelled && observer.outputUnits == 0 && composition.services().outputUnits() == 0 );
 		CHECK( legacyFactoryCalls == 0 ); // Pre-cancellation prevents engine/legacy service creation.
 		CHECK( composition.services().execute( output ) == E_UNEXPECTED );
+		CHECK( composition.jobServices().hasTranscriptFile() );
+		composition.clearTranscriptFile();
+		CHECK( !composition.jobServices().hasTranscriptFile() );
+		composition.jobServices().setTranscriptFile( output );
+		CHECK( composition.jobServices().hasTranscriptFile() );
+		composition.releaseResources( true );
+		CHECK( !composition.jobServices().hasTranscriptFile() );
+		composition.releaseResources( false ); // idempotent; the first release outcome wins.
 
 		reader.Release();
 		CHECK( readerDestroyed == 0 ); // Composition still owns the job-scoped audio context.

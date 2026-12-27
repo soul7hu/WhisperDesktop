@@ -691,18 +691,16 @@ static bool findCrispAsrEngine( CString& exePath )
 
 static bool chooseUnusedOutputPath( const CString& requested, CString& result )
 {
-	const std::wstring original( (LPCWSTR)requested, (size_t)requested.GetLength() );
-	for( uint32_t number = 1; number < 1'000'000; number++ )
+	const std::wstring original( (LPCWSTR)requested, static_cast<std::size_t>( requested.GetLength() ) );
+	auto exists = []( const std::wstring& path ) noexcept
 	{
-		const std::wstring numbered = WhisperDesktop::withNumberedSuffix( original, number );
-		CString candidate( numbered.c_str() );
-		if( !PathFileExists( candidate ) )
-		{
-			result = candidate;
-			return true;
-		}
-	}
-	return false;
+		return PathFileExistsW( path.c_str() ) != FALSE;
+	};
+	std::wstring candidate;
+	if( !WhisperDesktop::chooseUnusedOutputPath( original, exists, candidate ) )
+		return false;
+	result = candidate.c_str();
+	return true;
 }
 
 
@@ -2694,17 +2692,14 @@ class TranscribeDlg::TranscriptionJobObserverAdapter final : public WhisperDeskt
 {
 	TranscribeDlg& dialog_;
 	bool hasOutput_;
-	WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost_;
-	WhisperDesktop::VulkanJobServices& jobServices_;
+	WhisperDesktop::TranscriptionJobComposition& composition_;
 
 public:
 	TranscriptionJobObserverAdapter(
 		TranscribeDlg& dialog,
 		bool hasOutput,
-		WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost,
-		WhisperDesktop::VulkanJobServices& jobServices )
-		: dialog_( dialog ), hasOutput_( hasOutput ),
-		  vulkanExecutionHost_( vulkanExecutionHost ), jobServices_( jobServices )
+		WhisperDesktop::TranscriptionJobComposition& composition )
+		: dialog_( dialog ), hasOutput_( hasOutput ), composition_( composition )
 	{
 	}
 
@@ -2716,7 +2711,7 @@ public:
 	void onStagingPath( const std::wstring& stagingPath ) override
 	{
 		dialog_.transcribeArgs.pathOutput = CString( stagingPath.c_str() );
-		jobServices_.setAuditOutputPath( stagingPath );
+		composition_.jobServices().setAuditOutputPath( stagingPath );
 	}
 
 	void onBeginOutputFailed( std::int32_t ) override
@@ -2740,6 +2735,7 @@ public:
 	{
 		if( dialog_.activeExecutionContext )
 			dialog_.activeExecutionContext->beginCommit();
+		composition_.clearTranscriptFile();
 		auto expected = eVisualState::Running;
 		dialog_.transcribeArgs.visualState.compare_exchange_strong(
 			expected, eVisualState::Committing, std::memory_order_acq_rel, std::memory_order_acquire );
@@ -2750,7 +2746,7 @@ public:
 	{
 		if( hasOutput_ )
 			dialog_.transcribeArgs.pathOutput = CString( finalPath.c_str() );
-		vulkanExecutionHost_.releaseResources( transcriptPublished );
+		composition_.releaseResources( transcriptPublished );
 	}
 
 	void onEvent( const WhisperDesktop::JobEvent& event ) override
@@ -2808,11 +2804,10 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 		WhisperDesktop::TranscriptionJobComposition composition(
 			modelSessionFactory, *activeExecutionContext, engineObserver, engineObserver,
 			appState.mediaFoundation, std::move( legacyServicesFactory ) );
-		auto& vulkanExecutionHost = composition.executionHost();
 		auto& jobServices = composition.jobServices();
 		reviewSnapshot = composition.reviewSnapshot();
 
-		TranscriptionJobObserverAdapter observer( *this, hasOutput, vulkanExecutionHost, jobServices );
+		TranscriptionJobObserverAdapter observer( *this, hasOutput, composition );
 		const std::wstring finalPathSnapshot( (LPCWSTR)finalPath, static_cast<std::size_t>( finalPath.GetLength() ) );
 		WhisperDesktop::TranscriptionJobHost host(
 			jobCoordinator, transcribeArgs.jobId, jobServices.cancellationToken(),

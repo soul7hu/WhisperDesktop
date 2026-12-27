@@ -937,6 +937,22 @@ jobs:
           git apply --ignore-whitespace $generatedPatch121
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 121.' }
           Write-Host 'Applied generated Patch 121 from the exact post-Patch-120 source tree.'
+          
+          # Patch 122 hardens no-overwrite audit publication and job-resource lifetimes.
+          $patch122Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\\122-output-safety-lifetimes.patch'
+          if (-not (Test-Path -LiteralPath $patch122Manifest -PathType Leaf)) {
+            throw "Missing Patch 122 path manifest: $patch122Manifest"
+          }
+          $generatedPatch122 = Join-Path $env:RUNNER_TEMP 'patch122-generated.patch'
+          $generationReport122 = Join-Path $evidenceDir 'patch122-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch122Manifest --output $generatedPatch122 --report $generationReport122
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 122 from the exact post-Patch-121 source tree.' }
+          Copy-Item $generatedPatch122 (Join-Path $evidenceDir '122-generated-from-post121.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch122
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 122 does not apply to the clean post-Patch-121 worktree.' }
+          git apply --ignore-whitespace $generatedPatch122
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 122.' }
+          Write-Host 'Applied generated Patch 122 from the exact post-Patch-121 source tree.'
 
 
 

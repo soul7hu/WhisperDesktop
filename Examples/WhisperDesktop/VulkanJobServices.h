@@ -131,6 +131,8 @@ namespace WhisperDesktop
 		void setProgressTicks( std::uint64_t ticks ) noexcept { progressTicks_ = ticks; }
 		void setAuditOutputPath( const std::wstring& path ) { reviewHost_->setAuditOutputPath( path ); }
 		void setTranscriptFile( CAtlFile& file ) noexcept { transcriptFile_ = &file; }
+		void clearTranscriptFile() noexcept { transcriptFile_ = nullptr; }
+		bool hasTranscriptFile() const noexcept { return transcriptFile_ != nullptr; }
 		HRESULT writeSegments( const Whisper::sSegment* segments, std::size_t count,
 			TranscriptSerializer::Format format ) noexcept
 		{

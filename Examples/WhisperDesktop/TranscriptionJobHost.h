@@ -113,7 +113,7 @@ namespace WhisperDesktop
 				};
 				runnerServices.publishAudit = [this]() -> std::int32_t
 				{
-					const HRESULT hr = transaction_.publishAuditReport();
+					const HRESULT hr = transaction_.publishAuditReport( replaceExisting_ );
 					if( FAILED( hr ) )
 						observer_.onAuditWarning( static_cast<std::int32_t>( hr ) );
 					return static_cast<std::int32_t>( hr );
