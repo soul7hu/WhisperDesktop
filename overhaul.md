@@ -14,7 +14,7 @@ A paired pass means Reliability and Build Examples both complete successfully on
 
 Repository: `soul7hu/WhisperDesktop`
 Branch: `test/reliability-patches`
-Latest validated source-code checkpoint: `edb49965f51d793d23182846d0c8b1b8f2572ced` (Patch 116 exact-source pair passed). Latest completed exact paired-CI commit: `5e5ded637cd3d379cc43c67d72fda2c946689c56` (Reliability #52128779255 + Build Examples #52128779293 passed). Current live branch tip: `869c2d0bd8478d8bccf96d19300b25433c30d626`, a further documentation-only descendant; its Reliability #52131330115 and Build Examples #52131330107 runs were in progress at the last reconciliation. Both descendants change only the four authoritative handoff files; no source code changed. Patch 115 and Patch 116 are validated. See the appended reconciliation entries for run and artifact evidence. The source branch remains cumulative; no reset, snapshot replacement or ancestry-breaking cherry-pick was used. Re-fetch the live ref before every next milestone.
+Latest validated source-code checkpoint: `edb49965f51d793d23182846d0c8b1b8f2572ced` (Patch 116 exact-source pair passed). Latest completed paired-CI commit: `5e61eae178f43a7acc27d0ffa00f3293e4d02f6e` (Reliability #52131568351 + Build Examples #52131568343 passed; docs-only descendant of the Patch 116 source). Current Patch 117 source implementation is `ba3ef74f990c639b14515529416657bf077e9ede`, corrected by `293b8b4f189aceb2dc09c5db588a3d481ff67db1`; this was the live branch tip at the start of this handoff reconciliation. Corrected exact-SHA Reliability #52133352239 and Build Examples #52133352206 were in progress at the last inspection. Patch 117 is implemented but not yet validated. The branch retains cumulative ancestry; no reset, snapshot replacement or ancestry-breaking cherry-pick was used. Re-fetch the live ref before every next milestone.
 
 
 
@@ -843,3 +843,30 @@ After Patch 117, continue 92C until the invoked service graph can be constructed
 ## Follow-up live-tip pointer — 2026-12-27 15:38 UTC
 
 The previous reconciliation above correctly records the branch tip as it stood at 15:34 UTC (`5e5ded637cd3d379cc43c67d72fda2c946689c56`). This later docs-only commit `869c2d0bd8478d8bccf96d19300b25433c30d626` updates only the same four authoritative documents; GitHub compare reports one descendant commit and no source/workflow/manifest changes. Therefore the source-code checkpoint remains `edb49965f51d793d23182846d0c8b1b8f2572ced`, and the latest completed exact-SHA pair remains Reliability #52128779255 + Build Examples #52128779293 on `5e5ded637cd3d379cc43c67d72fda2c946689c56`. A separate exact-SHA pair for current docs tip `869c2d0bd8478d8bccf96d19300b25433c30d626` was started as Reliability #52131330115 and Build Examples #52131330107; both were in progress at the time of this note. Do not treat those pending runs as validation. The next source change must be based on the current live ref, not the earlier source SHA or local snapshots.
+
+
+## Patch 117 — WTL-free engine services and legacy callback separation
+
+**Status at this reconciliation:** implemented and corrected; exact-SHA CI pending. Do not mark Patch 117 validated until both corrected workflows pass.
+
+- Implementation commit: `ba3ef74f990c639b14515529416657bf077e9ede`.
+- Correction/current source SHA: `293b8b4f189aceb2dc09c5db588a3d481ff67db1`.
+- Core service mapping moved from the nested dialog class into `Examples/WhisperDesktop/EngineJobExecutionServicesAdapter.h`, a WTL-free adapter that delegates to the existing `BuiltinWhisperExecutionHost`, `VulkanJobExecutionHost`, `VulkanJobExecutor`, and `VulkanJobServices`. No new execution or output framework was introduced.
+- `IEngineJobServices` now covers only built-in Whisper, Vulkan and builtin fallback. Optional external compatibility is isolated behind `ILegacyEngineJobServices`. The WTL-only `LegacyCrispAsrAdapter` is supplied only for Crisp/legacy settings and borrows dialog-owned reader/output/job services for the synchronous call. CrispASR remains unbundled.
+- The dialog observer is explicitly named `EngineJobUiObserverAdapter`; it remains the WTL notification bridge. `TranscriptionJobServicesAdapter` still captures `TranscribeDlg`, so 92C is not complete.
+- Added ATL coverage for legacy callback success, failure propagation, missing callback, observer ordering and cancellation-before-dispatch; adapter tests cover job/engine/format guards and fallback reader release/reopen failure propagation. Portable management-layer tests now use a separate legacy fake and cover Crisp selection, legacy-settings selection and cancellation.
+- Added `EngineJobExecutionServicesAdapter.h` to the project, filters and expected-files list; added Patch 117 cumulative replay manifest and Reliability workflow step. The replay manifest includes both ATL and portable management-layer tests.
+
+**First Patch 117 validation attempt and root causes (preserved):**
+- Reliability #52132666749 failed on exact source SHA `ba3ef74f990c639b14515529416657bf077e9ede` in both portable jobs because `FakeEngineJobServices::runCrispAsr` still had `override` after the method was removed from `IEngineJobServices`. The portable fixture had not yet been split into a separate `FakeLegacyEngineJobServices`.
+- Build Examples #52132666739 on the same SHA failed because `EngineJobExecutionServicesAdapter` was referenced unqualified from global dialog scope while its class is in namespace `WhisperDesktop`. The subsequent undeclared identifier and `CA2W` conversion diagnostics were compiler cascades from that name-resolution failure, not a separate conversion regression.
+- The project filters file also contained one LF line among CRLF lines after insertion. It was normalized to consistent CRLF before the corrected pair; this was caught during source review, not reported as a completed CI failure.
+
+**Corrections committed in `293b8b4f189aceb2dc09c5db588a3d481ff67db1`:** qualify the adapter as `WhisperDesktop::EngineJobExecutionServicesAdapter`; split portable legacy fake from core services and pass it only for Crisp/legacy paths; add portable and ATL cancellation assertions; normalize filters line endings; update Patch 117 manifest to include the portable test file.
+
+**Corrected exact-SHA validation currently pending:**
+- Reliability #52133352239 — portable ASan/UBSan job `161205147306` and Windows job `161205147648`.
+- Build Examples #52133352206 — job `161205147031`.
+- At last inspection: sanitized portable tests were running; Windows was at the ATL/CComObject smoke test; Build Examples was building the main application. No failure had appeared yet. Package/artifact inspection remains pending.
+
+**Next:** finish both corrected workflows, inspect individual logs and resulting release artifact/manifests/checksums, then reconcile this record with exact results. Continue 92C by removing the remaining `TranscriptionJobServicesAdapter`/model-session/service-composition dependency on `TranscribeDlg`; do not duplicate the established hosts or transaction/output code.

@@ -4,7 +4,7 @@
 
 - Repository: `soul7hu/WhisperDesktop`
 - Branch: `test/reliability-patches`
-- Latest validated source-code checkpoint: `edb49965f51d793d23182846d0c8b1b8f2572ced`. Latest completed paired-CI commit: `5e5ded637cd3d379cc43c67d72fda2c946689c56`; current live branch tip: `869c2d0bd8478d8bccf96d19300b25433c30d626` (documentation-only descendant, with exact-SHA pair #52131330115 / #52131330107 pending at last inspection). The source tree is unchanged. Patch 115 and Patch 116 are validated. Patch 117 is next; do not repeat Patch 116.
+- Latest validated source-code checkpoint: `edb49965f51d793d23182846d0c8b1b8f2572ced` (Patch 116). Latest completed paired-CI commit: `5e61eae178f43a7acc27d0ffa00f3293e4d02f6e` (docs-only). Patch 117 implementation: `ba3ef74f990c639b14515529416657bf077e9ede`; corrected source/current branch tip at this reconciliation: `293b8b4f189aceb2dc09c5db588a3d481ff67db1`. Corrected exact-SHA Reliability #52133352239 + Build Examples #52133352206 are in progress. Patch 117 is implemented but not yet validated.
 - The branch retains its cumulative ancestry from the coordinator/cancellation work. Do not reset, snapshot-rebuild or cherry-pick only the newest patch.
 
 
@@ -24,7 +24,7 @@ These files are authoritative. Reconcile them with the live source before pausin
 - Existing WTL-free boundaries remain authoritative: `EngineJobHost`, `EngineJobExecutionHost`, `BuiltinWhisperExecutionHost`, `VulkanJobExecutionHost`, `VulkanJobExecutor`, `VulkanOutputCoordinator`, `TranscriptionJobHost` and `OutputTransaction`.
 - Patch 115 separated the transaction/output observer. Patch 116 added WTL-free engine-job preparation/dispatch and removed `TranscribeDlg::transcribe` plus its declaration. The adapter now prepares through `EngineJobExecutionHost` and dispatches through `EngineJobHost`.
 - 92C is **not** complete: `TranscriptionJobServicesAdapter` still captures `TranscribeDlg&`, resets/maps dialog result state, reads `activeExecutionContext`, constructs service callbacks, maps diagnostics and reports `outputUnits()`. The worker composition in `poolCallback` still constructs `AppStateVulkanModelSessionFactory` and `VulkanJobContext` in the dialog-owned flow.
-- `EngineJobObserverAdapter` is the explicit WTL UI result bridge. The core `EngineJobServicesAdapter` is still nested in `TranscribeDlg.cpp` and takes a legacy Crisp callback. That callback captures the dialog and calls `transcribeCrispAsr`; this remains external compatibility only and must not become a bundled engine.
+- Patch 117 moves the core built-in/Vulkan service mapping into WTL-free `EngineJobExecutionServicesAdapter.h`; `IEngineJobServices` now contains only built-in Whisper, Vulkan and builtin-fallback operations. The dialog's `EngineJobUiObserverAdapter` remains the narrow WTL notification bridge. The old Crisp callback is now a separate optional `ILegacyEngineJobServices` contract, implemented by the dialog-only `LegacyCrispAsrAdapter` and supplied only for Crisp/legacy settings. Its reader, output file and job services are borrowed for the synchronous execution call; CrispASR remains external compatibility only and is not a bundled engine.
 - Patch 116 exact-SHA pair and release package passed; details and hashes are in the Patch 116 closeout appended below. The package has three first-class integrations (built-in + two Vulkan CLIs), required Silero ONNX, and no model weights/CrispASR.
 
 
@@ -782,3 +782,14 @@ After Patch 117, continue 92C until the invoked service graph can be constructed
 ## Follow-up live-tip pointer — 2026-12-27 15:38 UTC
 
 The previous reconciliation above correctly records the branch tip as it stood at 15:34 UTC (`5e5ded637cd3d379cc43c67d72fda2c946689c56`). This later docs-only commit `869c2d0bd8478d8bccf96d19300b25433c30d626` updates only the same four authoritative documents; GitHub compare reports one descendant commit and no source/workflow/manifest changes. Therefore the source-code checkpoint remains `edb49965f51d793d23182846d0c8b1b8f2572ced`, and the latest completed exact-SHA pair remains Reliability #52128779255 + Build Examples #52128779293 on `5e5ded637cd3d379cc43c67d72fda2c946689c56`. A separate exact-SHA pair for current docs tip `869c2d0bd8478d8bccf96d19300b25433c30d626` was started as Reliability #52131330115 and Build Examples #52131330107; both were in progress at the time of this note. Do not treat those pending runs as validation. The next source change must be based on the current live ref, not the earlier source SHA or local snapshots.
+
+
+## Patch 117 — current implementation and next boundary
+
+- Source implementation: `ba3ef74f990c639b14515529416657bf077e9ede`; correction/current source SHA: `293b8b4f189aceb2dc09c5db588a3d481ff67db1`.
+- The WTL-free `EngineJobExecutionServicesAdapter` now owns only built-in/Vulkan service mapping and fallback audio-reader reopening. It delegates to existing execution hosts; it does not duplicate execution or output ownership.
+- `IEngineJobServices` no longer exposes CrispASR. Optional `ILegacyEngineJobServices` is passed only for Crisp/legacy settings. The dialog-specific `LegacyCrispAsrAdapter` keeps WTL access out of the core. `EngineJobUiObserverAdapter` remains the narrow WTL result/notification bridge.
+- Regression tests cover legacy callback success/error/no-service/cancellation and order, plus adapter request guards, format validation and fallback reader release/reopen error propagation. Portable fakes were updated to mirror the new split.
+- First exact-SHA pair failed on `ba3ef74...`: portable fake still overrode removed core Crisp method; WTL build used unqualified namespaced adapter. Both causes corrected in `293b8b4...`; project filters line endings normalized.
+- Corrected exact-SHA pair #52133352239 / #52133352206 is running on `293b8b4...`. Last seen: sanitizer tests active, ATL smoke active, main application build active. Patch 117 remains unvalidated until both workflows pass and the package is inspected.
+- 92C remains open: `TranscriptionJobServicesAdapter` still captures `TranscribeDlg&`, reads dialog-owned state and maps UI result fields; model-session/service composition still occurs in the dialog-owned worker flow. The next extraction must remove those dependencies without duplicating `VulkanJobExecutor`, `VulkanOutputCoordinator`, `OutputTransaction`, or audio preparation.

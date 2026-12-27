@@ -6,7 +6,7 @@ This document is the consolidated architecture blueprint for the December 20–2
 WhisperDesktop audit and overhaul work. It is an implementation plan, not a claim that
 unimplemented work has been completed.
 
-> Current source pointer (2026-12-27): Patch 115 and Patch 116 are validated. Patch 116's exact validated source-code SHA is `edb49965f51d793d23182846d0c8b1b8f2572ced`. Latest completed paired-CI commit is `5e5ded637cd3d379cc43c67d72fda2c946689c56` (Reliability #52128779255 + Build Examples #52128779293 passed); current live branch tip is `869c2d0bd8478d8bccf96d19300b25433c30d626`, a documentation-only descendant changing only the four handoff files. Its exact-SHA pair #52131330115 / #52131330107 was pending at last inspection. Reliability #52126012441 and Build Examples #52126012482 passed on the exact source SHA. Patch 117 is the next bounded extraction: make the WTL UI result bridge explicit and separate the legacy Crisp callback from core engine execution. The branch includes the cumulative management-layer, audio-preparation, built-in/Vulkan host, transaction and observer work. 92C headless startup and 92D integrated validation remain pending. The target is a modular application with clear
+> Current source pointer (2026-12-27): Patch 115 and Patch 116 are validated. Patch 116's exact validated source-code SHA is `edb49965f51d793d23182846d0c8b1b8f2572ced`. Latest completed paired-CI commit is `5e61eae178f43a7acc27d0ffa00f3293e4d02f6e` (Reliability #52131568351 + Build Examples #52131568343 passed; docs-only). Patch 117 implementation is `ba3ef74f990c639b14515529416657bf077e9ede`, corrected by source SHA `293b8b4f189aceb2dc09c5db588a3d481ff67db1`. Corrected exact-SHA Reliability #52133352239 and Build Examples #52133352206 were running at the last inspection; Patch 117 must not be called validated until both pass. Patch 117 separates the WTL UI result bridge and optional legacy Crisp callback from the WTL-free built-in/Vulkan execution services. The branch includes the cumulative management-layer, audio-preparation, built-in/Vulkan host, transaction and observer work. 92C headless startup and 92D integrated validation remain pending. The target is a modular application with clear
 management layers and a UI that lets the user select, configure, and control each supported
 transcription engine on demand.
 
@@ -2573,3 +2573,18 @@ After Patch 117, continue 92C until the invoked service graph can be constructed
 ## Follow-up live-tip pointer — 2026-12-27 15:38 UTC
 
 The previous reconciliation above correctly records the branch tip as it stood at 15:34 UTC (`5e5ded637cd3d379cc43c67d72fda2c946689c56`). This later docs-only commit `869c2d0bd8478d8bccf96d19300b25433c30d626` updates only the same four authoritative documents; GitHub compare reports one descendant commit and no source/workflow/manifest changes. Therefore the source-code checkpoint remains `edb49965f51d793d23182846d0c8b1b8f2572ced`, and the latest completed exact-SHA pair remains Reliability #52128779255 + Build Examples #52128779293 on `5e5ded637cd3d379cc43c67d72fda2c946689c56`. A separate exact-SHA pair for current docs tip `869c2d0bd8478d8bccf96d19300b25433c30d626` was started as Reliability #52131330115 and Build Examples #52131330107; both were in progress at the time of this note. Do not treat those pending runs as validation. The next source change must be based on the current live ref, not the earlier source SHA or local snapshots.
+
+
+## Patch 117 — engine services, WTL result bridge and legacy callback
+
+Patch 117 moves the core engine-service adapter out of `TranscribeDlg.cpp` into WTL-free `EngineJobExecutionServicesAdapter.h`. It maps immutable configuration and the prepared reader/PCM snapshot to the existing built-in and Vulkan hosts, and maps their neutral results to the WTL-free observer contract. It delegates to the authoritative `BuiltinWhisperExecutionHost`, `VulkanJobExecutionHost`, `VulkanJobExecutor`, and `VulkanJobServices`; it does not create another executor, transaction or output coordinator.
+
+The service contracts are now split:
+- `IEngineJobServices`: built-in Whisper, Vulkan, and builtin fallback only.
+- `ILegacyEngineJobServices`: optional external compatibility callback, borrowed only during synchronous `EngineJobHost::run()`.
+- `EngineJobUiObserverAdapter`: dialog-owned WTL result/notification bridge.
+- `LegacyCrispAsrAdapter`: dialog-owned WTL compatibility adapter, passed only for Crisp/legacy settings. It is not a bundled engine.
+
+The first source SHA `ba3ef74f990c639b14515529416657bf077e9ede` failed Reliability #52132666749 and Build Examples #52132666739. Root causes were an unupdated portable test fake still overriding the removed core Crisp method and an unqualified reference to the namespaced new adapter in `TranscribeDlg.cpp`; subsequent `CA2W` diagnostics were cascading. The correction SHA `293b8b4f189aceb2dc09c5db588a3d481ff67db1` separates the portable legacy fake, qualifies the adapter, adds cancellation assertions and normalizes project-filter line endings.
+
+Corrected exact-SHA pair #52133352239 / #52133352206 is pending on `293b8b4...`. Patch 117 remains provisional until Windows/ATL, portable ASan/UBSan, both Vulkan engine builds and package verification pass. The remaining 92C boundary is still `TranscriptionJobServicesAdapter` plus dialog-owned runtime/model-session/service composition; remove that dependency next while preserving callback and model-session lifetimes. 92D integrated acceptance remains separate.
