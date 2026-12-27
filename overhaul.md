@@ -10,15 +10,14 @@ This file is the required starting point for every WhisperDesktop overhaul sessi
 
 A paired pass means Reliability and Build Examples both complete successfully on the same exact commit SHA. A sanitizer-only success, a running/queued job, a cancelled run, or success on a different SHA is not a paired pass.
 
-## Current source pointer — 2026-12-27 22:18 CET
+## Current source pointer — 2026-12-27 22:32 CET
 
 Repository: soul7hu/WhisperDesktop  
 Branch: test/reliability-patches  
-Branch tip at this reconciliation: `2565a40502e4aa9d34e163f3c6e00bfb907b51be`.  
-Latest source-changing commit: Patch 124 `af1a283d0179cb2ac5544902959801a6d55b5ee7`.  
-Exact-SHA candidate under validation: `2565a40502e4aa9d34e163f3c6e00bfb907b51be` (workflow/doc correction descendant; source content unchanged from Patch 124).  
-Latest fully validated source checkpoint: Patch 123 `5e136d1ed22a0db963f0f727416c02983f6768e4`.  
-Build Examples #52165728284 passed on the candidate SHA; Reliability #52165728330 is still running. All descendants after source commit `af1a283...` are workflow/documentation-only. Master remains untouched.
+**Branch tip (documentation-only):** `85e55632abc13a3f6330593a7725b1018c831cca`.  
+**Latest source-changing commit:** Patch 124 `af1a283d0179cb2ac5544902959801a6d55b5ee7`.  
+**Latest fully validated source checkpoint:** `2565a40502e4aa9d34e163f3c6e00bfb907b51be` (Patch 124 corrected exact-SHA pair passed).  
+The validated source checkpoint is an ancestor of the current documentation-only branch tip. No source changes occurred in commits `2565a40...` → `85e5563...`. Master remains untouched.
 ## Historical source checkpoint — December 26, 2026 (superseded)
 
 Repository: `soul7hu/WhisperDesktop`
@@ -1152,3 +1151,22 @@ Patch 122 is closed for implementation, exact-SHA CI and package-content verific
 - App ZIP has 15 entries: `WhisperDesktop.exe`, `Whisper.dll`, both approved Vulkan CLI executables, `engines.manifest`, Silero VAD, ONNX Runtime DLLs, licenses/notices and readme. Manifest binary hashes match extracted executables: classic `e8605a5280b58e711a1ed42d431796c5aceed0e74302436cec226189bf2997a7`; GGUF `ed75fb7bf01674bc6b9edb8da58804506a134ed46d472fe7a91e02500fd4b65f`. Silero is 2,327,524 bytes, SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`.
 - Independent ZIP scan found no `.bin`/`.gguf` model weights, CrispASR or Parakeet payloads. The workflow's package verification additionally enforces the exact engine manifest, hashes, required runtime files and CrispASR executable exclusion. Build Examples' warnings were upstream Vulkan/transcribe conversion warnings; no build failures.
 - Patch 124 is not closed until Reliability #52165728330 completes SUCCESS on the same SHA and its source/binary artifacts are inspected. Keep the prior failed Reliability run #52165089773 in history; its only failure was the now-corrected empty duplicate replay.
+
+
+## Patch 124 closeout — corrected exact-SHA pair passed — 2026-12-27 22:32 CET
+
+- Exact source candidate tested by both required workflows: `2565a40502e4aa9d34e163f3c6e00bfb907b51be`. Build Examples #52165728284 and Reliability #52165728330 both completed SUCCESS on this identical SHA. No failed jobs or steps.
+- Reliability Windows job `161308851074` passed exact-SHA checkout; branch-repair safety guard; clean-source cumulative patch replay and source parity; serializer smoke; DTW capture/reference/word-boundary regressions; ATL module and CComObject lifetime smoke; ONNX Runtime and Silero VAD verification; DirectCompute shader compile/regeneration; WebView/editor syntax and bidi/normalizer tests; WhisperDesktop and main examples build; managed interop wrappers; classic whisper.cpp Vulkan CLI build/smoke; transcribe.cpp/GGUF Vulkan CLI build/smoke; binary collection and both artifact uploads.
+- Reliability portable job `161308851438` passed portable tests, serializer benchmark, management-layer tests, engine manifest tests and Stage 3 tests with AddressSanitizer and UBSan.
+- Corrected replay guard outcome: Patch 124 is already covered by generated Patch 92; the workflow verified the coverage and correctly skipped an empty duplicate Patch 124. This resolves the original Reliability #52165089773 failure. The original failed run remains in historical records.
+- Reliability test binary artifact `WhisperDesktop-test-x64`, ID `17998642762`, 39,600,387 bytes, SHA-256 `f28ba7c760ad3a5291af46984f51c859a1013f4d6b06f123cbb6c48b48a394e9`. Independently downloaded ZIP matched that digest. It contains exactly 15 entries including the app, Whisper.dll, both approved Vulkan CLI binaries, engines.manifest, ONNX Runtime DLLs, Silero VAD, licenses/notices and readme.
+- Manifest hashes match the actual packaged binaries: classic `vulkan/whisper-cli.exe` = `c27c451305826c93d6abc4917fac273ff2ea422b19cf687c65f466a10d40ff86`; GGUF `gguf-vulkan/transcribe-cli.exe` = `3eff7c85c60e5501e0de9cecf057a9b3edbede05035930952a3d42cbd8f955b8`. Silero VAD = 2,327,524 bytes, SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`. ZIP scan found no `.bin`/`.gguf` model weights, CrispASR or Parakeet.
+- Build Examples Release artifact `WhisperDesktop-release-x64`, ID `17999320397`, 39,745,089 bytes, outer SHA-256 `d7fb3f772f6d3ff772aeedfdfbce69fc8331ce84bf811e66426c5446416dd4f8`. Its embedded `WhisperDesktop.zip` and `main.zip` checksums match `SHA256SUMS.txt`: `b9096a695e5b1246786fff6604cbeb4577b0752453fb194560c9b802e06561bd` and `b0bcb2ba37ef0a8dff823c4de9eb1c460f54a7e3bfc11b396de1a83e8a5cf33b`. Package manifest, binary hashes, runtime files, Silero VAD and forbidden-content scan were verified in the release ZIP.
+- Patch 124 is closed for implementation, exact-SHA CI and artifact/package verification. This does not close 92C, 92D, Model Manager completion, CUDA selective loading, install/portable acceptance, Explorer drag/drop, or physical GPU/audio acceptance.
+
+## Next implementation milestone — Patch 125: production headless startup integration
+
+- `wWinMain` still unconditionally runs the GUI startup path: `AppState::startup()` initializes common controls, Media Foundation, debug console and `CircleIndicator`; `findModelSource()` assumes a registry-selected model; then the dialog loop starts. The CLI parser and WTL-free `HeadlessTranscriptionJobExecution` are not yet wired to process startup.
+- Implement the real `--help`/headless CLI branch before the GUI dialog loop. Keep the existing GUI path unchanged. Build a no-dialog runtime/bootstrap that initializes COM, registry-backed saved preferences, Media Foundation and model/session loading without creating any dialog or common-control classes; reuse the existing `HeadlessTranscriptionJobExecution`, `TranscriptionJobComposition`, `TranscriptionJobHost`, `TranscriptionJobRunner` and `OutputTransaction`.
+- Map CLI overrides onto the existing saved settings for engine, language, translate, output format, VAD, audio verification and per-engine Vulkan options. Validate canonical input/output/model paths and ensure the final output path cannot alias the input. Preserve no-output mode, replace-output explicitness, no-overwrite default, deterministic exit codes, JSON progress/stage/result/error reporting, and Ctrl+C cancellation.
+- Add Windows/ATL integration tests for argument dispatch and settings resolution, path identity, lifecycle/event output, cancellation, and startup failure without UI; portable tests for pure mapping/parser rules. Do not duplicate the engine or output pipelines. Continue 92C beyond this slice until headless job creation/execution is demonstrably dialog-free.

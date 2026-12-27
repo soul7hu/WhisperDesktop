@@ -1,5 +1,4 @@
-> Current source pointer (2026-12-27 22:18 CET): branch tip at reconciliation `2565a40502e4aa9d34e163f3c6e00bfb907b51be`; latest source-changing commit Patch 124 `af1a283d0179cb2ac5544902959801a6d55b5ee7`; exact candidate SHA `2565a40502e4aa9d34e163f3c6e00bfb907b51be`. Build Examples passed and release artifact verified; Reliability is still completing GGUF build/artifact upload. Latest fully validated source checkpoint is Patch 123 `5e136d1ed22a0db963f0f727416c02983f6768e4`.
-
+> Current source pointer (2026-12-27 22:32 CET): branch tip (documentation-only) `85e55632abc13a3f6330593a7725b1018c831cca`; latest source-changing commit Patch 124 `af1a283d0179cb2ac5544902959801a6d55b5ee7`; latest fully validated source checkpoint `2565a40502e4aa9d34e163f3c6e00bfb907b51be` (Reliability #52165728330 + Build Examples #52165728284 both SUCCESS on the exact same SHA).
 
 ## Decisions
 - Keep the application and existing inference engines in C++ for this overhaul.
