@@ -1,4 +1,4 @@
-> Current source pointer (2026-12-27 21:50 CET): branch tip before this docs-only reconciliation `af1a283d0179cb2ac5544902959801a6d55b5ee7`; latest source change Patch 124 `af1a283d0179cb2ac5544902959801a6d55b5ee7` is awaiting exact-SHA CI. Latest fully validated source remains Patch 123 `5e136d1ed22a0db963f0f727416c02983f6768e4`. 92C startup remains incomplete.
+> Current source pointer (2026-12-27 22:02 CET): Patch 124 source `af1a283d0179cb2ac5544902959801a6d55b5ee7`; latest validated source is Patch 123 `5e136d1ed22a0db963f0f727416c02983f6768e4`. Reliability first attempt failed at empty duplicate replay (Patch 124 paths are already covered by Patch 92); workflow now verifies hashes and conditionally skips only exact matches. Corrected paired CI pending.
 
 
 ## Decisions
@@ -2762,3 +2762,11 @@ Patch 122 is closed for implementation, exact-SHA CI and package-content verific
 - Portable regression assertions cover both unspecified defaults and explicitly supplied format/translate options. The Reliability workflow now generates, checks and applies Patch 124 against the exact post-Patch-123 clean replay worktree, preserving cumulative replay protection.
 - Exact-SHA workflows triggered on this same source SHA: Reliability #52165089773 (queued), Build Examples #52165089744 (in progress). Upstream Watch #52165089788 is informational. Patch 124 is not validated until the paired Reliability and Build Examples runs both pass on this exact SHA and individual logs/artifacts are inspected.
 - This is a deliberately small first Patch-124 slice, not completion of 92C. The actual `wWinMain` command-line dispatch, headless startup/runtime initialization, saved setting resolution, canonical Windows path identity, JSON progress/result/error, Ctrl+C cancellation, deterministic exit codes, and production composition remain to implement. Do not mark 92C complete.
+
+
+### Patch 124 replay diagnosis and correction — 2026-12-27 22:02 CET
+
+- Reliability #52165089773 failed only in the Windows clean-source replay job `161306780192`, at Patch 124 generation; the portable ASan/UBSan job `161306779868` passed. No compiler or ATL test failure occurred in this run because the Windows job stopped before those checks.
+- Exact log: the generator emitted `Patch 88 generated no changes; refusing an empty candidate` while generating Patch 124. This was not a source mismatch: both Patch 124 paths were already introduced by Patch 92, and the cumulative replay generator regenerates Patch 92 from the current branch source. Thus the new `formatSpecified`/`translateSpecified` fields and their portable assertions were already folded into Patch 92's generated patch. A second Patch 124 application is correctly empty.
+- Corrected the Reliability workflow to hash-compare the two Patch 124 paths between the exact post-Patch-123 replay tree and branch source. When identical, it records both hashes and explicitly accepts Patch 124 as already covered by Patch 92; if they differ, it generates/applies Patch 124 normally. This avoids duplicate patching while preserving strict source parity.
+- The failed run is retained as a historical failure; it is not counted as validation. The corrected workflow must pass on a new exact source SHA paired with Build Examples before Patch 124 can close.

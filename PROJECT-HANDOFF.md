@@ -2,10 +2,11 @@
 
 - Repository: soul7hu/WhisperDesktop
 - Branch: test/reliability-patches
-- Current branch tip before this documentation-only reconciliation: `af1a283d0179cb2ac5544902959801a6d55b5ee7`.
-- Latest source-changing commit: Patch 124 `af1a283d0179cb2ac5544902959801a6d55b5ee7`; exact-SHA Reliability #52165089773 is queued and Build Examples #52165089744 is in progress.
-- Latest fully validated source checkpoint: Patch 123 `5e136d1ed22a0db963f0f727416c02983f6768e4`; exact-SHA pair #52162126366 / #52162126334 passed and both artifacts were inspected.
-- Patch 124 is only the CLI explicit-option-presence foundation; production headless startup is not implemented. 92C remains open.
+- Current branch tip before this workflow/handoff correction: `be970ab011f1780b44f7f076c435f7637437d38b`.
+- Latest source-changing commit: Patch 124 `af1a283d0179cb2ac5544902959801a6d55b5ee7`.
+- Latest fully validated source checkpoint: Patch 123 `5e136d1ed22a0db963f0f727416c02983f6768e4`.
+- Patch 124 Reliability #52165089773: portable sanitizer job passed; Windows replay job failed because Patch 124 generated an empty duplicate. Diagnosis: its files are already covered by generated Patch 92. Workflow now verifies exact replay hashes and skips only when identical.
+- The failure is historical and not accepted as a pass. Corrected exact-SHA Reliability/Build Examples pair still required.
 
 ## Read before work
 
@@ -962,3 +963,11 @@ Patch 122 is closed for implementation, exact-SHA CI and package-content verific
 - Portable regression assertions cover both unspecified defaults and explicitly supplied format/translate options. The Reliability workflow now generates, checks and applies Patch 124 against the exact post-Patch-123 clean replay worktree, preserving cumulative replay protection.
 - Exact-SHA workflows triggered on this same source SHA: Reliability #52165089773 (queued), Build Examples #52165089744 (in progress). Upstream Watch #52165089788 is informational. Patch 124 is not validated until the paired Reliability and Build Examples runs both pass on this exact SHA and individual logs/artifacts are inspected.
 - This is a deliberately small first Patch-124 slice, not completion of 92C. The actual `wWinMain` command-line dispatch, headless startup/runtime initialization, saved setting resolution, canonical Windows path identity, JSON progress/result/error, Ctrl+C cancellation, deterministic exit codes, and production composition remain to implement. Do not mark 92C complete.
+
+
+### Patch 124 replay diagnosis and correction — 2026-12-27 22:02 CET
+
+- Reliability #52165089773 failed only in the Windows clean-source replay job `161306780192`, at Patch 124 generation; the portable ASan/UBSan job `161306779868` passed. No compiler or ATL test failure occurred in this run because the Windows job stopped before those checks.
+- Exact log: the generator emitted `Patch 88 generated no changes; refusing an empty candidate` while generating Patch 124. This was not a source mismatch: both Patch 124 paths were already introduced by Patch 92, and the cumulative replay generator regenerates Patch 92 from the current branch source. Thus the new `formatSpecified`/`translateSpecified` fields and their portable assertions were already folded into Patch 92's generated patch. A second Patch 124 application is correctly empty.
+- Corrected the Reliability workflow to hash-compare the two Patch 124 paths between the exact post-Patch-123 replay tree and branch source. When identical, it records both hashes and explicitly accepts Patch 124 as already covered by Patch 92; if they differ, it generates/applies Patch 124 normally. This avoids duplicate patching while preserving strict source parity.
+- The failed run is retained as a historical failure; it is not counted as validation. The corrected workflow must pass on a new exact source SHA paired with Build Examples before Patch 124 can close.
