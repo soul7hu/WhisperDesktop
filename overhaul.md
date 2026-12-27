@@ -10,14 +10,15 @@ This file is the required starting point for every WhisperDesktop overhaul sessi
 
 A paired pass means Reliability and Build Examples both complete successfully on the same exact commit SHA. A sanitizer-only success, a running/queued job, a cancelled run, or success on a different SHA is not a paired pass.
 
-## Current source pointer — 2026-12-27 22:02 CET
+## Current source pointer — 2026-12-27 22:18 CET
 
 Repository: soul7hu/WhisperDesktop  
 Branch: test/reliability-patches  
-Current branch tip before this workflow/handoff correction: `be970ab011f1780b44f7f076c435f7637437d38b`.  
-Latest source-changing commit: Patch 124 `af1a283d0179cb2ac5544902959801a6d55b5ee7` (option-presence foundation).  
+Branch tip at this reconciliation: `2565a40502e4aa9d34e163f3c6e00bfb907b51be`.  
+Latest source-changing commit: Patch 124 `af1a283d0179cb2ac5544902959801a6d55b5ee7`.  
+Exact-SHA candidate under validation: `2565a40502e4aa9d34e163f3c6e00bfb907b51be` (workflow/doc correction descendant; source content unchanged from Patch 124).  
 Latest fully validated source checkpoint: Patch 123 `5e136d1ed22a0db963f0f727416c02983f6768e4`.  
-Patch 124's first Reliability attempt exposed an empty duplicate replay because both touched files are already replayed by Patch 92; corrected conditional hash/parity handling is committed in this workflow update.
+Build Examples #52165728284 passed on the candidate SHA; Reliability #52165728330 is still running. All descendants after source commit `af1a283...` are workflow/documentation-only. Master remains untouched.
 ## Historical source checkpoint — December 26, 2026 (superseded)
 
 Repository: `soul7hu/WhisperDesktop`
@@ -1140,3 +1141,14 @@ Patch 122 is closed for implementation, exact-SHA CI and package-content verific
 - Exact log: the generator emitted `Patch 88 generated no changes; refusing an empty candidate` while generating Patch 124. This was not a source mismatch: both Patch 124 paths were already introduced by Patch 92, and the cumulative replay generator regenerates Patch 92 from the current branch source. Thus the new `formatSpecified`/`translateSpecified` fields and their portable assertions were already folded into Patch 92's generated patch. A second Patch 124 application is correctly empty.
 - Corrected the Reliability workflow to hash-compare the two Patch 124 paths between the exact post-Patch-123 replay tree and branch source. When identical, it records both hashes and explicitly accepts Patch 124 as already covered by Patch 92; if they differ, it generates/applies Patch 124 normally. This avoids duplicate patching while preserving strict source parity.
 - The failed run is retained as a historical failure; it is not counted as validation. The corrected workflow must pass on a new exact source SHA paired with Build Examples before Patch 124 can close.
+
+
+## Patch 124 corrected exact-SHA validation progress — 2026-12-27 22:18 CET
+
+- Corrected exact-SHA pair is running on `2565a40502e4aa9d34e163f3c6e00bfb907b51be`: Build Examples #52165728284 is SUCCESS; Reliability #52165728330 remains IN_PROGRESS with no failed steps.
+- Reliability portable ASan/UBSan job `161308851438` passed. Windows job `161308851074` has passed exact event-SHA checkout, cumulative patch replay (including Patch 124's hash-verified Patch 92 coverage), full branch/source parity, serializer smoke, DTW regression tests, ATL/CComObject tests, Silero VAD verification, shader regeneration, WebView/editor validation, and main WhisperDesktop/managed interop builds. The isolated transcribe.cpp/GGUF Vulkan CLI build is the only active step, followed by artifact collection/upload.
+- Build Examples Release x64 job `161308850768` completed SUCCESS. Release artifact `WhisperDesktop-release-x64`, ID `17999320397`, size 39,745,089 bytes, outer SHA-256 `d7fb3f772f6d3ff772aeedfdfbce69fc8331ce84bf811e66426c5446416dd4f8`.
+- Independently downloaded and inspected release ZIP: `WhisperDesktop.zip` 39,857,000 bytes, SHA-256 `b9096a695e5b1246786fff6604cbeb4577b0752453fb194560c9b802e06561bd`; `main.zip` 504,179 bytes, SHA-256 `b0bcb2ba37ef0a8dff823c4de9eb1c460f54a7e3bfc11b396de1a83e8a5cf33b`. Both values match outer `SHA256SUMS.txt`.
+- App ZIP has 15 entries: `WhisperDesktop.exe`, `Whisper.dll`, both approved Vulkan CLI executables, `engines.manifest`, Silero VAD, ONNX Runtime DLLs, licenses/notices and readme. Manifest binary hashes match extracted executables: classic `e8605a5280b58e711a1ed42d431796c5aceed0e74302436cec226189bf2997a7`; GGUF `ed75fb7bf01674bc6b9edb8da58804506a134ed46d472fe7a91e02500fd4b65f`. Silero is 2,327,524 bytes, SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`.
+- Independent ZIP scan found no `.bin`/`.gguf` model weights, CrispASR or Parakeet payloads. The workflow's package verification additionally enforces the exact engine manifest, hashes, required runtime files and CrispASR executable exclusion. Build Examples' warnings were upstream Vulkan/transcribe conversion warnings; no build failures.
+- Patch 124 is not closed until Reliability #52165728330 completes SUCCESS on the same SHA and its source/binary artifacts are inspected. Keep the prior failed Reliability run #52165089773 in history; its only failure was the now-corrected empty duplicate replay.
