@@ -14,7 +14,7 @@ A paired pass means Reliability and Build Examples both complete successfully on
 
 Repository: soul7hu/WhisperDesktop
 Branch: test/reliability-patches
-Latest source-code checkpoint: 15523355b351c0a1ea60a290514b80526d1da225.
+Latest source-code checkpoint: 21644fd27cd8fcc3176ca86950e347af10527837.
 The live branch tip is a documentation-only descendant of this source checkpoint; re-fetch the branch tip before editing. The latest operational checkpoint is the final “Patch 111 — built-in Whisper execution host extraction” section at the end of this file.
 
 ## Historical source checkpoint — December 26, 2026 (superseded)
@@ -637,3 +637,13 @@ The canonical full plan remains in `ARCHITECTURE-OVERHAUL.md`; this ledger is th
 - Build Examples [#52032552804](https://github.com/soul7hu/WhisperDesktop/actions/runs/52032552804) had passed the main WhisperDesktop/application build and was still building the classic Vulkan engine at the last inspection. Preserve its eventual result separately from the Reliability failure.
 - The earlier pre-whitespace pair #52032389577/#52032389701 completed with the expected historical failures (Patch 111 trailing whitespace and C2159 orphan `static`); the corrected replay run no longer has those defects.
 - The new source checkpoint is `15523355b351c0a1ea60a290514b80526d1da225`; its documentation-only branch descendant triggers the next exact-SHA pair. Patch 111 remains **not validated** until both corrected Reliability and Build Examples runs pass, including the ATL test and optional-engine/package steps.
+
+
+## Patch 111 — ATL test-only Silero link seam — 2026-12-27
+
+- Corrected-source Reliability run [#52032934629](https://github.com/soul7hu/WhisperDesktop/actions/runs/52032934629) passed clean-source replay/parity, Patch 88 guard, portable ASan/UBSan, both DTW regression suites, and compiled the ATL test translation unit. The ATL executable then failed at link with LNK2019 for `WhisperDesktop::detectSileroSpeech`, referenced by the inline `BuiltinVadExecutor::run` in the new host header.
+- Root cause: `AtlModuleTests.vcxproj` intentionally compiles only `AtlModuleTests.cpp` and does not link production `SileroVad.cpp`/ONNX Runtime. The production app links the real implementation; the ATL fixture's test path fails model initialization before VAD is entered, so the VAD symbol is needed only to satisfy the linker.
+- Added a test-translation-unit-only `detectSileroSpeech` link seam returning `E_NOTIMPL`, plus an assertion that the seam call count remains zero during the early model-load failure test. This does not replace, stub, or alter the production Silero implementation and does not weaken any assertion; if the host unexpectedly reaches VAD, the test now detects that.
+- All prior Reliability checks remained green before this ATL link step: patch replay and source parity, serializer smoke, DTW capture layout, DTW reference/word-boundary tests, and portable sanitizer suites.
+- Build Examples [#52032934640](https://github.com/soul7hu/WhisperDesktop/actions/runs/52032934640) had passed the main application build and was still building the classic Vulkan engine at last inspection. Its final result is recorded separately.
+- New source checkpoint: `21644fd27cd8fcc3176ca86950e347af10527837`. The next exact-SHA Reliability/Build Examples pair is the acceptance gate. Patch 111 remains **not validated** until the ATL executable links and runs successfully and both workflows complete.
