@@ -1,4 +1,4 @@
-> Current source pointer (2026-12-27 20:55 CET): Patch 123 source `5e136d1ed22a0db963f0f727416c02983f6768e4` is implemented; exact-SHA Reliability #52162126366 is queued and Build Examples #52162126334 is in progress. Latest fully validated source remains Patch 122 `39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a`. Branch tip before this docs-only update: `5e136d1ed22a0db963f0f727416c02983f6768e4`. Patch 123's full record and remaining 92C work are in overhaul.md.
+> Current source pointer (2026-12-27 21:15 CET): Patch 123 source `5e136d1ed22a0db963f0f727416c02983f6768e4`: Build Examples #52162126334 passed and release artifact #17998010123 was independently inspected; Reliability #52162126366 is still running on the same SHA. Latest fully validated source remains Patch 122 `39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a`. Branch tip before this docs-only update: `9bd37aa64bcb5a6831f97727f3ef3b7dca063b1c`.
 
 ## Decisions
 - Keep the application and existing inference engines in C++ for this overhaul.
@@ -2717,3 +2717,15 @@ Patch 122 is closed for implementation, exact-SHA CI and package-content verific
 - Local patch-generation/replay validation passed against the exact Patch-122 source tree: generated patch SHA-256 `6899a7b66b6ac657151734545deb583a87d214cdd4d2f9c9050a30584933b3b0`; `git apply --check` passed. This is patch-structure evidence only, not a Windows compile.
 - Exact-SHA workflows are pending on the same source SHA: Build Examples #52162126334 is in progress (job `161297273521`); Reliability #52162126366 is queued; Upstream Watch #52162126349 is queued. No failure has been reported at this checkpoint. Do not accept Patch 123 until both required workflows pass and their individual jobs/logs are inspected.
 - 92C is **not complete**. This patch supplies a reusable WTL-free job construction/execution object and regression tests, but `wWinMain` still has no production headless CLI entry path; saved-setting/model resolution, machine-readable progress/result/error output and deterministic process exit behavior remain. The next slice must wire the existing `HeadlessJobRequest` parser into a no-dialog startup path, while separating UI-only startup work and preserving COM/Media Foundation/model-session lifetimes.
+
+
+### Patch 123 Build Examples passed; Reliability Windows still running — 2026-12-27 21:15 CET
+
+- Build Examples #52162126334 completed SUCCESS on exact source SHA `5e136d1ed22a0db963f0f727416c02983f6768e4`. Release x64 job `161297273521` passed the application build, classic whisper.cpp Vulkan CLI, transcribe.cpp/GGUF Vulkan CLI, binary collection, and release ZIP/checksum verification.
+- Release artifact `WhisperDesktop-release-x64`, ID `17998010123`, size 39,745,786 bytes, outer SHA-256 `d73e595e4ecff33e38e9a9311b729a1db196d71bce72728765bd0cbab8235fbf`.
+- Independently downloaded outer ZIP contains `WhisperDesktop.zip`, `main.zip`, `SHA256SUMS.txt`. Checksum file and independently computed hashes match:
+  - `WhisperDesktop.zip`: 39,856,996 bytes, SHA-256 `10d45b3e32178ad40317573d124cd7615e9dec47f55da4d39a7cb9bdebb5b7d2`.
+  - `main.zip`: 504,180 bytes, SHA-256 `2f34244ca8e06cb242c55ed08b2a3f2a7f38d0e1d900998f32aef15d2898343f`.
+- App ZIP has 15 entries and includes the built-in `Whisper.dll`, `vulkan/whisper-cli.exe`, `gguf-vulkan/transcribe-cli.exe`, ONNX Runtime DLLs, bundled `silero_vad.onnx`, `engines.manifest`, notices and licenses. Manifest matches actual executable hashes: classic CLI `9088ecacc91ace1298b7ccd2f67efddcf6739f9899fd5ed1a85d53242664bcc1`; GGUF CLI `5e7b358cf869361f3824dbc3d1cf611545dc6316bd6f682c7c6ac82137427289`. Silero is 2,327,524 bytes, SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`.
+- App ZIP contains no `.bin` or `.gguf` model weights and no CrispASR or Parakeet payloads. `WhisperDesktop.exe` version strings in its version resource include FileVersion and ProductVersion `1.0.0.0`.
+- Reliability #52162126366 is still running on the same SHA. Its portable ASan/UBSan job `161297273956` passed; Windows job `161297273588` passed cumulative patch replay, ATL/CComObject tests, shaders, WebView2/editor validation, app/interop and is completing isolated GGUF CLI build/artifact upload. Patch 123 remains pending until this exact-SHA Reliability run completes successfully and its artifact is inspected.
