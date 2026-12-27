@@ -6,7 +6,7 @@ This document is the consolidated architecture blueprint for the December 20–2
 WhisperDesktop audit and overhaul work. It is an implementation plan, not a claim that
 unimplemented work has been completed.
 
-> Current source pointer (2026-12-27): Patch 117 is validated on exact source SHA `293b8b4f189aceb2dc09c5db588a3d481ff67db1` by Reliability #52133352239 and Build Examples #52133352206. The live branch tip observed before the current docs update was `60a660d1f1c62d004c355be946af1f350ac555b1`, a documentation-only descendant of that source. Patch 117 separates WTL-free built-in/Vulkan execution services from the UI result observer and optional legacy Crisp compatibility. 92C headless startup and 92D integrated validation remain pending. The target is a modular application with clear
+> Current source pointer (2026-12-27): Latest validated source remains Patch 117 at `293b8b4f189aceb2dc09c5db588a3d481ff67db1`. Patch 118 source candidate `9da6f66c6fd684a995245c67676f72707aa08ee4` is pending exact-SHA Reliability #52140329898 and Build Examples #52140329831. Both runs target that same SHA. The branch tip immediately before this docs-only reconciliation was `9da6f66c6fd684a995245c67676f72707aa08ee4`. Patch 118 adds a WTL-free concrete job execution service, but the job-context/model-session composition and event-sink path still need extraction before 92C can be declared headless. 92D integrated validation remains pending. The target is a modular application with clear
 management layers and a UI that lets the user select, configure, and control each supported
 transcription engine on demand.
 management layers and a UI that lets the user select, configure, and control each supported
@@ -2609,3 +2609,20 @@ Release artifact `17985803975` was downloaded and inspected (39,739,943 bytes; o
 - `poolCallback` still composes the AppState-backed model-session factory, `VulkanJobContext`, review snapshot, and UI service/observer adapters.
 - `EngineExecutionContext` forwards callbacks through a borrowed `IEngineExecutionEvents*`; `TranscribeDlg` currently implements that interface. `VulkanJobServices` also borrows its model session, event sink and transcript-file owner. Preserve those lifetimes and the callback cancellation gates.
 - `TranscriptionJobHost`, `TranscriptionJobRunner` and `OutputTransaction` remain authoritative for transaction lifecycle, cancellation/commit arbitration, publication and cleanup. The next slice should move execution/preparation/result ownership into a WTL-free service/result object, then extract job-context/service composition and the actual headless startup path. Do not mark 92C complete merely because one adapter becomes WTL-free.
+
+
+## Patch 118 — WTL-free concrete transcription-job service (source candidate)
+
+Implementation commit `c3ded3f60326486c55b996067a625ba38a3114a5` adds `TranscriptionJobExecutionServices.h`. This component owns `EngineJobExecutionHost::Prepared` state, performs preparation, creates engine services through injected factories, invokes the existing `EngineJobExecutionHost::run`/ `EngineJobHost` path, and publishes a neutral result to an injected observer. It is WTL-free and can be constructed in ATL tests without `TranscribeDlg`. It reuses existing execution and transaction boundaries.
+
+Correction commits:
+- `7a8d5624c6859f15500cdacc851cd593ec7334e6`: corrected nested UI observer name and mutable prepared factory access; first build still failed because the observer contract was inadvertently changed to mutable.
+- `9da6f66c6fd684a995245c67676f72707aa08ee4`: restored `onPrepared(const Prepared&)` while preserving mutable prepared references only for engine/legacy factories.
+
+The exact-SHA pair on `9da6f66...` is Reliability #52140329898 and Build Examples #52140329831. Portable ASan/UBSan, ATL/CComObject and application compilation have passed so far; classic Vulkan CLI builds were active at the last inspection. Patch 118 remains pending until both workflows finish and artifacts are inspected.
+
+The first failures are retained in the testing ledger: the initial source used a namespace-qualified name for a nested dialog class and passed const prepared COM pointers to adapters requiring mutable references; the first correction then broke the const observer override. The current correction addresses those compiler diagnostics.
+
+### Remaining 92C composition boundary
+
+The worker's `poolCallback` still creates the AppState-backed model-session factory and `VulkanJobContext`, wires preparation and engine factories, and creates UI result/transaction observers. `EngineExecutionContext` still forwards events to a raw `IEngineExecutionEvents*` implemented directly by `TranscribeDlg`. The optional Crisp adapter also calls the dialog's legacy implementation. Extract job-context/service composition and make the event sink an injected adapter (with a no-op/headless implementation) so the invoked graph can be constructed and executed without a dialog. Preserve the existing COM/ATL, PCM, cancellation, output, review/audit, HRESULT and callback lifetimes. No duplicate executor, output coordinator or transaction is permitted.

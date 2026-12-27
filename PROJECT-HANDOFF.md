@@ -4,7 +4,7 @@
 
 - Repository: `soul7hu/WhisperDesktop`
 - Branch: `test/reliability-patches`
-- Latest validated source-code checkpoint: `293b8b4f189aceb2dc09c5db588a3d481ff67db1` (Patch 117 exact-SHA pair passed). Latest paired CI: Reliability #52133352239 + Build Examples #52133352206 on that same SHA. Branch tip observed before this documentation update: `60a660d1f1c62d004c355be946af1f350ac555b1`, a docs-only descendant; re-fetch the exact tip on resume. Patch 117 is validated; 92C/92D remain open.
+- Latest validated source-code checkpoint: `293b8b4f189aceb2dc09c5db588a3d481ff67db1` (Patch 117). Current source candidate: `9da6f66c6fd684a995245c67676f72707aa08ee4` (Patch 118); exact-SHA Reliability #52140329898 and Build Examples #52140329831 are running against the same SHA. Branch tip immediately before this docs-only reconciliation: `9da6f66c6fd684a995245c67676f72707aa08ee4`; re-fetch the exact tip on resume. Patch 118 remains pending; 92C/92D remain open.
 - The branch retains its cumulative ancestry from the coordinator/cancellation work. Do not reset, snapshot-rebuild or cherry-pick only the newest patch.
 
 
@@ -803,3 +803,14 @@ Patch 117 is validated on `293b8b4f189aceb2dc09c5db588a3d481ff67db1`. Exact pair
 The Build Examples release artifact ID `17985803975` (39,739,943 bytes; SHA-256 `9063cfeaea813f194d6170d68b5240bb4efde45f6e412c68cd9490a1334c8373`) was downloaded. Nested ZIP checksums, both Vulkan CLI hashes in `engines.manifest`, and Silero VAD hash all matched. The 15-entry app ZIP contains built-in Whisper, both Vulkan CLIs and required runtime/VAD files; it contains no Whisper weights or CrispASR.
 
 **Next execution boundary:** `TranscriptionJobServicesAdapter` still captures `TranscribeDlg&`, resets and maps dialog state, reads `activeExecutionContext`, wires preparation callbacks, maps errors and gets output units from the dialog. `poolCallback` still creates the AppState-backed model-session factory, `VulkanJobContext`, review snapshot and UI adapters. Move the concrete execution work into a WTL-free job service/result object; keep UI-only state/result mapping in observers. Then move model-session/service composition into an application/job factory that can be used by both the WTL UI and a headless entry path. Do not create a second executor, output coordinator or transaction.
+
+
+## Live continuation — Patch 118 / 92C
+
+- Latest validated source: Patch 117, `293b8b4f189aceb2dc09c5db588a3d481ff67db1`.
+- Current source candidate: `9da6f66c6fd684a995245c67676f72707aa08ee4`; exact-SHA pair Reliability #52140329898 + Build Examples #52140329831 is pending on this same SHA.
+- Patch 118 adds WTL-free `TranscriptionJobExecutionServices.h`. It owns the prepared audio state and dispatches through the existing `EngineJobExecutionHost` and `EngineJobHost`. The output transaction remains in `TranscriptionJobHost`/ `OutputTransaction`. It accepts injected factories and observers; it does not create another executor or output framework.
+- Corrections: `c3ded3f...` failed due to nested observer namespace and const COM pointer factory arguments; `7a8d562...` failed because the read-only observer signature was accidentally made mutable. Current `9da6f66...` fixes both; details and exact job IDs are in `TESTING-STATUS.md`.
+- At last check on current SHA: portable ASan/UBSan passed; ATL/CComObject and main app builds passed; Reliability was building classic Vulkan and Build Examples was building classic Vulkan. Both workflows must complete, then inspect GGUF Vulkan builds, ZIPs, checksums, manifest, CLI hashes, Silero model and forbidden package contents.
+- 92C is still open: extract `AppStateVulkanModelSessionFactory`/ `VulkanJobContext` composition from `poolCallback`, and remove the direct `TranscribeDlg` event-sink dependency by injecting a WTL UI adapter or a headless no-op event sink. Keep optional Crisp callback isolated in the UI compatibility adapter. Preserve lifetimes and all output/cancellation/review semantics.
+- Do not begin a broad next build until the exact pair is complete and any failures are explained and fixed.

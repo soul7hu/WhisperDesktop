@@ -3,8 +3,8 @@
 Last reconciled: 2026-12-27  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Latest validated source-code checkpoint: `293b8b4f189aceb2dc09c5db588a3d481ff67db1` (Patch 117). Exact-SHA Reliability #52133352239 and Build Examples #52133352206 both passed on this same source SHA. Branch tip observed before this docs update: `60a660d1f1c62d004c355be946af1f350ac555b1`, a docs-only descendant; this update changes only the four authoritative handoffs.  
-Patch 117 is validated. Patch 116 remains validated on `edb49965f51d793d23182846d0c8b1b8f2572ced`; 92C and 92D remain open.
+Latest validated source-code checkpoint: `293b8b4f189aceb2dc09c5db588a3d481ff67db1` (Patch 117). Current source candidate: `9da6f66c6fd684a995245c67676f72707aa08ee4` (Patch 118); Reliability #52140329898 and Build Examples #52140329831 are both testing this exact SHA. Branch tip immediately before this docs-only reconciliation: `9da6f66c6fd684a995245c67676f72707aa08ee4`. This update changes only the four authoritative handoffs.  
+Patch 117 and Patch 116 are validated; Patch 118 is pending exact-SHA pair completion. 92C and 92D remain open.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). The candidate remains a test branch; master was not changed by this work. A published `v1.0.0` release exists, but candidate/master resource-version parity remains to be verified in the release-verification milestone.
 
 This branch is a **test candidate**, not a stable release. `master` remains untouched.
@@ -2773,3 +2773,16 @@ The previous reconciliation above correctly records the branch tip as it stood a
 - Other exact-run artifacts: Reliability test source `17986540434` (14,575,516 bytes); Reliability x64 `17985869107` (39,595,036 bytes); Build Examples x64 `17986447224` (39,595,071 bytes); main x64 `17985329622` (502,158 bytes). Release package evidence is the Build Examples release artifact above.
 - The release attachment step was skipped by workflow design; the workflow uploaded a release-ready artifact, not new GitHub release assets. Existing published `v1.0.0` release remains separate; master/candidate resource-version parity and installation/portable behavior remain open.
 - CI proves compile/test/package behavior only; it does not prove physical RTX 3050 Ti inference, real English/Persian audio quality, or CUDA discovery.
+
+
+## Patch 118 — concrete WTL-free transcription-job service — validation pending
+
+- Source implementation: `c3ded3f60326486c55b996067a625ba38a3114a5`.
+- First correction: `7a8d5624c6859f15500cdacc851cd593ec7334e6`.
+- Current corrected source SHA: `9da6f66c6fd684a995245c67676f72707aa08ee4`.
+- Exact-SHA pair: Reliability [#52140329898](https://github.com/soul7hu/WhisperDesktop/actions/runs/52140329898) and Build Examples [#52140329831](https://github.com/soul7hu/WhisperDesktop/actions/runs/52140329831), both testing `9da6f66...`.
+- Reliability portable ASan/UBSan job `161227547061` passed all 15 steps. Reliability Windows job `161227547416` had passed application and ATL/CComObject tests, shaders, WebView2/editor and interop; classic Vulkan CLI build was active at last inspection. Build Examples Release x64 job `161227546563` had passed the application build; classic whisper.cpp Vulkan CLI build was active. No failure had appeared on this corrected SHA at the last inspection.
+- Earlier failed pairs and root causes: `c3ded3f...` failed #52139471449/#52139471496 due to nested observer namespace qualification and const Prepared factory signatures; `7a8d562...` failed #52140001370/#52140001395 because the observer `onPrepared` contract was unintentionally changed to non-const. The corrected SHA restores the read-only observer signature while retaining mutable factory access. Do not overwrite these failed-run records.
+- ATL regression coverage exercises service construction/execution without `TranscribeDlg`, single-use behavior, prepared audio-reader lifetime, cancellation after open before engine-service creation, preparation HRESULT propagation, engine HRESULT failure and output-unit reporting. Existing ATL engine-host tests separately cover legacy Crisp callback success/failure/no-service/cancellation and observer ordering. Portable sanitizer suite passed; this new service's COM/ATL-specific behavior is covered in Windows ATL.
+- No release artifact from the failed builds is accepted. Wait for the corrected pair and inspect its artifacts before closing Patch 118.
+- Next 92C step: extract job-context/model-session/service composition and replace the dialog-as-`IEngineExecutionEvents` dependency with an injected event adapter/no-op headless sink. The WTL result/transaction observers remain UI adapters; Crisp stays optional external compatibility, never a bundled engine.
