@@ -1,4 +1,4 @@
-> Current source pointer (2026-12-27 20:40 CET): Patch 122 validated source `39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a`; exact-SHA Reliability #52155381387 and Build Examples #52155381389 passed. Release artifact #17995470541 and nested ZIP checksums/contents were independently inspected. Branch tip before this docs-only reconciliation: `41c932578d6fb02410a34d06a391d503b1bd0d2e`. See overhaul.md for the full Patch 122 record and remaining roadmap.
+> Current source pointer (2026-12-27 20:55 CET): Patch 123 source `5e136d1ed22a0db963f0f727416c02983f6768e4` is implemented; exact-SHA Reliability #52162126366 is queued and Build Examples #52162126334 is in progress. Latest fully validated source remains Patch 122 `39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a`. Branch tip before this docs-only update: `5e136d1ed22a0db963f0f727416c02983f6768e4`. Patch 123's full record and remaining 92C work are in overhaul.md.
 
 ## Decisions
 - Keep the application and existing inference engines in C++ for this overhaul.
@@ -2704,3 +2704,16 @@ The worker's `poolCallback` still creates the AppState-backed model-session fact
 
 ### Acceptance boundary
 Patch 122 is closed for implementation, exact-SHA CI and package-content verification. This does **not** close 92C headless startup, 92D real integration/audio/GPU acceptance, Model Manager completion, CUDA folder discovery, install/portable behavior, Explorer drag-and-drop or physical RTX 3050 Ti acceptance.
+
+
+## Patch 123 — WTL-free headless job composition — implementation committed, exact-SHA CI pending — 2026-12-27 20:55 CET
+
+- Source commit/checkpoint: `5e136d1ed22a0db963f0f727416c02983f6768e4`.
+- Cumulative replay metadata: `patches/123-headless-job-execution.patch`; Reliability workflow now generates and applies Patch 123 against the exact post-Patch-122 worktree. Added the new header to `patches/expected-files.txt`.
+- Added `HeadlessTranscriptionJobExecution.h`: a WTL-free composition of the existing `EngineExecutionContext`, `TranscriptionJobComposition`, `TranscriptionJobHost`, `TranscriptionJobRunner` and `OutputTransaction`. It owns the headless event sink, neutral execution observers and transaction observer; borrows the model-session factory/Media Foundation and optional legacy service factory. It uses the same cancellation/commit state authority and clears the borrowed transcript file at the commit boundary.
+- Added an optional injected `EngineServicesFactory` seam to `TranscriptionJobExecutionServicesFactory` and `TranscriptionJobComposition`; default production behavior still creates the existing `EngineJobExecutionServicesAdapter`. This is a test seam, not a second engine execution framework.
+- ATL regression coverage constructs/runs the headless composition without `TranscribeDlg`, and covers successful no-output execution, engine failure preserving an existing destination, cancellation requested during engine execution, pre-dispatch cancellation, single-use behavior, observer results and model-session teardown.
+- Changed files: `.github/workflows/reliability-test.yml`; `Examples/WhisperDesktop/TranscriptionJobExecutionServicesFactory.h`; `TranscriptionJobComposition.h`; new `HeadlessTranscriptionJobExecution.h`; `WhisperDesktop.vcxproj`; `WhisperDesktop.vcxproj.filters`; `Tools/AtlModuleTests/AtlModuleTests.cpp`; `patches/expected-files.txt`; new `patches/123-headless-job-execution.patch`.
+- Local patch-generation/replay validation passed against the exact Patch-122 source tree: generated patch SHA-256 `6899a7b66b6ac657151734545deb583a87d214cdd4d2f9c9050a30584933b3b0`; `git apply --check` passed. This is patch-structure evidence only, not a Windows compile.
+- Exact-SHA workflows are pending on the same source SHA: Build Examples #52162126334 is in progress (job `161297273521`); Reliability #52162126366 is queued; Upstream Watch #52162126349 is queued. No failure has been reported at this checkpoint. Do not accept Patch 123 until both required workflows pass and their individual jobs/logs are inspected.
+- 92C is **not complete**. This patch supplies a reusable WTL-free job construction/execution object and regression tests, but `wWinMain` still has no production headless CLI entry path; saved-setting/model resolution, machine-readable progress/result/error output and deterministic process exit behavior remain. The next slice must wire the existing `HeadlessJobRequest` parser into a no-dialog startup path, while separating UI-only startup work and preserving COM/Media Foundation/model-session lifetimes.

@@ -1,14 +1,16 @@
 # WhisperDesktop — current testing status
 
-Last reconciled: 2026-12-27 19:00 UTC  
+Last reconciled: 2026-12-27 20:55 CET  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Latest validated source checkpoint: `228464e3ab348b99f1cd8fa20c84c32812fa489f` (Patch 121).  
-Latest validated source checkpoint: `39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a` (Patch 122; exact-SHA Reliability #52155381387 and Build Examples #52155381389 both passed). Current branch tip is documentation-only descendant `41c932578d6fb02410a34d06a391d503b1bd0d2e`; master remains untouched. Patch 117, Patch 120 and Patch 121 are validated. 92C/92D remain open.
+Latest source checkpoint: `5e136d1ed22a0db963f0f727416c02983f6768e4` (Patch 123 implementation; CI pending).  
+Latest fully validated source checkpoint: `39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a` (Patch 122 exact-SHA pair passed).  
+Branch tip before this documentation-only update: `5e136d1ed22a0db963f0f727416c02983f6768e4`. Master remains untouched.
 
-Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). The candidate remains a test branch; master was not changed by this work. Published `v1.0.0` remains present; candidate/master resource-version parity and full installation/portable behavior remain open.
+Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). The candidate remains a test branch, not a stable release. Published `v1.0.0` remains present; master resource-version parity and full installation/portable behavior remain open.
 
 This branch is a **test candidate**, not a stable release. `master` remains untouched.
+
 
 ## Latest CI evidence
 
@@ -2874,3 +2876,16 @@ The previous reconciliation above correctly records the branch tip as it stood a
 
 ### Acceptance boundary
 Patch 122 is closed for implementation, exact-SHA CI and package-content verification. This does **not** close 92C headless startup, 92D real integration/audio/GPU acceptance, Model Manager completion, CUDA folder discovery, install/portable behavior, Explorer drag-and-drop or physical RTX 3050 Ti acceptance.
+
+
+## Patch 123 — WTL-free headless job composition — implementation committed, exact-SHA CI pending — 2026-12-27 20:55 CET
+
+- Source commit/checkpoint: `5e136d1ed22a0db963f0f727416c02983f6768e4`.
+- Cumulative replay metadata: `patches/123-headless-job-execution.patch`; Reliability workflow now generates and applies Patch 123 against the exact post-Patch-122 worktree. Added the new header to `patches/expected-files.txt`.
+- Added `HeadlessTranscriptionJobExecution.h`: a WTL-free composition of the existing `EngineExecutionContext`, `TranscriptionJobComposition`, `TranscriptionJobHost`, `TranscriptionJobRunner` and `OutputTransaction`. It owns the headless event sink, neutral execution observers and transaction observer; borrows the model-session factory/Media Foundation and optional legacy service factory. It uses the same cancellation/commit state authority and clears the borrowed transcript file at the commit boundary.
+- Added an optional injected `EngineServicesFactory` seam to `TranscriptionJobExecutionServicesFactory` and `TranscriptionJobComposition`; default production behavior still creates the existing `EngineJobExecutionServicesAdapter`. This is a test seam, not a second engine execution framework.
+- ATL regression coverage constructs/runs the headless composition without `TranscribeDlg`, and covers successful no-output execution, engine failure preserving an existing destination, cancellation requested during engine execution, pre-dispatch cancellation, single-use behavior, observer results and model-session teardown.
+- Changed files: `.github/workflows/reliability-test.yml`; `Examples/WhisperDesktop/TranscriptionJobExecutionServicesFactory.h`; `TranscriptionJobComposition.h`; new `HeadlessTranscriptionJobExecution.h`; `WhisperDesktop.vcxproj`; `WhisperDesktop.vcxproj.filters`; `Tools/AtlModuleTests/AtlModuleTests.cpp`; `patches/expected-files.txt`; new `patches/123-headless-job-execution.patch`.
+- Local patch-generation/replay validation passed against the exact Patch-122 source tree: generated patch SHA-256 `6899a7b66b6ac657151734545deb583a87d214cdd4d2f9c9050a30584933b3b0`; `git apply --check` passed. This is patch-structure evidence only, not a Windows compile.
+- Exact-SHA workflows are pending on the same source SHA: Build Examples #52162126334 is in progress (job `161297273521`); Reliability #52162126366 is queued; Upstream Watch #52162126349 is queued. No failure has been reported at this checkpoint. Do not accept Patch 123 until both required workflows pass and their individual jobs/logs are inspected.
+- 92C is **not complete**. This patch supplies a reusable WTL-free job construction/execution object and regression tests, but `wWinMain` still has no production headless CLI entry path; saved-setting/model resolution, machine-readable progress/result/error output and deterministic process exit behavior remain. The next slice must wire the existing `HeadlessJobRequest` parser into a no-dialog startup path, while separating UI-only startup work and preserving COM/Media Foundation/model-session lifetimes.
