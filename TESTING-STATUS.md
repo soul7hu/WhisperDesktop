@@ -1,10 +1,11 @@
 # WhisperDesktop — current testing status
 
-Last reconciled: 2026-12-27 17:50 UTC  
+Last reconciled: 2026-12-27 18:25 UTC  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Latest validated source-code checkpoint: `07c2cb1cebe2a0cb7c3f63389c1b466003f7d01d` (Patch 119; exact-SHA Reliability and Build Examples pair passed). The validated source checkpoint is `07c2cb1...`. The first synchronized handoff update is documentation-only descendant `8cff93d2d2c189d0812058850a4cc7f9c2068e8c`; this follow-up is documentation-only as well. Re-fetch the live ref on resume and keep the docs-only branch tip separate from the source checkpoint.  
-Patch 119 is validated; 92C and 92D remain open.
+Latest validated source-code checkpoint: `6dfbb06ef51fabea7beefbda6695d9d8258d2963` (Patch 120; exact-SHA Reliability and Build Examples pair passed).  
+Branch tip before this documentation-only reconciliation: `90db2f401f918a1d406a5dd6a7c74634f6f8f6a3`; this update changes only the four authoritative handoff documents. Keep branch tip and validated source checkpoint distinct.  
+Patch 120 is validated. 92C and 92D remain open.
 
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). The candidate remains a test branch; master was not changed by this work. Published `v1.0.0` remains present; candidate/master resource-version parity and full installation/portable behavior remain open.
 
@@ -12,9 +13,10 @@ This branch is a **test candidate**, not a stable release. `master` remains unto
 
 ## Latest CI evidence
 
-- Patch 119 passed on exact SHA 07c2cb1cebe2a0cb7c3f63389c1b466003f7d01d (Reliability #52145048284 and Build Examples #52145048287).
-- Patch 120 Build Examples #52148120277 passed on exact candidate SHA 6dfbb06ef51fabea7beefbda6695d9d8258d2963, including both Vulkan engines and package verification. Reliability #52148120254 is still running on that same SHA; portable sanitizer and ATL passed, classic Vulkan passed, GGUF Vulkan remains pending.
-- Release artifact ID 17990879461 SHA-256 9e99f53fb58c449905d25fdacdddf6a532d2d776ddee69efd03118cd76a9d310; nested ZIP checksums, engine manifest hashes, Silero hash, no-model-weight/no-Crisp policy and executable version 1.0.0.0 were independently inspected. Full details are in the Patch 120 section below.
+- Patch 120 exact-SHA pair passed: Reliability #52148120254 and Build Examples #52148120277, both on `6dfbb06ef51fabea7beefbda6695d9d8258d2963`.
+- Reliability Windows job `161252474075`, portable ASan/UBSan job `161252474852`, and Build Examples Release x64 job `161252472337` all completed successfully with no failed steps.
+- Reliability artifact #17991998858 SHA-256 `c923e6b168ba00fb2ca1257663746859e0441c34fce7d109c51cc1af15233615`; 15-file ZIP independently inspected. Both Vulkan CLIs and engines.manifest present; manifest CLI hashes and Silero model hash match. No model weights, CrispASR or Parakeet.
+- Build Examples release artifact #17990879461 SHA-256 `9e99f53fb58c449905d25fdacdddf6a532d2d776ddee69efd03118cd76a9d310`; nested ZIP hashes and version 1.0.0.0 were inspected. Full package evidence is in the Patch 120 closeout section.
 
 ## Patch 116 — exact-SHA validation and package closeout — 2026-12-27
 

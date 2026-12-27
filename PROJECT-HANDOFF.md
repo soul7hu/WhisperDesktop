@@ -1,15 +1,13 @@
-# WhisperDesktop — operational project handoff
-
 ## Live repository
 
 - Repository: soul7hu/WhisperDesktop
 - Branch: test/reliability-patches
-- Latest fully validated source checkpoint: 07c2cb1cebe2a0cb7c3f63389c1b466003f7d01d (Patch 119).
-- Current corrected source candidate: 6dfbb06ef51fabea7beefbda6695d9d8258d2963 (Patch 120).
-- Build Examples #52148120277 passed on the candidate SHA and its release artifact was inspected. Reliability #52148120254 is still running on the same candidate SHA; Patch 120 remains provisional until it passes.
-- The branch tip at the start of this documentation update is a29b6ebed2bddf35216bd5039827f5d8b3634fb8, a docs-only descendant of the source candidate. This update is docs-only.
+- Latest validated source checkpoint: 6dfbb06ef51fabea7beefbda6695d9d8258d2963 (Patch 120; exact-SHA Reliability and Build Examples passed).
+- Patch 120 implementation: ba111a76720ad7485f6fb2933d5145b4a79cbc41; correction: 6dfbb06ef51fabea7beefbda6695d9d8258d2963.
+- Exact-SHA runs: Reliability #52148120254 and Build Examples #52148120277; both SUCCESS on the same SHA. Windows, ATL, portable ASan/UBSan, both Vulkan engines and package checks passed.
+- Branch tip before this docs-only reconciliation: 90db2f401f918a1d406a5dd6a7c74634f6f8f6a3. The next commit updates only handoff docs; keep this distinct from source validation.
+- Reliability artifact #17991998858 (SHA-256 c923e6b168ba00fb2ca1257663746859e0441c34fce7d109c51cc1af15233615) was downloaded and independently inspected; Build Examples release artifact #17990879461 was also inspected.
 - Cumulative ancestry is preserved. Do not reset, snapshot-rebuild or cherry-pick only the newest patch.
-
 
 ## Read before work
 

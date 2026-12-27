@@ -10,12 +10,12 @@ This file is the required starting point for every WhisperDesktop overhaul sessi
 
 A paired pass means Reliability and Build Examples both complete successfully on the same exact commit SHA. A sanitizer-only success, a running/queued job, a cancelled run, or success on a different SHA is not a paired pass.
 
-## Current source pointer — 2026-12-27 18:20 UTC
+## Current source pointer — 2026-12-27 18:25 UTC
 
 Repository: soul7hu/WhisperDesktop  
 Branch: test/reliability-patches  
-Latest fully validated source checkpoint: 07c2cb1cebe2a0cb7c3f63389c1b466003f7d01d (Patch 119). Current corrected source candidate: 6dfbb06ef51fabea7beefbda6695d9d8258d2963 (Patch 120). Patch 120 implementation is ba111a76720ad7485f6fb2933d5145b4a79cbc41; correction 6dfbb06 removes an invalid const qualifier from the new composition's review-snapshot getter. Build Examples #52148120277 passed on exact SHA 6dfbb06; Reliability #52148120254 remains in progress on the same SHA. The branch tip at the start of this documentation update is a29b6ebed2bddf35216bd5039827f5d8b3634fb8, a documentation-only descendant of the source candidate. This update changes only the four handoff documents. Re-fetch the live ref on resume and keep docs-only tip, source candidate and validated checkpoint distinct.
-
+Latest validated source checkpoint: 6dfbb06ef51fabea7beefbda6695d9d8258d2963 (Patch 120; exact-SHA Reliability and Build Examples pair passed). Patch 120 implementation: ba111a76720ad7485f6fb2933d5145b4a79cbc41; compile correction: 6dfbb06ef51fabea7beefbda6695d9d8258d2963.  
+Branch tip before this documentation-only reconciliation: 90db2f401f918a1d406a5dd6a7c74634f6f8f6a3. It is a docs-only descendant of the validated source checkpoint. This commit updates only the four authoritative handoff documents. Do not confuse a documentation tip with a new source checkpoint.
 ## Historical source checkpoint — December 26, 2026 (superseded)
 
 Repository: `soul7hu/WhisperDesktop`
@@ -946,3 +946,16 @@ The previous reconciliation above correctly records the branch tip as it stood a
 - Model Manager audit: core 7-record catalogue/download/import/use/remove lifecycle is implemented and manual Browse remains. No Windows filesystem/WinHTTP/async dialog integration tests exist. Downloader verifyFile lacks FILE_FLAG_OPEN_REPARSE_POINT/reparse rejection (unlike importer). Catalogue has ggml-medium.bin but no explicit ggml-medium.en.bin; Persian-tuned GGUF can be manually imported, but do not add a downloadable catalogue record until exact file hash/revision/license are verified. Add medium-English pinned record and Windows tests/hardening.
 - CUDA audit: only capability/readiness/backend-selection scaffolding exists; no CUDA folder picker, recursive scanner, PE import/version/architecture inspector, dependency closure, selective loader, CUDA CLI or GPU probe. Build classic whisper.cpp CUDA separately while preserving Vulkan; Windows transcribe.cpp CUDA remains unsupported pending upstream support.
 - 92C/92D, Model Manager Windows hardening/tests and medium-English catalogue entry, CUDA implementation, master version 1.0.0 parity, installation/portable checks, Explorer drag/drop and physical RTX 3050 Ti GPU plus real English/Persian audio acceptance remain outstanding.
+
+
+## Patch 120 closeout correction — exact-SHA pair passed — 2026-12-27 18:25 UTC
+
+This supersedes only the provisional/pending status lines in the Patch 120 entry below; it does not erase the historical state observed at the earlier inspection time.
+
+- Exact corrected source SHA: `6dfbb06ef51fabea7beefbda6695d9d8258d2963`.
+- Reliability [#52148120254](https://github.com/soul7hu/WhisperDesktop/actions/runs/52148120254) and Build Examples [#52148120277](https://github.com/soul7hu/WhisperDesktop/actions/runs/52148120277) both completed SUCCESS on that exact same SHA. Reliability Windows job `161252474075` and portable ASan/UBSan job `161252474852` passed; Build Examples Release x64 job `161252472337` passed. No failed steps were reported.
+- Reliability Windows log confirms the GGUF CLI was built and included; the earlier apparent fallback was a PowerShell conditional printed in the log, not an executed fallback. Both `vulkan/whisper-cli.exe` and `gguf-vulkan/transcribe-cli.exe` appear in the final package.
+- Reliability artifact `WhisperDesktop-test-x64`, ID `17991998858`, size 39,599,660 bytes, SHA-256 `c923e6b168ba00fb2ca1257663746859e0441c34fce7d109c51cc1af15233615`. The downloaded ZIP was independently opened and listed: exactly 15 files including WhisperDesktop.exe, Whisper.dll, both Vulkan CLIs, ONNX Runtime DLLs, Silero VAD, manifest and notices. No Whisper .bin/.gguf model weights, CrispASR or Parakeet files.
+- Reliability artifact manifest hashes match the actual binaries: classic CLI `083d9fdbe999672125f0b667d1446e74233820c6e63f8a2d301040462489d4cd`; GGUF CLI `03ae7f655cdc6dac90c20745877621d14005b9e039c1f5b73ef69e7f787adfca`. Silero VAD model SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`. All three independently matched the manifest/pinned model.
+- Build Examples release artifact `WhisperDesktop-release-x64`, ID `17990879461`, size 39,745,144 bytes, SHA-256 `9e99f53fb58c449905d25fdacdddf6a532d2d776ddee69efd03118cd76a9d310`. Its nested app ZIP and main ZIP hashes were recorded in the Patch 120 section. Both workflows therefore provide the same-SHA validation required by policy.
+- Patch 120 is validated. The latest validated source checkpoint advances from Patch 119 `07c2cb1cebe2a0cb7c3f63389c1b466003f7d01d` to Patch 120 `6dfbb06ef51fabea7beefbda6695d9d8258d2963`. The branch tip is a later documentation-only commit and must be recorded separately.

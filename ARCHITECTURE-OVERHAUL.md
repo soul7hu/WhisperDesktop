@@ -1,12 +1,4 @@
-# WhisperDesktop architecture overhaul
-
-> **Mandatory workflow rule:** Before every implementation session, patch, review decision or roadmap change, read this entire document first. It is the authoritative source for the overhaul's scope, completed work, remaining work and implementation order. Do not rely on conversation memory or this handoff as a substitute.
-
-This document is the consolidated architecture blueprint for the December 20–21, 2026
-WhisperDesktop audit and overhaul work. It is an implementation plan, not a claim that
-unimplemented work has been completed.
-
-> Current source pointer (2026-12-27 18:20 UTC): Patch 119 remains the latest fully validated source checkpoint (07c2cb1cebe2a0cb7c3f63389c1b466003f7d01d). Patch 120 corrected candidate is 6dfbb06ef51fabea7beefbda6695d9d8258d2963. Build Examples #52148120277 passed and its release artifact was independently inspected; Reliability #52148120254 is still running on the same SHA. Branch tip before this docs-only update is a29b6ebed2bddf35216bd5039827f5d8b3634fb8, a docs-only descendant. 92C remains open because the dialog still supplies the event sink and headless startup is not wired.
+> Current source pointer (2026-12-27 18:25 UTC): Patch 120 is the latest validated source checkpoint: `6dfbb06ef51fabea7beefbda6695d9d8258d2963`. Reliability #52148120254 and Build Examples #52148120277 both passed on that exact SHA. Reliability Windows/ATL and portable ASan/UBSan jobs passed; both Vulkan CLIs and release packages were inspected. Branch tip before this docs-only reconciliation is `90db2f401f918a1d406a5dd6a7c74634f6f8f6a3`; it is a documentation-only descendant. 92C remains open: the WTL dialog still supplies the engine event sink and `wWinMain` does not yet invoke the headless request pipeline.
 
 ## Decisions
 - Keep the application and existing inference engines in C++ for this overhaul.
