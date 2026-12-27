@@ -1,4 +1,4 @@
-> Current source pointer (2026-12-27 18:52 UTC): Patch 121 is the latest validated source checkpoint: `228464e3ab348b99f1cd8fa20c84c32812fa489f`. Reliability #52152906935 and Build Examples #52152906971 passed on that exact SHA. Both Vulkan CLIs, ATL, portable ASan/UBSan and release packages passed/verified; details are in the Patch 121 closeout addendum. Branch tip before this docs-only closeout: `e7162d1cb5770f31816dcc54e78a410b276d8955`. 92C remains open because the headless sink is not yet wired to `wWinMain`.
+> Current source pointer (2026-12-27 19:00 UTC): Patch 121 remains latest validated source (`228464e3ab348b99f1cd8fa20c84c32812fa489f`). Patch 122 candidate is `39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a`; corrected exact-SHA Reliability #52155381387 and Build Examples #52155381389 are running. Initial Patch 122 failures and both corrections are recorded in overhaul.md. Branch tip before this docs-only update: `39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a`. 92C headless startup remains open.
 
 ## Decisions
 - Keep the application and existing inference engines in C++ for this overhaul.

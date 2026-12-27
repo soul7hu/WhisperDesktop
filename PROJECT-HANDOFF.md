@@ -3,12 +3,10 @@
 - Repository: soul7hu/WhisperDesktop
 - Branch: test/reliability-patches
 - Latest validated source checkpoint: 228464e3ab348b99f1cd8fa20c84c32812fa489f (Patch 121).
-- Exact-SHA runs: Reliability #52152906935 and Build Examples #52152906971, both SUCCESS on the same SHA.
-- Reliability artifact #17994236820 and Build Examples release artifact #17993129661 were downloaded and independently inspected. Both Vulkan CLIs and engines.manifest hashes match, Silero VAD hash matches, version 1.0.0.0 verified, no Whisper weights/CrispASR/Parakeet payloads.
-- Patch 121's initial C2027/C2338 failure and out-of-line constructor/destructor correction are preserved in overhaul.md.
-- Patch 121 removes TranscribeDlg's direct IEngineExecutionEvents implementation; a dedicated WTL adapter and WTL-free headless notification sink now exist. It also fixes AppState COM pointer release order.
-- 92C remains open: wWinMain headless startup and the remaining non-dialog AppState/model-session composition are not yet wired.
-- Branch tip before this docs-only closeout: e7162d1cb5770f31816dcc54e78a410b276d8955. This update changes only the four handoff documents.
+- Current Patch 122 candidate: 39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a. Exact-SHA Reliability #52155381387 and Build Examples #52155381389 are running.
+- Patch 122 corrects audit-sidecar no-overwrite semantics, adds sidecar-aware auto-numbering, moves Vulkan resource release and borrowed transcript-file clearing into VulkanJobContext/Composition, and adds regression tests.
+- Preserve historical failures: #52155164231/#52155164185 failed on initial 3bdc due duplicate copy declarations and tests outside function; #52155324065 failed on a8e due duplicate declarations. The current 39ef correction fixes both causes.
+- Branch tip before this docs-only progress update: 39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a.
 
 ## Read before work
 

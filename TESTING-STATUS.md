@@ -1,10 +1,10 @@
 # WhisperDesktop — current testing status
 
-Last reconciled: 2026-12-27 18:52 UTC  
+Last reconciled: 2026-12-27 19:00 UTC  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Latest validated source checkpoint: `228464e3ab348b99f1cd8fa20c84c32812fa489f` (Patch 121). Exact-SHA Reliability #52152906935 and Build Examples #52152906971 both passed.  
-Patch 117, Patch 120 and Patch 121 are validated. 92C and 92D remain open.
+Latest validated source checkpoint: `228464e3ab348b99f1cd8fa20c84c32812fa489f` (Patch 121).  
+Current Patch 122 candidate: `39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a`; exact-SHA Reliability #52155381387 and Build Examples #52155381389 are running on the same SHA. Patch 122 remains pending. Patch 117, Patch 120 and Patch 121 are validated. 92C/92D remain open.
 
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). The candidate remains a test branch; master was not changed by this work. Published `v1.0.0` remains present; candidate/master resource-version parity and full installation/portable behavior remain open.
 
@@ -12,10 +12,10 @@ This branch is a **test candidate**, not a stable release. `master` remains unto
 
 ## Latest CI evidence
 
-- Patch 120 exact-SHA pair passed: Reliability #52148120254 and Build Examples #52148120277 on `6dfbb06ef51fabea7beefbda6695d9d8258d2963`.
 - Patch 121 exact-SHA pair passed: Reliability #52152906935 and Build Examples #52152906971 on `228464e3ab348b99f1cd8fa20c84c32812fa489f`.
-- Reliability portable ASan/UBSan, Windows ATL/CComObject, Stage 3 file/journal tests, app/interop and both Vulkan CLI builds passed. Build Examples app, both Vulkan CLI builds, smoke tests and release packaging passed.
-- Patch 121 Reliability artifact #17994236820 SHA-256 `a2a3ce463a7ec94ef920a51c2a832862900df264a571ada13d22e5c958f2a933`; Build Examples release artifact #17993129661 SHA-256 `ca41a20ce486d60b780d87a7db75455d814fc8a26c9b95b616106010897f5aa6`. Both packages and their manifest/checksum contents were inspected. Full evidence is in the Patch 121 closeout section below.
+- Patch 122 initial SHA `3bdc721...` failed Windows application/ATL compilation: C2535 duplicate copy-delete declarations in VulkanJobContext, plus C2065/C2059/C2143 because audit regression tests were outside their function. Portable ASan/UBSan passed.
+- Patch 122 first correction `a8e05fb...` fixed test scope/headers; portable ASan/UBSan passed, but Build Examples #52155324065 still failed C2535. Second correction `39ef1b1...` removed duplicate declarations and added explicit sidecar replacement coverage.
+- Corrected Patch 122 exact-SHA pair #52155381387/#52155381389 is running on `39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a`. Do not accept Patch 122 until both pass and artifacts are inspected.
 
 ## Patch 116 — exact-SHA validation and package closeout — 2026-12-27
 
