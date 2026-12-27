@@ -1,5 +1,14 @@
 > Current source pointer (2026-12-27 22:32 CET): branch tip (documentation-only) `85e55632abc13a3f6330593a7725b1018c831cca`; latest source-changing commit Patch 124 `af1a283d0179cb2ac5544902959801a6d55b5ee7`; latest fully validated source checkpoint `2565a40502e4aa9d34e163f3c6e00bfb907b51be` (Reliability #52165728330 + Build Examples #52165728284 both SUCCESS on the exact same SHA).
 
+## Patch 124 closeout — exact-SHA validation and artifacts — 2026-12-27 22:32 CET
+
+Patch 124 is closed. Both required workflows passed on the same candidate SHA `2565a40502e4aa9d34e163f3c6e00bfb907b51be`: Reliability #52165728330 and Build Examples #52165728284. Reliability Windows job `161308851074` and portable ASan/UBSan job `161308851438` both succeeded; Windows included ATL/CComObject tests, app/managed builds and both Vulkan CLI builds/smokes. Reliability artifact #17998642762 (39,600,387 bytes) SHA-256 `f28ba7c760ad3a5291af46984f51c859a1013f4d6b06f123cbb6c48b48a394e9`; independently downloaded ZIP verified. Manifest hashes match classic `c27c451305826c93d6abc4917fac273ff2ea422b19cf687c65f466a10d40ff86` and GGUF `3eff7c85c60e5501e0de9cecf057a9b3edbede05035930952a3d42cbd8f955b8`; Silero VAD hash `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`. No model weights, CrispASR or Parakeet found. Build Examples release artifact #17999320397 SHA-256 `d7fb3f772f6d3ff772aeedfdfbce69fc8331ce84bf811e66426c5446416dd4f8`; embedded ZIP checksums matched `SHA256SUMS.txt`.
+
+The corrected Patch 124 replay guard verified the source was already included in generated Patch 92 and skipped the empty duplicate. The first attempt's replay failure remains in the testing ledger. The four-document source pointer now distinguishes branch tip `f19002413a8709b57a36b4fe27b01724f4e36323` (documentation-only), source-changing Patch 124 `af1a283d0179cb2ac5544902959801a6d55b5ee7`, and validated source checkpoint `2565a40502e4aa9d34e163f3c6e00bfb907b51be`.
+
+92C is not complete. `wWinMain` still enters the GUI startup/dialog loop unconditionally. Next Patch 125 must wire the existing parser and WTL-free job composition into a no-dialog runtime while preserving saved settings, COM/Media Foundation/model-session lifetimes, JSON events, cancellation, deterministic exit codes and the existing output transaction. Do not duplicate execution or output hosts.
+
+
 ## Decisions
 - Keep the application and existing inference engines in C++ for this overhaul.
 - Do not rewrite the DirectCompute engine, Vulkan integrations, audio pipeline or transcript editor.
