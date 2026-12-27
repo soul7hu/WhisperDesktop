@@ -188,3 +188,4 @@ Examples/WhisperDesktop/TranscriptionJobExecutionServicesFactory.h
 Examples/WhisperDesktop/TranscriptionJobComposition.h
 Examples/WhisperDesktop/HeadlessEngineExecutionEvents.h
 Examples/WhisperDesktop/HeadlessTranscriptionJobExecution.h
+Examples/WhisperDesktop/HeadlessJobConfiguration.h
