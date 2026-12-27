@@ -4,6 +4,9 @@
 #include <algorithm>
 #include <atomic>
 #include <thread>
+#include <condition_variable>
+#include <mutex>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -39,6 +42,7 @@
 #include "../../Examples/WhisperDesktop/TranscriptionJobComposition.h"
 #include "../../Examples/WhisperDesktop/HeadlessEngineExecutionEvents.h"
 #include "../../Examples/WhisperDesktop/HeadlessTranscriptionJobExecution.h"
+#include "../../Examples/WhisperDesktop/HeadlessCancellationRegistration.h"
 #include "../../Examples/WhisperDesktop/EngineJobObserver.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioPreparation.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioInputHost.h"
@@ -2978,6 +2982,64 @@ void testTranscriptionJobComposition()
 }
 
 
+
+void testHeadlessCancellationGateLifetime()
+{
+	using namespace WhisperDesktop;
+	struct BlockingTarget final : IHeadlessCancellationTarget
+	{
+		std::mutex mutex;
+		std::condition_variable changed;
+		bool entered = false;
+		bool release = false;
+		int calls = 0;
+		bool requestCancellation() noexcept override
+		{
+			std::unique_lock<std::mutex> lock( mutex );
+			++calls;
+			entered = true;
+			changed.notify_all();
+			changed.wait( lock, [&]() { return release; } );
+			return true;
+		}
+	};
+
+	HeadlessCancellationGate gate;
+	BlockingTarget target;
+	CHECK( gate.publish( target ) );
+	std::atomic<bool> callbackAccepted{ false };
+	std::thread callback( [&]() { callbackAccepted.store( gate.requestCancellation(), std::memory_order_release ); } );
+	{
+		std::unique_lock<std::mutex> lock( target.mutex );
+		CHECK( target.changed.wait_for( lock, std::chrono::seconds( 3 ), [&]() { return target.entered; } ) );
+	}
+
+	std::atomic<bool> clearStarted{ false };
+	std::atomic<bool> clearFinished{ false };
+	std::thread teardown( [&]()
+	{
+		clearStarted.store( true, std::memory_order_release );
+		gate.clear();
+		clearFinished.store( true, std::memory_order_release );
+	} );
+	while( !clearStarted.load( std::memory_order_acquire ) ) std::this_thread::yield();
+	Sleep( 25 );
+	CHECK( !clearFinished.load( std::memory_order_acquire ) );
+
+	{
+		std::lock_guard<std::mutex> lock( target.mutex );
+		target.release = true;
+	}
+	target.changed.notify_all();
+	callback.join();
+	teardown.join();
+	CHECK( callbackAccepted.load( std::memory_order_acquire ) );
+	CHECK( target.calls == 1 && clearFinished.load( std::memory_order_acquire ) );
+	CHECK( !gate.requestCancellation() );
+	CHECK( gate.publish( target ) );
+	gate.clear();
+}
+
 void testHeadlessTranscriptionJobExecution()
 {
 	using namespace WhisperDesktop;
@@ -4233,6 +4295,7 @@ int main( int argc, char** argv )
 		testTranscriptionJobExecutionServicesFactory();
 		testTranscriptionJobComposition();
 		testHeadlessTranscriptionJobExecution();
+		testHeadlessCancellationGateLifetime();
 		testHeadlessEngineExecutionEvents();
 		testVulkanJobServices( temp );
 		testVulkanJobExecutorExecutionGate();

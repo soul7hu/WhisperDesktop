@@ -1,0 +1,7 @@
+diff --git a/Examples/WhisperDesktop/HeadlessCancellationRegistration.h b/Examples/WhisperDesktop/HeadlessCancellationRegistration.h
+diff --git a/Examples/WhisperDesktop/HeadlessCommandLineHost.h b/Examples/WhisperDesktop/HeadlessCommandLineHost.h
+diff --git a/Examples/WhisperDesktop/HeadlessTranscriptionJobExecution.h b/Examples/WhisperDesktop/HeadlessTranscriptionJobExecution.h
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlModuleTests.cpp
+diff --git a/patches/expected-files.txt b/patches/expected-files.txt

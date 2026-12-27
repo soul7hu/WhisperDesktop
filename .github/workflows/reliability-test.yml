@@ -1034,6 +1034,23 @@ jobs:
           git apply --ignore-whitespace $generatedPatch125
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 125.' }
           Write-Host 'Applied generated Patch 125 from the exact post-Patch-124 source tree.'
+          
+          # Patch 126 synchronizes Ctrl+C callbacks with headless job lifetime.
+          $patch126Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\\126-headless-cancellation-lifetime.patch'
+          if (-not (Test-Path -LiteralPath $patch126Manifest -PathType Leaf)) {
+            throw "Missing Patch 126 path manifest: $patch126Manifest"
+          }
+          $generatedPatch126 = Join-Path $env:RUNNER_TEMP 'patch126-generated.patch'
+          $generationReport126 = Join-Path $evidenceDir 'patch126-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch126Manifest --output $generatedPatch126 --report $generationReport126
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 126 from the exact post-Patch-125 worktree.' }
+          Copy-Item $generatedPatch126 (Join-Path $evidenceDir '126-generated-from-post125.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch126
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 126 does not apply to the clean post-Patch-125 worktree.' }
+          git apply --ignore-whitespace $generatedPatch126
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 126.' }
+          Write-Host 'Applied generated Patch 126 from the exact post-Patch-125 worktree.'
+
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force

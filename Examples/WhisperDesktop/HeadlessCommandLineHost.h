@@ -3,7 +3,6 @@
 // Production command-line adapter. It resolves Windows preferences and invokes
 // the same WTL-free job composition, engine hosts and output transaction as the GUI.
 #include <Windows.h>
-#include <atomic>
 #include <new>
 #include <string>
 
@@ -13,6 +12,7 @@
 #include "HeadlessJobConfiguration.h"
 #include "HeadlessTranscriptionJobExecution.h"
 #include "HeadlessWindowsPathValidation.h"
+#include "HeadlessCancellationRegistration.h"
 
 namespace WhisperDesktop
 {
@@ -170,18 +170,17 @@ namespace WhisperDesktop
 				HeadlessTranscriptionJobExecution execution(
 					coordinator, std::move( configuration ), handle.cancellation,
 					modelSessionFactory, appState.mediaFoundation );
-				activeJob_.store( &execution, std::memory_order_release );
-				if( !SetConsoleCtrlHandler( &consoleControl, TRUE ) )
+				HeadlessCancellationRegistration cancellationRegistration;
+				hr = cancellationRegistration.install( execution );
+				if( FAILED( hr ) )
 				{
-					activeJob_.store( nullptr, std::memory_order_release );
 					coordinator.finishJob( handle.id, JobState::Failed );
-					HeadlessEngineExecutionEvents::emitError( HRESULT_FROM_WIN32( GetLastError() ), L"Could not install Ctrl+C cancellation handler." );
+					HeadlessEngineExecutionEvents::emitError( hr, L"Could not install Ctrl+C cancellation handler." );
 					return 3;
 				}
 				HeadlessEngineExecutionEvents::writeLine( "{\"type\":\"started\",\"jobId\":" + std::to_string( handle.id ) + "}" );
 				const RunnerResult result = execution.run();
-				activeJob_.store( nullptr, std::memory_order_release );
-				SetConsoleCtrlHandler( &consoleControl, FALSE );
+				cancellationRegistration.reset();
 				if( result.status == RunnerStatus::Completed ) return 0;
 				if( result.status == RunnerStatus::Stopped ) return 130;
 				return 1;

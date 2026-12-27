@@ -13,6 +13,7 @@
 #include "TranscriptionJobComposition.h"
 #include "TranscriptionJobObserver.h"
 #include "TranscriptionJobHost.h"
+#include "HeadlessCancellationRegistration.h"
 
 namespace WhisperDesktop
 {
@@ -129,7 +130,7 @@ namespace WhisperDesktop
 		}
 	};
 
-	class HeadlessTranscriptionJobExecution final
+	class HeadlessTranscriptionJobExecution final : public IHeadlessCancellationTarget
 	{
 		JobCoordinator& coordinator_;
 		const EngineExecutionConfiguration configuration_;
@@ -195,7 +196,7 @@ namespace WhisperDesktop
 			}
 		}
 
-		bool requestCancellation() noexcept { return executionContext_.requestCancellation(); }
+		bool requestCancellation() noexcept override { return executionContext_.requestCancellation(); }
 		HeadlessEngineExecutionEvents& events() noexcept { return eventSink_; }
 		const HeadlessJobExecutionObserver& executionResult() const noexcept { return executionObserver_; }
 		const HeadlessTranscriptionJobObserver& transactionResult() const noexcept { return transactionObserver_; }

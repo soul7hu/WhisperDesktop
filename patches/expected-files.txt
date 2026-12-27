@@ -191,3 +191,4 @@ Examples/WhisperDesktop/HeadlessTranscriptionJobExecution.h
 Examples/WhisperDesktop/HeadlessJobConfiguration.h
 Examples/WhisperDesktop/HeadlessCommandLineHost.h
 Examples/WhisperDesktop/HeadlessWindowsPathValidation.h
+Examples/WhisperDesktop/HeadlessCancellationRegistration.h
