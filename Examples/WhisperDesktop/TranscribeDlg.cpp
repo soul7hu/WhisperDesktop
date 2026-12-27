@@ -2739,7 +2739,7 @@ public:
 		{
 			dialog_.transcribeArgs.outputUnits = 0;
 			dialog_.transcribeArgs.startTime = GetTickCount64();
-			dialog_.clearLastError();
+			clearLastError();
 			dialog_.transcribeArgs.errorMessage = L"";
 			dialog_.transcribeArgs.mediaDuration = 0;
 			dialog_.transcribeArgs.vadNote = L"";
