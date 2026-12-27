@@ -4,7 +4,7 @@
 
 - Repository: `soul7hu/WhisperDesktop`
 - Branch: `test/reliability-patches`
-- Latest source-code checkpoint: `af9f617d1931df39ff2d3f567faa1b599b8ad5be`. The branch includes Patch 110 job-context composition and Patch 111 built-in Whisper execution-host extraction. The live tip is a documentation-only descendant; re-fetch the live ref before editing.
+- Latest source-code checkpoint: `15523355b351c0a1ea60a290514b80526d1da225`. The branch includes Patch 110 job-context composition and Patch 111 built-in Whisper execution-host extraction. The live tip is a documentation-only descendant; re-fetch the live ref before editing.
 - The source branch retains all ancestors from `b3dbc971...` and `b17a3a70...`; do not reset, snapshot-rebuild or cherry-pick only the newest patch.
 
 ## Read before work
@@ -563,3 +563,13 @@ The canonical full plan remains in `ARCHITECTURE-OVERHAUL.md`; this ledger is th
 - Initial SHA #7507456 failed as documented above. The docs-only descendant run pair #52032389577 (Reliability) and #52032389701 (Build Examples) was queued before this whitespace correction and may reproduce those known failures; retain those records as historical validation of the pre-correction tree.
 - Corrected source checkpoint: `af9f617d1931df39ff2d3f567faa1b599b8ad5be`. The live branch tip will be a documentation-only descendant. Its fresh Reliability and Build Examples runs are the acceptance gate; do not start another source slice until both finish and every failure is explained.
 - Patch 111 remains **not validated** until the corrected exact-source pair passes. The portable sanitizer pass from the initial run does not override the Windows/replay failures.
+
+
+## Patch 111 — ATL fixture correction — 2026-12-27
+
+- Corrected-source CI pair on source checkpoint `af9f617d1931df39ff2d3f567faa1b599b8ad5be`: Reliability [#52032552832](https://github.com/soul7hu/WhisperDesktop/actions/runs/52032552832) passed clean-source patch replay/parity, Patch 88 guard, portable ASan/UBSan, DTW capture-layout and DTW reference/word-boundary tests, then failed compiling the new ATL test at `AtlModuleTests.cpp:2220` with C2661.
+- Root cause: the test constructed `VulkanJobServices` with seven arguments, assuming an optional Media Foundation pointer. The actual constructor accepts six arguments; Media Foundation is injected separately through `setMediaFoundation`. The new host and production application had already compiled successfully in the paired Release run's main application step.
+- Fixed the test fixture to use the real six-argument constructor in source commit `15523355b351c0a1ea60a290514b80526d1da225`. No production behavior, assertions, or workflow gates were changed.
+- Build Examples [#52032552804](https://github.com/soul7hu/WhisperDesktop/actions/runs/52032552804) had passed the main WhisperDesktop/application build and was still building the classic Vulkan engine at the last inspection. Preserve its eventual result separately from the Reliability failure.
+- The earlier pre-whitespace pair #52032389577/#52032389701 completed with the expected historical failures (Patch 111 trailing whitespace and C2159 orphan `static`); the corrected replay run no longer has those defects.
+- The new source checkpoint is `15523355b351c0a1ea60a290514b80526d1da225`; its documentation-only branch descendant triggers the next exact-SHA pair. Patch 111 remains **not validated** until both corrected Reliability and Build Examples runs pass, including the ATL test and optional-engine/package steps.
