@@ -4,7 +4,7 @@
 
 - Repository: `soul7hu/WhisperDesktop`
 - Branch: `test/reliability-patches`
-- Latest validated source-code checkpoint: `edb49965f51d793d23182846d0c8b1b8f2572ced` (Patch 116). Latest completed paired-CI commit: `5e61eae178f43a7acc27d0ffa00f3293e4d02f6e` (docs-only). Patch 117 implementation: `ba3ef74f990c639b14515529416657bf077e9ede`; corrected source/current branch tip at this reconciliation: `293b8b4f189aceb2dc09c5db588a3d481ff67db1`. Corrected exact-SHA Reliability #52133352239 + Build Examples #52133352206 are in progress. Patch 117 is implemented but not yet validated.
+- Latest validated source-code checkpoint: `293b8b4f189aceb2dc09c5db588a3d481ff67db1` (Patch 117 exact-SHA pair passed). Latest paired CI: Reliability #52133352239 + Build Examples #52133352206 on that same SHA. Branch tip observed before this documentation update: `60a660d1f1c62d004c355be946af1f350ac555b1`, a docs-only descendant; re-fetch the exact tip on resume. Patch 117 is validated; 92C/92D remain open.
 - The branch retains its cumulative ancestry from the coordinator/cancellation work. Do not reset, snapshot-rebuild or cherry-pick only the newest patch.
 
 
@@ -56,10 +56,10 @@ Inspect job-level conclusions and logs. Do not count an in-progress run, sanitiz
 
 ## Next implementation order
 
-1. Patch 116 is complete and validated on exact SHA `edb49965f51d793d23182846d0c8b1b8f2572ced`; do not repeat it.
-2. Patch 117: move core built-in/Vulkan service mapping to a WTL-free/ATL-only adapter, make the UI result bridge explicit and narrow, and separate legacy Crisp execution behind an optional compatibility interface. Preserve synchronous COM/audio ownership, callback ordering/lifetimes, job-ID guards, cancellation, fallback reader release/reopen, diagnostics and output safety. Add ATL/portable tests before builds.
-3. Continue 92C: move remaining execution state, runtime/model-session/service composition and callback ownership out of dialog-dependent worker execution. The job must be constructible and executable without creating TranscribeDlg or WTL. Reuse current hosts; no duplicate framework.
-4. Complete 92D integrated validation across built-in Whisper, classic whisper.cpp Vulkan/GGML and transcribe.cpp/GGUF Vulkan; cover VAD, repeat/missing-segment verification, Persian RTL, output overwrite/numbered-copy/cancel, cancellation, fallback and settings. Prove no silent CPU fallback.
+1. Patch 117 is complete and validated on exact source SHA `293b8b4f189aceb2dc09c5db588a3d481ff67db1`; do not repeat it. The failed first attempt and corrected pair/package evidence are recorded below.
+2. Continue 92C with a WTL-free concrete transcription-job execution service/result object; remove the remaining `TranscriptionJobServicesAdapter` dialog capture and move model-session/service composition and callback ownership behind job-scoped factories. The job must be constructible and executable without TranscribeDlg or WTL. Preserve all borrowed COM/MF/audio/model/event/file lifetimes, cancellation/commit ordering, HRESULT/S_FALSE, fallback, review/audit publication and output safety. Reuse existing hosts and transaction code.
+3. Complete 92C headless startup: a real headless entry path must build the same shared request/service graph, run through the same job runner, report progress/results/errors and deterministic exit codes, and never create a hidden dialog or second transcription path.
+4. Complete 92D integrated validation across built-in Whisper, classic whisper.cpp Vulkan/GGML and transcribe.cpp/GGUF Vulkan; cover VAD, repeat/missing-segment verification, Persian RTL, output overwrite/no auto-numbering, cancellation, fallback, settings and no silent CPU fallback.
 5. Complete Model Manager lifecycle as distinct from the future Engine Manager, with discovery/selection/compatibility/import/download and the specified English medium/Persian-tuned GGUF workflows; never bundle Whisper weights.
 6. Implement recursive CUDA folder inspection and selective dependency-closure DLL loading, with architecture/version/dependency tests and no folder-presence-as-capability shortcut.
 7. Verify master and candidate product version 1.0.0, package/installer/portable behavior and manifests.
@@ -793,3 +793,13 @@ The previous reconciliation above correctly records the branch tip as it stood a
 - First exact-SHA pair failed on `ba3ef74...`: portable fake still overrode removed core Crisp method; WTL build used unqualified namespaced adapter. Both causes corrected in `293b8b4...`; project filters line endings normalized.
 - Corrected exact-SHA pair #52133352239 / #52133352206 is running on `293b8b4...`. Last seen: sanitizer tests active, ATL smoke active, main application build active. Patch 117 remains unvalidated until both workflows pass and the package is inspected.
 - 92C remains open: `TranscriptionJobServicesAdapter` still captures `TranscribeDlg&`, reads dialog-owned state and maps UI result fields; model-session/service composition still occurs in the dialog-owned worker flow. The next extraction must remove those dependencies without duplicating `VulkanJobExecutor`, `VulkanOutputCoordinator`, `OutputTransaction`, or audio preparation.
+
+
+
+## Patch 117 closeout and 92C continuation — 2026-12-27
+
+Patch 117 is validated on `293b8b4f189aceb2dc09c5db588a3d481ff67db1`. Exact paired runs: Reliability #52133352239 and Build Examples #52133352206. The first implementation SHA `ba3ef74f990c639b14515529416657bf077e9ede` failed because the portable fake still overrode the removed core Crisp operation and the WTL caller omitted the `WhisperDesktop::` namespace; correction `293b8b4...` fixed both, added cancellation assertions and updated cumulative replay metadata.
+
+The Build Examples release artifact ID `17985803975` (39,739,943 bytes; SHA-256 `9063cfeaea813f194d6170d68b5240bb4efde45f6e412c68cd9490a1334c8373`) was downloaded. Nested ZIP checksums, both Vulkan CLI hashes in `engines.manifest`, and Silero VAD hash all matched. The 15-entry app ZIP contains built-in Whisper, both Vulkan CLIs and required runtime/VAD files; it contains no Whisper weights or CrispASR.
+
+**Next execution boundary:** `TranscriptionJobServicesAdapter` still captures `TranscribeDlg&`, resets and maps dialog state, reads `activeExecutionContext`, wires preparation callbacks, maps errors and gets output units from the dialog. `poolCallback` still creates the AppState-backed model-session factory, `VulkanJobContext`, review snapshot and UI adapters. Move the concrete execution work into a WTL-free job service/result object; keep UI-only state/result mapping in observers. Then move model-session/service composition into an application/job factory that can be used by both the WTL UI and a headless entry path. Do not create a second executor, output coordinator or transaction.

@@ -6,7 +6,9 @@ This document is the consolidated architecture blueprint for the December 20–2
 WhisperDesktop audit and overhaul work. It is an implementation plan, not a claim that
 unimplemented work has been completed.
 
-> Current source pointer (2026-12-27): Patch 115 and Patch 116 are validated. Patch 116's exact validated source-code SHA is `edb49965f51d793d23182846d0c8b1b8f2572ced`. Latest completed paired-CI commit is `5e61eae178f43a7acc27d0ffa00f3293e4d02f6e` (Reliability #52131568351 + Build Examples #52131568343 passed; docs-only). Patch 117 implementation is `ba3ef74f990c639b14515529416657bf077e9ede`, corrected by source SHA `293b8b4f189aceb2dc09c5db588a3d481ff67db1`. Corrected exact-SHA Reliability #52133352239 and Build Examples #52133352206 were running at the last inspection; Patch 117 must not be called validated until both pass. Patch 117 separates the WTL UI result bridge and optional legacy Crisp callback from the WTL-free built-in/Vulkan execution services. The branch includes the cumulative management-layer, audio-preparation, built-in/Vulkan host, transaction and observer work. 92C headless startup and 92D integrated validation remain pending. The target is a modular application with clear
+> Current source pointer (2026-12-27): Patch 117 is validated on exact source SHA `293b8b4f189aceb2dc09c5db588a3d481ff67db1` by Reliability #52133352239 and Build Examples #52133352206. The live branch tip observed before the current docs update was `60a660d1f1c62d004c355be946af1f350ac555b1`, a documentation-only descendant of that source. Patch 117 separates WTL-free built-in/Vulkan execution services from the UI result observer and optional legacy Crisp compatibility. 92C headless startup and 92D integrated validation remain pending. The target is a modular application with clear
+management layers and a UI that lets the user select, configure, and control each supported
+transcription engine on demand.
 management layers and a UI that lets the user select, configure, and control each supported
 transcription engine on demand.
 
@@ -2550,7 +2552,7 @@ Move the engine-job body currently reached through `TranscriptionJobServicesAdap
 - **Patch 116 source changes:** `7fe903c084869eae3021cc5053680b04cdd08273` added `EngineJobExecutionHost.h`, ATL coverage, project/filter/expected-files registration and cumulative Reliability replay. `bc8f62ea0b9744723905cca9b6c6b36c8e3e2c42` routed `TranscriptionJobServicesAdapter::execute` through the host and removed `TranscribeDlg::transcribe` declaration/definition. `edb49965f51d793d23182846d0c8b1b8f2572ced` fixes the helper call. The extracted host prepares audio and dispatches through the existing `EngineJobHost`; it does not duplicate the existing engine/output coordinators.
 - **Validation limits:** this is exact-SHA CI, sanitizer, Windows build, CLI build and package evidence. It does not prove physical RTX 3050 Ti inference, real audio quality, GPU runtime selection on the user's machine, CUDA discovery, Explorer drag/drop, or manual Windows acceptance. Do not mark 92C, 92D or the overall overhaul complete.
 
-## Patch 117 — next implementation milestone: isolate the remaining UI result bridge and legacy Crisp callback
+## Patch 117 design checkpoint — historical proposal, implemented and validated below
 
 At `edb49965f51d793d23182846d0c8b1b8f2572ced`, `EngineJobObserverAdapter` is the WTL result/UI bridge; it maps neutral plan and engine-result notifications to `transcribeArgs` and posts the planned stage. `EngineJobServicesAdapter` is nested in `TranscribeDlg.cpp`, implements core built-in/Vulkan dispatch, and still accepts a Crisp callback. `TranscriptionJobServicesAdapter` still captures `TranscribeDlg&`, resets/maps dialog state, obtains `activeExecutionContext`, constructs preparation services, calls `EngineJobExecutionHost::prepare/run`, maps diagnostic/exception text and exposes `outputUnits()`. The Crisp lambda captures the dialog and calls the legacy `transcribeCrispAsr` WTL/settings/audio/process path. `TranscriptionJobObserverAdapter` remains the transaction/UI notification bridge. `poolCallback` still constructs `AppStateVulkanModelSessionFactory`, `VulkanJobContext`, review snapshot, and the adapters.
 
@@ -2588,3 +2590,22 @@ The service contracts are now split:
 The first source SHA `ba3ef74f990c639b14515529416657bf077e9ede` failed Reliability #52132666749 and Build Examples #52132666739. Root causes were an unupdated portable test fake still overriding the removed core Crisp method and an unqualified reference to the namespaced new adapter in `TranscribeDlg.cpp`; subsequent `CA2W` diagnostics were cascading. The correction SHA `293b8b4f189aceb2dc09c5db588a3d481ff67db1` separates the portable legacy fake, qualifies the adapter, adds cancellation assertions and normalizes project-filter line endings.
 
 Corrected exact-SHA pair #52133352239 / #52133352206 is pending on `293b8b4...`. Patch 117 remains provisional until Windows/ATL, portable ASan/UBSan, both Vulkan engine builds and package verification pass. The remaining 92C boundary is still `TranscriptionJobServicesAdapter` plus dialog-owned runtime/model-session/service composition; remove that dependency next while preserving callback and model-session lifetimes. 92D integrated acceptance remains separate.
+
+
+
+## Patch 117 — validated implementation and package evidence — 2026-12-27
+
+Implementation commit `ba3ef74f990c639b14515529416657bf077e9ede`; corrected source checkpoint `293b8b4f189aceb2dc09c5db588a3d481ff67db1`. Exact paired Reliability #52133352239 and Build Examples #52133352206 both passed on the corrected SHA.
+
+The core service mapping is now in WTL-free `EngineJobExecutionServicesAdapter.h`; it delegates to `BuiltinWhisperExecutionHost`, `VulkanJobExecutionHost`, `VulkanJobExecutor` and `VulkanJobServices`. Core `IEngineJobServices` has only built-in/Vulkan/fallback operations. Optional `ILegacyEngineJobServices` carries external compatibility; dialog-only `LegacyCrispAsrAdapter` is passed only for Crisp/legacy settings. `EngineJobUiObserverAdapter` remains the WTL result bridge. The execution adapter borrows COM/audio/job objects synchronously; it does not retain them or duplicate execution/output policy.
+
+The first SHA `ba3ef74...` failed #52132666749 and #52132666739. Portable fixture still overrode the removed core Crisp method; Windows call site failed to qualify the new namespaced adapter, producing cascading conversion errors. Correction `293b8b4...` fixed the fixture split, qualified the adapter, added cancellation coverage, normalized project filters and included the portable test file in Patch 117 replay metadata. No corrected-pair failure remains.
+
+Release artifact `17985803975` was downloaded and inspected (39,739,943 bytes; outer SHA-256 `9063cfeaea813f194d6170d68b5240bb4efde45f6e412c68cd9490a1334c8373`). Nested app ZIP hash `7d1a0028fd8e874d89cd9ad02bc6004d7d471661b20c68fcbe32b4c843c4327f` and main ZIP hash `4921e0e1689b8e0852cd6885c5a99cee1c6987988802c2a23346901db5eb1112` match `SHA256SUMS.txt`. The app ZIP has 15 entries. Manifest hashes match classic Vulkan `15fd35a411101a5b8430c28f01da41eb996ee425059b3b409726c705ce057cb0` and GGUF Vulkan `0a24552b201ca0747275c944bf3a2286babc8716d861e471e6aa317d6a99f8a1`. Silero VAD SHA-256 is `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`; no `.bin`/`.gguf` weights or CrispASR paths were found.
+
+### Remaining 92C boundary
+
+- `TranscriptionJobServicesAdapter` still captures `TranscribeDlg&` for dialog result state, error mapping, `activeExecutionContext`, preparation callbacks and `outputUnits()`.
+- `poolCallback` still composes the AppState-backed model-session factory, `VulkanJobContext`, review snapshot, and UI service/observer adapters.
+- `EngineExecutionContext` forwards callbacks through a borrowed `IEngineExecutionEvents*`; `TranscribeDlg` currently implements that interface. `VulkanJobServices` also borrows its model session, event sink and transcript-file owner. Preserve those lifetimes and the callback cancellation gates.
+- `TranscriptionJobHost`, `TranscriptionJobRunner` and `OutputTransaction` remain authoritative for transaction lifecycle, cancellation/commit arbitration, publication and cleanup. The next slice should move execution/preparation/result ownership into a WTL-free service/result object, then extract job-context/service composition and the actual headless startup path. Do not mark 92C complete merely because one adapter becomes WTL-free.
