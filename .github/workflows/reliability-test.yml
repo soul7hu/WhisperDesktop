@@ -970,6 +970,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 123.' }
           Write-Host 'Applied generated Patch 123 from the exact post-Patch-122 source tree.'
 
+          # Patch 124 tracks explicit CLI option presence for saved-setting resolution.
+          $patch124Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\124-headless-cli-option-presence.patch'
+          if (-not (Test-Path -LiteralPath $patch124Manifest -PathType Leaf)) {
+            throw "Missing Patch 124 path manifest: $patch124Manifest"
+          }
+          $generatedPatch124 = Join-Path $env:RUNNER_TEMP 'patch124-generated.patch'
+          $generationReport124 = Join-Path $evidenceDir 'patch124-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch124Manifest --output $generatedPatch124 --report $generationReport124
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 124 from the exact post-Patch-123 source tree.' }
+          Copy-Item $generatedPatch124 (Join-Path $evidenceDir '124-generated-from-post123.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch124
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 124 does not apply to the clean post-Patch-123 worktree.' }
+          git apply --ignore-whitespace $generatedPatch124
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 124.' }
+          Write-Host 'Applied generated Patch 124 from the exact post-Patch-123 source tree.'
+
 
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.

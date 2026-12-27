@@ -2309,7 +2309,8 @@ int main()
 		CHECK( request.engine == Engine::BuiltinWhisper && request.languageCode == L"en" );
 		CHECK( request.vadMode == VadMode::SavedDefault );
 		CHECK( request.audioVerification == AudioVerification::SavedDefault );
-		CHECK( !request.translate && !request.replaceOutput && request.modelPathOverride.empty() );
+		CHECK( !request.translate && !request.translateSpecified && !request.formatSpecified );
+		CHECK( !request.replaceOutput && request.modelPathOverride.empty() );
 
 		result = parse( { L"--input", L"voice.wav", L"--no-output", L"--engine", L"transcribecpp-vulkan",
 			L"--language", L"FA", L"--translate", L"--no-vad", L"--no-audio-verification" }, request );
@@ -2317,6 +2318,7 @@ int main()
 		CHECK( request.outputMode == OutputMode::None && request.outputPath.empty() );
 		CHECK( request.engine == Engine::TranscribeCppVulkan && request.engineSpecified );
 		CHECK( request.languageCode == L"fa" && request.languageSpecified && request.translate );
+		CHECK( request.translateSpecified && !request.formatSpecified );
 		CHECK( request.vadMode == VadMode::Disabled && request.audioVerification == AudioVerification::Disabled );
 
 		result = parse( { L"--input", L"voice.wav", L"--output", L"voice.vtt", L"--format", L"vtt",
@@ -2324,6 +2326,7 @@ int main()
 			L"--vad-model", L"D:\\Models\\silero_vad.onnx", L"--verify-audio", L"--replace-output" }, request );
 		CHECK( result.status == ParseStatus::Success );
 		CHECK( request.outputFormat == OutputFormat::WebVtt && request.engine == Engine::WhisperCppVulkan );
+		CHECK( request.formatSpecified && !request.translateSpecified );
 		CHECK( request.modelPathOverride == L"D:\\Models\\medium.bin" );
 		CHECK( request.vadMode == VadMode::ExplicitModel && request.vadModelPath == L"D:\\Models\\silero_vad.onnx" );
 		CHECK( request.audioVerification == AudioVerification::Enabled && request.replaceOutput );

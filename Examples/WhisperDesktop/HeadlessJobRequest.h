@@ -32,7 +32,9 @@ namespace HeadlessJob
 		bool translate = false;
 		bool replaceOutput = false;
 		bool outputChoiceSpecified = false;
+		bool formatSpecified = false;
 		bool languageSpecified = false;
+		bool translateSpecified = false;
 		bool engineSpecified = false;
 	};
 
@@ -201,6 +203,7 @@ namespace HeadlessJob
 				if( !setSeen( Format, i ) ) return fail( ParseError::DuplicateOption, i );
 				if( !valueFor( i, value ) ) return fail( ParseError::MissingOptionValue, i );
 				if( !parseFormat( value, parsed.outputFormat ) ) return fail( ParseError::InvalidFormat, i );
+				parsed.formatSpecified = true;
 			}
 			else if( option == L"--engine" )
 			{
@@ -229,11 +232,13 @@ namespace HeadlessJob
 			{
 				if( !setSeen( Translate, i ) ) return fail( ParseError::DuplicateOption, i );
 				parsed.translate = true;
+				parsed.translateSpecified = true;
 			}
 			else if( option == L"--no-translate" )
 			{
 				if( !setSeen( NoTranslate, i ) ) return fail( ParseError::DuplicateOption, i );
 				parsed.translate = false;
+				parsed.translateSpecified = true;
 			}
 			else if( option == L"--vad-model" )
 			{
