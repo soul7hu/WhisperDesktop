@@ -36,6 +36,7 @@
 #include "../../Examples/WhisperDesktop/TranscriptionJobExecutionServices.h"
 #include "../../Examples/WhisperDesktop/TranscriptionJobExecutionServicesFactory.h"
 #include "../../Examples/WhisperDesktop/TranscriptionJobComposition.h"
+#include "../../Examples/WhisperDesktop/HeadlessEngineExecutionEvents.h"
 #include "../../Examples/WhisperDesktop/EngineJobObserver.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioPreparation.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioInputHost.h"
@@ -3861,6 +3862,17 @@ void testVulkanJobServices( const TempDirectory& temp )
 
 }
 
+void testHeadlessEngineExecutionEvents()
+{
+	using namespace WhisperDesktop;
+	HeadlessEngineExecutionEvents sink;
+	CHECK( sink.onNewSegments( nullptr, 0 ) == 0 );
+	CHECK( sink.onProgress( 0.25 ) == 0 );
+	sink.onStage( EngineExecutionStage::Starting, 42 );
+	CHECK( sink.executionState() == EngineExecutionState::Invalid );
+}
+
+
 int main( int argc, char** argv )
 {
 	if( argc == 2 && std::strcmp( argv[1], "--process-child-output" ) == 0 )
@@ -3956,6 +3968,7 @@ int main( int argc, char** argv )
 		testTranscriptionJobExecutionServices();
 		testTranscriptionJobExecutionServicesFactory();
 		testTranscriptionJobComposition();
+		testHeadlessEngineExecutionEvents();
 		testVulkanJobServices( temp );
 		testVulkanJobExecutorExecutionGate();
 		testVulkanJobExecutorPreflight( temp );

@@ -96,6 +96,9 @@ HRESULT AppState::startup()
 
 AppState::~AppState()
 {
+	// Release every COM interface while this apartment is still initialized.
+	model.Release();
+	mediaFoundation.Release();
 	if( coInit )
 	{
 		CoUninitialize();

@@ -921,6 +921,22 @@ jobs:
           git apply --ignore-whitespace $generatedPatch120
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 120.' }
           Write-Host 'Applied generated Patch 120 from the exact post-Patch-119 source tree.'
+          
+          # Patch 121 decouples the WTL event bridge and supplies a no-UI event sink.
+          $patch121Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\\121-headless-engine-events.patch'
+          if (-not (Test-Path -LiteralPath $patch121Manifest -PathType Leaf)) {
+            throw "Missing Patch 121 path manifest: $patch121Manifest"
+          }
+          $generatedPatch121 = Join-Path $env:RUNNER_TEMP 'patch121-generated.patch'
+          $generationReport121 = Join-Path $evidenceDir 'patch121-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch121Manifest --output $generatedPatch121 --report $generationReport121
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 121 from the exact post-Patch-120 source tree.' }
+          Copy-Item $generatedPatch121 (Join-Path $evidenceDir '121-generated-from-post120.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch121
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 121 does not apply to the clean post-Patch-120 worktree.' }
+          git apply --ignore-whitespace $generatedPatch121
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 121.' }
+          Write-Host 'Applied generated Patch 121 from the exact post-Patch-120 source tree.'
 
 
 

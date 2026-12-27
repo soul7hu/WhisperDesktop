@@ -25,8 +25,7 @@ namespace WhisperDesktop { class VulkanExecutionHost; class VulkanJobServices; }
 class TranscribeDlg :
 	public CDialogImpl<TranscribeDlg>,
 	public CWinDataExchange<TranscribeDlg>,
-	public iThreadPoolCallback,
-	public WhisperDesktop::IEngineExecutionEvents
+	public iThreadPoolCallback
 {
 	AppState& appState;
 
@@ -100,9 +99,12 @@ public:
 private:
 	class LegacyCrispAsrAdapter;
 	class EngineJobUiObserverAdapter;
+	class EngineJobUiEventAdapter;
 	class TranscriptionJobObserverAdapter;
 	WhisperDesktop::JobCoordinator jobCoordinator;
 	std::shared_ptr<WhisperDesktop::TranscriptionReviewHost> reviewSnapshot;
+	// The execution context borrows this WTL adapter; declaration order ensures it is destroyed first.
+	std::unique_ptr<EngineJobUiEventAdapter> engineJobUiEventAdapter;
 	std::unique_ptr<WhisperDesktop::EngineExecutionContext> activeExecutionContext;
 	WhisperDesktop::SequentialJobQueue jobQueue;
 	std::uint64_t activeQueueItemId = 0;
@@ -263,11 +265,6 @@ private:
 		uint64_t progressTicks = 0;
 	};
 	TranscribeArgs transcribeArgs;
-	std::int32_t onNewSegments( Whisper::iContext* context, std::uint32_t count ) noexcept override;
-	std::int32_t onProgress( double fraction ) noexcept override;
-	void onStage( WhisperDesktop::EngineExecutionStage stage, std::uint64_t jobId ) noexcept override;
-	WhisperDesktop::EngineExecutionState executionState() const noexcept override;
-
 	void __stdcall poolCallback() noexcept override final;
 
 	LRESULT onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled );

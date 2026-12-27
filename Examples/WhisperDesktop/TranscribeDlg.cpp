@@ -139,7 +139,42 @@ enum : WPARAM
 	transcribeStageEnginePlanned
 };
 
-
+// WTL event bridge. EngineExecutionContext owns job state/cancellation; this adapter
+// only translates allowed engine events into the existing dialog logging and UI posts.
+class TranscribeDlg::EngineJobUiEventAdapter final : public WhisperDesktop::IEngineExecutionEvents
+{
+	TranscribeDlg& dialog_;
+public:
+	explicit EngineJobUiEventAdapter( TranscribeDlg& dialog ) noexcept : dialog_( dialog ) { }
+	std::int32_t onNewSegments( Whisper::iContext* context, std::uint32_t count ) noexcept override
+	{
+		try { return dialog_.newSegmentCallback( context, count ); }
+		catch( ... ) { return E_FAIL; }
+	}
+	std::int32_t onProgress( double fraction ) noexcept override
+	{ return static_cast<std::int32_t>( dialog_.progressCallback( fraction ) ); }
+	void onStage( WhisperDesktop::EngineExecutionStage stage, std::uint64_t jobId ) noexcept override
+	{
+		if( jobId != dialog_.transcribeArgs.jobId ) return;
+		WPARAM uiStage = transcribeStageStarting;
+		switch( stage )
+		{
+		case WhisperDesktop::EngineExecutionStage::Starting: uiStage = transcribeStageLoadingVulkan; break;
+		case WhisperDesktop::EngineExecutionStage::PreparingAudio: uiStage = transcribeStagePreparingAudio; break;
+		case WhisperDesktop::EngineExecutionStage::LoadingEngine: uiStage = transcribeStageLoadingVulkan; break;
+		case WhisperDesktop::EngineExecutionStage::RunningEngine: uiStage = transcribeStageVulkanRunning; break;
+		case WhisperDesktop::EngineExecutionStage::RestoringModel: uiStage = transcribeStageRestoringModel; break;
+		case WhisperDesktop::EngineExecutionStage::VerifyingAudio: uiStage = transcribeStageVerifyingAudio; break;
+		case WhisperDesktop::EngineExecutionStage::Committing: uiStage = transcribeStageCommitting; break;
+		}
+		dialog_.postJobStage( uiStage );
+	}
+	WhisperDesktop::EngineExecutionState executionState() const noexcept override
+	{
+		return dialog_.activeExecutionContext ? dialog_.activeExecutionContext->executionState()
+			: WhisperDesktop::EngineExecutionState::Invalid;
+	}
+};
 
 
 static WhisperDesktop::ModelFormat inspectWhisperModelFormat( const CString& path ) noexcept
@@ -2539,9 +2574,11 @@ void TranscribeDlg::onTranscribe()
 	executionConfiguration.vulkanOptions.ggufDevice = appState.dwordLoad( L"transcribeCppVulkanDevice", 0xFFFFFFFFu );
 	// EngineOutputFormat intentionally mirrors the stable zero-based UI format values.
 	executionConfiguration.outputFormat = static_cast<WhisperDesktop::EngineOutputFormat>( transcribeArgs.format );
+	activeExecutionContext.reset();
+	engineJobUiEventAdapter.reset( new EngineJobUiEventAdapter( *this ) );
 	activeExecutionContext.reset( new WhisperDesktop::EngineExecutionContext(
 		jobCoordinator, std::move( executionConfiguration ), job.cancellation,
-		static_cast<WhisperDesktop::IEngineExecutionEvents*>( this ) ) );
+		engineJobUiEventAdapter.get() ) );
 	transcribeButton.SetWindowText( L"Stop" );
 	work.post();
 }
@@ -2841,6 +2878,9 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL
 		return 0;
 	}
 	work.wait();
+	// The worker has returned; release the context before its borrowed WTL event sink.
+	activeExecutionContext.reset();
+	engineJobUiEventAdapter.reset();
 	setPending( false );
 	const HRESULT hr = (HRESULT)wParam;
 	const bool prematurely = ( transcribeArgs.visualState.load( std::memory_order_relaxed ) == eVisualState::Stopping );
@@ -3440,39 +3480,6 @@ inline HRESULT TranscribeDlg::newSegmentCallback( Whisper::iContext* ctx, uint32
 	return logNewSegments( result, n_new );
 }
 
-std::int32_t TranscribeDlg::onNewSegments( Whisper::iContext* context, std::uint32_t count ) noexcept
-{
-	try { return newSegmentCallback( context, count ); }
-	catch( ... ) { return E_FAIL; }
-}
-
-std::int32_t TranscribeDlg::onProgress( double fraction ) noexcept
-{
-	return progressCallback( fraction );
-}
-
-void TranscribeDlg::onStage( WhisperDesktop::EngineExecutionStage stage, std::uint64_t jobId ) noexcept
-{
-	if( jobId != transcribeArgs.jobId ) return;
-	WPARAM uiStage = transcribeStageStarting;
-	switch( stage )
-	{
-	case WhisperDesktop::EngineExecutionStage::Starting: uiStage = transcribeStageLoadingVulkan; break;
-	case WhisperDesktop::EngineExecutionStage::PreparingAudio: uiStage = transcribeStagePreparingAudio; break;
-	case WhisperDesktop::EngineExecutionStage::LoadingEngine: uiStage = transcribeStageLoadingVulkan; break;
-	case WhisperDesktop::EngineExecutionStage::RunningEngine: uiStage = transcribeStageVulkanRunning; break;
-	case WhisperDesktop::EngineExecutionStage::RestoringModel: uiStage = transcribeStageRestoringModel; break;
-	case WhisperDesktop::EngineExecutionStage::VerifyingAudio: uiStage = transcribeStageVerifyingAudio; break;
-	case WhisperDesktop::EngineExecutionStage::Committing: uiStage = transcribeStageCommitting; break;
-	}
-	postJobStage( uiStage );
-}
-
-WhisperDesktop::EngineExecutionState TranscribeDlg::executionState() const noexcept
-{
-	return activeExecutionContext ? activeExecutionContext->executionState()
-		: WhisperDesktop::EngineExecutionState::Invalid;
-}
 
 
 

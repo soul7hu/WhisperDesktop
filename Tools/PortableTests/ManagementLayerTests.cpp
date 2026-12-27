@@ -5,6 +5,7 @@
 #include "../../Examples/WhisperDesktop/TranscriptionJobRunner.h"
 #include "../../Examples/WhisperDesktop/EngineExecutionEvents.h"
 #include "../../Examples/WhisperDesktop/EngineExecutionContext.h"
+#include "../../Examples/WhisperDesktop/HeadlessEngineExecutionEvents.h"
 #include "../../Examples/WhisperDesktop/EngineBackend.h"
 #include "../../Examples/WhisperDesktop/EngineBackendSelection.h"
 #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
@@ -1435,10 +1436,34 @@ static void testEngineExecutionCoordinator()
 
 }
 
+static void testHeadlessEngineExecutionEvents()
+{
+	using namespace WhisperDesktop;
+	JobCoordinator coordinator;
+	const JobHandle job = coordinator.beginJob();
+	CHECK( job && coordinator.transition( job.id, JobState::Running ) );
+	HeadlessEngineExecutionEvents sink;
+	EngineExecutionConfiguration configuration;
+	configuration.jobId = job.id;
+	EngineExecutionContext context( coordinator, configuration, job.cancellation, &sink );
+	CHECK( context.executionState() == EngineExecutionState::Running );
+	CHECK( context.onNewSegments( nullptr, 3 ) == 0 );
+	CHECK( context.onProgress( 0.5 ) == 0 );
+	context.onStage( EngineExecutionStage::RunningEngine, job.id );
+	CHECK( context.requestCancellation() );
+	CHECK( context.executionState() == EngineExecutionState::Stopping );
+	CHECK( context.onNewSegments( nullptr, 1 ) == 1 );
+	CHECK( context.onProgress( 0.9 ) == 1 );
+	CHECK( coordinator.finishJob( job.id, JobState::Stopped ) );
+	CHECK( sink.executionState() == EngineExecutionState::Invalid );
+}
+
+
 int main()
 {
 	testEngineExecutionCoordinator();
 	testEngineExecutionContext();
+	testHeadlessEngineExecutionEvents();
 	testEngineJobHost();
 	testEngineExecutionEventContract();
 	testTranscriptionJobRunner();
