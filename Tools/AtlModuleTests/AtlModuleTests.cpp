@@ -1781,7 +1781,7 @@ void testWavChunk( const TempDirectory& temp )
 				return report;
 			};
 			services.reportVerifyingStage = [&] { ++stages; };
-			const auto result = VulkanOutputReview::run( request, services, services );
+			const auto result = VulkanOutputReview::run( request, services );
 			CHECK( SUCCEEDED( result.status ) );
 			CHECK( !result.cancelled && !result.requiresBuiltinFallback );
 			CHECK( loads == 0 && decodes == 1 && stages == 1 );
@@ -1813,7 +1813,7 @@ void testWavChunk( const TempDirectory& temp )
 				report.suspects = 1;
 				return report;
 			};
-			const auto result = VulkanOutputReview::run( request, services, services );
+			const auto result = VulkanOutputReview::run( request, services );
 			CHECK( SUCCEEDED( result.status ) && result.requiresBuiltinFallback );
 			CHECK( result.fallbackReason == L"repeating Vulkan subtitles, too many to repair from the audio" );
 			CHECK( sink.published == 1 && sink.persisted == 1 );
@@ -1842,7 +1842,7 @@ void testWavChunk( const TempDirectory& temp )
 				else report.unresolved = true;
 				return report;
 			};
-			const auto result = VulkanOutputReview::run( request, services, services );
+			const auto result = VulkanOutputReview::run( request, services );
 			CHECK( SUCCEEDED( result.status ) && result.requiresBuiltinFallback );
 			CHECK( sink.published == 1 && sink.persisted == 1 );
 		}
@@ -1860,7 +1860,7 @@ void testWavChunk( const TempDirectory& temp )
 			request.sourceTicks = 40'000'000ULL;
 			auto services = makeServices( sink );
 			services.loadWavSamples = []( const std::wstring&, std::vector<float>& ) { return E_FAIL; };
-			const auto result = VulkanOutputReview::run( request, services, services );
+			const auto result = VulkanOutputReview::run( request, services );
 			CHECK( SUCCEEDED( result.status ) && result.requiresBuiltinFallback );
 			CHECK( sink.published == 1 && sink.persisted == 1 );
 			CHECK( !sink.hadPcm && sink.lastReport.audioNotChecked );
@@ -1896,7 +1896,7 @@ void testWavChunk( const TempDirectory& temp )
 				report.kept = 1;
 				return report;
 			};
-			const auto result = VulkanOutputReview::run( request, services, services );
+			const auto result = VulkanOutputReview::run( request, services );
 			CHECK( SUCCEEDED( result.status ) && !result.requiresBuiltinFallback );
 			CHECK( loads == 1 && sink.published == 1 && sink.persisted == 1 );
 			CHECK( sink.hadPcm && sink.sampleCount == loaded.size() );
@@ -1932,7 +1932,7 @@ void testWavChunk( const TempDirectory& temp )
 				report.suspects = 1;
 				return report;
 			};
-			const auto result = VulkanOutputReview::run( request, services, services );
+			const auto result = VulkanOutputReview::run( request, services );
 			CHECK( SUCCEEDED( result.status ) && !result.requiresBuiltinFallback );
 			CHECK( sink.published == 1 && sink.persisted == 1 );
 		}
@@ -1954,7 +1954,7 @@ void testWavChunk( const TempDirectory& temp )
 				++work;
 				return AudioVerify::Report{};
 			};
-			const auto result = VulkanOutputReview::run( request, services, services );
+			const auto result = VulkanOutputReview::run( request, services );
 			CHECK( SUCCEEDED( result.status ) && work == 0 );
 			CHECK( sink.published == 0 && sink.persisted == 0 );
 		}
@@ -1971,7 +1971,7 @@ void testWavChunk( const TempDirectory& temp )
 			request.vadTimeline = &timeline;
 			request.sourceTicks = 30'000'000ULL;
 			auto services = makeServices( sink );
-			const auto result = VulkanOutputReview::run( request, services, services );
+			const auto result = VulkanOutputReview::run( request, services );
 			CHECK( SUCCEEDED( result.status ) );
 			CHECK( cues[0].begin == 10'000'000ULL && cues[0].end == 20'000'000ULL );
 			CHECK( sink.published == 0 && sink.persisted == 0 );
@@ -1989,7 +1989,7 @@ void testWavChunk( const TempDirectory& temp )
 			int work = 0;
 			services.cancellationRequested = [] { return true; };
 			services.loadWavSamples = [&]( const std::wstring&, std::vector<float>& ) { ++work; return E_FAIL; };
-			const auto result = VulkanOutputReview::run( request, services, services );
+			const auto result = VulkanOutputReview::run( request, services );
 			CHECK( SUCCEEDED( result.status ) && result.cancelled );
 			CHECK( work == 0 && sink.published == 0 && sink.persisted == 0 );
 		}
@@ -2013,7 +2013,7 @@ void testWavChunk( const TempDirectory& temp )
 				report.cancelled = true;
 				return report;
 			};
-			const auto result = VulkanOutputReview::run( request, services, services );
+			const auto result = VulkanOutputReview::run( request, services );
 			CHECK( SUCCEEDED( result.status ) && result.cancelled );
 			CHECK( sink.published == 0 && sink.persisted == 0 );
 		}
@@ -2045,7 +2045,7 @@ void testWavChunk( const TempDirectory& temp )
 				++decodes;
 				return AudioVerify::Report{};
 			};
-			const auto result = VulkanOutputReview::run( request, services, services );
+			const auto result = VulkanOutputReview::run( request, services );
 			CHECK( SUCCEEDED( result.status ) && result.cancelled );
 			CHECK( loads == 1 && decodes == 0 );
 			CHECK( sink.published == 0 && sink.persisted == 0 );
@@ -2245,7 +2245,7 @@ void testBuiltinWhisperExecutionHost()
 	const auto result = BuiltinWhisperExecutionHost::run(
 		configuration,
 		Whisper::eResultFlags::Timestamps | Whisper::eResultFlags::Tokens,
-		reader, fullBuffer, services, services );
+		reader, fullBuffer, services );
 	CHECK( result.status == E_POINTER );
 	CHECK( result.readThreadError );
 	CHECK( model.reloadCalls == 1 );
@@ -2332,7 +2332,7 @@ void testEngineJobRuntimeProbe( const TempDirectory& temp )
 
 	constexpr std::int64_t durationTicks = 987654321;
 	const auto gguf = EngineJobRuntimeProbe::probe(
-		configuration, true, durationTicks, services, services );
+		configuration, true, durationTicks, services );
 	CHECK( gguf.facts.durationKnown );
 	CHECK( gguf.facts.durationTicks == static_cast<std::uint64_t>( durationTicks ) );
 	CHECK( gguf.facts.modelFormat == ModelFormat::Gguf );
@@ -2345,7 +2345,7 @@ void testEngineJobRuntimeProbe( const TempDirectory& temp )
 
 	detectedFormat = ModelFormat::ClassicGgml;
 	const auto classic = EngineJobRuntimeProbe::probe(
-		configuration, true, durationTicks, services, services );
+		configuration, true, durationTicks, services );
 	CHECK( classic.facts.modelFormat == ModelFormat::ClassicGgml );
 	CHECK( classic.vulkanSkipReason == L"classic engine manifest mismatch" );
 	CHECK( inspectCalls == 2 && probedFamilies.size() == 4 );
@@ -2353,10 +2353,10 @@ void testEngineJobRuntimeProbe( const TempDirectory& temp )
 	// A failed duration query or a negative duration remains unknown, while the
 	// progress callback retains its separate raw-duration policy in the adapter.
 	const auto unknownDuration = EngineJobRuntimeProbe::probe(
-		configuration, false, durationTicks, services, services );
+		configuration, false, durationTicks, services );
 	CHECK( !unknownDuration.facts.durationKnown && unknownDuration.facts.durationTicks == 0 );
 	const auto negativeDuration = EngineJobRuntimeProbe::probe(
-		configuration, true, -1, services, services );
+		configuration, true, -1, services );
 	CHECK( !negativeDuration.facts.durationKnown && negativeDuration.facts.durationTicks == 0 );
 
 	// A non-Vulkan job must not inspect the model format or probe either CLI.
@@ -2365,7 +2365,7 @@ void testEngineJobRuntimeProbe( const TempDirectory& temp )
 	const int previousInspectCalls = inspectCalls;
 	const std::size_t previousEngineCalls = probedFamilies.size();
 	const auto builtin = EngineJobRuntimeProbe::probe(
-		configuration, true, durationTicks, services, services );
+		configuration, true, durationTicks, services );
 	CHECK( builtin.facts.durationKnown && builtin.facts.durationTicks == static_cast<std::uint64_t>( durationTicks ) );
 	CHECK( builtin.facts.modelFormat == ModelFormat::Unknown );
 	CHECK( inspectCalls == previousInspectCalls && probedFamilies.size() == previousEngineCalls );
@@ -2867,7 +2867,7 @@ void testVulkanJobServices( const TempDirectory& temp )
 		VulkanExecutionHost oneShotHost;
 		std::atomic<bool> cancel{ false };
 		const VulkanExecutionResult oneShot = oneShotHost.execute(
-			request, CancellationToken( cancel ), services, services );
+			request, CancellationToken( cancel ), services );
 		CHECK( !oneShot.chunkedInput );
 		CHECK( oneShot.processCode == S_OK && oneShot.outputCode == S_OK );
 		CHECK( oneShot.cues.size() == 1 );
