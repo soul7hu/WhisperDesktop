@@ -99,6 +99,7 @@ public:
 
 private:
 	class EngineJobServicesAdapter;
+	class EngineJobObserverAdapter;
 	class TranscriptionJobServicesAdapter;
 	WhisperDesktop::JobCoordinator jobCoordinator;
 	std::shared_ptr<WhisperDesktop::TranscriptionReviewHost> reviewSnapshot;

@@ -808,6 +808,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 113.' }
           Write-Host 'Applied generated Patch 113 from the exact post-Patch-112 source tree.'
 
+          # Patch 114 separates engine execution services from the narrow UI result observer.
+          $patch114Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\114-engine-job-observer.patch'
+          if (-not (Test-Path -LiteralPath $patch114Manifest -PathType Leaf)) {
+            throw "Missing Patch 114 path manifest: $patch114Manifest"
+          }
+          $generatedPatch114 = Join-Path $env:RUNNER_TEMP 'patch114-generated.patch'
+          $generationReport114 = Join-Path $evidenceDir 'patch114-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch114Manifest --output $generatedPatch114 --report $generationReport114
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 114 from the exact post-Patch-113 source tree.' }
+          Copy-Item $generatedPatch114 (Join-Path $evidenceDir '114-generated-from-post113.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch114
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 114 does not apply to the clean post-Patch-113 worktree.' }
+          git apply --ignore-whitespace $generatedPatch114
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 114.' }
+          Write-Host 'Applied generated Patch 114 from the exact post-Patch-113 source tree.'
+
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force
           git diff --check

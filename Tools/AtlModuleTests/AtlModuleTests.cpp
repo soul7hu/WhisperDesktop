@@ -30,6 +30,8 @@
 #include "../../Examples/WhisperDesktop/VulkanJobExecutor.h"
 #include "../../Examples/WhisperDesktop/VulkanJobExecutionHost.h"
 #include "../../Examples/WhisperDesktop/EngineJobRuntimeProbe.h"
+#include "../../Examples/WhisperDesktop/EngineJobHost.h"
+#include "../../Examples/WhisperDesktop/EngineJobObserver.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioPreparation.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioInputHost.h"
 #include "../../Examples/WhisperDesktop/TranscriptionReviewHost.h"
@@ -2374,6 +2376,94 @@ void testEngineJobRuntimeProbe( const TempDirectory& temp )
 }
 
 
+
+struct TestEngineJobObserver final : WhisperDesktop::IEngineJobObserver
+{
+	std::vector<int> events;
+	WhisperDesktop::EngineJobUiResult lastResult;
+	WhisperDesktop::EnginePlan lastPlan{};
+
+	void onPlanned( const WhisperDesktop::EnginePlan& plan ) override
+	{
+		events.push_back( 1 );
+		lastPlan = plan;
+	}
+
+	void onEngineResult( const WhisperDesktop::EngineJobUiResult& result ) override
+	{
+		events.push_back( 2 );
+		lastResult = result;
+	}
+};
+
+struct TestEngineJobServices final : WhisperDesktop::IEngineJobServices
+{
+	TestEngineJobObserver& observer;
+	int builtinCalls = 0;
+	int vulkanCalls = 0;
+	int crispCalls = 0;
+
+	explicit TestEngineJobServices( TestEngineJobObserver& value ) : observer( value ) { }
+
+	std::int32_t runBuiltinWhisper( const WhisperDesktop::EngineInvocation& invocation ) override
+	{
+		++builtinCalls;
+		CHECK( invocation.plan.selected == WhisperDesktop::EngineKind::BuiltinWhisper );
+		WhisperDesktop::EngineJobUiResult update;
+		update.engine = invocation.plan.selected;
+		update.status = S_OK;
+		update.outputUnits = 7;
+		update.mediaDuration = 123456;
+		update.note = L"built-in completed";
+		observer.onEngineResult( update );
+		return S_OK;
+	}
+
+	std::int32_t runVulkan( const WhisperDesktop::EngineInvocation& ) override
+	{
+		++vulkanCalls;
+		return S_OK;
+	}
+
+	std::int32_t runCrispAsr( const WhisperDesktop::EngineInvocation& ) override
+	{
+		++crispCalls;
+		return S_OK;
+	}
+
+	std::int32_t prepareBuiltinFallback() override { return S_OK; }
+};
+
+void testEngineJobObserverContract()
+{
+	using namespace WhisperDesktop;
+	EngineExecutionConfiguration configuration;
+	configuration.jobId = 114;
+	configuration.inputPath = L"observer-test.wav";
+	configuration.modelPath = L"observer-test-model.bin";
+	configuration.engineChoice = EngineChoice::BuiltinWhisper;
+	configuration.outputFormat = EngineOutputFormat::SubRip;
+	EngineExecutionRuntimeFacts runtime;
+	CancellationToken cancellation;
+	TestEngineJobObserver observer;
+	TestEngineJobServices services( observer );
+
+	const EngineJobResult result = EngineJobHost::run(
+		configuration, runtime, cancellation, false, services, observer );
+	CHECK( result.code == S_OK );
+	CHECK( !result.cancelled );
+	CHECK( result.execution.engine.engine == EngineKind::BuiltinWhisper );
+	CHECK( result.execution.engine.status == EngineRunStatus::Completed );
+	CHECK( services.builtinCalls == 1 && services.vulkanCalls == 0 && services.crispCalls == 0 );
+	CHECK( observer.events.size() == 2 );
+	CHECK( observer.events[0] == 1 && observer.events[1] == 2 );
+	CHECK( observer.lastPlan.selected == EngineKind::BuiltinWhisper );
+	CHECK( observer.lastResult.engine == EngineKind::BuiltinWhisper );
+	CHECK( observer.lastResult.outputUnits == 7 );
+	CHECK( observer.lastResult.mediaDuration == 123456 );
+	CHECK( observer.lastResult.note == L"built-in completed" );
+}
+
 void testVulkanJobExecutionHost()
 {
 	using namespace WhisperDesktop;
@@ -3398,6 +3488,7 @@ int main( int argc, char** argv )
 		testBuiltinWhisperExecutionHost();
 		testVulkanJobExecutionHost();
 		testEngineJobRuntimeProbe( temp );
+		testEngineJobObserverContract();
 		testVulkanJobServices( temp );
 		testVulkanJobExecutorExecutionGate();
 		testVulkanJobExecutorPreflight( temp );

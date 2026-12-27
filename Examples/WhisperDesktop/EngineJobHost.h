@@ -1,9 +1,10 @@
 #pragma once
 // WTL-free synchronous orchestration for one immutable engine job.
-// IEngineJobServices is borrowed only for the duration of run(); no callback or
+// Services and observer are borrowed only for the duration of run(); no callback or
 // EngineInvocation reference is retained after the call returns.
 #include "EngineExecutionContext.h"
 #include "EngineExecutionCoordinator.h"
+#include "EngineJobObserver.h"
 #include <cstdint>
 #include <string>
 
@@ -17,7 +18,6 @@ namespace WhisperDesktop
 		// Legacy external compatibility only; CrispASR is not a bundled engine.
 		virtual std::int32_t runCrispAsr( const EngineInvocation& invocation ) = 0;
 		virtual std::int32_t prepareBuiltinFallback() = 0;
-		virtual void onPlanned( const EnginePlan& plan ) = 0;
 
 	protected:
 		virtual ~IEngineJobServices() = default;
@@ -41,7 +41,8 @@ namespace WhisperDesktop
 			const EngineExecutionRuntimeFacts& runtime,
 			const CancellationToken& cancellation,
 			bool hasReusableAudioBuffer,
-			IEngineJobServices& services ) noexcept
+			IEngineJobServices& services,
+			IEngineJobObserver& observer ) noexcept
 		{
 			EngineJobResult result;
 			try
@@ -68,9 +69,9 @@ namespace WhisperDesktop
 				{
 					return services.prepareBuiltinFallback();
 				};
-				callbacks.onPlanned = [&services]( const EnginePlan& plan )
+				callbacks.onPlanned = [&observer]( const EnginePlan& plan )
 				{
-					services.onPlanned( plan );
+					observer.onPlanned( plan );
 				};
 
 				result.execution = EngineExecutionCoordinator::execute(

@@ -178,3 +178,4 @@ Examples/WhisperDesktop/VulkanJobServices.h
 Examples/WhisperDesktop/VulkanJobExecutor.h
 Examples/WhisperDesktop/VulkanJobExecutionHost.h
 Examples/WhisperDesktop/EngineJobRuntimeProbe.h
+Examples/WhisperDesktop/EngineJobObserver.h
