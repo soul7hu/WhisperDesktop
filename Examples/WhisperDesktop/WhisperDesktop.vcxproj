@@ -143,6 +143,7 @@
     <ClInclude Include="VulkanJobExecutionHost.h" />
     <ClInclude Include="EngineJobRuntimeProbe.h" />
     <ClInclude Include="EngineJobObserver.h" />
+    <ClInclude Include="TranscriptionJobObserver.h" />
     <ClInclude Include="VulkanAudioPreparation.h" />
     <ClInclude Include="VulkanAudioInputHost.h" />
     <ClInclude Include="TranscriptionReviewHost.h" />

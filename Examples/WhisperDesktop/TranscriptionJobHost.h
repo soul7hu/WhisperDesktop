@@ -2,6 +2,7 @@
 // WTL-free synchronous owner for one transcription output transaction and runner lifecycle.
 #include "OutputTransaction.h"
 #include "TranscriptionJobRunner.h"
+#include "TranscriptionJobObserver.h"
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -13,14 +14,6 @@ namespace WhisperDesktop
 	public:
 		virtual std::int32_t execute( CAtlFile& outputFile ) = 0;
 		virtual std::size_t outputUnits() = 0;
-		virtual void onFinalPathSnapshot( const std::wstring& finalPath ) = 0;
-		virtual void onStagingPath( const std::wstring& stagingPath ) = 0;
-		virtual void onBeginOutputFailed( std::int32_t code ) = 0;
-		virtual void onPublishOutputFailed( std::int32_t code ) = 0;
-		virtual void onAuditWarning( std::int32_t code ) = 0;
-		virtual void onCommitBoundary() = 0;
-		virtual void onResourcesReleased( bool transcriptPublished, const std::wstring& finalPath ) = 0;
-		virtual void onEvent( const JobEvent& event ) = 0;
 
 	protected:
 		virtual ~ITranscriptionJobServices() = default;
@@ -37,6 +30,7 @@ namespace WhisperDesktop
 		bool replaceExisting_;
 		std::wstring finalPath_;
 		ITranscriptionJobServices& services_;
+		ITranscriptionJobObserver& observer_;
 		OutputTransaction transaction_;
 		CAtlFile unusedOutput_;
 		bool runStarted_ = false;
@@ -47,7 +41,7 @@ namespace WhisperDesktop
 			if( resourcesReleased_ )
 				return;
 			resourcesReleased_ = true;
-			try { services_.onResourcesReleased( transcriptPublished, finalPath_ ); }
+			try { observer_.onResourcesReleased( transcriptPublished, finalPath_ ); }
 			catch( ... ) { }
 		}
 
@@ -59,10 +53,11 @@ namespace WhisperDesktop
 			bool hasOutput,
 			bool replaceExisting,
 			std::wstring finalPath,
-			ITranscriptionJobServices& services )
+			ITranscriptionJobServices& services,
+			ITranscriptionJobObserver& observer )
 			: coordinator_( coordinator ), jobId_( jobId ), cancellation_( std::move( cancellation ) ),
 			  hasOutput_( hasOutput ), replaceExisting_( replaceExisting ),
-			  finalPath_( std::move( finalPath ) ), services_( services )
+			  finalPath_( std::move( finalPath ) ), services_( services ), observer_( observer )
 		{
 		}
 
@@ -86,7 +81,7 @@ namespace WhisperDesktop
 				// for a pre-cancelled job, but releaseResources must still restore
 				// the original destination rather than an empty staging-path variable.
 				if( hasOutput_ )
-					services_.onFinalPathSnapshot( finalPath_ );
+					observer_.onFinalPathSnapshot( finalPath_ );
 
 				RunnerServices runnerServices;
 				runnerServices.beginOutput = [this]() -> std::int32_t
@@ -95,9 +90,9 @@ namespace WhisperDesktop
 						return static_cast<std::int32_t>( E_UNEXPECTED );
 					const HRESULT hr = transaction_.begin( finalPath_ );
 					if( SUCCEEDED( hr ) )
-						services_.onStagingPath( transaction_.stagingPath() );
+						observer_.onStagingPath( transaction_.stagingPath() );
 					else
-						services_.onBeginOutputFailed( static_cast<std::int32_t>( hr ) );
+						observer_.onBeginOutputFailed( static_cast<std::int32_t>( hr ) );
 					return static_cast<std::int32_t>( hr );
 				};
 				runnerServices.execute = [this]() -> std::int32_t
@@ -113,19 +108,19 @@ namespace WhisperDesktop
 				{
 					const HRESULT hr = transaction_.publishTranscript( replaceExisting );
 					if( FAILED( hr ) )
-						services_.onPublishOutputFailed( static_cast<std::int32_t>( hr ) );
+						observer_.onPublishOutputFailed( static_cast<std::int32_t>( hr ) );
 					return static_cast<std::int32_t>( hr );
 				};
 				runnerServices.publishAudit = [this]() -> std::int32_t
 				{
 					const HRESULT hr = transaction_.publishAuditReport();
 					if( FAILED( hr ) )
-						services_.onAuditWarning( static_cast<std::int32_t>( hr ) );
+						observer_.onAuditWarning( static_cast<std::int32_t>( hr ) );
 					return static_cast<std::int32_t>( hr );
 				};
 				runnerServices.onCommitBoundary = [this]()
 				{
-					services_.onCommitBoundary();
+					observer_.onCommitBoundary();
 				};
 				runnerServices.releaseResources = [this]( bool transcriptPublished )
 				{
@@ -133,7 +128,7 @@ namespace WhisperDesktop
 				};
 				runnerServices.onEvent = [this]( const JobEvent& event )
 				{
-					services_.onEvent( event );
+					observer_.onEvent( event );
 				};
 
 				const RunnerResult result = TranscriptionJobRunner::run(

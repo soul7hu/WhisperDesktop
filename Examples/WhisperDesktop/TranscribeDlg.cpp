@@ -29,6 +29,7 @@
 #include "VulkanJobExecutionHost.h"
 #include "EngineJobRuntimeProbe.h"
 #include "EngineJobObserver.h"
+#include "TranscriptionJobObserver.h"
 #include <functional>
 #include "VulkanAudioPreparation.h"
 #include "VulkanAudioInputHost.h"
@@ -2719,18 +2720,15 @@ public:
 class TranscribeDlg::TranscriptionJobServicesAdapter final : public WhisperDesktop::ITranscriptionJobServices
 {
 	TranscribeDlg& dialog_;
-	bool hasOutput_;
 	WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost_;
 	WhisperDesktop::VulkanJobServices& jobServices_;
 
 public:
 	TranscriptionJobServicesAdapter(
 		TranscribeDlg& dialog,
-		bool hasOutput,
 		WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost,
 		WhisperDesktop::VulkanJobServices& jobServices )
-		: dialog_( dialog ), hasOutput_( hasOutput ),
-		  vulkanExecutionHost_( vulkanExecutionHost ), jobServices_( jobServices )
+		: dialog_( dialog ), vulkanExecutionHost_( vulkanExecutionHost ), jobServices_( jobServices )
 	{
 	}
 
@@ -2756,6 +2754,26 @@ public:
 	std::size_t outputUnits() override
 	{
 		return dialog_.transcribeArgs.outputUnits;
+	}
+};
+
+
+class TranscribeDlg::TranscriptionJobObserverAdapter final : public WhisperDesktop::ITranscriptionJobObserver
+{
+	TranscribeDlg& dialog_;
+	bool hasOutput_;
+	WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost_;
+	WhisperDesktop::VulkanJobServices& jobServices_;
+
+public:
+	TranscriptionJobObserverAdapter(
+		TranscribeDlg& dialog,
+		bool hasOutput,
+		WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost,
+		WhisperDesktop::VulkanJobServices& jobServices )
+		: dialog_( dialog ), hasOutput_( hasOutput ),
+		  vulkanExecutionHost_( vulkanExecutionHost ), jobServices_( jobServices )
+	{
 	}
 
 	void onFinalPathSnapshot( const std::wstring& finalPath ) override
@@ -2813,7 +2831,6 @@ public:
 };
 
 
-
 void __stdcall TranscribeDlg::poolCallback() noexcept
 {
 	const bool hasOutput = transcribeArgs.format != eOutputFormat::None;
@@ -2834,12 +2851,14 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 		WhisperDesktop::RunnerResult run;
 		{
 			TranscriptionJobServicesAdapter services(
+				*this, vulkanExecutionHost, jobServices );
+			TranscriptionJobObserverAdapter observer(
 				*this, hasOutput, vulkanExecutionHost, jobServices );
 			const std::wstring finalPathSnapshot(
 				(LPCWSTR)finalPath, static_cast<std::size_t>( finalPath.GetLength() ) );
 			WhisperDesktop::TranscriptionJobHost host(
 				jobCoordinator, transcribeArgs.jobId, jobServices.cancellationToken(),
-				hasOutput, transcribeArgs.replaceOutput, finalPathSnapshot, services );
+				hasOutput, transcribeArgs.replaceOutput, finalPathSnapshot, services, observer );
 			run = host.run();
 		}
 
