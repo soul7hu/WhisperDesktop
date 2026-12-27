@@ -34,7 +34,8 @@ namespace WhisperDesktop
 			IEngineJobObserver& engineObserver,
 			ITranscriptionJobExecutionObserver& executionObserver,
 			Whisper::iMediaFoundation* mediaFoundation,
-			LegacyServicesFactory legacyServicesFactory = {} )
+			LegacyServicesFactory legacyServicesFactory = {},
+			TranscriptionJobExecutionServices::EngineServicesFactory engineServicesFactory = {} )
 			: executionContext_( executionContext ),
 			  jobContext_( modelSessionFactory, executionContext_.cancellationToken(), &executionContext_,
 				executionContext_.configuration().jobId, executionContext_.configuration().language,
@@ -53,7 +54,8 @@ namespace WhisperDesktop
 			executionServices_ = TranscriptionJobExecutionServicesFactory::create(
 				executionContext_.configuration(), jobContext_.jobServices().cancellationToken(),
 				jobContext_.executionHost(), jobContext_.jobServices(),
-				engineObserver, executionObserver, std::move( adaptedLegacyFactory ) );
+				engineObserver, executionObserver, std::move( adaptedLegacyFactory ),
+				std::move( engineServicesFactory ) );
 			if( !executionServices_ )
 				throw std::bad_alloc();
 		}

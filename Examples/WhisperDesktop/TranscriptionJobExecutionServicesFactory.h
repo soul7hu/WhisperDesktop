@@ -49,11 +49,12 @@ namespace WhisperDesktop
 			VulkanJobServices& jobServices,
 			IEngineJobObserver& engineObserver,
 			ITranscriptionJobExecutionObserver& executionObserver,
-			TranscriptionJobExecutionServices::LegacyServicesFactory legacyServicesFactory = {} )
+			TranscriptionJobExecutionServices::LegacyServicesFactory legacyServicesFactory = {},
+			TranscriptionJobExecutionServices::EngineServicesFactory engineServicesFactory = {} )
 		{
 			auto preparationServices = makePreparationServices( jobServices );
-			TranscriptionJobExecutionServices::EngineServicesFactory engineServicesFactory =
-				[&vulkanExecutionHost, &jobServices, configuration](
+			if( !engineServicesFactory )
+				engineServicesFactory = [&vulkanExecutionHost, &jobServices, configuration](
 					EngineJobExecutionHost::Prepared& prepared,
 					IEngineJobObserver& observer )
 				-> std::unique_ptr<IEngineJobServices>

@@ -9,6 +9,7 @@
 #include <cstring>
 #include <limits>
 #include <utility>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -37,6 +38,7 @@
 #include "../../Examples/WhisperDesktop/TranscriptionJobExecutionServicesFactory.h"
 #include "../../Examples/WhisperDesktop/TranscriptionJobComposition.h"
 #include "../../Examples/WhisperDesktop/HeadlessEngineExecutionEvents.h"
+#include "../../Examples/WhisperDesktop/HeadlessTranscriptionJobExecution.h"
 #include "../../Examples/WhisperDesktop/EngineJobObserver.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioPreparation.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioInputHost.h"
@@ -2976,6 +2978,218 @@ void testTranscriptionJobComposition()
 }
 
 
+void testHeadlessTranscriptionJobExecution()
+{
+	using namespace WhisperDesktop;
+	struct ModelSession final : IVulkanModelSession
+	{
+		int* destroyed;
+		explicit ModelSession( int* value ) noexcept : destroyed( value ) { }
+		~ModelSession() { ++*destroyed; }
+		HRESULT reloadModel( Whisper::iModel** model ) noexcept override
+		{ if( model == nullptr ) return E_POINTER; *model = nullptr; return S_OK; }
+		void releaseModel() noexcept override { }
+		Whisper::iModel* currentModel() noexcept override { return nullptr; }
+	};
+	struct ModelFactory final : IVulkanModelSessionFactory
+	{
+		int created = 0;
+		int destroyed = 0;
+		std::unique_ptr<IVulkanModelSession> create() override
+		{
+			++created;
+			return std::unique_ptr<IVulkanModelSession>( new ModelSession( &destroyed ) );
+		}
+	};
+	struct EngineServices final : IEngineJobServices
+	{
+		int& calls;
+		HRESULT result;
+		std::function<void()> beforeReturn;
+		EngineServices( int& count, HRESULT status, std::function<void()> callback = {} )
+			: calls( count ), result( status ), beforeReturn( std::move( callback ) ) { }
+		std::int32_t runBuiltinWhisper( const EngineInvocation& ) override
+		{ ++calls; if( beforeReturn ) beforeReturn(); return result; }
+		std::int32_t runVulkan( const EngineInvocation& ) override
+		{ ++calls; if( beforeReturn ) beforeReturn(); return result; }
+		std::int32_t prepareBuiltinFallback() override { return S_OK; }
+		std::size_t outputUnits() const noexcept override { return 1; }
+	};
+	auto makeAudio = []( CComPtr<Whisper::iAudioReader>& reader,
+		CComPtr<Whisper::iMediaFoundation>& mediaFoundation,
+		CComObject<TestWhisperAudioReader>*& rawReader,
+		CComObject<TestWhisperMediaFoundation>*& rawMediaFoundation ) -> bool
+	{
+		if( FAILED( CComObject<TestWhisperAudioReader>::CreateInstance( &rawReader ) ) || rawReader == nullptr )
+			return false;
+		rawReader->AddRef();
+		reader.Attach( rawReader );
+		if( FAILED( CComObject<TestWhisperMediaFoundation>::CreateInstance( &rawMediaFoundation ) ) || rawMediaFoundation == nullptr )
+			return false;
+		rawMediaFoundation->reader = reader.p;
+		rawMediaFoundation->AddRef();
+		mediaFoundation.Attach( rawMediaFoundation );
+		return true;
+	};
+	auto configuration = []( std::uint64_t id )
+	{
+		EngineExecutionConfiguration value;
+		value.jobId = id;
+		value.inputPath = L"headless-input.wav";
+		value.modelPath = L"headless-model.bin";
+		value.engineChoice = EngineChoice::BuiltinWhisper;
+		value.outputFormat = EngineOutputFormat::None;
+		return value;
+	};
+
+	// Complete no-output execution uses the same WTL-free job graph without TranscribeDlg.
+	{
+		JobCoordinator coordinator;
+		const JobHandle job = coordinator.beginJob();
+		CHECK( job && coordinator.transition( job.id, JobState::Running ) );
+		ModelFactory modelFactory;
+		CComPtr<Whisper::iAudioReader> reader;
+		CComPtr<Whisper::iMediaFoundation> mediaFoundation;
+		CComObject<TestWhisperAudioReader>* rawReader = nullptr;
+		CComObject<TestWhisperMediaFoundation>* rawMediaFoundation = nullptr;
+		CHECK( makeAudio( reader, mediaFoundation, rawReader, rawMediaFoundation ) );
+		int engineCalls = 0;
+		TranscriptionJobExecutionServices::EngineServicesFactory factory =
+			[&]( EngineJobExecutionHost::Prepared&, IEngineJobObserver& )
+			-> std::unique_ptr<IEngineJobServices>
+			{ return std::unique_ptr<IEngineJobServices>( new EngineServices( engineCalls, S_OK ) ); };
+		{
+			HeadlessTranscriptionJobExecution execution(
+				coordinator, configuration( job.id ), job.cancellation,
+				modelFactory, mediaFoundation, {}, std::move( factory ) );
+			const RunnerResult result = execution.run();
+			CHECK( result.status == RunnerStatus::Completed && result.code == S_OK );
+			CHECK( engineCalls == 1 && rawMediaFoundation->openCalls == 1 );
+			CHECK( execution.executionResult().hasPlan );
+			CHECK( execution.executionResult().hasExecutionResult );
+			CHECK( execution.transactionResult().resourcesReleased );
+			CHECK( !result.transcriptPublished );
+			CHECK( execution.run().status == RunnerStatus::Failed );
+		}
+		CHECK( modelFactory.created == 1 && modelFactory.destroyed == 1 );
+	}
+
+	// Engine failure leaves an existing destination byte-for-byte intact.
+	{
+		TempDirectory temp;
+		const std::wstring destination = temp.file( L"headless-existing.srt" );
+		CHECK( writeFile( destination, "preserve existing transcript" ) );
+		JobCoordinator coordinator;
+		const JobHandle job = coordinator.beginJob();
+		CHECK( job && coordinator.transition( job.id, JobState::Running ) );
+		ModelFactory modelFactory;
+		CComPtr<Whisper::iAudioReader> reader;
+		CComPtr<Whisper::iMediaFoundation> mediaFoundation;
+		CComObject<TestWhisperAudioReader>* rawReader = nullptr;
+		CComObject<TestWhisperMediaFoundation>* rawMediaFoundation = nullptr;
+		CHECK( makeAudio( reader, mediaFoundation, rawReader, rawMediaFoundation ) );
+		int engineCalls = 0;
+		TranscriptionJobExecutionServices::EngineServicesFactory factory =
+			[&]( EngineJobExecutionHost::Prepared&, IEngineJobObserver& )
+			-> std::unique_ptr<IEngineJobServices>
+			{ return std::unique_ptr<IEngineJobServices>( new EngineServices( engineCalls, E_FAIL ) ); };
+		EngineExecutionConfiguration cfg = configuration( job.id );
+		cfg.outputFormat = EngineOutputFormat::SubRip;
+		cfg.outputPath = destination;
+		cfg.finalOutputPath = destination;
+		cfg.replaceExistingOutput = false;
+		{
+			HeadlessTranscriptionJobExecution execution(
+				coordinator, std::move( cfg ), job.cancellation,
+				modelFactory, mediaFoundation, {}, std::move( factory ) );
+			const RunnerResult result = execution.run();
+			CHECK( result.status == RunnerStatus::Failed && result.code == E_FAIL );
+			CHECK( engineCalls == 1 && execution.transactionResult().resourcesReleased );
+		}
+		std::string content;
+		CHECK( readFile( destination, content ) && content == "preserve existing transcript" );
+	}
+
+	// Cancellation requested by the running engine callback wins before publication.
+	{
+		TempDirectory temp;
+		const std::wstring destination = temp.file( L"headless-cancel-during-run.srt" );
+		CHECK( writeFile( destination, "preserve during cancellation" ) );
+		JobCoordinator coordinator;
+		const JobHandle job = coordinator.beginJob();
+		CHECK( job && coordinator.transition( job.id, JobState::Running ) );
+		ModelFactory modelFactory;
+		CComPtr<Whisper::iAudioReader> reader;
+		CComPtr<Whisper::iMediaFoundation> mediaFoundation;
+		CComObject<TestWhisperAudioReader>* rawReader = nullptr;
+		CComObject<TestWhisperMediaFoundation>* rawMediaFoundation = nullptr;
+		CHECK( makeAudio( reader, mediaFoundation, rawReader, rawMediaFoundation ) );
+		int engineCalls = 0;
+		bool cancelAccepted = false;
+		HeadlessTranscriptionJobExecution* activeExecution = nullptr;
+		TranscriptionJobExecutionServices::EngineServicesFactory factory =
+			[&]( EngineJobExecutionHost::Prepared&, IEngineJobObserver& )
+			-> std::unique_ptr<IEngineJobServices>
+			{
+				return std::unique_ptr<IEngineJobServices>( new EngineServices( engineCalls, S_OK, [&]()
+				{ cancelAccepted = activeExecution != nullptr && activeExecution->requestCancellation(); } ) );
+			};
+		EngineExecutionConfiguration cfg = configuration( job.id );
+		cfg.outputFormat = EngineOutputFormat::SubRip;
+		cfg.outputPath = destination;
+		cfg.finalOutputPath = destination;
+		{
+			HeadlessTranscriptionJobExecution execution(
+				coordinator, std::move( cfg ), job.cancellation,
+				modelFactory, mediaFoundation, {}, std::move( factory ) );
+			activeExecution = &execution;
+			const RunnerResult result = execution.run();
+			CHECK( cancelAccepted && result.status == RunnerStatus::Stopped );
+			CHECK( engineCalls == 1 && !result.transcriptPublished );
+			CHECK( execution.transactionResult().resourcesReleased );
+		}
+		std::string content;
+		CHECK( readFile( destination, content ) && content == "preserve during cancellation" );
+	}
+
+	// Pre-dispatch cancellation never creates engine services and preserves output.
+	{
+		TempDirectory temp;
+		const std::wstring destination = temp.file( L"headless-cancelled.srt" );
+		CHECK( writeFile( destination, "preserve on cancellation" ) );
+		JobCoordinator coordinator;
+		const JobHandle job = coordinator.beginJob();
+		CHECK( job && coordinator.transition( job.id, JobState::Running ) );
+		CHECK( coordinator.requestCancel( job.id ) );
+		ModelFactory modelFactory;
+		CComPtr<Whisper::iAudioReader> reader;
+		CComPtr<Whisper::iMediaFoundation> mediaFoundation;
+		CComObject<TestWhisperAudioReader>* rawReader = nullptr;
+		CComObject<TestWhisperMediaFoundation>* rawMediaFoundation = nullptr;
+		CHECK( makeAudio( reader, mediaFoundation, rawReader, rawMediaFoundation ) );
+		int factoryCalls = 0;
+		TranscriptionJobExecutionServices::EngineServicesFactory factory =
+			[&]( EngineJobExecutionHost::Prepared&, IEngineJobObserver& )
+			-> std::unique_ptr<IEngineJobServices>
+			{ ++factoryCalls; return std::unique_ptr<IEngineJobServices>( new EngineServices( factoryCalls, S_OK ) ); };
+		EngineExecutionConfiguration cfg = configuration( job.id );
+		cfg.outputFormat = EngineOutputFormat::SubRip;
+		cfg.outputPath = destination;
+		cfg.finalOutputPath = destination;
+		{
+			HeadlessTranscriptionJobExecution execution(
+				coordinator, std::move( cfg ), job.cancellation,
+				modelFactory, mediaFoundation, {}, std::move( factory ) );
+			const RunnerResult result = execution.run();
+			CHECK( result.status == RunnerStatus::Stopped && !result.transcriptPublished );
+			CHECK( factoryCalls == 0 && execution.transactionResult().resourcesReleased );
+		}
+		std::string content;
+		CHECK( readFile( destination, content ) && content == "preserve on cancellation" );
+	}
+}
+
+
 void testVulkanJobExecutionHost()
 {
 	using namespace WhisperDesktop;
@@ -4018,6 +4232,7 @@ int main( int argc, char** argv )
 		testTranscriptionJobExecutionServices();
 		testTranscriptionJobExecutionServicesFactory();
 		testTranscriptionJobComposition();
+		testHeadlessTranscriptionJobExecution();
 		testHeadlessEngineExecutionEvents();
 		testVulkanJobServices( temp );
 		testVulkanJobExecutorExecutionGate();

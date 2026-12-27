@@ -150,6 +150,7 @@
     <ClInclude Include="TranscriptionJobExecutionServicesFactory.h" />
     <ClInclude Include="TranscriptionJobComposition.h" />
     <ClInclude Include="HeadlessEngineExecutionEvents.h" />
+    <ClInclude Include="HeadlessTranscriptionJobExecution.h" />
     <ClInclude Include="TranscriptionJobObserver.h" />
     <ClInclude Include="VulkanAudioPreparation.h" />
     <ClInclude Include="VulkanAudioInputHost.h" />
