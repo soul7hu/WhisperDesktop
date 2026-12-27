@@ -10,14 +10,14 @@ This file is the required starting point for every WhisperDesktop overhaul sessi
 
 A paired pass means Reliability and Build Examples both complete successfully on the same exact commit SHA. A sanitizer-only success, a running/queued job, a cancelled run, or success on a different SHA is not a paired pass.
 
-## Current source pointer — 2026-12-27 post-Patch 125 reconciliation
+## Current source pointer — 2026-12-27 post-Patch 126 reconciliation
 
 Repository: soul7hu/WhisperDesktop  
 Branch: test/reliability-patches  
-**Branch tip at source reconciliation (before this documentation-only update):** `4d63dab24d4b35fd8bb839c2195c00faa7973b6a`.  
-**Latest Patch 125 source and cumulative replay metadata commit:** `4d63dab24d4b35fd8bb839c2195c00faa7973b6a`.  
-**Latest fully validated source checkpoint:** `4d63dab24d4b35fd8bb839c2195c00faa7973b6a`; exact-SHA Reliability and Build Examples both passed.  
-Reliability #52180902881 and Build Examples #52180902924 tested that same SHA. This documentation-only reconciliation will advance the branch tip without changing the validated source checkpoint. Master remains untouched.
+**Branch tip at source reconciliation (before this documentation-only update):** `5041e7cafd229dae956efdcc30083b5d36951b44`.  
+**Latest Patch 126 source and cumulative replay metadata commit:** `5041e7cafd229dae956efdcc30083b5d36951b44`.  
+**Latest fully validated source checkpoint:** `5041e7cafd229dae956efdcc30083b5d36951b44`; exact-SHA Reliability and Build Examples both passed.  
+Reliability #52189455818 and Build Examples #52189455855 tested that same SHA. This documentation-only reconciliation advances the branch tip without changing the validated source checkpoint. Master remains untouched.
 
 ## Historical source checkpoint — December 26, 2026 (superseded)
 
@@ -1257,3 +1257,37 @@ Patch 122 is closed for implementation, exact-SHA CI and package-content verific
 ### Remaining boundary
 
 Patch 125's CLI entry and shared headless execution wiring are implemented and exact-SHA CI/package validated. This does **not** close 92C: CI has not performed a real no-dialog transcription using a real model/audio file; it does not prove Ctrl+C handler race safety, path-identity edge cases, saved model selection for all three engines, runtime GPU use, or result/error event semantics end-to-end. These are the next 92C validation and correction tasks. 92D, Model Manager completion, CUDA selective loading, physical GPU/audio acceptance and overall overhaul remain open.
+
+
+## Patch 126 — headless Ctrl+C lifetime synchronization and exact-SHA closeout — 2026-12-27
+
+**Source commit and validated checkpoint:** `5041e7cafd229dae956efdcc30083b5d36951b44`. At source reconciliation this was also the live branch tip. A documentation-only reconciliation commit follows; it does not change application source.
+
+### Implementation
+
+- Added `Examples/WhisperDesktop/HeadlessCancellationRegistration.h`.
+- Added `IHeadlessCancellationTarget`, `HeadlessCancellationGate` and RAII `HeadlessCancellationRegistration`. The console callback acquires a shared SRW lock while borrowing the job target; teardown clears the target under the exclusive lock, waiting for any callback already in flight, then unregisters the handler. New callbacks during unregister see a null target.
+- `HeadlessTranscriptionJobExecution` implements the cancellation-target interface. `HeadlessCommandLineHost` no longer publishes a raw atomic pointer or directly manages the console callback. The registration object is scoped after the job object, so it is destroyed first even on exceptions; explicit reset happens after `execution.run()`.
+- Added ATL regression `testHeadlessCancellationGateLifetime`: it blocks inside a cancellation callback, begins concurrent teardown, verifies teardown cannot finish while the callback borrows the target, releases the callback, then confirms no cancellation callback can reach the target after clear. The test passed in CI.
+- Registered the new header in the Visual Studio project/filters, `patches/expected-files.txt`, and cumulative replay manifest `patches/126-headless-cancellation-lifetime.patch`. Reliability workflow replays Patch 126 from the exact post-Patch-125 tree. No duplicate execution or output framework was introduced.
+- Changed files: `.github/workflows/reliability-test.yml`, `Examples/WhisperDesktop/HeadlessCancellationRegistration.h`, `Examples/WhisperDesktop/HeadlessCommandLineHost.h`, `Examples/WhisperDesktop/HeadlessTranscriptionJobExecution.h`, `Examples/WhisperDesktop/WhisperDesktop.vcxproj`, `Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters`, `Tools/AtlModuleTests/AtlModuleTests.cpp`, `patches/126-headless-cancellation-lifetime.patch`, `patches/expected-files.txt`.
+
+### Exact-SHA CI
+
+- Reliability [#52189455818](https://github.com/soul7hu/WhisperDesktop/actions/runs/52189455818) passed on `5041e7c...`:
+  - Windows job `161385485276` passed all steps, including exact-SHA checkout, cumulative patch replay/source parity, serializer smoke, DTW suites, ATL/CComObject tests (including the new callback-lifetime race test), ONNX Runtime/Silero verification, shader regeneration, app/main build, managed interop, classic whisper.cpp Vulkan CLI, isolated transcribe.cpp GGUF Vulkan CLI, and artifact upload.
+  - Portable job `161385485662` passed all 15 steps, including ASan/UBSan portable, management-layer and Stage 3 tests, engine manifest tests and serializer smoke.
+- Build Examples [#52189455855](https://github.com/soul7hu/WhisperDesktop/actions/runs/52189455855) passed on the same `5041e7c...`; Release x64 job `161385485532` passed all 21 steps, including the main application, classic whisper.cpp Vulkan, transcribe.cpp GGUF Vulkan, binary collection, release ZIP/checksum verification and artifact upload. The GitHub release attachment step was skipped because this run was not a release event.
+- No failures occurred in this Patch 126 exact-SHA pair. No correction commit was required.
+
+### Artifact inspection
+
+- Reliability test artifact `WhisperDesktop-test-x64`, ID `18008680824`, 39,615,617 bytes, downloaded outer ZIP SHA-256 `89d3c6cf068e02191d13cdd8d8bd23dc958ee756b46563afd00e8735003d47b6`. Exactly 15 files. Manifest SHA-256 `9ea5e9db50c29f940082b5416e61ca2d6733f4b7ccd790d8ccc7076421792f32`; classic CLI `704407683d66fac7ee705e3f1e8b0647993599d04d7941ecbb80a1a6af8c294a`; GGUF CLI `67f341c125b52eb9ea43304afe787279b6ebdbca6a0234ef7abe1c6aa94d6546`; app `WhisperDesktop.exe` `8b49eb2290ba32e5bb714f482bb89491381a23201b5850e6ea40bb14f74de458`; `Whisper.dll` `139496037ca94a517c1a087088863830a78757d649afc9fb91dbb630f7e28ced`.
+- Build Examples release artifact `WhisperDesktop-release-x64`, ID `18007569159`, 39,760,896 bytes, downloaded outer ZIP SHA-256 `1f223234227a229b8fb13d4d25911d5b317bad4112c33181c47b942c6efaa4dc`. It contains `WhisperDesktop.zip`, `main.zip`, and `SHA256SUMS.txt`. Nested checksum verification passed: `WhisperDesktop.zip` 39,872,639 bytes, SHA-256 `b4931ff15a9db937c19b6accd01ffc570c12f90279557fad6c55a44273a66437`; `main.zip` 504,183 bytes, SHA-256 `ba8a274d5ebd64d24170acb28ec1b980cd7820743e169c7c06f6ac1e0c266404`.
+- Release app ZIP has exactly 15 entries. `engines.manifest` SHA-256 `2c80cf68186bf4c5c99653ecbb2b518a5277e507c91e4dc5e87d6586e43f41be` matches its own binaries: classic CLI `deb75e15a3636b9fe6288f96ef60dbaf29736d4842221ce47b6cbe527418e7a1`; GGUF CLI `05849dedc683f42aa51a82e585ceab467d00adbe92e419e8d317a2d8a1abc2b2`. Bundled Silero VAD: 2,327,524 bytes, SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`. Release `WhisperDesktop.exe` SHA-256 `68d028fca412b2ec3ff3d2a8ae8976a5aee961a35a608515b260aa38cee2049d`; `Whisper.dll` `d2c7a7e5c250d255fb8df7ce01eefad2d5c56859ccb33b374029aefbe783b31c`.
+- The release PE resource strings were inspected directly: `FileVersion=1.0.0.0`, `ProductVersion=1.0.0.0`. The app and Reliability ZIPs contain no `.bin`/`.gguf` model weights, CrispASR or Parakeet. Package contents retain the built-in Whisper app plus exactly the two approved external Vulkan CLI engines and required runtime/VAD files.
+- Build Examples `WhisperDesktop-x64` artifact ID `18008760940`, 39,615,641 bytes, downloaded SHA-256 `358f904790a40a30c818f3d24aafa1b7940b688af39269eec1bc0bc2fc67c221`; its 15-file manifest matches its own binaries and it contains no weights/CrispASR/Parakeet. Build Examples `main-x64` artifact ID `18009265105`, 502,159 bytes (not separately downloaded; release `main.zip` was independently checksum-verified).
+
+### Next 92C work
+
+Patch 126 removes the raw-pointer use-after-free race in the console cancellation callback, and CI proves the gate's in-flight callback/teardown ordering. It does not prove a real OS Ctrl+C/close event against a live transcription process. The next 92C slice is Patch 127: fix the explicit CLI `--model` override so the AppState-backed model session reloads the same validated path used in immutable engine configuration, and add ATL coverage for canonical input/output/model/VAD validation, hard-link identity rejection, output conflict/replacement and missing paths. Then attempt a controlled no-dialog transcription smoke. 92D, Model Manager completion, CUDA selective loading, physical GPU/audio acceptance and overall overhaul remain open.
