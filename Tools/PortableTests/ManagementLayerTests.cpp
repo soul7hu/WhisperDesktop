@@ -1555,7 +1555,12 @@ static void testHeadlessJobConfigurationMapping()
 
 	result = buildHeadlessExecutionConfiguration( request, saved, UINT32_MAX, 44,
 		L"C:\\Models\\medium.bin", config );
+	CHECK( static_cast<bool>( result ) && config.language == saved.language );
+	request.languageSpecified = true;
+	result = buildHeadlessExecutionConfiguration( request, saved, UINT32_MAX, 44,
+		L"C:\\Models\\medium.bin", config );
 	CHECK( result.error == HeadlessConfigurationError::InvalidLanguage );
+	request.languageSpecified = false;
 	request.engineSpecified = true;
 	request.engine = Engine::BuiltinWhisper;
 	request.formatSpecified = false;

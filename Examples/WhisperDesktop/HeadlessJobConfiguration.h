@@ -43,7 +43,7 @@ namespace WhisperDesktop
 		const std::wstring& savedModelPath,
 		EngineExecutionConfiguration& output )
 	{
-		if( resolvedLanguageKey == UINT32_MAX )
+		if( request.languageSpecified && resolvedLanguageKey == UINT32_MAX )
 			return { HeadlessConfigurationError::InvalidLanguage };
 
 		std::uint32_t selectedEngine = saved.engineChoice;
