@@ -185,3 +185,4 @@ Examples/WhisperDesktop/EngineJobExecutionServicesAdapter.h
 Examples/WhisperDesktop/TranscriptionJobExecutionServices.h
 Examples/WhisperDesktop/AppStateVulkanModelSession.h
 Examples/WhisperDesktop/TranscriptionJobExecutionServicesFactory.h
+Examples/WhisperDesktop/TranscriptionJobComposition.h

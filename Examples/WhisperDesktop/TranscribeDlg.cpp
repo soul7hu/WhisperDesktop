@@ -45,6 +45,7 @@
 #include "TranscriptionJobExecutionServices.h"
 #include "AppStateVulkanModelSession.h"
 #include "TranscriptionJobExecutionServicesFactory.h"
+#include "TranscriptionJobComposition.h"
 #include "VulkanJobContext.h"
 #include "TranscriptionJobHost.h"
 #include "JobWorkspace.h"
@@ -2750,18 +2751,10 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 		const auto configuration = activeExecutionContext->configuration();
 		reviewSnapshot.reset();
 		WhisperDesktop::AppStateVulkanModelSessionFactory modelSessionFactory( appState );
-		WhisperDesktop::VulkanJobContext jobContext(
-			modelSessionFactory, jobCoordinator.cancellationToken( transcribeArgs.jobId ),
-			activeExecutionContext.get(), transcribeArgs.jobId, transcribeArgs.language,
-			transcribeArgs.translate, appState.mediaFoundation );
-		auto& vulkanExecutionHost = jobContext.executionHost();
-		auto& jobServices = jobContext.jobServices();
-		reviewSnapshot = jobServices.reviewSnapshot();
-
 		EngineJobUiObserverAdapter engineObserver( *this );
-
-		WhisperDesktop::TranscriptionJobExecutionServices::LegacyServicesFactory legacyServicesFactory =
-			[this, &jobServices, configuration](
+		WhisperDesktop::TranscriptionJobComposition::LegacyServicesFactory legacyServicesFactory =
+			[this, configuration](
+				WhisperDesktop::VulkanJobServices& jobServices,
 				WhisperDesktop::EngineJobExecutionHost::Prepared& prepared, CAtlFile& outputFile )
 			-> std::unique_ptr<WhisperDesktop::ILegacyEngineJobServices>
 		{
@@ -2772,15 +2765,18 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 				new LegacyCrispAsrAdapter( *this, prepared.reader, outputFile, format, jobServices, configuration.jobId ) );
 		};
 
-		auto services = WhisperDesktop::TranscriptionJobExecutionServicesFactory::create(
-			configuration, jobServices.cancellationToken(), vulkanExecutionHost, jobServices,
-			engineObserver, engineObserver, std::move( legacyServicesFactory ) );
+		WhisperDesktop::TranscriptionJobComposition composition(
+			modelSessionFactory, *activeExecutionContext, engineObserver, engineObserver,
+			appState.mediaFoundation, std::move( legacyServicesFactory ) );
+		auto& vulkanExecutionHost = composition.executionHost();
+		auto& jobServices = composition.jobServices();
+		reviewSnapshot = composition.reviewSnapshot();
 
 		TranscriptionJobObserverAdapter observer( *this, hasOutput, vulkanExecutionHost, jobServices );
 		const std::wstring finalPathSnapshot( (LPCWSTR)finalPath, static_cast<std::size_t>( finalPath.GetLength() ) );
 		WhisperDesktop::TranscriptionJobHost host(
 			jobCoordinator, transcribeArgs.jobId, jobServices.cancellationToken(),
-			hasOutput, transcribeArgs.replaceOutput, finalPathSnapshot, *services, observer );
+			hasOutput, transcribeArgs.replaceOutput, finalPathSnapshot, composition.services(), observer );
 		const WhisperDesktop::RunnerResult run = host.run();
 
 		HRESULT result = static_cast<HRESULT>( run.code );

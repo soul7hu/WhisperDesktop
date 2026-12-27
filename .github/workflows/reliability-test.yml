@@ -906,6 +906,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 119.' }
           Write-Host 'Applied generated Patch 119 from the exact post-Patch-118 source tree.'
 
+          # Patch 120 centralizes job-context and service ownership in a WTL-free composition.
+          $patch120Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\\120-transcription-job-composition.patch'
+          if (-not (Test-Path -LiteralPath $patch120Manifest -PathType Leaf)) {
+            throw "Missing Patch 120 path manifest: $patch120Manifest"
+          }
+          $generatedPatch120 = Join-Path $env:RUNNER_TEMP 'patch120-generated.patch'
+          $generationReport120 = Join-Path $evidenceDir 'patch120-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch120Manifest --output $generatedPatch120 --report $generationReport120
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 120 from the exact post-Patch-119 source tree.' }
+          Copy-Item $generatedPatch120 (Join-Path $evidenceDir '120-generated-from-post119.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch120
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 120 does not apply to the clean post-Patch-119 worktree.' }
+          git apply --ignore-whitespace $generatedPatch120
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 120.' }
+          Write-Host 'Applied generated Patch 120 from the exact post-Patch-119 source tree.'
+
 
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.

@@ -104,6 +104,7 @@
     <ClInclude Include="TranscriptionJobExecutionServices.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="AppStateVulkanModelSession.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="TranscriptionJobExecutionServicesFactory.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="TranscriptionJobComposition.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="TranscriptionJobObserver.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="TranscriptionReviewServices.h">
       <Filter>Header Files</Filter>

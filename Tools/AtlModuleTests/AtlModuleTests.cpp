@@ -35,6 +35,7 @@
 #include "../../Examples/WhisperDesktop/EngineJobExecutionServicesAdapter.h"
 #include "../../Examples/WhisperDesktop/TranscriptionJobExecutionServices.h"
 #include "../../Examples/WhisperDesktop/TranscriptionJobExecutionServicesFactory.h"
+#include "../../Examples/WhisperDesktop/TranscriptionJobComposition.h"
 #include "../../Examples/WhisperDesktop/EngineJobObserver.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioPreparation.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioInputHost.h"
@@ -2826,6 +2827,104 @@ void testTranscriptionJobExecutionServicesFactory()
 	CHECK( readerDestroyed == 1 ); // Releasing the job context releases the final audio-reader owner.
 }
 
+void testTranscriptionJobComposition()
+{
+	using namespace WhisperDesktop;
+	struct ModelSession final : IVulkanModelSession
+	{
+		int* destroyed;
+		explicit ModelSession( int* value ) noexcept : destroyed( value ) { }
+		~ModelSession() { ++*destroyed; }
+		HRESULT reloadModel( Whisper::iModel** model ) noexcept override
+		{ if( model == nullptr ) return E_POINTER; *model = nullptr; return S_OK; }
+		void releaseModel() noexcept override { }
+		Whisper::iModel* currentModel() noexcept override { return nullptr; }
+	};
+	struct ModelFactory final : IVulkanModelSessionFactory
+	{
+		int created = 0;
+		int destroyed = 0;
+		std::unique_ptr<IVulkanModelSession> create() override
+		{
+			++created;
+			return std::unique_ptr<IVulkanModelSession>( new ModelSession( &destroyed ) );
+		}
+	};
+	struct Observer final : IEngineJobObserver, ITranscriptionJobExecutionObserver
+	{
+		int prepared = 0, preparationFailures = 0, results = 0, exceptions = 0;
+		bool cancelled = false;
+		std::size_t outputUnits = 0;
+		void onPlanned( const EnginePlan& ) override { }
+		void onEngineResult( const EngineJobUiResult& ) override { }
+		void onPrepared( const EngineJobExecutionHost::Prepared& ) override { ++prepared; }
+		void onPreparationFailed( HRESULT ) override { ++preparationFailures; }
+		void onExecutionResult( const EngineJobExecutionHost::Result& result, std::size_t units ) override
+		{ ++results; cancelled = result.job.cancelled; outputUnits = units; }
+		void onExecutionException( HRESULT, const wchar_t* ) override { ++exceptions; }
+	};
+
+	std::atomic<bool> cancellationFlag{ true };
+	JobCoordinator coordinator;
+	EngineExecutionConfiguration configuration;
+	configuration.jobId = 12002;
+	configuration.inputPath = L"composition-audio.wav";
+	configuration.modelPath = L"composition-model.bin";
+	configuration.engineChoice = EngineChoice::BuiltinWhisper;
+	configuration.outputFormat = EngineOutputFormat::Text;
+	configuration.language = 1;
+	EngineExecutionContext executionContext( coordinator, configuration, CancellationToken( cancellationFlag ) );
+	ModelFactory modelFactory;
+	Observer observer;
+
+	CComObject<TestWhisperAudioReader>* rawReader = nullptr;
+	CHECK( SUCCEEDED( CComObject<TestWhisperAudioReader>::CreateInstance( &rawReader ) ) );
+	if( rawReader == nullptr ) return;
+	int readerDestroyed = 0;
+	rawReader->destroyed = &readerDestroyed;
+	rawReader->AddRef();
+	CComPtr<Whisper::iAudioReader> reader;
+	reader.Attach( rawReader );
+
+	CComObject<TestWhisperMediaFoundation>* rawMediaFoundation = nullptr;
+	CHECK( SUCCEEDED( CComObject<TestWhisperMediaFoundation>::CreateInstance( &rawMediaFoundation ) ) );
+	if( rawMediaFoundation == nullptr ) return;
+	rawMediaFoundation->reader = reader.p;
+	rawMediaFoundation->AddRef();
+	CComPtr<Whisper::iMediaFoundation> mediaFoundation;
+	mediaFoundation.Attach( rawMediaFoundation );
+
+	int legacyFactoryCalls = 0;
+	TranscriptionJobComposition::LegacyServicesFactory legacyFactory =
+		[&legacyFactoryCalls]( VulkanJobServices&, EngineJobExecutionHost::Prepared&, CAtlFile& )
+		-> std::unique_ptr<ILegacyEngineJobServices>
+		{ ++legacyFactoryCalls; return nullptr; };
+	std::shared_ptr<TranscriptionReviewHost> reviewSnapshot;
+	{
+		TranscriptionJobComposition composition(
+			modelFactory, executionContext, observer, observer, mediaFoundation, std::move( legacyFactory ) );
+		CHECK( modelFactory.created == 1 && modelFactory.destroyed == 0 );
+		reviewSnapshot = composition.reviewSnapshot();
+		CHECK( reviewSnapshot != nullptr );
+		CAtlFile output;
+		CHECK( composition.services().execute( output ) == S_OK );
+		CHECK( rawMediaFoundation->openCalls == 1 );
+		CHECK( observer.prepared == 1 && observer.results == 1 );
+		CHECK( observer.preparationFailures == 0 && observer.exceptions == 0 );
+		CHECK( observer.cancelled && observer.outputUnits == 0 && composition.services().outputUnits() == 0 );
+		CHECK( legacyFactoryCalls == 0 ); // Pre-cancellation prevents engine/legacy service creation.
+		CHECK( composition.services().execute( output ) == E_UNEXPECTED );
+
+		reader.Release();
+		CHECK( readerDestroyed == 0 ); // Composition still owns the job-scoped audio context.
+	}
+	CHECK( readerDestroyed == 1 ); // Services are destroyed before VulkanJobContext releases its reader.
+	CHECK( modelFactory.destroyed == 1 ); // VulkanJobContext destroys job services before the model session.
+	CHECK( reviewSnapshot != nullptr ); // The UI may retain the shared review snapshot after job teardown.
+	reviewSnapshot.reset();
+}
+
+
 void testVulkanJobExecutionHost()
 {
 	using namespace WhisperDesktop;
@@ -3856,6 +3955,7 @@ int main( int argc, char** argv )
 		testEngineJobExecutionServicesAdapterBoundary();
 		testTranscriptionJobExecutionServices();
 		testTranscriptionJobExecutionServicesFactory();
+		testTranscriptionJobComposition();
 		testVulkanJobServices( temp );
 		testVulkanJobExecutorExecutionGate();
 		testVulkanJobExecutorPreflight( temp );
