@@ -1,11 +1,11 @@
 # WhisperDesktop — current testing status
 
-Last reconciled: 2026-12-27 18:35 UTC  
+Last reconciled: 2026-12-27 18:45 UTC  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
 Latest validated source checkpoint: `6dfbb06ef51fabea7beefbda6695d9d8258d2963` (Patch 120).  
-Patch 121 initial SHA `4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1` failed Build Examples #52152587636 with MSVC C2027/C2338 due to the inline dialog constructor instantiating unique_ptr cleanup while its nested event-adapter type was incomplete. Correction SHA: `228464e3ab348b99f1cd8fa20c84c32812fa489f`.  
-Corrected exact-SHA pair: Reliability #52152906935 (queued) and Build Examples #52152906971 (running) on the same correction SHA. Patch 121 remains pending. 92C and 92D remain open.
+Current Patch 121 corrected candidate: `228464e3ab348b99f1cd8fa20c84c32812fa489f`. Build Examples #52152906971 passed and release artifact #17993129661 was inspected; Reliability #52152906935 is still running on that same SHA. Patch 121 remains pending.  
+Patch 117 and Patch 120 are validated. 92C and 92D remain open.
 
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). The candidate remains a test branch; master was not changed by this work. Published `v1.0.0` remains present; candidate/master resource-version parity and full installation/portable behavior remain open.
 
@@ -14,9 +14,9 @@ This branch is a **test candidate**, not a stable release. `master` remains unto
 ## Latest CI evidence
 
 - Patch 120 exact-SHA pair passed: Reliability #52148120254 and Build Examples #52148120277 on `6dfbb06ef51fabea7beefbda6695d9d8258d2963`.
-- Patch 121 first attempt: Build Examples #52152587636 failed main application compilation with C2027/C2338; Reliability portable ASan/UBSan job #161266744684 passed. The original Reliability Windows job #161266744261 was still running at the update snapshot.
-- Patch 121 correction `228464e3ab348b99f1cd8fa20c84c32812fa489f`: Reliability #52152906935 queued; Build Examples #52152906971 running. Both must finish on the same SHA.
-- Patch 120 package checksums and manifest/model hash evidence remain in the Patch 120 closeout section below.
+- Patch 121 initial SHA `4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1` failed both Windows application builds with C2027/C2338 due to an inline constructor instantiating unique_ptr cleanup while the nested event-adapter type was incomplete. Correction SHA `228464e3ab348b99f1cd8fa20c84c32812fa489f` moves constructor/destructor definitions below the complete adapter.
+- Corrected Patch 121 Build Examples #52152906971 passed all steps, including app, both Vulkan engines, ZIP checksums, and package policy. Reliability #52152906935 has portable ASan/UBSan and Windows ATL/app/interop passed; GGUF CLI build/upload remains active.
+- Patch 121 release artifact #17993129661 SHA-256 `ca41a20ce486d60b780d87a7db75455d814fc8a26c9b95b616106010897f5aa6`; nested ZIP hashes, manifest CLI hashes, Silero hash, version 1.0.0.0, and absence of bundled weights/CrispASR payloads were independently verified. Full evidence is in the Patch 121 addendum below.
 
 ## Patch 116 — exact-SHA validation and package closeout — 2026-12-27
 

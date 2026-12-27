@@ -3,11 +3,10 @@
 - Repository: soul7hu/WhisperDesktop
 - Branch: test/reliability-patches
 - Latest validated source checkpoint: 6dfbb06ef51fabea7beefbda6695d9d8258d2963 (Patch 120).
-- Patch 121 initial source commit: 4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1. Build Examples #52152587636 exposed an incomplete-type compile failure; correction commit: 228464e3ab348b99f1cd8fa20c84c32812fa489f.
-- The correction moves TranscribeDlg constructor/destructor definitions below the complete nested EngineJobUiEventAdapter type, preserving unique ownership and safe destruction order.
-- Corrected exact-SHA runs: Reliability #52152906935 (queued) and Build Examples #52152906971 (running) on 228464e3ab348b99f1cd8fa20c84c32812fa489f. Patch 121 remains unvalidated until both pass and artifacts are inspected.
-- Branch tip before this docs-only progress update is 228464e3ab348b99f1cd8fa20c84c32812fa489f.
-- Patch 120 remains the latest validated source. Keep all failed-run evidence; do not reset or discard the initial Patch 121 failure.
+- Current Patch 121 corrected source candidate: 228464e3ab348b99f1cd8fa20c84c32812fa489f. Build Examples #52152906971 passed on that exact SHA; Reliability #52152906935 remains active on the same SHA.
+- Build Examples release artifact #17993129661 was downloaded and inspected: nested ZIP hashes, both CLI manifest hashes, Silero VAD hash, version 1.0.0.0, 15-file app package, and absence of bundled model weights/CrispASR payloads confirmed.
+- The initial Patch 121 failure and C2027/C2338 root cause are preserved; correction moves the dialog constructor/destructor out-of-line below the complete nested UI adapter type.
+- Branch tip before this docs-only artifact-evidence update: 76a85385f529fdc014ee57e2b1ed4aeb5c6be0a2. The current update changes only the four authoritative handoff documents.
 
 ## Read before work
 

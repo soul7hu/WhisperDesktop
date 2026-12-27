@@ -10,14 +10,13 @@ This file is the required starting point for every WhisperDesktop overhaul sessi
 
 A paired pass means Reliability and Build Examples both complete successfully on the same exact commit SHA. A sanitizer-only success, a running/queued job, a cancelled run, or success on a different SHA is not a paired pass.
 
-## Current source pointer — 2026-12-27 18:35 UTC
+## Current source pointer — 2026-12-27 18:45 UTC
 
 Repository: soul7hu/WhisperDesktop  
 Branch: test/reliability-patches  
 Latest validated source checkpoint: 6dfbb06ef51fabea7beefbda6695d9d8258d2963 (Patch 120).  
-Patch 121 initial implementation: 4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1. Correction: 228464e3ab348b99f1cd8fa20c84c32812fa489f.  
-The first Patch 121 Build Examples run #52152587636 failed at the main application compile due an incomplete nested type used by inline TranscribeDlg construction. Correction 228464 moves the dialog constructor/destructor definitions after the nested UI adapter definition. Corrected exact-SHA pair Reliability #52152906935 and Build Examples #52152906971 targets 228464; Reliability is queued and Build Examples is running. Do not mark Patch 121 validated until both pass.  
-Branch tip before this documentation-only progress update: 228464e3ab348b99f1cd8fa20c84c32812fa489f.
+Current Patch 121 corrected source candidate: 228464e3ab348b99f1cd8fa20c84c32812fa489f. Build Examples #52152906971 passed on this exact SHA and its release artifact has been inspected. Reliability #52152906935 is still running on the same SHA; Patch 121 remains pending until that run and artifact check pass.  
+Branch tip before this documentation-only artifact-evidence update: 76a85385f529fdc014ee57e2b1ed4aeb5c6be0a2.
 ## Historical source checkpoint — December 26, 2026 (superseded)
 
 Repository: `soul7hu/WhisperDesktop`
@@ -984,3 +983,14 @@ This supersedes only the provisional/pending status lines in the Patch 120 entry
 - Correction commit `228464e3ab348b99f1cd8fa20c84c32812fa489f` changes the dialog constructor to an out-of-line declaration and moves both constructor and destructor definitions below the complete `EngineJobUiEventAdapter` definition. This preserves unique ownership and the context-before-sink destruction order; it avoids switching to shared ownership solely to mask the incomplete-type error.
 - The initial Reliability portable ASan/UBSan job `161266744684` completed successfully, including management-layer tests. Its Windows job `161266744261` was still running after the application-build step at the time of this update; preserve its eventual result.
 - Corrected exact-SHA pair: Reliability #52152906935 (queued at update time) and Build Examples #52152906971 (running at update time), both target `228464e3ab348b99f1cd8fa20c84c32812fa489f`. Do not accept Patch 121 until both finish successfully and package evidence is inspected.
+
+
+## Patch 121 Build Examples artifact evidence — Reliability still pending — 2026-12-27 18:45 UTC
+
+- Build Examples #52152906971 completed SUCCESS on exact source SHA `228464e3ab348b99f1cd8fa20c84c32812fa489f`; Release x64 job `161267759903` passed all steps. The application and both Vulkan engines built; the CLI `--help` smoke tests passed. No compiler errors occurred. Upstream transcribe.cpp/ggml Vulkan warnings (C4003, C4319, C4244, C4047, C4024, C4068) were non-fatal and the CLI linked.
+- Release artifact `WhisperDesktop-release-x64`, ID `17993129661`, size 39,745,018 bytes, SHA-256 `ca41a20ce486d60b780d87a7db75455d814fc8a26c9b95b616106010897f5aa6`.
+- Outer artifact contains `WhisperDesktop.zip` (39,856,753 bytes; SHA-256 `9cb45dc2c537bf57a8b011d8da7314fbe3580336c552f67192ce6f4cf2405a5b`), `main.zip` (504,179 bytes; SHA-256 `1c9fb513a9d75dc6a09a33c658066faf005f7c400691a68cb09365f7df893f13`), and `SHA256SUMS.txt`. Both nested hashes match the checksum file. main.zip contains main.exe and Whisper.dll.
+- App ZIP contains exactly 15 entries: WhisperDesktop.exe, Whisper.dll, classic `vulkan/whisper-cli.exe`, GGUF `gguf-vulkan/transcribe-cli.exe`, ONNX Runtime DLLs, `silero_vad.onnx`, `engines.manifest`, licenses and notices. No .bin/.gguf model weights or CrispASR/Parakeet payloads.
+- Manifest SHA-256 values match the packaged CLI bytes: classic `72b7b0d769e2118bffccf6eff09843cb3a488ce9605f74279f19cef8de39130d`; GGUF `557450a92f08365f3050ed0e6430b10b2f86261af07d5f8f465963f3644da208`. Silero VAD is 2,327,524 bytes and SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`.
+- The executable's VERSIONINFO contains FileVersion and ProductVersion `1.0.0.0`.
+- Reliability #52152906935 is still running on the same SHA. Portable ASan/UBSan and Windows ATL/application/interop checks passed; its isolated transcribe.cpp/GGUF CLI build and binary/source artifact uploads remain pending. Patch 121 is not fully validated until Reliability completes successfully and its artifact is inspected.
