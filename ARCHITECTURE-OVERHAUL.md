@@ -1,4 +1,4 @@
-> Current source pointer (2026-12-27 18:25 UTC): Patch 120 is the latest validated source checkpoint: `6dfbb06ef51fabea7beefbda6695d9d8258d2963`. Reliability #52148120254 and Build Examples #52148120277 both passed on that exact SHA. Reliability Windows/ATL and portable ASan/UBSan jobs passed; both Vulkan CLIs and release packages were inspected. Branch tip before this docs-only reconciliation is `90db2f401f918a1d406a5dd6a7c74634f6f8f6a3`; it is a documentation-only descendant. 92C remains open: the WTL dialog still supplies the engine event sink and `wWinMain` does not yet invoke the headless request pipeline.
+> Current source pointer (2026-12-27 18:30 UTC): Patch 120 remains the latest validated source checkpoint (`6dfbb06ef51fabea7beefbda6695d9d8258d2963`). Patch 121 candidate is `4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1`; exact-SHA Reliability #52152587520 and Build Examples #52152587636 are running. Patch 121 separates the WTL event adapter, introduces a no-UI event sink, and fixes COM release ordering; it does not yet wire headless startup. 92C/92D remain open.
 
 ## Decisions
 - Keep the application and existing inference engines in C++ for this overhaul.

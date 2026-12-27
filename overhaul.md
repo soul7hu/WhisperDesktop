@@ -10,12 +10,13 @@ This file is the required starting point for every WhisperDesktop overhaul sessi
 
 A paired pass means Reliability and Build Examples both complete successfully on the same exact commit SHA. A sanitizer-only success, a running/queued job, a cancelled run, or success on a different SHA is not a paired pass.
 
-## Current source pointer — 2026-12-27 18:25 UTC
+## Current source pointer — 2026-12-27 18:30 UTC
 
 Repository: soul7hu/WhisperDesktop  
 Branch: test/reliability-patches  
-Latest validated source checkpoint: 6dfbb06ef51fabea7beefbda6695d9d8258d2963 (Patch 120; exact-SHA Reliability and Build Examples pair passed). Patch 120 implementation: ba111a76720ad7485f6fb2933d5145b4a79cbc41; compile correction: 6dfbb06ef51fabea7beefbda6695d9d8258d2963.  
-Branch tip before this documentation-only reconciliation: 90db2f401f918a1d406a5dd6a7c74634f6f8f6a3. It is a docs-only descendant of the validated source checkpoint. This commit updates only the four authoritative handoff documents. Do not confuse a documentation tip with a new source checkpoint.
+Latest validated source checkpoint: 6dfbb06ef51fabea7beefbda6695d9d8258d2963 (Patch 120; exact-SHA Reliability and Build Examples passed).  
+Current Patch 121 source candidate: 4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1. Reliability #52152587520 and Build Examples #52152587636 are running on this exact SHA; do not mark Patch 121 validated until both finish successfully and the resulting package is checked.  
+Branch tip before this documentation-only progress update: 4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1. The next commit changes only these four handoff documents.
 ## Historical source checkpoint — December 26, 2026 (superseded)
 
 Repository: `soul7hu/WhisperDesktop`
@@ -959,3 +960,17 @@ This supersedes only the provisional/pending status lines in the Patch 120 entry
 - Reliability artifact manifest hashes match the actual binaries: classic CLI `083d9fdbe999672125f0b667d1446e74233820c6e63f8a2d301040462489d4cd`; GGUF CLI `03ae7f655cdc6dac90c20745877621d14005b9e039c1f5b73ef69e7f787adfca`. Silero VAD model SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`. All three independently matched the manifest/pinned model.
 - Build Examples release artifact `WhisperDesktop-release-x64`, ID `17990879461`, size 39,745,144 bytes, SHA-256 `9e99f53fb58c449905d25fdacdddf6a532d2d776ddee69efd03118cd76a9d310`. Its nested app ZIP and main ZIP hashes were recorded in the Patch 120 section. Both workflows therefore provide the same-SHA validation required by policy.
 - Patch 120 is validated. The latest validated source checkpoint advances from Patch 119 `07c2cb1cebe2a0cb7c3f63389c1b466003f7d01d` to Patch 120 `6dfbb06ef51fabea7beefbda6695d9d8258d2963`. The branch tip is a later documentation-only commit and must be recorded separately.
+
+
+## Patch 121 — WTL event bridge separation and headless event sink — source candidate — 2026-12-27
+
+- Source commit: `4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1`, based on validated Patch 120 source `6dfbb06ef51fabea7beefbda6695d9d8258d2963`.
+- Removed `TranscribeDlg`'s direct implementation of `IEngineExecutionEvents`. The new nested `EngineJobUiEventAdapter` is the explicit WTL bridge for segment logging, progress and stage notifications. `EngineExecutionContext` remains the sole job-state/cancellation authority.
+- The dialog owns the UI adapter before the context in member declaration order, so reverse destruction destroys the context first. At worker completion, after `work.wait()`, the code explicitly releases the context before its borrowed event adapter. This preserves callback lifetime through the worker and prevents stale dialog callbacks after completion.
+- Added WTL-free `HeadlessEngineExecutionEvents` as a notification-only sink. It accepts segment/progress callbacks without UI work; transcript serialization remains the engine host's responsibility. The context still gates callbacks by Running/Stopping/Committing state, and the headless sink does not become a second state machine.
+- Corrected `AppState::~AppState` to release `model` and `mediaFoundation` COM pointers before `CoUninitialize`, fixing the identified apartment-teardown ordering hazard.
+- Added portable and ATL tests for headless event acceptance, callback gating after cancellation, and the notification sink's non-authoritative state. Updated project/filter metadata, expected-files manifest, Patch 121 path manifest and cumulative Reliability replay step.
+- Changed files: `.github/workflows/reliability-test.yml`, `Examples/WhisperDesktop/AppState.cpp`, `Examples/WhisperDesktop/TranscribeDlg.cpp/.h`, new `Examples/WhisperDesktop/HeadlessEngineExecutionEvents.h`, `WhisperDesktop.vcxproj/.filters`, `Tools/PortableTests/ManagementLayerTests.cpp`, `Tools/AtlModuleTests/AtlModuleTests.cpp`, `patches/expected-files.txt`, and new `patches/121-headless-engine-events.patch`.
+- Exact-SHA validation pair currently running: Reliability #52152587520 (Windows job `161266744261`, portable ASan/UBSan job `161266744684`) and Build Examples #52152587636 (Release x64 job `161266744460`), all on `4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1`. No failure has been reported at this snapshot; do not claim validation until both finish.
+- Patch 121 is a boundary-extraction milestone, not 92C completion. `wWinMain` still ignores command-line arguments; the headless sink is not yet wired to startup. The remaining graph must inject the headless sink, compose the model session/job context without WTL dialog state, adapt settings and the existing `HeadlessJobRequest`, and execute through the same `TranscriptionJobHost`/`TranscriptionJobRunner`/`OutputTransaction` pipeline.
+- Preserve the original remaining roadmap: 92C headless startup, 92D integrated validation, Model Manager lifecycle and Windows hardening, CUDA recursive dependency closure/selective DLL loading, master 1.0.0/version parity, installation/portable checks, Explorer drag/drop, and physical RTX 3050 Ti plus real English/Persian audio/cancellation/output-safety/performance/memory acceptance.

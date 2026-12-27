@@ -1,11 +1,11 @@
 # WhisperDesktop — current testing status
 
-Last reconciled: 2026-12-27 18:25 UTC  
+Last reconciled: 2026-12-27 18:30 UTC  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Latest validated source-code checkpoint: `6dfbb06ef51fabea7beefbda6695d9d8258d2963` (Patch 120; exact-SHA Reliability and Build Examples pair passed).  
-Branch tip before this documentation-only reconciliation: `90db2f401f918a1d406a5dd6a7c74634f6f8f6a3`; this update changes only the four authoritative handoff documents. Keep branch tip and validated source checkpoint distinct.  
-Patch 120 is validated. 92C and 92D remain open.
+Latest validated source checkpoint: `6dfbb06ef51fabea7beefbda6695d9d8258d2963` (Patch 120; exact-SHA pair passed).  
+Current Patch 121 candidate: `4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1`; exact-SHA Reliability #52152587520 and Build Examples #52152587636 are running.  
+Patch 120 is validated. Patch 121 is pending. 92C and 92D remain open.
 
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). The candidate remains a test branch; master was not changed by this work. Published `v1.0.0` remains present; candidate/master resource-version parity and full installation/portable behavior remain open.
 
@@ -13,10 +13,9 @@ This branch is a **test candidate**, not a stable release. `master` remains unto
 
 ## Latest CI evidence
 
-- Patch 120 exact-SHA pair passed: Reliability #52148120254 and Build Examples #52148120277, both on `6dfbb06ef51fabea7beefbda6695d9d8258d2963`.
-- Reliability Windows job `161252474075`, portable ASan/UBSan job `161252474852`, and Build Examples Release x64 job `161252472337` all completed successfully with no failed steps.
-- Reliability artifact #17991998858 SHA-256 `c923e6b168ba00fb2ca1257663746859e0441c34fce7d109c51cc1af15233615`; 15-file ZIP independently inspected. Both Vulkan CLIs and engines.manifest present; manifest CLI hashes and Silero model hash match. No model weights, CrispASR or Parakeet.
-- Build Examples release artifact #17990879461 SHA-256 `9e99f53fb58c449905d25fdacdddf6a532d2d776ddee69efd03118cd76a9d310`; nested ZIP hashes and version 1.0.0.0 were inspected. Full package evidence is in the Patch 120 closeout section.
+- Patch 120 exact-SHA pair passed: Reliability #52148120254 and Build Examples #52148120277 on `6dfbb06ef51fabea7beefbda6695d9d8258d2963`.
+- Patch 121 exact-SHA pair is running: Reliability #52152587520 and Build Examples #52152587636 on `4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1`. Windows/ATL, portable ASan/UBSan, both Vulkan engines and package checks remain acceptance gates.
+- Patch 120 artifact evidence and hashes are preserved in the Patch 120 closeout section below.
 
 ## Patch 116 — exact-SHA validation and package closeout — 2026-12-27
 
