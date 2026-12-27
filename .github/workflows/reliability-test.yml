@@ -776,6 +776,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 111.' }
           Write-Host 'Applied generated Patch 111 from the exact post-Patch-110 source tree.'
 
+          # Patch 112 moves Vulkan request/result mapping and Silero service wiring behind a WTL-free host.
+          $patch112Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\112-vulkan-job-execution-host.patch'
+          if (-not (Test-Path -LiteralPath $patch112Manifest -PathType Leaf)) {
+            throw "Missing Patch 112 path manifest: $patch112Manifest"
+          }
+          $generatedPatch112 = Join-Path $env:RUNNER_TEMP 'patch112-generated.patch'
+          $generationReport112 = Join-Path $evidenceDir 'patch112-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch112Manifest --output $generatedPatch112 --report $generationReport112
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 112 from the exact post-Patch-111 source tree.' }
+          Copy-Item $generatedPatch112 (Join-Path $evidenceDir '112-generated-from-post111.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch112
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 112 does not apply to the clean post-Patch-111 worktree.' }
+          git apply --ignore-whitespace $generatedPatch112
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 112.' }
+          Write-Host 'Applied generated Patch 112 from the exact post-Patch-111 source tree.'
+
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force
           git diff --check

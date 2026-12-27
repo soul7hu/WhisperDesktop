@@ -26,6 +26,7 @@
 #include "VulkanExecutionHost.h"
 #include "VulkanJobServices.h"
 #include "VulkanJobExecutor.h"
+#include "VulkanJobExecutionHost.h"
 #include "VulkanAudioPreparation.h"
 #include "VulkanAudioInputHost.h"
 #include "TranscriptionReviewHost.h"
@@ -2631,8 +2632,27 @@ public:
 		if( invocation.jobId != configuration_.jobId ||
 			!WhisperDesktop::EngineDispatch::isVulkanEngine( invocation.plan.selected ) )
 			return E_UNEXPECTED;
-		return static_cast<std::int32_t>( dialog_.transcribeVulkan(
-			durationTicks_, reader_, fullBuffer_, format_, vulkanExecutionHost_, jobServices_ ) );
+		if( !dialog_.activeExecutionContext )
+			return E_UNEXPECTED;
+		const auto& configuration = dialog_.activeExecutionContext->configuration();
+		if( format_ != static_cast<eOutputFormat>( configuration.outputFormat ) )
+			return E_INVALIDARG;
+
+		const auto request = WhisperDesktop::VulkanJobExecutionHost::buildRequest(
+			configuration, durationTicks_, reader_.p, fullBuffer_.p );
+		WhisperDesktop::VulkanJobExecutor::Result result;
+		const HRESULT hr = WhisperDesktop::VulkanJobExecutionHost::run(
+			request, vulkanExecutionHost_, jobServices_, result );
+		dialog_.transcribeArgs.vulkanSkipReason = result.skipReason.c_str();
+		if( !result.notes.empty() )
+			dialog_.transcribeArgs.vadNote = result.notes.c_str();
+		dialog_.transcribeArgs.vulkanUsed = result.usedVulkan;
+		dialog_.transcribeArgs.outputUnits = result.outputUnits;
+		dialog_.transcribeArgs.mediaDuration = result.mediaDuration;
+		if( FAILED( hr ) && dialog_.transcribeArgs.errorMessage.IsEmpty() )
+			dialog_.transcribeArgs.errorMessage = result.errorMessage.empty()
+				? L"Vulkan transcription failed." : result.errorMessage.c_str();
+		return static_cast<std::int32_t>( hr );
 	}
 
 	std::int32_t runCrispAsr( const WhisperDesktop::EngineInvocation& invocation ) override
@@ -3133,75 +3153,6 @@ namespace
 	}
 
 }
-
-HRESULT TranscribeDlg::transcribeVulkan(
-	int64_t durationTicks, CComPtr<Whisper::iAudioReader>& audioReader,
-	CComPtr<Whisper::iAudioBuffer>& fullBuffer,
-	eOutputFormat format, WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost,
-	WhisperDesktop::VulkanJobServices& jobServices )
-{
-	using namespace WhisperDesktop;
-	if( !activeExecutionContext )
-		return E_UNEXPECTED;
-	const auto& configuration = activeExecutionContext->configuration();
-	if( format != static_cast<eOutputFormat>( configuration.outputFormat ) )
-		return E_INVALIDARG;
-
-	VulkanOutputCoordinator::OutputFormat outputFormat = VulkanOutputCoordinator::OutputFormat::None;
-	switch( configuration.outputFormat )
-	{
-	case EngineOutputFormat::Text: outputFormat = VulkanOutputCoordinator::OutputFormat::Text; break;
-	case EngineOutputFormat::TextTimestamps: outputFormat = VulkanOutputCoordinator::OutputFormat::TextTimestamps; break;
-	case EngineOutputFormat::SubRip: outputFormat = VulkanOutputCoordinator::OutputFormat::SubRip; break;
-	case EngineOutputFormat::SubRipWords: outputFormat = VulkanOutputCoordinator::OutputFormat::SubRipWords; break;
-	case EngineOutputFormat::WebVtt: outputFormat = VulkanOutputCoordinator::OutputFormat::WebVtt; break;
-	case EngineOutputFormat::None: default: break;
-	}
-
-	VulkanJobExecutor::Request request;
-	request.modelPath = configuration.modelPath;
-	request.sourcePath = configuration.inputPath;
-	request.finalOutputPath = configuration.finalOutputPath;
-	request.vadModelPath = configuration.vadModelPath;
-	request.durationTicks = durationTicks;
-	request.originalPcm = fullBuffer ? fullBuffer->getPcmMono() : nullptr;
-	request.originalSampleCount = fullBuffer ? fullBuffer->countSamples() : 0;
-	request.audioReader = audioReader;
-	request.vadEnabled = configuration.useVad;
-	request.verifyAudio = configuration.verifyAudio;
-	request.translate = configuration.translate;
-	request.language = configuration.language;
-	request.format = outputFormat;
-	request.outputFormatValue = static_cast<int>( configuration.outputFormat );
-	request.classicThreads = configuration.vulkanOptions.classicThreads;
-	request.classicDevice = configuration.vulkanOptions.classicDevice;
-	request.ggufThreads = configuration.vulkanOptions.ggufThreads;
-	request.ggufDevice = configuration.vulkanOptions.ggufDevice;
-	request.jobId = configuration.jobId;
-
-	VulkanJobExecutor::Result result;
-	VulkanJobExecutor::Services executorServices;
-	executorServices.audioPreparation.detectSpeech =
-		[]( const std::wstring& modelPath, const float* samples, std::size_t count,
-			std::vector<SpeechRegion>& regions, std::wstring& error,
-			const CancellationToken& cancellation ) -> HRESULT
-		{
-			return detectSileroSpeech(
-				modelPath.c_str(), samples, count, regions, error, cancellation.nativeFlag() );
-		};
-	const HRESULT hr = VulkanJobExecutor::run( request, vulkanExecutionHost, jobServices, executorServices, result );
-	transcribeArgs.vulkanSkipReason = result.skipReason.c_str();
-	if( !result.notes.empty() )
-		transcribeArgs.vadNote = result.notes.c_str();
-	transcribeArgs.vulkanUsed = result.usedVulkan;
-	transcribeArgs.outputUnits = result.outputUnits;
-	transcribeArgs.mediaDuration = result.mediaDuration;
-	if( FAILED( hr ) && transcribeArgs.errorMessage.IsEmpty() )
-		transcribeArgs.errorMessage = result.errorMessage.empty()
-			? L"Vulkan transcription failed." : result.errorMessage.c_str();
-	return hr;
-}
-
 
 namespace
 {

@@ -28,6 +28,7 @@
 #include "../../Examples/WhisperDesktop/VulkanExecutionHost.h"
 #include "../../Examples/WhisperDesktop/VulkanJobServices.h"
 #include "../../Examples/WhisperDesktop/VulkanJobExecutor.h"
+#include "../../Examples/WhisperDesktop/VulkanJobExecutionHost.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioPreparation.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioInputHost.h"
 #include "../../Examples/WhisperDesktop/TranscriptionReviewHost.h"
@@ -160,11 +161,13 @@ namespace WhisperDesktop
 	// Link seam only: this ATL test exercises the early model-load failure path,
 	// before VAD is entered. The assertion below proves this stub is never called.
 	static std::atomic<int> g_testDetectSileroSpeechCalls{ 0 };
+	static const std::atomic<bool>* g_testDetectSileroSpeechCancellation = nullptr;
 
 	HRESULT detectSileroSpeech( const wchar_t*, const float*, size_t,
-		std::vector<SpeechRegion>&, std::wstring&, const std::atomic<bool>* ) noexcept
+		std::vector<SpeechRegion>&, std::wstring&, const std::atomic<bool>* cancellation ) noexcept
 	{
 		++g_testDetectSileroSpeechCalls;
+		g_testDetectSileroSpeechCancellation = cancellation;
 		return E_NOTIMPL;
 	}
 }
@@ -2274,6 +2277,102 @@ void testBuiltinWhisperExecutionHost()
 	CHECK( BuiltinWhisperExecutionHost::utf8ToWide( "ready" ) == L"ready" );
 }
 
+void testVulkanJobExecutionHost()
+{
+	using namespace WhisperDesktop;
+
+	CComObject<TestWhisperAudioReader>* rawReader = nullptr;
+	CHECK( SUCCEEDED( CComObject<TestWhisperAudioReader>::CreateInstance( &rawReader ) ) );
+	if( rawReader == nullptr )
+		return;
+	rawReader->AddRef();
+	CComPtr<Whisper::iAudioReader> reader;
+	reader.Attach( rawReader );
+
+	CComObject<TestWhisperAudioBuffer>* rawBuffer = nullptr;
+	CHECK( SUCCEEDED( CComObject<TestWhisperAudioBuffer>::CreateInstance( &rawBuffer ) ) );
+	if( rawBuffer == nullptr )
+		return;
+	rawBuffer->AddRef();
+	CComPtr<Whisper::iAudioBuffer> fullBuffer;
+	fullBuffer.Attach( rawBuffer );
+
+	EngineExecutionConfiguration configuration;
+	configuration.jobId = 11201;
+	configuration.inputPath = L"source.wav";
+	configuration.modelPath = L"model.gguf";
+	configuration.vadModelPath = L"silero_vad.onnx";
+	configuration.finalOutputPath = L"final.srt";
+	configuration.language = 0x006e65u;
+	configuration.outputFormat = EngineOutputFormat::SubRipWords;
+	configuration.vulkanOptions.classicThreads = 3;
+	configuration.vulkanOptions.classicDevice = 4;
+	configuration.vulkanOptions.ggufThreads = 5;
+	configuration.vulkanOptions.ggufDevice = 7;
+	configuration.useVad = true;
+	configuration.verifyAudio = false;
+	configuration.translate = true;
+
+	constexpr std::int64_t durationTicks = 123456789;
+	const auto request = VulkanJobExecutionHost::buildRequest(
+		configuration, durationTicks, reader.p, fullBuffer.p );
+	CHECK( request.applicationDirectory.empty() );
+	CHECK( request.modelPath == configuration.modelPath );
+	CHECK( request.sourcePath == configuration.inputPath );
+	CHECK( request.finalOutputPath == configuration.finalOutputPath );
+	CHECK( request.vadModelPath == configuration.vadModelPath );
+	CHECK( request.durationTicks == durationTicks );
+	CHECK( request.audioReader == reader.p );
+	CHECK( request.originalPcm == fullBuffer->getPcmMono() );
+	CHECK( request.originalSampleCount == fullBuffer->countSamples() );
+	CHECK( request.vadEnabled == configuration.useVad );
+	CHECK( request.verifyAudio == configuration.verifyAudio );
+	CHECK( request.translate == configuration.translate );
+	CHECK( request.language == configuration.language );
+	CHECK( request.outputFormatValue == static_cast<int>( configuration.outputFormat ) );
+	CHECK( request.classicThreads == configuration.vulkanOptions.classicThreads );
+	CHECK( request.classicDevice == configuration.vulkanOptions.classicDevice );
+	CHECK( request.ggufThreads == configuration.vulkanOptions.ggufThreads );
+	CHECK( request.ggufDevice == configuration.vulkanOptions.ggufDevice );
+	CHECK( request.jobId == configuration.jobId );
+	CHECK( request.format == VulkanOutputCoordinator::OutputFormat::SubRipWords );
+
+	struct FormatCase
+	{
+		EngineOutputFormat input;
+		VulkanOutputCoordinator::OutputFormat expected;
+	};
+	const FormatCase formats[] =
+	{
+		{ EngineOutputFormat::None, VulkanOutputCoordinator::OutputFormat::None },
+		{ EngineOutputFormat::Text, VulkanOutputCoordinator::OutputFormat::Text },
+		{ EngineOutputFormat::TextTimestamps, VulkanOutputCoordinator::OutputFormat::TextTimestamps },
+		{ EngineOutputFormat::SubRip, VulkanOutputCoordinator::OutputFormat::SubRip },
+		{ EngineOutputFormat::WebVtt, VulkanOutputCoordinator::OutputFormat::WebVtt },
+		{ EngineOutputFormat::SubRipWords, VulkanOutputCoordinator::OutputFormat::SubRipWords }
+	};
+	for( const auto& item : formats )
+	{
+		configuration.outputFormat = item.input;
+		CHECK( VulkanJobExecutionHost::buildRequest(
+			configuration, durationTicks, reader.p, fullBuffer.p ).format == item.expected );
+	}
+
+	const auto services = VulkanJobExecutionHost::makeServices();
+	CHECK( static_cast<bool>( services.audioPreparation.detectSpeech ) );
+	std::atomic<bool> cancellationFlag{ false };
+	const CancellationToken cancellation( cancellationFlag );
+	const int callsBefore = g_testDetectSileroSpeechCalls.load();
+	const float sample = 0.25f;
+	std::vector<SpeechRegion> regions;
+	std::wstring error;
+	CHECK( services.audioPreparation.detectSpeech(
+		L"silero_vad.onnx", &sample, 1, regions, error, cancellation ) == E_NOTIMPL );
+	CHECK( g_testDetectSileroSpeechCalls.load() == callsBefore + 1 );
+	CHECK( g_testDetectSileroSpeechCancellation == cancellation.nativeFlag() );
+}
+
+
 void testVulkanJobServices( const TempDirectory& temp )
 	{
 		struct ModelSession final : WhisperDesktop::IVulkanModelSession
@@ -3200,6 +3299,7 @@ int main( int argc, char** argv )
 		testTranscriptionAudioInputHost();
 		testVulkanJobContext();
 		testBuiltinWhisperExecutionHost();
+		testVulkanJobExecutionHost();
 		testVulkanJobServices( temp );
 		testVulkanJobExecutorExecutionGate();
 		testVulkanJobExecutorPreflight( temp );
