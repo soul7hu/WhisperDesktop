@@ -2,11 +2,13 @@
 
 - Repository: soul7hu/WhisperDesktop
 - Branch: test/reliability-patches
-- Latest validated source checkpoint: 6dfbb06ef51fabea7beefbda6695d9d8258d2963 (Patch 120).
-- Current Patch 121 corrected source candidate: 228464e3ab348b99f1cd8fa20c84c32812fa489f. Build Examples #52152906971 passed on that exact SHA; Reliability #52152906935 remains active on the same SHA.
-- Build Examples release artifact #17993129661 was downloaded and inspected: nested ZIP hashes, both CLI manifest hashes, Silero VAD hash, version 1.0.0.0, 15-file app package, and absence of bundled model weights/CrispASR payloads confirmed.
-- The initial Patch 121 failure and C2027/C2338 root cause are preserved; correction moves the dialog constructor/destructor out-of-line below the complete nested UI adapter type.
-- Branch tip before this docs-only artifact-evidence update: 76a85385f529fdc014ee57e2b1ed4aeb5c6be0a2. The current update changes only the four authoritative handoff documents.
+- Latest validated source checkpoint: 228464e3ab348b99f1cd8fa20c84c32812fa489f (Patch 121).
+- Exact-SHA runs: Reliability #52152906935 and Build Examples #52152906971, both SUCCESS on the same SHA.
+- Reliability artifact #17994236820 and Build Examples release artifact #17993129661 were downloaded and independently inspected. Both Vulkan CLIs and engines.manifest hashes match, Silero VAD hash matches, version 1.0.0.0 verified, no Whisper weights/CrispASR/Parakeet payloads.
+- Patch 121's initial C2027/C2338 failure and out-of-line constructor/destructor correction are preserved in overhaul.md.
+- Patch 121 removes TranscribeDlg's direct IEngineExecutionEvents implementation; a dedicated WTL adapter and WTL-free headless notification sink now exist. It also fixes AppState COM pointer release order.
+- 92C remains open: wWinMain headless startup and the remaining non-dialog AppState/model-session composition are not yet wired.
+- Branch tip before this docs-only closeout: e7162d1cb5770f31816dcc54e78a410b276d8955. This update changes only the four handoff documents.
 
 ## Read before work
 
