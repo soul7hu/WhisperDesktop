@@ -2,11 +2,11 @@
 
 - Repository: soul7hu/WhisperDesktop
 - Branch: test/reliability-patches
-- Latest validated source checkpoint: 228464e3ab348b99f1cd8fa20c84c32812fa489f (Patch 121).
-- Current Patch 122 candidate: 39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a.
-- Reliability #52155381387 passed on the candidate SHA; artifact #17994872968 was inspected (15 files, both CLIs and matching manifest hashes, Silero hash, 1.0.0.0, no model weights/CrispASR/Parakeet).
-- Build Examples #52155381389 remains active on the same SHA; release package validation pending.
-- Branch tip before this docs-only progress update: ca9bd913ba1885bde153bf29578fa46cff91690e.
+- Latest validated source checkpoint: `39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a` (Patch 122).
+- Current branch tip before this documentation-only reconciliation: `41c932578d6fb02410a34d06a391d503b1bd0d2e`.
+- Exact-SHA Reliability #52155381387 and Build Examples #52155381389 both passed on the same source SHA. Release artifact #17995470541 and nested ZIP contents/checksums were independently inspected.
+- Patch 122 closes audit-sidecar no-overwrite, sidecar-aware auto-numbering, and job-context Vulkan resource/borrowed transcript-file lifecycle findings.
+- 92C genuine headless startup and 92D integrated validation remain open; see the master roadmap.
 
 ## Read before work
 
@@ -867,3 +867,42 @@ The Build Examples release artifact ID `17985803975` (39,739,943 bytes; SHA-256 
 - Model Manager audit: core 7-record catalogue/download/import/use/remove lifecycle is implemented and manual Browse remains. No Windows filesystem/WinHTTP/async dialog integration tests exist. Downloader verifyFile lacks FILE_FLAG_OPEN_REPARSE_POINT/reparse rejection (unlike importer). Catalogue has ggml-medium.bin but no explicit ggml-medium.en.bin; Persian-tuned GGUF can be manually imported, but do not add a downloadable catalogue record until exact file hash/revision/license are verified. Add medium-English pinned record and Windows tests/hardening.
 - CUDA audit: only capability/readiness/backend-selection scaffolding exists; no CUDA folder picker, recursive scanner, PE import/version/architecture inspector, dependency closure, selective loader, CUDA CLI or GPU probe. Build classic whisper.cpp CUDA separately while preserving Vulkan; Windows transcribe.cpp CUDA remains unsupported pending upstream support.
 - 92C/92D, Model Manager Windows hardening/tests and medium-English catalogue entry, CUDA implementation, master version 1.0.0 parity, installation/portable checks, Explorer drag/drop and physical RTX 3050 Ti GPU plus real English/Persian audio acceptance remain outstanding.
+
+
+## Patch 122 — output safety and job-resource lifetime — completed — 2026-12-27 20:40 CET
+
+**Source checkpoint:** `39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a`.  
+**Branch tip before this documentation-only reconciliation:** `41c932578d6fb02410a34d06a391d503b1bd0d2e`.  
+**Exact-SHA paired CI:** Reliability #52155381387 and Build Examples #52155381389; both completed SUCCESS on the exact same source SHA.
+
+### Implementation
+- `OutputTransaction::publishAuditReport(replaceExisting)` preserves an existing `.audit.txt` sidecar when replacement is disabled, both when no new report was staged and when a staged report conflicts. When replacement is allowed, a staged report replaces the prior sidecar, or a stale sidecar is removed if no new report exists.
+- `TranscriptionJobHost` forwards the transaction's replacement policy.
+- Shared WTL-free `OutputPath::chooseUnusedOutputPath` checks both the numbered transcript and its audit sidecar. The dialog's existing no-overwrite/auto-number path delegates to this helper.
+- `VulkanJobContext` owns idempotent `clearTranscriptFile`/`releaseResources`; it clears the borrowed `CAtlFile*` before transaction commit closes the transcript and releases Vulkan resources. The destructor is the final safety net. `TranscriptionJobComposition` exposes the lifecycle and the WTL observer delegates to it.
+- Regression tests cover no-report and staged-report no-replace cases, replacement cleanup, sidecar-aware numbered output, borrowed transcript pointer clearing and idempotent release.
+
+### Changed files
+`.github/workflows/reliability-test.yml`; `Examples/WhisperDesktop/OutputTransaction.h`; `TranscriptionJobHost.h`; `OutputPath.h`; `TranscribeDlg.cpp`; `TranscriptionJobComposition.h`; `VulkanJobContext.h`; `VulkanJobServices.h`; `Tools/AtlModuleTests/AtlModuleTests.cpp`; `Tools/PortableTests/ManagementLayerTests.cpp`; `patches/122-output-safety-lifetimes.patch`.
+
+### CI and historical failures
+- Reliability #52155381387: Windows job `161275735617` SUCCESS; portable ASan/UBSan job `161275735207` SUCCESS.
+- Build Examples #52155381389: Release x64 job `161275735148` SUCCESS. It built the app, classic whisper.cpp Vulkan CLI and transcribe.cpp/GGUF Vulkan CLI; collected binaries and completed ZIP verification/checksum generation.
+- Historical failures retained: initial source `3bdc721...` failed C2535 from duplicate copy declarations and ATL test-scope errors (C2065/C2059/C2143); first correction `a8e05fb...` fixed test scope/headers but still failed C2535. Final source `39ef1b1...` removed duplicate declarations and passed both workflows.
+- No current Patch 122 failure remains. Warnings from upstream Vulkan/transcribe.cpp compilation were non-fatal; both CLI help smoke tests passed.
+
+### Release artifact inspection
+- Build Examples artifact `WhisperDesktop-release-x64`, ID `17995470541`, size 39,745,877 bytes, outer SHA-256 `0bb9af27269e278aad25b5425094fbae2110148e4bb63d6d8be62cf634551b96`.
+- Downloaded outer archive was independently inspected. It contains `WhisperDesktop.zip`, `main.zip`, and `SHA256SUMS.txt`. The checksums file records:
+  - `WhisperDesktop.zip`: `27802caed664b43fdfdeca75f414b8285d6cee4d60ab79a89792bba421649a28` (39,856,940 bytes).
+  - `main.zip`: `75436a3f06ef204025f3403323fd9fa103d1dd8546163eacfc8cd6045ba6f394` (504,178 bytes).
+- Independently extracted `WhisperDesktop.zip`: exactly 15 entries; contains `WhisperDesktop.exe`, `Whisper.dll`, ONNX Runtime DLLs, `silero_vad.onnx`, `engines.manifest`, classic CLI at `vulkan/whisper-cli.exe`, and GGUF CLI at `gguf-vulkan/transcribe-cli.exe`, with required licenses/notices/readme.
+- Manifest values match the extracted binaries:
+  - classic CLI SHA-256 `9aa27454c3153f11d14bd8902ea4268ad9b1606badf0cef73e8f3aadd3a4f360` (44,054,016 bytes).
+  - GGUF CLI SHA-256 `4f254b1746ec0a78522b8551d834e40b66201f7e99e5df5d1d523e9b735513b1` (49,566,208 bytes).
+- Silero VAD SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3` (2,327,524 bytes).
+- The application ZIP contains no `.bin` or `.gguf` model weights and no CrispASR/Parakeet files. Its README documents the three approved engine paths and no bundled weights.
+- The workflow checks the exact three executable paths, manifest-to-binary hashes, archive-contained manifest equality, VAD hash, and SHA256SUMS. The run checked out the existing `v1.0.0` tag. The extracted README and tag confirm release intent/version; this artifact inspection did not independently parse the PE VERSIONINFO resource, so do not claim that exact resource version was independently read here.
+
+### Acceptance boundary
+Patch 122 is closed for implementation, exact-SHA CI and package-content verification. This does **not** close 92C headless startup, 92D real integration/audio/GPU acceptance, Model Manager completion, CUDA folder discovery, install/portable behavior, Explorer drag-and-drop or physical RTX 3050 Ti acceptance.
