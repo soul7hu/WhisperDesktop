@@ -124,6 +124,7 @@
     <ClInclude Include="EngineJobHost.h" />
     <ClInclude Include="TranscriptionJobHost.h" />
     <ClInclude Include="TranscriptionAudioInputHost.h" />
+    <ClInclude Include="VulkanJobContext.h" />
     <ClInclude Include="TranscriptionJobRunner.h" />
     <ClInclude Include="TranscribeDlg.h" />
     <ClInclude Include="EngineBackend.h" />

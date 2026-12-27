@@ -31,8 +31,7 @@ namespace WhisperDesktop
 		virtual HRESULT reloadModel( Whisper::iModel** model ) noexcept = 0;
 		virtual void releaseModel() noexcept = 0;
 		virtual Whisper::iModel* currentModel() noexcept = 0;
-	protected:
-		virtual ~IVulkanModelSession() = default;
+	virtual ~IVulkanModelSession() = default;
 	};
 	// Owns all non-UI services for one Vulkan job through output publication and cleanup.
 	class VulkanJobServices final : public IBuiltinWhisperHostServices, public ITranscriptionReviewServices

@@ -38,6 +38,7 @@
 #include "EngineDispatcher.h"
 #include "EngineExecutionCoordinator.h"
 #include "EngineJobHost.h"
+#include "VulkanJobContext.h"
 #include "TranscriptionJobHost.h"
 #include "JobWorkspace.h"
 #include "WavChunk.h"
@@ -2584,6 +2585,21 @@ namespace
 		void releaseModel() noexcept override { state_.model = nullptr; }
 		Whisper::iModel* currentModel() noexcept override { return state_.model; }
 	};
+
+	class AppStateVulkanModelSessionFactory final : public WhisperDesktop::IVulkanModelSessionFactory
+	{
+		AppState& state_;
+
+	public:
+		explicit AppStateVulkanModelSessionFactory( AppState& state ) noexcept : state_( state ) { }
+
+		std::unique_ptr<WhisperDesktop::IVulkanModelSession> create() override
+		{
+			return std::unique_ptr<WhisperDesktop::IVulkanModelSession>(
+				new AppStateVulkanModelSession( state_ ) );
+		}
+	};
+
 }
 
 class TranscribeDlg::EngineJobServicesAdapter final : public WhisperDesktop::IEngineJobServices
@@ -2765,27 +2781,27 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 {
 	const bool hasOutput = transcribeArgs.format != eOutputFormat::None;
 	CString finalPath;
-	WhisperDesktop::VulkanExecutionHost vulkanExecutionHost;
 	try
 	{
 		finalPath = transcribeArgs.pathOutput;
 		reviewSnapshot.reset();
-		AppStateVulkanModelSession modelSession( appState );
-		std::unique_ptr<WhisperDesktop::VulkanJobServices> jobServices(
-			new WhisperDesktop::VulkanJobServices(
-				modelSession, jobCoordinator.cancellationToken( transcribeArgs.jobId ), activeExecutionContext.get(),
-				transcribeArgs.jobId, transcribeArgs.language, transcribeArgs.translate ) );
-		jobServices->setMediaFoundation( appState.mediaFoundation );
-		reviewSnapshot = jobServices->reviewSnapshot();
+		AppStateVulkanModelSessionFactory modelSessionFactory( appState );
+		WhisperDesktop::VulkanJobContext jobContext(
+			modelSessionFactory, jobCoordinator.cancellationToken( transcribeArgs.jobId ),
+			activeExecutionContext.get(), transcribeArgs.jobId, transcribeArgs.language,
+			transcribeArgs.translate, appState.mediaFoundation );
+		auto& vulkanExecutionHost = jobContext.executionHost();
+		auto& jobServices = jobContext.jobServices();
+		reviewSnapshot = jobServices.reviewSnapshot();
 
 		WhisperDesktop::RunnerResult run;
 		{
 			TranscriptionJobServicesAdapter services(
-				*this, hasOutput, vulkanExecutionHost, *jobServices );
+				*this, hasOutput, vulkanExecutionHost, jobServices );
 			const std::wstring finalPathSnapshot(
 				(LPCWSTR)finalPath, static_cast<std::size_t>( finalPath.GetLength() ) );
 			WhisperDesktop::TranscriptionJobHost host(
-				jobCoordinator, transcribeArgs.jobId, jobServices->cancellationToken(),
+				jobCoordinator, transcribeArgs.jobId, jobServices.cancellationToken(),
 				hasOutput, transcribeArgs.replaceOutput, finalPathSnapshot, services );
 			run = host.run();
 		}
@@ -2797,13 +2813,15 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 			result = E_FAIL;
 		if( FAILED( result ) && transcribeArgs.errorMessage.IsEmpty() )
 			transcribeArgs.errorMessage = L"The transcription job could not be completed.";
-		// The host and its transaction/file handles are destroyed before the UI can close the dialog.
+		// The output host is destroyed before the job context; all COM/model services
+		// are released before the UI receives the completion message.
 		PostMessage( WM_CALLBACK_STATUS, (WPARAM)result, (LPARAM)transcribeArgs.jobId );
 	}
 	catch( ... )
 	{
+		// A partially or fully constructed VulkanJobContext has already unwound.
+		// Its VulkanExecutionHost releases any remaining job resources.
 		jobCoordinator.finishJob( transcribeArgs.jobId, WhisperDesktop::JobState::Failed );
-		vulkanExecutionHost.releaseResources( false );
 		if( hasOutput )
 		{
 			transcribeArgs.pathFinalOutput = finalPath;
@@ -2813,7 +2831,6 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 		PostMessage( WM_CALLBACK_STATUS, (WPARAM)E_FAIL, (LPARAM)transcribeArgs.jobId );
 	}
 }
-
 
 void TranscribeDlg::postJobStage( WPARAM stage ) noexcept
 {

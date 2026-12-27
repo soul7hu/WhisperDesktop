@@ -17,6 +17,7 @@
 #include "../../Examples/WhisperDesktop/OutputTransaction.h"
 #include "../../Examples/WhisperDesktop/TranscriptionJobHost.h"
 #include "../../Examples/WhisperDesktop/TranscriptionAudioInputHost.h"
+#include "../../Examples/WhisperDesktop/VulkanJobContext.h"
 #include "../../Examples/WhisperDesktop/ChunkPlan.h"
 #include "../../Examples/WhisperDesktop/ExternalProcessRunner.h"
 #include "../../Examples/WhisperDesktop/WindowsShortPath.h"
@@ -2111,7 +2112,70 @@ void testWavChunk( const TempDirectory& temp )
 		CHECK( mediaFoundationDestroyed == 1 );
 	}
 
-	void testVulkanJobServices( const TempDirectory& temp )
+	void testVulkanJobContext()
+{
+	using namespace WhisperDesktop;
+	struct ModelSession final : IVulkanModelSession
+	{
+		int* destroyed;
+		explicit ModelSession( int* count ) noexcept : destroyed( count ) { }
+		~ModelSession() override { if( destroyed != nullptr ) ++*destroyed; }
+		HRESULT reloadModel( Whisper::iModel** model ) noexcept override
+		{
+			if( model == nullptr ) return E_POINTER;
+			*model = nullptr;
+			return S_OK;
+		}
+		void releaseModel() noexcept override { }
+		Whisper::iModel* currentModel() noexcept override { return nullptr; }
+	};
+	struct Factory final : IVulkanModelSessionFactory
+	{
+		int createCalls = 0;
+		int destroyed = 0;
+		bool returnNull = false;
+		std::unique_ptr<IVulkanModelSession> create() override
+		{
+			++createCalls;
+			if( returnNull ) return nullptr;
+			return std::unique_ptr<IVulkanModelSession>( new ModelSession( &destroyed ) );
+		}
+	};
+
+	std::atomic<bool> cancelled{ false };
+	Factory factory;
+	std::shared_ptr<TranscriptionReviewHost> retainedReview;
+	{
+		VulkanJobContext context(
+			factory, CancellationToken( cancelled ), nullptr, 77, 1, false, nullptr );
+		CHECK( factory.createCalls == 1 && factory.destroyed == 0 );
+		CHECK( context.jobServices().reviewSnapshot() != nullptr );
+		retainedReview = context.jobServices().reviewSnapshot();
+		CHECK( !context.jobServices().cancellationToken().requested() );
+		cancelled.store( true, std::memory_order_release );
+		CHECK( context.jobServices().cancellationToken().requested() );
+		cancelled.store( false, std::memory_order_release );
+		CHECK( context.jobServices().currentModel() == nullptr );
+	}
+	CHECK( factory.destroyed == 1 );
+	CHECK( retainedReview != nullptr );
+
+	Factory emptyFactory;
+	emptyFactory.returnNull = true;
+	bool rejectedEmptySession = false;
+	try
+	{
+		VulkanJobContext context(
+			emptyFactory, CancellationToken( cancelled ), nullptr, 78, 1, false, nullptr );
+	}
+	catch( const std::runtime_error& )
+	{
+		rejectedEmptySession = true;
+	}
+	CHECK( rejectedEmptySession && emptyFactory.createCalls == 1 );
+}
+
+void testVulkanJobServices( const TempDirectory& temp )
 	{
 		struct ModelSession final : WhisperDesktop::IVulkanModelSession
 		{
@@ -3035,6 +3099,7 @@ int main( int argc, char** argv )
 		testChunkRestartLifecycle( temp );
 		testVulkanChunkRunnerLifecycle( temp );
 		testTranscriptionAudioInputHost();
+		testVulkanJobContext();
 		testVulkanJobServices( temp );
 		testVulkanJobExecutorExecutionGate();
 		testVulkanJobExecutorPreflight( temp );

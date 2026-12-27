@@ -1,0 +1,53 @@
+#pragma once
+// WTL-free owner for the model session, Vulkan execution host and per-job services.
+#include "VulkanExecutionHost.h"
+#include "VulkanJobServices.h"
+#include <memory>
+#include <stdexcept>
+#include <utility>
+
+namespace WhisperDesktop
+{
+	class IVulkanModelSessionFactory
+	{
+	public:
+		virtual std::unique_ptr<IVulkanModelSession> create() = 0;
+
+	protected:
+		virtual ~IVulkanModelSessionFactory() = default;
+	};
+
+	// Owns the model session before the services that borrow it. Member order is
+	// intentional: jobServices_ is destroyed before modelSession_.
+	class VulkanJobContext final
+	{
+		std::unique_ptr<IVulkanModelSession> modelSession_;
+		VulkanExecutionHost executionHost_;
+		std::unique_ptr<VulkanJobServices> jobServices_;
+
+	public:
+		VulkanJobContext(
+			IVulkanModelSessionFactory& modelSessionFactory,
+			CancellationToken cancellation,
+			IEngineExecutionEvents* events,
+			std::uint64_t jobId,
+			std::uint32_t language,
+			bool translate,
+			Whisper::iMediaFoundation* mediaFoundation )
+			: modelSession_( modelSessionFactory.create() )
+		{
+			if( !modelSession_ )
+				throw std::runtime_error( "The Vulkan model-session factory returned no session." );
+
+			jobServices_.reset( new VulkanJobServices(
+				*modelSession_, std::move( cancellation ), events, jobId, language, translate ) );
+			jobServices_->setMediaFoundation( mediaFoundation );
+		}
+
+		VulkanJobContext( const VulkanJobContext& ) = delete;
+		VulkanJobContext& operator=( const VulkanJobContext& ) = delete;
+
+		VulkanExecutionHost& executionHost() noexcept { return executionHost_; }
+		VulkanJobServices& jobServices() noexcept { return *jobServices_; }
+	};
+}
