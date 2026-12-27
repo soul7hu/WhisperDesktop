@@ -111,10 +111,10 @@ public:
 		VulkanJobServices& jobServices )
 	{
 		Result result;
-		
+
 			using namespace Whisper;
 			jobServices.reportStage( WhisperDesktop::BuiltinWhisperHostStage::Starting );
-		
+
 			const WhisperDesktop::BuiltinWhisperParams::Configuration fullParamsConfig{
 				configuration.language,
 				configuration.translate,
@@ -142,7 +142,7 @@ public:
 				using namespace WhisperDesktop::AudioVerify;
 				if( !verifyAudio || length == 0 || jobServices.cancellationRequested() )
 					return;
-		
+
 				std::vector<WhisperDesktop::VulkanCli::Cue> cues( length );
 				for( size_t i = 0; i < length; i++ )
 				{
@@ -150,13 +150,13 @@ public:
 					cues[ i ].end = segments[ i ].time.end.ticks;
 					cues[ i ].text = segments[ i ].text ? segments[ i ].text : "";
 				}
-		
+
 				// Most runs contain no suspicious text. Avoid decoding the entire source again
 				// unless the inexpensive text-only scan finds a candidate that needs audio evidence.
 				const uint64_t durationTicks = result.mediaDuration > 0 ? (uint64_t)result.mediaDuration : 0;
 				if( findSuspects( cues, nullptr, durationTicks ).empty() )
 					return;
-		
+
 				CComPtr<iAudioBuffer> loaded;
 				if( pcm == nullptr || samples == 0 )
 				{
@@ -187,7 +187,7 @@ public:
 					appendAuditWriteWarning( result.note, jobServices.persistAuditReport( skipped ) );
 					return;
 				}
-		
+
 				jobServices.reportStage( WhisperDesktop::BuiltinWhisperHostStage::VerifyingAudio );
 				const auto report = WhisperDesktop::BuiltinWhisperAudioVerifier::verifyWithBuiltinWhisper( cues, pcm, samples, jobServices.currentModel(), configuration.language,
 					configuration.translate, jobServices, speech );
@@ -212,15 +212,15 @@ public:
 				segments = auditedSegments.data();
 				length = auditedSegments.size();
 			};
-		
-		
+
+
 			if( configuration.useVad )
 			{
 				WhisperDesktop::BuiltinVadExecutor::Result vadResult;
 				WHISPERDESKTOP_BUILTIN_CHECK_EX( WhisperDesktop::BuiltinVadExecutor::run(
 					session, fullBuffer, resultFlags, configuration.vadModelPath.c_str(),
 					jobServices, vadResult ) );
-		
+
 				using VadStatus = WhisperDesktop::BuiltinVadExecutor::Status;
 				using VadNote = WhisperDesktop::BuiltinVadExecutor::Note;
 				if( vadResult.status == VadStatus::Cancelled )
@@ -254,7 +254,7 @@ public:
 					}
 					goto fullFileTranscription;
 				}
-		
+
 				result.note = formatSkippedPercentNote( vadResult.skippedPercent );
 				appendUncertainIntervalsNote( result.note,
 					vadResult.uncertainIntervals.empty() ? nullptr : vadResult.uncertainIntervals.data(),
@@ -262,19 +262,19 @@ public:
 				jobServices.publishUncertainIntervals( vadResult.uncertainIntervals.empty() ? nullptr : vadResult.uncertainIntervals.data(),
 					static_cast<uint32_t>( vadResult.uncertainIntervals.size() ),
 					fullBuffer->getPcmMono(), fullBuffer->countSamples() );
-		
+
 				WHISPERDESKTOP_BUILTIN_CHECK_EX( reader->getDuration( result.mediaDuration ) );
 				WHISPERDESKTOP_BUILTIN_CHECK_EX( context->timingsPrint() );
 				if( configuration.outputFormat == EngineOutputFormat::None )
 					return result;
-		
+
 				const sSegment* outSegments = vadResult.segments.data();
 				size_t outCount = vadResult.segments.size();
 				auditResult( outSegments, outCount, fullBuffer->getPcmMono(),
 					fullBuffer->countSamples(), &vadResult.detectedSpeech );
 				result.outputUnits = configuration.outputFormat == EngineOutputFormat::SubRipWords
 					? vadResult.segments.size() : outCount;
-		
+
 				switch( configuration.outputFormat )
 				{
 				case EngineOutputFormat::Text:
@@ -290,7 +290,7 @@ public:
 				default: result.status = E_FAIL; return result;
 				}
 			}
-		
+
 		fullFileTranscription:
 			// VAD is only an optional accelerator. This original full-file Whisper path
 			// remains the authority whenever VAD returns no reliable transcription.
@@ -309,7 +309,7 @@ public:
 			{
 				result.readThreadError = true; result.status = transcriptionHr; return result;
 			}
-		
+
 			const auto& uncertainIntervals = fullFileResult.uncertainIntervals;
 			appendUncertainIntervalsNote( result.note,
 				uncertainIntervals.empty() ? nullptr : uncertainIntervals.data(),
@@ -318,22 +318,22 @@ public:
 				static_cast<uint32_t>( uncertainIntervals.size() ),
 				fullBuffer ? fullBuffer->getPcmMono() : nullptr,
 				fullBuffer ? fullBuffer->countSamples() : 0 );
-		
+
 			WHISPERDESKTOP_BUILTIN_CHECK_EX( reader->getDuration( result.mediaDuration ) );
 			WHISPERDESKTOP_BUILTIN_CHECK_EX( context->timingsPrint() );
 			if( configuration.outputFormat == EngineOutputFormat::None )
 				return result;
-		
+
 			CComPtr<iTranscribeResult>& transcriptionResult = fullFileResult.transcription;
 			sTranscribeLength len{};
 			WHISPERDESKTOP_BUILTIN_CHECK_EX( transcriptionResult->getSize( len ) );
 			const sSegment* const segments = transcriptionResult->getSegments();
-		
+
 			const sSegment* outSegments = segments;
 			size_t outCount = len.countSegments;
 			auditResult( outSegments, outCount, fullBuffer ? fullBuffer->getPcmMono() : nullptr, fullBuffer ? fullBuffer->countSamples() : 0, nullptr );
 			result.outputUnits = configuration.outputFormat == EngineOutputFormat::SubRipWords ? len.countSegments : outCount;
-		
+
 			switch( configuration.outputFormat )
 			{
 			case EngineOutputFormat::Text:
@@ -348,7 +348,7 @@ public:
 				result.status = jobServices.writeSegments( outSegments, outCount, WhisperDesktop::TranscriptSerializer::Format::WebVtt ); return result;
 			default: result.status = E_FAIL; return result;
 			}
-		
+
 	}
 };
 

@@ -131,8 +131,6 @@ enum : WPARAM
 
 
 
-static 
-
 static WhisperDesktop::ModelFormat inspectWhisperModelFormat( const CString& path ) noexcept
 {
 	CAtlFile file;
@@ -3110,8 +3108,6 @@ namespace
 		}
 	};
 
-
-	
 	template<class OnProgress>
 	HRESULT writeWavFromReader( const std::wstring& path, Whisper::iAudioReader* audioReader,
 		const WhisperDesktop::CancellationToken& cancellation, int64_t durationTicks, OnProgress&& onProgress )
