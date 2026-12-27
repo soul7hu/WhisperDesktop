@@ -1,4 +1,4 @@
-> Current source pointer (2026-12-27 22:32 CET): branch tip (documentation-only) `85e55632abc13a3f6330593a7725b1018c831cca`; latest source-changing commit Patch 124 `af1a283d0179cb2ac5544902959801a6d55b5ee7`; latest fully validated source checkpoint `2565a40502e4aa9d34e163f3c6e00bfb907b51be` (Reliability #52165728330 + Build Examples #52165728284 both SUCCESS on the exact same SHA).
+> Current source pointer (2026-12-27 22:32 CET): branch tip (documentation-only) `36db616f1598e2475822a8dad0bc48bc072b8406`; latest source-changing commit Patch 124 `af1a283d0179cb2ac5544902959801a6d55b5ee7`; latest fully validated source checkpoint `2565a40502e4aa9d34e163f3c6e00bfb907b51be` (Reliability #52165728330 + Build Examples #52165728284 both SUCCESS on the exact same SHA).
 
 ## Patch 124 closeout — exact-SHA validation and artifacts — 2026-12-27 22:32 CET
 

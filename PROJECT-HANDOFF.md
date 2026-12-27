@@ -2,7 +2,7 @@
 
 - Repository: soul7hu/WhisperDesktop
 - Branch: test/reliability-patches
-- Branch tip (documentation-only): `85e55632abc13a3f6330593a7725b1018c831cca`.
+- Branch tip (documentation-only): `36db616f1598e2475822a8dad0bc48bc072b8406`.
 - Latest source-changing commit: Patch 124 `af1a283d0179cb2ac5544902959801a6d55b5ee7`.
 - Latest fully validated source checkpoint: `2565a40502e4aa9d34e163f3c6e00bfb907b51be`; exact-SHA Reliability #52165728330 and Build Examples #52165728284 both passed.
 - Patch 124 Windows/ATL, portable ASan/UBSan, both Vulkan CLI builds/smokes and release/test package checks passed.
