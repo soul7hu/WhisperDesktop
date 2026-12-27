@@ -2,11 +2,12 @@
 
 - Repository: soul7hu/WhisperDesktop
 - Branch: test/reliability-patches
-- Latest source checkpoint: `5e136d1ed22a0db963f0f727416c02983f6768e4` (Patch 123; Build Examples passed, Reliability Windows still running).
-- Latest fully validated source checkpoint: `39ef1b1a3b7231c5664c7fc6800c1f14a4cf2d1a` (Patch 122).
-- Branch tip before this documentation-only update: `9bd37aa64bcb5a6831f97727f3ef3b7dca063b1c`.
-- Build Examples #52162126334 passed on the exact Patch 123 source SHA. Release artifact #17998010123 and both nested ZIP checksums, manifest hashes, VAD hash, version string and prohibited-file scan were independently inspected.
-- Reliability #52162126366 remains in progress on the same SHA; portable sanitizer and ATL tests passed, Windows is completing GGUF build and upload.
+- Latest validated source checkpoint: `5e136d1ed22a0db963f0f727416c02983f6768e4` (Patch 123).
+- Branch tip before this docs-only update: `dd1f262e7d8faa8576eb52b37d9a5b3bcdf2a758`.
+- Exact-SHA Reliability #52162126366 and Build Examples #52162126334 both passed on 5e136d1.
+- Reliability artifact #17998320043 and Build Examples release artifact #17998010123 were independently downloaded and inspected; source artifact #17997124031 includes the new headless host and Patch 123 replay manifest.
+- Master head `b90dbff945b284460d75eb6087b29cd55e5d868c` still declares FileVersion/ProductVersion 1.0.0.0; tag v1.0.0 points to pinned baseline `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`.
+- 92C remains open: no-dialog `wWinMain` startup and production CLI configuration/reporting still need implementation.
 
 ## Read before work
 
@@ -931,3 +932,17 @@ Patch 122 is closed for implementation, exact-SHA CI and package-content verific
 - App ZIP has 15 entries and includes the built-in `Whisper.dll`, `vulkan/whisper-cli.exe`, `gguf-vulkan/transcribe-cli.exe`, ONNX Runtime DLLs, bundled `silero_vad.onnx`, `engines.manifest`, notices and licenses. Manifest matches actual executable hashes: classic CLI `9088ecacc91ace1298b7ccd2f67efddcf6739f9899fd5ed1a85d53242664bcc1`; GGUF CLI `5e7b358cf869361f3824dbc3d1cf611545dc6316bd6f682c7c6ac82137427289`. Silero is 2,327,524 bytes, SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`.
 - App ZIP contains no `.bin` or `.gguf` model weights and no CrispASR or Parakeet payloads. `WhisperDesktop.exe` version strings in its version resource include FileVersion and ProductVersion `1.0.0.0`.
 - Reliability #52162126366 is still running on the same SHA. Its portable ASan/UBSan job `161297273956` passed; Windows job `161297273588` passed cumulative patch replay, ATL/CComObject tests, shaders, WebView2/editor validation, app/interop and is completing isolated GGUF CLI build/artifact upload. Patch 123 remains pending until this exact-SHA Reliability run completes successfully and its artifact is inspected.
+
+
+## Patch 123 validation closure — exact-SHA pair and artifacts passed — 2026-12-27 21:30 CET
+
+- Patch 123 source checkpoint `5e136d1ed22a0db963f0f727416c02983f6768e4` is now **validated**. Exact-SHA Reliability #52162126366 and Build Examples #52162126334 both completed SUCCESS on this same SHA.
+- Reliability jobs: Windows `161297273588` SUCCESS; portable ASan/UBSan `161297273956` SUCCESS. The Windows job passed exact event-SHA checkout, cumulative patch replay/source parity (including generated Patch 123), serializer/DTW tests, ATL module/CComObject tests (including the new headless success/failure/cancellation/lifetime tests), shader compilation, WebView2/editor validation, app and managed interop builds, classic Vulkan CLI, and transcribe.cpp/GGUF Vulkan CLI.
+- Build Examples job `161297273521` SUCCESS. Main app and examples built; both Vulkan CLIs built; release ZIPs and checksums were produced and verified.
+- Reliability binary artifact `WhisperDesktop-test-x64`, ID `17998320043`, size 39,600,386 bytes, SHA-256 `ce469b804b0d6e6077a5e65b833483cfbd702e4a8c22edd6c4e1cc263f0ca505`. Its 15 entries contain exactly the three approved executables, `engines.manifest`, ONNX runtime DLLs and Silero VAD. Manifest hashes match classic CLI `c3f32baaa6d81573af13c52dc106c0ec10e53dc7cad22efa877843ec5c1d7176` and GGUF CLI `0d2918e50512eccca4f2b08a313907513672d2c124099f32c6313b5f18617e9d`. Silero is 2,327,524 bytes, SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`. `WhisperDesktop.exe` SHA-256 `cece49913da281029daf420b0f74b9e3b3799cc9d89a9e004f95e4177093b878`, FileVersion/ProductVersion `1.0.0.0`.
+- Reliability artifact scan found no `.bin`/ `.gguf` model weights, CrispASR or Parakeet payloads. Exactly three executables: `WhisperDesktop.exe`, `vulkan/whisper-cli.exe`, `gguf-vulkan/transcribe-cli.exe`.
+- Build Examples release artifact `WhisperDesktop-release-x64`, ID `17998010123`, size 39,745,786 bytes, outer SHA-256 `d73e595e4ecff33e38e9a9311b729a1db196d71bce72728765bd0cbab8235fbf`. It contains `WhisperDesktop.zip`, `main.zip`, and `SHA256SUMS.txt`; independently computed hashes match the checksum file: app ZIP 39,856,996 bytes / `10d45b3e32178ad40317573d124cd7615e9dec47f55da4d39a7cb9bdebb5b7d2`; main ZIP 504,180 bytes / `2f34244ca8e06cb242c55ed08b2a3f2a7f38d0e1d900998f32aef15d2898343f`. The app ZIP has 15 entries, both Vulkan CLIs, `engines.manifest`, required ONNX DLLs and Silero VAD; no Whisper weights, CrispASR or Parakeet. Both CLI hashes and the VAD hash match their contents.
+- Source artifact `WhisperDesktop-test-source`, ID `17997124031`, size 14,617,784 bytes, SHA-256 `e41b5a371c1a51747d0ac3826457bca270f51af8fd79bfbb7c58a78a233910b1`. Its inner source ZIP contains 913 entries including `HeadlessTranscriptionJobExecution.h` and `patches/123-headless-job-execution.patch`.
+- Product-version audit: current `master` head is `b90dbff945b284460d75eb6087b29cd55e5d868c`; `Examples/WhisperDesktop/WhisperDesktop.rc` on master declares FileVersion/ProductVersion `1.0.0.0`. Tag `v1.0.0` points to clean-build baseline `080e7e1037a3e5d322adf462a57e1cfe57c4da1f`. Master was not modified.
+- Historical Patch 122 failures and corrections remain recorded above; Patch 123 introduced no CI failures. Patch 123 is complete, but **92C is not complete**: the actual `wWinMain` headless command-line path, saved-setting/model resolution, progress/result/error reporting and deterministic exit codes are still outstanding. Patch 123 provides the reusable no-dialog job composition and regression proof, not the application startup integration.
+- Next milestone: Patch 124 integrates the existing `HeadlessJobRequest` parser into `wWinMain`, adds headless AppState startup without UI controls/MessageBox, maps saved language/translate/output format/VAD/audio-verification/engine/Vulkan settings, adds explicit `formatSpecified`/`translateSpecified`, canonical Windows path checks, progress/stage JSON events, Ctrl+C cancellation and deterministic exit codes. Add parser, publication/empty-output, cancellation and CLI help smoke tests. Ensure the coordinator transitions Preparing→Running before callbacks; the runner remains sole owner of beginCommit/finishJob.
