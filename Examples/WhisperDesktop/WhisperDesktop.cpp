@@ -8,6 +8,8 @@
 #include <shellapi.h>
 #include <vector>
 
+using namespace WhisperDesktop;
+
 namespace
 {
 	// CComObject<T> locks the ATL module during construction and unlocks it on release.

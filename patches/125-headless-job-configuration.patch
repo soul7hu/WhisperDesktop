@@ -2,3 +2,5 @@ diff --git a/Examples/WhisperDesktop/HeadlessJobConfiguration.h b/Examples/Whisp
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
+diff --git a/Examples/WhisperDesktop/HeadlessCommandLineHost.h b/Examples/WhisperDesktop/HeadlessCommandLineHost.h
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.cpp b/Examples/WhisperDesktop/WhisperDesktop.cpp

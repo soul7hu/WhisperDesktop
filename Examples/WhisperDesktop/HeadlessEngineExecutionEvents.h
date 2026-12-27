@@ -2,7 +2,9 @@
 
 // Machine-readable JSON Lines event sink. Output is best-effort and must never
 // change transcription HRESULTs or cancellation/commit ordering.
+#ifdef _WIN32
 #include <Windows.h>
+#endif
 #include <algorithm>
 #include <cstdint>
 #include <mutex>
@@ -37,6 +39,7 @@ namespace WhisperDesktop
 		static std::string utf8( const std::wstring& value )
 		{
 			if( value.empty() ) return {};
+#ifdef _WIN32
 			const int count = WideCharToMultiByte( CP_UTF8, 0, value.data(),
 				static_cast<int>( value.size() ), nullptr, 0, nullptr, nullptr );
 			if( count <= 0 ) return {};
@@ -44,18 +47,27 @@ namespace WhisperDesktop
 			if( WideCharToMultiByte( CP_UTF8, 0, value.data(), static_cast<int>( value.size() ),
 				result.data(), count, nullptr, nullptr ) != count ) return {};
 			return result;
+#else
+			std::string result;
+			result.reserve( value.size() );
+			for( wchar_t ch : value ) result += ch >= 0 && ch <= 0x7F ? static_cast<char>( ch ) : '?';
+			return result;
+#endif
 		}
-
 	public:
 		static bool attachParentConsole() noexcept
 		{
+#ifdef _WIN32
 			if( !AttachConsole( ATTACH_PARENT_PROCESS ) && GetLastError() != ERROR_ACCESS_DENIED ) return false;
 			const HANDLE handle = GetStdHandle( STD_OUTPUT_HANDLE );
 			return handle != nullptr && handle != INVALID_HANDLE_VALUE;
+#else
+			return false;
+#endif
 		}
-
 		static bool writeLine( const std::string& value ) noexcept
 		{
+#ifdef _WIN32
 			try
 			{
 				std::lock_guard<std::mutex> lock( mutex() );
@@ -74,8 +86,11 @@ namespace WhisperDesktop
 				return true;
 			}
 			catch( ... ) { return false; }
+#else
+			(void)value;
+			return false;
+#endif
 		}
-
 		static void emitError( std::int32_t code, const std::wstring& message ) noexcept
 		{
 			try { writeLine( "{\"type\":\"error\",\"code\":" + std::to_string( code ) +

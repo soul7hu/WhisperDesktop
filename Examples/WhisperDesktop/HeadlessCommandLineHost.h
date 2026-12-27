@@ -86,7 +86,7 @@ namespace WhisperDesktop
 				const bool builtin = request.engineSpecified
 					? request.engine == HeadlessJob::Engine::BuiltinWhisper
 					: resolveWhisperEngineChoice( saved.engineChoice, saved.rememberedWhisperEngineChoice,
-						saved.legacyVulkanEnabled ) == EngineChoice::BuiltinWhisper;
+						saved.legacyVulkanEnabled ) == static_cast<std::uint32_t>( EngineChoice::BuiltinWhisper );
 				if( builtin && !request.modelPathOverride.empty() )
 				{
 					appState.source.path = request.modelPathOverride.c_str();
