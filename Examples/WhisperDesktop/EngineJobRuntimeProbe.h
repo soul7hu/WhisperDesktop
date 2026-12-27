@@ -1,0 +1,138 @@
+#pragma once
+
+// WTL-free runtime facts and packaged Vulkan engine probing for one transcription job.
+
+#include <Windows.h>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "EngineExecutionContext.h"
+#include "WindowsEngineBinaryLocator.h"
+
+namespace WhisperDesktop
+{
+	class EngineJobRuntimeProbe final
+	{
+	public:
+		struct Services
+		{
+			std::function<ModelFormat( const std::wstring& )> inspectModelFormat;
+			std::function<bool( EngineBackend::EngineFamily, std::wstring& )> findEngine;
+		};
+
+		struct Result
+		{
+			EngineExecutionRuntimeFacts facts;
+			std::wstring vulkanSkipReason;
+		};
+
+		static ModelFormat inspectModelFormat( const wchar_t* path ) noexcept
+		{
+			if( path == nullptr || *path == L'\0' )
+				return ModelFormat::Unknown;
+
+			struct FileHandle
+			{
+				HANDLE value = INVALID_HANDLE_VALUE;
+				~FileHandle() { if( value != INVALID_HANDLE_VALUE ) CloseHandle( value ); }
+			} file;
+			file.value = CreateFileW( path, GENERIC_READ, FILE_SHARE_READ, nullptr,
+				OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr );
+			if( file.value == INVALID_HANDLE_VALUE )
+				return ModelFormat::Unknown;
+
+			DWORD magic = 0, bytesRead = 0;
+			if( !ReadFile( file.value, &magic, sizeof( magic ), &bytesRead, nullptr ) ||
+				bytesRead != sizeof( magic ) )
+				return ModelFormat::Unknown;
+			if( magic == 0x67676d6c )
+				return ModelFormat::ClassicGgml;
+			if( magic == 0x46554747 )
+				return ModelFormat::Gguf;
+			return ModelFormat::Unknown;
+		}
+
+		static ModelFormat inspectModelFormat( const std::wstring& path ) noexcept
+		{
+			return inspectModelFormat( path.c_str() );
+		}
+
+		static bool requestsVulkan( const EngineExecutionConfiguration& configuration ) noexcept
+		{
+			return configuration.useVulkan ||
+				configuration.engineChoice == EngineChoice::AutoVulkan ||
+				configuration.engineChoice == EngineChoice::WhisperCppVulkan ||
+				configuration.engineChoice == EngineChoice::TranscribeCppVulkan;
+		}
+
+		static std::wstring currentApplicationDirectory()
+		{
+			std::vector<wchar_t> modulePath( 32768 );
+			const DWORD pathLength = GetModuleFileNameW(
+				nullptr, modulePath.data(), static_cast<DWORD>( modulePath.size() ) );
+			if( pathLength == 0 || pathLength >= modulePath.size() )
+				return {};
+
+			const std::wstring fullPath( modulePath.data(), pathLength );
+			const std::size_t separator = fullPath.find_last_of( L"\\/" );
+			if( separator == std::wstring::npos )
+				return {};
+			return fullPath.substr( 0, separator + 1 );
+		}
+
+		static Services makeWindowsServices()
+		{
+			const std::wstring directory = currentApplicationDirectory();
+			Services services;
+			services.inspectModelFormat = []( const std::wstring& path )
+			{
+				return inspectModelFormat( path );
+			};
+			services.findEngine = [directory](
+				EngineBackend::EngineFamily family, std::wstring& reason )
+			{
+				std::wstring executablePath;
+				return WindowsEngineBinaryLocator::findInDirectory(
+					directory, family, EngineBackend::ComputeBackend::Vulkan,
+					EngineBackend::TargetPlatform::Windows, executablePath, reason );
+			};
+			return services;
+		}
+
+		static Result probe(
+			const EngineExecutionConfiguration& configuration,
+			bool durationKnown,
+			std::int64_t durationTicks,
+			const Services& services )
+		{
+			Result result;
+			result.facts.durationKnown = durationKnown && durationTicks >= 0;
+			result.facts.durationTicks = result.facts.durationKnown
+				? static_cast<std::uint64_t>( durationTicks ) : 0;
+
+			if( !requestsVulkan( configuration ) )
+				return result;
+
+			if( services.inspectModelFormat )
+				result.facts.modelFormat = services.inspectModelFormat( configuration.modelPath );
+
+			std::wstring classicReason, ggufReason;
+			if( services.findEngine )
+			{
+				result.facts.hasClassicVulkan = services.findEngine(
+					EngineBackend::EngineFamily::WhisperCpp, classicReason );
+				result.facts.hasGgufVulkan = services.findEngine(
+					EngineBackend::EngineFamily::TranscribeCpp, ggufReason );
+			}
+
+			if( result.facts.modelFormat == ModelFormat::Gguf && !ggufReason.empty() )
+				result.vulkanSkipReason = std::move( ggufReason );
+			else if( result.facts.modelFormat == ModelFormat::ClassicGgml && !classicReason.empty() )
+				result.vulkanSkipReason = std::move( classicReason );
+			return result;
+		}
+	};
+}

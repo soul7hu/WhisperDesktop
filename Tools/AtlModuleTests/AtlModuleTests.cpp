@@ -29,6 +29,7 @@
 #include "../../Examples/WhisperDesktop/VulkanJobServices.h"
 #include "../../Examples/WhisperDesktop/VulkanJobExecutor.h"
 #include "../../Examples/WhisperDesktop/VulkanJobExecutionHost.h"
+#include "../../Examples/WhisperDesktop/EngineJobRuntimeProbe.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioPreparation.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioInputHost.h"
 #include "../../Examples/WhisperDesktop/TranscriptionReviewHost.h"
@@ -2277,6 +2278,102 @@ void testBuiltinWhisperExecutionHost()
 	CHECK( BuiltinWhisperExecutionHost::utf8ToWide( "ready" ) == L"ready" );
 }
 
+void testEngineJobRuntimeProbe( const TempDirectory& temp )
+{
+	using namespace WhisperDesktop;
+
+	const std::uint32_t classicMagic = 0x67676d6c;
+	const std::uint32_t ggufMagic = 0x46554747;
+	const std::uint32_t unknownMagic = 0x12345678;
+	CHECK( writeFile( temp.file( L"probe-classic-model.bin" ),
+		std::string( reinterpret_cast<const char*>( &classicMagic ), sizeof( classicMagic ) ) ) );
+	CHECK( writeFile( temp.file( L"probe-gguf-model.gguf" ),
+		std::string( reinterpret_cast<const char*>( &ggufMagic ), sizeof( ggufMagic ) ) ) );
+	CHECK( writeFile( temp.file( L"probe-unknown-model.bin" ),
+		std::string( reinterpret_cast<const char*>( &unknownMagic ), sizeof( unknownMagic ) ) ) );
+	CHECK( writeFile( temp.file( L"probe-truncated-model.bin" ), std::string( 1, 'x' ) ) );
+	CHECK( EngineJobRuntimeProbe::inspectModelFormat(
+		temp.file( L"probe-classic-model.bin" ) ) == ModelFormat::ClassicGgml );
+	CHECK( EngineJobRuntimeProbe::inspectModelFormat(
+		temp.file( L"probe-gguf-model.gguf" ) ) == ModelFormat::Gguf );
+	CHECK( EngineJobRuntimeProbe::inspectModelFormat(
+		temp.file( L"probe-unknown-model.bin" ) ) == ModelFormat::Unknown );
+	CHECK( EngineJobRuntimeProbe::inspectModelFormat(
+		temp.file( L"probe-truncated-model.bin" ) ) == ModelFormat::Unknown );
+	CHECK( EngineJobRuntimeProbe::inspectModelFormat(
+		temp.file( L"missing-model.bin" ) ) == ModelFormat::Unknown );
+
+	EngineExecutionConfiguration configuration;
+	configuration.engineChoice = EngineChoice::AutoVulkan;
+	configuration.modelPath = L"models\\demo.gguf";
+	ModelFormat detectedFormat = ModelFormat::Gguf;
+	int inspectCalls = 0;
+	std::vector<EngineBackend::EngineFamily> probedFamilies;
+	EngineJobRuntimeProbe::Services services;
+	services.inspectModelFormat = [&]( const std::wstring& path )
+	{
+		++inspectCalls;
+		CHECK( path == configuration.modelPath );
+		return detectedFormat;
+	};
+	services.findEngine = [&]( EngineBackend::EngineFamily family, std::wstring& reason )
+	{
+		probedFamilies.push_back( family );
+		if( family == EngineBackend::EngineFamily::WhisperCpp )
+		{
+			reason = L"classic engine manifest mismatch";
+			return false;
+		}
+		reason = L"GGUF engine manifest mismatch";
+		return false;
+	};
+
+	constexpr std::int64_t durationTicks = 987654321;
+	const auto gguf = EngineJobRuntimeProbe::probe(
+		configuration, true, durationTicks, services );
+	CHECK( gguf.facts.durationKnown );
+	CHECK( gguf.facts.durationTicks == static_cast<std::uint64_t>( durationTicks ) );
+	CHECK( gguf.facts.modelFormat == ModelFormat::Gguf );
+	CHECK( !gguf.facts.hasClassicVulkan && !gguf.facts.hasGgufVulkan );
+	CHECK( gguf.vulkanSkipReason == L"GGUF engine manifest mismatch" );
+	CHECK( inspectCalls == 1 );
+	CHECK( probedFamilies.size() == 2 );
+	CHECK( probedFamilies[0] == EngineBackend::EngineFamily::WhisperCpp );
+	CHECK( probedFamilies[1] == EngineBackend::EngineFamily::TranscribeCpp );
+
+	detectedFormat = ModelFormat::ClassicGgml;
+	const auto classic = EngineJobRuntimeProbe::probe(
+		configuration, true, durationTicks, services );
+	CHECK( classic.facts.modelFormat == ModelFormat::ClassicGgml );
+	CHECK( classic.vulkanSkipReason == L"classic engine manifest mismatch" );
+	CHECK( inspectCalls == 2 && probedFamilies.size() == 4 );
+
+	// A failed duration query or a negative duration remains unknown, while the
+	// progress callback retains its separate raw-duration policy in the adapter.
+	const auto unknownDuration = EngineJobRuntimeProbe::probe(
+		configuration, false, durationTicks, services );
+	CHECK( !unknownDuration.facts.durationKnown && unknownDuration.facts.durationTicks == 0 );
+	const auto negativeDuration = EngineJobRuntimeProbe::probe(
+		configuration, true, -1, services );
+	CHECK( !negativeDuration.facts.durationKnown && negativeDuration.facts.durationTicks == 0 );
+
+	// A non-Vulkan job must not inspect the model format or probe either CLI.
+	configuration.engineChoice = EngineChoice::BuiltinWhisper;
+	configuration.useVulkan = false;
+	const int previousInspectCalls = inspectCalls;
+	const std::size_t previousEngineCalls = probedFamilies.size();
+	const auto builtin = EngineJobRuntimeProbe::probe(
+		configuration, true, durationTicks, services );
+	CHECK( builtin.facts.durationKnown && builtin.facts.durationTicks == static_cast<std::uint64_t>( durationTicks ) );
+	CHECK( builtin.facts.modelFormat == ModelFormat::Unknown );
+	CHECK( inspectCalls == previousInspectCalls && probedFamilies.size() == previousEngineCalls );
+	CHECK( !EngineJobRuntimeProbe::requestsVulkan( configuration ) );
+
+	configuration.useVulkan = true;
+	CHECK( EngineJobRuntimeProbe::requestsVulkan( configuration ) );
+}
+
+
 void testVulkanJobExecutionHost()
 {
 	using namespace WhisperDesktop;
@@ -3300,6 +3397,7 @@ int main( int argc, char** argv )
 		testVulkanJobContext();
 		testBuiltinWhisperExecutionHost();
 		testVulkanJobExecutionHost();
+		testEngineJobRuntimeProbe( temp );
 		testVulkanJobServices( temp );
 		testVulkanJobExecutorExecutionGate();
 		testVulkanJobExecutorPreflight( temp );

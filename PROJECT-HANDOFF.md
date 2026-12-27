@@ -4,7 +4,7 @@
 
 - Repository: `soul7hu/WhisperDesktop`
 - Branch: `test/reliability-patches`
-- Latest source-code checkpoint: the live branch tip contains Patch 112's Vulkan request/execution host and the corresponding handoff update; exact SHA is captured in the Patch 112 CI closeout. The branch retains Patch 110 job-context composition and validated Patch 111 built-in Whisper execution-host extraction; re-fetch the live ref before editing.
+- Latest validated source checkpoint: `6b16f60d6b846847c3a00b1a4ac286a3dc18e4f0` (Patch 112 exact-SHA pair passed). Patch 113 runtime-probe extraction is the current implementation slice; re-fetch the live ref before editing. The branch retains Patch 110 job-context composition and CI-validated Patch 111 built-in Whisper execution-host extraction.
 - The source branch retains all ancestors from `b3dbc971...` and `b17a3a70...`; do not reset, snapshot-rebuild or cherry-pick only the newest patch.
 
 ## Read before work
@@ -56,11 +56,12 @@ Inspect job-level conclusions and logs. Do not count an in-progress run, sanitiz
 
 ## Next implementation order
 
-1. Finish and inspect the active exact-SHA pairs and release artifact from the mandatory-engine workflow.
-2. Close SubRipWords after a successful cumulative exact-SHA pair includes the explicit real-tab regression.
-3. Extract Media Foundation audio-reader/WAV writing and temporary WAV ownership from `TranscribeDlg` into WTL-free backend services. Preserve PCM reuse, reader reopen policy, cancellation and progress.
-4. Continue moving audio verification, review/report persistence and transcript output behind owned host contracts. Preserve COM references, event sinks, callback lifetime and output transaction arbitration.
-5. Only then reconsider 92C headless startup.
+1. Patch 112 is validated on exact SHA `6b16f60d6b846847c3a00b1a4ac286a3dc18e4f0`; preserve its paired CI and package evidence below.
+2. Patch 113 extracts WTL-free model-format and packaged Vulkan-engine runtime probing from `TranscribeDlg::transcribe`; validate its fake-service decisions and real model-header inspection through ATL tests.
+3. Then split the dialog-capturing engine/service adapter and event sink from execution services, preserving job ID, cancellation token, COM/audio ownership and UI callback lifetime.
+4. Move audio verification, review/report persistence and transcript-result publication behind owned host contracts. Preserve audit warnings, fallback ordering and `OutputTransaction` arbitration.
+5. Only after the full invoked graph is WTL-independent should 92C headless startup and 92D end-to-end integration validation proceed.
+6. Keep model manager, CUDA selective DLL loading, package/release checks, Explorer queue, physical GPU/audio tests and all other roadmap items pending until individually implemented and evidenced.
 
 ## Product constraints
 
@@ -593,7 +594,7 @@ The canonical full plan remains in `ARCHITECTURE-OVERHAUL.md`; this ledger is th
 - This validates Patch 111's source integration and the cumulative replay/build/package gates. It does not establish real-device GPU inference, real-audio quality, CUDA support or manual Explorer acceptance.
 
 
-## Patch 112 — WTL-free Vulkan request/execution host — implemented; CI pending
+## Patch 112 — WTL-free Vulkan request/execution host — validated on exact SHA 6b16f60d6b846847c3a00b1a4ac286a3dc18e4f0
 
 - Added `VulkanJobExecutionHost.h` as a narrow WTL-free adapter around the existing `VulkanJobExecutor`. It owns the `EngineExecutionConfiguration` to request mapping, output-format mapping and `detectSileroSpeech` service callback wiring, then delegates execution to `VulkanJobExecutor::run` unchanged.
 - Removed `TranscribeDlg::transcribeVulkan` and its declaration. `EngineJobServicesAdapter::runVulkan` retains the active-context and format guards, builds the request from the immutable job configuration plus borrowed reader/PCM references, invokes the new host, and performs only the existing neutral-result-to-UI mapping.
@@ -602,7 +603,34 @@ The canonical full plan remains in `ARCHITECTURE-OVERHAUL.md`; this ledger is th
 - Added Patch 112 path manifest and cumulative Reliability replay step after Patch 111. Reliability and Build Examples exact-SHA validation is pending. No real model, physical GPU or audio acceptance is implied.
 
 
-## Patch 112 follow-up — metadata line-ending normalization
+## Patch 112 follow-up — metadata line-ending normalization and exact-SHA acceptance
 
-- Post-commit review found that the newly inserted entries in `WhisperDesktop.vcxproj.filters` and `patches/expected-files.txt` used LF inside files whose established convention is CRLF. Both files are now consistently CRLF; this is a formatting-only correction with no semantic source change.
-- Reliability and Build Examples runs on the original Patch 112 commit remain immutable and are being tracked separately. The follow-up branch tip is the corrected source checkpoint; its own exact-SHA pair is the acceptance gate before Patch 112 is marked validated.
+- Post-commit review found that the new entries in `WhisperDesktop.vcxproj.filters` and `patches/expected-files.txt` initially used LF inside files whose established convention is CRLF. Commit `6b16f60d6b846847c3a00b1a4ac286a3dc18e4f0` normalizes both files to CRLF; this is formatting-only and does not change application behavior.
+- The parent implementation commit `3918426762b397ba888353a9a9bdeb0eaf565926` passed Reliability [#52088697630](https://github.com/soul7hu/WhisperDesktop/actions/runs/52088697630) and Build Examples [#52088697650](https://github.com/soul7hu/WhisperDesktop/actions/runs/52088697650).
+- The corrected live branch tip `6b16f60d6b846847c3a00b1a4ac286a3dc18e4f0` passed Reliability [#52088939230](https://github.com/soul7hu/WhisperDesktop/actions/runs/52088939230) and Build Examples [#52088939245](https://github.com/soul7hu/WhisperDesktop/actions/runs/52088939245). The Reliability Windows job completed all 33 steps and its portable ASan/UBSan job passed; Build Examples completed all 22 steps, including both approved Vulkan CLI builds and release packaging.
+- Release artifact `WhisperDesktop-release-x64` (artifact ID `17968313416`, 39,735,552 bytes) was downloaded and inspected. It contains `WhisperDesktop.zip`, `main.zip` and `SHA256SUMS.txt`; the checksum file matches the actual nested ZIP bytes. `WhisperDesktop.zip` contains 15 entries, including the built-in app, classic Vulkan CLI, GGUF Vulkan CLI, required Silero VAD and `engines.manifest`. Both CLI hashes match the manifest; Silero SHA-256 is `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`. No `.bin`/`.gguf` model weights or CrispASR binary is present.
+- The outer release artifact SHA-256 is `5913d8a9bc7b8306ac9aaa7f34c1ce87697834518a9bf034a1b6e3a0910efc55`; nested `WhisperDesktop.zip` SHA-256 is `006da61a8c0cef551132c999e79bdae001c1676a13e14e0531d5f2d95f93f96f`; nested `main.zip` SHA-256 is `1ad3e41352affafa1044b7355ed2028f5efb587a2dc03a54b08c9ccb5c1b770c`.
+- Patch 112 is validated. CI proves compilation, tests, engine CLI builds and package contents; it does not prove physical GPU inference or real-audio quality.
+
+
+## Patch 112 — exact-SHA validation closeout — 2026-12-27
+
+- Patch 112 is **validated**. Implementation source commit: `3918426762b397ba888353a9a9bdeb0eaf565926`; metadata line-ending correction: `6b16f60d6b846847c3a00b1a4ac286a3dc18e4f0`.
+- Parent exact-SHA pair passed: Reliability [#52088697630](https://github.com/soul7hu/WhisperDesktop/actions/runs/52088697630) and Build Examples [#52088697650](https://github.com/soul7hu/WhisperDesktop/actions/runs/52088697650), both on `3918426762b397ba888353a9a9bdeb0eaf565926`.
+- Latest corrected exact-SHA pair passed: Reliability [#52088939230](https://github.com/soul7hu/WhisperDesktop/actions/runs/52088939230) and Build Examples [#52088939245](https://github.com/soul7hu/WhisperDesktop/actions/runs/52088939245), both on `6b16f60d6b846847c3a00b1a4ac286a3dc18e4f0`. Reliability Windows job `161062849910` passed all 33 steps, including cumulative Patch 112 replay/parity, serializer smoke, both DTW suites, ATL/CComObject tests, app/interop build and both optional Vulkan CLI builds. Portable job `161062850348` passed all sanitizer tests. Build Examples job `161062849953` passed all 22 steps, including app, classic Vulkan, GGUF Vulkan, binary collection and release ZIP verification/upload.
+- Reliability artifacts: `WhisperDesktop-test-source` ID `17968388356` (14,529,012 bytes), `WhisperDesktop-test-x64` ID `17968178589` (39,590,342 bytes), and Patch 88 preparation evidence ID `17967857905`.
+- Build Examples release artifact: `WhisperDesktop-release-x64` ID `17968313416` (39,735,552 bytes). The outer artifact SHA-256 is `5913d8a9bc7b8306ac9aaa7f34c1ce87697834518a9bf034a1b6e3a0910efc55`. Its nested `WhisperDesktop.zip` SHA-256 is `006da61a8c0cef551132c999e79bdae001c1676a13e14e0531d5f2d95f93f96f`; `main.zip` SHA-256 is `1ad3e41352affafa1044b7355ed2028f5efb587a2dc03a54b08c9ccb5c1b770c`. Both values match `SHA256SUMS.txt`.
+- The nested application ZIP contains 15 entries. `vulkan/whisper-cli.exe` SHA-256 `9add4f7b30fdd39ec08e72a1e795d57829a68470b1c2f6c739c074a9cdf090da` and `gguf-vulkan/transcribe-cli.exe` SHA-256 `86b8728a14acebe2c50775a4fb1e986053ed2510fc4aa964a1bcd311ee5483eb` match `engines.manifest`. `silero_vad.onnx` SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3` matches the pinned v6.2.1 source. No Whisper `.bin`/`.gguf` weights or CrispASR binary is present.
+- This validates the Patch 112 code, cumulative replay, Windows/portable tests, three-engine build and package contents. It does not establish physical GPU inference, real-audio quality or CUDA runtime discovery.
+
+## Patch 113 — WTL-free engine runtime probe — implemented; CI pending
+
+- Added `EngineJobRuntimeProbe.h` as a WTL-free owner of the per-job runtime facts previously assembled inside `TranscribeDlg::transcribe`: model header format, classic whisper.cpp Vulkan availability, transcribe.cpp/GGUF Vulkan availability, selected-engine verification reason, and duration-known/ticks facts.
+- The Windows services use the existing `WindowsEngineBinaryLocator` and `WindowsEngineManifest` verification path. The probe does not invent a second locator or bypass manifest hash verification. The existing UI `findVulkanEngine` path remains for readiness/preflight UI; the shared model-format inspector delegates to the WTL-free implementation.
+- `TranscribeDlg::transcribe` retains the Media Foundation duration query and progress update, then passes the immutable configuration, duration facts and WTL-free services to the probe. `EngineJobHost` receives the same `EngineExecutionRuntimeFacts`; selected model-format-specific reason text is mapped to the existing UI field. No planning, fallback, cancellation or engine policy changes are intended.
+- ATL tests cover GGML/GGUF/unknown/truncated/missing model headers, both engine-family probe calls, format-specific verification-reason selection, non-Vulkan short-circuiting, explicit `useVulkan`, and known/unknown/negative duration behavior. CI validation is pending.
+
+
+## Patch 113 source boundary
+
+The next source host is `EngineJobRuntimeProbe.h`. It must remain WTL-free and reuse `WindowsEngineBinaryLocator` plus `WindowsEngineManifest`; do not add another engine locator or weaken package-hash verification. `TranscribeDlg::transcribe` remains responsible for opening the reader/full PCM and asking Media Foundation for duration, but runtime facts are now prepared by the probe before `EngineJobHost::run`. Preserve the exact duration-known rule, raw progress tick behavior, selected-format verification reason, and no-probe behavior for non-Vulkan jobs. After this slice, continue service/event-sink decoupling and the review/output host boundary; 92C remains blocked.

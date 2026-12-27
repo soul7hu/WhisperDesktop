@@ -27,6 +27,7 @@
 #include "VulkanJobServices.h"
 #include "VulkanJobExecutor.h"
 #include "VulkanJobExecutionHost.h"
+#include "EngineJobRuntimeProbe.h"
 #include "VulkanAudioPreparation.h"
 #include "VulkanAudioInputHost.h"
 #include "TranscriptionReviewHost.h"
@@ -134,16 +135,7 @@ enum : WPARAM
 
 static WhisperDesktop::ModelFormat inspectWhisperModelFormat( const CString& path ) noexcept
 {
-	CAtlFile file;
-	DWORD magic = 0, got = 0;
-	if( FAILED( file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING ) ) ||
-		FAILED( file.Read( &magic, sizeof( magic ), got ) ) || got != sizeof( magic ) )
-		return WhisperDesktop::ModelFormat::Unknown;
-	if( magic == 0x67676d6c )
-		return WhisperDesktop::ModelFormat::ClassicGgml;
-	if( magic == 0x46554747 )
-		return WhisperDesktop::ModelFormat::Gguf;
-	return WhisperDesktop::ModelFormat::Unknown;
+	return WhisperDesktop::EngineJobRuntimeProbe::inspectModelFormat( path.GetString() );
 }
 
 
@@ -3460,28 +3452,18 @@ HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanE
 
 	transcribeArgs.resultFlags = eResultFlags::Timestamps | eResultFlags::Tokens;
 
-	WhisperDesktop::EngineExecutionRuntimeFacts runtimeFacts;
 	int64_t durationTicks = 0;
 	const HRESULT durationHr = reader->getDuration( durationTicks );
-	runtimeFacts.durationKnown = SUCCEEDED( durationHr ) && durationTicks >= 0;
-	runtimeFacts.durationTicks = runtimeFacts.durationKnown ? static_cast<std::uint64_t>( durationTicks ) : 0;
+	const bool durationKnown = SUCCEEDED( durationHr ) && durationTicks >= 0;
 	jobServices.setProgressTicks( durationTicks >= 0 ? static_cast<std::uint64_t>( durationTicks ) : 0 );
-	const bool requestsVulkan = configuration.useVulkan ||
-		configuration.engineChoice == WhisperDesktop::EngineChoice::AutoVulkan ||
-		configuration.engineChoice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
-		configuration.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppVulkan;
-	if( requestsVulkan )
-	{
-		const CString modelPath( configuration.modelPath.c_str() );
-		runtimeFacts.modelFormat = inspectWhisperModelFormat( modelPath );
-		CString classicVulkanExe, ggufVulkanExe, classicReason, ggufReason;
-		runtimeFacts.hasClassicVulkan = findVulkanEngine( classicVulkanExe, false, &classicReason );
-		runtimeFacts.hasGgufVulkan = findVulkanEngine( ggufVulkanExe, true, &ggufReason );
-		if( runtimeFacts.modelFormat == WhisperDesktop::ModelFormat::Gguf && !ggufReason.IsEmpty() )
-			transcribeArgs.vulkanSkipReason = ggufReason;
-		else if( runtimeFacts.modelFormat == WhisperDesktop::ModelFormat::ClassicGgml && !classicReason.IsEmpty() )
-			transcribeArgs.vulkanSkipReason = classicReason;
-	}
+	const auto runtimeServices = WhisperDesktop::EngineJobRuntimeProbe::requestsVulkan( configuration )
+		? WhisperDesktop::EngineJobRuntimeProbe::makeWindowsServices()
+		: WhisperDesktop::EngineJobRuntimeProbe::Services{};
+	const auto runtimeProbe = WhisperDesktop::EngineJobRuntimeProbe::probe(
+		configuration, durationKnown, durationTicks, runtimeServices );
+	const auto& runtimeFacts = runtimeProbe.facts;
+	if( !runtimeProbe.vulkanSkipReason.empty() )
+		transcribeArgs.vulkanSkipReason = runtimeProbe.vulkanSkipReason.c_str();
 	EngineJobServicesAdapter engineServices(
 		*this, reader, fullBuffer, outputFile, format, durationTicks,
 		vulkanExecutionHost, jobServices, configuration );
