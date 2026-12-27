@@ -21,7 +21,7 @@ namespace WhisperDesktop
 	class ITranscriptionJobExecutionObserver
 	{
 	public:
-		virtual void onPrepared( EngineJobExecutionHost::Prepared& prepared ) = 0;
+		virtual void onPrepared( const EngineJobExecutionHost::Prepared& prepared ) = 0;
 		virtual void onPreparationFailed( HRESULT status ) = 0;
 		virtual void onExecutionResult( const EngineJobExecutionHost::Result& result, std::size_t outputUnits ) = 0;
 		virtual void onExecutionException( HRESULT status, const wchar_t* message ) = 0;

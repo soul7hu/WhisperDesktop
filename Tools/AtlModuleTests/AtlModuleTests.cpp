@@ -2665,7 +2665,7 @@ void testTranscriptionJobExecutionServices()
 		std::size_t units=0;
 		void onPlanned( const EnginePlan& ) override { ++planned; }
 		void onEngineResult( const EngineJobUiResult& ) override { }
-		void onPrepared( EngineJobExecutionHost::Prepared& ) override { ++prepared; }
+		void onPrepared( const EngineJobExecutionHost::Prepared& ) override { ++prepared; }
 		void onPreparationFailed( HRESULT hr ) override { ++prepFailed; prepStatus=hr; }
 		void onExecutionResult( const EngineJobExecutionHost::Result& r, std::size_t n ) override { ++results; last=r; units=n; }
 		void onExecutionException( HRESULT, const wchar_t* ) override { }
