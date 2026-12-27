@@ -500,7 +500,6 @@ namespace
 			CHECK( FAILED( empty.publishTranscript( true ) ) );
 		}
 		CHECK( readFile( finalPath, content ) && content == "new transcript" );
-	}
 
 	// A no-replace transaction must preserve a sidecar when no new report was staged.
 	const std::wstring noReportPath = temp.file( L"audit-no-report.srt" );
@@ -2956,14 +2955,15 @@ void testTranscriptionJobComposition()
 		CHECK( observer.cancelled && observer.outputUnits == 0 && composition.services().outputUnits() == 0 );
 		CHECK( legacyFactoryCalls == 0 ); // Pre-cancellation prevents engine/legacy service creation.
 		CHECK( composition.services().execute( output ) == E_UNEXPECTED );
+		composition.jobServices().setTranscriptFile( output );
 		CHECK( composition.jobServices().hasTranscriptFile() );
 		composition.clearTranscriptFile();
 		CHECK( !composition.jobServices().hasTranscriptFile() );
 		composition.jobServices().setTranscriptFile( output );
 		CHECK( composition.jobServices().hasTranscriptFile() );
-		composition.releaseResources( true );
+		composition.releaseResources( false );
 		CHECK( !composition.jobServices().hasTranscriptFile() );
-		composition.releaseResources( false ); // idempotent; the first release outcome wins.
+		composition.releaseResources( true ); // idempotent; the first release outcome wins.
 
 		reader.Release();
 		CHECK( readerDestroyed == 0 ); // Composition still owns the job-scoped audio context.

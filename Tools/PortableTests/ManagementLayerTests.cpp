@@ -19,6 +19,7 @@
 #include "../../Examples/WhisperDesktop/ModelCatalogue.h"
 #include "../../Examples/WhisperDesktop/ModelDownloadPolicy.h"
 #include "../../Examples/WhisperDesktop/LocalModelImportPolicy.h"
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <initializer_list>
