@@ -10,13 +10,14 @@ This file is the required starting point for every WhisperDesktop overhaul sessi
 
 A paired pass means Reliability and Build Examples both complete successfully on the same exact commit SHA. A sanitizer-only success, a running/queued job, a cancelled run, or success on a different SHA is not a paired pass.
 
-## Current source pointer — 2026-12-27 18:30 UTC
+## Current source pointer — 2026-12-27 18:35 UTC
 
 Repository: soul7hu/WhisperDesktop  
 Branch: test/reliability-patches  
-Latest validated source checkpoint: 6dfbb06ef51fabea7beefbda6695d9d8258d2963 (Patch 120; exact-SHA Reliability and Build Examples passed).  
-Current Patch 121 source candidate: 4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1. Reliability #52152587520 and Build Examples #52152587636 are running on this exact SHA; do not mark Patch 121 validated until both finish successfully and the resulting package is checked.  
-Branch tip before this documentation-only progress update: 4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1. The next commit changes only these four handoff documents.
+Latest validated source checkpoint: 6dfbb06ef51fabea7beefbda6695d9d8258d2963 (Patch 120).  
+Patch 121 initial implementation: 4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1. Correction: 228464e3ab348b99f1cd8fa20c84c32812fa489f.  
+The first Patch 121 Build Examples run #52152587636 failed at the main application compile due an incomplete nested type used by inline TranscribeDlg construction. Correction 228464 moves the dialog constructor/destructor definitions after the nested UI adapter definition. Corrected exact-SHA pair Reliability #52152906935 and Build Examples #52152906971 targets 228464; Reliability is queued and Build Examples is running. Do not mark Patch 121 validated until both pass.  
+Branch tip before this documentation-only progress update: 228464e3ab348b99f1cd8fa20c84c32812fa489f.
 ## Historical source checkpoint — December 26, 2026 (superseded)
 
 Repository: `soul7hu/WhisperDesktop`
@@ -974,3 +975,12 @@ This supersedes only the provisional/pending status lines in the Patch 120 entry
 - Exact-SHA validation pair currently running: Reliability #52152587520 (Windows job `161266744261`, portable ASan/UBSan job `161266744684`) and Build Examples #52152587636 (Release x64 job `161266744460`), all on `4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1`. No failure has been reported at this snapshot; do not claim validation until both finish.
 - Patch 121 is a boundary-extraction milestone, not 92C completion. `wWinMain` still ignores command-line arguments; the headless sink is not yet wired to startup. The remaining graph must inject the headless sink, compose the model session/job context without WTL dialog state, adapt settings and the existing `HeadlessJobRequest`, and execute through the same `TranscriptionJobHost`/`TranscriptionJobRunner`/`OutputTransaction` pipeline.
 - Preserve the original remaining roadmap: 92C headless startup, 92D integrated validation, Model Manager lifecycle and Windows hardening, CUDA recursive dependency closure/selective DLL loading, master 1.0.0/version parity, installation/portable checks, Explorer drag/drop, and physical RTX 3050 Ti plus real English/Persian audio/cancellation/output-safety/performance/memory acceptance.
+
+
+## Patch 121 compile failure and correction — 2026-12-27
+
+- Initial implementation commit `4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1`.
+- Build Examples #52152587636 failed during the WhisperDesktop application compile. MSVC reported C2027 and C2338 in `std::unique_ptr<TranscribeDlg::EngineJobUiEventAdapter>` while compiling `WhisperDesktop.cpp`; the inline `TranscribeDlg(AppState&)` constructor required cleanup for a member whose nested type was only forward-declared in the header. This is a C++ incomplete-type/inline-constructor issue, not a runtime event or COM issue.
+- Correction commit `228464e3ab348b99f1cd8fa20c84c32812fa489f` changes the dialog constructor to an out-of-line declaration and moves both constructor and destructor definitions below the complete `EngineJobUiEventAdapter` definition. This preserves unique ownership and the context-before-sink destruction order; it avoids switching to shared ownership solely to mask the incomplete-type error.
+- The initial Reliability portable ASan/UBSan job `161266744684` completed successfully, including management-layer tests. Its Windows job `161266744261` was still running after the application-build step at the time of this update; preserve its eventual result.
+- Corrected exact-SHA pair: Reliability #52152906935 (queued at update time) and Build Examples #52152906971 (running at update time), both target `228464e3ab348b99f1cd8fa20c84c32812fa489f`. Do not accept Patch 121 until both finish successfully and package evidence is inspected.

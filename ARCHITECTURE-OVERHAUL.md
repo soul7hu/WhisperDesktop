@@ -1,4 +1,4 @@
-> Current source pointer (2026-12-27 18:30 UTC): Patch 120 remains the latest validated source checkpoint (`6dfbb06ef51fabea7beefbda6695d9d8258d2963`). Patch 121 candidate is `4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1`; exact-SHA Reliability #52152587520 and Build Examples #52152587636 are running. Patch 121 separates the WTL event adapter, introduces a no-UI event sink, and fixes COM release ordering; it does not yet wire headless startup. 92C/92D remain open.
+> Current source pointer (2026-12-27 18:35 UTC): Patch 120 remains the latest validated source checkpoint (`6dfbb06ef51fabea7beefbda6695d9d8258d2963`). Patch 121 implementation SHA `4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1` failed Build Examples with C2027/C2338 because the inline TranscribeDlg constructor instantiated unique_ptr cleanup for a forward-declared nested UI adapter. Correction SHA is `228464e3ab348b99f1cd8fa20c84c32812fa489f`; the corrected exact-SHA pair #52152906935/#52152906971 is pending. 92C remains open.
 
 ## Decisions
 - Keep the application and existing inference engines in C++ for this overhaul.

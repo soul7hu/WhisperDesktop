@@ -3,10 +3,11 @@
 - Repository: soul7hu/WhisperDesktop
 - Branch: test/reliability-patches
 - Latest validated source checkpoint: 6dfbb06ef51fabea7beefbda6695d9d8258d2963 (Patch 120).
-- Current Patch 121 source candidate: 4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1. Exact-SHA Reliability #52152587520 and Build Examples #52152587636 are running on this same SHA.
-- Patch 121 moves WTL event callbacks into EngineJobUiEventAdapter, adds a WTL-free headless notification sink, tests callback cancellation gating, and fixes AppState COM pointer release before CoUninitialize. It is not yet CI-validated.
-- The branch tip before this docs-only progress update is 4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1; this commit updates only the handoff documents.
-- Patch 120 exact-SHA pair and package evidence are recorded in overhaul.md and TESTING-STATUS.md. Preserve cumulative ancestry and do not reset or snapshot-rebuild.
+- Patch 121 initial source commit: 4fcaa57f9fd4e117b7d2d2a6c3c2cc51a46c0ae1. Build Examples #52152587636 exposed an incomplete-type compile failure; correction commit: 228464e3ab348b99f1cd8fa20c84c32812fa489f.
+- The correction moves TranscribeDlg constructor/destructor definitions below the complete nested EngineJobUiEventAdapter type, preserving unique ownership and safe destruction order.
+- Corrected exact-SHA runs: Reliability #52152906935 (queued) and Build Examples #52152906971 (running) on 228464e3ab348b99f1cd8fa20c84c32812fa489f. Patch 121 remains unvalidated until both pass and artifacts are inspected.
+- Branch tip before this docs-only progress update is 228464e3ab348b99f1cd8fa20c84c32812fa489f.
+- Patch 120 remains the latest validated source. Keep all failed-run evidence; do not reset or discard the initial Patch 121 failure.
 
 ## Read before work
 
