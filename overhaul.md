@@ -14,7 +14,7 @@ A paired pass means Reliability and Build Examples both complete successfully on
 
 Repository: `soul7hu/WhisperDesktop`
 Branch: `test/reliability-patches`
-Latest validated source-code checkpoint: `9da6f66c6fd684a995245c67676f72707aa08ee4` (Patch 118). Exact-SHA Reliability #52140329898 and Build Examples #52140329831 both passed on this same source SHA. The live branch tip immediately before this documentation-only closeout was `4f7902c3e581c2470f00a96e35c5b55a537c58ac`, a docs-only descendant of the validated source; GitHub compare confirms it changes only the four authoritative handoff files. This update changes only those four documents. Keep validated source checkpoint and docs-only branch tip distinct, and re-fetch the exact branch ref on resume. Cumulative ancestry is preserved.
+Latest validated source-code checkpoint: `9da6f66c6fd684a995245c67676f72707aa08ee4` (Patch 118). Exact-SHA Reliability #52140329898 and Build Examples #52140329831 both passed on this same source SHA. **Current live branch tip:** `dfad64f9da613f6f8da5c37b2f6d62a90501e7d3`. GitHub compare confirms the two descendants after the validated source (`4f7902c3e581c2470f00a96e35c5b55a537c58ac` and `dfad64f9da613f6f8da5c37b2f6d62a90501e7d3`) change only the four authoritative handoff documents; no application, test, workflow, patch-manifest or packaging source changed. These docs-only commits were created with `[skip ci]`, so the latest paired CI evidence remains the exact-SHA pair on `9da6f66...`. Keep validated source checkpoint and current docs-only branch tip distinct, and re-fetch the exact branch ref on resume. Cumulative ancestry is preserved.
 
 
 
