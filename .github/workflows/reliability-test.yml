@@ -745,13 +745,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 109.' }
           Write-Host 'Applied generated Patch 109 from the exact post-Patch-108 source tree.'
           # Patch 110 moves model-session creation and non-UI Vulkan job-service ownership behind a WTL-free context.
-          $patch110Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\\110-vulkan-job-context.patch'
+          $patch110Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\110-vulkan-job-context.patch'
           if (-not (Test-Path -LiteralPath $patch110Manifest -PathType Leaf)) {
             throw "Missing Patch 110 path manifest: $patch110Manifest"
           }
           $generatedPatch110 = Join-Path $env:RUNNER_TEMP 'patch110-generated.patch'
           $generationReport110 = Join-Path $evidenceDir 'patch110-generation-report.json'
-          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch110Manifest --output $generatedPatch110 --report $generationReport110
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch110Manifest --output $generatedPatch110 --report $generationReport110
           if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 110 from the exact post-Patch-109 source tree.' }
           Copy-Item $generatedPatch110 (Join-Path $evidenceDir '110-generated-from-post109.patch') -Force
           git apply --ignore-whitespace --check $generatedPatch110
