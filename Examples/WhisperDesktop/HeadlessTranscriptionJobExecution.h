@@ -70,6 +70,7 @@ namespace WhisperDesktop
 	{
 		EngineExecutionContext& executionContext_;
 		TranscriptionJobComposition& composition_;
+		HeadlessEngineExecutionEvents& events_;
 
 	public:
 		std::wstring finalPath;
@@ -82,8 +83,9 @@ namespace WhisperDesktop
 
 		HeadlessTranscriptionJobObserver(
 			EngineExecutionContext& executionContext,
-			TranscriptionJobComposition& composition ) noexcept
-			: executionContext_( executionContext ), composition_( composition ) { }
+			TranscriptionJobComposition& composition,
+			HeadlessEngineExecutionEvents& events ) noexcept
+			: executionContext_( executionContext ), composition_( composition ), events_( events ) { }
 
 		void onFinalPathSnapshot( const std::wstring& value ) override { finalPath = value; }
 		void onStagingPath( const std::wstring& value ) override
@@ -120,6 +122,7 @@ namespace WhisperDesktop
 		}
 		void onEvent( const JobEvent& event ) override
 		{
+			events_.emitJobEvent( event );
 			if( event.kind == JobEventKind::Diagnostic && errorMessage.empty() &&
 				event.message == "transcription produced no output cues" )
 				errorMessage = L"No transcript cues were produced; no output was published.";
@@ -152,7 +155,7 @@ namespace WhisperDesktop
 			  executionContext_( coordinator_, configuration_, cancellation_, &eventSink_ ),
 			  composition_( modelSessionFactory, executionContext_, executionObserver_, executionObserver_,
 				mediaFoundation, std::move( legacyServicesFactory ), std::move( engineServicesFactory ) ),
-			  transactionObserver_( executionContext_, composition_ )
+			  transactionObserver_( executionContext_, composition_, eventSink_ )
 		{
 		}
 
@@ -172,7 +175,11 @@ namespace WhisperDesktop
 				TranscriptionJobHost host( coordinator_, configuration_.jobId, cancellation_,
 					hasOutput, configuration_.replaceExistingOutput, finalPath,
 					composition_.services(), transactionObserver_ );
-				return host.run();
+				const RunnerResult result = host.run();
+				eventSink_.emitResult( configuration_.jobId, static_cast<unsigned>( result.status ),
+					result.code, result.transcriptPublished, result.auditWarning,
+					transactionObserver_.finalPath, transactionObserver_.errorMessage );
+				return result;
 			}
 			catch( const std::bad_alloc& )
 			{
@@ -189,6 +196,7 @@ namespace WhisperDesktop
 		}
 
 		bool requestCancellation() noexcept { return executionContext_.requestCancellation(); }
+		HeadlessEngineExecutionEvents& events() noexcept { return eventSink_; }
 		const HeadlessJobExecutionObserver& executionResult() const noexcept { return executionObserver_; }
 		const HeadlessTranscriptionJobObserver& transactionResult() const noexcept { return transactionObserver_; }
 		std::shared_ptr<TranscriptionReviewHost> reviewSnapshot() noexcept { return composition_.reviewSnapshot(); }
