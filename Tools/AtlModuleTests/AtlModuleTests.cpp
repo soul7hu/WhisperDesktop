@@ -2217,7 +2217,7 @@ void testBuiltinWhisperExecutionHost()
 	std::atomic<bool> cancelled{ false };
 	ModelSession model;
 	Events events;
-	VulkanJobServices services( model, CancellationToken( cancelled ), &events, 991, 1, false, nullptr );
+	VulkanJobServices services( model, CancellationToken( cancelled ), &events, 991, 1, false );
 	EngineExecutionConfiguration configuration{};
 	CComPtr<Whisper::iAudioReader> reader;
 	CComPtr<Whisper::iAudioBuffer> fullBuffer;
