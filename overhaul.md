@@ -10,15 +10,15 @@ This file is the required starting point for every WhisperDesktop overhaul sessi
 
 A paired pass means Reliability and Build Examples both complete successfully on the same exact commit SHA. A sanitizer-only success, a running/queued job, a cancelled run, or success on a different SHA is not a paired pass.
 
-## Current source pointer — 2026-12-27 22:50 CET
+## Current source pointer — 2026-12-27 23:12 CET
 
 Repository: soul7hu/WhisperDesktop  
 Branch: test/reliability-patches  
-**Branch tip (documentation-only):** `70ec5e9973fd0494a9c47852e8c45eba8cad062d`.  
-**Latest Patch 125 implementation source:** `03929e9d0975209a256fc85880ba058762ca40f7` (headless CLI/saved-preference mapping; exact-SHA validation pending).  
+**Branch tip at this reconciliation (documentation-only):** `d207258fd46e67faefd56c763b6ca47673676fd7`.  
+**Latest Patch 125 implementation source:** `916ece3a99fb438524cf18c28299917b05e48c45` (configuration mapping correction; Reliability still pending).  
 **Latest workflow/replay metadata commit:** `450b563d729f89df792bdad52db6f77dcf53b04c`.  
 **Latest fully validated source checkpoint:** `2565a40502e4aa9d34e163f3c6e00bfb907b51be` (Patch 124 corrected exact-SHA pair passed).  
-Do not describe Patch 125 as validated until the corrected Reliability and Build Examples runs pass on the same SHA. Master remains untouched.
+Build Examples #52171335093 passed on `916ece3...`; Reliability #52171335053 is still running on the same SHA. This pointer distinguishes the tested source from subsequent documentation-only commits. Master remains untouched.
 
 ## Historical source checkpoint — December 26, 2026 (superseded)
 

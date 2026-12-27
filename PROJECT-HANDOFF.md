@@ -2,12 +2,13 @@
 
 - Repository: soul7hu/WhisperDesktop
 - Branch: test/reliability-patches
-- Branch tip (documentation-only): `70ec5e9973fd0494a9c47852e8c45eba8cad062d`.
-- Latest Patch 125 implementation source: `03929e9d0975209a256fc85880ba058762ca40f7` (CLI/saved-preference mapping slice; CI pending).
+- Branch tip at this reconciliation (documentation-only): `d207258fd46e67faefd56c763b6ca47673676fd7`.
+- Latest Patch 125 implementation source: `916ece3a99fb438524cf18c28299917b05e48c45`; configuration mapping and its language-resolution correction are committed.
 - Latest workflow/replay metadata commit: `450b563d729f89df792bdad52db6f77dcf53b04c`.
-- Latest fully validated source checkpoint: `2565a40502e4aa9d34e163f3c6e00bfb907b51be` (Patch 124 exact-SHA pair passed).
-- Patch 125 is in progress, not complete. The parser is still not wired into `wWinMain`; AppState startup, language-code resolution, JSON event output, canonical path checks and Ctrl+C handling remain.
-- The branch-tip pointer is documentation-only; never treat it as the tested source SHA.
+- Latest fully validated source checkpoint: `2565a40502e4aa9d34e163f3c6e00bfb907b51be`.
+- Build Examples #52171335093 passed; Reliability #52171335053 remains active on the same Patch 125 source SHA. Portable ASan/UBSan, ATL/CComObject, app/interop, classic Vulkan and package checks passed so far; Reliability's isolated transcribe.cpp Vulkan CLI build and final artifact upload remain.
+- Patch 125 is not complete. CLI dispatch from `wWinMain`, headless AppState startup, native language resolution, canonical path/file identity checks, JSON events, Ctrl+C cancellation and actual headless execution remain.
+- This is a source-checkpoint distinction, not a claim that the documentation-only branch tip itself was tested.
 
 ## Read before work
 

@@ -1,4 +1,4 @@
-> Current source pointer (2026-12-27 22:50 CET): branch tip (documentation-only) `70ec5e9973fd0494a9c47852e8c45eba8cad062d`; latest Patch 125 implementation source `03929e9d0975209a256fc85880ba058762ca40f7` (validation pending); latest workflow/replay metadata commit `450b563d729f89df792bdad52db6f77dcf53b04c`; latest fully validated source checkpoint `2565a40502e4aa9d34e163f3c6e00bfb907b51be` (Patch 124 exact-SHA pair passed).
+> Current source pointer (2026-12-27 23:12 CET): branch tip at reconciliation (documentation-only) `d207258fd46e67faefd56c763b6ca47673676fd7`; latest Patch 125 implementation source `916ece3a99fb438524cf18c28299917b05e48c45` (Reliability pending); latest workflow/replay metadata commit `450b563d729f89df792bdad52db6f77dcf53b04c`; latest fully validated source checkpoint `2565a40502e4aa9d34e163f3c6e00bfb907b51be`. Build Examples #52171335093 passed; Reliability #52171335053 remains active on the same candidate SHA.
 
 ## Patch 124 closeout — exact-SHA validation and artifacts — 2026-12-27 22:32 CET
 
