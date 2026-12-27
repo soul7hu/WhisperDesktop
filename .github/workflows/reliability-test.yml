@@ -745,9 +745,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 109.' }
           Write-Host 'Applied generated Patch 109 from the exact post-Patch-108 source tree.'
           # Patch 110 moves model-session creation and non-UI Vulkan job-service ownership behind a WTL-free context.
-          $patch110Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\110-vulkan-job-context.patch'
-          $patch110Paths = @(Get-Content -LiteralPath $patch110Manifest | ForEach-Object {
-            if ($_ -match '^diff --git a/(.+) b/(.+)          # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
+          $patch110Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\\110-vulkan-job-context.patch'
+          if (-not (Test-Path -LiteralPath $patch110Manifest -PathType Leaf)) {
+            throw "Missing Patch 110 path manifest: $patch110Manifest"
+          }
+          $generatedPatch110 = Join-Path $env:RUNNER_TEMP 'patch110-generated.patch'
+          $generationReport110 = Join-Path $evidenceDir 'patch110-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch110Manifest --output $generatedPatch110 --report $generationReport110
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 110 from the exact post-Patch-109 source tree.' }
+          Copy-Item $generatedPatch110 (Join-Path $evidenceDir '110-generated-from-post109.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch110
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 110 does not apply to the clean post-Patch-109 worktree.' }
+          git apply --ignore-whitespace $generatedPatch110
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 110.' }
+          Write-Host 'Applied generated Patch 110 from the exact post-Patch-109 source tree.'
+
+          # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
