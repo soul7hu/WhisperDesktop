@@ -6,3 +6,4 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDe
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlModuleTests.cpp
 diff --git a/patches/expected-files.txt
+diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp

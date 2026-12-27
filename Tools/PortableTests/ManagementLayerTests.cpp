@@ -933,7 +933,7 @@ public:
 	EngineExecutionState executionState() const noexcept override { return state; }
 };
 
-struct FakeEngineJobServices final : IEngineJobServices
+struct FakeEngineJobServices final : IEngineJobServices, IEngineJobObserver
 {
 	int builtinCalls = 0;
 	int vulkanCalls = 0;
@@ -979,6 +979,7 @@ struct FakeEngineJobServices final : IEngineJobServices
 		++plannedCalls;
 		planned = plan;
 	}
+	void onEngineResult( const EngineJobUiResult& ) override { }
 };
 
 static void testEngineJobHost()
@@ -1002,7 +1003,7 @@ static void testEngineJobHost()
 		FakeEngineJobServices services;
 		services.vulkanCode = 1; // The selected Vulkan engine declines this input.
 		const EngineJobResult result = EngineJobHost::run(
-			configuration, runtime, CancellationToken( cancellation ), false, services );
+			configuration, runtime, CancellationToken( cancellation ), false, services, services );
 		CHECK( result.code == 0 && !result.cancelled );
 		CHECK( result.execution.runtimeBuiltinFallback );
 		CHECK( result.execution.engine.engine == EngineKind::BuiltinWhisper );
@@ -1017,7 +1018,7 @@ static void testEngineJobHost()
 		FakeEngineJobServices services;
 		services.vulkanCode = 1;
 		const EngineJobResult result = EngineJobHost::run(
-			configuration, runtime, CancellationToken( cancellation ), true, services );
+			configuration, runtime, CancellationToken( cancellation ), true, services, services );
 		CHECK( result.code == 0 && result.execution.runtimeBuiltinFallback );
 		CHECK( services.fallbackCalls == 0 && services.builtinCalls == 1 );
 	}
@@ -1028,7 +1029,7 @@ static void testEngineJobHost()
 		ggufRuntime.modelFormat = ModelFormat::Gguf;
 		FakeEngineJobServices services;
 		const EngineJobResult result = EngineJobHost::run(
-			ggufConfiguration, ggufRuntime, CancellationToken(), false, services );
+			ggufConfiguration, ggufRuntime, CancellationToken(), false, services, services );
 		CHECK( result.code == 0 && !result.cancelled );
 		CHECK( result.execution.plan.selected == EngineKind::TranscribeCppVulkan );
 		CHECK( services.vulkanCalls == 1 && services.lastVulkanKind == EngineKind::TranscribeCppVulkan );
@@ -1042,7 +1043,7 @@ static void testEngineJobHost()
 		mismatch.modelFormat = ModelFormat::Gguf;
 		FakeEngineJobServices services;
 		const EngineJobResult result = EngineJobHost::run(
-			explicitClassic, mismatch, CancellationToken(), false, services );
+			explicitClassic, mismatch, CancellationToken(), false, services, services );
 		CHECK( result.execution.disposition == EngineExecutionDisposition::RejectedByPlan );
 		CHECK( result.code == EngineExecutionCoordinator::unsupportedPlanCode );
 		CHECK( result.diagnostic.find( "cannot run this job" ) != std::string::npos );
@@ -1057,7 +1058,7 @@ static void testEngineJobHost()
 		crisp.modelPath.clear();
 		FakeEngineJobServices services;
 		const EngineJobResult result = EngineJobHost::run(
-			crisp, runtime, CancellationToken(), false, services );
+			crisp, runtime, CancellationToken(), false, services, services );
 		CHECK( result.code == 0 && services.crispCalls == 1 );
 		CHECK( services.builtinCalls == 0 && services.vulkanCalls == 0 );
 	}
@@ -1069,7 +1070,7 @@ static void testEngineJobHost()
 		FakeEngineJobServices services;
 		services.builtinCode = -77;
 		const EngineJobResult result = EngineJobHost::run(
-			builtin, runtime, CancellationToken(), false, services );
+			builtin, runtime, CancellationToken(), false, services, services );
 		CHECK( result.code == -77 );
 		CHECK( result.execution.engine.status == EngineRunStatus::Failed );
 		CHECK( services.builtinCalls == 1 && services.plannedCalls == 1 );
@@ -1083,7 +1084,7 @@ static void testEngineJobHost()
 		legacyCrisp.modelPath.clear();
 		FakeEngineJobServices services;
 		const EngineJobResult result = EngineJobHost::run(
-			legacyCrisp, runtime, CancellationToken(), false, services );
+			legacyCrisp, runtime, CancellationToken(), false, services, services );
 		CHECK( result.code == 0 && services.crispCalls == 1 );
 	}
 
@@ -1094,7 +1095,7 @@ static void testEngineJobHost()
 		legacyBuiltin.useVulkan = false;
 		FakeEngineJobServices services;
 		const EngineJobResult result = EngineJobHost::run(
-			legacyBuiltin, runtime, CancellationToken(), false, services );
+			legacyBuiltin, runtime, CancellationToken(), false, services, services );
 		CHECK( result.code == 0 && services.builtinCalls == 1 );
 	}
 
@@ -1105,7 +1106,7 @@ static void testEngineJobHost()
 		builtin.useVulkan = false;
 		FakeEngineJobServices services;
 		const EngineJobResult result = EngineJobHost::run(
-			builtin, runtime, CancellationToken( cancellation ), false, services );
+			builtin, runtime, CancellationToken( cancellation ), false, services, services );
 		CHECK( result.cancelled && result.code == 0 );
 		CHECK( services.plannedCalls == 1 && services.builtinCalls == 0 );
 	}
@@ -1118,7 +1119,7 @@ static void testEngineJobHost()
 		services.cancelOnVulkan = true;
 		services.cancellationFlag = cancellation;
 		const EngineJobResult result = EngineJobHost::run(
-			autoVulkan, runtime, CancellationToken( cancellation ), false, services );
+			autoVulkan, runtime, CancellationToken( cancellation ), false, services, services );
 		CHECK( result.cancelled && result.code == 0 );
 		CHECK( services.vulkanCalls == 1 && services.fallbackCalls == 0 && services.builtinCalls == 0 );
 	}
@@ -1128,7 +1129,7 @@ static void testEngineJobHost()
 		services.vulkanCode = 1;
 		services.fallbackCode = -9;
 		const EngineJobResult result = EngineJobHost::run(
-			configuration, runtime, CancellationToken(), false, services );
+			configuration, runtime, CancellationToken(), false, services, services );
 		CHECK( result.code == -9 );
 		CHECK( result.execution.engine.status == EngineRunStatus::Failed );
 		CHECK( services.fallbackCalls == 1 && services.builtinCalls == 0 );
