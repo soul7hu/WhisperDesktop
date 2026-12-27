@@ -14,7 +14,7 @@ A paired pass means Reliability and Build Examples both complete successfully on
 
 Repository: `soul7hu/WhisperDesktop`
 Branch: `test/reliability-patches`
-Latest validated source-code checkpoint: `edb49965f51d793d23182846d0c8b1b8f2572ced` (Patch 116 exact-source pair passed). Latest live branch tip and exact paired-CI commit: `5e5ded637cd3d379cc43c67d72fda2c946689c56`, a documentation-only descendant of that source checkpoint. The descendant changes only the four authoritative handoff files; no source code changed. Patch 115 and Patch 116 are validated. See the latest reconciliation entry at the end of this file for the docs-tip CI and artifact evidence. The source branch remains cumulative; no reset, snapshot replacement or ancestry-breaking cherry-pick was used. Re-fetch the live ref before every next milestone.
+Latest validated source-code checkpoint: `edb49965f51d793d23182846d0c8b1b8f2572ced` (Patch 116 exact-source pair passed). Latest completed exact paired-CI commit: `5e5ded637cd3d379cc43c67d72fda2c946689c56` (Reliability #52128779255 + Build Examples #52128779293 passed). Current live branch tip: `869c2d0bd8478d8bccf96d19300b25433c30d626`, a further documentation-only descendant; its Reliability #52131330115 and Build Examples #52131330107 runs were in progress at the last reconciliation. Both descendants change only the four authoritative handoff files; no source code changed. Patch 115 and Patch 116 are validated. See the appended reconciliation entries for run and artifact evidence. The source branch remains cumulative; no reset, snapshot replacement or ancestry-breaking cherry-pick was used. Re-fetch the live ref before every next milestone.
 
 
 
@@ -838,3 +838,8 @@ After Patch 117, continue 92C until the invoked service graph can be constructed
 - The published `v1.0.0` release remains present with `WhisperDesktop.zip` and `main.zip` assets. Candidate/master resource-version parity and full installation/portable behavior remain separate release-verification work.
 - No failures occurred in the latest docs-tip paired run. The upstream GGUF Vulkan build emitted a non-fatal MSVC C4003 macro warning in `ggml-vulkan.cpp`; both jobs completed successfully. Historical failures remain recorded in their original entries.
 - **Next milestone:** Patch 117. The source tree is still at `edb49965f51d793d23182846d0c8b1b8f2572ced`; audit it directly before editing. Do not treat this documentation-only CI pair as a new source-code milestone or duplicate Patch 116.
+
+
+## Follow-up live-tip pointer — 2026-12-27 15:38 UTC
+
+The previous reconciliation above correctly records the branch tip as it stood at 15:34 UTC (`5e5ded637cd3d379cc43c67d72fda2c946689c56`). This later docs-only commit `869c2d0bd8478d8bccf96d19300b25433c30d626` updates only the same four authoritative documents; GitHub compare reports one descendant commit and no source/workflow/manifest changes. Therefore the source-code checkpoint remains `edb49965f51d793d23182846d0c8b1b8f2572ced`, and the latest completed exact-SHA pair remains Reliability #52128779255 + Build Examples #52128779293 on `5e5ded637cd3d379cc43c67d72fda2c946689c56`. A separate exact-SHA pair for current docs tip `869c2d0bd8478d8bccf96d19300b25433c30d626` was started as Reliability #52131330115 and Build Examples #52131330107; both were in progress at the time of this note. Do not treat those pending runs as validation. The next source change must be based on the current live ref, not the earlier source SHA or local snapshots.
