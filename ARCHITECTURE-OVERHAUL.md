@@ -6,7 +6,7 @@ This document is the consolidated architecture blueprint for the December 20–2
 WhisperDesktop audit and overhaul work. It is an implementation plan, not a claim that
 unimplemented work has been completed.
 
-> Current source pointer (2026-12-27): latest source-code checkpoint 76820b6586f731c10d89bd91cd22df7430b0be1f. The branch includes Patch 108 Vulkan source-reader boundary, Patch 109 job-scoped Media Foundation/COM audio ownership, Patch 110 job-context composition, and Patch 111 built-in Whisper execution-host extraction. The live tip is a documentation-only descendant; re-fetch before editing and see the latest Patch 111 addendum in overhaul.md for validation state. The target is a modular application with clear
+> Current source pointer (2026-12-27): latest source-code checkpoint af9f617d1931df39ff2d3f567faa1b599b8ad5be. The branch includes Patch 108 Vulkan source-reader boundary, Patch 109 job-scoped Media Foundation/COM audio ownership, Patch 110 job-context composition, and Patch 111 built-in Whisper execution-host extraction. The live tip is a documentation-only descendant; re-fetch before editing and see the latest Patch 111 addendum in overhaul.md for validation state. The target is a modular application with clear
 management layers and a UI that lets the user select, configure, and control each supported
 transcription engine on demand.
 
@@ -2340,3 +2340,22 @@ The canonical full plan remains in `ARCHITECTURE-OVERHAUL.md`; this ledger is th
 - `TranscribeDlg` still owns the narrow UI/event adapter and remaining Vulkan request/result mapping and runtime probing. Dialog-capturing event/service callbacks have not all been removed; 92C headless startup is not complete.
 - After the exact corrected Patch 111 CI pair passes, continue with the smallest remaining Vulkan request/result/runtime-probe extraction, then complete the full invoked service graph boundary, 92C headless startup and 92D end-to-end integration validation.
 - All earlier Stage 0–4, queue/Explorer, model manager, CUDA selective-loading, release policy, hardware/audio/manual acceptance, future modular manager and no-Rust items remain in the master roadmap ledger above; none is dropped or reclassified as complete by Patch 111.
+
+
+## Patch 111 — first CI diagnosis and whitespace correction — 2026-12-27
+
+### Confirmed failures on the initial implementation
+- Reliability run [#52032139481](https://github.com/soul7hu/WhisperDesktop/actions/runs/52032139481) failed in clean-source preparation at the final `git diff --check`. Patch 111 replay itself applied, but its generated diff exposed blank lines containing tabs; the final source diff also contained an orphan `static ` line and a tab-only blank line. The runner reported 20 whitespace-error lines in the generated Patch 111 and then rejected the source patch set.
+- Build Examples run [#52032139415](https://github.com/soul7hu/WhisperDesktop/actions/runs/52032139415) failed at `TranscribeDlg.cpp(136,1)` with MSVC C2159. Root cause: removing the `static void appendAuditWriteWarning(...)` helper beginning at the `void` token left its preceding `static ` storage-class token behind. The next `static WhisperDesktop::ModelFormat inspectWhisperModelFormat` then had two storage classes.
+- Portable ASan/UBSan in #52032139481 passed. The failures were deterministic source-cleanup defects, not sanitizer failures.
+
+### Correction
+- Initial source: `7507456d06602cf46065efa42649c0fb22c61fd7`; include/declaration correction: `76820b6586f731c10d89bd91cd22df7430b0be1f`; current whitespace/compiler correction: `af9f617d1931df39ff2d3f567faa1b599b8ad5be`.
+- Removed the orphan `static` token and tab-only blank line from `TranscribeDlg.cpp`; stripped whitespace-only indentation from the new host header so generated Patch 111 and the final replay worktree pass `git diff --check`.
+- The prior correction already added the explicit `BuiltinWhisperParams.h` dependency, removed stale callback declarations from `TranscribeDlg.h`, and normalized the new project/expected-files entries' line endings.
+- The Patch 111 workflow block was separately parsed as YAML and its embedded PowerShell block parsed successfully before the initial push. No workflow weakening or test disabling was used.
+
+### Validation state
+- Initial SHA #7507456 failed as documented above. The docs-only descendant run pair #52032389577 (Reliability) and #52032389701 (Build Examples) was queued before this whitespace correction and may reproduce those known failures; retain those records as historical validation of the pre-correction tree.
+- Corrected source checkpoint: `af9f617d1931df39ff2d3f567faa1b599b8ad5be`. The live branch tip will be a documentation-only descendant. Its fresh Reliability and Build Examples runs are the acceptance gate; do not start another source slice until both finish and every failure is explained.
+- Patch 111 remains **not validated** until the corrected exact-source pair passes. The portable sanitizer pass from the initial run does not override the Windows/replay failures.
