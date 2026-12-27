@@ -155,6 +155,21 @@
 #include "../../Examples/WhisperDesktop/BuiltinWhisperParams.h"
 #include "../../Examples/WhisperDesktop/BuiltinWhisperExecutionHost.h"
 
+namespace WhisperDesktop
+{
+	// Link seam only: this ATL test exercises the early model-load failure path,
+	// before VAD is entered. The assertion below proves this stub is never called.
+	static std::atomic<int> g_testDetectSileroSpeechCalls{ 0 };
+
+	HRESULT detectSileroSpeech( const wchar_t*, const float*, size_t,
+		std::vector<SpeechRegion>&, std::wstring&, const std::atomic<bool>* ) noexcept
+	{
+		++g_testDetectSileroSpeechCalls;
+		return E_NOTIMPL;
+	}
+}
+
+
 namespace
 {
 	// CComObject's constructor/destructor take the ATL module lock. This probe
@@ -2230,6 +2245,7 @@ void testBuiltinWhisperExecutionHost()
 	CHECK( model.reloadCalls == 1 );
 	CHECK( events.stage == EngineExecutionStage::Starting && events.stageJobId == 991 );
 	CHECK( result.mediaDuration == 0 && result.outputUnits == 0 && result.note.empty() && !result.shortAudio );
+	CHECK( WhisperDesktop::g_testDetectSileroSpeechCalls.load() == 0 );
 
 	CHECK( BuiltinWhisperExecutionHost::newSegmentCallbackStatic( nullptr, 3, &events ) == E_ABORT );
 	CHECK( events.segmentCount == 3 );
