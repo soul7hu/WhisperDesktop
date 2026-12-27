@@ -10,13 +10,14 @@ This file is the required starting point for every WhisperDesktop overhaul sessi
 
 A paired pass means Reliability and Build Examples both complete successfully on the same exact commit SHA. A sanitizer-only success, a running/queued job, a cancelled run, or success on a different SHA is not a paired pass.
 
-## Current source pointer — 2026-12-27 21:42 CET
+## Current source pointer — 2026-12-27 21:50 CET
 
 Repository: soul7hu/WhisperDesktop  
 Branch: test/reliability-patches  
-Current branch tip: `f08e59e45658167771b29d93a7a7fdc8d7ac4b36` (documentation-only commit `docs: close Patch 123 validation and record artifacts`).  
-Latest source-changing commit and latest validated source checkpoint: `5e136d1ed22a0db963f0f727416c02983f6768e4` (Patch 123; exact-SHA Reliability #52162126366 and Build Examples #52162126334 passed).  
-All commits after the source checkpoint through the current branch tip are documentation-only. Master remains untouched.
+Current branch tip before this documentation-only reconciliation: `af1a283d0179cb2ac5544902959801a6d55b5ee7` (Patch 124 source commit).  
+Latest source-changing commit: `af1a283d0179cb2ac5544902959801a6d55b5ee7` (Patch 124 option-presence foundation; exact-SHA CI pending).  
+Latest fully validated source checkpoint: `5e136d1ed22a0db963f0f727416c02983f6768e4` (Patch 123; Reliability #52162126366 and Build Examples #52162126334 passed on the same SHA).  
+Commits between the validated source checkpoint and current tip include the documented Patch 124 source change and documentation-only reconciliations. Master remains untouched.
 ## Historical source checkpoint — December 26, 2026 (superseded)
 
 Repository: `soul7hu/WhisperDesktop`
@@ -1121,3 +1122,13 @@ Patch 122 is closed for implementation, exact-SHA CI and package-content verific
 - Reliability Windows job `161297273588` and portable ASan/UBSan job `161297273956` both succeeded. Reliability artifact `WhisperDesktop-test-x64` ID `17998320043` was downloaded and independently inspected: 39,600,386 bytes; SHA-256 `ce469b804b0d6e6077a5e65b833483cfbd702e4a8c22edd6c4e1cc263f0ca505`; exactly 15 archive entries. The manifest declares classic CLI SHA-256 `c3f32baaa6d81573af13c52dc106c0ec10e53dc7cad22efa877843ec5c1d7176` and GGUF CLI `0d2918e50512eccca4f2b08a313907513672d2c124099f32c6313b5f18617e9d`; both match the extracted binaries. Silero VAD is 2,327,524 bytes, SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`. No `.bin`/`.gguf` model weights, CrispASR or Parakeet payloads were present. Exactly the three approved engine executables were present.
 - Build Examples release artifact `WhisperDesktop-release-x64` ID `17998010123` was independently inspected earlier in this same validation: outer ZIP SHA-256 `d73e595e4ecff33e38e9a9311b729a1db196d71bce72728765bd0cbab8235fbf`; embedded app ZIP and main ZIP hashes matched `SHA256SUMS.txt`. Its three-engine manifest, runtime DLLs and Silero VAD were present; no model weights/CrispASR/Parakeet. Version audit recorded in the Patch 123 closure above confirms 1.0.0.0 on master; the Reliability artifact PE version resource also reads 1.0.0.0.
 - Patch 123 is closed. 92C remains open because the real `wWinMain` CLI path, saved-setting/model resolution and machine-readable progress/result/error/exit behavior have not been integrated. Continue with Patch 124; do not claim 92C/92D or the overall overhaul complete.
+
+
+## Patch 124 — CLI option-presence foundation — implementation committed, exact-SHA CI pending — 2026-12-27 21:50 CET
+
+- Source commit/checkpoint: `af1a283d0179cb2ac5544902959801a6d55b5ee7`, parent `1bf74ea9641e7a1ee886880c68c30f81d7b5e857`.
+- Changed files: `Examples/WhisperDesktop/HeadlessJobRequest.h`, `Tools/PortableTests/ManagementLayerTests.cpp`, `.github/workflows/reliability-test.yml`, new path manifest `patches/124-headless-cli-option-presence.patch`.
+- `HeadlessJobRequest::Request` now records `formatSpecified` and `translateSpecified`, separately from their effective default values. Parser sets these only when the matching CLI option is explicitly present. This is required to preserve saved preferences when options are omitted; an explicit `--no-translate` is distinguishable from no translate option.
+- Portable regression assertions cover both unspecified defaults and explicitly supplied format/translate options. The Reliability workflow now generates, checks and applies Patch 124 against the exact post-Patch-123 clean replay worktree, preserving cumulative replay protection.
+- Exact-SHA workflows triggered on this same source SHA: Reliability #52165089773 (queued), Build Examples #52165089744 (in progress). Upstream Watch #52165089788 is informational. Patch 124 is not validated until the paired Reliability and Build Examples runs both pass on this exact SHA and individual logs/artifacts are inspected.
+- This is a deliberately small first Patch-124 slice, not completion of 92C. The actual `wWinMain` command-line dispatch, headless startup/runtime initialization, saved setting resolution, canonical Windows path identity, JSON progress/result/error, Ctrl+C cancellation, deterministic exit codes, and production composition remain to implement. Do not mark 92C complete.
