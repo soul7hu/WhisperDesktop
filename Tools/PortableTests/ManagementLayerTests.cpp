@@ -937,12 +937,10 @@ struct FakeEngineJobServices final : IEngineJobServices, IEngineJobObserver
 {
 	int builtinCalls = 0;
 	int vulkanCalls = 0;
-	int crispCalls = 0;
 	int fallbackCalls = 0;
 	int plannedCalls = 0;
 	std::int32_t builtinCode = 0;
 	std::int32_t vulkanCode = 0;
-	std::int32_t crispCode = 0;
 	std::int32_t fallbackCode = 0;
 	EngineKind lastBuiltinKind = EngineKind::WhisperCppVulkan;
 	EngineKind lastVulkanKind = EngineKind::BuiltinWhisper;
@@ -964,11 +962,6 @@ struct FakeEngineJobServices final : IEngineJobServices, IEngineJobObserver
 			cancellationFlag->store( true );
 		return vulkanCode;
 	}
-	std::int32_t runCrispAsr( const EngineInvocation& ) override
-	{
-		++crispCalls;
-		return crispCode;
-	}
 	std::int32_t prepareBuiltinFallback() override
 	{
 		++fallbackCalls;
@@ -980,6 +973,18 @@ struct FakeEngineJobServices final : IEngineJobServices, IEngineJobObserver
 		planned = plan;
 	}
 	void onEngineResult( const EngineJobUiResult& ) override { }
+};
+
+struct FakeLegacyEngineJobServices final : ILegacyEngineJobServices
+{
+	int calls = 0;
+	std::int32_t code = 0;
+
+	std::int32_t runCrispAsr( const EngineInvocation& ) override
+	{
+		++calls;
+		return code;
+	}
 };
 
 static void testEngineJobHost()
@@ -1057,9 +1062,10 @@ static void testEngineJobHost()
 		crisp.useVulkan = false;
 		crisp.modelPath.clear();
 		FakeEngineJobServices services;
+		FakeLegacyEngineJobServices legacy;
 		const EngineJobResult result = EngineJobHost::run(
-			crisp, runtime, CancellationToken(), false, services, services );
-		CHECK( result.code == 0 && services.crispCalls == 1 );
+			crisp, runtime, CancellationToken(), false, services, services, &legacy );
+		CHECK( result.code == 0 && legacy.calls == 1 );
 		CHECK( services.builtinCalls == 0 && services.vulkanCalls == 0 );
 	}
 
@@ -1083,9 +1089,25 @@ static void testEngineJobHost()
 		legacyCrisp.useVulkan = false;
 		legacyCrisp.modelPath.clear();
 		FakeEngineJobServices services;
+		FakeLegacyEngineJobServices legacy;
 		const EngineJobResult result = EngineJobHost::run(
-			legacyCrisp, runtime, CancellationToken(), false, services, services );
-		CHECK( result.code == 0 && services.crispCalls == 1 );
+			legacyCrisp, runtime, CancellationToken(), false, services, services, &legacy );
+		CHECK( result.code == 0 && legacy.calls == 1 );
+	}
+
+	{
+		auto cancellation = std::make_shared<std::atomic<bool>>( true );
+		EngineExecutionConfiguration crisp = configuration;
+		crisp.engineChoice = EngineChoice::CrispAsr;
+		crisp.useCrispAsr = true;
+		crisp.useVulkan = false;
+		crisp.modelPath.clear();
+		FakeEngineJobServices services;
+		FakeLegacyEngineJobServices legacy;
+		const EngineJobResult result = EngineJobHost::run(
+			crisp, runtime, CancellationToken( cancellation ), false, services, services, &legacy );
+		CHECK( result.cancelled && result.code == 0 );
+		CHECK( legacy.calls == 0 && services.builtinCalls == 0 && services.vulkanCalls == 0 );
 	}
 
 	{

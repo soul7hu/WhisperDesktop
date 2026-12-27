@@ -2571,6 +2571,16 @@ void testEngineJobLegacyServiceBoundary()
 	CHECK( failed.execution.engine.status == EngineRunStatus::Failed );
 	CHECK( failureLegacy.calls == 1 );
 
+	std::atomic<bool> cancelledFlag{ true };
+	CancellationToken cancelledToken( cancelledFlag );
+	TestEngineJobObserver cancelledObserver;
+	TestEngineJobServices cancelledCore( cancelledObserver );
+	TestLegacyEngineJobServices cancelledLegacy( cancelledObserver );
+	const EngineJobResult cancelled = EngineJobHost::run(
+		configuration, runtime, cancelledToken, false, cancelledCore, cancelledObserver, &cancelledLegacy );
+	CHECK( cancelled.cancelled && cancelled.code == 0 );
+	CHECK( cancelledLegacy.calls == 0 );
+
 	TestEngineJobObserver noLegacyObserver;
 	TestEngineJobServices noLegacyCore( noLegacyObserver );
 	const EngineJobResult unavailable = EngineJobHost::run(

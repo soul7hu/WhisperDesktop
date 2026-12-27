@@ -2734,7 +2734,7 @@ public:
 			using eOutputFormat = TranscribeDlg::eOutputFormat;
 			const eOutputFormat format = static_cast<eOutputFormat>( configuration.outputFormat );
 			EngineJobUiObserverAdapter engineObserver( dialog_ );
-			EngineJobExecutionServicesAdapter engineServices(
+			WhisperDesktop::EngineJobExecutionServicesAdapter engineServices(
 				prepared.reader, prepared.fullBuffer,
 				static_cast<WhisperDesktop::EngineOutputFormat>( format ),
 				prepared.resultFlags, prepared.durationTicks,
