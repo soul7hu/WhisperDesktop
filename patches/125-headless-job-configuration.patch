@@ -4,3 +4,5 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
 diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
 diff --git a/Examples/WhisperDesktop/HeadlessCommandLineHost.h b/Examples/WhisperDesktop/HeadlessCommandLineHost.h
 diff --git a/Examples/WhisperDesktop/WhisperDesktop.cpp b/Examples/WhisperDesktop/WhisperDesktop.cpp
+diff --git a/Examples/WhisperDesktop/AppState.h b/Examples/WhisperDesktop/AppState.h
+diff --git a/Examples/WhisperDesktop/HeadlessWindowsPathValidation.h b/Examples/WhisperDesktop/HeadlessWindowsPathValidation.h
