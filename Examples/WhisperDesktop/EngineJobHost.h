@@ -10,13 +10,21 @@
 
 namespace WhisperDesktop
 {
+	class ILegacyEngineJobServices
+	{
+	public:
+		// Optional external compatibility callback. Borrowed only for synchronous EngineJobHost::run().
+		virtual std::int32_t runCrispAsr( const EngineInvocation& invocation ) = 0;
+
+	protected:
+		virtual ~ILegacyEngineJobServices() = default;
+	};
+
 	class IEngineJobServices
 	{
 	public:
 		virtual std::int32_t runBuiltinWhisper( const EngineInvocation& invocation ) = 0;
 		virtual std::int32_t runVulkan( const EngineInvocation& invocation ) = 0;
-		// Legacy external compatibility only; CrispASR is not a bundled engine.
-		virtual std::int32_t runCrispAsr( const EngineInvocation& invocation ) = 0;
 		virtual std::int32_t prepareBuiltinFallback() = 0;
 
 	protected:
@@ -42,7 +50,8 @@ namespace WhisperDesktop
 			const CancellationToken& cancellation,
 			bool hasReusableAudioBuffer,
 			IEngineJobServices& services,
-			IEngineJobObserver& observer ) noexcept
+			IEngineJobObserver& observer,
+			ILegacyEngineJobServices* legacyServices = nullptr ) noexcept
 		{
 			EngineJobResult result;
 			try
@@ -61,10 +70,15 @@ namespace WhisperDesktop
 				{
 					return services.runVulkan( invocation );
 				};
-				callbacks.crispAsr = [&services]( const EngineInvocation& invocation )
+				// Legacy Crisp is deliberately separate from the core built-in/Vulkan service contract.
+				// The optional adapter is borrowed only for this synchronous dispatch.
+				if( legacyServices != nullptr )
 				{
-					return services.runCrispAsr( invocation );
-				};
+					callbacks.crispAsr = [legacyServices]( const EngineInvocation& invocation )
+					{
+						return legacyServices->runCrispAsr( invocation );
+					};
+				}
 				callbacks.prepareBuiltinFallback = [&services]()
 				{
 					return services.prepareBuiltinFallback();

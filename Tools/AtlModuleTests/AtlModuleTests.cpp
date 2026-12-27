@@ -32,6 +32,7 @@
 #include "../../Examples/WhisperDesktop/EngineJobRuntimeProbe.h"
 #include "../../Examples/WhisperDesktop/EngineJobHost.h"
 #include "../../Examples/WhisperDesktop/EngineJobExecutionHost.h"
+#include "../../Examples/WhisperDesktop/EngineJobExecutionServicesAdapter.h"
 #include "../../Examples/WhisperDesktop/EngineJobObserver.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioPreparation.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioInputHost.h"
@@ -2402,8 +2403,6 @@ struct TestEngineJobServices final : WhisperDesktop::IEngineJobServices
 	TestEngineJobObserver& observer;
 	int builtinCalls = 0;
 	int vulkanCalls = 0;
-	int crispCalls = 0;
-
 	explicit TestEngineJobServices( TestEngineJobObserver& value ) : observer( value ) { }
 
 	std::int32_t runBuiltinWhisper( const WhisperDesktop::EngineInvocation& invocation ) override
@@ -2423,12 +2422,6 @@ struct TestEngineJobServices final : WhisperDesktop::IEngineJobServices
 	std::int32_t runVulkan( const WhisperDesktop::EngineInvocation& ) override
 	{
 		++vulkanCalls;
-		return S_OK;
-	}
-
-	std::int32_t runCrispAsr( const WhisperDesktop::EngineInvocation& ) override
-	{
-		++crispCalls;
 		return S_OK;
 	}
 
@@ -2493,7 +2486,7 @@ void testEngineJobExecutionHost()
 	const auto result = EngineJobExecutionHost::run(
 		configuration, cancellation, prepared, engineServices, observer );
 	CHECK( result.job.cancelled && result.job.code == 0 );
-	CHECK( engineServices.builtinCalls == 0 && engineServices.vulkanCalls == 0 && engineServices.crispCalls == 0 );
+	CHECK( engineServices.builtinCalls == 0 && engineServices.vulkanCalls == 0 );
 }
 
 
@@ -2517,7 +2510,7 @@ void testEngineJobObserverContract()
 	CHECK( !result.cancelled );
 	CHECK( result.execution.engine.engine == EngineKind::BuiltinWhisper );
 	CHECK( result.execution.engine.status == EngineRunStatus::Completed );
-	CHECK( services.builtinCalls == 1 && services.vulkanCalls == 0 && services.crispCalls == 0 );
+	CHECK( services.builtinCalls == 1 && services.vulkanCalls == 0 );
 	CHECK( observer.events.size() == 2 );
 	CHECK( observer.events[0] == 1 && observer.events[1] == 2 );
 	CHECK( observer.lastPlan.selected == EngineKind::BuiltinWhisper );
@@ -2526,6 +2519,128 @@ void testEngineJobObserverContract()
 	CHECK( observer.lastResult.mediaDuration == 123456 );
 	CHECK( observer.lastResult.note == L"built-in completed" );
 }
+
+struct TestLegacyEngineJobServices final : WhisperDesktop::ILegacyEngineJobServices
+{
+	TestEngineJobObserver& observer;
+	int calls = 0;
+	std::uint64_t lastJobId = 0;
+	std::int32_t resultCode = S_OK;
+
+	explicit TestLegacyEngineJobServices( TestEngineJobObserver& value ) : observer( value ) { }
+
+	std::int32_t runCrispAsr( const WhisperDesktop::EngineInvocation& invocation ) override
+	{
+		++calls;
+		lastJobId = invocation.jobId;
+		CHECK( invocation.plan.selected == WhisperDesktop::EngineKind::CrispAsr );
+		observer.events.push_back( 3 );
+		return resultCode;
+	}
+};
+
+void testEngineJobLegacyServiceBoundary()
+{
+	using namespace WhisperDesktop;
+	EngineExecutionConfiguration configuration;
+	configuration.jobId = 117;
+	configuration.engineChoice = EngineChoice::CrispAsr;
+	configuration.useCrispAsr = true;
+	EngineExecutionRuntimeFacts runtime;
+	CancellationToken cancellation;
+
+	TestEngineJobObserver observer;
+	TestEngineJobServices coreServices( observer );
+	TestLegacyEngineJobServices legacyServices( observer );
+	const EngineJobResult result = EngineJobHost::run(
+		configuration, runtime, cancellation, false, coreServices, observer, &legacyServices );
+	CHECK( result.code == S_OK && !result.cancelled );
+	CHECK( result.execution.engine.engine == EngineKind::CrispAsr );
+	CHECK( result.execution.engine.status == EngineRunStatus::Completed );
+	CHECK( legacyServices.calls == 1 && legacyServices.lastJobId == configuration.jobId );
+	CHECK( observer.events.size() == 2 && observer.events[0] == 1 && observer.events[1] == 3 );
+	CHECK( coreServices.builtinCalls == 0 && coreServices.vulkanCalls == 0 );
+
+	TestEngineJobObserver failureObserver;
+	TestEngineJobServices failureCore( failureObserver );
+	TestLegacyEngineJobServices failureLegacy( failureObserver );
+	failureLegacy.resultCode = E_ACCESSDENIED;
+	const EngineJobResult failed = EngineJobHost::run(
+		configuration, runtime, cancellation, false, failureCore, failureObserver, &failureLegacy );
+	CHECK( failed.code == E_ACCESSDENIED );
+	CHECK( failed.execution.engine.status == EngineRunStatus::Failed );
+	CHECK( failureLegacy.calls == 1 );
+
+	TestEngineJobObserver noLegacyObserver;
+	TestEngineJobServices noLegacyCore( noLegacyObserver );
+	const EngineJobResult unavailable = EngineJobHost::run(
+		configuration, runtime, cancellation, false, noLegacyCore, noLegacyObserver, nullptr );
+	CHECK( unavailable.code < 0 );
+	CHECK( unavailable.execution.engine.engine == EngineKind::CrispAsr );
+	CHECK( unavailable.execution.engine.status == EngineRunStatus::Failed );
+	CHECK( noLegacyObserver.events.size() == 1 && noLegacyObserver.events[0] == 1 );
+}
+
+void testEngineJobExecutionServicesAdapterBoundary()
+{
+	using namespace WhisperDesktop;
+	struct ModelSession final : IVulkanModelSession
+	{
+		HRESULT reloadModel( Whisper::iModel** model ) noexcept override
+		{ if( model == nullptr ) return E_POINTER; *model = nullptr; return S_OK; }
+		void releaseModel() noexcept override { }
+		Whisper::iModel* currentModel() noexcept override { return nullptr; }
+	} modelSession;
+	struct Events final : IEngineExecutionEvents
+	{
+		std::int32_t onNewSegments( Whisper::iContext*, std::uint32_t ) noexcept override { return 0; }
+		std::int32_t onProgress( double ) noexcept override { return 0; }
+		EngineExecutionState executionState() const noexcept override { return EngineExecutionState::Running; }
+		void onStage( EngineExecutionStage, std::uint64_t ) noexcept override { }
+	} events;
+
+	CancellationToken cancellation;
+	VulkanJobServices jobServices( modelSession, cancellation, &events, 118, 0, false );
+	VulkanExecutionHost vulkanExecutionHost;
+	EngineExecutionConfiguration configuration;
+	configuration.jobId = 118;
+	configuration.outputFormat = EngineOutputFormat::SubRip;
+	CComPtr<Whisper::iAudioReader> reader;
+	CComPtr<Whisper::iAudioBuffer> fullBuffer;
+	TestEngineJobObserver observer;
+	const auto flags = static_cast<Whisper::eResultFlags>( 0 );
+	EngineJobExecutionServicesAdapter adapter(
+		reader, fullBuffer, EngineOutputFormat::SubRip, flags, 0,
+		vulkanExecutionHost, jobServices, configuration, observer );
+
+	const EngineInvocation wrongJob{
+		119, cancellation, EnginePlan{ EngineKind::BuiltinWhisper, EngineFallback::None } };
+	CHECK( adapter.runBuiltinWhisper( wrongJob ) == E_UNEXPECTED );
+	const EngineInvocation wrongEngine{
+		118, cancellation, EnginePlan{ EngineKind::CrispAsr, EngineFallback::None } };
+	CHECK( adapter.runBuiltinWhisper( wrongEngine ) == E_UNEXPECTED );
+	CHECK( adapter.runVulkan( EngineInvocation{
+		118, cancellation, EnginePlan{ EngineKind::BuiltinWhisper, EngineFallback::None } } ) == E_UNEXPECTED );
+
+	EngineJobExecutionServicesAdapter wrongFormat(
+		reader, fullBuffer, EngineOutputFormat::Text, flags, 0,
+		vulkanExecutionHost, jobServices, configuration, observer );
+	CHECK( wrongFormat.runVulkan( EngineInvocation{
+		118, cancellation, EnginePlan{ EngineKind::WhisperCppVulkan, EngineFallback::None } } ) == E_INVALIDARG );
+
+	int destroyed = 0;
+	CComObject<TestWhisperAudioReader>* rawReader = nullptr;
+	CHECK( SUCCEEDED( CComObject<TestWhisperAudioReader>::CreateInstance( &rawReader ) ) );
+	if( rawReader == nullptr )
+		return;
+	rawReader->destroyed = &destroyed;
+	rawReader->AddRef();
+	reader.Attach( rawReader );
+	CHECK( adapter.prepareBuiltinFallback() == E_POINTER );
+	CHECK( !reader && destroyed == 1 );
+	CHECK( observer.events.empty() );
+}
+
 
 void testVulkanJobExecutionHost()
 {
@@ -3553,6 +3668,8 @@ int main( int argc, char** argv )
 		testEngineJobRuntimeProbe( temp );
 		testEngineJobExecutionHost();
 		testEngineJobObserverContract();
+		testEngineJobLegacyServiceBoundary();
+		testEngineJobExecutionServicesAdapterBoundary();
 		testVulkanJobServices( temp );
 		testVulkanJobExecutorExecutionGate();
 		testVulkanJobExecutorPreflight( temp );

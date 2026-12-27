@@ -111,7 +111,8 @@ namespace WhisperDesktop
 			const CancellationToken& cancellation,
 			const Prepared& prepared,
 			IEngineJobServices& engineServices,
-			IEngineJobObserver& observer ) noexcept
+			IEngineJobObserver& observer,
+			ILegacyEngineJobServices* legacyServices = nullptr ) noexcept
 		{
 			Result result;
 			result.vulkanSkipReason = prepared.vulkanSkipReason;
@@ -123,7 +124,7 @@ namespace WhisperDesktop
 			}
 			result.job = EngineJobHost::run(
 				configuration, prepared.runtimeFacts, cancellation,
-				prepared.fullBuffer != nullptr, engineServices, observer );
+				prepared.fullBuffer != nullptr, engineServices, observer, legacyServices );
 			return result;
 		}
 	};

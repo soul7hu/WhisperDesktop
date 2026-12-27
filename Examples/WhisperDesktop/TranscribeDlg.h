@@ -98,8 +98,8 @@ public:
 	END_DDX_MAP()
 
 private:
-	class EngineJobServicesAdapter;
-	class EngineJobObserverAdapter;
+	class LegacyCrispAsrAdapter;
+	class EngineJobUiObserverAdapter;
 	class TranscriptionJobServicesAdapter;
 	class TranscriptionJobObserverAdapter;
 	WhisperDesktop::JobCoordinator jobCoordinator;

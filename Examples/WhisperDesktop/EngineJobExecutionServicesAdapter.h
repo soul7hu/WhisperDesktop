@@ -1,0 +1,105 @@
+#pragma once
+
+// WTL-free mapping from an immutable engine invocation to the existing built-in
+// and Vulkan execution hosts. All referenced job objects and the observer are
+// borrowed for the synchronous EngineJobHost::run() call only.
+
+#include <atlbase.h>
+#include <cstdint>
+
+#include "../../Whisper/API/iContext.h"
+#include "BuiltinWhisperExecutionHost.h"
+#include "EngineExecutionContext.h"
+#include "EngineJobHost.h"
+#include "EngineJobObserver.h"
+#include "VulkanExecutionHost.h"
+#include "VulkanJobExecutionHost.h"
+#include "VulkanJobExecutor.h"
+#include "VulkanJobServices.h"
+
+namespace WhisperDesktop
+{
+	class EngineJobExecutionServicesAdapter final : public IEngineJobServices
+	{
+		CComPtr<Whisper::iAudioReader>& reader_;
+		CComPtr<Whisper::iAudioBuffer>& fullBuffer_;
+		EngineOutputFormat outputFormat_;
+		Whisper::eResultFlags resultFlags_;
+		std::int64_t durationTicks_;
+		VulkanExecutionHost& vulkanExecutionHost_;
+		VulkanJobServices& jobServices_;
+		const EngineExecutionConfiguration& configuration_;
+		IEngineJobObserver& observer_;
+
+	public:
+		EngineJobExecutionServicesAdapter(
+			CComPtr<Whisper::iAudioReader>& reader,
+			CComPtr<Whisper::iAudioBuffer>& fullBuffer,
+			EngineOutputFormat outputFormat,
+			Whisper::eResultFlags resultFlags,
+			std::int64_t durationTicks,
+			VulkanExecutionHost& vulkanExecutionHost,
+			VulkanJobServices& jobServices,
+			const EngineExecutionConfiguration& configuration,
+			IEngineJobObserver& observer ) noexcept
+			: reader_( reader ), fullBuffer_( fullBuffer ), outputFormat_( outputFormat ),
+			  resultFlags_( resultFlags ), durationTicks_( durationTicks ),
+			  vulkanExecutionHost_( vulkanExecutionHost ), jobServices_( jobServices ),
+			  configuration_( configuration ), observer_( observer )
+		{
+		}
+
+		std::int32_t runBuiltinWhisper( const EngineInvocation& invocation ) override
+		{
+			if( invocation.jobId != configuration_.jobId ||
+				invocation.plan.selected != EngineKind::BuiltinWhisper )
+				return E_UNEXPECTED;
+
+			const auto result = BuiltinWhisperExecutionHost::run(
+				configuration_, resultFlags_, reader_, fullBuffer_, jobServices_ );
+			EngineJobUiResult update;
+			update.engine = invocation.plan.selected;
+			update.status = static_cast<std::int32_t>( result.status );
+			update.mediaDuration = result.mediaDuration;
+			update.outputUnits = result.outputUnits;
+			update.shortAudio = result.shortAudio;
+			update.readThreadError = result.readThreadError;
+			update.note = result.note;
+			observer_.onEngineResult( update );
+			return static_cast<std::int32_t>( result.status );
+		}
+
+		std::int32_t runVulkan( const EngineInvocation& invocation ) override
+		{
+			if( invocation.jobId != configuration_.jobId ||
+				!EngineDispatch::isVulkanEngine( invocation.plan.selected ) )
+				return E_UNEXPECTED;
+			if( outputFormat_ != configuration_.outputFormat )
+				return E_INVALIDARG;
+
+			const auto request = VulkanJobExecutionHost::buildRequest(
+				configuration_, durationTicks_, reader_.p, fullBuffer_.p );
+			VulkanJobExecutor::Result result;
+			const HRESULT hr = VulkanJobExecutionHost::run(
+				request, vulkanExecutionHost_, jobServices_, result );
+			EngineJobUiResult update;
+			update.engine = invocation.plan.selected;
+			update.status = static_cast<std::int32_t>( hr );
+			update.mediaDuration = result.mediaDuration;
+			update.outputUnits = result.outputUnits;
+			update.usedVulkan = result.usedVulkan;
+			update.skipReason = result.skipReason;
+			update.note = result.notes;
+			update.errorMessage = result.errorMessage;
+			observer_.onEngineResult( update );
+			return static_cast<std::int32_t>( hr );
+		}
+
+		std::int32_t prepareBuiltinFallback() override
+		{
+			reader_.Release();
+			const HRESULT reopenHr = jobServices_.openAudioFile( configuration_.inputPath, reader_ );
+			return static_cast<std::int32_t>( reopenHr );
+		}
+	};
+}

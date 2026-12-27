@@ -41,6 +41,7 @@
 #include "EngineExecutionCoordinator.h"
 #include "EngineJobHost.h"
 #include "EngineJobExecutionHost.h"
+#include "EngineJobExecutionServicesAdapter.h"
 #include "VulkanJobContext.h"
 #include "TranscriptionJobHost.h"
 #include "JobWorkspace.h"
@@ -2576,12 +2577,12 @@ namespace
 
 }
 
-class TranscribeDlg::EngineJobObserverAdapter final : public WhisperDesktop::IEngineJobObserver
+class TranscribeDlg::EngineJobUiObserverAdapter final : public WhisperDesktop::IEngineJobObserver
 {
 	TranscribeDlg& dialog_;
 
 public:
-	explicit EngineJobObserverAdapter( TranscribeDlg& dialog ) noexcept : dialog_( dialog ) { }
+	explicit EngineJobUiObserverAdapter( TranscribeDlg& dialog ) noexcept : dialog_( dialog ) { }
 
 	void onPlanned( const WhisperDesktop::EnginePlan& plan ) override
 	{
@@ -2624,96 +2625,35 @@ public:
 };
 
 
-class TranscribeDlg::EngineJobServicesAdapter final : public WhisperDesktop::IEngineJobServices
+class TranscribeDlg::LegacyCrispAsrAdapter final : public WhisperDesktop::ILegacyEngineJobServices
 {
+	TranscribeDlg& dialog_;
 	CComPtr<Whisper::iAudioReader>& reader_;
-	CComPtr<Whisper::iAudioBuffer>& fullBuffer_;
+	CAtlFile& outputFile_;
 	eOutputFormat format_;
-	Whisper::eResultFlags resultFlags_;
-	int64_t durationTicks_;
-	WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost_;
 	WhisperDesktop::VulkanJobServices& jobServices_;
-	const WhisperDesktop::EngineExecutionConfiguration& configuration_;
-	WhisperDesktop::IEngineJobObserver& observer_;
-	std::function<std::int32_t( const WhisperDesktop::EngineInvocation& )> crispAsr_;
+	std::uint64_t jobId_;
 
 public:
-	EngineJobServicesAdapter(
+	LegacyCrispAsrAdapter(
+		TranscribeDlg& dialog,
 		CComPtr<Whisper::iAudioReader>& reader,
-		CComPtr<Whisper::iAudioBuffer>& fullBuffer,
+		CAtlFile& outputFile,
 		eOutputFormat format,
-		Whisper::eResultFlags resultFlags,
-		int64_t durationTicks,
-		WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost,
 		WhisperDesktop::VulkanJobServices& jobServices,
-		const WhisperDesktop::EngineExecutionConfiguration& configuration,
-		WhisperDesktop::IEngineJobObserver& observer,
-		std::function<std::int32_t( const WhisperDesktop::EngineInvocation& )> crispAsr )
-		: reader_( reader ), fullBuffer_( fullBuffer ), format_( format ), resultFlags_( resultFlags ),
-		  durationTicks_( durationTicks ), vulkanExecutionHost_( vulkanExecutionHost ),
-		  jobServices_( jobServices ), configuration_( configuration ),
-		  observer_( observer ), crispAsr_( std::move( crispAsr ) )
+		std::uint64_t jobId ) noexcept
+		: dialog_( dialog ), reader_( reader ), outputFile_( outputFile ),
+		  format_( format ), jobServices_( jobServices ), jobId_( jobId )
 	{
-	}
-
-	std::int32_t runBuiltinWhisper( const WhisperDesktop::EngineInvocation& invocation ) override
-	{
-		if( invocation.jobId != configuration_.jobId ||
-			invocation.plan.selected != WhisperDesktop::EngineKind::BuiltinWhisper )
-			return E_UNEXPECTED;
-		const auto result = WhisperDesktop::BuiltinWhisperExecutionHost::run(
-			configuration_, resultFlags_, reader_, fullBuffer_, jobServices_ );
-		WhisperDesktop::EngineJobUiResult update;
-		update.engine = invocation.plan.selected;
-		update.status = static_cast<std::int32_t>( result.status );
-		update.mediaDuration = result.mediaDuration;
-		update.outputUnits = result.outputUnits;
-		update.shortAudio = result.shortAudio;
-		update.readThreadError = result.readThreadError;
-		update.note = result.note;
-		observer_.onEngineResult( update );
-		return static_cast<std::int32_t>( result.status );
-	}
-
-	std::int32_t runVulkan( const WhisperDesktop::EngineInvocation& invocation ) override
-	{
-		if( invocation.jobId != configuration_.jobId ||
-			!WhisperDesktop::EngineDispatch::isVulkanEngine( invocation.plan.selected ) )
-			return E_UNEXPECTED;
-		if( format_ != static_cast<eOutputFormat>( configuration_.outputFormat ) )
-			return E_INVALIDARG;
-
-		const auto request = WhisperDesktop::VulkanJobExecutionHost::buildRequest(
-			configuration_, durationTicks_, reader_.p, fullBuffer_.p );
-		WhisperDesktop::VulkanJobExecutor::Result result;
-		const HRESULT hr = WhisperDesktop::VulkanJobExecutionHost::run(
-			request, vulkanExecutionHost_, jobServices_, result );
-		WhisperDesktop::EngineJobUiResult update;
-		update.engine = invocation.plan.selected;
-		update.status = static_cast<std::int32_t>( hr );
-		update.mediaDuration = result.mediaDuration;
-		update.outputUnits = result.outputUnits;
-		update.usedVulkan = result.usedVulkan;
-		update.skipReason = result.skipReason;
-		update.note = result.notes;
-		update.errorMessage = result.errorMessage;
-		observer_.onEngineResult( update );
-		return static_cast<std::int32_t>( hr );
 	}
 
 	std::int32_t runCrispAsr( const WhisperDesktop::EngineInvocation& invocation ) override
 	{
-		if( invocation.jobId != configuration_.jobId ||
+		if( invocation.jobId != jobId_ ||
 			invocation.plan.selected != WhisperDesktop::EngineKind::CrispAsr )
 			return E_UNEXPECTED;
-		return crispAsr_ ? crispAsr_( invocation ) : E_NOTIMPL;
-	}
-
-	std::int32_t prepareBuiltinFallback() override
-	{
-		reader_.Release();
-		const HRESULT reopenHr = jobServices_.openAudioFile( configuration_.inputPath, reader_ );
-		return static_cast<std::int32_t>( reopenHr );
+		return static_cast<std::int32_t>(
+			dialog_.transcribeCrispAsr( reader_, outputFile_, format_, jobServices_ ) );
 	}
 };
 
@@ -2793,23 +2733,20 @@ public:
 
 			using eOutputFormat = TranscribeDlg::eOutputFormat;
 			const eOutputFormat format = static_cast<eOutputFormat>( configuration.outputFormat );
-			EngineJobObserverAdapter engineObserver( dialog_ );
-			const auto crispAsr = [&](
-				const WhisperDesktop::EngineInvocation& invocation ) -> std::int32_t
-			{
-				if( invocation.jobId != configuration.jobId ||
-					invocation.plan.selected != WhisperDesktop::EngineKind::CrispAsr )
-					return E_UNEXPECTED;
-				return static_cast<std::int32_t>( dialog_.transcribeCrispAsr(
-					prepared.reader, outputFile, format, jobServices_ ) );
-			};
-			EngineJobServicesAdapter engineServices(
-				prepared.reader, prepared.fullBuffer, format, prepared.resultFlags,
-				prepared.durationTicks, vulkanExecutionHost_, jobServices_,
-				configuration, engineObserver, crispAsr );
+			EngineJobUiObserverAdapter engineObserver( dialog_ );
+			EngineJobExecutionServicesAdapter engineServices(
+				prepared.reader, prepared.fullBuffer,
+				static_cast<WhisperDesktop::EngineOutputFormat>( format ),
+				prepared.resultFlags, prepared.durationTicks,
+				vulkanExecutionHost_, jobServices_, configuration, engineObserver );
+			LegacyCrispAsrAdapter legacyCrispAsr(
+				dialog_, prepared.reader, outputFile, format, jobServices_, configuration.jobId );
+			WhisperDesktop::ILegacyEngineJobServices* legacyServices =
+				configuration.engineChoice == WhisperDesktop::EngineChoice::CrispAsr || configuration.useCrispAsr
+				? &legacyCrispAsr : nullptr;
 			const auto jobResult = WhisperDesktop::EngineJobExecutionHost::run(
 				configuration, jobServices_.cancellationToken(), prepared,
-				engineServices, engineObserver ).job;
+				engineServices, engineObserver, legacyServices ).job;
 
 			if( !jobResult.diagnostic.empty() )
 			{

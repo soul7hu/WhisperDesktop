@@ -856,6 +856,24 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 116.' }
           Write-Host 'Applied generated Patch 116 from the exact post-Patch-115 source tree.'
 
+
+          # Patch 117 moves the core built-in/Vulkan service adapter out of the WTL dialog
+          # and gives legacy Crisp compatibility its own optional borrowed interface.
+          $patch117Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\117-engine-job-services-adapter.patch'
+          if (-not (Test-Path -LiteralPath $patch117Manifest -PathType Leaf)) {
+            throw "Missing Patch 117 path manifest: $patch117Manifest"
+          }
+          $generatedPatch117 = Join-Path $env:RUNNER_TEMP 'patch117-generated.patch'
+          $generationReport117 = Join-Path $evidenceDir 'patch117-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch117Manifest --output $generatedPatch117 --report $generationReport117
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 117 from the exact post-Patch-116 source tree.' }
+          Copy-Item $generatedPatch117 (Join-Path $evidenceDir '117-generated-from-post116.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch117
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 117 does not apply to the clean post-Patch-116 worktree.' }
+          git apply --ignore-whitespace $generatedPatch117
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 117.' }
+          Write-Host 'Applied generated Patch 117 from the exact post-Patch-116 source tree.'
+
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force
           git diff --check
