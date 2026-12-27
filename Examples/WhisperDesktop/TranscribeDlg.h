@@ -274,7 +274,6 @@ private:
 	LRESULT onCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled );
 	LRESULT onCallbackStage( UINT, WPARAM stage, LPARAM, BOOL& bHandled );
 
-	HRESULT transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost, WhisperDesktop::VulkanJobServices& jobServices );
 	HRESULT transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audioReader, CAtlFile& outputFile, eOutputFormat format, WhisperDesktop::VulkanJobServices& jobServices );
 		// S_OK: done, or stopped. S_FALSE: the engine is not usable here, transcribeArgs.vadNote tells why, the caller continues with the built-in engine
 	void getThreadError();

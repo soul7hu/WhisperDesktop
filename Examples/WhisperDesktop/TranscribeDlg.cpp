@@ -40,6 +40,7 @@
 #include "EngineDispatcher.h"
 #include "EngineExecutionCoordinator.h"
 #include "EngineJobHost.h"
+#include "EngineJobExecutionHost.h"
 #include "VulkanJobContext.h"
 #include "TranscriptionJobHost.h"
 #include "JobWorkspace.h"
@@ -2736,8 +2737,94 @@ public:
 	{
 		try
 		{
-			return static_cast<std::int32_t>(
-				dialog_.transcribe( outputFile, vulkanExecutionHost_, jobServices_ ) );
+			dialog_.transcribeArgs.outputUnits = 0;
+			dialog_.transcribeArgs.startTime = GetTickCount64();
+			dialog_.clearLastError();
+			dialog_.transcribeArgs.errorMessage = L"";
+			dialog_.transcribeArgs.mediaDuration = 0;
+			dialog_.transcribeArgs.vadNote = L"";
+			dialog_.transcribeArgs.vulkanUsed = false;
+			dialog_.transcribeArgs.crispAsrUsed = false;
+			dialog_.transcribeArgs.vulkanSkipReason = L"";
+			dialog_.transcribeArgs.plannedEngine = L"";
+			dialog_.transcribeArgs.progressTicks = 0;
+
+			if( !dialog_.activeExecutionContext )
+				return E_UNEXPECTED;
+			const auto& configuration = dialog_.activeExecutionContext->configuration();
+			WhisperDesktop::EngineJobExecutionHost::Services preparationServices;
+			preparationServices.openAudioFile = [this](
+				const std::wstring& path, CComPtr<Whisper::iAudioReader>& reader )
+			{
+				return jobServices_.openAudioFile( path, reader );
+			};
+			preparationServices.loadAudioFile = [this](
+				const std::wstring& path, CComPtr<Whisper::iAudioBuffer>& buffer )
+			{
+				return jobServices_.loadAudioFile( path, buffer );
+			};
+			preparationServices.cancellationRequested = [this]()
+			{
+				return jobServices_.cancellationRequested();
+			};
+			preparationServices.setTranscriptFile = [this]( CAtlFile& file )
+			{
+				jobServices_.setTranscriptFile( file );
+			};
+			preparationServices.setProgressTicks = [this]( std::uint64_t ticks )
+			{
+				jobServices_.setProgressTicks( ticks );
+			};
+
+			WhisperDesktop::EngineJobExecutionHost::Prepared prepared;
+			const HRESULT prepareHr = WhisperDesktop::EngineJobExecutionHost::prepare(
+				configuration, outputFile, preparationServices, prepared );
+			if( FAILED( prepareHr ) )
+			{
+				dialog_.getThreadError();
+				return static_cast<std::int32_t>( prepareHr );
+			}
+			dialog_.transcribeArgs.resultFlags = prepared.resultFlags;
+			if( !prepared.vulkanSkipReason.empty() )
+				dialog_.transcribeArgs.vulkanSkipReason = prepared.vulkanSkipReason.c_str();
+
+			if( prepared.cancelled )
+				return S_OK;
+
+			using eOutputFormat = TranscribeDlg::eOutputFormat;
+			const eOutputFormat format = static_cast<eOutputFormat>( configuration.outputFormat );
+			EngineJobObserverAdapter engineObserver( dialog_ );
+			const auto crispAsr = [&](
+				const WhisperDesktop::EngineInvocation& invocation ) -> std::int32_t
+			{
+				if( invocation.jobId != configuration.jobId ||
+					invocation.plan.selected != WhisperDesktop::EngineKind::CrispAsr )
+					return E_UNEXPECTED;
+				return static_cast<std::int32_t>( dialog_.transcribeCrispAsr(
+					prepared.reader, outputFile, format, jobServices_ ) );
+			};
+			EngineJobServicesAdapter engineServices(
+				prepared.reader, prepared.fullBuffer, format, prepared.resultFlags,
+				prepared.durationTicks, vulkanExecutionHost_, jobServices_,
+				configuration, engineObserver, crispAsr );
+			const auto jobResult = WhisperDesktop::EngineJobExecutionHost::run(
+				configuration, jobServices_.cancellationToken(), prepared,
+				engineServices, engineObserver ).job;
+
+			if( !jobResult.diagnostic.empty() )
+			{
+				dialog_.transcribeArgs.errorMessage = CA2W( jobResult.diagnostic.c_str(), CP_UTF8 );
+				if( jobResult.execution.engine.status == WhisperDesktop::EngineRunStatus::Unsupported &&
+					!jobResult.execution.plan.allowBuiltinFallback &&
+					!dialog_.transcribeArgs.vulkanSkipReason.IsEmpty() )
+				{
+					CString error = dialog_.transcribeArgs.errorMessage;
+					error += L" ";
+					error += dialog_.transcribeArgs.vulkanSkipReason;
+					dialog_.transcribeArgs.errorMessage = error;
+				}
+			}
+			return jobResult.code;
 		}
 		catch( const std::bad_alloc& )
 		{
@@ -3474,87 +3561,6 @@ HRESULT TranscribeDlg::transcribeCrispAsr( CComPtr<Whisper::iAudioReader>& audio
 	}
 	return S_OK;
 }
-
-HRESULT TranscribeDlg::transcribe( CAtlFile& outputFile, WhisperDesktop::VulkanExecutionHost& vulkanExecutionHost, WhisperDesktop::VulkanJobServices& jobServices )
-{
-	transcribeArgs.outputUnits = 0;
-	transcribeArgs.startTime = GetTickCount64();
-	clearLastError();
-	transcribeArgs.errorMessage = L"";
-	transcribeArgs.mediaDuration = 0;
-	transcribeArgs.vadNote = L"";
-	transcribeArgs.vulkanUsed = false;
-	transcribeArgs.crispAsrUsed = false;
-	transcribeArgs.vulkanSkipReason = L"";
-	transcribeArgs.plannedEngine = L"";
-	transcribeArgs.progressTicks = 0;
-
-	if( !activeExecutionContext )
-		return E_UNEXPECTED;
-	const auto& configuration = activeExecutionContext->configuration();
-	using namespace Whisper;
-	const eOutputFormat format = static_cast<eOutputFormat>( configuration.outputFormat );
-	CComPtr<iAudioReader> reader;
-	CComPtr<iAudioBuffer> fullBuffer;
-
-	CHECK_EX( jobServices.openAudioFile( configuration.inputPath, reader ) );
-	if( jobServices.cancellationRequested() )
-		return S_OK;
-
-	if( !configuration.useCrispAsr && ( configuration.useVad || format == eOutputFormat::SubRipWords ) )
-	{
-		CHECK_EX( jobServices.loadAudioFile( configuration.inputPath, fullBuffer ) );
-		if( jobServices.cancellationRequested() )
-			return S_OK;
-	}
-	jobServices.setTranscriptFile( outputFile );
-
-	transcribeArgs.resultFlags = eResultFlags::Timestamps | eResultFlags::Tokens;
-
-	int64_t durationTicks = 0;
-	const HRESULT durationHr = reader->getDuration( durationTicks );
-	const bool durationKnown = SUCCEEDED( durationHr ) && durationTicks >= 0;
-	jobServices.setProgressTicks( durationTicks >= 0 ? static_cast<std::uint64_t>( durationTicks ) : 0 );
-	const auto runtimeServices = WhisperDesktop::EngineJobRuntimeProbe::requestsVulkan( configuration )
-		? WhisperDesktop::EngineJobRuntimeProbe::makeWindowsServices()
-		: WhisperDesktop::EngineJobRuntimeProbe::Services{};
-	const auto runtimeProbe = WhisperDesktop::EngineJobRuntimeProbe::probe(
-		configuration, durationKnown, durationTicks, runtimeServices );
-	const auto& runtimeFacts = runtimeProbe.facts;
-	if( !runtimeProbe.vulkanSkipReason.empty() )
-		transcribeArgs.vulkanSkipReason = runtimeProbe.vulkanSkipReason.c_str();
-	EngineJobObserverAdapter engineObserver( *this );
-	const auto crispAsr = [this, &reader, &outputFile, format, &jobServices, &configuration](
-		const WhisperDesktop::EngineInvocation& invocation ) -> std::int32_t
-	{
-		if( invocation.jobId != configuration.jobId ||
-			invocation.plan.selected != WhisperDesktop::EngineKind::CrispAsr )
-			return E_UNEXPECTED;
-		return static_cast<std::int32_t>( transcribeCrispAsr(
-			reader, outputFile, format, jobServices ) );
-	};
-	EngineJobServicesAdapter engineServices(
-		reader, fullBuffer, format, transcribeArgs.resultFlags, durationTicks,
-		vulkanExecutionHost, jobServices, configuration, engineObserver, crispAsr );
-	const WhisperDesktop::EngineJobResult jobResult = WhisperDesktop::EngineJobHost::run(
-		configuration, runtimeFacts, jobServices.cancellationToken(),
-		fullBuffer != nullptr, engineServices, engineObserver );
-	if( !jobResult.diagnostic.empty() )
-	{
-		transcribeArgs.errorMessage = CA2W( jobResult.diagnostic.c_str(), CP_UTF8 );
-		if( jobResult.execution.engine.status == WhisperDesktop::EngineRunStatus::Unsupported &&
-			!jobResult.execution.plan.allowBuiltinFallback &&
-			!transcribeArgs.vulkanSkipReason.IsEmpty() )
-		{
-			CString error = transcribeArgs.errorMessage;
-			error += L" ";
-			error += transcribeArgs.vulkanSkipReason;
-			transcribeArgs.errorMessage = error;
-		}
-	}
-	return static_cast<HRESULT>( jobResult.code );
-}
-
 
 #undef CHECK_EX
 
