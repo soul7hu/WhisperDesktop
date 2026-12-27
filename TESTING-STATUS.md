@@ -3,8 +3,8 @@
 Last reconciled: 2026-12-26  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Latest source-code checkpoint: 3e741c50458652fe44d5e87f77692c7c0ef10be5; branch tip may include documentation-only descendants, so re-fetch before editing.
-Last fully paired-verified source commit: 3e741c50458652fe44d5e87f77692c7c0ef10be5 (Reliability #52016835255 and Build Examples #52016835250 both succeeded; portable ASan/UBSan 15/15).
+Latest source-code checkpoint: 15e92bb05f6b9461ca74befeef7fc1efe911357d; re-fetch the branch tip before every source edit.
+Last fully paired-verified source commit: 15e92bb05f6b9461ca74befeef7fc1efe911357d (Reliability #52026288293 and Build Examples #52026288307 both succeeded).
 Current candidate 3e741c50 has passed the application build on both workflows and the portable ASan/UBSan suite, but optional-engine/package steps were still running at last inspection.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Live `master` is `b90dbff945b284460d75eb6087b29cd55e5d868c` and contains the v1.0.0 resource-version update; candidate version is also 1.0.0 and run #354 exact parity passed.
 
@@ -2374,3 +2374,39 @@ reliability-test.yml now runs scripts/test_patch88_repair_guard.py. scripts/patc
 
 ### Next verification
 Exact-head source 3e741c50 is now fully verified: Release #52016835250 and Reliability #52016835255 both succeeded. The guard-commit pair #52015909973/#52015909959 also succeeded. Proceed with the TranscriptionJobHost slice described above and add ATL host-lifecycle tests. Keep overhaul.md as primary roadmap and preserve the engine/GPU/product constraints.
+
+## Live reliability reconciliation — 2026-12-27 00:59 CET
+
+### Repository and exact-head validation
+- Repository: `soul7hu/WhisperDesktop`; branch: `test/reliability-patches`.
+- Live branch tip observed from the branch commit history: `15e92bb05f6b9461ca74befeef7fc1efe911357d` (source commit; not a local checkout claim).
+- Latest source changes include Patch 108 (Vulkan source-reader acquisition boundary), Patch 109 (job-scoped Media Foundation/COM audio-input ownership), and the follow-up review-snapshot ownership cleanup in `TranscribeDlg`.
+- Exact-head Reliability run [#52026288293](https://github.com/soul7hu/WhisperDesktop/actions/runs/52026288293): success. Windows job #160861940739 and portable ASan/UBSan job #160861941109 both completed successfully.
+- Exact-head Build Examples run [#52026288307](https://github.com/soul7hu/WhisperDesktop/actions/runs/52026288307): success. Release x64 job #160861940964 completed successfully, including main app, Classic Vulkan, transcribe.cpp GGUF Vulkan, package verification and upload.
+- The paired runs are on the same exact SHA `15e92bb05f6b9461ca74befeef7fc1efe911357d`. No new workflow was started during this investigation.
+
+### New failed-run matrix and confirmed corrections
+These five Reliability failures occurred after the older 3e741c50 checkpoint. The failed run records remain failures in GitHub; each correction is present in the current branch and is covered by later successful exact-head runs.
+
+| Failed run | Event source | Failing surface / confirmed root cause | Correction and validation |
+|---|---|---|---|
+| [#52022953432](https://github.com/soul7hu/WhisperDesktop/actions/runs/52022953432) | `5cfc85028685baf079b1b10f5107463597b26337` | Windows clean-source replay. Patch 108's changed paths were already present in the cumulative replay (Patch 106's manifest overlaps those files), so the second Patch 108 generation was empty and the generator correctly refused it. | Workflow commit `2aea518d81ce2eb5c6431f00aa42c17345aeee3f` now parses the exact Patch 108 path manifest and compares existence plus SHA-256 between replay and event trees. It skips only when all paths match; otherwise it generates/checks/applies Patch 108. Later Reliability #52023775356 and exact-head #52026288293 passed replay. |
+| [#52023446487](https://github.com/soul7hu/WhisperDesktop/actions/runs/52023446487) | `2aea518d81ce2eb5c6431f00aa42c17345aeee3f` | ATL compile, `AtlModuleTests.cpp:62`, C2662: a const fake audio-reader fixture called non-const `CComPtr::CopyTo`. | Commit `9ec74ad23433341380a0de28990c7455a258c62d` made the fixture's COM pointer mutable, preserving the const test interface while allowing the required AddRef/copy operation. Later ATL smoke tests passed. |
+| [#52024983788](https://github.com/soul7hu/WhisperDesktop/actions/runs/52024983788) | `56305e9c1ce6af014179beb332742e72320543eb` | ATL compile after introducing `TranscriptionAudioInputHost`: Media Foundation reader/writer declarations were included without their prerequisite interface declarations; `mfreadwrite.h` then reported missing `IMFMediaSource`, `IMFAttributes`, `IMFSourceReader`, `IMFMediaSink` and `IMFSinkWriter`. The test fake also had a stale `const override` signature. | `5f08c0ed` added `mfapi.h`; `59614efc` corrected the fake override signature and source-reader release; `c577981a` added `mfidl.h` before `mfreadwrite.h`, completing the required declaration order. |
+| [#52025266458](https://github.com/soul7hu/WhisperDesktop/actions/runs/52025266458) | `5f08c0ed8ee56840358ab8dca91409abacf1584d` | Same ATL Media Foundation declaration-order failure remained: adding `mfapi.h` alone did not declare the interfaces consumed by `mfreadwrite.h`. | Completed by `c577981adfa5b4755ed350850bef006f5c60bfb1` with `mfidl.h` placed before `mfreadwrite.h`. |
+| [#52025441453](https://github.com/soul7hu/WhisperDesktop/actions/runs/52025441453) | `59614efc9c043b67f7c49dd4dcca7786a589916d` | Same missing `mfidl.h` prerequisite remained in `TranscriptionAudioInputHost.h`; the earlier fixture-signature correction was present, but the ATL target still could not compile Media Foundation declarations. | Completed by `c577981adfa5b4755ed350850bef006f5c60bfb1`. Reliability #52025698116 and Build Examples #52025698066 passed on that corrected commit; the newer exact-head pair also passed. |
+
+All five failed Reliability runs had successful portable sanitizer jobs; the Windows job was the failing surface. Their failures were deterministic workflow replay or ATL compile defects, not evidence of sanitizer flakiness. Corresponding Build Examples runs #52022953313, #52023446493, #52024983844, #52025266423 and #52025441488 succeeded; this did not substitute for the failed ATL/replay checks.
+
+### Current implementation boundary after Patch 109
+- Patch 108 moves `IMFSourceReader` acquisition into the WTL-free `VulkanJobExecutor`; the existing decoded-PCM path remains preferred and does not request a source reader.
+- Patch 109 adds `TranscriptionAudioInputHost`, owned by `VulkanJobServices`, to retain the Media Foundation service, audio reader, full-buffer and source-reader COM lifetimes for the job. The ATL suite includes audio-input-host and Vulkan source-reader lifecycle coverage.
+- The latest follow-up removes the dialog-owned mutable `TranscriptionReviewHost`; the dialog retains only the shared job review snapshot and uses that snapshot for review UI.
+- `TranscribeDlg::poolCallback` still constructs `AppStateVulkanModelSession` and `VulkanJobServices`, injects `appState.mediaFoundation`, and creates the dialog-capturing `TranscriptionJobServicesAdapter`. The adapter still calls back into dialog-owned transcription and UI state. Therefore the complete WTL-independent execution host / 92C boundary is **not complete**.
+- Next safe slice: move job-scoped model-session creation and the remaining non-UI service composition behind a host/factory with an explicit lifetime contract. Keep WTL message/UI callbacks in a narrow adapter. Do not move dialog controls into the host, do not broaden this into a rewrite, and preserve the existing `VulkanOutputCoordinator`, `TranscriptionJobHost`, `VulkanJobServices` and `TranscriptionAudioInputHost` ownership model.
+
+### Reconciliation rules
+- Historical failed runs remain failed and must not be relabelled.
+- The five failures above are resolved in source/workflow and verified by corrected descendant runs; there are no unexplained failures in this inspected recent sequence.
+- The latest paired CI pass is CI evidence, not physical GPU inference or real-audio validation. CUDA recursive discovery/selective DLL loading, Explorer drag/drop manual validation, and physical GPU/real-audio smoke tests remain pending.
+- Preserve the approved three-engine bundle policy, Silero-only model bundle exception, product version 1.0.0, GPU execution paths, and no-Rust constraint.

@@ -6,7 +6,7 @@ This document is the consolidated architecture blueprint for the December 20–2
 WhisperDesktop audit and overhaul work. It is an implementation plan, not a claim that
 unimplemented work has been completed.
 
-> Current source pointer (2026-12-26): latest source-code checkpoint 3e741c50458652fe44d5e87f77692c7c0ef10be5; the branch may have documentation-only descendants. Re-fetch the live branch before editing. See the latest EngineJobHost checkpoint in overhaul.md for current implementation and validation. The target is a modular application with clear
+> Current source pointer (2026-12-27): latest source-code checkpoint 15e92bb05f6b9461ca74befeef7fc1efe911357d. The branch includes Patch 108 Vulkan source-reader boundary, Patch 109 job-scoped Media Foundation/COM audio ownership, and review-snapshot ownership cleanup. Re-fetch the live branch before editing; see the latest reconciliation addendum in overhaul.md for exact CI failures and verification. The target is a modular application with clear
 management layers and a UI that lets the user select, configure, and control each supported
 transcription engine on demand.
 
