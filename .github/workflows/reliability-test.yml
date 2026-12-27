@@ -890,6 +890,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 118.' }
           Write-Host 'Applied generated Patch 118 from the exact post-Patch-117 source tree.'
 
+          # Patch 119 extracts the AppState model-session adapter and reusable WTL-free service composition.
+          $patch119Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\119-transcription-job-service-composition.patch'
+          if (-not (Test-Path -LiteralPath $patch119Manifest -PathType Leaf)) {
+            throw "Missing Patch 119 path manifest: $patch119Manifest"
+          }
+          $generatedPatch119 = Join-Path $env:RUNNER_TEMP 'patch119-generated.patch'
+          $generationReport119 = Join-Path $evidenceDir 'patch119-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch119Manifest --output $generatedPatch119 --report $generationReport119
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 119 from the exact post-Patch-118 source tree.' }
+          Copy-Item $generatedPatch119 (Join-Path $evidenceDir '119-generated-from-post118.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch119
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 119 does not apply to the clean post-Patch-118 worktree.' }
+          git apply --ignore-whitespace $generatedPatch119
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 119.' }
+          Write-Host 'Applied generated Patch 119 from the exact post-Patch-118 source tree.'
+
+
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force

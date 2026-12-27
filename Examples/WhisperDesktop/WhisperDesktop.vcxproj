@@ -146,6 +146,8 @@
     <ClInclude Include="EngineJobExecutionHost.h" />
     <ClInclude Include="EngineJobExecutionServicesAdapter.h" />
     <ClInclude Include="TranscriptionJobExecutionServices.h" />
+    <ClInclude Include="AppStateVulkanModelSession.h" />
+    <ClInclude Include="TranscriptionJobExecutionServicesFactory.h" />
     <ClInclude Include="TranscriptionJobObserver.h" />
     <ClInclude Include="VulkanAudioPreparation.h" />
     <ClInclude Include="VulkanAudioInputHost.h" />

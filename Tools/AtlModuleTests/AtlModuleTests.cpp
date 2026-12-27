@@ -34,6 +34,7 @@
 #include "../../Examples/WhisperDesktop/EngineJobExecutionHost.h"
 #include "../../Examples/WhisperDesktop/EngineJobExecutionServicesAdapter.h"
 #include "../../Examples/WhisperDesktop/TranscriptionJobExecutionServices.h"
+#include "../../Examples/WhisperDesktop/TranscriptionJobExecutionServicesFactory.h"
 #include "../../Examples/WhisperDesktop/EngineJobObserver.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioPreparation.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioInputHost.h"
@@ -2751,6 +2752,77 @@ void testTranscriptionJobExecutionServices()
 }
 
 
+
+void testTranscriptionJobExecutionServicesFactory()
+{
+	using namespace WhisperDesktop;
+	struct ModelSession final : IVulkanModelSession
+	{
+		HRESULT reloadModel( Whisper::iModel** model ) noexcept override
+		{ if( model == nullptr ) return E_POINTER; *model = nullptr; return S_OK; }
+		void releaseModel() noexcept override { }
+		Whisper::iModel* currentModel() noexcept override { return nullptr; }
+	} model;
+	struct Observer final : IEngineJobObserver, ITranscriptionJobExecutionObserver
+	{
+		int plans = 0, prepared = 0, preparationFailures = 0, results = 0, exceptions = 0;
+		bool cancelled = false;
+		std::size_t outputUnits = 0;
+		void onPlanned( const EnginePlan& ) override { ++plans; }
+		void onEngineResult( const EngineJobUiResult& ) override { }
+		void onPrepared( const EngineJobExecutionHost::Prepared& ) override { ++prepared; }
+		void onPreparationFailed( HRESULT ) override { ++preparationFailures; }
+		void onExecutionResult( const EngineJobExecutionHost::Result& result, std::size_t units ) override
+		{ ++results; cancelled = result.job.cancelled; outputUnits = units; }
+		void onExecutionException( HRESULT, const wchar_t* ) override { ++exceptions; }
+	};
+
+	std::atomic<bool> cancellationFlag{ true };
+	CComObject<TestWhisperAudioReader>* rawReader = nullptr;
+	CHECK( SUCCEEDED( CComObject<TestWhisperAudioReader>::CreateInstance( &rawReader ) ) );
+	if( rawReader == nullptr ) return;
+	int readerDestroyed = 0;
+	rawReader->destroyed = &readerDestroyed;
+	rawReader->AddRef();
+	CComPtr<Whisper::iAudioReader> reader;
+	reader.Attach( rawReader );
+
+	CComObject<TestWhisperMediaFoundation>* rawMediaFoundation = nullptr;
+	CHECK( SUCCEEDED( CComObject<TestWhisperMediaFoundation>::CreateInstance( &rawMediaFoundation ) ) );
+	if( rawMediaFoundation == nullptr ) return;
+	rawMediaFoundation->reader = reader.p;
+	rawMediaFoundation->AddRef();
+	CComPtr<Whisper::iMediaFoundation> mediaFoundation;
+	mediaFoundation.Attach( rawMediaFoundation );
+
+	VulkanJobServices jobServices( model, CancellationToken( cancellationFlag ), nullptr, 12001, 1, false );
+	jobServices.setMediaFoundation( mediaFoundation );
+	VulkanExecutionHost vulkanExecutionHost;
+	EngineExecutionConfiguration configuration;
+	configuration.jobId = 12001;
+	configuration.inputPath = L"factory-audio.wav";
+	configuration.modelPath = L"factory-model.bin";
+	configuration.engineChoice = EngineChoice::BuiltinWhisper;
+	configuration.outputFormat = EngineOutputFormat::Text;
+	Observer observer;
+	auto services = TranscriptionJobExecutionServicesFactory::create(
+		configuration, jobServices.cancellationToken(), vulkanExecutionHost, jobServices,
+		observer, observer );
+	CHECK( services != nullptr );
+	CAtlFile output;
+	CHECK( services->execute( output ) == S_OK );
+	CHECK( rawMediaFoundation->openCalls == 1 );
+	CHECK( observer.prepared == 1 && observer.results == 1 );
+	CHECK( observer.preparationFailures == 0 && observer.exceptions == 0 && observer.plans == 0 );
+	CHECK( observer.cancelled && observer.outputUnits == 0 && services->outputUnits() == 0 );
+	CHECK( services->execute( output ) == E_UNEXPECTED );
+
+	reader.Release();
+	CHECK( readerDestroyed == 0 ); // The service owns the prepared reader until it is destroyed.
+	services.reset();
+	CHECK( readerDestroyed == 1 );
+}
+
 void testVulkanJobExecutionHost()
 {
 	using namespace WhisperDesktop;
@@ -3780,6 +3852,7 @@ int main( int argc, char** argv )
 		testEngineJobLegacyServiceBoundary();
 		testEngineJobExecutionServicesAdapterBoundary();
 		testTranscriptionJobExecutionServices();
+		testTranscriptionJobExecutionServicesFactory();
 		testVulkanJobServices( temp );
 		testVulkanJobExecutorExecutionGate();
 		testVulkanJobExecutorPreflight( temp );

@@ -43,6 +43,8 @@
 #include "EngineJobExecutionHost.h"
 #include "EngineJobExecutionServicesAdapter.h"
 #include "TranscriptionJobExecutionServices.h"
+#include "AppStateVulkanModelSession.h"
+#include "TranscriptionJobExecutionServicesFactory.h"
 #include "VulkanJobContext.h"
 #include "TranscriptionJobHost.h"
 #include "JobWorkspace.h"
@@ -2543,40 +2545,6 @@ void TranscribeDlg::onTranscribe()
 	work.post();
 }
 
-namespace
-{
-	class AppStateVulkanModelSession final : public WhisperDesktop::IVulkanModelSession
-	{
-		AppState& state_;
-	public:
-		explicit AppStateVulkanModelSession( AppState& state ) noexcept : state_( state ) { }
-		HRESULT reloadModel( Whisper::iModel** model ) noexcept override
-		{
-			if( model == nullptr ) return E_POINTER;
-			*model = nullptr;
-			const HRESULT hr = state_.reloadModel();
-			if( FAILED( hr ) ) return hr;
-			return state_.model.CopyTo( model );
-		}
-		void releaseModel() noexcept override { state_.model = nullptr; }
-		Whisper::iModel* currentModel() noexcept override { return state_.model; }
-	};
-
-	class AppStateVulkanModelSessionFactory final : public WhisperDesktop::IVulkanModelSessionFactory
-	{
-		AppState& state_;
-
-	public:
-		explicit AppStateVulkanModelSessionFactory( AppState& state ) noexcept : state_( state ) { }
-
-		std::unique_ptr<WhisperDesktop::IVulkanModelSession> create() override
-		{
-			return std::unique_ptr<WhisperDesktop::IVulkanModelSession>(
-				new AppStateVulkanModelSession( state_ ) );
-		}
-	};
-
-}
 
 class TranscribeDlg::EngineJobUiObserverAdapter final :
 	public WhisperDesktop::IEngineJobObserver,
@@ -2781,7 +2749,7 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 		}
 		const auto configuration = activeExecutionContext->configuration();
 		reviewSnapshot.reset();
-		AppStateVulkanModelSessionFactory modelSessionFactory( appState );
+		WhisperDesktop::AppStateVulkanModelSessionFactory modelSessionFactory( appState );
 		WhisperDesktop::VulkanJobContext jobContext(
 			modelSessionFactory, jobCoordinator.cancellationToken( transcribeArgs.jobId ),
 			activeExecutionContext.get(), transcribeArgs.jobId, transcribeArgs.language,
@@ -2791,26 +2759,7 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 		reviewSnapshot = jobServices.reviewSnapshot();
 
 		EngineJobUiObserverAdapter engineObserver( *this );
-		WhisperDesktop::EngineJobExecutionHost::Services preparationServices;
-		preparationServices.openAudioFile = [&jobServices]( const std::wstring& path, CComPtr<Whisper::iAudioReader>& reader )
-		{ return jobServices.openAudioFile( path, reader ); };
-		preparationServices.loadAudioFile = [&jobServices]( const std::wstring& path, CComPtr<Whisper::iAudioBuffer>& buffer )
-		{ return jobServices.loadAudioFile( path, buffer ); };
-		preparationServices.cancellationRequested = [&jobServices]() { return jobServices.cancellationRequested(); };
-		preparationServices.setTranscriptFile = [&jobServices]( CAtlFile& file ) { jobServices.setTranscriptFile( file ); };
-		preparationServices.setProgressTicks = [&jobServices]( std::uint64_t ticks ) { jobServices.setProgressTicks( ticks ); };
 
-		WhisperDesktop::TranscriptionJobExecutionServices::EngineServicesFactory engineServicesFactory =
-			[&vulkanExecutionHost, &jobServices, configuration](
-				WhisperDesktop::EngineJobExecutionHost::Prepared& prepared,
-				WhisperDesktop::IEngineJobObserver& observer )
-			-> std::unique_ptr<WhisperDesktop::IEngineJobServices>
-		{
-			return std::unique_ptr<WhisperDesktop::IEngineJobServices>(
-				new WhisperDesktop::EngineJobExecutionServicesAdapter(
-					prepared.reader, prepared.fullBuffer, configuration.outputFormat, prepared.resultFlags,
-					prepared.durationTicks, vulkanExecutionHost, jobServices, configuration, observer ) );
-		};
 		WhisperDesktop::TranscriptionJobExecutionServices::LegacyServicesFactory legacyServicesFactory =
 			[this, &jobServices, configuration](
 				WhisperDesktop::EngineJobExecutionHost::Prepared& prepared, CAtlFile& outputFile )
@@ -2823,14 +2772,15 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 				new LegacyCrispAsrAdapter( *this, prepared.reader, outputFile, format, jobServices, configuration.jobId ) );
 		};
 
-		WhisperDesktop::TranscriptionJobExecutionServices services(
-			configuration, jobServices.cancellationToken(), std::move( preparationServices ),
-			std::move( engineServicesFactory ), std::move( legacyServicesFactory ), engineObserver, engineObserver );
+		auto services = WhisperDesktop::TranscriptionJobExecutionServicesFactory::create(
+			configuration, jobServices.cancellationToken(), vulkanExecutionHost, jobServices,
+			engineObserver, engineObserver, std::move( legacyServicesFactory ) );
+
 		TranscriptionJobObserverAdapter observer( *this, hasOutput, vulkanExecutionHost, jobServices );
 		const std::wstring finalPathSnapshot( (LPCWSTR)finalPath, static_cast<std::size_t>( finalPath.GetLength() ) );
 		WhisperDesktop::TranscriptionJobHost host(
 			jobCoordinator, transcribeArgs.jobId, jobServices.cancellationToken(),
-			hasOutput, transcribeArgs.replaceOutput, finalPathSnapshot, services, observer );
+			hasOutput, transcribeArgs.replaceOutput, finalPathSnapshot, *services, observer );
 		const WhisperDesktop::RunnerResult run = host.run();
 
 		HRESULT result = static_cast<HRESULT>( run.code );
