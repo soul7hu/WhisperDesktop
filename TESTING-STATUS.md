@@ -3,9 +3,9 @@
 Last reconciled: 2026-12-26  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Latest source-code checkpoint: 15e92bb05f6b9461ca74befeef7fc1efe911357d; re-fetch the branch tip before every source edit.
+Latest source-code checkpoint: 76820b6586f731c10d89bd91cd22df7430b0be1f; the live branch tip is a documentation-only descendant; re-fetch before every source edit.
 Last fully paired-verified source commit: 15e92bb05f6b9461ca74befeef7fc1efe911357d (Reliability #52026288293 and Build Examples #52026288307 both succeeded).
-Current candidate 3e741c50 has passed the application build on both workflows and the portable ASan/UBSan suite, but optional-engine/package steps were still running at last inspection.
+Patch 110 source checkpoint bf23676239b583cc5dbc8778170800286945b351: Build Examples #52029632148 passed; Reliability #52029632122 passed clean-source replay/parity, ATL, app, classic Vulkan and portable sanitizer checks, with its optional transcribe.cpp Vulkan CLI still running at last inspection. Patch 111 initial SHA 7507456d06602cf46065efa42649c0fb22c61fd7 triggered Reliability #52032139481 and Build Examples #52032139415; both were in progress at the last inspection. Corrected source checkpoint: 76820b6586f731c10d89bd91cd22df7430b0be1f. Do not mark Patch 111 validated until the fresh exact-SHA Reliability/Build Examples pair completes.
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Live `master` is `b90dbff945b284460d75eb6087b29cd55e5d868c` and contains the v1.0.0 resource-version update; candidate version is also 1.0.0 and run #354 exact parity passed.
 
 This branch is a **test candidate**, not a stable release. `master` remains untouched.
@@ -2488,3 +2488,27 @@ The canonical full plan remains in `ARCHITECTURE-OVERHAUL.md`; this ledger is th
 7. **Performance follow-up, evidence-gated:** measure Vulkan per-chunk process/model startup overhead and built-in long-audio/chunking needs; optimize only with output-parity and cancellation/resume tests. Do not trade correctness for speed.
 8. **Future modular engine manager:** preserve the approved three-engine bundle now; the later on-demand core/engine update manager is a separate product stage, not permission to bundle extra engines or weights in this overhaul.
 9. Keep Rust migration out of scope. Preserve all historical failed-run records, patch manifests, source-parity evidence and exact-SHA workflow policy.
+
+
+## Patch 111 — built-in Whisper execution host extraction — 2026-12-27
+
+### Implementation and immediate review correction
+- Initial Patch 111 implementation: `7507456d06602cf46065efa42649c0fb22c61fd7`.
+- Immediate review correction/source checkpoint: `76820b6586f731c10d89bd91cd22df7430b0be1f`. The correction explicitly includes `BuiltinWhisperParams.h` in the new host, removes the now-obsolete static callback declarations from `TranscribeDlg.h`, and preserves CRLF line endings in the project filter and expected-source manifest.
+- Added `BuiltinWhisperExecutionHost.h`, a WTL-free owner for the built-in Whisper orchestration previously in `TranscribeDlg::transcribeBuiltin`. It reuses the existing `BuiltinWhisperSession`, `BuiltinVadExecutor`, `BuiltinWhisperFullFileExecutor`, `BuiltinWhisperAudioVerifier`, `TranscriptSerializer` and job-scoped `VulkanJobServices`; it does not create a duplicate output/result host.
+- The host returns a neutral result (HRESULT, media duration, output units, note, short-audio classification and whether the dialog should retrieve thread error information). The nested `EngineJobServicesAdapter` now performs only the narrow UI mapping to `transcribeArgs`/dialog error state.
+- New-segment and encoder-begin callbacks now live on the WTL-free host and still forward through `IEngineExecutionEvents`, preserving Running/Stopping/Idle/Committing/Invalid behavior. Uncertain-interval notes, audit-write warnings, UTF-8 summary conversion and skipped-percent notes now use `std::wstring` helpers rather than `CString`.
+- ATL coverage checks model-load failure propagation, job-stage identity, new-segment forwarding, all encoder-begin state gates, uncertain-interval note formatting, audit-write warning formatting, skipped-percent formatting and UTF-8 conversion. This is a focused orchestration/contract test, not a real inference or hardware test.
+- Added Patch 111's exact path manifest, expected-file entry, project/filter registration and clean-source replay step. The candidate workflow YAML and Patch 111 PowerShell block were parsed successfully before pushing the change.
+
+### CI evidence and acceptance gate
+- Initial Patch 111 SHA `7507456d06602cf46065efa42649c0fb22c61fd7` triggered Reliability [#52032139481](https://github.com/soul7hu/WhisperDesktop/actions/runs/52032139481) and Build Examples [#52032139415](https://github.com/soul7hu/WhisperDesktop/actions/runs/52032139415); both were in progress at the time of this correction. Preserve these run records; do not relabel or cancel them.
+- The correction source checkpoint is `76820b6586f731c10d89bd91cd22df7430b0be1f`. The documentation-only descendant at the live branch tip will trigger a fresh exact-SHA pair; fetch those new run IDs and wait for both before calling Patch 111 validated.
+- Prior Patch 110 evidence remains: Release #52029632148 passed; Reliability #52029632122 had passed clean-source replay/parity, ATL, app, classic Vulkan and portable sanitizer checks, while its optional transcribe.cpp Vulkan CLI step was still running at last inspection. It is not a paired pass until that Reliability run completes.
+- Patch 111 is **implemented but not yet CI-accepted**. No real model inference, English/Persian audio, physical GPU, package-install or manual Explorer acceptance is implied by these source changes.
+
+### Remaining architecture boundary and next step
+- The host is WTL-free but currently accepts the existing `VulkanJobServices` job-scoped bundle. This is deliberate minimal reuse, not a new parallel service framework.
+- `TranscribeDlg` still owns the narrow UI/event adapter and remaining Vulkan request/result mapping and runtime probing. Dialog-capturing event/service callbacks have not all been removed; 92C headless startup is not complete.
+- After the exact corrected Patch 111 CI pair passes, continue with the smallest remaining Vulkan request/result/runtime-probe extraction, then complete the full invoked service graph boundary, 92C headless startup and 92D end-to-end integration validation.
+- All earlier Stage 0–4, queue/Explorer, model manager, CUDA selective-loading, release policy, hardware/audio/manual acceptance, future modular manager and no-Rust items remain in the master roadmap ledger above; none is dropped or reclassified as complete by Patch 111.
