@@ -2,6 +2,7 @@
 #include "../../Examples/WhisperDesktop/JobQueue.h"
 #include "../../Examples/WhisperDesktop/QueueDropPolicy.h"
 #include "../../Examples/WhisperDesktop/HeadlessJobRequest.h"
+#include "../../Examples/WhisperDesktop/HeadlessJobConfiguration.h"
 #include "../../Examples/WhisperDesktop/TranscriptionJobRunner.h"
 #include "../../Examples/WhisperDesktop/EngineExecutionEvents.h"
 #include "../../Examples/WhisperDesktop/EngineExecutionContext.h"
@@ -1482,11 +1483,95 @@ static void testHeadlessEngineExecutionEvents()
 }
 
 
+
+static void testHeadlessJobConfigurationMapping()
+{
+	using namespace WhisperDesktop;
+	using namespace WhisperDesktop::HeadlessJob;
+	Request request;
+	request.inputPath = L"C:\\Audio\\voice.wav";
+	request.outputPath = L"C:\\Out\\voice.srt";
+	request.outputMode = OutputMode::File;
+	request.outputFormat = OutputFormat::WebVtt;
+	request.formatSpecified = true;
+	request.engine = Engine::TranscribeCppVulkan;
+	request.engineSpecified = true;
+	request.languageSpecified = true;
+	request.translateSpecified = true;
+	request.translate = true;
+	request.vadMode = VadMode::ExplicitModel;
+	request.vadModelPath = L"C:\\App\\silero_vad.onnx";
+	request.audioVerification = AudioVerification::Disabled;
+	request.replaceOutput = true;
+	request.modelPathOverride = L"C:\\Models\\persian.gguf";
+
+	HeadlessSavedPreferences saved;
+	saved.engineChoice = static_cast<std::uint32_t>( EngineChoice::CrispAsr );
+	saved.rememberedWhisperEngineChoice = static_cast<std::uint32_t>( EngineChoice::WhisperCppVulkan );
+	saved.language = 0x6E65;
+	saved.translate = false;
+	saved.outputFormat = EngineOutputFormat::SubRip;
+	saved.vadEnabled = false;
+	saved.verifyAudio = true;
+	saved.vulkanOptions.classicThreads = 4;
+	saved.vulkanOptions.ggufThreads = 6;
+	EngineExecutionConfiguration config;
+	auto result = buildHeadlessExecutionConfiguration( request, saved, 0x6172, 42,
+		L"C:\\Models\\medium.bin", config );
+	CHECK( static_cast<bool>( result ) );
+	CHECK( config.jobId == 42 && config.inputPath == request.inputPath );
+	CHECK( config.outputPath == request.outputPath && config.finalOutputPath == request.outputPath );
+	CHECK( config.modelPath == request.modelPathOverride );
+	CHECK( config.language == 0x6172 && config.translate );
+	CHECK( config.engineChoice == EngineChoice::TranscribeCppVulkan && config.useVulkan && !config.useCrispAsr );
+	CHECK( config.outputFormat == EngineOutputFormat::WebVtt && config.replaceExistingOutput );
+	CHECK( config.useVad && config.vadModelPath == request.vadModelPath && !config.verifyAudio );
+	CHECK( config.vulkanOptions.classicThreads == 4 && config.vulkanOptions.ggufThreads == 6 );
+
+	request = Request{};
+	request.inputPath = L"voice.wav";
+	request.outputMode = OutputMode::None;
+	request.engineSpecified = false;
+	request.formatSpecified = false;
+	request.translateSpecified = false;
+	request.vadMode = VadMode::SavedDefault;
+	request.audioVerification = AudioVerification::SavedDefault;
+	saved.engineChoice = static_cast<std::uint32_t>( EngineChoice::CrispAsr );
+	saved.rememberedWhisperEngineChoice = static_cast<std::uint32_t>( EngineChoice::AutoVulkan );
+	saved.language = 0x6172;
+	saved.translate = true;
+	saved.outputFormat = EngineOutputFormat::SubRipWords;
+	saved.vadEnabled = true;
+	saved.vadModelPath = L"C:\\App\\silero_vad.onnx";
+	saved.verifyAudio = false;
+	result = buildHeadlessExecutionConfiguration( request, saved, 0x6E65, 43,
+		L"C:\\Models\\medium.bin", config );
+	CHECK( static_cast<bool>( result ) );
+	CHECK( config.engineChoice == EngineChoice::AutoVulkan && config.useVulkan );
+	CHECK( config.language == 0x6172 && config.translate );
+	CHECK( config.outputFormat == EngineOutputFormat::None && config.outputPath.empty() );
+	CHECK( config.useVad && config.vadModelPath == saved.vadModelPath && !config.verifyAudio );
+	CHECK( !config.replaceExistingOutput );
+
+	result = buildHeadlessExecutionConfiguration( request, saved, UINT32_MAX, 44,
+		L"C:\\Models\\medium.bin", config );
+	CHECK( result.error == HeadlessConfigurationError::InvalidLanguage );
+	request.engineSpecified = true;
+	request.engine = Engine::BuiltinWhisper;
+	request.formatSpecified = false;
+	result = buildHeadlessExecutionConfiguration( request, saved, 0x6E65, 45,
+		L"C:\\Models\\medium.bin", config );
+	CHECK( static_cast<bool>( result ) );
+	CHECK( config.engineChoice == EngineChoice::BuiltinWhisper && !config.useVulkan );
+}
+
+
 int main()
 {
 	testEngineExecutionCoordinator();
 	testEngineExecutionContext();
 	testHeadlessEngineExecutionEvents();
+	testHeadlessJobConfigurationMapping();
 	testOutputPathNoOverwrite();
 	testEngineJobHost();
 	testEngineExecutionEventContract();

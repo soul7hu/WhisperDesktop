@@ -1,0 +1,100 @@
+#pragma once
+
+// Pure mapping from parsed CLI options and persisted GUI preferences to the
+// immutable engine configuration shared by GUI and headless execution.
+// Language-code resolution is supplied by the Windows host because it uses
+// the native Whisper language catalogue.
+
+#include "EngineExecutionContext.h"
+#include "HeadlessJobRequest.h"
+
+namespace WhisperDesktop
+{
+	struct HeadlessSavedPreferences
+	{
+		std::uint32_t engineChoice = static_cast<std::uint32_t>( EngineChoice::BuiltinWhisper );
+		std::uint32_t rememberedWhisperEngineChoice = static_cast<std::uint32_t>( EngineChoice::BuiltinWhisper );
+		bool legacyVulkanEnabled = false;
+		std::uint32_t language = 0x6E65; // English, the GUI default.
+		bool translate = false;
+		EngineOutputFormat outputFormat = EngineOutputFormat::SubRip;
+		bool vadEnabled = false;
+		std::wstring vadModelPath;
+		bool verifyAudio = true;
+		VulkanEngineOptions vulkanOptions;
+	};
+
+	enum class HeadlessConfigurationError : std::uint8_t
+	{
+		None, InvalidLanguage, UnsupportedEngine, InvalidSavedFormat
+	};
+
+	struct HeadlessConfigurationResult
+	{
+		HeadlessConfigurationError error = HeadlessConfigurationError::None;
+		explicit operator bool() const noexcept { return error == HeadlessConfigurationError::None; }
+	};
+
+	inline HeadlessConfigurationResult buildHeadlessExecutionConfiguration(
+		const HeadlessJob::Request& request,
+		const HeadlessSavedPreferences& saved,
+		std::uint32_t resolvedLanguageKey,
+		std::uint64_t jobId,
+		const std::wstring& savedModelPath,
+		EngineExecutionConfiguration& output )
+	{
+		if( resolvedLanguageKey == UINT32_MAX )
+			return { HeadlessConfigurationError::InvalidLanguage };
+
+		std::uint32_t selectedEngine = saved.engineChoice;
+		if( request.engineSpecified )
+		{
+			switch( request.engine )
+			{
+			case HeadlessJob::Engine::BuiltinWhisper: selectedEngine = static_cast<std::uint32_t>( EngineChoice::BuiltinWhisper ); break;
+			case HeadlessJob::Engine::AutoVulkan: selectedEngine = static_cast<std::uint32_t>( EngineChoice::AutoVulkan ); break;
+			case HeadlessJob::Engine::WhisperCppVulkan: selectedEngine = static_cast<std::uint32_t>( EngineChoice::WhisperCppVulkan ); break;
+			case HeadlessJob::Engine::TranscribeCppVulkan: selectedEngine = static_cast<std::uint32_t>( EngineChoice::TranscribeCppVulkan ); break;
+			default: return { HeadlessConfigurationError::UnsupportedEngine };
+			}
+		}
+		else
+		{
+			selectedEngine = resolveWhisperEngineChoice(
+				saved.engineChoice, saved.rememberedWhisperEngineChoice, saved.legacyVulkanEnabled );
+		}
+		if( !isWhisperEngineChoiceValue( selectedEngine ) )
+			return { HeadlessConfigurationError::UnsupportedEngine };
+
+		EngineOutputFormat selectedFormat = saved.outputFormat;
+		if( request.formatSpecified )
+			selectedFormat = static_cast<EngineOutputFormat>( static_cast<std::uint8_t>( request.outputFormat ) + 1u );
+		if( request.outputMode == HeadlessJob::OutputMode::None )
+			selectedFormat = EngineOutputFormat::None;
+		if( static_cast<std::uint8_t>( selectedFormat ) > static_cast<std::uint8_t>( EngineOutputFormat::SubRipWords ) )
+			return { HeadlessConfigurationError::InvalidSavedFormat };
+
+		EngineExecutionConfiguration configuration;
+		configuration.jobId = jobId;
+		configuration.inputPath = request.inputPath;
+		configuration.outputPath = request.outputMode == HeadlessJob::OutputMode::File ? request.outputPath : L"";
+		configuration.finalOutputPath = configuration.outputPath;
+		configuration.modelPath = request.modelPathOverride.empty() ? savedModelPath : request.modelPathOverride;
+		configuration.language = request.languageSpecified ? resolvedLanguageKey : saved.language;
+		configuration.translate = request.translateSpecified ? request.translate : saved.translate;
+		configuration.engineChoice = static_cast<EngineChoice>( selectedEngine );
+		configuration.outputFormat = selectedFormat;
+		configuration.vulkanOptions = saved.vulkanOptions;
+		configuration.useCrispAsr = false;
+		configuration.useVulkan = configuration.engineChoice != EngineChoice::BuiltinWhisper;
+		configuration.useVad = request.vadMode == HeadlessJob::VadMode::Disabled
+			? false : request.vadMode == HeadlessJob::VadMode::ExplicitModel ? true : saved.vadEnabled;
+		configuration.vadModelPath = request.vadMode == HeadlessJob::VadMode::ExplicitModel
+			? request.vadModelPath : saved.vadModelPath;
+		configuration.verifyAudio = request.audioVerification == HeadlessJob::AudioVerification::Enabled
+			? true : request.audioVerification == HeadlessJob::AudioVerification::Disabled ? false : saved.verifyAudio;
+		configuration.replaceExistingOutput = request.replaceOutput;
+		output = std::move( configuration );
+		return {};
+	}
+}
