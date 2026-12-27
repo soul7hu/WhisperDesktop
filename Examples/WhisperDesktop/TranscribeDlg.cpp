@@ -115,12 +115,6 @@ HRESULT TranscribeDlg::show()
 	return S_OK;
 }
 
-TranscribeDlg::~TranscribeDlg()
-{
-	cancelTranscribeDeviceProbe();
-	clearAudioReview();
-}
-
 constexpr int progressMaxInteger = 1024 * 8;
 constexpr uint32_t vadAudioSampleRate = WhisperDesktop::BuiltinWhisperAudioBuffer::sampleRate;
 enum : WPARAM
@@ -176,6 +170,15 @@ public:
 	}
 };
 
+
+
+TranscribeDlg::TranscribeDlg( AppState& app ) : appState( app ) { }
+
+TranscribeDlg::~TranscribeDlg()
+{
+	cancelTranscribeDeviceProbe();
+	clearAudioReview();
+}
 
 static WhisperDesktop::ModelFormat inspectWhisperModelFormat( const CString& path ) noexcept
 {

@@ -36,7 +36,7 @@ public:
 	static constexpr UINT WM_DEVICE_PROBE = WM_APP + 3;
 	static constexpr UINT WM_QUEUE_ADVANCE = WM_APP + 4;
 
-	TranscribeDlg( AppState& app ) : appState( app ) { }
+	explicit TranscribeDlg( AppState& app );
 	~TranscribeDlg();
 
 	// Show this dialog modally, without parent.
