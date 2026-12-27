@@ -1,11 +1,12 @@
 # WhisperDesktop — current testing status
 
-Last reconciled: 2026-12-27 22:35 CET  
+Last reconciled: 2026-12-27 22:50 CET  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Branch tip (documentation-only): `36db616f1598e2475822a8dad0bc48bc072b8406`.  
-Latest source-changing commit: Patch 124 `af1a283d0179cb2ac5544902959801a6d55b5ee7`.  
-Latest fully validated source checkpoint: `2565a40502e4aa9d34e163f3c6e00bfb907b51be` (Reliability and Build Examples both passed on this exact SHA).  
+Branch tip (documentation-only): `70ec5e9973fd0494a9c47852e8c45eba8cad062d`.  
+Latest Patch 125 implementation source: `03929e9d0975209a256fc85880ba058762ca40f7` (validation pending).  
+Latest workflow/replay metadata commit: `450b563d729f89df792bdad52db6f77dcf53b04c`.  
+Latest fully validated source checkpoint: `2565a40502e4aa9d34e163f3c6e00bfb907b51be`.  
 Master remains untouched.
 
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). The candidate remains a test branch, not a stable release. Master and tag v1.0.0 retain product version 1.0.0.0.

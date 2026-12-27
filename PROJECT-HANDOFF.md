@@ -2,13 +2,12 @@
 
 - Repository: soul7hu/WhisperDesktop
 - Branch: test/reliability-patches
-- Branch tip (documentation-only): `36db616f1598e2475822a8dad0bc48bc072b8406`.
-- Latest source-changing commit: Patch 124 `af1a283d0179cb2ac5544902959801a6d55b5ee7`.
-- Latest fully validated source checkpoint: `2565a40502e4aa9d34e163f3c6e00bfb907b51be`; exact-SHA Reliability #52165728330 and Build Examples #52165728284 both passed.
-- Patch 124 Windows/ATL, portable ASan/UBSan, both Vulkan CLI builds/smokes and release/test package checks passed.
-- Reliability test ZIP artifact #17998642762 SHA-256: `f28ba7c760ad3a5291af46984f51c859a1013f4d6b06f123cbb6c48b48a394e9`; release artifact #17999320397 SHA-256: `d7fb3f772f6d3ff772aeedfdfbce69fc8331ce84bf811e66426c5446416dd4f8`.
-- Patch 124 is closed. 92C remains incomplete: CLI parser and no-dialog execution components exist, but `wWinMain` still always starts the GUI/TranscribeDlg loop. Next milestone is Patch 125 production headless startup integration.
-- The validated source checkpoint is an ancestor of the documentation-only branch tip. Do not label the docs tip itself as the tested source SHA.
+- Branch tip (documentation-only): `70ec5e9973fd0494a9c47852e8c45eba8cad062d`.
+- Latest Patch 125 implementation source: `03929e9d0975209a256fc85880ba058762ca40f7` (CLI/saved-preference mapping slice; CI pending).
+- Latest workflow/replay metadata commit: `450b563d729f89df792bdad52db6f77dcf53b04c`.
+- Latest fully validated source checkpoint: `2565a40502e4aa9d34e163f3c6e00bfb907b51be` (Patch 124 exact-SHA pair passed).
+- Patch 125 is in progress, not complete. The parser is still not wired into `wWinMain`; AppState startup, language-code resolution, JSON event output, canonical path checks and Ctrl+C handling remain.
+- The branch-tip pointer is documentation-only; never treat it as the tested source SHA.
 
 ## Read before work
 
