@@ -2379,7 +2379,7 @@ Exact-head source 3e741c50 is now fully verified: Release #52016835250 and Relia
 
 ### Repository and exact-head validation
 - Repository: `soul7hu/WhisperDesktop`; branch: `test/reliability-patches`.
-- Live branch tip observed from the branch commit history: `15e92bb05f6b9461ca74befeef7fc1efe911357d` (source commit; not a local checkout claim).
+- Latest source-code checkpoint: `15e92bb05f6b9461ca74befeef7fc1efe911357d`. The live branch tip is a documentation-only descendant of this source checkpoint; consult the branch commit history for its exact current SHA.
 - Latest source changes include Patch 108 (Vulkan source-reader acquisition boundary), Patch 109 (job-scoped Media Foundation/COM audio-input ownership), and the follow-up review-snapshot ownership cleanup in `TranscribeDlg`.
 - Exact-head Reliability run [#52026288293](https://github.com/soul7hu/WhisperDesktop/actions/runs/52026288293): success. Windows job #160861940739 and portable ASan/UBSan job #160861941109 both completed successfully.
 - Exact-head Build Examples run [#52026288307](https://github.com/soul7hu/WhisperDesktop/actions/runs/52026288307): success. Release x64 job #160861940964 completed successfully, including main app, Classic Vulkan, transcribe.cpp GGUF Vulkan, package verification and upload.
