@@ -4,7 +4,7 @@
 
 - Repository: `soul7hu/WhisperDesktop`
 - Branch: `test/reliability-patches`
-- Latest validated source-code checkpoint: `9da6f66c6fd684a995245c67676f72707aa08ee4` (Patch 118; exact-SHA pair passed). Reliability #52140329898 and Build Examples #52140329831 both passed on this exact SHA. Branch tip immediately before this docs-only closeout: `4f7902c3e581c2470f00a96e35c5b55a537c58ac`, a docs-only descendant; re-fetch the exact tip on resume. 92C/92D remain open.
+- Latest validated source-code checkpoint: `9da6f66c6fd684a995245c67676f72707aa08ee4` (Patch 118; exact-SHA pair passed). Reliability #52140329898 and Build Examples #52140329831 both passed on this exact SHA. The live branch tip observed at the start of the current documentation reconciliation was `dfad64f9da613f6f8da5c37b2f6d62a90501e7d3`, two docs-only descendants after the validated source (`4f7902c3e581c2470f00a96e35c5b55a537c58ac`, then `dfad64f9da613f6f8da5c37b2f6d62a90501e7d3`). Pointer-correction commits `0f103d4a4ea659c441bd25437a52a0cc6f1e5d51` and `3a7c3b724bc430f5672560b78d965f2d8af4c8f4` also change only this handoff set; re-fetch the exact branch ref on resume rather than treating a documentation SHA as a source checkpoint. 92C/92D remain open.
 - The branch retains its cumulative ancestry from the coordinator/cancellation work. Do not reset, snapshot-rebuild or cherry-pick only the newest patch.
 
 
