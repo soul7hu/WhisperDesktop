@@ -193,3 +193,4 @@ Examples/WhisperDesktop/HeadlessCommandLineHost.h
 Examples/WhisperDesktop/HeadlessWindowsPathValidation.h
 Examples/WhisperDesktop/HeadlessModelPathPolicy.h
 Examples/WhisperDesktop/HeadlessCancellationRegistration.h
+Examples/WhisperDesktop/CudaRuntimeResolver.h

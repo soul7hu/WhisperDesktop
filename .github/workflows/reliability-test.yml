@@ -1390,6 +1390,59 @@ jobs:
           }
           Write-Host 'Applied and verified Patch 132: only the new CUDA backend/dispatch delta was replayed.'
 
+          # Patch 133 introduces the recursive CUDA runtime resolver and updates
+          # the process-runner test adapters for the explicit child DLL search path.
+          $patch133Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\133-cuda-runtime-resolver-and-tests.patch'
+          if (-not (Test-Path -LiteralPath $patch133Manifest -PathType Leaf)) { throw "Missing Patch 133 manifest: $patch133Manifest" }
+          $patch133Paths = @(
+            'Examples/WhisperDesktop/CudaRuntimeResolver.h',
+            'Examples/WhisperDesktop/WhisperDesktop.vcxproj',
+            'Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters',
+            'Tools/PortableTests/ManagementLayerTests.cpp',
+            'Tools/AtlModuleTests/AtlModuleTests.cpp'
+          )
+          $patch133Text = Get-Content -LiteralPath $patch133Manifest -Raw
+          foreach ($relative in $patch133Paths) {
+            if (-not $patch133Text.Contains("diff --git a/$relative b/$relative")) {
+              throw "Patch 133 manifest is missing its declared delta: $relative"
+            }
+          }
+          $patch133AlreadyCovered = $true
+          foreach ($relative in $patch133Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) {
+              $patch133AlreadyCovered = $false
+              break
+            }
+          }
+          if (-not $patch133AlreadyCovered) {
+            $generatedPatch133 = Join-Path $env:RUNNER_TEMP 'patch133-generated.patch'
+            $generationReport133 = Join-Path $evidenceDir 'patch133-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch133Manifest --output $generatedPatch133 --report $generationReport133
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 133 from the exact post-Patch-132 worktree.' }
+            if (-not (Test-Path -LiteralPath $generatedPatch133 -PathType Leaf) -or (Get-Item -LiteralPath $generatedPatch133).Length -eq 0) {
+              throw 'Patch 133 unexpectedly generated an empty patch.'
+            }
+            Copy-Item $generatedPatch133 (Join-Path $evidenceDir '133-generated-from-post132.patch') -Force
+            git apply --ignore-whitespace --check $generatedPatch133
+            if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 133 does not apply to the clean post-Patch-132 worktree.' }
+            git apply --ignore-whitespace $generatedPatch133
+            if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 133.' }
+          }
+          foreach ($relative in $patch133Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) {
+              throw "Patch 133 replay differs from branch source: $relative"
+            }
+          }
+          Write-Host 'Applied and verified Patch 133: CUDA resolver and process-runner test deltas are replayed.'
+
           # Keep the user-facing product surface aligned with the three bundled engines.
           $transcribeUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/TranscribeDlg.cpp') -Raw
           $loadModelUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/LoadModelDlg.cpp') -Raw

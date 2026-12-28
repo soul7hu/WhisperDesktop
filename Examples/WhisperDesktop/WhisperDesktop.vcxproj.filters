@@ -134,6 +134,9 @@
     <ClInclude Include="VulkanEngineProcess.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="CudaRuntimeResolver.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="WhisperCppVulkanEngine.h">
       <Filter>Header Files</Filter>
     </ClInclude>

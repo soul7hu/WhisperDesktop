@@ -142,6 +142,7 @@
     <ClInclude Include="CrispAsrProcessAdapter.h" />
     <ClInclude Include="VulkanChunkRunner.h" />
     <ClInclude Include="VulkanEngineProcess.h" />
+    <ClInclude Include="CudaRuntimeResolver.h" />
     <ClInclude Include="VulkanExecutionHost.h" />
     <ClInclude Include="VulkanJobServices.h" />
     <ClInclude Include="VulkanJobExecutor.h" />

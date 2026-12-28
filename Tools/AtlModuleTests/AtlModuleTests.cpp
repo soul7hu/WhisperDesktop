@@ -3701,6 +3701,7 @@ void testVulkanJobServices( const TempDirectory& temp )
 			++restoreCalls; modelEvents.push_back( 2 ); return S_OK;
 		};
 		services.runProcess = [&]( const std::wstring&, const std::wstring&,
+			const std::wstring&,
 			const CancellationToken& cancellation, std::uint32_t& exitCode,
 			const VulkanEngineProcess::LineHandler& onLine ) -> std::int32_t
 		{
@@ -3732,6 +3733,7 @@ void testVulkanJobServices( const TempDirectory& temp )
 		cancelServices.releaseWhisperModel = [&] { ++cancelRelease; return S_OK; };
 		cancelServices.restoreWhisperModel = [&] { ++cancelRestore; return S_OK; };
 		cancelServices.runProcess = [&]( const std::wstring&, const std::wstring&,
+			const std::wstring&,
 			const CancellationToken&, std::uint32_t& exitCode,
 			const VulkanEngineProcess::LineHandler& ) -> std::int32_t
 		{
@@ -3760,6 +3762,7 @@ void testVulkanJobServices( const TempDirectory& temp )
 		chunkServices.releaseWhisperModel = [&] { ++chunkRelease; return S_OK; };
 		chunkServices.restoreWhisperModel = [&] { ++chunkRestore; return S_OK; };
 		chunkServices.runProcess = [&]( const std::wstring&, const std::wstring& directory,
+			const std::wstring&,
 			const CancellationToken& cancellation, std::uint32_t& exitCode,
 			const VulkanEngineProcess::LineHandler& onLine ) -> std::int32_t
 		{
@@ -3860,6 +3863,7 @@ void testVulkanJobServices( const TempDirectory& temp )
 			executionServices.releaseWhisperModel = [] { return S_OK; };
 			executionServices.restoreWhisperModel = [] { return S_OK; };
 			executionServices.runProcess = []( const std::wstring&, const std::wstring&,
+				const std::wstring&,
 				const CancellationToken& cancellation, std::uint32_t& exitCode,
 				const VulkanEngineProcess::LineHandler& onLine ) -> std::int32_t
 			{

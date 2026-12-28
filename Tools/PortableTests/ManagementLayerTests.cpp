@@ -251,6 +251,7 @@ static void testVulkanEngineProcessAdapters()
 	int classicStages = 0, classicCalls = 0, classicReads = 0;
 	Services classicServices;
 	classicServices.runProcess = [&]( const std::wstring& command, const std::wstring& directory,
+		const std::wstring&,
 		const CancellationToken& token, std::uint32_t& exitCode, const LineHandler& onLine ) -> std::int32_t
 	{
 		++classicCalls;
@@ -294,6 +295,7 @@ static void testVulkanEngineProcessAdapters()
 	int manualDeviceCalls = 0;
 	Services manualDeviceServices;
 	manualDeviceServices.runProcess = [&]( const std::wstring& command, const std::wstring&,
+		const std::wstring&,
 		const CancellationToken&, std::uint32_t& exitCode, const LineHandler& onLine ) -> std::int32_t
 	{
 		++manualDeviceCalls;
@@ -318,6 +320,7 @@ static void testVulkanEngineProcessAdapters()
 	std::atomic<bool> diagnosticCancel{ false };
 	Services diagnosticServices;
 	diagnosticServices.runProcess = []( const std::wstring&, const std::wstring&,
+		const std::wstring&,
 		const CancellationToken&, std::uint32_t& exitCode, const LineHandler& onLine ) -> std::int32_t
 	{
 		for( int i = 0; i < 15; ++i ) CHECK( onLine( "diagnostic-" + std::to_string( i ) ) );
@@ -334,6 +337,7 @@ static void testVulkanEngineProcessAdapters()
 	std::atomic<bool> stopClassic{ false };
 	Services stopClassicServices;
 	stopClassicServices.runProcess = []( const std::wstring&, const std::wstring&,
+		const std::wstring&,
 		const CancellationToken& token, std::uint32_t& exitCode, const LineHandler& ) -> std::int32_t
 	{
 		token.request(); exitCode = 1; return 1;
@@ -354,6 +358,7 @@ static void testVulkanEngineProcessAdapters()
 	std::vector<double> ggufProgress;
 	Services ggufServices;
 	ggufServices.runProcess = [&]( const std::wstring& command, const std::wstring& directory,
+		const std::wstring&,
 		const CancellationToken& token, std::uint32_t& exitCode, const LineHandler& onLine ) -> std::int32_t
 	{
 		++ggufCalls;
@@ -391,6 +396,7 @@ static void testVulkanEngineProcessAdapters()
 	int configuredGgufCalls = 0;
 	Services configuredGgufServices;
 	configuredGgufServices.runProcess = [&]( const std::wstring& command, const std::wstring&,
+		const std::wstring&,
 		const CancellationToken&, std::uint32_t& exitCode, const LineHandler& onLine ) -> std::int32_t
 	{
 		++configuredGgufCalls;
@@ -409,6 +415,7 @@ static void testVulkanEngineProcessAdapters()
 	std::atomic<bool> incompleteCancel{ false };
 	Services incompleteServices;
 	incompleteServices.runProcess = []( const std::wstring&, const std::wstring&,
+		const std::wstring&,
 		const CancellationToken&, std::uint32_t& exitCode, const LineHandler& onLine ) -> std::int32_t
 	{
 		CHECK( onLine( R"({"type":"batch_header"})" ) );
@@ -423,6 +430,7 @@ static void testVulkanEngineProcessAdapters()
 	std::atomic<bool> malformedCancel{ false };
 	Services malformedServices;
 	malformedServices.runProcess = []( const std::wstring&, const std::wstring&,
+		const std::wstring&,
 		const CancellationToken&, std::uint32_t& exitCode, const LineHandler& onLine ) -> std::int32_t
 	{
 		const bool accepted = onLine( "{" );
@@ -438,6 +446,7 @@ static void testVulkanEngineProcessAdapters()
 	int forbiddenLaunches = 0;
 	Services preCancelServices;
 	preCancelServices.runProcess = [&]( const std::wstring&, const std::wstring&,
+		const std::wstring&,
 		const CancellationToken&, std::uint32_t&, const LineHandler& ) -> std::int32_t
 	{
 		++forbiddenLaunches;
