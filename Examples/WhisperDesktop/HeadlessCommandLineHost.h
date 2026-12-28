@@ -46,8 +46,7 @@ namespace WhisperDesktop
 			{
 				HeadlessSavedPreferences saved;
 				saved.engineChoice = appState.dwordLoad( L"transcriptionEngineChoice", UINT32_MAX );
-				saved.rememberedWhisperEngineChoice = appState.dwordLoad( L"lastWhisperEngineChoice",
-					static_cast<std::uint32_t>( EngineChoice::BuiltinWhisper ) );
+				saved.rememberedWhisperEngineChoice = appState.dwordLoad( L"lastWhisperEngineChoice", UINT32_MAX );
 				saved.legacyVulkanEnabled = appState.dwordLoad( L"vulkanEngineEnabled", 0u ) != 0;
 				saved.language = appState.languageRead();
 				const std::uint32_t english = Whisper::findLanguageKeyW( L"en" );

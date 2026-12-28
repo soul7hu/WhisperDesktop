@@ -1553,6 +1553,31 @@ static void testHeadlessJobConfigurationMapping()
 	CHECK( config.useVad && config.vadModelPath == saved.vadModelPath && !config.verifyAudio );
 	CHECK( !config.replaceExistingOutput );
 
+	// Missing lastWhisperEngineChoice must fall back to the legacy Vulkan toggle,
+	// just like the GUI selectors. Default-initialized preferences use UINT32_MAX
+	// as the missing-value sentinel rather than silently preferring Built-in.
+	HeadlessSavedPreferences missingRemembered;
+	CHECK( missingRemembered.engineChoice == UINT32_MAX );
+	CHECK( missingRemembered.rememberedWhisperEngineChoice == UINT32_MAX );
+	missingRemembered.engineChoice = static_cast<std::uint32_t>( EngineChoice::CrispAsr );
+	missingRemembered.legacyVulkanEnabled = true;
+	result = buildHeadlessExecutionConfiguration( request, missingRemembered, 0x6E65, 431,
+		L"C:\\Models\\medium.bin", config );
+	CHECK( static_cast<bool>( result ) );
+	CHECK( config.engineChoice == EngineChoice::AutoVulkan && config.useVulkan && !config.useCrispAsr );
+	missingRemembered.legacyVulkanEnabled = false;
+	result = buildHeadlessExecutionConfiguration( request, missingRemembered, 0x6E65, 432,
+		L"C:\\Models\\medium.bin", config );
+	CHECK( static_cast<bool>( result ) );
+	CHECK( config.engineChoice == EngineChoice::BuiltinWhisper && !config.useVulkan && !config.useCrispAsr );
+
+	missingRemembered.engineChoice = UINT32_MAX;
+	missingRemembered.legacyVulkanEnabled = true;
+	result = buildHeadlessExecutionConfiguration( request, missingRemembered, 0x6E65, 433,
+		L"C:\\Models\\medium.bin", config );
+	CHECK( static_cast<bool>( result ) );
+	CHECK( config.engineChoice == EngineChoice::AutoVulkan && config.useVulkan );
+
 	result = buildHeadlessExecutionConfiguration( request, saved, UINT32_MAX, 44,
 		L"C:\\Models\\medium.bin", config );
 	CHECK( static_cast<bool>( result ) && config.language == saved.language );

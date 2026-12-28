@@ -12,8 +12,8 @@ namespace WhisperDesktop
 {
 	struct HeadlessSavedPreferences
 	{
-		std::uint32_t engineChoice = static_cast<std::uint32_t>( EngineChoice::BuiltinWhisper );
-		std::uint32_t rememberedWhisperEngineChoice = static_cast<std::uint32_t>( EngineChoice::BuiltinWhisper );
+		std::uint32_t engineChoice = UINT32_MAX;
+		std::uint32_t rememberedWhisperEngineChoice = UINT32_MAX;
 		bool legacyVulkanEnabled = false;
 		std::uint32_t language = 0x6E65; // English, the GUI default.
 		bool translate = false;
