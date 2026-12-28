@@ -25,6 +25,8 @@ namespace WhisperDesktop
 	public:
 		virtual std::int32_t runBuiltinWhisper( const EngineInvocation& invocation ) = 0;
 		virtual std::int32_t runVulkan( const EngineInvocation& invocation ) = 0;
+		// CUDA is a separate backend contract; implementations must never route it through Vulkan parsing.
+		virtual std::int32_t runCuda( const EngineInvocation& invocation ) = 0;
 		virtual std::int32_t prepareBuiltinFallback() = 0;
 		virtual std::size_t outputUnits() const noexcept { return 0; }
 		virtual ~IEngineJobServices() = default;
@@ -68,7 +70,7 @@ namespace WhisperDesktop
 				};
 				callbacks.whisperCppCuda = [&services]( const EngineInvocation& invocation )
 				{
-					return services.runVulkan( invocation );
+					return services.runCuda( invocation );
 				};
 				callbacks.transcribeCppVulkan = [&services]( const EngineInvocation& invocation )
 				{
