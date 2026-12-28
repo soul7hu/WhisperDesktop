@@ -1180,8 +1180,27 @@ jobs:
           '@
           # A hosted runner may have no interactive console; allocate one so CTRL+BREAK has a target console.
           # The harness itself handles an already-attached console without replacing redirected child handles.
-          $fixtureExe = Join-Path $env:RUNNER_TEMP 'HeadlessCancellationSignalFixture.exe'
-          Add-Type -TypeDefinition $fixtureSource -OutputAssembly $fixtureExe -OutputType ConsoleApplication
+          $fixtureDir = Join-Path $env:RUNNER_TEMP 'headless-cancellation-fixture'
+          New-Item -ItemType Directory -Path $fixtureDir -Force | Out-Null
+          $fixtureProject = Join-Path $fixtureDir 'HeadlessCancellationSignalFixture.csproj'
+          $fixtureProjectText = @'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <UseAppHost>true</UseAppHost>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+</Project>
+'@
+          Set-Content -LiteralPath $fixtureProject -Value $fixtureProjectText -Encoding UTF8
+          $fixtureSourcePath = Join-Path $fixtureDir 'Program.cs'
+          Set-Content -LiteralPath $fixtureSourcePath -Value $fixtureSource -Encoding UTF8
+          dotnet build $fixtureProject -c Release -o $fixtureDir --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Could not compile the deterministic CTRL+BREAK console fixture.' }
+          $fixtureExe = Join-Path $fixtureDir 'HeadlessCancellationSignalFixture.exe'
+          if (-not (Test-Path -LiteralPath $fixtureExe -PathType Leaf)) { throw 'The console fixture apphost executable was not produced.' }
           $fixtureModel = Join-Path $env:RUNNER_TEMP 'headless-cancel-model.bin'
           $fixtureAudio = Join-Path $env:RUNNER_TEMP 'headless-cancel-audio.wav'
           Set-Content -LiteralPath $fixtureModel -Value 'fixture-only' -Encoding ASCII
