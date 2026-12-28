@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 #include "TranscriptModel.h"
 #include "VadPlan.h"
@@ -47,7 +48,7 @@ namespace WhisperDesktop { namespace CudaCli
 			auto e=content.find('\n',p);std::string line=content.substr(p,e==std::string::npos?std::string::npos:e-p);p=e==std::string::npos?content.size():e+1;
 			while(!line.empty()&&(line.back()=='\r'||line.back()==' '))line.pop_back();auto a=line.find(" --> ");
 			if(a!=std::string::npos){TranscriptModel::Cue q;std::size_t l=0,r=0;if(!parseTimestamp(line.substr(0,a),l,q.begin)||!parseTimestamp(line.substr(a+5),r,q.end)||q.end<q.begin)return false;parsed.push_back(std::move(q));text=true;}
-			else if(line.empty())text=false;else if(text&&!parsed.empty()){std::size_t n=0;while(n<line.size()&&line[n]==' ')++n;if(!parsed.back().text.empty())parsed.back().text.push_back(' ');parsed.back().text.append(line,n,std::string::npos);}else return false;
+			else if(line.empty())text=false;else if(text&&!parsed.empty()){std::size_t n=0;while(n<line.size()&&line[n]==' ')++n;if(!parsed.back().text.empty())parsed.back().text.push_back(' ');parsed.back().text.append(line,n,std::string::npos);}else if(!text&&std::all_of(line.begin(),line.end(),[](unsigned char ch){return std::isdigit(ch);})){}else return false;
 		}
 		if(parsed.empty())return false;for(const auto&q:parsed)if(q.text.empty())return false;cues=std::move(parsed);return true;
 	}
