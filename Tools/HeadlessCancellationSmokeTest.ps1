@@ -23,6 +23,16 @@ param(
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
+function Read-SharedText([string]$Path) {
+    $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+    try {
+        $reader = New-Object System.IO.StreamReader($stream)
+        try { return $reader.ReadToEnd() }
+        finally { $reader.Dispose() }
+    }
+    finally { $stream.Dispose() }
+}
+
 function Quote-WindowsArgument([string]$Value){
     $b=New-Object Text.StringBuilder
     [void]$b.Append('"')
@@ -125,7 +135,7 @@ try{
  while($watch.Elapsed.TotalSeconds -lt $StartupTimeoutSeconds){
   if([WhisperDesktopCtrlBreakNative]::Exited($handle)){throw "Process exited before live progress; use longer audio. Exit $([WhisperDesktopCtrlBreakNative]::Code($handle))."}
   if(Test-Path -LiteralPath $stdout){
-   $text=[IO.File]::ReadAllText($stdout)
+   $text=Read-SharedText $stdout
    if($text -match '"type"\s*:\s*"(progress|segments)"'){
     $sent=[WhisperDesktopCtrlBreakNative]::SendBreak([uint32]$group)
     if(-not $sent){throw "CTRL+BREAK failed: Win32 $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"}
@@ -138,7 +148,7 @@ try{
  if(-not [WhisperDesktopCtrlBreakNative]::Wait($handle,[uint32]($CompletionTimeoutSeconds*1000))){throw "Process did not stop within $CompletionTimeoutSeconds seconds after CTRL+BREAK"}
  $exit=[WhisperDesktopCtrlBreakNative]::Code($handle)
 }finally{if($handle -ne [IntPtr]::Zero -and -not [WhisperDesktopCtrlBreakNative]::Exited($handle)){[WhisperDesktopCtrlBreakNative]::Terminate($handle);[void][WhisperDesktopCtrlBreakNative]::Wait($handle,5000)};[WhisperDesktopCtrlBreakNative]::Close($handle)}
-$raw=if(Test-Path -LiteralPath $stdout){[IO.File]::ReadAllText($stdout)}else{''}
+$raw=if(Test-Path -LiteralPath $stdout){Read-SharedText $stdout}else{''}
 $events=@()
 foreach($line in ($raw -split '\r?\n')){if([string]::IsNullOrWhiteSpace($line)){continue};try{$events+=(ConvertFrom-Json -InputObject $line -ErrorAction Stop)}catch{throw "Non-JSON stdout; inspect $stdout"}}
 $results=@($events|Where-Object{$_.type -eq 'result'})
