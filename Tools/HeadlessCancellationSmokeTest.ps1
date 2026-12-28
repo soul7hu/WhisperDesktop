@@ -59,7 +59,20 @@ public static class WhisperDesktopCtrlBreakNative {
  [DllImport("kernel32.dll",SetLastError=true)] static extern bool SetConsoleCtrlHandler(IntPtr h,bool add);
  [DllImport("kernel32.dll",SetLastError=true)] static extern IntPtr GetConsoleWindow();
  [DllImport("kernel32.dll",SetLastError=true)] static extern bool AllocConsole();
- public static bool EnsureConsole(){if(GetConsoleWindow()!=IntPtr.Zero)return true;if(AllocConsole())return true;return Marshal.GetLastWin32Error()==5;}
+ [DllImport("kernel32.dll",SetLastError=true)] static extern IntPtr GetStdHandle(int id);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern bool SetStdHandle(int id,IntPtr handle);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern bool GetHandleInformation(IntPtr handle,out uint flags);
+ static bool ValidHandle(IntPtr h){uint flags;return h!=IntPtr.Zero&&h!=new IntPtr(-1)&&GetHandleInformation(h,out flags);}
+ public static bool EnsureConsole(){
+  if(GetConsoleWindow()!=IntPtr.Zero)return true;
+  IntPtr input=GetStdHandle(-10),output=GetStdHandle(-11),error=GetStdHandle(-12);
+  bool keepInput=ValidHandle(input),keepOutput=ValidHandle(output),keepError=ValidHandle(error);
+  if(!AllocConsole())return Marshal.GetLastWin32Error()==5;
+  if(keepInput&&!SetStdHandle(-10,input))return false;
+  if(keepOutput&&!SetStdHandle(-11,output))return false;
+  if(keepError&&!SetStdHandle(-12,error))return false;
+  return true;
+ }
  [DllImport("kernel32.dll",SetLastError=true)] static extern uint WaitForSingleObject(IntPtr h,uint ms);
  [DllImport("kernel32.dll",SetLastError=true)] static extern bool GetExitCodeProcess(IntPtr h,out uint code);
  public static uint Launch(string exe,string cmd,string cwd,string stdout,string stderr,out IntPtr process,out int errorCode) {
