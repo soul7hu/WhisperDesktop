@@ -742,7 +742,8 @@ static bool findCudaEngine( CString& exePath, CString* verificationReason, AppSt
 	const CString configuredRoot = state.stringLoad( L"cudaToolkitRoot" );
 	const std::wstring toolkitRoot( configuredRoot.GetString(), static_cast<std::size_t>( configuredRoot.GetLength() ) );
 	const std::wstring appDir( directory.GetString(), static_cast<std::size_t>( directory.GetLength() ) );
-	if( !CudaRuntimeResolver::scan( resolvedPath, toolkitRoot, appDir, true, runtime ) )
+	if( !CudaRuntimeResolver::scan( resolvedPath, toolkitRoot,
+		CudaRuntimeResolver::parentDirectory( resolvedPath ), true, runtime ) )
 	{
 		if( verificationReason != nullptr ) *verificationReason = runtime.reason.c_str();
 		return false;

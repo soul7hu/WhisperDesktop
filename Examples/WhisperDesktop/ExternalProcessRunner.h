@@ -71,14 +71,8 @@ namespace WhisperDesktop { namespace ExternalProcess
 		appendPath( systemPath );
 		appendPath( windowsPath );
 		entries.push_back( L"PATH=" + restrictedPath );
-		auto key = []( const std::wstring& entry )
-		{
-			const std::size_t start = !entry.empty() && entry[0] == L'=' ? 1u : 0u;
-			const std::size_t end = entry.find( L'=', start );
-			return entry.substr( start, end == std::wstring::npos ? std::wstring::npos : end - start );
-		};
-		std::sort( entries.begin(), entries.end(), [&]( const auto& a, const auto& b )
-			{ return _wcsicmp( key( a ).c_str(), key( b ).c_str() ) < 0; } );
+		std::sort( entries.begin(), entries.end(), []( const auto& a, const auto& b )
+			{ return _wcsicmp( a.c_str(), b.c_str() ) < 0; } );
 		block.clear();
 		for( const auto& entry : entries )
 		{

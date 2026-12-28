@@ -106,7 +106,8 @@ namespace WhisperDesktop
 					backend == EngineBackend::ComputeBackend::Cuda )
 				{
 					CudaRuntimeResolver::Result runtime;
-					if( !CudaRuntimeResolver::scan( executablePath, cudaToolkitRoot, directory, true, runtime ) )
+					if( !CudaRuntimeResolver::scan( executablePath, cudaToolkitRoot,
+					CudaRuntimeResolver::parentDirectory( executablePath ), true, runtime ) )
 					{
 						reason = std::move( runtime.reason );
 						return false;

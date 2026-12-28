@@ -288,7 +288,7 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 			if( request.classicCuda )
 			{
 				if( !CudaRuntimeResolver::scan( executablePath, request.cudaToolkitRoot,
-					appDirectory, true, cudaRuntime ) )
+					CudaRuntimeResolver::parentDirectory( executablePath ), true, cudaRuntime ) )
 					return unsupported( result, cudaRuntime.reason );
 				if( request.classicDevice != 0xFFFFFFFFu &&
 					request.classicDevice >= cudaRuntime.devices.size() )
@@ -323,6 +323,8 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 			hr = executionHost.createAudioInputWorkspace();
 			if( FAILED( hr ) ) return fail( result, hr, L"The temporary Vulkan workspace could not be created." );
 			const std::wstring folderPath = executionHost.audioInputWorkspacePath() + L"\\";
+			const std::wstring processWorkingDirectory = request.classicCuda
+				? CudaRuntimeResolver::parentDirectory( executablePath ) : folderPath;
 			const std::wstring wavPath = executionHost.audioInputWorkspaceFile( L"input.wav" );
 			jobServices.reportStage( BuiltinWhisperHostStage::PreparingAudio );
 
@@ -412,7 +414,7 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 			executionRequest.finalOutputPath = request.finalOutputPath;
 			executionRequest.vadModelPath = request.vadModelPath;
 			executionRequest.executablePath = executablePath;
-			executionRequest.workingDirectory = folderPath;
+			executionRequest.workingDirectory = processWorkingDirectory;
 			executionRequest.outputPath = executionHost.audioInputWorkspaceFile( L"out.srt" );
 			executionRequest.options = options;
 			executionRequest.vadPlan = plan;
