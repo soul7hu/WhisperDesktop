@@ -174,6 +174,12 @@ if ($Engine -eq 'transcribecpp-vulkan' -and $modelExtension -ne '.gguf') {
 }
 
 $outputPath = Join-Path $script:EvidenceDirectory 'headless-smoke.srt'
+# The release package owns Silero VAD. Exercise the bundled file in the main
+# smoke run instead of disabling VAD; output-safety subtests remain VAD-free.
+$script:BundledVad = Join-Path $script:ExeDirectory 'silero_vad.onnx'
+if (-not (Test-Path -LiteralPath $script:BundledVad -PathType Leaf)) {
+    throw "The application package is missing its bundled Silero VAD model: $script:BundledVad"
+}
 $baseArguments = @(
     '--input', $script:ResolvedAudio,
     '--output', $outputPath,
@@ -181,7 +187,7 @@ $baseArguments = @(
     '--engine', $Engine,
     '--language', $Language,
     '--model', $script:ResolvedModel,
-    '--no-vad',
+    '--vad-model', $script:BundledVad,
     '--no-audio-verification'
 )
 
@@ -317,6 +323,8 @@ $report = [ordered]@{
     language = $Language
     modelFile = [System.IO.Path]::GetFileName($script:ResolvedModel)
     audioFile = [System.IO.Path]::GetFileName($script:ResolvedAudio)
+    vadEnabled = $true
+    vadModelFile = [System.IO.Path]::GetFileName($script:BundledVad)
     executable = $script:ResolvedExe
     processExitCode = $mainRun.ExitCode
     transcriptPublished = [bool]$result.transcriptPublished
