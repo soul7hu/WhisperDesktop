@@ -3437,3 +3437,21 @@ This confirms the existing llama.cpp CUDA runtime can initialize and enumerate t
 - Runtime Silero VAD lookup remains the bundled `<exe-dir>\\silero_vad.onnx`.
 
 **Validation gate:** Separate command/device/result protocols; no Vulkan parser reuse; x64/runtime/plugin dependency closure; real inference on the intended model format; cancellation and output transaction safety; backend-specific chunk journal fingerprint; exact-SHA Reliability + Build Examples pair and package verification. CI remains paused until the existing VAD packaging download is reconciled with the user's no-download requirement.
+
+
+
+## Patch 134 — classic CUDA dispatch isolation (2026-12-28)
+
+Branch tip: `4a05b4514da331f770db986b1b0136a06d6870ad`.
+
+**Source changes committed, validation pending:**
+- `EngineJobHost.h`: new distinct `IEngineJobServices::runCuda`; classic CUDA callback routes to it.
+- `EngineDispatcher.h`: CUDA removed from `isVulkanEngine`, preventing Vulkan fallback classification.
+- `EngineJobExecutionServicesAdapter.h`: new guarded CUDA adapter returns `E_NOTIMPL` and an explicit diagnostic without invoking Vulkan code.
+- `ManagementLayerTests.cpp`: portable assertion that a classic CUDA plan calls CUDA exactly once and Vulkan zero times.
+- `AtlModuleTests.cpp`: wrong job/engine rejection and fail-closed CUDA adapter assertions.
+- Added `patches/134-dedicated-cuda-dispatch.patch` manifest and Reliability workflow step to generate/apply/check Patch 134 from the exact post-Patch-133 clean tree and compare replayed source bytes.
+
+No CI was triggered. Reliability and Build Examples still download the pinned Silero VAD asset, which must be reconciled with the user's no-model-download rule before any new run. Therefore Patch 134 is **not validated** yet; compile/test/replay checks remain pending.
+
+The approved roadmap remains CUDA for both classic GGML `.bin` and transcribe.cpp GGUF. The latter is not currently Windows-capable in the pinned upstream configuration (documented Linux + NVCC); a reviewed Windows build/port is required before enabling it.
