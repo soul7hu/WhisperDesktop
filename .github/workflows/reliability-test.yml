@@ -1147,6 +1147,51 @@ jobs:
           Write-Host 'Headless cancellation smoke PowerShell script parsed successfully.'
           & $cancellationSmokeScript -ValidateOnly
 
+          # Exercise the native process-group/CTRL+BREAK path against a deterministic
+          # console fixture. This validates signal delivery and the harness in CI;
+          # it does not replace a real Whisper/model/audio cancellation acceptance run.
+          $fixtureSource = @'
+using System;
+using System.Runtime.InteropServices;
+using System.Threading;
+public static class HeadlessCancellationSignalFixture {
+  enum ControlType : uint { CtrlC = 0, CtrlBreak = 1 }
+  [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+  delegate bool HandlerRoutine(ControlType type);
+  static readonly ManualResetEvent stopped = new ManualResetEvent(false);
+  static readonly HandlerRoutine handler = OnControl;
+  [DllImport("kernel32.dll", SetLastError=true)]
+  static extern bool SetConsoleCtrlHandler(HandlerRoutine routine, bool add);
+  static bool OnControl(ControlType type) {
+    if (type != ControlType.CtrlBreak) return false;
+    Console.WriteLine("{\"type\":\"result\",\"status\":1,\"exitCode\":130,\"transcriptPublished\":false}");
+    Console.Out.Flush();
+    stopped.Set();
+    return true;
+  }
+  public static int Main() {
+    if (!SetConsoleCtrlHandler(handler, true)) return 10;
+    Console.WriteLine("{\"type\":\"started\",\"jobId\":1}");
+    Console.WriteLine("{\"type\":\"progress\",\"fraction\":0.25}");
+    Console.Out.Flush();
+    return stopped.WaitOne(20000) ? 130 : 11;
+  }
+}
+'@
+          $fixtureExe = Join-Path $env:RUNNER_TEMP 'HeadlessCancellationSignalFixture.exe'
+          Add-Type -TypeDefinition $fixtureSource -OutputAssembly $fixtureExe -OutputType ConsoleApplication
+          $fixtureModel = Join-Path $env:RUNNER_TEMP 'headless-cancel-model.bin'
+          $fixtureAudio = Join-Path $env:RUNNER_TEMP 'headless-cancel-audio.wav'
+          Set-Content -LiteralPath $fixtureModel -Value 'fixture-only' -Encoding ASCII
+          Set-Content -LiteralPath $fixtureAudio -Value 'fixture-only' -Encoding ASCII
+          $fixtureEvidence = Join-Path $env:RUNNER_TEMP 'headless-cancel-fixture-evidence'
+          & $cancellationSmokeScript -ExePath $fixtureExe -ModelPath $fixtureModel -AudioPath $fixtureAudio -EvidenceDirectory $fixtureEvidence -StartupTimeoutSeconds 20 -CompletionTimeoutSeconds 20
+          if (-not (Test-Path -LiteralPath (Join-Path $fixtureEvidence 'headless-cancellation-report.json') -PathType Leaf)) {
+            throw 'The CTRL+BREAK process-group fixture did not produce its cancellation evidence report.'
+          }
+          Write-Host 'Real CTRL+BREAK process-group signal fixture passed (model/audio are deterministic placeholders; no inference was run).'
+
+
 
           # Earlier cumulative patch manifests are generated against the event checkout and can
           # already carry later edits to overlapping files. Accept Patch 129 as already covered
