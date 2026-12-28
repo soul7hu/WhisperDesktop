@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 #include <cwchar>
+#include <iterator>
+#include <utility>
 
 namespace WhisperDesktop { namespace ExternalProcess
 {
@@ -44,7 +46,6 @@ namespace WhisperDesktop { namespace ExternalProcess
 		for( const wchar_t* item = raw; *item; item += wcslen( item ) + 1 )
 		{
 			std::wstring entry( item );
-			const std::size_t equal = entry.find( L'=' );
 			const std::size_t keyStart = !entry.empty() && entry[0] == L'=' ? 1u : 0u;
 			const std::size_t keyEnd = entry.find( L'=', keyStart );
 			if( keyEnd != std::wstring::npos &&
@@ -82,9 +83,9 @@ namespace WhisperDesktop { namespace ExternalProcess
 		for( const auto& entry : entries )
 		{
 			block.insert( block.end(), entry.begin(), entry.end() );
-			block.push_back( L'\\0' );
+			block.push_back( L'\0' );
 		}
-		block.push_back( L'\\0' );
+		block.push_back( L'\0' );
 		return true;
 	}
 

@@ -7,6 +7,9 @@
 #include <winver.h>
 #include <algorithm>
 #include <cstdint>
+#include <cwctype>
+#include <iterator>
+#include <utility>
 #include <cstring>
 #include <fstream>
 #include <map>
