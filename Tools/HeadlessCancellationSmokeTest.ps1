@@ -57,6 +57,9 @@ public static class WhisperDesktopCtrlBreakNative {
  [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern bool CreateProcess(string app,StringBuilder cmd,IntPtr pa,IntPtr ta,bool inherit,uint flags,IntPtr env,string cwd,ref SI si,out PI pi);
  [DllImport("kernel32.dll",SetLastError=true)] static extern bool GenerateConsoleCtrlEvent(uint e,uint group);
  [DllImport("kernel32.dll",SetLastError=true)] static extern bool SetConsoleCtrlHandler(IntPtr h,bool add);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern IntPtr GetConsoleWindow();
+ [DllImport("kernel32.dll",SetLastError=true)] static extern bool AllocConsole();
+ public static bool EnsureConsole(){if(GetConsoleWindow()!=IntPtr.Zero)return true;if(AllocConsole())return true;return Marshal.GetLastWin32Error()==5;}
  [DllImport("kernel32.dll",SetLastError=true)] static extern uint WaitForSingleObject(IntPtr h,uint ms);
  [DllImport("kernel32.dll",SetLastError=true)] static extern bool GetExitCodeProcess(IntPtr h,out uint code);
  public static uint Launch(string exe,string cmd,string cwd,string stdout,string stderr,out IntPtr process,out int errorCode) {
@@ -80,6 +83,7 @@ public static class WhisperDesktopCtrlBreakNative {
 '@
 }
 
+if(-not [WhisperDesktopCtrlBreakNative]::EnsureConsole()){throw "Could not ensure a console for CTRL+BREAK delivery: Win32 $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"}
 if($ValidateOnly){
     Write-Host 'Headless cancellation native helper compiled successfully.'
     return

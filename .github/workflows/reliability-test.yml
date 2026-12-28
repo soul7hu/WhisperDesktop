@@ -1178,6 +1178,8 @@ public static class HeadlessCancellationSignalFixture {
   }
 }
 '@
+          # A hosted runner may have no interactive console; allocate one so CTRL+BREAK has a target console.
+          # The harness itself handles an already-attached console without replacing redirected child handles.
           $fixtureExe = Join-Path $env:RUNNER_TEMP 'HeadlessCancellationSignalFixture.exe'
           Add-Type -TypeDefinition $fixtureSource -OutputAssembly $fixtureExe -OutputType ConsoleApplication
           $fixtureModel = Join-Path $env:RUNNER_TEMP 'headless-cancel-model.bin'
