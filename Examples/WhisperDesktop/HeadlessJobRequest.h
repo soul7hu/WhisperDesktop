@@ -13,7 +13,7 @@ namespace HeadlessJob
 {
 	enum class OutputMode : std::uint8_t { File, None };
 	enum class OutputFormat : std::uint8_t { Text, TextTimestamps, SubRip, WebVtt, SubRipWords };
-	enum class Engine : std::uint8_t { BuiltinWhisper, AutoVulkan, WhisperCppVulkan, TranscribeCppVulkan };
+	enum class Engine : std::uint8_t { BuiltinWhisper, AutoVulkan, WhisperCppVulkan, TranscribeCppVulkan, WhisperCppCuda };
 	enum class VadMode : std::uint8_t { SavedDefault, Disabled, ExplicitModel };
 	enum class AudioVerification : std::uint8_t { SavedDefault, Enabled, Disabled };
 
@@ -117,6 +117,7 @@ namespace HeadlessJob
 		else if( value == L"auto-vulkan" ) engine = Engine::AutoVulkan;
 		else if( value == L"whispercpp-vulkan" ) engine = Engine::WhisperCppVulkan;
 		else if( value == L"transcribecpp-vulkan" ) engine = Engine::TranscribeCppVulkan;
+		else if( value == L"whispercpp-cuda" ) engine = Engine::WhisperCppCuda;
 		else if( value == L"crispasr" ) { error = ParseError::UnsupportedEngine; return false; }
 		else { error = ParseError::InvalidEngine; return false; }
 		return true;

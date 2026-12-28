@@ -55,6 +55,7 @@ namespace WhisperDesktop
 			case HeadlessJob::Engine::AutoVulkan: selectedEngine = static_cast<std::uint32_t>( EngineChoice::AutoVulkan ); break;
 			case HeadlessJob::Engine::WhisperCppVulkan: selectedEngine = static_cast<std::uint32_t>( EngineChoice::WhisperCppVulkan ); break;
 			case HeadlessJob::Engine::TranscribeCppVulkan: selectedEngine = static_cast<std::uint32_t>( EngineChoice::TranscribeCppVulkan ); break;
+			case HeadlessJob::Engine::WhisperCppCuda: selectedEngine = static_cast<std::uint32_t>( EngineChoice::WhisperCppCuda ); break;
 			default: return { HeadlessConfigurationError::UnsupportedEngine };
 			}
 		}

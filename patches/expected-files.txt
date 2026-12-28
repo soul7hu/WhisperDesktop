@@ -194,3 +194,5 @@ Examples/WhisperDesktop/HeadlessWindowsPathValidation.h
 Examples/WhisperDesktop/HeadlessModelPathPolicy.h
 Examples/WhisperDesktop/HeadlessCancellationRegistration.h
 Examples/WhisperDesktop/CudaRuntimeResolver.h
+Tools/HeadlessSmokeTest.ps1
+Tools/HeadlessCancellationSmokeTest.ps1

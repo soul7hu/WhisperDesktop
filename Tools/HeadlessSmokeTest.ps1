@@ -21,7 +21,7 @@ param(
 
     [string] $AudioPath = (Join-Path (Split-Path $PSScriptRoot -Parent) 'SampleClips\jfk.wav'),
 
-    [ValidateSet('builtin', 'auto-vulkan', 'whispercpp-vulkan', 'transcribecpp-vulkan')]
+    [ValidateSet('builtin', 'auto-vulkan', 'whispercpp-vulkan', 'whispercpp-cuda', 'transcribecpp-vulkan')]
     [string] $Engine = 'builtin',
 
     [ValidatePattern('^[A-Za-z]{2,3}$')]
@@ -166,8 +166,8 @@ $script:EvidenceDirectory = [System.IO.Path]::GetFullPath($EvidenceDirectory)
 New-Item -ItemType Directory -Path $script:EvidenceDirectory -Force | Out-Null
 
 $modelExtension = [System.IO.Path]::GetExtension($script:ResolvedModel).ToLowerInvariant()
-if ($Engine -eq 'whispercpp-vulkan' -and $modelExtension -ne '.bin') {
-    throw 'whispercpp-vulkan requires a classic GGML .bin model.'
+if ($Engine -in @('whispercpp-vulkan', 'whispercpp-cuda') -and $modelExtension -ne '.bin') {
+    throw 'classic whisper.cpp Vulkan/CUDA requires a classic GGML .bin model.'
 }
 if ($Engine -eq 'transcribecpp-vulkan' -and $modelExtension -ne '.gguf') {
     throw 'transcribecpp-vulkan requires a GGUF model.'

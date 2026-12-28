@@ -1634,6 +1634,12 @@ static void testHeadlessJobConfigurationMapping()
 		L"C:\\Models\\medium.bin", config );
 	CHECK( static_cast<bool>( result ) );
 	CHECK( config.engineChoice == EngineChoice::BuiltinWhisper && !config.useVulkan );
+	request.engineSpecified = true;
+	request.engine = Engine::WhisperCppCuda;
+	result = buildHeadlessExecutionConfiguration( request, missingRemembered, 0x6E65, 46,
+		L"C:\\Models\\medium.bin", config );
+	CHECK( static_cast<bool>( result ) );
+	CHECK( config.engineChoice == EngineChoice::WhisperCppCuda && config.useVulkan );
 }
 
 
@@ -2503,6 +2509,8 @@ int main()
 		CHECK( result.status == ParseStatus::Success && request.outputFormat == OutputFormat::SubRipWords );
 		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--engine", L"auto-vulkan" }, request );
 		CHECK( result.status == ParseStatus::Success && request.engine == Engine::AutoVulkan );
+		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--engine", L"whispercpp-cuda" }, request );
+		CHECK( result.status == ParseStatus::Success && request.engine == Engine::WhisperCppCuda && request.engineSpecified );
 
 		result = parse( { L"--help" }, request );
 		CHECK( result.status == ParseStatus::HelpRequested );

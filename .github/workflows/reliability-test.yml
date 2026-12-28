@@ -1408,6 +1408,10 @@ jobs:
             'Examples/WhisperDesktop/WhisperCppVulkanEngine.h',
             'Examples/WhisperDesktop/EngineJobRuntimeProbe.h',
             'Examples/WhisperDesktop/HeadlessCommandLineHost.h',
+            'Examples/WhisperDesktop/HeadlessJobRequest.h',
+            'Examples/WhisperDesktop/HeadlessJobConfiguration.h',
+            'Tools/HeadlessSmokeTest.ps1',
+            'Tools/HeadlessCancellationSmokeTest.ps1',
             'Examples/WhisperDesktop/VulkanJobExecutor.h',
             'Examples/WhisperDesktop/TranscribeDlg.cpp'
           )
@@ -1489,7 +1493,7 @@ jobs:
             }
           }
           $headlessRequest = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/HeadlessJobRequest.h') -Raw
-          foreach ($cliEngine in @('builtin', 'auto-vulkan', 'whispercpp-vulkan', 'transcribecpp-vulkan')) {
+          foreach ($cliEngine in @('builtin', 'auto-vulkan', 'whispercpp-vulkan', 'whispercpp-cuda', 'transcribecpp-vulkan')) {
             if (-not $headlessRequest.Contains(('L"' + $cliEngine + '"'))) {
               throw "Headless CLI is missing an approved engine option: $cliEngine"
             }
