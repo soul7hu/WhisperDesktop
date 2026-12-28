@@ -2,12 +2,13 @@
 
 - Repository: soul7hu/WhisperDesktop
 - Branch: test/reliability-patches
-- Latest implementation candidate: `4a05b4514da331f770db986b1b0136a06d6870ad` (Patch 134 CUDA dispatch isolation and replay manifest). Fetch the live branch ref before every new work session.
-- Last paired-CI source checkpoint: `125e5a30a25bf1a23cba8d277af4b922049b51ad`; Reliability #992 (52375440122) + Build Examples #612 (52375440252) passed on that exact SHA.
-- Patch 134 is newer than that paired checkpoint and remains unvalidated; no CI was triggered because the workflows still download the pinned Silero VAD asset.
-- Core 92C real-world headless acceptance remains demonstrated on the #608 package at source SHA 3100d2ce07d6e5d47479f45cc80cc55f342c8c76. The exact human-downloaded #547 package predates the Media Foundation path fix and failed before inference with 0x80070035; do not count it as a pass.
-- CUDA selector is currently classic whisper.cpp CUDA (GGML). Patch 134 separates its service from Vulkan but still fails closed with E_NOTIMPL; the dedicated CUDA process/result/chunk host is next.
-- Approved target: CUDA for both classic GGML .bin and transcribe.cpp GGUF. The pinned transcribe.cpp commit documents CUDA as Linux + NVCC, so Windows GGUF CUDA needs a reviewed build/port before it can be enabled.
+- Live branch HEAD: `a6d18dfa04879927dc33e5684d5c09965c1dcb6a`.
+- Patch 135 adds a separate classic whisper.cpp CUDA CLI/process/result protocol and shared process-service wiring.
+- Patch 136 adds app-bundled `ggml-cuda.dll` discovery as a separate PE dependency-closure root; it never borrows the user's llama.cpp plugin.
+- Production `runCuda` still returns E_NOTIMPL; no CUDA inference is enabled yet.
+- Last paired CI: Reliability #992 (52375440122) + Build Examples #612 (52375440252) on exact SHA `125e5a30a25bf1a23cba8d277af4b922049b51ad`. Patches 134–136 are unvalidated; no CI was run because packaging downloads Silero VAD.
+- Approved CUDA scope: classic GGML `.bin` and transcribe.cpp GGUF. Windows GGUF CUDA remains a feasibility/port task; do not mark it ready.
+- The fresh local checkout is `/chatgpt/WhisperDesktop-cuda-work`; local compile tools were not found, so no local build was possible.
 
 ## Read before work
 
@@ -1316,3 +1317,28 @@ Latest branch tip: `4a05b4514da331f770db986b1b0136a06d6870ad`.
 **GGUF CUDA:** remains an approved target, but pinned transcribe.cpp commit `fcdf11ce393741db1bf7a84c9d3b6d74c6684866` documents `TRANSCRIBE_CUDA` as Linux + NVCC. First prove or implement Windows build support, then add a separate GGUF CUDA engine identity and protocol. Do not mark it ready prematurely.
 
 No CI was run. Both CI workflows currently fetch the pinned Silero VAD asset; the no-download source/packaging issue must be reconciled before triggering builds.
+
+
+
+## 2026-12-28 — CUDA CLI/process slice and dynamic backend discovery (Patches 135–136)
+
+Latest live branch HEAD at this reconciliation: `a6d18dfa04879927dc33e5684d5c09965c1dcb6a`. Latest code-bearing commits in this slice include `50c68a3f0dbf7bf71df6266422b842214d364be7` (CUDA process-service wiring), `9e557055e03b1bfea5b7261a4b1ddc82822e4430` (dynamic plugin root inspection), and `a758b45adc027fca5a7f2212a6db9db2cf9107cd` (ATL discovery test).
+
+**Patch 135 — implemented source, validation pending**
+- Added `CudaCli.h`, a classic whisper.cpp CUDA-specific command builder, progress parser, SRT parser and VAD time remapper. It does not include or call Vulkan device-log parsing.
+- The command uses `-m`, `-f`, `-of`, `-osrt`, `-pp`, `-l`, optional `-tr`, `-t` and explicit `-dev`. It never adds `-ng`; whisper.cpp v1.9.6's pinned `examples/cli/cli.cpp` confirms `-ng` disables GPU and `-dev` selects the GPU device.
+- Added `CudaEngineProcess.h`: isolated process invocation, DLL search-path handoff, progress callbacks, bounded diagnostic tail, exit classification and CUDA-owned SRT result validation. Cancellation suppresses output reading/publication.
+- `VulkanJobServices::cudaProcessServices()` exposes only the shared generic child-process runner and output reader to a future CUDA host. This does not route CUDA through Vulkan parsing.
+- Portable management tests cover command flags/device bounds, Vulkan-log non-recognition, progress, SRT parsing, process/result handoff and pre-cancellation. Patch 135 manifest and Reliability replay/parity step are present.
+
+**Patch 136 — dynamic CUDA plugin discovery**
+- `CudaRuntimeResolver::Result` now records `backendPluginPath`.
+- The resolver looks for `ggml-cuda.dll` only beside the selected Whisper executable, validates it as a regular non-reparse file and includes it as an additional PE dependency-closure root. Its transitive imports are therefore inspected and its directory is included in the child search path.
+- It deliberately does **not** select a same-named plugin from the user's external llama.cpp runtime folder: that plugin's GGML/backend ABI is not proven compatible with the bundled whisper.cpp executable.
+- ATL coverage checks absent-plugin (static-build) and bundled-plugin discovery. Patch 136 replay manifest/guard are present.
+
+**Important boundary:** the production `EngineJobExecutionServicesAdapter::runCuda` still returns `E_NOTIMPL`. The new command/process layer is not yet wired to audio preparation, Whisper model release/restore, output verification/review, safe output commit or chunk/resume. Do not mark CUDA inference available.
+
+**Validation status:** no CI was triggered because Reliability and Build Examples still download the pinned Silero VAD asset, contrary to the current no-download requirement. The fresh local checkout `/chatgpt/WhisperDesktop-cuda-work` reached the branch before Patch 136, but this machine exposes no `g++`, `clang++`, `cl.exe`, CMake or MSBuild command; therefore no local compile was possible. Patch 135/136 tests are added but unexecuted. No Whisper model, CUDA DLL/runtime/toolkit, or Silero asset was downloaded by this work.
+
+**Next steps:** (1) validate source syntax/tests when a no-download build path is available; (2) fingerprint the complete resolved DLL + dynamic plugin closure and include driver/device identity in chunk journal profile; (3) implement a dedicated CUDA job executor that preserves audio/VAD, model release/restore, cancellation, review and atomic output publication; (4) investigate Windows transcribe.cpp CUDA separately before enabling GGUF CUDA.
