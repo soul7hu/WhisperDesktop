@@ -1343,6 +1343,51 @@ jobs:
           }
           Write-Host 'Applied and verified Patch 131: no standard UI engine selector exposes CrispASR.'
 
+          # Keep the user-facing product surface aligned with the three bundled engines.
+          $transcribeUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/TranscribeDlg.cpp') -Raw
+          $loadModelUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/LoadModelDlg.cpp') -Raw
+          $managerUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/ModelManagerDlg.cpp') -Raw
+          $catalogueUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/ModelCatalogue.h') -Raw
+          $advancedModelUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/ModelAdvancedDlg.cpp') -Raw
+          $transcribeChoices = @([regex]::Matches($transcribeUi, 'engineSelector\.AddString\(\s*L"([^"]+)"\s*\)') | ForEach-Object { $_.Groups[1].Value })
+          $expectedTranscribeChoices = @(
+            'Built-in Whisper',
+            'Auto Vulkan (files over 5 minutes)',
+            'whisper.cpp Vulkan (GGML)',
+            'transcribe.cpp Vulkan (GGUF)'
+          )
+          if ($transcribeChoices.Count -ne $expectedTranscribeChoices.Count) {
+            throw "Transcribe UI must expose exactly three first-class engines plus the Auto Vulkan policy; found: $($transcribeChoices -join ', ')"
+          }
+          for ($i = 0; $i -lt $expectedTranscribeChoices.Count; ++$i) {
+            if ($transcribeChoices[$i] -cne $expectedTranscribeChoices[$i]) {
+              throw "Unexpected transcription engine selector item at index $i: $($transcribeChoices[$i])"
+            }
+          }
+          $loadModelChoices = @([regex]::Matches($loadModelUi, 'engineSelector\.AddString\(\s*L"([^"]+)"\s*\)') | ForEach-Object { $_.Groups[1].Value })
+          if ($loadModelChoices.Count -ne 1 -or $loadModelChoices[0] -cne 'WhisperDesktop (built-in)') {
+            throw "The model-loading dialog must remain the built-in Whisper model loader; found: $($loadModelChoices -join ', ')"
+          }
+          foreach ($surface in @(
+            @{ Name = 'ModelManagerDlg.cpp'; Text = $managerUi },
+            @{ Name = 'ModelCatalogue.h'; Text = $catalogueUi },
+            @{ Name = 'ModelAdvancedDlg.cpp'; Text = $advancedModelUi }
+          )) {
+            if ($surface.Text -match '(?i)CrispASR|CrispAsr') {
+              throw "The standard model-management surface must not expose legacy CrispASR: $($surface.Name)"
+            }
+          }
+          $headlessRequest = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/HeadlessJobRequest.h') -Raw
+          foreach ($cliEngine in @('builtin', 'auto-vulkan', 'whispercpp-vulkan', 'transcribecpp-vulkan')) {
+            if (-not $headlessRequest.Contains(('L"' + $cliEngine + '"'))) {
+              throw "Headless CLI is missing an approved engine option: $cliEngine"
+            }
+          }
+          if ($headlessRequest -notmatch 'L"crispasr"\s*\)\s*\{\s*error\s*=\s*ParseError::UnsupportedEngine') {
+            throw 'The headless CLI must reject CrispASR as an unsupported legacy engine.'
+          }
+          Write-Host 'Verified three-engine UI contract: built-in model loader, three first-class transcription engines, Auto Vulkan policy, no CrispASR model-manager entry, and CLI CrispASR rejection.'
+
 
 
 
