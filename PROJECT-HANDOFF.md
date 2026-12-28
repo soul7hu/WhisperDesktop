@@ -2,13 +2,13 @@
 
 - Repository: soul7hu/WhisperDesktop
 - Branch: test/reliability-patches
-- Source HEAD validated: 3100d2ce07d6e5d47479f45cc80cc55f342c8c76; current docs-only branch tip: b8d66923b7943c96ad1adcb4f4c137ffaf78d0ab.
-- Exact source pair #988/#608 passed on 3100d2ce07d6e5d47479f45cc80cc55f342c8c76: Reliability Windows 33/33, sanitizer 15/15; Build Examples 21/21.
-- Documentation pair #989/#609 on b8d66923b7943c96ad1adcb4f4c137ffaf78d0ab passed: Reliability Windows 33/33, sanitizer 15/15, Build Examples passed.
-- Core 92C real-world headless acceptance is demonstrated on the newer current-source #608 package. The exact human-downloaded #547 package was authenticated and inspected, but its real Built-in and Vulkan attempts failed before inference with 0x80070035 because it predates the Media Foundation path normalization fix. Do not count those as passes.
-- Current-source #608 actual Built-in/Vulkan inference, VAD, output safety, actual-app CTRL+BREAK/exit 130 for both paths and discrete NVIDIA GPU evidence are recorded in overhaul.md and TESTING-STATUS.md.
-- Durable evidence: `C:\Users\HU\Documents\ChatGpt\WhisperDesktop-92C-evidence-20261228`.
-- CUDA is now selectable in both model-loading and transcription screens, but remains non-runnable until a separate CUDA CLI/adapter is built.
+- Live branch HEAD: `8323a398626f5776b1be6380d07823c89b76f079` (docs-only descendant).
+- Latest implementation candidate: `4a05b4514da331f770db986b1b0136a06d6870ad` (Patch 134 CUDA dispatch isolation and replay manifest).
+- Last paired-CI source checkpoint: `125e5a30a25bf1a23cba8d277af4b922049b51ad`; Reliability #992 (52375440122) + Build Examples #612 (52375440252) passed on that exact SHA.
+- Patch 134 is newer than that paired checkpoint and remains unvalidated; no CI was triggered because the workflows still download the pinned Silero VAD asset.
+- Core 92C real-world headless acceptance remains demonstrated on the #608 package at source SHA 3100d2ce07d6e5d47479f45cc80cc55f342c8c76. The exact human-downloaded #547 package predates the Media Foundation path fix and failed before inference with 0x80070035; do not count it as a pass.
+- CUDA selector is currently classic whisper.cpp CUDA (GGML). Patch 134 separates its service from Vulkan but still fails closed with E_NOTIMPL; the dedicated CUDA process/result/chunk host is next.
+- Approved target: CUDA for both classic GGML .bin and transcribe.cpp GGUF. The pinned transcribe.cpp commit documents CUDA as Linux + NVCC, so Windows GGUF CUDA needs a reviewed build/port before it can be enabled.
 
 ## Read before work
 
