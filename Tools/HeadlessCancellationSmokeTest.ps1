@@ -96,8 +96,8 @@ $out=Join-Path $evidence 'cancelled.srt'
 $stdout=Join-Path $evidence 'cancelled.stdout.jsonl'
 $stderr=Join-Path $evidence 'cancelled.stderr.txt'
 if(Test-Path -LiteralPath $out){throw "Refusing to overwrite $out"}
-$args=@('--input',$audio,'--output',$out,'--format','srt','--engine',$Engine,'--language',$Language,'--model',$model,'--no-vad','--no-audio-verification')
-$cmd=(Quote-WindowsArgument $exe)+' '+(($args|ForEach-Object{Quote-WindowsArgument $_}) -join ' ')
+$arguments=@('--input',$audio,'--output',$out,'--format','srt','--engine',$Engine,'--language',$Language,'--model',$model,'--no-vad','--no-audio-verification')
+$cmd=(Quote-WindowsArgument $exe)+' '+(($arguments|ForEach-Object{Quote-WindowsArgument $_}) -join ' ')
 $handle=[IntPtr]::Zero;$launchError=0
 $group=[WhisperDesktopCtrlBreakNative]::Launch($exe,$cmd,(Split-Path -Parent $exe),$stdout,$stderr,[ref]$handle,[ref]$launchError)
 if($group -eq 0){throw "CreateProcess failed: Win32 $launchError"}
