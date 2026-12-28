@@ -1171,6 +1171,7 @@ void testWavChunk( const TempDirectory& temp )
 
 	void testCudaChunkEngineIdentity()
 	{
+		using namespace WhisperDesktop;
 		VulkanChunkRunner::Request request;
 		CHECK( VulkanChunkRunner::engineKindFor( request ) == EngineKind::WhisperCppVulkan );
 		request.classicCuda = true;
