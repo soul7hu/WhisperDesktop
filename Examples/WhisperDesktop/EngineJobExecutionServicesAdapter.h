@@ -98,6 +98,26 @@ namespace WhisperDesktop
 			return static_cast<std::int32_t>( hr );
 		}
 
+		std::int32_t runCuda( const EngineInvocation& invocation ) override
+		{
+			if( invocation.jobId != configuration_.jobId ||
+				invocation.plan.selected != EngineKind::WhisperCppCuda )
+				return E_UNEXPECTED;
+			if( outputFormat_ != configuration_.outputFormat )
+				return E_INVALIDARG;
+
+			// Deliberately fail closed until the dedicated CUDA process/result host is integrated.
+			// Do not construct a Vulkan request or pass CUDA output through Vulkan parsers.
+			constexpr HRESULT unavailable = E_NOTIMPL;
+			EngineJobUiResult update;
+			update.engine = invocation.plan.selected;
+			update.status = unavailable;
+			update.skipReason = L"The CUDA runtime preflight passed, but the dedicated CUDA execution host is not implemented yet. No Vulkan parsing or CPU fallback was attempted.";
+			update.errorMessage = update.skipReason;
+			observer_.onEngineResult( update );
+			return unavailable;
+		}
+
 		std::int32_t prepareBuiltinFallback() override
 		{
 			outputUnits_ = 0;
