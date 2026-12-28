@@ -2510,6 +2510,7 @@ struct TestEngineJobServices final : WhisperDesktop::IEngineJobServices
 	TestEngineJobObserver& observer;
 	int builtinCalls = 0;
 	int vulkanCalls = 0;
+	int cudaCalls = 0;
 	explicit TestEngineJobServices( TestEngineJobObserver& value ) : observer( value ) { }
 
 	std::int32_t runBuiltinWhisper( const WhisperDesktop::EngineInvocation& invocation ) override
@@ -2530,6 +2531,13 @@ struct TestEngineJobServices final : WhisperDesktop::IEngineJobServices
 	{
 		++vulkanCalls;
 		return S_OK;
+	}
+
+	std::int32_t runCuda( const WhisperDesktop::EngineInvocation& invocation ) override
+	{
+		++cudaCalls;
+		CHECK( invocation.plan.selected == WhisperDesktop::EngineKind::WhisperCppCuda );
+		return E_NOTIMPL;
 	}
 
 	std::int32_t prepareBuiltinFallback() override { return S_OK; }
@@ -2738,6 +2746,15 @@ void testEngineJobExecutionServicesAdapterBoundary()
 	CHECK( adapter.runBuiltinWhisper( wrongEngine ) == E_UNEXPECTED );
 	CHECK( adapter.runVulkan( EngineInvocation{
 		118, cancellation, EnginePlan{ EngineKind::BuiltinWhisper, EngineFallback::None } } ) == E_UNEXPECTED );
+
+	CHECK( adapter.runCuda( EngineInvocation{
+		119, cancellation, EnginePlan{ EngineKind::WhisperCppCuda, EngineFallback::None } } ) == E_UNEXPECTED );
+	CHECK( adapter.runCuda( EngineInvocation{
+		118, cancellation, EnginePlan{ EngineKind::WhisperCppVulkan, EngineFallback::None } } ) == E_UNEXPECTED );
+	CHECK( adapter.runCuda( EngineInvocation{
+		118, cancellation, EnginePlan{ EngineKind::WhisperCppCuda, EngineFallback::None } } ) == E_NOTIMPL );
+	CHECK( observer.lastResult.engine == EngineKind::WhisperCppCuda );
+	CHECK( observer.lastResult.skipReason.find( L"No Vulkan parsing" ) != std::wstring::npos );
 
 	EngineJobExecutionServicesAdapter wrongFormat(
 		reader, fullBuffer, EngineOutputFormat::Text, flags, 0,
