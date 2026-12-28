@@ -119,31 +119,6 @@ void showCrispAsrOptions( AppState& state, HWND owner )
 
 constexpr int progressMaxInteger = 1024 * 8;
 
-static WhisperDesktop::EngineChoice loadScreenEngineChoice( int selection ) noexcept
-{
-	switch( selection )
-	{
-	case 1: return WhisperDesktop::EngineChoice::AutoVulkan;
-	case 2: return WhisperDesktop::EngineChoice::WhisperCppVulkan;
-	case 3: return WhisperDesktop::EngineChoice::TranscribeCppVulkan;
-	case 4: return WhisperDesktop::EngineChoice::WhisperCppCuda;
-	case 0:
-	default: return WhisperDesktop::EngineChoice::BuiltinWhisper;
-	}
-}
-
-static int loadScreenEngineSelection( std::uint32_t choice ) noexcept
-{
-	switch( static_cast<WhisperDesktop::EngineChoice>( choice ) )
-	{
-	case WhisperDesktop::EngineChoice::AutoVulkan: return 1;
-	case WhisperDesktop::EngineChoice::WhisperCppVulkan: return 2;
-	case WhisperDesktop::EngineChoice::TranscribeCppVulkan: return 3;
-	case WhisperDesktop::EngineChoice::WhisperCppCuda: return 4;
-	case WhisperDesktop::EngineChoice::BuiltinWhisper:
-	default: return 0;
-	}
-}
 
 HRESULT LoadModelDlg::show()
 {
@@ -189,8 +164,8 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 	}
 	appState.dwordStore( L"transcribeEngine", 0u );
 	crispAsrOnly = false;
-	engineSelector.SetCurSel( loadScreenEngineSelection(
-		appState.dwordLoad( L"transcriptionEngineChoice", 0u ) ) );
+	engineSelector.SetCurSel( WhisperDesktop::modelScreenEngineIndexForChoice(
+		appState.dwordLoad( L"transcriptionEngineChoice", 0u )) );
 	crispBackendSelector.ShowWindow( SW_HIDE );
 	crispOptionsButton.ShowWindow( SW_HIDE );
 	::ShowWindow( GetDlgItem( IDC_LOAD_BACKEND_LABEL ), SW_HIDE );
@@ -286,7 +261,7 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 	modelPath.GetWindowText( path );
 	path.Trim();
 	crispAsrOnly = false;
-	selectedEngineChoice = loadScreenEngineChoice( engineSelector.GetCurSel() );
+	selectedEngineChoice = WhisperDesktop::modelScreenEngineChoiceFromIndex( engineSelector.GetCurSel() );
 	if( path.GetLength() <= 0 )
 		return validationError( L"Please select a Whisper model file (.bin or .gguf)" );
 	{

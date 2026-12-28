@@ -2208,6 +2208,19 @@ int main()
 	CHECK( resolveWhisperEngineChoice( 5u, 3u, false ) == 5u );
 	CHECK( !isWhisperEngineChoiceValue( 4u ) );
 	CHECK( !isWhisperEngineChoiceValue( 255u ) );
+	CHECK( modelScreenEngineChoiceFromIndex( 0 ) == EngineChoice::BuiltinWhisper );
+	CHECK( modelScreenEngineChoiceFromIndex( 1 ) == EngineChoice::AutoVulkan );
+	CHECK( modelScreenEngineChoiceFromIndex( 2 ) == EngineChoice::WhisperCppVulkan );
+	CHECK( modelScreenEngineChoiceFromIndex( 3 ) == EngineChoice::TranscribeCppVulkan );
+	CHECK( modelScreenEngineChoiceFromIndex( 4 ) == EngineChoice::WhisperCppCuda );
+	CHECK( modelScreenEngineChoiceFromIndex( 99 ) == EngineChoice::BuiltinWhisper );
+	CHECK( modelScreenEngineIndexForChoice( 0u ) == 0 );
+	CHECK( modelScreenEngineIndexForChoice( 1u ) == 1 );
+	CHECK( modelScreenEngineIndexForChoice( 2u ) == 2 );
+	CHECK( modelScreenEngineIndexForChoice( 3u ) == 3 );
+	CHECK( modelScreenEngineIndexForChoice( 5u ) == 4 );
+	CHECK( modelScreenEngineIndexForChoice( 4u ) == 0 );
+	CHECK( modelScreenEngineIndexForChoice( 255u ) == 0 );
 	CHECK( resolveWhisperEngineChoice( 3u, 0u, false ) == 3u );
 	CHECK( resolveWhisperEngineChoice( 4u, 3u, false ) == 3u );
 	// Persisted CrispASR choices are legacy-only and normalize to a supported Whisper path.

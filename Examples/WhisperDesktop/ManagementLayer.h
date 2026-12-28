@@ -314,6 +314,35 @@ enum class EngineChoice : std::uint8_t
 			value == static_cast<std::uint32_t>( EngineChoice::WhisperCppCuda );
 	}
 
+	// The model-selection screen exposes three engine families, Auto policy and the
+	// classic whisper.cpp CUDA compute-backend variant. Keep this mapping portable
+	// so settings restoration and selector ordering are covered by unit tests.
+	constexpr EngineChoice modelScreenEngineChoiceFromIndex( int index ) noexcept
+	{
+		switch( index )
+		{
+		case 1: return EngineChoice::AutoVulkan;
+		case 2: return EngineChoice::WhisperCppVulkan;
+		case 3: return EngineChoice::TranscribeCppVulkan;
+		case 4: return EngineChoice::WhisperCppCuda;
+		case 0:
+		default: return EngineChoice::BuiltinWhisper;
+		}
+	}
+
+	constexpr int modelScreenEngineIndexForChoice( std::uint32_t choice ) noexcept
+	{
+		switch( static_cast<EngineChoice>( choice ) )
+		{
+		case EngineChoice::AutoVulkan: return 1;
+		case EngineChoice::WhisperCppVulkan: return 2;
+		case EngineChoice::TranscribeCppVulkan: return 3;
+		case EngineChoice::WhisperCppCuda: return 4;
+		case EngineChoice::BuiltinWhisper:
+		default: return 0;
+		}
+	}
+
 	constexpr std::uint32_t legacyWhisperEngineChoice( bool legacyVulkanEnabled ) noexcept
 	{
 		return static_cast<std::uint32_t>(
