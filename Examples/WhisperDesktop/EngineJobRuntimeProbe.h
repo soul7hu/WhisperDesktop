@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "EngineExecutionContext.h"
+#include "CudaRuntimeResolver.h"
 #include "WindowsEngineBinaryLocator.h"
 
 namespace WhisperDesktop
@@ -84,7 +85,7 @@ namespace WhisperDesktop
 			return fullPath.substr( 0, separator + 1 );
 		}
 
-		static Services makeWindowsServices()
+		static Services makeWindowsServices( std::wstring cudaToolkitRoot = {} )
 		{
 			const std::wstring directory = currentApplicationDirectory();
 			Services services;
@@ -92,14 +93,26 @@ namespace WhisperDesktop
 			{
 				return inspectModelFormat( path );
 			};
-			services.findEngine = [directory](
+			services.findEngine = [directory, cudaToolkitRoot = std::move( cudaToolkitRoot )](
 				EngineBackend::EngineFamily family, EngineBackend::ComputeBackend backend,
 				std::wstring& reason )
 			{
 				std::wstring executablePath;
-				return WindowsEngineBinaryLocator::findInDirectory(
+				if( !WindowsEngineBinaryLocator::findInDirectory(
 					directory, family, backend,
-					EngineBackend::TargetPlatform::Windows, executablePath, reason );
+					EngineBackend::TargetPlatform::Windows, executablePath, reason ) )
+					return false;
+				if( family == EngineBackend::EngineFamily::WhisperCpp &&
+					backend == EngineBackend::ComputeBackend::Cuda )
+				{
+					CudaRuntimeResolver::Result runtime;
+					if( !CudaRuntimeResolver::scan( executablePath, cudaToolkitRoot, directory, true, runtime ) )
+					{
+						reason = std::move( runtime.reason );
+						return false;
+					}
+				}
+				return true;
 			};
 			return services;
 		}

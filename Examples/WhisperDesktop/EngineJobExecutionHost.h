@@ -97,7 +97,7 @@ namespace WhisperDesktop
 
 			const auto runtimeServices = EngineJobRuntimeProbe::requestsVulkan( configuration )
 				? ( services.runtimeProbe.inspectModelFormat || services.runtimeProbe.findEngine
-					? services.runtimeProbe : EngineJobRuntimeProbe::makeWindowsServices() )
+					? services.runtimeProbe : EngineJobRuntimeProbe::makeWindowsServices( configuration.cudaToolkitRoot ) )
 				: EngineJobRuntimeProbe::Services{};
 			const auto runtimeProbe = EngineJobRuntimeProbe::probe(
 				configuration, durationKnown, prepared.durationTicks, runtimeServices );

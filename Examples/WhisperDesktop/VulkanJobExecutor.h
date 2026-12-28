@@ -15,6 +15,7 @@
 #include "VulkanOutputCoordinator.h"
 #include "WindowsShortPath.h"
 #include "WindowsEngineBinaryLocator.h"
+#include "CudaRuntimeResolver.h"
 
 namespace WhisperDesktop { namespace VulkanJobExecutor
 {
@@ -34,6 +35,7 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 		int outputFormatValue = 0;
 		std::uint32_t classicThreads = 0, classicDevice = 0xFFFFFFFFu;
 		bool classicCuda = false;
+		std::wstring cudaToolkitRoot;
 		std::uint32_t ggufThreads = 0, ggufDevice = 0xFFFFFFFFu;
 		std::uint64_t jobId = 0;
 	};
@@ -282,6 +284,17 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 						L"classic Vulkan engine is not installed." )
 					: verificationReason );
 
+			CudaRuntimeResolver::Result cudaRuntime;
+			if( request.classicCuda )
+			{
+				if( !CudaRuntimeResolver::scan( executablePath, request.cudaToolkitRoot,
+					appDirectory, true, cudaRuntime ) )
+					return unsupported( result, cudaRuntime.reason );
+				if( request.classicDevice != 0xFFFFFFFFu &&
+					request.classicDevice >= cudaRuntime.devices.size() )
+					return unsupported( result, L"The selected CUDA device index is not available on this computer." );
+			}
+
 			if( request.vadEnabled && ( request.originalPcm == nullptr || request.originalSampleCount == 0 ) )
 				return fail( result, E_INVALIDARG, L"VAD requires a decoded PCM audio buffer." );
 			if( request.originalPcm != nullptr && request.originalSampleCount == 0 )
@@ -339,6 +352,7 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 
 			VulkanCli::Options options;
 			options.executable = executablePath;
+			if( request.classicCuda ) options.dllSearchPath = cudaRuntime.searchPath;
 			std::wstring modelArgument, inputArgument, outputArgument;
 			if( gguf )
 			{

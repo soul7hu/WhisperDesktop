@@ -122,6 +122,7 @@ namespace WhisperDesktop
 				configuration.modelPath = paths.modelPath;
 				configuration.outputPath = paths.outputPath;
 				configuration.finalOutputPath = paths.outputPath;
+				configuration.cudaToolkitRoot = asWide( appState.stringLoad( L"cudaToolkitRoot" ) );
 				// The Vulkan model session restores through AppState::reloadModel().
 				// Keep that source synchronized with the exact canonical path that
 				// passed validation, not the stale registry path.

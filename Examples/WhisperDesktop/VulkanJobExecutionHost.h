@@ -52,6 +52,7 @@ namespace WhisperDesktop
 			request.classicThreads = configuration.vulkanOptions.classicThreads;
 			request.classicDevice = configuration.vulkanOptions.classicDevice;
 			request.classicCuda = configuration.engineChoice == EngineChoice::WhisperCppCuda;
+			request.cudaToolkitRoot = configuration.cudaToolkitRoot;
 			request.ggufThreads = configuration.vulkanOptions.ggufThreads;
 			request.ggufDevice = configuration.vulkanOptions.ggufDevice;
 			request.jobId = configuration.jobId;
