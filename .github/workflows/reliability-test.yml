@@ -1410,8 +1410,6 @@ jobs:
             'Examples/WhisperDesktop/HeadlessCommandLineHost.h',
             'Examples/WhisperDesktop/HeadlessJobRequest.h',
             'Examples/WhisperDesktop/HeadlessJobConfiguration.h',
-            'Tools/HeadlessSmokeTest.ps1',
-            'Tools/HeadlessCancellationSmokeTest.ps1',
             'Examples/WhisperDesktop/VulkanJobExecutor.h',
             'Examples/WhisperDesktop/TranscribeDlg.cpp'
           )
