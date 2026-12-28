@@ -1528,6 +1528,26 @@ jobs:
           foreach ($relative in $patch135Paths) { $a=Join-Path $buildDir $relative; $b=Join-Path $env:GITHUB_WORKSPACE $relative; if (-not (Test-Path -LiteralPath $a -PathType Leaf) -or (Get-FileHash $a -Algorithm SHA256).Hash -ne (Get-FileHash $b -Algorithm SHA256).Hash) { throw "Patch 135 replay differs: $relative" } }
           Write-Host 'Applied and verified Patch 135: CUDA CLI/result protocol is isolated from Vulkan.'
 
+          # Patch 136 explicitly includes a bundled dynamic ggml-cuda.dll root in the CUDA PE closure.
+          $patch136Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\136-cuda-backend-plugin-closure.patch'
+          if (-not (Test-Path -LiteralPath $patch136Manifest -PathType Leaf)) { throw "Missing Patch 136 manifest: $patch136Manifest" }
+          $patch136Paths = @('Examples/WhisperDesktop/CudaRuntimeResolver.h','Tools/AtlModuleTests/AtlModuleTests.cpp')
+          $patch136Text = Get-Content -LiteralPath $patch136Manifest -Raw
+          foreach ($relative in $patch136Paths) { if (-not $patch136Text.Contains("diff --git a/$relative b/$relative")) { throw "Patch 136 manifest is missing: $relative" } }
+          $patch136Covered = $true
+          foreach ($relative in $patch136Paths) { $a=Join-Path $buildDir $relative; $b=Join-Path $env:GITHUB_WORKSPACE $relative; if (-not (Test-Path -LiteralPath $a -PathType Leaf) -or (Get-FileHash $a -Algorithm SHA256).Hash -ne (Get-FileHash $b -Algorithm SHA256).Hash) { $patch136Covered=$false; break } }
+          if (-not $patch136Covered) {
+            $generatedPatch136=Join-Path $env:RUNNER_TEMP 'patch136-generated.patch'; $generationReport136=Join-Path $evidenceDir 'patch136-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch136Manifest --output $generatedPatch136 --report $generationReport136
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 136 from exact post-Patch-135 tree.' }
+            if (-not (Test-Path -LiteralPath $generatedPatch136 -PathType Leaf) -or (Get-Item $generatedPatch136).Length -eq 0) { throw 'Patch 136 generated empty output.' }
+            Copy-Item $generatedPatch136 (Join-Path $evidenceDir '136-generated-from-post135.patch') -Force
+            git apply --ignore-whitespace --check $generatedPatch136; if ($LASTEXITCODE -ne 0) { throw 'Patch 136 does not apply to clean post-Patch-135 tree.' }
+            git apply --ignore-whitespace $generatedPatch136; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 136.' }
+          }
+          foreach ($relative in $patch136Paths) { $a=Join-Path $buildDir $relative; $b=Join-Path $env:GITHUB_WORKSPACE $relative; if (-not (Test-Path -LiteralPath $a -PathType Leaf) -or (Get-FileHash $a -Algorithm SHA256).Hash -ne (Get-FileHash $b -Algorithm SHA256).Hash) { throw "Patch 136 replay differs: $relative" } }
+          Write-Host 'Applied and verified Patch 136: the bundled CUDA backend plugin is included in dependency inspection.'
+
           # Keep the user-facing product surface aligned with the three bundled engines.
           $transcribeUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/TranscribeDlg.cpp') -Raw
           $loadModelUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/LoadModelDlg.cpp') -Raw
