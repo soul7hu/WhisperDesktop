@@ -5,6 +5,7 @@
 #include "BuiltinWhisperHostServices.h"
 #include "EngineExecutionEvents.h"
 #include "ExternalProcessRunner.h"
+#include "CudaEngineProcess.h"
 #include "ManagementLayer.h"
 #include "TranscriptionReviewHost.h"
 #include "VulkanAudioInputHost.h"
@@ -173,6 +174,16 @@ namespace WhisperDesktop
 			services.onProgress = [this]( double fraction ) { (void)reportProgress( fraction ); };
 			return services;
 		}
+		CudaEngineProcess::Services cudaProcessServices()
+		{
+			CudaEngineProcess::Services services;
+			services.runProcess = &runProcess;
+			services.readOutput = &readOutput;
+			services.onRunning = [this] { reportEngineStage( EngineExecutionStage::RunningEngine ); };
+			services.onProgress = [this]( double fraction ) { (void)reportProgress( fraction ); };
+			return services;
+		}
+
 		VulkanOutputCoordinator::Services outputServices()
 		{
 			VulkanOutputCoordinator::Services services;
