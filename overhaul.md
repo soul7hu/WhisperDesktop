@@ -10,20 +10,19 @@ This file is the required starting point for every WhisperDesktop overhaul sessi
 
 A paired pass means Reliability and Build Examples both complete successfully on the same exact commit SHA. A sanitizer-only success, a running/queued job, a cancelled run, or success on a different SHA is not a paired pass.
 
-## Current source pointer — 2026-12-28 core 92C acceptance
+## Live branch and validation pointers — 2026-12-28
 
-Repository: soul7hu/WhisperDesktop  
-Branch: test/reliability-patches  
-**Live source HEAD:** 3100d2ce07d6e5d47479f45cc80cc55f342c8c76 (the branch tip is a documentation-only descendant at b8d66923b7943c96ad1adcb4f4c137ffaf78d0ab)  
-**Latest source change:** 3100d2ce07d6e5d47479f45cc80cc55f342c8c76 — headless smoke and cancellation harness, model-screen CUDA choice mapping, Media Foundation canonical path normalization and progress-settled CTRL+BREAK harness.
+Repository: `soul7hu/WhisperDesktop`  
+Branch: `test/reliability-patches`  
+**Live branch HEAD:** `8323a398626f5776b1be6380d07823c89b76f079` (documentation-only descendant).  
+**Latest implementation candidate:** `4a05b4514da331f770db986b1b0136a06d6870ad` (Patch 134 dispatch isolation + replay manifest/workflow).  
+**Last paired-CI source checkpoint:** `125e5a30a25bf1a23cba8d277af4b922049b51ad`.
 
-**Latest completed source pair:** Reliability #988 (52356697447) + Build Examples #608 (52356697501) passed on exact SHA 3100d2ce07d6e5d47479f45cc80cc55f342c8c76. Reliability Windows 33/33; portable ASan/UBSan 15/15; Build Examples 21/21, including both Vulkan CLIs and ZIP verification/upload.
+**Latest completed source pair before Patch 134:** Reliability #992 (run `52375440122`) + Build Examples #612 (run `52375440252`) passed on exact source SHA `125e5a30a25bf1a23cba8d277af4b922049b51ad`. Patch 134 and its tests are newer and not CI-validated; CI was intentionally not triggered because packaging still downloads the pinned Silero VAD asset.
 
-**Completed documentation commit pair:** Reliability #989 (52363221610) + Build Examples #609 (52363221694) passed on exact docs SHA b8d66923b7943c96ad1adcb4f4c137ffaf78d0ab. Reliability Windows 33/33; portable ASan/UBSan 15/15.
+**Core 92C real-world acceptance:** The #608 package on source SHA `3100d2ce07d6e5d47479f45cc80cc55f342c8c76` demonstrated Built-in and classic Vulkan inference, bundled Silero VAD, JSONL, output safety, actual CTRL+BREAK/exit 130 for both execution paths, and discrete NVIDIA GPU use. The exact human-downloaded #547 package predates the Media Foundation path fix and failed before inference with 0x80070035; it is not counted as a pass.
 
-**Core 92C real-world acceptance:** Passed on the newer current-source #608 package. Built-in and classic Vulkan inference, bundled Silero VAD, JSONL, output publication/no-overwrite/replace/hard-link/cleanup, actual CTRL+BREAK/exit 130 for both execution paths, and discrete NVIDIA GPU use are demonstrated. Exact #547 package was authenticated and inspected but both inference attempts failed with 0x80070035 because that older executable predates the Media Foundation path normalization fix. See the 92C evidence section below.
-
-**CUDA UI selection:** model loader and transcription screens expose classic whisper.cpp CUDA (GGML); CLI help accepts whispercpp-cuda. CUDA execution remains fail-closed / Planned; no CUDA CLI or dedicated non-Vulkan adapter exists.
+**CUDA status:** Classic whisper.cpp CUDA (GGML) is selectable and has runtime/device preflight, but execution remains fail-closed. Patch 134 now routes it through a distinct CUDA service instead of the Vulkan service; the adapter still returns E_NOTIMPL until a dedicated CUDA process/result/chunk host is implemented. GGUF CUDA is an approved Windows target but pinned transcribe.cpp currently documents CUDA as Linux + NVCC; Windows feasibility/port remains open.
 
 ## Historical source checkpoint — December 26, 2026 (superseded)
 
