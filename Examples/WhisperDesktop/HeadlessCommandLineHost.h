@@ -50,14 +50,14 @@ namespace WhisperDesktop
 		}
 
 	public:
-		static HRESULT applyValidatedModelPath( AppState& appState, const std::wstring& canonicalPath ) noexcept
+		static HRESULT applyValidatedModelPath( AppState::ModelSource& source, const std::wstring& canonicalPath ) noexcept
 		{
 			std::uint64_t size = 0;
 			const HRESULT hr = fileSize( canonicalPath, size );
 			if( FAILED( hr ) ) return hr;
-			appState.source.path = canonicalPath.c_str();
-			appState.source.sizeInBytes = size;
-			appState.source.found = true;
+			source.path = canonicalPath.c_str();
+			source.sizeInBytes = size;
+			source.found = true;
 			return S_OK;
 		}
 
@@ -151,7 +151,7 @@ namespace WhisperDesktop
 				// The Vulkan model session restores through AppState::reloadModel().
 				// Keep that source synchronized with the exact canonical path that
 				// passed validation, not the stale registry path.
-				HRESULT hr = applyValidatedModelPath( appState, paths.modelPath );
+				HRESULT hr = applyValidatedModelPath( appState.source, paths.modelPath );
 				if( FAILED( hr ) )
 				{
 					HeadlessEngineExecutionEvents::emitError( hr, L"The validated model path could not be applied." );

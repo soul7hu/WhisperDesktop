@@ -3009,12 +3009,12 @@ void testHeadlessModelPathAndWindowsValidation()
 
 	// A canonical model path from validation must become the AppState source
 	// used by AppStateVulkanModelSession::reloadModel, for GGUF and GGML alike.
-	AppState appState;
-	appState.source.impl = Whisper::eModelImplementation::GPU;
-	CHECK( SUCCEEDED( HeadlessCommandLineHost::applyValidatedModelPath( appState, valid.modelPath ) ) );
-	CHECK( appState.source.path == valid.modelPath.c_str() );
-	CHECK( appState.source.found && appState.source.sizeInBytes == 5 );
-	CHECK( appState.source.impl == Whisper::eModelImplementation::GPU );
+	AppState::ModelSource modelSource;
+	modelSource.impl = Whisper::eModelImplementation::GPU;
+	CHECK( SUCCEEDED( HeadlessCommandLineHost::applyValidatedModelPath( modelSource, valid.modelPath ) ) );
+	CHECK( modelSource.path == valid.modelPath.c_str() );
+	CHECK( modelSource.found && modelSource.sizeInBytes == 5 );
+	CHECK( modelSource.impl == Whisper::eModelImplementation::GPU );
 
 	CHECK( writeFile( output, "existing transcript" ) );
 	const auto conflict = HeadlessWindowsPathValidation::validate(
