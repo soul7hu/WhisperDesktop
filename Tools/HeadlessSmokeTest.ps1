@@ -213,7 +213,7 @@ $transcript = [System.IO.File]::ReadAllText($outputPath)
 if ([string]::IsNullOrWhiteSpace($transcript)) {
     throw 'The published transcript is empty.'
 }
-if ($transcript -notmatch '(?m)^\d{2}:\d{2}:\d{2},\d{3}\s+-->\s+\d{2}:\d{2}:\d{3},\d{3}\r?
+if ($transcript -notmatch '(?m)^\d{2}:\d{2}:\d{2},\d{3}\s+-->\s+\d{2}:\d{2}:\d{2},\d{3}\r?$') {
     throw 'The output is not a valid-looking SubRip transcript (no timestamp cue found).'
 }
 if ($transcript -notmatch '[\p{L}\p{N}]') {
@@ -221,6 +221,14 @@ if ($transcript -notmatch '[\p{L}\p{N}]') {
 }
 $transcriptHash = (Get-FileHash -LiteralPath $outputPath -Algorithm SHA256).Hash
 Assert-NoTemporaryOutputArtifacts -FinalPath $outputPath -Name 'successful transcription'
+
+# A pre-existing audit sidecar must also survive the no-overwrite conflict.
+$auditPath = $outputPath + '.audit.txt'
+$auditSentinelCreated = -not (Test-Path -LiteralPath $auditPath)
+if ($auditSentinelCreated) {
+    [System.IO.File]::WriteAllText($auditPath, 'preserve existing audit sidecar')
+}
+$auditHashBeforeConflict = (Get-FileHash -LiteralPath $auditPath -Algorithm SHA256).Hash
 
 # Re-running without --replace-output must fail before touching the published file.
 $conflictRun = Invoke-Headless -Arguments $baseArguments -Name 'existing-output-conflict'
@@ -230,6 +238,13 @@ if ($conflictRun.ExitCode -ne 4) {
 $afterConflictHash = (Get-FileHash -LiteralPath $outputPath -Algorithm SHA256).Hash
 if ($afterConflictHash -ne $transcriptHash) {
     throw 'The existing transcript changed during the no-overwrite conflict test.'
+}
+$auditHashAfterConflict = (Get-FileHash -LiteralPath $auditPath -Algorithm SHA256).Hash
+if ($auditHashAfterConflict -ne $auditHashBeforeConflict) {
+    throw 'The existing audit sidecar changed during the no-overwrite conflict test.'
+}
+if ($auditSentinelCreated) {
+    Remove-Item -LiteralPath $auditPath -Force
 }
 Assert-NoTemporaryOutputArtifacts -FinalPath $outputPath -Name 'existing-output conflict'
 
@@ -311,6 +326,7 @@ $report = [ordered]@{
     jsonEventTypes = @($mainRun.Events | ForEach-Object { $_.type })
     noOverwriteExitCode = $conflictRun.ExitCode
     noOverwritePreservedSha256 = ($afterConflictHash -eq $transcriptHash)
+    noOverwritePreservedAuditSha256 = ($auditHashAfterConflict -eq $auditHashBeforeConflict)
     temporaryArtifactsAbsentAfterSuccess = $true
     temporaryArtifactsAbsentAfterConflict = $true
     temporaryArtifactsAbsentAfterHardLinkRejection = $true
