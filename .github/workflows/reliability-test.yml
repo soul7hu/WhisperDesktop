@@ -1279,6 +1279,42 @@ jobs:
           }
           Write-Host 'Applied and verified Patch 130 real CTRL+BREAK smoke harness.'
 
+          # Patch 131 removes the last first-class CrispASR entry point from the model screen.
+          $patch131Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\131-disable-legacy-crispasr-model-screen.patch'
+          if (-not (Test-Path -LiteralPath $patch131Manifest -PathType Leaf)) { throw "Missing Patch 131 manifest: $patch131Manifest" }
+          $generatedPatch131 = Join-Path $env:RUNNER_TEMP 'patch131-generated.patch'
+          $generationReport131 = Join-Path $evidenceDir 'patch131-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch131Manifest --output $generatedPatch131 --report $generationReport131
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 131 from the exact post-Patch-130 worktree.' }
+          Copy-Item $generatedPatch131 (Join-Path $evidenceDir '131-generated-from-post130.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch131
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 131 does not apply to the clean post-Patch-130 worktree.' }
+          git apply --ignore-whitespace $generatedPatch131
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 131.' }
+          foreach ($relative in @(
+            'Examples/WhisperDesktop/LoadModelDlg.cpp',
+            'Examples/WhisperDesktop/ManagementLayer.h',
+            'Tools/PortableTests/ManagementLayerTests.cpp'
+          )) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if ((Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) {
+              throw "Patch 131 replay differs from branch source: $relative"
+            }
+          }
+          foreach ($relative in @('Examples/WhisperDesktop/LoadModelDlg.cpp', 'Examples/WhisperDesktop/TranscribeDlg.cpp')) {
+            $dialogSource = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE $relative) -Raw
+            if ($dialogSource -match 'engineSelector\.AddString\(\s*L"CrispASR"\s*\)') {
+              throw "CrispASR must not be exposed in a standard engine selector: $relative"
+            }
+          }
+          if ((Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/ManagementLayer.h') -Raw) -match 'modelScreenPrefersCrispAsr') {
+            throw 'Legacy CrispASR must not be restored by a model-screen preference policy.'
+          }
+          Write-Host 'Applied and verified Patch 131: no standard UI engine selector exposes CrispASR.'
+
+
 
 
 

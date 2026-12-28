@@ -147,11 +147,19 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 	cbConsole.initialize( m_hWnd, IDC_CONSOLE, appState );
 	implPopulateCombobox( cbModelType, appState.source.impl );
 	engineSelector.AddString( L"WhisperDesktop (built-in)" );
-	engineSelector.AddString( L"CrispASR" );
-	crispAsrOnly = WhisperDesktop::modelScreenPrefersCrispAsr(
-		appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu ),
-		appState.dwordLoad( L"transcribeEngine", 0u ) );
-	engineSelector.SetCurSel( crispAsrOnly ? 1 : 0 );
+	// Legacy CrispASR settings must never restore a selectable first-class engine.
+	const std::uint32_t savedEngineChoice = appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu );
+	if( !WhisperDesktop::isWhisperEngineChoiceValue( savedEngineChoice ) )
+	{
+		const auto settings = appState.loadSettings();
+		const std::uint32_t normalizedChoice = WhisperDesktop::resolveWhisperEngineChoice(
+			savedEngineChoice, appState.dwordLoad( L"lastWhisperEngineChoice", 0xFFFFFFFFu ),
+			settings.vulkanEnabled );
+		appState.dwordStore( L"transcriptionEngineChoice", normalizedChoice );
+	}
+	appState.dwordStore( L"transcribeEngine", 0u );
+	crispAsrOnly = false;
+	engineSelector.SetCurSel( 0 );
 	static const wchar_t* backends[] = {
 		L"auto", L"parakeet", L"whisper", L"thewhisper", L"quds", L"canary", L"qwen3",
 		L"voxtral", L"cohere", L"granite", L"funasr", L"fun-asr-mlt-nano"

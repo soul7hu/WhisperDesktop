@@ -2124,15 +2124,10 @@ int main()
 	const SettingsV1 whisperDefaults = migrateSettings( legacy );
 	CHECK( whisperDefaults.preferredEngine == PreferredEngine::Whisper );
 
-	// Engine-choice settings isolation and restoration rules are portable contracts.
-	// The model chooser prefers the new persisted choice and only falls back to the legacy flag.
-	CHECK( modelScreenPrefersCrispAsr( 4u, 0u ) );
-	CHECK( !modelScreenPrefersCrispAsr( 0u, 1u ) );
-	CHECK( !modelScreenPrefersCrispAsr( 1u, 1u ) );
-	CHECK( !modelScreenPrefersCrispAsr( 2u, 1u ) );
-	CHECK( !modelScreenPrefersCrispAsr( 3u, 1u ) );
-	CHECK( modelScreenPrefersCrispAsr( 0xFFFFFFFFu, 1u ) );
-	CHECK( !modelScreenPrefersCrispAsr( 0xFFFFFFFFu, 0u ) );
+	// Only the four Whisper engine choices can be restored by either screen.
+	CHECK( resolveWhisperEngineChoice( 0xFFFFFFFFu, 3u, false ) == 3u );
+	CHECK( resolveWhisperEngineChoice( 0xFFFFFFFFu, 4u, true ) == 1u );
+	CHECK( resolveWhisperEngineChoice( 0xFFFFFFFFu, 4u, false ) == 0u );
 	CHECK( isWhisperEngineChoiceValue( 0u ) );
 	CHECK( isWhisperEngineChoiceValue( 1u ) );
 	CHECK( isWhisperEngineChoiceValue( 2u ) );
