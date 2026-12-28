@@ -965,10 +965,12 @@ struct FakeEngineJobServices final : IEngineJobServices, IEngineJobObserver
 {
 	int builtinCalls = 0;
 	int vulkanCalls = 0;
+	int cudaCalls = 0;
 	int fallbackCalls = 0;
 	int plannedCalls = 0;
 	std::int32_t builtinCode = 0;
 	std::int32_t vulkanCode = 0;
+	std::int32_t cudaCode = -1;
 	std::int32_t fallbackCode = 0;
 	EngineKind lastBuiltinKind = EngineKind::WhisperCppVulkan;
 	EngineKind lastVulkanKind = EngineKind::BuiltinWhisper;
@@ -989,6 +991,12 @@ struct FakeEngineJobServices final : IEngineJobServices, IEngineJobObserver
 		if( cancelOnVulkan && cancellationFlag )
 			cancellationFlag->store( true );
 		return vulkanCode;
+	}
+	std::int32_t runCuda( const EngineInvocation& invocation ) override
+	{
+		++cudaCalls;
+		lastVulkanKind = invocation.plan.selected;
+		return cudaCode;
 	}
 	std::int32_t prepareBuiltinFallback() override
 	{
@@ -1029,6 +1037,7 @@ static void testEngineJobHost()
 	runtime.durationTicks = minimumVulkanDuration;
 	runtime.modelFormat = ModelFormat::ClassicGgml;
 	runtime.hasClassicVulkan = true;
+	runtime.hasClassicCuda = true;
 	runtime.hasGgufVulkan = true;
 
 	{
@@ -1066,6 +1075,21 @@ static void testEngineJobHost()
 		CHECK( result.code == 0 && !result.cancelled );
 		CHECK( result.execution.plan.selected == EngineKind::TranscribeCppVulkan );
 		CHECK( services.vulkanCalls == 1 && services.lastVulkanKind == EngineKind::TranscribeCppVulkan );
+		CHECK( services.builtinCalls == 0 && services.fallbackCalls == 0 );
+	}
+
+	{
+		EngineExecutionConfiguration cudaConfiguration = configuration;
+		cudaConfiguration.engineChoice = EngineChoice::WhisperCppCuda;
+		EngineExecutionRuntimeFacts cudaRuntime = runtime;
+		cudaRuntime.modelFormat = ModelFormat::ClassicGgml;
+		cudaRuntime.hasClassicCuda = true;
+		FakeEngineJobServices services;
+		const EngineJobResult result = EngineJobHost::run(
+			cudaConfiguration, cudaRuntime, CancellationToken(), false, services, services );
+		CHECK( result.code == -1 && !result.cancelled );
+		CHECK( result.execution.engine.engine == EngineKind::WhisperCppCuda );
+		CHECK( services.cudaCalls == 1 && services.vulkanCalls == 0 );
 		CHECK( services.builtinCalls == 0 && services.fallbackCalls == 0 );
 	}
 
