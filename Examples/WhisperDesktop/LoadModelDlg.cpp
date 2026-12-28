@@ -213,6 +213,7 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 	progressBar.SetRange32( 0, progressMaxInteger );
 	progressBar.SetStep( 1 );
 	appState.setupIcon( this );
+	modelPath.SetWindowText( appState.source.path );
 	updateEngineControls();
 	ATLVERIFY( CenterWindow() );
 	// Always show the engine/model landing page with the last choices preselected.
@@ -496,7 +497,6 @@ void LoadModelDlg::updateEngineControls()
 		break;
 	}
 	::SetDlgItemTextW( m_hWnd, IDC_MODEL_HINT, hint );
-	modelPath.SetWindowText( appState.source.path );
 }
 LRESULT LoadModelDlg::OnEngineChange( UINT, INT, HWND, BOOL& )
 {
