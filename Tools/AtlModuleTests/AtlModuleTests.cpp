@@ -3050,6 +3050,7 @@ void testHeadlessModelPathAndWindowsValidation()
 		CHECK( SUCCEEDED( MFCreateSourceReaderFromURL(
 			valid.inputPath.c_str(), nullptr, &sourceReader ) ) );
 		CHECK( sourceReader != nullptr );
+		sourceReader.Release();
 		MFShutdown();
 	}
 
