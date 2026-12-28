@@ -1183,11 +1183,13 @@ jobs:
           $fixtureDir = Join-Path $env:RUNNER_TEMP 'headless-cancellation-fixture'
           New-Item -ItemType Directory -Path $fixtureDir -Force | Out-Null
           $fixtureProject = Join-Path $fixtureDir 'HeadlessCancellationSignalFixture.csproj'
-          $fixtureProjectText = '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><UseAppHost>true</UseAppHost><ImplicitUsings>disable</ImplicitUsings><Nullable>disable</Nullable></PropertyGroup></Project>'
+          $fixtureProjectText = '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><UseAppHost>true</UseAppHost><ImplicitUsings>disable</ImplicitUsings><Nullable>disable</Nullable><StartupObject>Program</StartupObject></PropertyGroup></Project>'
           Set-Content -LiteralPath $fixtureProject -Value $fixtureProjectText -Encoding UTF8
           $fixtureSourcePath = Join-Path $fixtureDir 'Program.cs'
-          Set-Content -LiteralPath $fixtureSourcePath -Value $fixtureSource -Encoding UTF8
+          [System.IO.File]::WriteAllText($fixtureSourcePath, $fixtureSource, (New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false))
           if (-not $fixtureSource.Contains('public static int Main(string[] args)')) { throw 'Fixture source is missing the canonical console entry point.' }
+          if (-not ([System.IO.File]::ReadAllText($fixtureSourcePath)).Contains('public static int Main(string[] args)')) { throw 'Fixture source file was not written with its canonical entry point.' }
+          Write-Host "CTRL+BREAK fixture source length: $($fixtureSource.Length) characters"
           dotnet build $fixtureProject -c Release -o $fixtureDir --nologo
           if ($LASTEXITCODE -ne 0) { throw 'Could not compile the deterministic CTRL+BREAK console fixture.' }
           $fixtureExe = Join-Path $fixtureDir 'HeadlessCancellationSignalFixture.exe'
