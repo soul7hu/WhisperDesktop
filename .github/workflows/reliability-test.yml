@@ -1478,8 +1478,20 @@ jobs:
             }
           }
           $loadModelChoices = @([regex]::Matches($loadModelUi, 'engineSelector\.AddString\(\s*L"([^"]+)"\s*\)') | ForEach-Object { $_.Groups[1].Value })
-          if ($loadModelChoices.Count -ne 1 -or $loadModelChoices[0] -cne 'WhisperDesktop (built-in)') {
-            throw "The model-loading dialog must remain the built-in Whisper model loader; found: $($loadModelChoices -join ', ')"
+          $expectedLoadModelChoices = @(
+            'Built-in Whisper',
+            'Auto (use Vulkan when eligible)',
+            'classic whisper.cpp Vulkan (GGML)',
+            'transcribe.cpp Vulkan (GGUF)',
+            'classic whisper.cpp CUDA (GGML)'
+          )
+          if ($loadModelChoices.Count -ne $expectedLoadModelChoices.Count) {
+            throw "The model-loading dialog must expose the three supported Whisper engines, Auto policy and CUDA backend variant; found: $($loadModelChoices -join ', ')"
+          }
+          for ($i = 0; $i -lt $expectedLoadModelChoices.Count; ++$i) {
+            if ($loadModelChoices[$i] -cne $expectedLoadModelChoices[$i]) {
+              throw "Unexpected model-loading engine selector item at index $($i): $($loadModelChoices[$i])"
+            }
           }
           foreach ($surface in @(
             @{ Name = 'ModelManagerDlg.cpp'; Text = $managerUi },
