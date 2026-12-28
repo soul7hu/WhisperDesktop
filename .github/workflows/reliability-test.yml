@@ -1456,6 +1456,58 @@ jobs:
           }
           Write-Host 'Applied and verified Patch 133: CUDA resolver and process-runner test deltas are replayed.'
 
+          # Patch 134 separates the classic CUDA service from the Vulkan service.
+          $patch134Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\134-dedicated-cuda-dispatch.patch'
+          if (-not (Test-Path -LiteralPath $patch134Manifest -PathType Leaf)) { throw "Missing Patch 134 manifest: $patch134Manifest" }
+          $patch134Paths = @(
+            'Examples/WhisperDesktop/EngineJobHost.h',
+            'Examples/WhisperDesktop/EngineDispatcher.h',
+            'Examples/WhisperDesktop/EngineJobExecutionServicesAdapter.h',
+            'Tools/PortableTests/ManagementLayerTests.cpp',
+            'Tools/AtlModuleTests/AtlModuleTests.cpp'
+          )
+          $patch134Text = Get-Content -LiteralPath $patch134Manifest -Raw
+          foreach ($relative in $patch134Paths) {
+            if (-not $patch134Text.Contains("diff --git a/$relative b/$relative")) {
+              throw "Patch 134 manifest is missing its declared delta: $relative"
+            }
+          }
+          $patch134AlreadyCovered = $true
+          foreach ($relative in $patch134Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) {
+              $patch134AlreadyCovered = $false
+              break
+            }
+          }
+          if (-not $patch134AlreadyCovered) {
+            $generatedPatch134 = Join-Path $env:RUNNER_TEMP 'patch134-generated.patch'
+            $generationReport134 = Join-Path $evidenceDir 'patch134-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch134Manifest --output $generatedPatch134 --report $generationReport134
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 134 from the exact post-Patch-133 worktree.' }
+            if (-not (Test-Path -LiteralPath $generatedPatch134 -PathType Leaf) -or (Get-Item -LiteralPath $generatedPatch134).Length -eq 0) {
+              throw 'Patch 134 unexpectedly generated an empty patch.'
+            }
+            Copy-Item $generatedPatch134 (Join-Path $evidenceDir '134-generated-from-post133.patch') -Force
+            git apply --ignore-whitespace --check $generatedPatch134
+            if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 134 does not apply to the clean post-Patch-133 worktree.' }
+            git apply --ignore-whitespace $generatedPatch134
+            if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 134.' }
+          }
+          foreach ($relative in $patch134Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) {
+              throw "Patch 134 replay differs from branch source: $relative"
+            }
+          }
+          Write-Host 'Applied and verified Patch 134: classic CUDA dispatch is isolated from Vulkan execution.'
+
           # Keep the user-facing product surface aligned with the three bundled engines.
           $transcribeUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/TranscribeDlg.cpp') -Raw
           $loadModelUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/LoadModelDlg.cpp') -Raw
