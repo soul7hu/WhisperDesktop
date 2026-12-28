@@ -3029,6 +3029,12 @@ void testHeadlessModelPathAndWindowsValidation()
 		input, output, model, vad, true, false );
 	CHECK( SUCCEEDED( valid.status ) );
 	CHECK( !valid.inputPath.empty() && !valid.modelPath.empty() && !valid.vadModelPath.empty() );
+	// The canonical paths remain compatible with Media Foundation's URL-based
+	// reader; its CreateFromURL API rejects the extended \\?\ prefix (0x80070035).
+	CHECK( valid.inputPath.rfind( L"\\\\?\\", 0 ) != 0 );
+	CHECK( valid.modelPath.rfind( L"\\\\?\\", 0 ) != 0 );
+	CHECK( valid.vadModelPath.rfind( L"\\\\?\\", 0 ) != 0 );
+	CHECK( valid.outputPath.rfind( L"\\\\?\\", 0 ) != 0 );
 	CHECK( !valid.outputExists );
 
 	// The WTL-free policy updates the same path/size/found fields consumed by

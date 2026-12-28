@@ -35,6 +35,24 @@ namespace WhisperDesktop
 				if( length == 0 ) return HRESULT_FROM_WIN32( GetLastError() );
 				if( length >= buffer.size() ) return HRESULT_FROM_WIN32( ERROR_INSUFFICIENT_BUFFER );
 				path.assign( buffer.data(), length );
+
+				// GetFinalPathNameByHandle returns the extended \\?\ prefix for DOS
+				// paths. Media Foundation's URL-based source reader rejects that prefix
+				// with ERROR_BAD_NETPATH even for ordinary local files. Preserve the
+				// resolved target path, but return the conventional DOS/UNC spelling
+				// whenever it fits MAX_PATH. Keep the extended form only for long paths.
+				if( path.compare( 0, 8, L"\\\\?\\UNC\\" ) == 0 )
+				{
+					std::wstring compatible = L"\\\\";
+					compatible.append( path, 8, std::wstring::npos );
+					if( compatible.size() < MAX_PATH ) path.swap( compatible );
+				}
+				else if( path.compare( 0, 4, L"\\\\?\\" ) == 0 &&
+					path.size() > 6 && path[5] == L':' && path[6] == L'\\' )
+				{
+					std::wstring compatible = path.substr( 4 );
+					if( compatible.size() < MAX_PATH ) path.swap( compatible );
+				}
 				return S_OK;
 			}
 			catch( ... ) { return E_OUTOFMEMORY; }
