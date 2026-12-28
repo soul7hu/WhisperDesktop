@@ -1057,7 +1057,8 @@ jobs:
           # of trying to generate an empty second patch for the same files.
           $patch127Paths = @(
             'Examples/WhisperDesktop/HeadlessCommandLineHost.h',
-            'Tools/AtlModuleTests/AtlModuleTests.cpp'
+            'Tools/AtlModuleTests/AtlModuleTests.cpp',
+            'Examples/WhisperDesktop/TranscribeDlg.cpp'
           )
           $patch127Evidence = @()
           foreach ($relative in $patch127Paths) {

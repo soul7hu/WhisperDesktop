@@ -28,6 +28,7 @@
 #include "VulkanJobExecutor.h"
 #include "VulkanJobExecutionHost.h"
 #include "EngineJobRuntimeProbe.h"
+#include "CudaRuntimeResolver.h"
 #include "EngineJobObserver.h"
 #include "TranscriptionJobObserver.h"
 #include <functional>
