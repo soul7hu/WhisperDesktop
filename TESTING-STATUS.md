@@ -1,17 +1,32 @@
 # WhisperDesktop — current testing status
 
-Last reconciled: 2026-12-28 Patch 129 exact-SHA closeout  
+Last reconciled: 2026-12-28 Patch 130/131 exact-SHA closeout  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Latest source-changing HEAD: `0cc409eb03f9792d944e585ae5842c1c26d8a783`.  
-Latest exact-SHA paired pass: Reliability #135 (`52214838195`) + Build Examples #135 (`52214838175`).  
+Latest source-changing HEAD: `0bdbb4ffb33cdfa314d699d120bfac716ed0598a`.  
+Latest exact-SHA paired pass: Reliability #927 (`52266915461`) + Build Examples #927 (`52266915469`).  
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Master and tag v1.0.0 remain untouched; this branch is a test candidate, not a stable release.
 
 This branch is a **test candidate**, not a stable release.
 
 ## Latest CI evidence
 
-## Latest reconciliation — 2026-12-28 Patch 129 closeout
+## Latest reconciliation — 2026-12-28 Patch 130/131 closeout
+
+- Exact source SHA: `0bdbb4ffb33cdfa314d699d120bfac716ed0598a`.
+- Reliability #927 [run](https://github.com/soul7hu/WhisperDesktop/actions/runs/52266915461) and Build Examples #927 [run](https://github.com/soul7hu/WhisperDesktop/actions/runs/52266915469) both completed successfully on that exact SHA.
+- Reliability Windows job `161634073158`: all 33 steps succeeded. This includes clean cumulative replay and source parity, parser validation of both headless scripts, compilation of the native cancellation helper, deterministic CTRL+BREAK fixture, ATL/module and Stage 3 tests, shader/editor validation, app/examples and managed wrapper builds, and both Vulkan CLI builds.
+- Reliability portable ASan/UBSan job `161634073546`: all 15 steps succeeded, including sanitized management, Stage 3 and engine-manifest tests.
+- Build Examples Release x64 job `161634073072`: main app/examples, classic whisper.cpp Vulkan, transcribe.cpp GGUF Vulkan, binary collection, release ZIP packaging/checksum verification and artifact uploads succeeded. Release attachment was skipped as expected for a branch push.
+- Reliability artifact `WhisperDesktop-test-x64`, ID `18039118656`, 39,615,881 bytes, SHA-256 `a7bf67b619ad1df34ca798f871dfeec28941fa3010f90b1479200fed10f95c6f`. Downloaded and inspected: exactly 15 files. Manifest matches classic CLI `1ed4efcc27bf4203a533a1061ca5eb8053f7b857c12e057a3342488539c8b026` and GGUF CLI `2ec18c9e5c4d5b514c49f32ce09eb70e85041487d298e457c9cec6779ccf1534`; Silero VAD hash `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`. No model weights, CrispASR or Parakeet.
+- Build Examples release artifact `WhisperDesktop-release-x64`, ID `18038728641`, 39,761,296 bytes, SHA-256 `3d53ea54f5e1483234d259a31acd019883f9ffc27ca57a021c129271e5b60b9a`. Downloaded and inspected. Outer archive has app ZIP, main ZIP and checksum file; checksum file matches app ZIP `1fd2d986bdd42d481a0a8def17ed44a128908e745423bd81386cbca0fecfad5b` and main ZIP `280005a776cd501a321b883a18ab641838be09227d1ee9be907d3701afed2e45`. The 15-file app ZIP manifest matches its own classic CLI `914c5fb7014da6da3a66915d3d504254bf9745c4da7570f7b64dff46a7107b15` and GGUF CLI `8627cdba56b00259b05ffffece661c73b924bff282f22056c2bab3a6c3c3ce5a`; Silero VAD hash matches. Neither ZIP contains model weights/CrispASR/Parakeet. The two workflows build separately, so their executable hashes differ; each manifest was verified against its own package.
+- Patch 130 adds the Windows CTRL+BREAK cancellation harness. CI runs it against a deterministic console fixture, not Whisper inference. The fixture confirms process-group signal delivery, stdout capture, result parsing, exit 130 and absence of final output. The log explicitly records placeholder model/audio and “no inference was run.” This is signal/harness validation, not real application cancellation acceptance.
+- Patch 131 removes the remaining legacy CrispASR model-screen selector and obsolete management-layer selection path. CrispASR remains excluded from the three first-class engines and packages.
+- **92C remains incomplete:** no real local model/audio headless transcription and no live CTRL+BREAK against the actual WhisperDesktop process have been demonstrated; physical RTX 3050 Ti backend selection remains unverified. Next: run Built-in Whisper and classic Vulkan with a real local model and `SampleClips/jfk.wav`, inspect JSONL/SRT/output safety, then run a longer actual CLI job and send CTRL+BREAK; require exit 130 and no output publication. Then validate Persian GGUF/transcribe.cpp and 92D.
+- Patch 130 harness failure/correction history is retained in commit ancestry: workflow here-string/YAML indentation; PowerShell automatic `$args` collision; preserving redirected handles while allocating a console; fixture source/project inclusion; using `dotnet.exe <fixture.dll>` rather than expecting an apphost; waiting for `progress`/`segments`; shared read access for stdout being concurrently written; supported `StreamReader` construction; and timeout bounds. The final exact-SHA pair passed all checks.
+
+
+## Historical reconciliation — 2026-12-28 Patch 129 closeout (superseded by Patch 130/131)
 
 - Exact source SHA: `0cc409eb03f9792d944e585ae5842c1c26d8a783`.
 - Reliability #135 [run](https://github.com/soul7hu/WhisperDesktop/actions/runs/52214838195) and Build Examples #135 [run](https://github.com/soul7hu/WhisperDesktop/actions/runs/52214838175) both completed successfully on the same SHA.
