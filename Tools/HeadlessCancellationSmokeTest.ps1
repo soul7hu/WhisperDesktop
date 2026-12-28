@@ -4,7 +4,7 @@
   Sends a real CTRL+BREAK event to a live no-dialog WhisperDesktop job.
 .DESCRIPTION
   Run against a sufficiently long local recording. The target starts in its own
-  console process group; after a progress/stage JSONL event this harness sends
+  console process group; after a progress/segment JSONL event this harness sends
   CTRL+BREAK and requires exit 130, transcriptPublished=false, and no final SRT.
   Model weights are never downloaded or copied.
 #>
@@ -125,7 +125,7 @@ try{
   if([WhisperDesktopCtrlBreakNative]::Exited($handle)){throw "Process exited before live progress; use longer audio. Exit $([WhisperDesktopCtrlBreakNative]::Code($handle))."}
   if(Test-Path -LiteralPath $stdout){
    $text=[IO.File]::ReadAllText($stdout)
-   if($text -match '"type"\s*:\s*"(progress|stage)"'){
+   if($text -match '"type"\s*:\s*"(progress|segments)"'){
     $sent=[WhisperDesktopCtrlBreakNative]::SendBreak([uint32]$group)
     if(-not $sent){throw "CTRL+BREAK failed: Win32 $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"}
     break
@@ -133,7 +133,7 @@ try{
   }
   Start-Sleep -Milliseconds 100
  }
- if(-not $sent){throw "No live progress/stage event within $StartupTimeoutSeconds seconds. See $stdout and $stderr"}
+ if(-not $sent){throw "No live progress/segment event within $StartupTimeoutSeconds seconds. See $stdout and $stderr"}
  if(-not [WhisperDesktopCtrlBreakNative]::Wait($handle,[uint32]($CompletionTimeoutSeconds*1000))){throw "Process did not stop within $CompletionTimeoutSeconds seconds after CTRL+BREAK"}
  $exit=[WhisperDesktopCtrlBreakNative]::Code($handle)
 }finally{if($handle -ne [IntPtr]::Zero -and -not [WhisperDesktopCtrlBreakNative]::Exited($handle)){[WhisperDesktopCtrlBreakNative]::Terminate($handle);[void][WhisperDesktopCtrlBreakNative]::Wait($handle,5000)};[WhisperDesktopCtrlBreakNative]::Close($handle)}
