@@ -117,7 +117,7 @@ function Invoke-Headless([string[]] $Arguments, [string] $Name) {
     $stdoutPath = Join-Path $script:EvidenceDirectory ($Name + '.stdout.jsonl')
     $stderrPath = Join-Path $script:EvidenceDirectory ($Name + '.stderr.txt')
     [System.IO.File]::WriteAllText($stdoutPath, $stdout, (New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false))
-    [System.IO.File]::WriteAllText($stderrPath, $stderr, (New-Object System.Text.UTF8Encoding($false)))
+    [System.IO.File]::WriteAllText($stderrPath, $stderr, (New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false))
 
     $events = @()
     foreach ($line in ($stdout -split '\r?\n')) {
