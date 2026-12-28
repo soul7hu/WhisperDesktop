@@ -1527,5 +1527,5 @@ The core real-world headless acceptance gates are now demonstrated on the curren
 
 ### Validation on source SHA 125e5a3
 - Build Examples run #612 succeeded; its package verification step passed. The package contained the three approved executables and the single bundled VAD file, with no CUDA executable or Whisper model weights.
-- Reliability run #992: patch replay/source parity, ATL module/CComObject smoke test (including the new CUDA folder-layout test), and portable ASan/UBSan passed. At the time of this handoff, the final isolated transcribe.cpp Vulkan CLI build step was still running.
+- Reliability run #992: patch replay/source parity, ATL module/CComObject smoke test (including the new CUDA folder-layout test), and portable ASan/UBSan passed. Reliability run #992 subsequently completed successfully; the final isolated transcribe.cpp Vulkan CLI build and its --help smoke test passed.
 - Previous baseline Reliability #991 and Build Examples #611 passed on source checkpoint `cac884c668918bf239b741a9a6328cbde7b79200`.

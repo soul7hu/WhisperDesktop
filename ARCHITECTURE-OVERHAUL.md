@@ -3079,5 +3079,8 @@ Pinned whisper.cpp v1.9.6 is commit `96ec4d9823e9d0211944172da35f9f29134af990`. 
 ### Journal safety before enabling CUDA
 CUDA and classic Vulkan already have distinct `EngineKind` values and backend profile strings, and the workspace stable key includes both. However, the current CUDA backend fingerprint is empty. Add a deterministic fingerprint from the resolved CUDA DLL closure (at least path/version/size and preferably SHA-256), driver API version, selected device identity and compute capability, then persist it in the journal profile. Preserve executable SHA, model/VAD fingerprints, threads/device, chunk ranges, output transaction semantics and cancellation ordering.
 
+### Final CI validation
+Reliability run #992 completed successfully on source SHA 125e5a3. The Windows job passed cumulative patch replay, ATL/CComObject smoke tests, both Vulkan CLI builds and the final transcribe-cli --help smoke test; the portable ASan/UBSan job also passed. Build Examples #612 also succeeded. The only build warnings were from upstream Vulkan/ggml sources; no job failed.
+
 ### Build constraint
 A runtime DLL folder is not necessarily a CUDA compiler installation. A local CUDA CLI build needs `nvcc`, CUDA headers/import libraries and the pinned whisper.cpp source configured with `GGML_CUDA=ON`; use architecture 86 for the RTX 3050 Ti. No CUDA toolkit download is permitted. The exact path and compiler contents of the user's 1.4 GB folder remain unverified.

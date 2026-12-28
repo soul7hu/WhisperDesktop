@@ -3387,7 +3387,7 @@ The core real-world headless acceptance gates are now demonstrated on the curren
   - Clean source tree + cumulative patch replay/source parity: passed, including Patch 133.
   - ATL module and CComObject lifetime smoke test: passed; includes `testCudaRuntimeDirectorySelection`.
   - Portable ASan/UBSan job: passed.
-  - Final isolated transcribe.cpp Vulkan CLI build step was still in progress at the time this note was written; do not mark the entire Reliability run complete until the run reports its final conclusion.
+  - Isolated transcribe.cpp Vulkan CLI build and its --help smoke test completed successfully. Reliability run #992 finished with conclusion success; both Windows and portable ASan/UBSan jobs passed.
 
 ### Package evidence from Build Examples #612
 - `WhisperDesktop-release-x64.zip`: 39,933,838 bytes; package verification succeeded.
