@@ -701,6 +701,7 @@ static void testEngineExecutionContext()
 	runtime.durationTicks = minimumVulkanDuration;
 	runtime.modelFormat = ModelFormat::ClassicGgml;
 	runtime.hasClassicVulkan = true;
+	runtime.hasClassicCuda = true;
 	runtime.hasGgufVulkan = true;
 	EngineRequest built = buildEngineRequest( requestConfiguration, runtime );
 	CHECK( built.choice == EngineChoice::AutoVulkan );
@@ -726,6 +727,20 @@ static void testEngineExecutionContext()
 	built = buildEngineRequest( requestConfiguration, runtime );
 	CHECK( planEngine( built ).fallback == EngineFallback::ModelFormatMismatch );
 	CHECK( !planEngine( built ).allowBuiltinFallback );
+
+	requestConfiguration.engineChoice = EngineChoice::WhisperCppCuda;
+	runtime.modelFormat = ModelFormat::ClassicGgml;
+	built = buildEngineRequest( requestConfiguration, runtime );
+	CHECK( planEngine( built ).selected == EngineKind::WhisperCppCuda );
+	CHECK( !planEngine( built ).allowBuiltinFallback );
+	runtime.modelFormat = ModelFormat::Gguf;
+	built = buildEngineRequest( requestConfiguration, runtime );
+	CHECK( planEngine( built ).fallback == EngineFallback::ModelFormatMismatch );
+	runtime.modelFormat = ModelFormat::ClassicGgml;
+	runtime.hasClassicCuda = false;
+	built = buildEngineRequest( requestConfiguration, runtime );
+	CHECK( planEngine( built ).fallback == EngineFallback::EngineUnavailable );
+	runtime.hasClassicCuda = true;
 
 	requestConfiguration.engineChoice = EngineChoice::TranscribeCppVulkan;
 	built = buildEngineRequest( requestConfiguration, runtime );
@@ -1249,6 +1264,23 @@ static void testEngineExecutionCoordinator()
 			request, 103, CancellationToken( cancel ), false, callbacks );
 		CHECK( result.engine.status == EngineRunStatus::Cancelled );
 		CHECK( builtinCalls == 0 && reopenCalls == 0 );
+	}
+
+	// Explicit classic CUDA selection dispatches through its own backend adapter.
+	{
+		std::atomic<bool> cancel{ false };
+		EngineRequest cudaRequest = request;
+		cudaRequest.choice = EngineChoice::WhisperCppCuda;
+		cudaRequest.hasClassicCuda = true;
+		int cudaCalls = 0;
+		EngineExecutionCallbacks callbacks;
+		callbacks.whisperCppCuda = [&]( const EngineInvocation& invocation )
+			{ ++cudaCalls; CHECK( invocation.plan.selected == EngineKind::WhisperCppCuda ); return std::int32_t( 0 ); };
+		const auto result = EngineExecutionCoordinator::execute(
+			cudaRequest, 104, CancellationToken( cancel ), false, callbacks );
+		CHECK( result.disposition == EngineExecutionDisposition::Dispatched );
+		CHECK( result.plan.selected == EngineKind::WhisperCppCuda );
+		CHECK( result.engine.status == EngineRunStatus::Completed && cudaCalls == 1 );
 	}
 
 	// Explicit model-format mismatch remains a hard preflight failure.
@@ -2149,7 +2181,7 @@ int main()
 	const SettingsV1 whisperDefaults = migrateSettings( legacy );
 	CHECK( whisperDefaults.preferredEngine == PreferredEngine::Whisper );
 
-	// Only the four Whisper engine choices can be restored by either screen.
+	// Whisper engine choices and the classic CUDA backend variant can be restored by either screen.
 	CHECK( resolveWhisperEngineChoice( 0xFFFFFFFFu, 3u, false ) == 3u );
 	CHECK( resolveWhisperEngineChoice( 0xFFFFFFFFu, 4u, true ) == 1u );
 	CHECK( resolveWhisperEngineChoice( 0xFFFFFFFFu, 4u, false ) == 0u );
@@ -2157,6 +2189,8 @@ int main()
 	CHECK( isWhisperEngineChoiceValue( 1u ) );
 	CHECK( isWhisperEngineChoiceValue( 2u ) );
 	CHECK( isWhisperEngineChoiceValue( 3u ) );
+	CHECK( isWhisperEngineChoiceValue( 5u ) );
+	CHECK( resolveWhisperEngineChoice( 5u, 3u, false ) == 5u );
 	CHECK( !isWhisperEngineChoiceValue( 4u ) );
 	CHECK( !isWhisperEngineChoiceValue( 255u ) );
 	CHECK( resolveWhisperEngineChoice( 3u, 0u, false ) == 3u );
@@ -2165,6 +2199,7 @@ int main()
 	CHECK( resolveWhisperEngineChoice( 4u, 0xFFFFFFFFu, true ) == 1u );
 	CHECK( resolveWhisperEngineChoice( 4u, 0xFFFFFFFFu, false ) == 0u );
 	CHECK( restoreWhisperEngineChoiceAfterCrispAsr( 2u, false ) == 2u );
+	CHECK( restoreWhisperEngineChoiceAfterCrispAsr( 5u, false ) == 5u );
 	CHECK( restoreWhisperEngineChoiceAfterCrispAsr( 4u, true ) == 1u );
 	CHECK( restoreWhisperEngineChoiceAfterCrispAsr( 4u, false ) == 0u );
 
@@ -2198,10 +2233,17 @@ int main()
 	CHECK( returnToGguf.lastWhisperChoice == 3u );
 	CHECK( returnToGguf.updateLegacyVulkanEnabled && returnToGguf.legacyVulkanEnabled );
 
+	const auto returnToCuda = planEngineChoiceTransition(
+		4u, 3u, EngineChoice::WhisperCppCuda, false );
+	CHECK( returnToCuda.lastWhisperChoice == 5u );
+	CHECK( returnToCuda.updateLegacyVulkanEnabled && returnToCuda.legacyVulkanEnabled );
+
 	CHECK( resolveVulkanOptionsProfile( EngineChoice::BuiltinWhisper, ModelFormat::Gguf ) ==
 		VulkanOptionsProfile::None );
 	CHECK( resolveVulkanOptionsProfile( EngineChoice::CrispAsr, ModelFormat::ClassicGgml ) ==
 		VulkanOptionsProfile::None );
+	CHECK( resolveVulkanOptionsProfile( EngineChoice::WhisperCppCuda, ModelFormat::ClassicGgml ) ==
+		VulkanOptionsProfile::WhisperCpp );
 	CHECK( resolveVulkanOptionsProfile( EngineChoice::AutoVulkan, ModelFormat::ClassicGgml ) ==
 		VulkanOptionsProfile::WhisperCpp );
 	CHECK( resolveVulkanOptionsProfile( EngineChoice::AutoVulkan, ModelFormat::Gguf ) ==

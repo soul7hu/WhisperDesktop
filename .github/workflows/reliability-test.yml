@@ -1354,10 +1354,11 @@ jobs:
             'Built-in Whisper',
             'Auto Vulkan (files over 5 minutes)',
             'whisper.cpp Vulkan (GGML)',
-            'transcribe.cpp Vulkan (GGUF)'
+            'transcribe.cpp Vulkan (GGUF)',
+            'whisper.cpp CUDA (GGML)'
           )
           if ($transcribeChoices.Count -ne $expectedTranscribeChoices.Count) {
-            throw "Transcribe UI must expose exactly three first-class engines plus the Auto Vulkan policy; found: $($transcribeChoices -join ', ')"
+            throw "Transcribe UI must expose the three engine families, Auto Vulkan policy and classic whisper.cpp CUDA backend variant; found: $($transcribeChoices -join ', ')"
           }
           for ($i = 0; $i -lt $expectedTranscribeChoices.Count; ++$i) {
             if ($transcribeChoices[$i] -cne $expectedTranscribeChoices[$i]) {

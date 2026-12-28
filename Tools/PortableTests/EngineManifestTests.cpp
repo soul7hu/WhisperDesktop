@@ -1,5 +1,6 @@
 #include "../../Examples/WhisperDesktop/EngineManifest.h"
 #include "../../Examples/WhisperDesktop/EngineBinaryIdentity.h"
+#include "../../Examples/WhisperDesktop/EngineBackendSelection.h"
 #include "../../Examples/WhisperDesktop/EngineBinaryLocator.h"
 #include "../../Examples/WhisperDesktop/EngineReadiness.h"
 #include "../../Examples/WhisperDesktop/BuiltinDirectComputeEvidence.h"
@@ -65,6 +66,12 @@ int main()
 			[](const std::wstring&){return true;},
 			[](const std::wstring&,const std::wstring&,const std::string&,std::wstring&){return true;});
 		CHECK(!unsupported&&path.empty()&&reason.find(L"unsupported")!=std::wstring::npos);
+		const auto cudaChoice = EngineBackendSelection::mapEngineChoice( EngineChoice::WhisperCppCuda );
+		CHECK( cudaChoice.mapped() && cudaChoice.engine == EngineBackend::EngineFamily::WhisperCpp &&
+			cudaChoice.backend == EngineBackend::ComputeBackend::Cuda );
+		const auto cudaKind = EngineBackendSelection::mapEngineKind( EngineKind::WhisperCppCuda );
+		CHECK( cudaKind.mapped() && cudaKind.engine == EngineBackend::EngineFamily::WhisperCpp &&
+			cudaKind.backend == EngineBackend::ComputeBackend::Cuda );
 		CHECK(!EngineBinaryLocator::findInDirectoryWithProbe(L"",EngineBackend::EngineFamily::WhisperCpp,
 			EngineBackend::ComputeBackend::Vulkan,EngineBackend::TargetPlatform::Windows,path,reason,
 			[](const std::wstring&){return true;},
