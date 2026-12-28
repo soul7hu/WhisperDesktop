@@ -1177,7 +1177,7 @@ jobs:
               return stopped.WaitOne(20000) ? 130 : 11;
             }
           }
-'@
+          '@
           # A hosted runner may have no interactive console; allocate one so CTRL+BREAK has a target console.
           # The harness itself handles an already-attached console without replacing redirected child handles.
           $fixtureExe = Join-Path $env:RUNNER_TEMP 'HeadlessCancellationSignalFixture.exe'
