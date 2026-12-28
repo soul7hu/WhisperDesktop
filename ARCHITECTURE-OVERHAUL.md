@@ -3096,3 +3096,25 @@ The user-provided local folder is `C:\Users\HU\Documents\Ai\llama-b13717-bin-win
 Important newly confirmed resolver gap: `CudaRuntimeResolver::inspectPe` follows PE static imports and delay imports only. Its own comment acknowledges dynamic loads are outside the allowlist. The supplied bundle includes `ggml-cuda.dll`, which is commonly a dynamically discovered GGML backend plugin in plugin-enabled llama.cpp builds. Do not assume it is used by the pinned whisper.cpp build, or that its GGML backend ABI matches. If the eventual CUDA Whisper executable dynamically loads a backend plugin, the resolver must accept that plugin as an explicit, trusted dependency root, recursively inspect its imports, include its resolved paths in the child search path, and fingerprint the plugin plus transitive dependencies. Alternatively, prove the Whisper executable statically links its CUDA backend and has no runtime plugin load. Never blindly add the entire CUDA folder to PATH or load every DLL.
 
 Completed 2026-12-28: user ran `llama-cli.exe --version` and `--list-devices` from the supplied local bundle. Version: `1.2.0-dev` (build 13717, commit `e7f360d90`), Clang 22.1.8, Windows x86_64. Device: `CUDA0: NVIDIA GeForce RTX 3050 Ti Laptop GPU (4095 MiB, 3295 MiB free)`. Both exit codes were 0; no model was loaded. This proves CUDA runtime initialization/device enumeration for this llama.cpp build only, not Whisper CUDA compatibility or transcription.
+
+
+
+## 2026-12-28 — Approved CUDA scope expanded to both model formats
+
+The approved target is now **CUDA for both classic GGML `.bin` and transcribe.cpp GGUF**, in addition to the existing Vulkan paths. This is a deliberate product decision, not a claim that both are currently implemented. There are three engine families (Built-in Whisper, classic whisper.cpp, transcribe.cpp) and five concrete execution variants (Built-in DirectCompute, classic Vulkan, classic CUDA, GGUF Vulkan, GGUF CUDA); Auto Vulkan remains a policy.
+
+### Runtime rule
+
+Do not require a complete CUDA Toolkit merely to execute a prebuilt CUDA-enabled CLI. Runtime execution needs a compatible executable, its actual CUDA runtime/plugin dependency closure, the NVIDIA driver and a working device. NVCC, headers and import libraries are source-build requirements only. The user's existing llama.cpp bundle has already enumerated the RTX 3050 Ti successfully without loading a model. That proves only the llama.cpp runtime path; its `ggml-cuda.dll` must not be presumed ABI-compatible with the pinned whisper.cpp or transcribe.cpp builds. No model or CUDA component downloads are permitted.
+
+### Backend-specific contracts
+
+- Classic whisper.cpp CUDA (`.bin`): separate `runCuda` service/host, CUDA command and process/result contract, driver/device discovery, plugin-aware dependency closure, cancellation and chunk/resume handling. The pinned whisper.cpp CLI uses `-dev/--device`; do not pass `-ng/--no-gpu`. Never parse CUDA output with Vulkan device parsers.
+- transcribe.cpp CUDA (GGUF): distinct engine/backend identity and CLI protocol, not a flag added to the Vulkan-only parser. The pinned transcribe.cpp commit exposes `TRANSCRIBE_CUDA` but its CMake option comment and README currently say Linux + NVCC. A Windows-capable build/port is a prerequisite; retain an explicit unsupported result on Windows until the actual pinned/approved build proves support.
+- Resume journals: include engine identity, executable SHA-256, resolved runtime/plugin closure fingerprint, CUDA driver API level, device identity and compute capability, model/VAD fingerprints, threads/options and chunk policy. A changed backend or dependency closure must not reuse previous checkpoints.
+- Shared code may cover audio preparation, cancellation and output transaction primitives only. Backend-specific command construction, logs/device selection, result validation and chunk protocols remain separate.
+- Silero VAD path is always the bundled `<exe-dir>\\silero_vad.onnx`.
+
+### Safe sequence
+
+First split the existing classic CUDA callback away from `runVulkan` without enabling execution. Then add classic CUDA one-shot execution and its tests; next add the CUDA chunk/journal fingerprint. In parallel, establish transcribe.cpp Windows CUDA feasibility. Only then add the GGUF CUDA engine choice/identity and its dedicated adapter. Do not enable either CUDA choice based on folder presence or a llama.cpp-only device check.
