@@ -228,9 +228,10 @@ namespace
 				const DWORD length = GetEnvironmentVariableW( L"CUDA_PATH", environmentRoot, static_cast<DWORD>( sizeof( environmentRoot ) / sizeof( environmentRoot[0] ) ) );
 				if( length > 0 && length < sizeof( environmentRoot ) / sizeof( environmentRoot[0] ) ) cudaRoot = environmentRoot;
 			}
+			::SetDlgItemTextW( m_hWnd, IDC_CUDA_TOOLKIT_LABEL, L"CUDA runtime folder (12.4+):" );
 			::SetDlgItemTextW( m_hWnd, IDC_CUDA_TOOLKIT_PATH, cudaRoot );
 			::SetDlgItemTextW( m_hWnd, IDC_CUDA_TOOLKIT_STATUS,
-				L"Only x64 DLLs in the executable dependency closure are exposed to the child process." );
+				L"Only x64 DLLs actually imported by the CUDA engine are exposed to the child process." );
 			uint32_t threads = appState.dwordLoad( threadsKey(), 0u );
 			if( threads > 256u ) threads = 0u;
 			const uint32_t storedDevice = appState.dwordLoad( deviceKey(), 0xFFFFFFFFu );
@@ -266,7 +267,7 @@ namespace
 					const DWORD attributes = GetFileAttributesW( cudaRoot );
 					if( attributes == INVALID_FILE_ATTRIBUTES || ( attributes & FILE_ATTRIBUTE_DIRECTORY ) == 0 )
 					{
-						::MessageBoxW( m_hWnd, L"Choose an existing CUDA Toolkit folder, such as the v12.4 directory.",
+						::MessageBoxW( m_hWnd, L"Choose an existing folder containing CUDA runtime DLLs or a CUDA Toolkit root.",
 							L"Invalid CUDA Toolkit folder", MB_OK | MB_ICONWARNING );
 						return 0;
 					}
@@ -280,7 +281,7 @@ namespace
 		{
 			BROWSEINFOW browse{};
 			browse.hwndOwner = m_hWnd;
-			browse.lpszTitle = L"Select the CUDA Toolkit 12.4 or newer folder";
+			browse.lpszTitle = L"Select your local CUDA runtime DLL folder or CUDA Toolkit root (12.4+)";
 			browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
 			PIDLIST_ABSOLUTE selected = SHBrowseForFolderW( &browse );
 			if( selected != nullptr )

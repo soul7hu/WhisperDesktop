@@ -1180,6 +1180,36 @@ void testWavChunk( const TempDirectory& temp )
 		CHECK( VulkanChunkRunner::engineKindFor( request ) == EngineKind::TranscribeCppVulkan );
 	}
 
+	void testCudaRuntimeDirectorySelection( const TempDirectory& temp )
+	{
+		using namespace WhisperDesktop;
+		const std::wstring toolkitRoot = temp.file( L"cuda-toolkit-root" );
+		const std::wstring toolkitBin = toolkitRoot + L"\\bin";
+		CHECK( CreateDirectoryW( toolkitRoot.c_str(), nullptr ) != FALSE );
+		CHECK( CreateDirectoryW( toolkitBin.c_str(), nullptr ) != FALSE );
+
+		std::wstring selected, reason;
+		CHECK( CudaRuntimeResolver::selectRuntimeDirectory( toolkitRoot, selected, reason ) );
+		CHECK( selected == toolkitBin );
+
+		const std::wstring runtimeRoot = temp.file( L"cuda-runtime-dlls" );
+		CHECK( CreateDirectoryW( runtimeRoot.c_str(), nullptr ) != FALSE );
+		CHECK( writeFile( runtimeRoot + L"\\cudart64_12.dll", "fixture" ) );
+		CHECK( CudaRuntimeResolver::selectRuntimeDirectory( runtimeRoot, selected, reason ) );
+		CHECK( selected == runtimeRoot );
+
+		const std::wstring recursiveRoot = temp.file( L"cuda-runtime-recursive" );
+		CHECK( CreateDirectoryW( recursiveRoot.c_str(), nullptr ) != FALSE );
+		CHECK( CudaRuntimeResolver::selectRuntimeDirectory( recursiveRoot, selected, reason ) );
+		CHECK( selected == recursiveRoot );
+
+		DeleteFileW( ( runtimeRoot + L"\\cudart64_12.dll" ).c_str() );
+		RemoveDirectoryW( runtimeRoot.c_str() );
+		RemoveDirectoryW( toolkitBin.c_str() );
+		RemoveDirectoryW( toolkitRoot.c_str() );
+		RemoveDirectoryW( recursiveRoot.c_str() );
+	}
+
 	void testVulkanChunkRunnerLifecycle( const TempDirectory& temp )
 	{
 		using namespace WhisperDesktop;
@@ -4395,6 +4425,7 @@ int main( int argc, char** argv )
 		testWavChunk( temp );
 		testJobWorkspace( temp );
 		testChunkRestartLifecycle( temp );
+		testCudaRuntimeDirectorySelection( temp );
 		testCudaChunkEngineIdentity();
 		testVulkanChunkRunnerLifecycle( temp );
 		testTranscriptionAudioInputHost();

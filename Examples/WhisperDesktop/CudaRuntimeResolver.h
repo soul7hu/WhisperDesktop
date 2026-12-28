@@ -428,6 +428,60 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			( attributes & FILE_ATTRIBUTE_REPARSE_POINT ) != 0;
 	}
 
+	// A selected folder may be either a normal Toolkit root or a runtime bundle
+	// containing the CUDA DLLs directly. Prefer direct DLLs when present; otherwise
+	// use the conventional Toolkit bin directory, or recursively scan the root.
+	inline bool hasDirectDlls( const std::wstring& directory )
+	{
+		WIN32_FIND_DATAW data{};
+		HANDLE find = FindFirstFileW( join( directory, L"*.dll" ).c_str(), &data );
+		if( find == INVALID_HANDLE_VALUE ) return false;
+		bool found = false;
+		do
+		{
+			if( ( data.dwFileAttributes &
+				( FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT ) ) == 0 )
+			{
+				found = true;
+				break;
+			}
+		} while( FindNextFileW( find, &data ) );
+		FindClose( find );
+		return found;
+	}
+
+	inline bool selectRuntimeDirectory( const std::wstring& selectedRoot,
+		std::wstring& runtimeDirectory, std::wstring& reason )
+	{
+		runtimeDirectory.clear();
+		reason.clear();
+		std::wstring canonicalRoot;
+		if( selectedRoot.empty() || !canonicalPath( selectedRoot, canonicalRoot ) ||
+			!directoryExists( canonicalRoot ) || isReparsePoint( canonicalRoot ) )
+		{
+			reason = L"Select an existing, non-reparse CUDA runtime DLL folder or Toolkit root.";
+			return false;
+		}
+		if( hasDirectDlls( canonicalRoot ) )
+		{
+			runtimeDirectory = std::move( canonicalRoot );
+			return true;
+		}
+		const std::wstring toolkitBin = join( canonicalRoot, L"bin" );
+		if( directoryExists( toolkitBin ) )
+		{
+			if( isReparsePoint( toolkitBin ) )
+			{
+				reason = L"The selected CUDA Toolkit bin directory is a reparse point and cannot be scanned safely.";
+				return false;
+			}
+			runtimeDirectory = toolkitBin;
+		}
+		else
+			runtimeDirectory = std::move( canonicalRoot );
+		return true;
+	}
+
 	inline bool collectDlls( const std::wstring& directory,
 		std::map<std::wstring, std::vector<std::wstring>, CaseInsensitiveLess>& files,
 		unsigned depth, std::size_t& count )
@@ -542,14 +596,9 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			if( length > 0 && length < env.size() )
 				toolkitRoot.assign( env.data(), length );
 		}
-		std::wstring canonicalToolkitRoot;
-		if( toolkitRoot.empty() || !canonicalPath( toolkitRoot, canonicalToolkitRoot ) ||
-			!directoryExists( canonicalToolkitRoot ) || isReparsePoint( canonicalToolkitRoot ) )
-		{
-			result.reason = L"Select a real CUDA Toolkit 12.4 folder (the folder containing bin and include); reparse-point roots are not accepted.";
+		std::wstring runtimeDirectory;
+		if( !selectRuntimeDirectory( toolkitRoot, runtimeDirectory, result.reason ) )
 			return false;
-		}
-		toolkitRoot = std::move( canonicalToolkitRoot );
 		if( !fileExists( executablePath ) )
 		{
 			result.reason = L"The bundled classic whisper.cpp CUDA executable is missing.";
@@ -573,17 +622,11 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		}
 		const std::wstring systemDirectory( systemBuffer, systemLength );
 
-		const std::wstring toolkitBin = join( toolkitRoot, L"bin" );
-		if( !directoryExists( toolkitBin ) || isReparsePoint( toolkitBin ) )
-		{
-			result.reason = L"The selected CUDA Toolkit folder must contain a non-reparse bin directory.";
-			return false;
-		}
 		std::map<std::wstring, std::vector<std::wstring>, CaseInsensitiveLess> candidates;
 		std::size_t fileCount = 0;
-		if( !collectDlls( toolkitBin, candidates, 0, fileCount ) )
+		if( !collectDlls( runtimeDirectory, candidates, 0, fileCount ) )
 		{
-			result.reason = L"The CUDA Toolkit folder could not be scanned safely (reparse points are not followed; folder depth and file count are bounded).";
+			result.reason = L"The selected CUDA DLL folder could not be scanned safely (reparse points are not followed; folder depth and file count are bounded).";
 			return false;
 		}
 
@@ -628,13 +671,13 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 				auto found = candidates.find( name );
 				if( found == candidates.end() || found->second.empty() )
 				{
-					result.reason = L"Missing CUDA dependency in the selected Toolkit folder: " + imported;
+					result.reason = L"Missing CUDA dependency in the selected runtime folder: " + imported;
 					return false;
 				}
 				if( found->second.size() != 1 )
 				{
 					result.reason = L"Multiple copies of " + imported +
-						L" exist under the selected folder. Select the exact CUDA Toolkit version directory, not its parent.";
+						L" exist under the selected folder. Select the exact runtime/version folder, not a parent containing multiple copies.";
 					return false;
 				}
 				const std::wstring dependencyPath = found->second.front();
