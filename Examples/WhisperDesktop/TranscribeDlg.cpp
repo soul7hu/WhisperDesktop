@@ -305,6 +305,7 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 	engineSelector.AddString( L"Auto Vulkan (files over 5 minutes)" );
 	engineSelector.AddString( L"whisper.cpp Vulkan (GGML)" );
 	engineSelector.AddString( L"transcribe.cpp Vulkan (GGUF)" );
+	engineSelector.AddString( L"whisper.cpp CUDA (GGML)" );
 	uint32_t savedEngineChoice = appState.dwordLoad( regValEngineChoice, 0xFFFFFFFFu );
 	if( !WhisperDesktop::isWhisperEngineChoiceValue( savedEngineChoice ) )
 	{
@@ -313,7 +314,8 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 			savedEngineChoice, 0xFFFFFFFFu, settings.vulkanEnabled );
 		appState.dwordStore( regValEngineChoice, savedEngineChoice );
 	}
-	engineSelector.SetCurSel( static_cast<int>( savedEngineChoice ) );
+	engineSelector.SetCurSel( engineChoiceSelectionIndex(
+		static_cast<WhisperDesktop::EngineChoice>( savedEngineChoice ) ) );
 	resultSummary.SetWindowText( L"No transcription has been completed yet. The latest result will appear here." );
 	openResultButton.ShowWindow( SW_HIDE );
 	openResultButton.EnableWindow( FALSE );
@@ -669,6 +671,22 @@ static bool findVulkanEngine( CString& exePath, bool gguf = false, CString* veri
 		exePath = resolvedPath.c_str();
 	if( verificationReason != nullptr && !reason.empty() )
 		*verificationReason = reason.c_str();
+	return found;
+}
+
+static bool findCudaEngine( CString& exePath, CString* verificationReason = nullptr )
+{
+	if( verificationReason != nullptr ) verificationReason->Empty();
+	CString directory;
+	if( !getApplicationDirectory( directory ) ) return false;
+	std::wstring resolvedPath, reason;
+	const bool found = WhisperDesktop::WindowsEngineBinaryLocator::findInDirectory(
+		std::wstring( directory.GetString(), static_cast<std::size_t>( directory.GetLength() ) ),
+		WhisperDesktop::EngineBackend::EngineFamily::WhisperCpp,
+		WhisperDesktop::EngineBackend::ComputeBackend::Cuda,
+		WhisperDesktop::EngineBackend::TargetPlatform::Windows, resolvedPath, reason );
+	if( !resolvedPath.empty() ) exePath = resolvedPath.c_str();
+	if( verificationReason != nullptr && !reason.empty() ) *verificationReason = reason.c_str();
 	return found;
 }
 
@@ -1242,6 +1260,7 @@ static const wchar_t* engineReadinessName( WhisperDesktop::EngineKind engine ) n
 	{
 	case WhisperDesktop::EngineKind::BuiltinWhisper: return L"built-in Whisper";
 	case WhisperDesktop::EngineKind::WhisperCppVulkan: return L"whisper.cpp Vulkan";
+	case WhisperDesktop::EngineKind::WhisperCppCuda: return L"whisper.cpp CUDA";
 	case WhisperDesktop::EngineKind::TranscribeCppVulkan: return L"transcribe.cpp GGUF/Vulkan";
 	case WhisperDesktop::EngineKind::CrispAsr: return L"CrispASR";
 	default: return L"unknown engine";
@@ -1319,6 +1338,7 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, 
 		else
 		{
 			bool probeVulkan = false;
+			bool probeCuda = false;
 			bool gguf = false;
 			switch( choice )
 			{
@@ -1329,6 +1349,9 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, 
 				probeVulkan = true;
 				gguf = true;
 				break;
+			case WhisperDesktop::EngineChoice::WhisperCppCuda:
+				probeCuda = true;
+				break;
 			case WhisperDesktop::EngineChoice::AutoVulkan:
 				probeVulkan = modelFormat == WhisperDesktop::ModelFormat::ClassicGgml ||
 					modelFormat == WhisperDesktop::ModelFormat::Gguf;
@@ -1337,7 +1360,17 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, 
 			default:
 				break;
 			}
-			if( probeVulkan )
+			if( probeCuda )
+			{
+				CString executable, verificationReason;
+				engineReadinessProbeAvailable = findCudaEngine( executable, &verificationReason );
+				if( !engineReadinessProbeAvailable )
+					engineReadinessProbeReason = verificationReason.IsEmpty()
+						? L"Expected cuda\\whisper-cli.exe beside WhisperDesktop.exe; CUDA runtime readiness is not yet verified."
+						: (LPCTSTR)verificationReason;
+				invalidateTranscribeDeviceProbe();
+			}
+			else if( probeVulkan )
 			{
 				CString executable, verificationReason;
 				engineReadinessProbeAvailable = findVulkanEngine( executable, gguf, &verificationReason );
@@ -1371,6 +1404,8 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, 
 		( choice == WhisperDesktop::EngineChoice::AutoVulkan &&
 			modelFormat == WhisperDesktop::ModelFormat::ClassicGgml ) )
 		request.hasClassicVulkan = engineReadinessProbeAvailable;
+	if( choice == WhisperDesktop::EngineChoice::WhisperCppCuda )
+		request.hasClassicCuda = engineReadinessProbeAvailable;
 	if( choice == WhisperDesktop::EngineChoice::TranscribeCppVulkan ||
 		( choice == WhisperDesktop::EngineChoice::AutoVulkan &&
 			modelFormat == WhisperDesktop::ModelFormat::Gguf ) )
@@ -1523,7 +1558,8 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 	}
 	else if( plan.fallback == WhisperDesktop::EngineFallback::ModelFormatMismatch )
 	{
-		const wchar_t* required = choice == WhisperDesktop::EngineChoice::WhisperCppVulkan
+		const wchar_t* required = ( choice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
+			choice == WhisperDesktop::EngineChoice::WhisperCppCuda )
 			? L"classic GGML (.bin)" : L"GGUF (.gguf)";
 		status.Format( L"Not ready: this engine requires a %s model; the loaded model is %s.",
 			required, engineReadinessModelFormat( inspectWhisperModelFormat( appState.source.path ) ) );
@@ -1532,7 +1568,9 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 	{
 		status = L"Not ready: ";
 		status += detail.IsEmpty()
-			? L"The matching Vulkan executable is missing or failed integrity verification."
+			? choice == WhisperDesktop::EngineChoice::WhisperCppCuda
+				? L"The classic whisper.cpp CUDA executable is missing or failed integrity verification."
+				: L"The matching Vulkan executable is missing or failed integrity verification."
 			: (LPCTSTR)detail;
 	}
 	else if( plan.fallback == WhisperDesktop::EngineFallback::OutputRequired )
@@ -2093,7 +2131,7 @@ void TranscribeDlg::startNextQueuedJob()
 		sourceMediaPath.SetWindowText( item.request.inputPath.c_str() );
 		transcribeOutputPath.SetWindowText( item.request.outputPath.c_str() );
 		transcribeOutFormat.SetCurSel( static_cast<int>( item.request.outputFormat ) );
-		engineSelector.SetCurSel( static_cast<int>( item.request.engineChoice ) );
+		engineSelector.SetCurSel( engineChoiceSelectionIndex( item.request.engineChoice ) );
 		languageSelector.selectLanguage( item.request.language );
 		cbTranslate.setChecked( item.request.translate );
 		vadEnabled.SetCheck( item.request.useVad ? BST_CHECKED : BST_UNCHECKED );
@@ -2420,7 +2458,8 @@ void TranscribeDlg::onTranscribe()
 	appState.dwordStore( L"transcribeEngine", transcribeArgs.useCrispAsr ? 1u : 0u );
 	const bool selectedVulkan = transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::AutoVulkan ||
 		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
-		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppVulkan;
+		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppVulkan ||
+		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::WhisperCppCuda;
 	if( !transcribeArgs.useCrispAsr )
 		appState.dwordStore( regValVulkanEnabled, selectedVulkan ? 1u : 0u );
 	if( !transcribeArgs.useCrispAsr && appState.model == nullptr )
