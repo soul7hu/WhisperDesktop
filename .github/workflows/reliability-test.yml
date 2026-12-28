@@ -1135,28 +1135,46 @@ jobs:
           }
           Write-Host 'Headless smoke PowerShell script parsed successfully.'
 
-          # Patch 129 keeps the legacy CrispASR implementation dormant until Engine Manager.
+          # Earlier cumulative patch manifests are generated against the event checkout and can
+          # already carry later edits to overlapping files. Accept Patch 129 as already covered
+          # only when every manifest path exactly matches the branch source; otherwise generate it.
           $patch129Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\129-disable-legacy-crispasr-selector.patch'
-          if (-not (Test-Path -LiteralPath $patch129Manifest -PathType Leaf)) {
-            throw "Missing Patch 129 path manifest: $patch129Manifest"
+          $patch129Paths = @(Get-Content -LiteralPath $patch129Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/(.+)$') {
+              if ($Matches[1] -ne $Matches[2]) { throw "Patch 129 contains a rename or unsafe path: $_" }
+              $Matches[1]
+            }
+          })
+          if ($patch129Paths.Count -eq 0) { throw 'Patch 129 manifest contains no source paths.' }
+          $patch129AlreadyCovered = $true
+          foreach ($relative in $patch129Paths) {
+            $basePath = Join-Path $buildDir $relative
+            $targetPath = Join-Path $env:GITHUB_WORKSPACE $relative
+            $baseExists = Test-Path -LiteralPath $basePath -PathType Leaf
+            $targetExists = Test-Path -LiteralPath $targetPath -PathType Leaf
+            if ($baseExists -ne $targetExists) { $patch129AlreadyCovered = $false; break }
+            if (-not $baseExists) { throw "Patch 129 path is missing from both replay and event trees: $relative" }
+            $baseHash = (Get-FileHash -LiteralPath $basePath -Algorithm SHA256).Hash
+            $targetHash = (Get-FileHash -LiteralPath $targetPath -Algorithm SHA256).Hash
+            if ($baseHash -ne $targetHash) { $patch129AlreadyCovered = $false; break }
           }
-          $generatedPatch129 = Join-Path $env:RUNNER_TEMP 'patch129-generated.patch'
-          $generationReport129 = Join-Path $evidenceDir 'patch129-generation-report.json'
-          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch129Manifest --output $generatedPatch129 --report $generationReport129
-          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 129 from the exact post-Patch-128 worktree.' }
-          Copy-Item $generatedPatch129 (Join-Path $evidenceDir '129-generated-from-post128.patch') -Force
-          git apply --ignore-whitespace --check $generatedPatch129
-          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 129 does not apply to the clean post-Patch-128 worktree.' }
-          git apply --ignore-whitespace $generatedPatch129
-          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 129.' }
-          foreach ($relative in @(
-            'Examples/WhisperDesktop/AppState.cpp',
-            'Examples/WhisperDesktop/AppState.h',
-            'Examples/WhisperDesktop/ManagementLayer.h',
-            'Examples/WhisperDesktop/TranscribeDlg.cpp',
-            'Examples/WhisperDesktop/TranscribeDlg.h',
-            'Tools/PortableTests/ManagementLayerTests.cpp'
-          )) {
+          if ($patch129AlreadyCovered) {
+            Write-Host 'Patch 129 is already fully represented by earlier cumulative patch replay; exact path hashes match the event checkout.'
+            Set-Content -LiteralPath (Join-Path $evidenceDir '129-already-covered-by-earlier-patch.txt') -Value ($patch129Paths -join "`n") -Encoding UTF8
+          }
+          else {
+            $generatedPatch129 = Join-Path $env:RUNNER_TEMP 'patch129-generated.patch'
+            $generationReport129 = Join-Path $evidenceDir 'patch129-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch129Manifest --output $generatedPatch129 --report $generationReport129
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 129 from the exact post-Patch-128 worktree.' }
+            Copy-Item $generatedPatch129 (Join-Path $evidenceDir '129-generated-from-post128.patch') -Force
+            git apply --ignore-whitespace --check $generatedPatch129
+            if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 129 does not apply to the clean post-Patch-128 worktree.' }
+            git apply --ignore-whitespace $generatedPatch129
+            if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 129.' }
+            Write-Host 'Applied generated Patch 129 from the exact post-Patch-128 source tree.'
+          }
+          foreach ($relative in $patch129Paths) {
             $replayedPath = Join-Path $buildDir $relative
             $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
             if ((Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
@@ -1168,7 +1186,10 @@ jobs:
           if ($transcribeDlgSource -match 'engineSelector\.AddString\(\s*L"CrispASR"\s*\)') {
             throw 'CrispASR must not be exposed as a first-class engine selector option.'
           }
-          Write-Host 'Applied and verified Patch 129: CrispASR remains dormant until Engine Manager.'
+          if ($transcribeDlgSource -match 'settings\.preferredEngine\s*==\s*WhisperDesktop::PreferredEngine::CrispAsr') {
+            throw 'Legacy CrispASR settings must not be restored as the selected engine.'
+          }
+          Write-Host 'Verified Patch 129: CrispASR remains dormant until Engine Manager.'
 
 
 
@@ -1758,8 +1779,8 @@ jobs:
           Copy-Item 'THIRD_PARTY_NOTICES.md' "$out\WhisperDesktop\"
           Copy-Item (Join-Path $env:RUNNER_TEMP 'silero_vad.onnx') "$out\WhisperDesktop\silero_vad.onnx" -Force
           Copy-Item 'Examples/WhisperDesktop/Readme.txt' "$out\WhisperDesktop\Readme.txt" -Force
-          # CrispASR is a separately installed optional engine; it is not part of the standard package.
-          Write-Host 'CrispASR is optional and is not bundled in the standard test package.'
+          # CrispASR legacy integration is dormant and not selectable until the future Engine Manager.
+          Write-Host 'CrispASR is disabled and is not bundled in the standard test package.'
           $vulkanEngine = Join-Path $env:RUNNER_TEMP 'vulkan-engine'
           if (Test-Path (Join-Path $vulkanEngine 'whisper-cli.exe')) {
             New-Item -ItemType Directory -Force -Path "$out\WhisperDesktop\vulkan" | Out-Null

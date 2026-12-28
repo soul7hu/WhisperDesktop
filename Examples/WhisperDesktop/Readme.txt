@@ -69,7 +69,7 @@ CrispASR legacy compatibility
 
 The legacy CrispASR integration and saved settings remain in source only for
 historical compatibility. CrispASR is disabled in the standard UI and cannot
-be selected or launched. No CrispASR executable or model is bundled. It may be
+be selected or launched through the standard UI or headless CLI. No CrispASR executable or model is bundled. It may be
 revisited only through the separate future Engine Manager. The supported
 transcription engines are Built-in Whisper, classic whisper.cpp Vulkan (GGML),
 and transcribe.cpp Vulkan (GGUF).

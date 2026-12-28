@@ -1433,7 +1433,7 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 			status = L"Ready: CrispASR executable found. Model, backend and GPU/runtime support are checked by CrispASR when launched.";
 	}
 	else if( plan.fallback == WhisperDesktop::EngineFallback::MissingModel )
-		status = L"Not ready: no Whisper model is loaded. Press Back to load one, or choose CrispASR.";
+		status = L"Not ready: no Whisper model is loaded. Press Back to load one.";
 	else if( choice == WhisperDesktop::EngineChoice::BuiltinWhisper )
 	{
 		const bool directComputeConfirmed =
