@@ -1268,6 +1268,10 @@ Read-only inventory:
 - Present: CUDA 12 runtime DLLs (`cudart64_12.dll`, `cublas64_12.dll`, `cublasLt64_12.dll`), prebuilt `ggml-cuda.dll` (798 MB), and llama.cpp CLI tools.
 - Missing: NVCC, PTX assembler, CUDA headers, CUDA import libraries and Compute Sanitizer.
 - This is a runtime/prebuilt llama.cpp bundle, not a complete CUDA development toolkit. No model was loaded or downloaded. Do not touch the unrelated GGUF model in this folder.
-- Pending harmless verification: run existing `llama-cli.exe --version` and `--list-devices` only.
+- Completed harmless verification: `llama-cli.exe --version` reports `1.2.0-dev` (build 13717, commit `e7f360d90`); `--list-devices` reports `CUDA0: NVIDIA GeForce RTX 3050 Ti Laptop GPU (4095 MiB, 3295 MiB free)`. Both commands exited 0; no model was loaded.
 
 Engineering consequence: current resolver parses static/delay PE imports, not arbitrary `LoadLibrary` plugin discovery. The `ggml-cuda.dll` in the user's llama.cpp bundle is not automatically reusable by whisper.cpp: exact GGML ABI/build compatibility must be proved. If Whisper CUDA uses dynamic GGML backend loading, add explicit plugin-root inspection and fingerprinting before execution; do not broaden PATH to the full 1.4 GB+ folder. Keep current CUDA path fail-closed. A separate local compiler installation may exist elsewhere, but has not been searched or established.
+
+
+### CUDA device-enumeration evidence (2026-12-28)
+The supplied local llama.cpp bundle successfully initialized CUDA and enumerated the user's RTX 3050 Ti Laptop GPU. Available memory reported by the CLI: 4095 MiB total, 3295 MiB free. This is a positive runtime check, not an end-to-end Whisper inference test. The bundle still lacks NVCC, CUDA headers and import libraries; its `ggml-cuda.dll` ABI is not proven compatible with pinned whisper.cpp. CUDA execution remains fail-closed.
