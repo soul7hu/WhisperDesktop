@@ -2383,6 +2383,7 @@ void testEngineJobRuntimeProbe( const TempDirectory& temp )
 	ModelFormat detectedFormat = ModelFormat::Gguf;
 	int inspectCalls = 0;
 	std::vector<EngineBackend::EngineFamily> probedFamilies;
+	std::vector<EngineBackend::ComputeBackend> probedBackends;
 	EngineJobRuntimeProbe::Services services;
 	services.inspectModelFormat = [&]( const std::wstring& path )
 	{
@@ -2413,16 +2414,21 @@ void testEngineJobRuntimeProbe( const TempDirectory& temp )
 	CHECK( !gguf.facts.hasClassicVulkan && !gguf.facts.hasGgufVulkan );
 	CHECK( gguf.vulkanSkipReason == L"GGUF engine manifest mismatch" );
 	CHECK( inspectCalls == 1 );
-	CHECK( probedFamilies.size() == 2 );
+	CHECK( probedFamilies.size() == 3 );
 	CHECK( probedFamilies[0] == EngineBackend::EngineFamily::WhisperCpp );
-	CHECK( probedFamilies[1] == EngineBackend::EngineFamily::TranscribeCpp );
+	CHECK( probedFamilies[1] == EngineBackend::EngineFamily::WhisperCpp );
+	CHECK( probedFamilies[2] == EngineBackend::EngineFamily::TranscribeCpp );
+	CHECK( probedBackends[0] == EngineBackend::ComputeBackend::Vulkan );
+	CHECK( probedBackends[1] == EngineBackend::ComputeBackend::Cuda );
+	CHECK( probedBackends[2] == EngineBackend::ComputeBackend::Vulkan );
+	CHECK( !gguf.facts.hasClassicCuda );
 
 	detectedFormat = ModelFormat::ClassicGgml;
 	const auto classic = EngineJobRuntimeProbe::probe(
 		configuration, true, durationTicks, services );
 	CHECK( classic.facts.modelFormat == ModelFormat::ClassicGgml );
 	CHECK( classic.vulkanSkipReason == L"classic engine manifest mismatch" );
-	CHECK( inspectCalls == 2 && probedFamilies.size() == 4 );
+	CHECK( inspectCalls == 2 && probedFamilies.size() == 6 && probedBackends.size() == 6 );
 
 	// A failed duration query or a negative duration remains unknown, while the
 	// progress callback retains its separate raw-duration policy in the adapter.
