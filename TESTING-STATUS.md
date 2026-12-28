@@ -3374,3 +3374,31 @@ The core real-world headless acceptance gates are now demonstrated on the curren
 - While the actual app process was running, NVIDIA GeForce RTX 3050 Ti Laptop GPU reported 87% utilization and 3,434 MiB memory used; a later sample during the same run showed 83% and 3,434 MiB. This confirms Built-in DirectCompute used the NVIDIA GPU on the long sample, not CPU fallback.
 - Transcript SHA-256: 68C570BD2225035BFBFC8375DDC9740239549648AAFDFB281B072C066498170F.
 - Raw report, JSONL, SRT and stderr are in C:\Users\HU\Documents\ChatGpt\WhisperDesktop-92C-evidence-20261228\builtin-columbia\.
+
+## Validation status — 2026-12-28, source SHA 125e5a3
+
+### Completed
+- Build Examples workflow run #612 (`52375440252`): **success**. Build app/main examples, classic whisper.cpp Vulkan CLI, transcribe.cpp GGUF Vulkan CLI, package and verify release ZIPs all succeeded.
+- Reliability workflow run #992 (`52375440122`):
+  - Exact event SHA checkout: passed.
+  - Patch 88 branch-repair safety guard: passed.
+  - Portable logic tests: passed.
+  - Patch generator line-ending test: passed.
+  - Clean source tree + cumulative patch replay/source parity: passed, including Patch 133.
+  - ATL module and CComObject lifetime smoke test: passed; includes `testCudaRuntimeDirectorySelection`.
+  - Portable ASan/UBSan job: passed.
+  - Final isolated transcribe.cpp Vulkan CLI build step was still in progress at the time this note was written; do not mark the entire Reliability run complete until the run reports its final conclusion.
+
+### Package evidence from Build Examples #612
+- `WhisperDesktop-release-x64.zip`: 39,933,838 bytes; package verification succeeded.
+- The app directory contains `WhisperDesktop.exe`, `Whisper.dll`, ONNX Runtime DLLs, `silero_vad.onnx` (2,327,524 bytes), manifest, licenses, and the two optional Vulkan CLI executables.
+- The release ZIP verifier requires exactly the three approved engine executables and rejects extra ONNX files except the bundled `silero_vad.onnx`. No CUDA CLI or Whisper model weights were packaged.
+- The CI step downloads the pinned Silero VAD asset and verifies its SHA-256. No CUDA DLLs/toolkit were downloaded. This is the one model-asset download that must be reconciled with the user's broad no-model-download rule before triggering further builds.
+
+### CUDA-specific test coverage
+- ATL test `testCudaRuntimeDirectorySelection` covers:
+  1. Toolkit root with `bin` and no root-level DLLs.
+  2. Direct runtime DLL folder with `cudart64_12.dll` at its root.
+  3. A recursive root with no `bin`.
+- The test passed in Reliability #992's ATL smoke-test step.
+- This validates folder selection only. It does not prove a CUDA executable exists, that all real runtime dependencies resolve, or that GPU inference runs. No CUDA CLI binary is packaged, so end-to-end CUDA execution remains untested and intentionally disabled.

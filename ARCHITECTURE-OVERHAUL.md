@@ -3048,3 +3048,36 @@ The core real-world headless acceptance gates are now demonstrated on the curren
 - While the actual app process was running, NVIDIA GeForce RTX 3050 Ti Laptop GPU reported 87% utilization and 3,434 MiB memory used; a later sample during the same run showed 83% and 3,434 MiB. This confirms Built-in DirectCompute used the NVIDIA GPU on the long sample, not CPU fallback.
 - Transcript SHA-256: 68C570BD2225035BFBFC8375DDC9740239549648AAFDFB281B072C066498170F.
 - Raw report, JSONL, SRT and stderr are in C:\Users\HU\Documents\ChatGpt\WhisperDesktop-92C-evidence-20261228\builtin-columbia\.
+
+## 2026-12-28 — CUDA runtime folder and execution boundary
+
+### Runtime folder contract
+`CudaRuntimeResolver.h` now separates the user-selected folder from the directory actually scanned:
+- Direct DLL bundle: if the selected folder contains root-level DLLs, scan that folder recursively.
+- Conventional Toolkit root: if there are no root-level DLLs but a non-reparse `bin` exists, scan `bin`.
+- Runtime bundle without `bin`: scan the selected root recursively.
+- Reject reparse-point roots and Toolkit `bin`; keep the existing recursion depth/file-count bounds and duplicate-import rejection.
+- Resolve the executable's static/delay import closure only. The returned child search path contains only directories holding required DLLs; never add the entire 1.4 GB folder indiscriminately.
+
+The options dialog persists the selected path under the existing `cudaToolkitRoot` setting for compatibility. It now describes this as a runtime folder or Toolkit root.
+
+### Current call-site map
+- `TranscribeDlg.cpp`: CUDA folder picker and persisted `cudaToolkitRoot` value.
+- `EngineJobRuntimeProbe.h`: resolves the installed CUDA executable and calls `CudaRuntimeResolver::scan` for readiness.
+- `EngineExecutionContext.h`: carries `cudaToolkitRoot` in the immutable job configuration.
+- `EngineJobHost.h`: CUDA callback currently enters the shared Vulkan-named service callback.
+- `EngineJobExecutionServicesAdapter.h`: Vulkan service guard accepts the planned CUDA engine family and constructs a Vulkan job request.
+- `VulkanJobExecutor.h`: identifies `ComputeBackend::Cuda`, verifies the CUDA executable, runtime DLL closure and selected device, then deliberately returns unsupported before Vulkan parsing/audio preparation.
+- `VulkanCli.h`: `parseDevice` recognizes `ggml_vulkan` output and must never be used for CUDA device discovery.
+- `VulkanChunkRunner.h`: maps `classicCuda` to `EngineKind::WhisperCppCuda`, but currently returns `E_NOTIMPL` before creating workspace/journal state.
+- `JobWorkspace.h`: stable key includes journal engine kind and profile. The profile already distinguishes backend and executable identity, but the CUDA `backendFingerprint` is empty today.
+- `EngineJobRuntimeProbe.h` / `HeadlessCommandLineHost.h` / `TranscribeDlg.cpp`: Silero VAD default path is the app directory's `silero_vad.onnx`.
+
+### Correct CUDA CLI contract
+Pinned whisper.cpp v1.9.6 is commit `96ec4d9823e9d0211944172da35f9f29134af990`. The CLI uses `-dev/--device`; `-ng/--no-gpu` disables GPU, while GPU is enabled by default and the default device is 0. Use a dedicated CUDA command/result/process/chunk adapter. Share only backend-neutral progress/subtitle primitives; do not parse CUDA logs as Vulkan device records.
+
+### Journal safety before enabling CUDA
+CUDA and classic Vulkan already have distinct `EngineKind` values and backend profile strings, and the workspace stable key includes both. However, the current CUDA backend fingerprint is empty. Add a deterministic fingerprint from the resolved CUDA DLL closure (at least path/version/size and preferably SHA-256), driver API version, selected device identity and compute capability, then persist it in the journal profile. Preserve executable SHA, model/VAD fingerprints, threads/device, chunk ranges, output transaction semantics and cancellation ordering.
+
+### Build constraint
+A runtime DLL folder is not necessarily a CUDA compiler installation. A local CUDA CLI build needs `nvcc`, CUDA headers/import libraries and the pinned whisper.cpp source configured with `GGML_CUDA=ON`; use architecture 86 for the RTX 3050 Ti. No CUDA toolkit download is permitted. The exact path and compiler contents of the user's 1.4 GB folder remain unverified.

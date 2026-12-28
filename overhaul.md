@@ -1489,3 +1489,43 @@ The core real-world headless acceptance gates are now demonstrated on the curren
 - While the actual app process was running, NVIDIA GeForce RTX 3050 Ti Laptop GPU reported 87% utilization and 3,434 MiB memory used; a later sample during the same run showed 83% and 3,434 MiB. This confirms Built-in DirectCompute used the NVIDIA GPU on the long sample, not CPU fallback.
 - Transcript SHA-256: 68C570BD2225035BFBFC8375DDC9740239549648AAFDFB281B072C066498170F.
 - Raw report, JSONL, SRT and stderr are in C:\Users\HU\Documents\ChatGpt\WhisperDesktop-92C-evidence-20261228\builtin-columbia\.
+
+## 2026-12-28 — Local-only CUDA runtime folder and VAD follow-up
+
+### User constraints (authoritative)
+- The user confirms all Whisper transcription models are already available locally. Do not download Whisper model weights for development, tests, or runtime.
+- The user confirms an existing local CUDA DLL folder of approximately 1.4 GB. Do not download CUDA Toolkit files, CUDA runtime DLLs, or other CUDA components.
+- Silero VAD is bundled with the application. Runtime code must always resolve `silero_vad.onnx` from the application executable directory; do not ask the user to download or browse for it.
+
+### Source change committed
+- Source commit: `125e5a30a25bf1a23cba8d277af4b922049b51ad` (`cuda: accept local runtime DLL folders`), parent `cac884c668918bf239b741a9a6328cbde7b79200`.
+- `CudaRuntimeResolver::selectRuntimeDirectory` now accepts (1) a selected runtime folder with DLLs directly in its root, (2) a conventional CUDA Toolkit root with a `bin` directory, or (3) a no-`bin` root that must be scanned recursively.
+- Root and Toolkit `bin` reparse points are rejected. The resolver still inspects only the executable's recursive PE import/delay-import dependency closure, verifies x64 and CUDA 12.4+ requirements, and exposes only directories containing resolved dependencies to the child process. It does not copy or load every DLL.
+- The CUDA options dialog now labels the selection as a local CUDA runtime folder / Toolkit root. ATL coverage was added for Toolkit-root, direct-DLL-root, and recursive-root layouts.
+- The change is included in Patch 133's existing manifest paths; no patch-manifest expansion was required.
+
+### Silero VAD path
+- GUI transcription uses `EngineJobRuntimeProbe::bundledSileroVadPath()`, resolving `<application directory>\\silero_vad.onnx`.
+- Headless saved-default execution also uses the application-directory VAD path; an explicit `--vad-model` remains an override.
+- Build/package output places `silero_vad.onnx` beside `WhisperDesktop.exe`. No app-code path change was needed.
+
+### Important CI download caveat
+- The existing Build Examples and Reliability workflows fetch the pinned bundled `silero_vad.onnx` asset while assembling their test/package trees. They do not fetch Whisper model weights or CUDA DLLs. The app package contains this one required VAD model and no Whisper weights.
+- The user's wording "never download models" may include this bundled VAD asset. The current workflows therefore still need to be changed to consume a local repository copy of `silero_vad.onnx` if the rule includes VAD. The exact local source path has not yet been provided or verified. Do not trigger another Build Examples/Reliability run until this is reconciled.
+
+### CUDA execution remains intentionally disabled
+- The current standard package contains exactly three approved executables: `WhisperDesktop.exe`, `vulkan/whisper-cli.exe`, and `gguf-vulkan/transcribe-cli.exe`. It does not contain `cuda/whisper-cli.exe`.
+- `VulkanJobExecutor::run` performs CUDA binary/runtime/device preflight, then returns `ERROR_NOT_SUPPORTED` before Vulkan command parsing or audio preparation. It explicitly does not attempt Vulkan or CPU fallback.
+- `VulkanChunkRunner::run` returns `E_NOTIMPL` for `classicCuda` before workspace/journal creation. CUDA has no live chunk journal today.
+- The callback is still wired through the Vulkan service name; before enabling execution, split a dedicated CUDA service/host and do not route CUDA through `VulkanCli::parseDevice` (which parses `ggml_vulkan` log lines).
+- Pinned whisper.cpp v1.9.6 commit `96ec4d9823e9d0211944172da35f9f29134af990` uses `-dev/--device`; GPU is enabled by default, device default is 0, and `-ng/--no-gpu` disables GPU. CUDA command construction must not pass `-ng`.
+- A CUDA CLI build requires a local CUDA compiler/toolkit (including `nvcc`, headers and import libraries) and `GGML_CUDA=ON`; the user's DLL folder alone is not proof that the compiler is present. For the RTX 3050 Ti, use CUDA architecture 86. Do not install or download a toolkit.
+
+### Chunk workspace / journal identity
+- `VulkanChunkRunner::engineKindFor` distinguishes `WhisperCppCuda` from `WhisperCppVulkan`; journal records store the engine kind and the profile includes the backend string, engine executable SHA-256, device, threads, VAD fingerprint and chunk ranges. `JobWorkspace::stableKey` includes the engine kind and profile, so CUDA and Vulkan do not share the same workspace key.
+- The `backendFingerprint` field is currently not populated, and `CudaRuntimeResolver::Result` has resolved file paths, driver version and device facts but no stable fingerprint. Before CUDA chunking is enabled, add a fingerprint for the resolved CUDA DLL dependency closure plus driver/device/compute capability; then include it in the journal profile. No CUDA journal is currently created because execution fails closed before workspace preparation.
+
+### Validation on source SHA 125e5a3
+- Build Examples run #612 succeeded; its package verification step passed. The package contained the three approved executables and the single bundled VAD file, with no CUDA executable or Whisper model weights.
+- Reliability run #992: patch replay/source parity, ATL module/CComObject smoke test (including the new CUDA folder-layout test), and portable ASan/UBSan passed. At the time of this handoff, the final isolated transcribe.cpp Vulkan CLI build step was still running.
+- Previous baseline Reliability #991 and Build Examples #611 passed on source checkpoint `cac884c668918bf239b741a9a6328cbde7b79200`.

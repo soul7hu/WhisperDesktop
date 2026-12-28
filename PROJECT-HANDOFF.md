@@ -1245,3 +1245,17 @@ The core real-world headless acceptance gates are now demonstrated on the curren
 - While the actual app process was running, NVIDIA GeForce RTX 3050 Ti Laptop GPU reported 87% utilization and 3,434 MiB memory used; a later sample during the same run showed 83% and 3,434 MiB. This confirms Built-in DirectCompute used the NVIDIA GPU on the long sample, not CPU fallback.
 - Transcript SHA-256: 68C570BD2225035BFBFC8375DDC9740239549648AAFDFB281B072C066498170F.
 - Raw report, JSONL, SRT and stderr are in C:\Users\HU\Documents\ChatGpt\WhisperDesktop-92C-evidence-20261228\builtin-columbia\.
+
+## Resume checkpoint — 2026-12-28
+
+- Repository: `soul7hu/WhisperDesktop`
+- Branch: `test/reliability-patches`
+- Latest source commit at validation: `125e5a30a25bf1a23cba8d277af4b922049b51ad` (`cuda: accept local runtime DLL folders`)
+- Parent: `cac884c668918bf239b741a9a6328cbde7b79200`
+- The source commit accepts the user's existing direct CUDA DLL folder as well as a Toolkit `bin` layout. It does not download, copy or load all DLLs; only the required PE import dependency closure is exposed to the child process.
+- User confirms all transcription models are local and the CUDA DLL folder is approximately 1.4 GB. Never download Whisper weights or CUDA components. The exact local CUDA folder path is not yet available in the handoff; inspect it before attempting a local CUDA CLI build.
+- Silero VAD runtime lookup is already app-folder based: `<exe-dir>\\silero_vad.onnx` for GUI and headless saved-default. Explicit headless `--vad-model` remains an override.
+- Caveat: current GitHub Actions Build Examples and Reliability workflows download the pinned Silero VAD ONNX asset as a packaging dependency. They do not download Whisper model weights or CUDA DLLs. If "never download models" includes Silero VAD, replace those workflow downloads with the user's existing local VAD file committed/copied into the repository. No local VAD source path is yet recorded.
+- CUDA execution is not enabled. The standard package still has only the three approved engines and no `cuda/whisper-cli.exe`. CUDA preflight fails closed before Vulkan parsing and CPU fallback; no CUDA chunk workspace/journal is created.
+- Build Examples #612 succeeded on source SHA 125e5a3. Reliability #992 patch replay, ATL smoke test (including folder-layout test) and portable ASan/UBSan passed; final transcribe.cpp Vulkan CLI build was still in progress at handoff.
+- Next: obtain the exact CUDA folder path and verify whether it contains `nvcc.exe`, `include/cuda_runtime.h` and x64 import libraries. If it is runtime-only, it can satisfy execution DLL loading but cannot compile the CUDA CLI. Also obtain/locate the existing app folder containing `silero_vad.onnx` if CI must become fully no-download.
