@@ -1099,6 +1099,32 @@ jobs:
             throw 'Patch 127 policy header differs after cumulative replay.'
           }
           Write-Host 'Applied and verified Patch 127 WTL-free model-path policy header.'
+          
+          # Patch 128 preserves redirected stdout so the real headless smoke
+          # harness can capture and validate JSON Lines without opening a GUI.
+          $patch128Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\\128-headless-smoke-capture.patch'
+          if (-not (Test-Path -LiteralPath $patch128Manifest -PathType Leaf)) {
+            throw "Missing Patch 128 path manifest: $patch128Manifest"
+          }
+          $generatedPatch128 = Join-Path $env:RUNNER_TEMP 'patch128-generated.patch'
+          $generationReport128 = Join-Path $evidenceDir 'patch128-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch128Manifest --output $generatedPatch128 --report $generationReport128
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 128 from the exact post-Patch-127 worktree.' }
+          Copy-Item $generatedPatch128 (Join-Path $evidenceDir '128-generated-from-post127.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch128
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 128 does not apply to the clean post-Patch-127 worktree.' }
+          git apply --ignore-whitespace $generatedPatch128
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 128.' }
+          foreach ($relative in @('Examples/WhisperDesktop/HeadlessEngineExecutionEvents.h', 'Tools/HeadlessSmokeTest.ps1')) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if ((Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) {
+              throw "Patch 128 replay differs from branch source: $relative"
+            }
+          }
+          Write-Host 'Applied and verified Patch 128 stdout-capture fix and headless smoke harness.'
+
 
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.

@@ -58,9 +58,19 @@ namespace WhisperDesktop
 		static bool attachParentConsole() noexcept
 		{
 #ifdef _WIN32
-			if( !AttachConsole( ATTACH_PARENT_PROCESS ) && GetLastError() != ERROR_ACCESS_DENIED ) return false;
-			const HANDLE handle = GetStdHandle( STD_OUTPUT_HANDLE );
-			return handle != nullptr && handle != INVALID_HANDLE_VALUE;
+			// Preserve an inherited console, pipe or file handle. In particular, a
+			// redirected stdout is how automation captures the JSONL event stream;
+			// AttachConsole would replace that handle with the console screen buffer.
+			HANDLE handle = GetStdHandle( STD_OUTPUT_HANDLE );
+			DWORD handleFlags = 0;
+			if( handle != nullptr && handle != INVALID_HANDLE_VALUE &&
+				GetHandleInformation( handle, &handleFlags ) )
+				return true;
+			if( !AttachConsole( ATTACH_PARENT_PROCESS ) && GetLastError() != ERROR_ACCESS_DENIED )
+				return false;
+			handle = GetStdHandle( STD_OUTPUT_HANDLE );
+			return handle != nullptr && handle != INVALID_HANDLE_VALUE &&
+				GetHandleInformation( handle, &handleFlags );
 #else
 			return false;
 #endif
