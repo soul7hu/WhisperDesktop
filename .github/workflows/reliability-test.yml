@@ -1511,7 +1511,7 @@ jobs:
           # Patch 135 adds a backend-specific classic CUDA CLI and one-shot result protocol.
           $patch135Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\135-classic-cuda-cli-process.patch'
           if (-not (Test-Path -LiteralPath $patch135Manifest -PathType Leaf)) { throw "Missing Patch 135 manifest: $patch135Manifest" }
-          $patch135Paths = @('Examples/WhisperDesktop/CudaCli.h','Examples/WhisperDesktop/CudaEngineProcess.h','Tools/PortableTests/ManagementLayerTests.cpp')
+          $patch135Paths = @('Examples/WhisperDesktop/CudaCli.h','Examples/WhisperDesktop/CudaEngineProcess.h','Examples/WhisperDesktop/VulkanJobServices.h','Tools/PortableTests/ManagementLayerTests.cpp')
           $patch135Text = Get-Content -LiteralPath $patch135Manifest -Raw
           foreach ($relative in $patch135Paths) { if (-not $patch135Text.Contains("diff --git a/$relative b/$relative")) { throw "Patch 135 manifest is missing: $relative" } }
           $patch135Covered = $true
