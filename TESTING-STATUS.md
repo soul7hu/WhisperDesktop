@@ -1,13 +1,13 @@
 # WhisperDesktop — current testing status
 
-Last reconciled: 2026-12-28 VAD smoke and CUDA selector
+Last reconciled: 2026-12-28 live source HEAD 3100d2ce07d6e5d47479f45cc80cc55f342c8c76
 Repository: soul7hu/WhisperDesktop
 Candidate branch: test/reliability-patches
-Live source HEAD: 30bf9f3c41792e63cb698a075aa2162bc0c7e02b
-Latest source change: 30bf9f3c41792e63cb698a075aa2162bc0c7e02b
-Latest completed source pair: Reliability #971 (52341688537) + Build Examples #591 (52341688521) on 46cb338614b10c6307a011cecfa667fe1b8893f9.
-Current source pair: Reliability #973 (52343765572) + Build Examples #593 (52343765602), still in progress at last check; portable sanitizer 15/15 passed.
-Documentation pair: Reliability #972 (52343284791) + Build Examples #592 (52343284866) on 7dae7a7, still in progress at last check.
+Live source HEAD: 3100d2ce07d6e5d47479f45cc80cc55f342c8c76
+Latest source pair: Reliability #988 (52356697447) + Build Examples #608 (52356697501), both successful on this exact SHA.
+Reliability Windows x64 job 161937916797: 33/33 steps passed.
+Reliability portable ASan/UBSan job 161937917404: 15/15 steps passed.
+Build Examples job 161937911793: 21/21 steps passed.
 Clean-build baseline: 080e7e1037a3e5d322adf462a57e1cfe57c4da1f (pinned; do not rebase automatically). Master and tag v1.0.0 remain untouched; this branch is a test candidate, not a stable release.
 
 This branch is a **test candidate**, not a stable release.
@@ -3280,3 +3280,44 @@ Exact Build Examples #547 artifact remains human-only: artifact ID 18038728641, 
 
 ### Remaining acceptance
 92C is not complete. Real Built-in inference, real classic Vulkan inference, actual-app CTRL+BREAK during longer inference, exit 130 and full output/audit cleanup, actual bundled ONNX VAD inference and physical GPU/backend confirmation await the exact #547 artifact and compatible model. Persian GGUF awaits a Persian model and recording. CUDA still needs its dedicated adapter/build/package and real hardware validation. Model Manager, installer/portable, Explorer drag/drop and 92D remain open.
+
+
+## Exact-SHA reconciliation — 2026-12-28, source HEAD 3100d2ce07d6e5d47479f45cc80cc55f342c8c76
+
+### Completed pairs
+- #970 (52339263306) + #590 (52339263248), SHA d08f253f76e7d6f3916762b12db3af701cc7b354 — passed.
+- #971 (52341688537) + #591 (52341688521), SHA 46cb338614b10c6307a011cecfa667fe1b8893f9 — passed.
+- #972 (52343284791) + #592 (52343284866), docs SHA 7dae7a73c703d5ccb1ebc28b9318ffe3d88c8d64 — passed; Windows 33/33, sanitizer 15/15.
+- #973 (52343765572) + #593 (52343765602), SHA 30bf9f3c41792e63cb698a075aa2162bc0c7e02b — passed.
+- #974 (52345506000) + #594 (52345506033), docs SHA d0499835c9a96ed131e9fe0e7156210f1a0a519d — passed.
+- #984 (52349785238) + #604 (52349785059), SHA 46cf8df6fad9552ef5b689fcc6b8c4d48b01a6b8 — passed.
+- #985 (52352888027) + #605 (52352888171), SHA 5a7045215c3f1ad7a559399bc9c48a0e014dd22f — passed.
+- #986 (52353250698) + #606 (52353250659), SHA ce4b86e2e3e0830f7711d1aa6590231cb6830f47 — passed.
+- #987 (52354066469) + #607 (52354066494), SHA 16ce2fcfde2cd7916090ff57b62e1630f8a68981 — passed.
+- **#988 (52356697447) + #608 (52356697501), exact current SHA 3100d2ce07d6e5d47479f45cc80cc55f342c8c76 — passed.** Reliability Windows job 161937916797: 33 successful steps; portable ASan/UBSan job 161937917404: 15 successful steps. Build Examples job 161937911793: 21 successful steps, including both Vulkan CLI builds, package ZIP verification and upload.
+
+### Failure history and corrections
+- #982 (52348902089) + #602 (52348902030), SHA 9e0222aad2cdd112e238223ed0a3d0d29a7cb6ad: Windows app build failed because LoadModelDlg referenced nonexistent/stale `loadScreenEngineChoice`, producing C3861 and switch/type errors. Commit e6c82e2 changed it to tested `modelScreenEngineChoiceFromIndex`.
+- #983 (52348964668), SHA e6c82e25378db388d4c5a7edf539f1e85121c7ef: Reliability Windows failed during clean-source preparation due a PowerShell parser error in Patch 133 path array (missing comma before WhisperDesktop.cpp). Build Examples #603 on the same SHA passed. Commit 46cf8df fixed the comma; #984/#604 then passed.
+- #968/#969: ATL test expected two engine probes after CUDA added classic CUDA as a third; d08f253 corrected the expected order.
+- #985/#605: canonical extended \\?\ paths from GetFinalPathNameByHandle were rejected by Media Foundation URL source reader; normalize ordinary DOS/UNC paths where possible.
+- #986/#606: ATL audio fixture was arbitrary text and could not be opened by Media Foundation; changed to a valid PCM WAV and added URL-open check.
+- #987/#607: explicitly release IMFSourceReader before MFShutdown to avoid COM lifetime issue.
+- #988/#608: cancellation harness now waits after incomplete progress and verifies child remains alive before CTRL+BREAK.
+
+### UI, CUDA and three-engine contract
+LoadModelDlg exposes Built-in Whisper, Auto Vulkan policy, classic whisper.cpp Vulkan (GGML), transcribe.cpp Vulkan (GGUF), and classic whisper.cpp CUDA (GGML). TranscribeDlg exposes CUDA selection too. CUDA is a compute backend for classic GGML, not a fourth first-class engine. Selection and parser support do not mean runtime works: no CUDA CLI is built/packaged and no dedicated CUDA command/result/chunk adapter exists; executor fails closed before Vulkan parsing. No CUDA inference is claimed.
+Build Examples #608 verifies exactly the three approved packaged executables: WhisperDesktop.exe, vulkan/whisper-cli.exe, gguf-vulkan/transcribe-cli.exe. It rejects model weights, non-Silero ONNX files and CrispASR.
+
+### Bundled VAD and synthetic smoke
+The GUI and headless saved-default paths derive Silero VAD beside the app executable; stale registry paths are ignored; explicit CLI `--vad-model` is an override. Main smoke requires the app-folder VAD and passes it. Local positive synthetic fixture forwarded a placeholder file; negative fixture verified missing file blocks launch. No actual ONNX inference has run.
+Local synthetic smoke verified JSONL events, SRT publication, no-overwrite transcript/audit preservation, hard-link protection, explicit replacement and staging/audit cleanup.
+Local synthetic cancellation verified CTRL+BREAK delivery to a child console process, exit 130 and cleanup; a deliberate staging leak was detected. CI #988 parsed the PowerShell harness and passed a deterministic console process-group fixture with placeholder model/audio. This is not actual WhisperDesktop cancellation or inference.
+
+### Build Examples #608 package evidence
+Artifact metadata: `WhisperDesktop-release-x64` ID 18077740119, size 39,822,779 bytes, SHA-256 `11396c43e06dd8d0f748f6bb04d621610aa05c2961d6e3d27183559070ad13fd`; `main-x64` ID 18077925129, size 502,156, digest `8b426949747508831aa5f4ced3babf7f9ed2d92b44ed2efccec52f38bd3de10f`; test binary artifact ID 18075064471, size 39,677,558, digest `6d17aa320c920067a06f54af6842c1390ed5271e44dd65f98e14670aeff0f424`.
+The Build Examples log shows ZIP-level checks for required files, exactly three approved executables, both CLI hashes, VAD pinned hash, manifest parity, and rejection of .bin/.gguf weights, extra ONNX and CrispASR. The artifact itself was not downloaded/independently inspected in this turn.
+
+### Human prerequisite and 92C blockers
+Exact #547 remains mandatory: Build Examples run 52266915469, artifact 18038728641, digest `3d53ea54f5e1483234d259a31acd019883f9ffc27ca57a021c129271e5b60b9a`. The user must download it through authenticated Actions to `C:\Users\HU\Documents\ChatGpt\WhisperDesktop-release-x64.zip`. Do not fetch it via tools or substitute the newer #608 artifact. The expected path was checked and remains absent. Compatible model weights were not found in standard paths checked.
+92C remains open: real Built-in inference, real classic Vulkan inference, actual-app CTRL+BREAK during longer recording, exit code 130 and full output/audit cleanup, actual Silero ONNX inference and physical RTX 3050 Ti Vulkan confirmation. Persian GGUF needs its model and recording. CUDA adapter/build/package/runtime, Model Manager, installer/portable acceptance, Explorer drag/drop and 92D remain open.

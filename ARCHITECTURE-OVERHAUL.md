@@ -1,4 +1,4 @@
-> Current source pointer (2026-12-28): live source HEAD 30bf9f3c41792e63cb698a075aa2162bc0c7e02b. The source pair #971/#591 on 46cb338 passed; #973/#593 on this source and #972/#592 on docs commit 7dae7a7 were still running at last check. The main smoke harness now requires the bundled Silero VAD file. CUDA is selectable but remains Planned and must use a dedicated non-Vulkan adapter. See overhaul.md, PROJECT-HANDOFF.md and TESTING-STATUS.md for exact evidence and blockers.
+> Current source pointer (2026-12-28): live source HEAD 3100d2ce07d6e5d47479f45cc80cc55f342c8c76. Exact pair #988/#608 passed; Reliability Windows 33/33, sanitizer 15/15, Build Examples 21/21. Model screen exposes classic whisper.cpp CUDA (GGML) and uses the tested index mapping; CUDA execution remains Planned without a CUDA CLI/adapter. Actual inference and actual-app cancellation remain pending the exact #547 human artifact and compatible model. See overhaul.md, PROJECT-HANDOFF.md and TESTING-STATUS.md for evidence and blockers.
 
 
 ## Patch 130 output-cleanup assertion refinement — 2026-12-28
@@ -2979,3 +2979,18 @@ Silero VAD is application-owned: GUI transcription, queue, drag/drop and headles
 The CUDA choice is visible in the transcription selector and headless CLI, but it remains Planned. It is a compute backend for classic whisper.cpp, not a fourth engine. There is no CUDA CLI in the package and no dedicated CUDA command/result/chunk adapter; the executor fails closed before Vulkan parsing. The next implementation must use the pinned whisper.cpp v1.9.6 backend-specific CLI contract (`--device`, `--threads`, `--model`, `--file`, `--output-file`, `--output-srt`) and keep CUDA command/result parsing separate from Vulkan.
 
 Silero VAD is application-owned: GUI transcription, queue, drag/drop and headless saved-default paths resolve `silero_vad.onnx` beside the executable and ignore stale registry paths. Explicit CLI `--vad-model` remains an override. The main headless smoke test now requires and passes the bundled VAD path; the local fixture only verified path forwarding, not ONNX execution. Actual VAD inference remains part of 92C acceptance.
+
+
+## Live reconciliation — 2026-12-28, source HEAD 3100d2ce07d6e5d47479f45cc80cc55f342c8c76
+
+Reliability #988 (run 52356697447) and Build Examples #608 (run 52356697501) passed on this exact SHA. Reliability Windows job 161937916797 passed all 33 steps; portable ASan/UBSan job 161937917404 passed all 15. Build Examples job 161937911793 passed all 21 steps, including classic whisper.cpp Vulkan, transcribe.cpp/GGUF Vulkan, package ZIP checks and artifact upload.
+
+The UI selection gap is corrected: LoadModelDlg now exposes the classic whisper.cpp CUDA (GGML) option and uses the tested `modelScreenEngineChoiceFromIndex` mapping. TranscribeDlg also exposes CUDA selection. CUDA remains a classic GGML compute backend, not a fourth first-class engine. **Selection is not execution**: no CUDA CLI is built or packaged, no backend-specific CUDA command/result/chunk adapter exists, and the executor still fails closed before Vulkan parsing. Preserve that boundary until a dedicated CUDA implementation is validated.
+
+Recent corrected regressions: #982/#602 exposed a stale model-screen mapping helper; `e6c82e2` fixed it. #983 then exposed a missing comma in the Patch 133 workflow path array; `46cf8df` fixed replay and #984/#604 passed. #985/#605, #986/#606 and #987/#607 passed after Media Foundation path normalization, valid WAV fixture construction and source-reader release before shutdown. #988/#608 passed after the cancellation harness waits for incomplete progress to settle and confirms the child is still alive before CTRL+BREAK.
+
+The cancellation workflow validates the PowerShell harness syntax and a deterministic console process-group fixture. The fixture uses placeholder model/audio and does not run inference; do not claim actual WhisperDesktop cancellation. Local synthetic tests also cover JSONL/output safety and missing bundled VAD behavior. Actual VAD/Whisper inference and physical GPU use remain untested.
+
+Build Examples #608 uploaded release artifact 18077740119 (39,822,779 bytes; SHA-256 `11396c43e06dd8d0f748f6bb04d621610aa05c2961d6e3d27183559070ad13fd`). The workflow verifies ZIP inventory, exact approved executables, VAD and engine hashes, manifest parity, and rejects model weights/CrispASR. This artifact must not replace the exact #547 artifact reserved for human download.
+
+92C remains open until the user supplies the exact #547 ZIP and compatible model/audio, then real Built-in and classic Vulkan inference, actual-app CTRL+BREAK/exit 130/cleanup, real ONNX VAD and physical Vulkan GPU use are demonstrated. Persian GGUF needs its own model and recording. CUDA execution, Model Manager, installer/portable acceptance, Explorer drag/drop and 92D remain open.
