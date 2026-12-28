@@ -16,6 +16,7 @@
 #include "WindowsShortPath.h"
 #include "WindowsEngineBinaryLocator.h"
 #include "CudaRuntimeResolver.h"
+#include "WindowsFileHash.h"
 
 namespace WhisperDesktop { namespace VulkanJobExecutor
 {
@@ -36,6 +37,7 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 		std::uint32_t classicThreads = 0, classicDevice = 0xFFFFFFFFu;
 		bool classicCuda = false;
 		std::wstring cudaToolkitRoot;
+		std::string cudaRuntimeFingerprint;
 		std::uint32_t ggufThreads = 0, ggufDevice = 0xFFFFFFFFu;
 		std::uint64_t jobId = 0;
 	};
@@ -294,6 +296,27 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 					request.classicDevice >= cudaRuntime.devices.size() )
 					return unsupported( result, L"The selected CUDA device index is not available on this computer." );
 			}
+			// This execution host is still the Vulkan CLI adapter. Keep CUDA fail-closed
+			// until a dedicated CUDA command/result/chunk adapter replaces VulkanCli.
+			if( request.classicCuda )
+				return unsupported( result, L"The CUDA Toolkit and device checks passed, but the dedicated CUDA CLI execution adapter is not implemented yet. No Vulkan command or CPU fallback was attempted." );
+
+			if( request.classicCuda )
+			{
+				request.cudaRuntimeFingerprint = "driver-api=" + std::to_string( cudaRuntime.driverVersion );
+				for( const auto& file : cudaRuntime.resolvedFiles )
+				{
+					std::string hash;
+					const HRESULT hashHr = WindowsFileHash::sha256File( file, hash );
+					if( FAILED( hashHr ) )
+						return unsupported( result, L"A resolved CUDA runtime DLL could not be fingerprinted for safe resume." );
+					request.cudaRuntimeFingerprint += ";" + hash;
+				}
+				for( const auto& device : cudaRuntime.devices )
+					request.cudaRuntimeFingerprint += ";device=" + std::to_string( device.index ) +
+						":" + std::to_string( device.computeMajor ) + "." +
+						std::to_string( device.computeMinor );
+			}
 
 			if( request.vadEnabled && ( request.originalPcm == nullptr || request.originalSampleCount == 0 ) )
 				return fail( result, E_INVALIDARG, L"VAD requires a decoded PCM audio buffer." );
@@ -323,8 +346,7 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 			hr = executionHost.createAudioInputWorkspace();
 			if( FAILED( hr ) ) return fail( result, hr, L"The temporary Vulkan workspace could not be created." );
 			const std::wstring folderPath = executionHost.audioInputWorkspacePath() + L"\\";
-			const std::wstring processWorkingDirectory = request.classicCuda
-				? CudaRuntimeResolver::parentDirectory( executablePath ) : folderPath;
+			const std::wstring processWorkingDirectory = folderPath;
 			const std::wstring wavPath = executionHost.audioInputWorkspaceFile( L"input.wav" );
 			jobServices.reportStage( BuiltinWhisperHostStage::PreparingAudio );
 
@@ -407,6 +429,8 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 
 			VulkanExecutionRequest executionRequest;
 			executionRequest.gguf = gguf;
+			executionRequest.classicCuda = request.classicCuda;
+			executionRequest.backendFingerprint = request.cudaRuntimeFingerprint;
 			executionRequest.vadEnabled = request.vadEnabled;
 			executionRequest.wavPath = wavPath;
 			executionRequest.sourcePath = request.sourcePath;

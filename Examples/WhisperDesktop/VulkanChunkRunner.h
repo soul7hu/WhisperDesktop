@@ -23,6 +23,8 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 	struct Request
 	{
 		bool gguf = false;
+		bool classicCuda = false;
+		std::string backendFingerprint;
 		std::wstring wavPath;
 		std::wstring sourcePath;
 		std::wstring modelPath;
@@ -38,6 +40,12 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 		std::uint64_t maximumChunkTicks = Chunking::defaultChunkTicks;
 		std::uint64_t overlapTicks = Chunking::defaultOverlapTicks;
 	};
+
+	inline EngineKind engineKindFor( const Request& settings ) noexcept
+	{
+		return settings.gguf ? EngineKind::TranscribeCppVulkan :
+			settings.classicCuda ? EngineKind::WhisperCppCuda : EngineKind::WhisperCppVulkan;
+	}
 
 	inline HRESULT readWholeFile( const std::wstring& path, std::string& text )
 	{
@@ -169,7 +177,7 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 
 			Journal::Record request;
 			request.jobId = settings.jobId;
-			request.engine = settings.gguf ? EngineKind::TranscribeCppVulkan : EngineKind::WhisperCppVulkan;
+			request.engine = engineKindFor( settings );
 			hr = fingerprint( settings.sourcePath, request.input );
 			if( FAILED( hr ) )
 			{
@@ -207,6 +215,8 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 				std::to_string( settings.overlapTicks );
 			request.profile = "chunk-policy=" + policy + ";wav=16k-pcm16-v1;format=" +
 				std::to_string( settings.outputFormat ) + ";engine-sha256=" + engineHash +
+				";backend=" + ( settings.classicCuda ? "cuda" : settings.gguf ? "gguf-vulkan" : "classic-vulkan" ) +
+				";backend-fingerprint=" + settings.backendFingerprint +
 				";threads=" + std::to_string( settings.baseOptions.threads ) +
 				";device=" + std::to_string( settings.baseOptions.device ) +
 				";vad=" + ( settings.vadEnabled ? "1" : "0" );

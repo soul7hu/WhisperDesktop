@@ -22,6 +22,8 @@ namespace WhisperDesktop
 	struct VulkanExecutionRequest
 	{
 		bool gguf = false;
+		bool classicCuda = false;
+		std::string backendFingerprint;
 		bool vadEnabled = false;
 		std::wstring wavPath, sourcePath, modelPath, finalOutputPath, vadModelPath;
 		std::wstring executablePath, workingDirectory, outputPath;
@@ -145,6 +147,8 @@ namespace WhisperDesktop
 					{
 						VulkanChunkRunner::Request chunkRequest;
 						chunkRequest.gguf = request.gguf;
+						chunkRequest.classicCuda = request.classicCuda;
+						chunkRequest.backendFingerprint = request.backendFingerprint;
 						chunkRequest.wavPath = request.wavPath;
 						chunkRequest.sourcePath = request.sourcePath;
 						chunkRequest.modelPath = request.modelPath;

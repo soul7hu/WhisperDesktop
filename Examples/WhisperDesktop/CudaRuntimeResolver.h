@@ -22,8 +22,9 @@
 // WTL-free CUDA runtime discovery for the classic whisper.cpp CUDA backend.
 // It inspects only the executable's recursive PE import closure. It never
 // copies Toolkit DLLs and never loads Toolkit DLLs into the desktop process.
-// The returned search path contains only directories holding required imports;
-// Windows loads only the DLLs named by the PE import tables in the child process.
+// The returned child PATH contains only directories holding resolved imports.
+// This narrows PATH but is not a complete Windows DLL allowlist: the loader also
+// considers the application directory, System32, KnownDLLs and dynamic loads.
 namespace WhisperDesktop { namespace CudaRuntimeResolver
 {
 	struct Device

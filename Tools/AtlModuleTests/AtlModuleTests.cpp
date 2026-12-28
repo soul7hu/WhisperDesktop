@@ -1169,6 +1169,16 @@ void testWavChunk( const TempDirectory& temp )
 	}
 
 
+	void testCudaChunkEngineIdentity()
+	{
+		VulkanChunkRunner::Request request;
+		CHECK( VulkanChunkRunner::engineKindFor( request ) == EngineKind::WhisperCppVulkan );
+		request.classicCuda = true;
+		CHECK( VulkanChunkRunner::engineKindFor( request ) == EngineKind::WhisperCppCuda );
+		request.gguf = true;
+		CHECK( VulkanChunkRunner::engineKindFor( request ) == EngineKind::TranscribeCppVulkan );
+	}
+
 	void testVulkanChunkRunnerLifecycle( const TempDirectory& temp )
 	{
 		using namespace WhisperDesktop;
@@ -4348,6 +4358,7 @@ int main( int argc, char** argv )
 		testWavChunk( temp );
 		testJobWorkspace( temp );
 		testChunkRestartLifecycle( temp );
+		testCudaChunkEngineIdentity();
 		testVulkanChunkRunnerLifecycle( temp );
 		testTranscriptionAudioInputHost();
 		testVulkanJobContext();
