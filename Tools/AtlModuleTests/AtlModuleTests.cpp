@@ -3021,7 +3021,9 @@ void testHeadlessModelPathAndWindowsValidation()
 	const std::wstring vad = temp.file( L"silero_vad.onnx" );
 	const std::wstring output = temp.file( L"output.srt" );
 	const std::wstring hardLink = temp.file( L"input-hardlink.wav" );
-	CHECK( writeFile( input, "audio" ) );
+	const std::vector<float> silentAudio( 16000, 0.0f );
+	CHECK( SUCCEEDED( VulkanAudioInput::Host::writeWavFromPcm(
+		input, silentAudio.data(), silentAudio.size() ) ) );
 	CHECK( writeFile( model, "model" ) );
 	CHECK( writeFile( vad, "vad" ) );
 
@@ -3036,6 +3038,20 @@ void testHeadlessModelPathAndWindowsValidation()
 	CHECK( valid.vadModelPath.rfind( L"\\\\?\\", 0 ) != 0 );
 	CHECK( valid.outputPath.rfind( L"\\\\?\\", 0 ) != 0 );
 	CHECK( !valid.outputExists );
+
+	// Verify the exact canonical input path can be opened by Media Foundation.
+	// MFCreateSourceReaderFromURL rejects an extended \\?\ path with
+	// HRESULT_FROM_WIN32(ERROR_BAD_NETPATH), which used to break every headless job.
+	const HRESULT mfStartup = MFStartup( MF_VERSION, MFSTARTUP_FULL );
+	CHECK( SUCCEEDED( mfStartup ) );
+	if( SUCCEEDED( mfStartup ) )
+	{
+		CComPtr<IMFSourceReader> sourceReader;
+		CHECK( SUCCEEDED( MFCreateSourceReaderFromURL(
+			valid.inputPath.c_str(), nullptr, &sourceReader ) ) );
+		CHECK( sourceReader != nullptr );
+		MFShutdown();
+	}
 
 	// The WTL-free policy updates the same path/size/found fields consumed by
 	// AppStateVulkanModelSession without importing the GUI AppState implementation.
