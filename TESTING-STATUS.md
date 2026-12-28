@@ -4,7 +4,7 @@ Last reconciled: 2026-12-28 Patch 130/131 exact-SHA closeout
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
 Latest source-changing HEAD: `0bdbb4ffb33cdfa314d699d120bfac716ed0598a`.  
-Latest exact-SHA paired pass: Reliability #927 (`52266915461`) + Build Examples #927 (`52266915469`).  
+Latest exact-SHA paired pass: Reliability #927 (`52266915461`) + Build Examples #547 (`52266915469`).  
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Master and tag v1.0.0 remain untouched; this branch is a test candidate, not a stable release.
 
 This branch is a **test candidate**, not a stable release.
@@ -14,7 +14,7 @@ This branch is a **test candidate**, not a stable release.
 ## Latest reconciliation — 2026-12-28 Patch 130/131 closeout
 
 - Exact source SHA: `0bdbb4ffb33cdfa314d699d120bfac716ed0598a`.
-- Reliability #927 [run](https://github.com/soul7hu/WhisperDesktop/actions/runs/52266915461) and Build Examples #927 [run](https://github.com/soul7hu/WhisperDesktop/actions/runs/52266915469) both completed successfully on that exact SHA.
+- Reliability #927 [run](https://github.com/soul7hu/WhisperDesktop/actions/runs/52266915461) and Build Examples #547 [run](https://github.com/soul7hu/WhisperDesktop/actions/runs/52266915469) both completed successfully on that exact SHA.
 - Reliability Windows job `161634073158`: all 33 steps succeeded. This includes clean cumulative replay and source parity, parser validation of both headless scripts, compilation of the native cancellation helper, deterministic CTRL+BREAK fixture, ATL/module and Stage 3 tests, shader/editor validation, app/examples and managed wrapper builds, and both Vulkan CLI builds.
 - Reliability portable ASan/UBSan job `161634073546`: all 15 steps succeeded, including sanitized management, Stage 3 and engine-manifest tests.
 - Build Examples Release x64 job `161634073072`: main app/examples, classic whisper.cpp Vulkan, transcribe.cpp GGUF Vulkan, binary collection, release ZIP packaging/checksum verification and artifact uploads succeeded. Release attachment was skipped as expected for a branch push.

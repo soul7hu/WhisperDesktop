@@ -15,7 +15,7 @@ A paired pass means Reliability and Build Examples both complete successfully on
 Repository: `soul7hu/WhisperDesktop`  
 Branch: `test/reliability-patches`  
 **Latest source-changing HEAD:** `0bdbb4ffb33cdfa314d699d120bfac716ed0598a`.  
-**Exact-SHA paired validation:** Reliability #927 (`52266915461`) and Build Examples #927 (`52266915469`) both completed successfully on this exact SHA. Reliability Windows job `161634073158` passed all 33 steps; portable ASan/UBSan job `161634073546` passed all 15 steps. Build Examples Release x64 job `161634073072` passed; the release-attachment step was skipped as expected for a branch push. Master and tag `v1.0.0` remain untouched.
+**Exact-SHA paired validation:** Reliability #927 (`52266915461`) and Build Examples #547 (`52266915469`) both completed successfully on this exact SHA. Reliability Windows job `161634073158` passed all 33 steps; portable ASan/UBSan job `161634073546` passed all 15 steps. Build Examples Release x64 job `161634073072` passed; the release-attachment step was skipped as expected for a branch push. Master and tag `v1.0.0` remain untouched.
 
 **Patch 130 — real application cancellation harness:** adds `Tools/HeadlessCancellationSmokeTest.ps1`. It launches a target process in a new Windows process group with redirected stdout/stderr, waits for an active progress/segment JSONL event, sends `CTRL_BREAK_EVENT` to that process group, and checks exit code 130, one non-published result event and absence of the final output file. The native helper is compiled by CI, and the script is parser-checked and exercised in Windows CI. The harness is designed to run against the actual WhisperDesktop CLI with a real model/audio file on the user's Windows machine.
 

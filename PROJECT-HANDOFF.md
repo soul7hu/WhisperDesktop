@@ -3,7 +3,7 @@
 - Repository: `soul7hu/WhisperDesktop`
 - Branch: `test/reliability-patches`
 - Latest source-changing HEAD: `0bdbb4ffb33cdfa314d699d120bfac716ed0598a`.
-- Exact-SHA pair passed: Reliability #927 (`52266915461`) and Build Examples #927 (`52266915469`).
+- Exact-SHA pair passed: Reliability #927 (`52266915461`) and Build Examples #547 (`52266915469`).
 - Reliability Windows job `161634073158`: 33/33 steps succeeded. Portable ASan/UBSan job `161634073546`: 15/15 succeeded. Build Examples Release x64 job `161634073072`: build/package steps passed; release attachment skipped as expected on branch push.
 - Patch 130 adds `Tools/HeadlessCancellationSmokeTest.ps1`. CI compiles its native helper and runs CTRL+BREAK against a deterministic console fixture. It proves process-group signal delivery and harness assertions, not real Whisper inference or actual app cancellation.
 - Patch 131 removes the last legacy CrispASR model-screen selector and obsolete management-layer path. The only first-class bundled engines remain Built-in Whisper, classic whisper.cpp Vulkan and transcribe.cpp GGUF Vulkan. Silero VAD is bundled; model weights, CrispASR and Parakeet are not.
