@@ -20,6 +20,7 @@
 #include "../../Examples/WhisperDesktop/ModelCatalogue.h"
 #include "../../Examples/WhisperDesktop/ModelDownloadPolicy.h"
 #include "../../Examples/WhisperDesktop/LocalModelImportPolicy.h"
+#include "../../Examples/WhisperDesktop/CudaEngineProcess.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -2598,6 +2599,23 @@ int main()
 		result = parse( { L"--input", L"a.wav", L"--output", L"out.srt", L"--model", L"" }, request );
 		CHECK( result.error == ParseError::MissingOptionValue );
 	}
+
+
+static void testCudaCliAndProcessAdapter()
+{
+	using namespace WhisperDesktop;
+	CudaCli::Options o;o.executable=L"C:\\Program Files\\Whisper\\whisper-cli.exe";o.model=L"D:\\Models\\medium.bin";o.input=L"C:\\Temp\\input.wav";o.outputPrefix=L"C:\\Temp\\out";o.language="fa";o.translate=true;o.device=1;o.threads=6;
+	auto cmd=CudaCli::buildCommandLine(o);CHECK(!cmd.empty()&&cmd.find(L"-dev 1")!=std::wstring::npos);CHECK(cmd.find(L"-ng")==std::wstring::npos&&cmd.find(L"-tr")!=std::wstring::npos&&cmd.find(L"-t 6")!=std::wstring::npos);
+	o.device=128;CHECK(CudaCli::buildCommandLine(o).empty());int p=-1;CHECK(CudaCli::parseProgress("whisper_print_progress_callback: progress =  42%",p)&&p==42);CHECK(!CudaCli::parseProgress("ggml_vulkan: 0 = NVIDIA GPU",p));
+	const std::string srt="1\\r\\n00:00:01,000 --> 00:00:02,500\\r\\nHello CUDA\\r\\n\\r\\n";std::vector<TranscriptModel::Cue> cues;CHECK(CudaCli::parseSrt(srt,cues)&&cues.size()==1);
+	if(cues.size()==1){CHECK(cues[0].begin==10000000ULL&&cues[0].end==25000000ULL);CHECK(cues[0].text=="Hello CUDA");}
+	CudaEngineProcess::Request r;r.options=o;r.options.device=0;r.outputPath=L"C:\\Temp\\out.srt";r.workingDirectory=L"C:\\Temp";r.dllSearchPath=L"C:\\CUDA\\bin";
+	std::atomic<bool> cancel{false};int runs=0,reads=0,stages=0;double progress=0;CudaEngineProcess::Services s;
+	s.runProcess=[&](const std::wstring&c,const std::wstring&d,const std::wstring&dll,const CancellationToken&t,std::uint32_t&exit,const CudaEngineProcess::LineHandler&line){++runs;CHECK(c.find(L"-dev 0")!=std::wstring::npos);CHECK(d==r.workingDirectory&&dll==r.dllSearchPath&&!t.requested());CHECK(line("whisper_print_progress_callback: progress =  75%"));exit=0;return std::int32_t(0);};
+	s.readOutput=[&](const std::wstring&path,std::string&out){++reads;CHECK(path==r.outputPath);out=srt;return std::int32_t(0);};s.onRunning=[&]{++stages;};s.onProgress=[&](double v){progress=v;};
+	auto result=CudaEngineProcess::run(r,CancellationToken(cancel),s);CHECK(result.processCode==0&&result.exitCode==0&&result.outputCode==0&&!result.cancelled&&result.cues.size()==1);CHECK(runs==1&&reads==1&&stages==1&&progress==0.775);
+	std::atomic<bool> pre{true};runs=reads=0;auto stopped=CudaEngineProcess::run(r,CancellationToken(pre),s);CHECK(stopped.cancelled&&stopped.processCode==1&&runs==0&&reads==0);
+}
 
 	std::printf( failures ? "%d management tests failed\n" : "All management-layer tests passed\n", failures );
 	return failures ? 1 : 0;
