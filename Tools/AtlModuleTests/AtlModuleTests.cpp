@@ -2394,8 +2394,7 @@ void testEngineJobRuntimeProbe( const TempDirectory& temp )
 	services.findEngine = [&]( EngineBackend::EngineFamily family, EngineBackend::ComputeBackend backend, std::wstring& reason )
 	{
 		probedFamilies.push_back( family );
-		(void)backend;
-		(void)backend;
+		probedBackends.push_back( backend );
 		if( family == EngineBackend::EngineFamily::WhisperCpp )
 		{
 			reason = L"classic engine manifest mismatch";
