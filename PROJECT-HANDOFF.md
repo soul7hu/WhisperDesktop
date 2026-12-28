@@ -2,13 +2,13 @@
 
 - Repository: `soul7hu/WhisperDesktop`
 - Branch: `test/reliability-patches`
-- Branch tip at source reconciliation before this documentation-only update: `5041e7cafd229dae956efdcc30083b5d36951b44`.
-- Latest Patch 126 source/replay-metadata commit: `5041e7cafd229dae956efdcc30083b5d36951b44`.
-- Latest fully validated source checkpoint: `5041e7cafd229dae956efdcc30083b5d36951b44`.
-- Exact-SHA pair passed: Reliability #52189455818 and Build Examples #52189455855. Both workflows tested the same SHA; Windows/ATL, portable ASan/UBSan, both Vulkan engines and Release packaging passed.
-- Patch 126 adds `HeadlessCancellationRegistration.h`. A shared/exclusive SRW-lock gate synchronizes Ctrl+C/Break/Close callbacks with the active headless job lifetime; RAII unregisters and clears the target before the execution object is destroyed. The raw atomic job pointer race is removed. ATL concurrency regression test passed.
-- The release package was independently inspected: 15 files, exact two external Vulkan CLI manifest entries, matching executable hashes, pinned Silero VAD, version resources 1.0.0.0, valid ZIP checksums, no model weights/CrispASR/Parakeet.
-- A documentation-only reconciliation commit follows this source checkpoint; it advances branch tip without changing the validated source SHA. Master remains untouched.
+- Live branch tip: `d248d6b0e09c698872faafac3d60372b12304592`.
+- Latest fully validated source checkpoint: `6f6de7fb12b8acb496d94ff276a0e18f2b9a3bfa`; exact-SHA Reliability #896 and Build Examples #516 both passed.
+- Latest source work after that checkpoint adds stdout preservation and the real headless smoke harness. Latest pair for current HEAD is Reliability #132 (`52210511203`) and Build Examples #132 (`52210511267`), both still running at last inspection. Reliability portable ASan/UBSan passed 15/15; Windows and Release builds remain active with no failed steps reported.
+- Patch 127 is implemented and validated: explicit `--model` override now synchronizes the AppState model-session path with the canonical validated path; ATL path-safety tests pass.
+- Patch 128 adds redirected JSONL capture and `Tools/HeadlessSmokeTest.ps1`, including transcript, no-overwrite, hard-link, optional replacement, no-window and timeout checks. The PowerShell parser check passed in the latest Reliability clean-source preparation step.
+- Release package from Patch 127 was independently inspected: 15 files, exactly the two approved external Vulkan CLIs, pinned Silero VAD, version 1.0.0.0, and no model weights/CrispASR/Parakeet.
+- **92C is still incomplete:** the real smoke script has not yet been run against the user's local model/audio on the RTX 3050 Ti; real OS Ctrl+C/Break during live transcription also remains unproven. Master remains untouched.
 
 ## Read before work
 
@@ -22,13 +22,12 @@ These files are authoritative. Reconcile them with the live source before pausin
 ## Current implementation
 
 - `EngineExecutionCoordinator` owns planning/dispatch/fallback; `JobCoordinator` remains the sole cancellation/commit state authority.
-- Authoritative WTL-free execution/output components remain `EngineJobHost`, `EngineJobExecutionHost`, `BuiltinWhisperExecutionHost`, `VulkanJobExecutionHost`, `VulkanJobExecutor`, `VulkanOutputCoordinator`, `TranscriptionJobHost` and `OutputTransaction`.
-- Patches 116–119 established the engine-job host, WTL-free service adapter, transcription execution services, app-state model-session adapter and `TranscriptionJobComposition`; do not recreate these responsibilities.
-- Patch 125 wires parsed CLI requests into the shared job composition and runner. `HeadlessTranscriptionJobExecution` uses the existing transaction/runner and engine hosts; `HeadlessEngineExecutionEvents` is the headless event sink. The GUI path remains in the same `wWinMain` and creates dialogs only when no CLI arguments are supplied.
-- Patch 126 removes the unsafe raw active-job pointer. `HeadlessCancellationGate` holds a shared SRW lock during cancellation callbacks; teardown obtains the exclusive lock before unregistering the console handler and before job destruction. The ATL regression test forces an in-flight callback/teardown race and proves teardown waits.
-- **92C remains incomplete.** CI has not performed a real no-dialog transcription with a real model/audio file. CLI-specific path identity and overwrite cases still need direct Windows tests; explicit `--model` override must update the AppState model-session path as well as immutable engine configuration; saved model selection for all three engines, command-line progress/result semantics, and real Ctrl+C behavior still need end-to-end validation. GPU runtime use is not proven by compilation.
-- The current model catalogue contains seven pinned classic GGML records; GGUF can be locally imported but the catalogue has no pinned Persian-tuned GGUF record, and no explicit `ggml-medium.en.bin` record. Complete these against the original roadmap with verified hashes/revisions/licenses; do not guess a source hash.
-- Next: Patch 127 should fix the explicit CLI model-override/model-session mismatch and add ATL tests for canonical input/output/model/VAD path checks, hard-link identity rejection, output exists/no-replace/replacement behavior, and missing paths. Then attempt a controlled no-dialog smoke where a test audio/model setup is available. Do not mark 92C complete on build evidence alone.
+- Reuse the existing WTL-free execution/output components: `EngineJobHost`, `EngineJobExecutionHost`, `BuiltinWhisperExecutionHost`, `VulkanJobExecutionHost`, `VulkanJobExecutor`, `VulkanOutputCoordinator`, `TranscriptionJobHost` and `OutputTransaction`. Do not duplicate them.
+- Patches 116–126 established the engine-job host, WTL-free service adapter, transcription execution services, AppState model-session adapter, `TranscriptionJobComposition`, production CLI entry and cancellation lifetime gate.
+- Patch 127 (`6f6de7f`) adds `HeadlessModelPathPolicy.h`; the canonical, validated `--model` override is copied into AppState model-source metadata before reload. ATL tests cover missing paths, hard-link identity and output conflict/replacement.
+- Patch 128 descendants preserve inherited stdout handles so redirected JSONL can be captured. `Tools/HeadlessSmokeTest.ps1` exercises the actual CLI process, validates JSON events and SRT publication, checks no-overwrite/hard-link protection, optionally checks replacement, and fails on a window or timeout. Its syntax is checked by Reliability CI.
+- **92C remains incomplete.** The real smoke harness has not yet run on the user's Windows RTX 3050 Ti with a real local model/audio file. A green CI build or PowerShell parse check is not a transcription test. Real OS Ctrl+C/Break during a live job also remains pending.
+- The model catalogue still needs a pinned Persian-tuned GGUF record and explicit `ggml-medium.en.bin` record, with verified hashes/revisions/licenses; do not guess a source hash.
 
 ## Workflow policy and cumulative history
 
@@ -57,16 +56,12 @@ Inspect job-level conclusions and logs. Do not count an in-progress run, sanitiz
 
 ## Next implementation order
 
-1. Patch 117 is complete and validated on exact source SHA `293b8b4f189aceb2dc09c5db588a3d481ff67db1`; do not repeat it. The failed first attempt and corrected pair/package evidence are recorded below.
-2. Continue 92C with a WTL-free concrete transcription-job execution service/result object; remove the remaining `TranscriptionJobServicesAdapter` dialog capture and move model-session/service composition and callback ownership behind job-scoped factories. The job must be constructible and executable without TranscribeDlg or WTL. Preserve all borrowed COM/MF/audio/model/event/file lifetimes, cancellation/commit ordering, HRESULT/S_FALSE, fallback, review/audit publication and output safety. Reuse existing hosts and transaction code.
-3. Complete 92C headless startup: a real headless entry path must build the same shared request/service graph, run through the same job runner, report progress/results/errors and deterministic exit codes, and never create a hidden dialog or second transcription path.
-4. Complete 92D integrated validation across built-in Whisper, classic whisper.cpp Vulkan/GGML and transcribe.cpp/GGUF Vulkan; cover VAD, repeat/missing-segment verification, Persian RTL, output overwrite/no auto-numbering, cancellation, fallback, settings and no silent CPU fallback.
-5. Complete Model Manager lifecycle as distinct from the future Engine Manager, with discovery/selection/compatibility/import/download and the specified English medium/Persian-tuned GGUF workflows; never bundle Whisper weights.
-6. Implement recursive CUDA folder inspection and selective dependency-closure DLL loading, with architecture/version/dependency tests and no folder-presence-as-capability shortcut.
-7. Verify master and candidate product version 1.0.0, package/installer/portable behavior and manifests.
-8. Finish manual Explorer drag/drop, RTX 3050 Ti Vulkan inference, real English/Persian transcription quality, cancellation, output safety, performance and memory acceptance. CI is not physical-device proof.
-
-
+1. Finish exact-SHA Reliability and Build Examples validation for current HEAD `d248d6b`; inspect individual Windows/portable/Release jobs and artifacts.
+2. Run `Tools/HeadlessSmokeTest.ps1` locally using the confirmed `ggml-medium.bin` and tracked `SampleClips/jfk.wav`, once with `builtin` and once with `whispercpp-vulkan`. Review JSONL, transcript, no-overwrite and hard-link evidence; run `-VerifyReplaceOutput` at least once.
+3. Run a real OS Ctrl+C/Break against a longer live transcription. Verify the process stops with exit code 130, cancellation events are emitted, no partial transcript is published, and the existing destination remains unchanged. The ATL gate test alone is not end-to-end proof.
+4. Extend headless integration to the Persian GGUF/transcribe.cpp route and saved settings, then complete 92D validation across all three engines, VAD/audio verification, repeated/missing segments, Persian RTL, fallback, output safety and no silent CPU fallback.
+5. Complete Model Manager lifecycle, recursive CUDA folder/DLL/dependency inspection and selective loading, product version 1.0.0 parity, install/portable checks and Explorer drag/drop.
+6. Finish physical RTX 3050 Ti English/Persian quality, Vulkan/GPU/VRAM, cancellation, output safety, performance and memory acceptance. CI is not physical-device proof.
 
 ## Product constraints
 
@@ -1119,4 +1114,29 @@ Patch 125's CLI entry and shared headless execution wiring are implemented and e
 
 ### Next 92C work
 
-Patch 126 removes the raw-pointer use-after-free race in the console cancellation callback, and CI proves the gate's in-flight callback/teardown ordering. It does not prove a real OS Ctrl+C/close event against a live transcription process. The next 92C slice is Patch 127: fix the explicit CLI `--model` override so the AppState-backed model session reloads the same validated path used in immutable engine configuration, and add ATL coverage for canonical input/output/model/VAD validation, hard-link identity rejection, output conflict/replacement and missing paths. Then attempt a controlled no-dialog transcription smoke. 92D, Model Manager completion, CUDA selective loading, physical GPU/audio acceptance and overall overhaul remain open.
+Patch 127 is implemented and exact-SHA validated. The immediate remaining gap is now a real no-dialog transcription on the user's Windows machine, not another compile-only test. After the latest d248d6b Reliability/Build Examples pair completes, run `Tools/HeadlessSmokeTest.ps1` using the confirmed local `ggml-medium.bin` and repository `SampleClips/jfk.wav` with `builtin` and `whispercpp-vulkan`. Review the JSONL, SRT, no-overwrite and hard-link evidence; optionally run `-VerifyReplaceOutput`. Then test a real OS Ctrl+C/Break during a longer live transcription and verify stopped exit code 130 and no partial transcript publication. 92C remains open until those device-level tests pass. 92D, Model Manager completion, CUDA selective loading, Persian GGUF integration and overall overhaul remain open.
+
+
+## Patch 127 — explicit CLI model-path synchronization and Windows path-safety tests — 2026-12-28
+
+**Source commit / validated checkpoint:** `6f6de7fb12b8acb496d94ff276a0e18f2b9a3bfa`.
+
+- Added `HeadlessModelPathPolicy.h`, a WTL-free policy that updates the same canonical path, file-size and found fields consumed by the AppState-backed model session while preserving the selected model implementation/backend.
+- `HeadlessCommandLineHost` applies the already-validated `--model` path before `AppState::reloadModel()`; the model-session restore path therefore uses the exact canonical file used by immutable engine configuration rather than stale registry metadata.
+- ATL test `testHeadlessModelPathAndWindowsValidation` covers canonical input/output/model/VAD paths, implementation-setting preservation, existing-output conflict and replacement, hard-link input/output identity rejection, and missing input/model/VAD files.
+- Reliability [#896](https://github.com/soul7hu/WhisperDesktop/actions/runs/52208593467) and Build Examples [#516](https://github.com/soul7hu/WhisperDesktop/actions/runs/52208593574) both passed on the exact same SHA. Reliability Windows job `161446839138` passed all 33 steps; portable ASan/UBSan job `161446838579` passed all 15 steps. Build Examples Release x64 job `161446839070` completed with 21 successful steps (the optional release-attachment step was skipped by design).
+- Reliability artifact `WhisperDesktop-test-x64`, ID `18015762031`, 39,615,621 bytes, outer ZIP SHA-256 `9fc1a9841412d80fa1bb4ae9fe5d498d556bc7b4d80cf87993663cba19aa1884`. Its 15-file package contains the app, Whisper DLL, ONNX Runtime, Silero VAD, classic Vulkan CLI, GGUF Vulkan CLI and notices/licenses. Its manifest hashes match the two packaged CLI binaries: classic `b176d644f0237704f10d1a7f453c193452d356ce2c17d11634e64412d7472782`; GGUF `eea4d790baad1e768eaa5f02e4058cb526408ea510d132027e0b3b4cb3717087`. Silero VAD SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`.
+- Build Examples release artifact `WhisperDesktop-release-x64`, ID `18015457545`, 39,760,883 bytes, outer SHA-256 `b9f8e6d317c6241d1c4c3be3a4c5cce16ad40094c695bdd82f605fbc98f56723`. Its nested `WhisperDesktop.zip` SHA-256 is `3a397b5aacca7b2f2d9d2442ead6cab65b24394bb5c58cc6c2d7ddb53c7391b1`; `main.zip` SHA-256 is `2c8ef8897f9b73440574cf8ff75c4a288fd0e0455ccc4a6ca3a4dc13aa17f075`. The 15-file application ZIP manifest matches classic CLI `16de7f434d4f23f734aa3bb71482f8f969076cacad0d0d22898695e9b7ea45e5` and GGUF CLI `caddd2b515c41ae6ce78a35909690a5575d2d82d730fb75549766e3c43bb27bd`; Silero hash matches. Both packages contain no model weights, CrispASR or Parakeet. Version checks in CI and package strings retain 1.0.0.0.
+- Patch 127 closes the explicit model-path synchronization and path-policy unit-test gap. It does **not** close the real no-dialog execution, live Ctrl+C or physical-GPU acceptance gap.
+
+## Patch 128 — redirected JSONL capture and real headless smoke harness — current validation pending
+
+**Implementation commits:** `8dcbc1677a251e1f8cac4260aefc62e056f416e5`, `530b7b02b029f1bebc5f0e11f3c611e9750163a0`, `23a42cce00df5e3093a3aa102847dd9058566721`, `6badfbdf78143d59e413032877783f0ecbb5526b`, `d248d6b0e09c698872faafac3d60372b12304592`.
+
+- `HeadlessEngineExecutionEvents::attachParentConsole` now checks and preserves a valid inherited stdout handle (including redirected pipes/files) before attempting `AttachConsole`. This prevents the headless JSONL stream from being redirected away from the automation harness.
+- Added `Tools/HeadlessSmokeTest.ps1`. It launches the actual GUI-subsystem executable through its CLI entry with stdout/stderr redirected, parses the JSONL event stream, requires a started and result event, requires exit code 0 and `transcriptPublished=true`, and validates a non-empty timestamped SRT file.
+- The harness then repeats the request without replacement and requires exit code 4 while proving the existing transcript SHA-256 is unchanged. It creates an NTFS hard-link alias from the audio input to an output-looking path and requires exit code 3 while proving the original audio bytes are unchanged. `-VerifyReplaceOutput` optionally performs a second real transcription to prove explicit replacement works.
+- A timeout and process main-window check make the harness fail rather than hang or silently create a top-level UI window. The script accepts local model/audio paths; model weights are not downloaded or bundled. Default audio is the tracked `SampleClips/jfk.wav`. Classic whisper.cpp Vulkan requires `.bin`; transcribe.cpp Vulkan requires `.gguf`.
+- The Reliability workflow now cumulatively replays Patch 128 and parses the PowerShell script before building. Latest branch HEAD is `d248d6b0e09c698872faafac3d60372b12304592`; Reliability #132 (`52210511203`) and Build Examples #132 (`52210511267`) are still running at this reconciliation. Reliability's portable ASan/UBSan job passed 15/15; Windows build and Build Examples are still active with no failed steps at last inspection. Earlier descendant runs on `8dcbc16`, `530b7b0`, `23a42cc` and `6badfbd` remain in progress; none is counted as a paired pass.
+- **Not yet executed:** the script has not run against the user's local model on the physical RTX 3050 Ti. The no-dialog real transcription and real OS Ctrl+C/Break acceptance remain open until local evidence is produced. The smoke script disables VAD and audio verification to isolate the base transcription path; those remain part of 92D integration validation.
+
