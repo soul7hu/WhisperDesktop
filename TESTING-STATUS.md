@@ -3,9 +3,9 @@
 Last reconciled: 2026-12-28 Patch 127 exact-SHA closeout; Patch 128 smoke harness in progress  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Live branch tip: `d248d6b0e09c698872faafac3d60372b12304592`.  
+Source branch tip before this documentation-only reconciliation: `d248d6b0e09c698872faafac3d60372b12304592`. This docs-only update advances branch tip without changing source.  
 Latest fully validated source checkpoint: `6f6de7fb12b8acb496d94ff276a0e18f2b9a3bfa`; Reliability #896 and Build Examples #516 both passed on that exact SHA.  
-Current HEAD exact-SHA pair: Reliability #132 (`52210511203`) and Build Examples #132 (`52210511267`) is still running. Do not count it as a pass until both complete. Master remains untouched.
+Latest source-changing HEAD exact-SHA pair: Reliability #132 (`52210511203`) and Build Examples #132 (`52210511267`) is still running. Do not count it as a pass until both complete. Master remains untouched.
 
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). The candidate remains a test branch, not a stable release. Master and tag v1.0.0 retain product version 1.0.0.0.
 
@@ -3120,6 +3120,6 @@ Patch 127's CLI model-path synchronization and Windows path-safety tests are imp
 - Added `Tools/HeadlessSmokeTest.ps1`. It launches the actual GUI-subsystem executable through its CLI entry with stdout/stderr redirected, parses the JSONL event stream, requires a started and result event, requires exit code 0 and `transcriptPublished=true`, and validates a non-empty timestamped SRT file.
 - The harness then repeats the request without replacement and requires exit code 4 while proving the existing transcript SHA-256 is unchanged. It creates an NTFS hard-link alias from the audio input to an output-looking path and requires exit code 3 while proving the original audio bytes are unchanged. `-VerifyReplaceOutput` optionally performs a second real transcription to prove explicit replacement works.
 - A timeout and process main-window check make the harness fail rather than hang or silently create a top-level UI window. The script accepts local model/audio paths; model weights are not downloaded or bundled. Default audio is the tracked `SampleClips/jfk.wav`. Classic whisper.cpp Vulkan requires `.bin`; transcribe.cpp Vulkan requires `.gguf`.
-- The Reliability workflow now cumulatively replays Patch 128 and parses the PowerShell script before building. Latest branch HEAD is `d248d6b0e09c698872faafac3d60372b12304592`; Reliability #132 (`52210511203`) and Build Examples #132 (`52210511267`) are still running at this reconciliation. Reliability's portable ASan/UBSan job passed 15/15; Windows build and Build Examples are still active with no failed steps at last inspection. Earlier descendant runs on `8dcbc16`, `530b7b0`, `23a42cc` and `6badfbd` remain in progress; none is counted as a paired pass.
+- The Reliability workflow now cumulatively replays Patch 128 and parses the PowerShell script before building. Latest source-changing HEAD at this reconciliation is `d248d6b0e09c698872faafac3d60372b12304592`; Reliability #132 (`52210511203`) and Build Examples #132 (`52210511267`) are still running at this reconciliation. Reliability's portable ASan/UBSan job passed 15/15; Windows build and Build Examples are still active with no failed steps at last inspection. Earlier descendant runs on `8dcbc16`, `530b7b0`, `23a42cc` and `6badfbd` remain in progress; none is counted as a paired pass.
 - **Not yet executed:** the script has not run against the user's local model on the physical RTX 3050 Ti. The no-dialog real transcription and real OS Ctrl+C/Break acceptance remain open until local evidence is produced. The smoke script disables VAD and audio verification to isolate the base transcription path; those remain part of 92D integration validation.
 
