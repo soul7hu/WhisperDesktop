@@ -122,6 +122,7 @@
     <ClInclude Include="HeadlessJobConfiguration.h" />
     <ClInclude Include="HeadlessCommandLineHost.h" />
     <ClInclude Include="HeadlessWindowsPathValidation.h" />
+    <ClInclude Include="HeadlessModelPathPolicy.h" />
     <ClInclude Include="HeadlessCancellationRegistration.h" />
     <ClInclude Include="EngineExecutionEvents.h" />
     <ClInclude Include="EngineExecutionContext.h" />

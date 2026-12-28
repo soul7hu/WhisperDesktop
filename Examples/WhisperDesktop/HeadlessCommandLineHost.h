@@ -12,6 +12,7 @@
 #include "HeadlessJobConfiguration.h"
 #include "HeadlessTranscriptionJobExecution.h"
 #include "HeadlessWindowsPathValidation.h"
+#include "HeadlessModelPathPolicy.h"
 #include "HeadlessCancellationRegistration.h"
 
 namespace WhisperDesktop
@@ -32,17 +33,6 @@ namespace WhisperDesktop
 			return std::wstring( (LPCWSTR)value, static_cast<std::size_t>( value.GetLength() ) );
 		}
 
-		static HRESULT fileSize( const std::wstring& path, std::uint64_t& size ) noexcept
-		{
-			WIN32_FILE_ATTRIBUTE_DATA data{};
-			if( !GetFileAttributesExW( path.c_str(), GetFileExInfoStandard, &data ) )
-				return HRESULT_FROM_WIN32( GetLastError() );
-			if( ( data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) != 0 )
-				return HRESULT_FROM_WIN32( ERROR_DIRECTORY );
-			size = ( static_cast<std::uint64_t>( data.nFileSizeHigh ) << 32 ) | data.nFileSizeLow;
-			return S_OK;
-		}
-
 		static std::wstring defaultVadPath()
 		{
 			const std::wstring directory = EngineJobRuntimeProbe::currentApplicationDirectory();
@@ -50,17 +40,6 @@ namespace WhisperDesktop
 		}
 
 	public:
-		static HRESULT applyValidatedModelPath( AppState::ModelSource& source, const std::wstring& canonicalPath ) noexcept
-		{
-			std::uint64_t size = 0;
-			const HRESULT hr = fileSize( canonicalPath, size );
-			if( FAILED( hr ) ) return hr;
-			source.path = canonicalPath.c_str();
-			source.sizeInBytes = size;
-			source.found = true;
-			return S_OK;
-		}
-
 		static int run( AppState& appState, const HeadlessJob::Request& request ) noexcept
 		{
 			try
@@ -147,7 +126,7 @@ namespace WhisperDesktop
 				// The Vulkan model session restores through AppState::reloadModel().
 				// Keep that source synchronized with the exact canonical path that
 				// passed validation, not the stale registry path.
-				HRESULT hr = applyValidatedModelPath( appState.source, paths.modelPath );
+				HRESULT hr = HeadlessModelPathPolicy::applyValidatedPath( appState.source, paths.modelPath );
 				if( FAILED( hr ) )
 				{
 					HeadlessEngineExecutionEvents::emitError( hr, L"The validated model path could not be applied." );

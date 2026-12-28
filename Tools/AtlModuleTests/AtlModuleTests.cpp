@@ -43,8 +43,8 @@
 #include "../../Examples/WhisperDesktop/HeadlessEngineExecutionEvents.h"
 #include "../../Examples/WhisperDesktop/HeadlessTranscriptionJobExecution.h"
 #include "../../Examples/WhisperDesktop/HeadlessCancellationRegistration.h"
-#include "../../Examples/WhisperDesktop/HeadlessCommandLineHost.h"
 #include "../../Examples/WhisperDesktop/HeadlessWindowsPathValidation.h"
+#include "../../Examples/WhisperDesktop/HeadlessModelPathPolicy.h"
 #include "../../Examples/WhisperDesktop/EngineJobObserver.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioPreparation.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioInputHost.h"
@@ -3007,14 +3007,20 @@ void testHeadlessModelPathAndWindowsValidation()
 	CHECK( !valid.inputPath.empty() && !valid.modelPath.empty() && !valid.vadModelPath.empty() );
 	CHECK( !valid.outputExists );
 
-	// A canonical model path from validation must become the AppState source
-	// used by AppStateVulkanModelSession::reloadModel, for GGUF and GGML alike.
-	AppState::ModelSource modelSource;
-	modelSource.impl = Whisper::eModelImplementation::GPU;
-	CHECK( SUCCEEDED( HeadlessCommandLineHost::applyValidatedModelPath( modelSource, valid.modelPath ) ) );
-	CHECK( modelSource.path == valid.modelPath.c_str() );
+	// The WTL-free policy updates the same path/size/found fields consumed by
+	// AppStateVulkanModelSession without importing the GUI AppState implementation.
+	struct ModelSource
+	{
+		std::wstring path;
+		std::uint64_t sizeInBytes = 0;
+		bool found = false;
+		int implementation = 17;
+	};
+	ModelSource modelSource;
+	CHECK( SUCCEEDED( HeadlessModelPathPolicy::applyValidatedPath( modelSource, valid.modelPath ) ) );
+	CHECK( modelSource.path == valid.modelPath );
 	CHECK( modelSource.found && modelSource.sizeInBytes == 5 );
-	CHECK( modelSource.impl == Whisper::eModelImplementation::GPU );
+	CHECK( modelSource.implementation == 17 );
 
 	CHECK( writeFile( output, "existing transcript" ) );
 	const auto conflict = HeadlessWindowsPathValidation::validate(

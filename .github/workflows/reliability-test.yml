@@ -1075,7 +1075,30 @@ jobs:
             $patch127Evidence += [ordered]@{ path = $relative; sha256 = $sourceHash }
           }
           $patch127Evidence | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $evidenceDir 'patch127-replay-verification.json') -Encoding utf8
-          Write-Host 'Verified Patch 127 model-path source and ATL tests are included in cumulative Patch 126 replay.'
+          Write-Host 'Verified Patch 127 edits to existing files are included in cumulative Patch 126 replay.'
+
+          # Patch 127 also adds a new WTL-free policy header, so this one new path
+          # is generated and applied as a distinct incremental patch.
+          $patch127Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\\127-headless-model-path-validation.patch'
+          if (-not (Test-Path -LiteralPath $patch127Manifest -PathType Leaf)) {
+            throw "Missing Patch 127 path manifest: $patch127Manifest"
+          }
+          $generatedPatch127 = Join-Path $env:RUNNER_TEMP 'patch127-generated.patch'
+          $generationReport127 = Join-Path $evidenceDir 'patch127-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch127Manifest --output $generatedPatch127 --report $generationReport127
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 127 new policy header from the exact post-Patch-126 source tree.' }
+          Copy-Item $generatedPatch127 (Join-Path $evidenceDir '127-generated-from-post126.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch127
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 127 does not apply to the clean post-Patch-126 worktree.' }
+          git apply --ignore-whitespace $generatedPatch127
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 127.' }
+          $policyReplayed = Join-Path $buildDir 'Examples/WhisperDesktop/HeadlessModelPathPolicy.h'
+          $policySource = Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/HeadlessModelPathPolicy.h'
+          if ((Get-FileHash -LiteralPath $policyReplayed -Algorithm SHA256).Hash -ne
+              (Get-FileHash -LiteralPath $policySource -Algorithm SHA256).Hash) {
+            throw 'Patch 127 policy header differs after cumulative replay.'
+          }
+          Write-Host 'Applied and verified Patch 127 WTL-free model-path policy header.'
 
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
