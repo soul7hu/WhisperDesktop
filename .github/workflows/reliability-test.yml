@@ -1154,7 +1154,7 @@ jobs:
           using System;
           using System.Runtime.InteropServices;
           using System.Threading;
-          public static class HeadlessCancellationSignalFixture {
+          internal class Program {
             enum ControlType : uint { CtrlC = 0, CtrlBreak = 1 }
             [UnmanagedFunctionPointer(CallingConvention.Winapi)]
             delegate bool HandlerRoutine(ControlType type);
@@ -1169,7 +1169,7 @@ jobs:
               stopped.Set();
               return true;
             }
-            public static int Main() {
+            public static int Main(string[] args) {
               if (!SetConsoleCtrlHandler(handler, true)) return 10;
               Console.WriteLine("{\"type\":\"started\",\"jobId\":1}");
               Console.WriteLine("{\"type\":\"progress\",\"fraction\":0.25}");
@@ -1187,6 +1187,7 @@ jobs:
           Set-Content -LiteralPath $fixtureProject -Value $fixtureProjectText -Encoding UTF8
           $fixtureSourcePath = Join-Path $fixtureDir 'Program.cs'
           Set-Content -LiteralPath $fixtureSourcePath -Value $fixtureSource -Encoding UTF8
+          if (-not $fixtureSource.Contains('public static int Main(string[] args)')) { throw 'Fixture source is missing the canonical console entry point.' }
           dotnet build $fixtureProject -c Release -o $fixtureDir --nologo
           if ($LASTEXITCODE -ne 0) { throw 'Could not compile the deterministic CTRL+BREAK console fixture.' }
           $fixtureExe = Join-Path $fixtureDir 'HeadlessCancellationSignalFixture.exe'
