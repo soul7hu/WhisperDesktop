@@ -2619,7 +2619,7 @@ void TranscribeDlg::onTranscribe()
 		vadModelPath.SetWindowText( transcribeArgs.pathVadModel );
 		if( transcribeArgs.useVad && ( transcribeArgs.pathVadModel.IsEmpty() || !PathFileExists( transcribeArgs.pathVadModel ) ) )
 		{
-			transcribeError( L"Silero VAD model not found. Select the silero_vad.onnx model file.", HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND ) );
+			transcribeError( L"The bundled Silero VAD model is missing from the application folder.", HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND ) );
 			return;
 		}
 		// The bundled model path is derived from the application directory.
