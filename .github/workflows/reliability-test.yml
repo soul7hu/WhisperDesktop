@@ -1400,7 +1400,8 @@ jobs:
             'Examples/WhisperDesktop/WhisperDesktop.vcxproj',
             'Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters',
             'Tools/PortableTests/ManagementLayerTests.cpp',
-            'Tools/AtlModuleTests/AtlModuleTests.cpp'
+            'Tools/AtlModuleTests/AtlModuleTests.cpp',
+            'Examples/WhisperDesktop/TranscribeDlg.cpp'
           )
           $patch133Text = Get-Content -LiteralPath $patch133Manifest -Raw
           foreach ($relative in $patch133Paths) {
