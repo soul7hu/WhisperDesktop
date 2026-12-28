@@ -49,6 +49,7 @@ namespace WhisperDesktop
 		std::uint64_t durationTicks = 0;
 		ModelFormat modelFormat = ModelFormat::Unknown;
 		bool hasClassicVulkan = false;
+		bool hasClassicCuda = false;
 		bool hasGgufVulkan = false;
 	};
 
@@ -67,6 +68,7 @@ namespace WhisperDesktop
 		request.durationTicks = runtime.durationKnown ? runtime.durationTicks : 0;
 		request.modelFormat = runtime.modelFormat;
 		request.hasClassicVulkan = runtime.hasClassicVulkan;
+		request.hasClassicCuda = runtime.hasClassicCuda;
 		request.hasGgufVulkan = runtime.hasGgufVulkan;
 		request.vulkanOptions = configuration.vulkanOptions;
 		return request;

@@ -286,7 +286,7 @@ namespace WhisperDesktop
 
 	enum class EngineKind : std::uint8_t
 	{
-		BuiltinWhisper, WhisperCppVulkan, TranscribeCppVulkan, CrispAsr, Count
+		BuiltinWhisper, WhisperCppVulkan, WhisperCppCuda, TranscribeCppVulkan, CrispAsr, Count
 	};
 	enum class ModelFormat : std::uint8_t { Unknown, ClassicGgml, Gguf };
 // Persisted DWORD values; do not reorder the first five entries. Legacy exists
@@ -294,7 +294,7 @@ namespace WhisperDesktop
 enum class EngineChoice : std::uint8_t
 {
 	BuiltinWhisper = 0, AutoVulkan = 1, WhisperCppVulkan = 2,
-	TranscribeCppVulkan = 3, CrispAsr = 4, Legacy = 255
+	TranscribeCppVulkan = 3, CrispAsr = 4, WhisperCppCuda = 5, Legacy = 255
 };
 	enum class EngineFallback : std::uint8_t
 	{
@@ -306,11 +306,12 @@ enum class EngineChoice : std::uint8_t
 	// Persisted engine settings are shared by the Windows UI and portable tests.
 	// Keep the first five DWORD values stable: 0..3 are Whisper choices and 4 is CrispASR.
 	constexpr std::uint32_t lastWhisperEngineChoiceMax =
-		static_cast<std::uint32_t>( EngineChoice::TranscribeCppVulkan );
+		static_cast<std::uint32_t>( EngineChoice::WhisperCppCuda );
 
 	constexpr bool isWhisperEngineChoiceValue( std::uint32_t value ) noexcept
 	{
-		return value <= lastWhisperEngineChoiceMax;
+		return value <= static_cast<std::uint32_t>( EngineChoice::TranscribeCppVulkan ) ||
+			value == static_cast<std::uint32_t>( EngineChoice::WhisperCppCuda );
 	}
 
 	constexpr std::uint32_t legacyWhisperEngineChoice( bool legacyVulkanEnabled ) noexcept
@@ -354,7 +355,8 @@ enum class EngineChoice : std::uint8_t
 		const bool crisp = selectedChoice == EngineChoice::CrispAsr;
 		const bool vulkan = selectedChoice == EngineChoice::AutoVulkan ||
 			selectedChoice == EngineChoice::WhisperCppVulkan ||
-			selectedChoice == EngineChoice::TranscribeCppVulkan;
+			selectedChoice == EngineChoice::TranscribeCppVulkan ||
+			selectedChoice == EngineChoice::WhisperCppCuda;
 		const std::uint32_t selectedValue = static_cast<std::uint32_t>( selectedChoice );
 		return {
 			selectedValue,
@@ -374,6 +376,7 @@ enum class EngineChoice : std::uint8_t
 		switch( choice )
 		{
 		case EngineChoice::WhisperCppVulkan:
+		case EngineChoice::WhisperCppCuda:
 			return VulkanOptionsProfile::WhisperCpp;
 		case EngineChoice::TranscribeCppVulkan:
 			return VulkanOptionsProfile::TranscribeCpp;
@@ -428,6 +431,7 @@ enum class EngineChoice : std::uint8_t
 		std::uint64_t durationTicks = 0;
 		ModelFormat modelFormat = ModelFormat::Unknown;
 		bool hasClassicVulkan = false;
+		bool hasClassicCuda = false;
 		bool hasGgufVulkan = false;
 		VulkanEngineOptions vulkanOptions;
 	};
@@ -493,6 +497,9 @@ enum class EngineChoice : std::uint8_t
 		case EngineChoice::WhisperCppVulkan:
 			return planExplicitVulkan( request, EngineKind::WhisperCppVulkan,
 				ModelFormat::ClassicGgml, request.hasClassicVulkan );
+		case EngineChoice::WhisperCppCuda:
+			return planExplicitVulkan( request, EngineKind::WhisperCppCuda,
+				ModelFormat::ClassicGgml, request.hasClassicCuda );
 		case EngineChoice::TranscribeCppVulkan:
 			return planExplicitVulkan( request, EngineKind::TranscribeCppVulkan,
 				ModelFormat::Gguf, request.hasGgufVulkan );
@@ -514,6 +521,7 @@ enum class EngineChoice : std::uint8_t
 		{
 		case EngineKind::BuiltinWhisper: return "built-in Whisper";
 		case EngineKind::WhisperCppVulkan: return "whisper.cpp Vulkan";
+		case EngineKind::WhisperCppCuda: return "whisper.cpp CUDA";
 		case EngineKind::TranscribeCppVulkan: return "transcribe.cpp Vulkan";
 		case EngineKind::CrispAsr: return "CrispASR";
 		default: return "unknown";
