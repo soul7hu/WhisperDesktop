@@ -741,7 +741,6 @@ static bool findCudaEngine( CString& exePath, CString* verificationReason, AppSt
 	CudaRuntimeResolver::Result runtime;
 	const CString configuredRoot = state.stringLoad( L"cudaToolkitRoot" );
 	const std::wstring toolkitRoot( configuredRoot.GetString(), static_cast<std::size_t>( configuredRoot.GetLength() ) );
-	const std::wstring appDir( directory.GetString(), static_cast<std::size_t>( directory.GetLength() ) );
 	if( !CudaRuntimeResolver::scan( resolvedPath, toolkitRoot,
 		CudaRuntimeResolver::parentDirectory( resolvedPath ), true, runtime ) )
 	{
@@ -1607,7 +1606,8 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 				appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) );
 		const auto readiness = assessEngineReadiness(
 			plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
-			transcribeProbePassed, builtinDirectComputeConfirmed );
+			transcribeProbePassed, builtinDirectComputeConfirmed,
+			choice == WhisperDesktop::EngineChoice::WhisperCppCuda && engineReadinessProbeAvailable );
 		if( plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
 			!transcribeDeviceProbeComplete )
 			status = L"Checking transcribe.cpp Vulkan runtime, driver and GPU device asynchronously...";
@@ -1779,7 +1779,7 @@ void TranscribeDlg::updateEngineSelectionControls()
 		optionsProfile != WhisperDesktop::VulkanOptionsProfile::None;
 	HWND vulkanOptions = GetDlgItem( IDC_VULKAN_OPTIONS );
 	::SetWindowTextW( vulkanOptions,
-		ggufVulkanAvailable ? L"transcribe.cpp options..." : L"whisper.cpp options..." );
+		ggufVulkanAvailable ? L"transcribe.cpp options..." : L"Engine options..." );
 	::ShowWindow( vulkanOptions, showVulkanOptions ? SW_SHOW : SW_HIDE );
 	::EnableWindow( vulkanOptions, showVulkanOptions ? TRUE : FALSE );
 	HWND crispOptions = GetDlgItem( IDC_CRISP_OPTIONS );

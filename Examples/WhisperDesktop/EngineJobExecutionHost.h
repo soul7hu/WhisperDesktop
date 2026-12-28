@@ -95,10 +95,15 @@ namespace WhisperDesktop
 			services.setProgressTicks(
 				prepared.durationTicks >= 0 ? static_cast<std::uint64_t>( prepared.durationTicks ) : 0 );
 
-			const auto runtimeServices = EngineJobRuntimeProbe::requestsVulkan( configuration )
-				? ( services.runtimeProbe.inspectModelFormat || services.runtimeProbe.findEngine
-					? services.runtimeProbe : EngineJobRuntimeProbe::makeWindowsServices( configuration.cudaToolkitRoot ) )
-				: EngineJobRuntimeProbe::Services{};
+			EngineJobRuntimeProbe::Services runtimeServices;
+			if( EngineJobRuntimeProbe::requestsVulkan( configuration ) )
+			{
+				runtimeServices = EngineJobRuntimeProbe::makeWindowsServices( configuration.cudaToolkitRoot );
+				if( services.runtimeProbe.inspectModelFormat )
+					runtimeServices.inspectModelFormat = services.runtimeProbe.inspectModelFormat;
+				if( services.runtimeProbe.findEngine )
+					runtimeServices.findEngine = services.runtimeProbe.findEngine;
+			}
 			const auto runtimeProbe = EngineJobRuntimeProbe::probe(
 				configuration, durationKnown, prepared.durationTicks, runtimeServices );
 			prepared.runtimeFacts = runtimeProbe.facts;
