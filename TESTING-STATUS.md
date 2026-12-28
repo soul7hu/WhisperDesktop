@@ -1,17 +1,30 @@
 # WhisperDesktop — current testing status
 
-Last reconciled: 2026-12-28 Patch 130/131 exact-SHA closeout  
+Last reconciled: 2026-12-28 Patch 130/131 cancellation cleanup assertion update  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
 Latest source-changing HEAD: `0bdbb4ffb33cdfa314d699d120bfac716ed0598a`.  
-Latest exact-SHA paired pass: Reliability #927 (`52266915461`) + Build Examples #547 (`52266915469`).  
+Previous exact-SHA paired pass: Reliability #927 (`52266915461`) + Build Examples #547 (`52266915469`).  
+Current exact-SHA pair: Reliability #930 (`52275471464`) + Build Examples #550 (`52275471453`) in progress.  
 Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Master and tag v1.0.0 remain untouched; this branch is a test candidate, not a stable release.
 
 This branch is a **test candidate**, not a stable release.
 
 ## Latest CI evidence
 
-## Latest reconciliation — 2026-12-28 Patch 130/131 closeout
+## Latest reconciliation — 2026-12-28 cancellation staging-cleanup assertion update
+
+- Source SHA: `fe7cf1275e94baf8e1e86fa2faa6e91f5983019f`; this commit changes only `Tools/HeadlessCancellationSmokeTest.ps1`.
+- Reliability #930 [run](https://github.com/soul7hu/WhisperDesktop/actions/runs/52275471464) and Build Examples #550 [run](https://github.com/soul7hu/WhisperDesktop/actions/runs/52275471453) are the exact-SHA validation pair and remain in progress at this checkpoint.
+- Reliability portable ASan/UBSan job `161662508110`: 15/15 steps passed. Reliability Windows job `161662508725`: 25/32 steps passed at last inspection, currently building classic whisper.cpp Vulkan. Build Examples Release x64 job `161662508116`: 11/21 steps passed, currently building classic whisper.cpp Vulkan. No failures reported.
+- The previous exact source SHA `0bdbb4ffb33cdfa314d699120bfac716ed0598a` passed Reliability #927 and Build Examples #547; details and inspected artifact hashes are in the previous reconciliation below.
+- New cancellation assertions mirror `OutputTransaction.h`: reject leftover `<output>.part.*` staging files, final audit sidecars and audit-writing files after exit 130. The report now records `stagingArtifactsAbsent` and `finalAuditAbsent`.
+- Local Windows validation passed: PowerShell parser and native helper compile; positive process-group fixture returned 130 with no publication/staging/audit; negative fixture deliberately leaving `cancelled.srt.part.fixture` was rejected as expected.
+- Local test assets confirmed: `ggml-medium.bin`, `ggml-large-v3-turbo-q8_0.bin`, Persian `whisper-large-v3-turbo-persian-Q8_0.gguf`, `jfk.wav` (11s) and `columbia.wma` (3m18s). Current app package is not yet present locally; old downloaded packages have different hashes and are not acceptable as current evidence.
+- **92C remains incomplete:** real no-dialog transcription with the exact current app package and real model/audio, actual-app CTRL+BREAK during live inference, and RTX 3050 Ti GPU/backend selection are unproven. The current release artifact must be downloaded via the authenticated Actions UI. After that, run built-in and classic Vulkan with medium GGML + JFK; then actual-process CTRL+BREAK with a longer audio file and require exit 130, no final transcript, no staging artifacts and no audit sidecars. Persian GGUF requires a real Persian audio sample before quality acceptance.
+
+
+## Previous reconciliation — 2026-12-28 Patch 130/131 closeout (superseded by staging-cleanup assertion update)
 
 - Exact source SHA: `0bdbb4ffb33cdfa314d699d120bfac716ed0598a`.
 - Reliability #927 [run](https://github.com/soul7hu/WhisperDesktop/actions/runs/52266915461) and Build Examples #547 [run](https://github.com/soul7hu/WhisperDesktop/actions/runs/52266915469) both completed successfully on that exact SHA.

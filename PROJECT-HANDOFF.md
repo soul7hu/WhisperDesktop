@@ -2,14 +2,13 @@
 
 - Repository: `soul7hu/WhisperDesktop`
 - Branch: `test/reliability-patches`
-- Latest source-changing HEAD: `0bdbb4ffb33cdfa314d699d120bfac716ed0598a`.
-- Exact-SHA pair passed: Reliability #927 (`52266915461`) and Build Examples #547 (`52266915469`).
-- Reliability Windows job `161634073158`: 33/33 steps succeeded. Portable ASan/UBSan job `161634073546`: 15/15 succeeded. Build Examples Release x64 job `161634073072`: build/package steps passed; release attachment skipped as expected on branch push.
-- Patch 130 adds `Tools/HeadlessCancellationSmokeTest.ps1`. CI compiles its native helper and runs CTRL+BREAK against a deterministic console fixture. It proves process-group signal delivery and harness assertions, not real Whisper inference or actual app cancellation.
-- Patch 131 removes the last legacy CrispASR model-screen selector and obsolete management-layer path. The only first-class bundled engines remain Built-in Whisper, classic whisper.cpp Vulkan and transcribe.cpp GGUF Vulkan. Silero VAD is bundled; model weights, CrispASR and Parakeet are not.
-- Reliability artifact `18039118656` (39,615,881 bytes; SHA-256 `a7bf67b619ad1df34ca798f871dfeec28941fa3010f90b1479200fed10f95c6f`) and Build Examples release artifact `18038728641` (39,761,296 bytes; SHA-256 `3d53ea54f5e1483234d259a31acd019883f9ffc27ca57a021c129271e5b60b9a`) were downloaded and inspected. The 15-file test ZIP and 15-file release app ZIP both have internally matching engine manifests and pinned Silero VAD; outer release checksum file matches both nested ZIPs. No model weights/CrispASR/Parakeet.
-- **92C remains incomplete:** actual no-dialog inference with a real model/audio file, actual WhisperDesktop CTRL+BREAK during live inference, and physical RTX 3050 Ti backend selection are unproven. CI's cancellation fixture uses placeholder model/audio and explicitly performs no inference.
-- Next: run `Tools/HeadlessSmokeTest.ps1` on Windows with Built-in Whisper and classic Vulkan using a real local model and `SampleClips/jfk.wav`; then run `Tools/HeadlessCancellationSmokeTest.ps1` against the actual app during a longer live transcription and verify exit 130/no publication. Extend to Persian GGUF/transcribe.cpp and 92D after base acceptance. Model Manager, CUDA selective dependency loading, installer/portable checks, Explorer drag/drop, and real quality/performance acceptance remain open.
+- Latest source-changing HEAD: `fe7cf1275e94baf8e1e86fa2faa6e91f5983019f` (test-harness-only change after Patch 130/131).
+- Previous exact-SHA pair passed: Reliability #927 (`52266915461`) + Build Examples #547 (`52266915469`) on `0bdbb4ffb33cdfa314d699120bfac716ed0598a`.
+- Current exact-SHA pair on `fe7cf1275e94baf8e1e86fa2faa6e91f5983019f`: Reliability #930 (`52275471464`) and Build Examples #550 (`52275471453`) in progress. Portable ASan/UBSan job `161662508110` passed 15/15; Windows job `161662508725` was at 25/32; Build Examples job `161662508116` was at 11/21. No failures reported.
+- Patch 130's cancellation harness now checks final transcript absence, `<output>.part.*` staging-file cleanup, and absence of final/audit-writing sidecars after CTRL+BREAK exit 130.
+- Local Windows parser/native-helper compile passed. A positive fixture passed the process-group signal and cleanup checks; a negative fixture leaving a `.part` file was correctly rejected. These are harness checks, not real Whisper inference.
+- Local model assets: `ggml-medium.bin`, `ggml-large-v3-turbo-q8_0.bin`, `whisper-large-v3-turbo-persian-Q8_0.gguf`; local sample audio: `jfk.wav` and `columbia.wma`. Exact current release artifact download is still needed; older local packages have different hashes.
+- **92C remains incomplete:** real no-dialog inference using the exact current app, actual-app CTRL+BREAK during live inference and physical RTX 3050 Ti backend selection are unproven. Next: download Build Examples #547's `WhisperDesktop-release-x64` artifact via GitHub's authenticated UI; then run built-in/classic Vulkan smoke with medium GGML + JFK and real cancellation with the longer Columbia sample. Extend to Persian GGUF only with a real Persian recording. Model Manager, CUDA selective dependency loading, installer/portable checks, Explorer drag/drop, and real quality/performance acceptance remain open.
 
 ## Read before work
 
