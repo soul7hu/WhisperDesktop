@@ -1401,6 +1401,11 @@ jobs:
             'Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters',
             'Tools/PortableTests/ManagementLayerTests.cpp',
             'Tools/AtlModuleTests/AtlModuleTests.cpp',
+            'Examples/WhisperDesktop/ExternalProcessRunner.h',
+            'Examples/WhisperDesktop/TranscribeCppVulkanEngine.h',
+            'Examples/WhisperDesktop/VulkanCli.h',
+            'Examples/WhisperDesktop/VulkanEngineProcess.h',
+            'Examples/WhisperDesktop/WhisperCppVulkanEngine.h',
             'Examples/WhisperDesktop/TranscribeDlg.cpp'
           )
           $patch133Text = Get-Content -LiteralPath $patch133Manifest -Raw

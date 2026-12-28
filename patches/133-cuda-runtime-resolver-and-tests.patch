@@ -4,3 +4,8 @@ diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters b/Examples/W
 diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
 diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlModuleTests.cpp
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+diff --git a/Examples/WhisperDesktop/ExternalProcessRunner.h b/Examples/WhisperDesktop/ExternalProcessRunner.h
+diff --git a/Examples/WhisperDesktop/TranscribeCppVulkanEngine.h b/Examples/WhisperDesktop/TranscribeCppVulkanEngine.h
+diff --git a/Examples/WhisperDesktop/VulkanCli.h b/Examples/WhisperDesktop/VulkanCli.h
+diff --git a/Examples/WhisperDesktop/VulkanEngineProcess.h b/Examples/WhisperDesktop/VulkanEngineProcess.h
+diff --git a/Examples/WhisperDesktop/WhisperCppVulkanEngine.h b/Examples/WhisperDesktop/WhisperCppVulkanEngine.h
