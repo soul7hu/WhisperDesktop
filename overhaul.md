@@ -19,7 +19,7 @@ Branch: test/reliability-patches
 
 **Latest completed source pair:** Reliability #988 (52356697447) + Build Examples #608 (52356697501) passed on exact SHA 3100d2ce07d6e5d47479f45cc80cc55f342c8c76. Reliability Windows 33/33; portable ASan/UBSan 15/15; Build Examples 21/21, including both Vulkan CLIs and ZIP verification/upload.
 
-**Current documentation commit pair:** Reliability #989 (52363221610) + Build Examples #609 (52363221694) target exact docs SHA b8d66923b7943c96ad1adcb4f4c137ffaf78d0ab. Build Examples #609 passed; Reliability portable ASan/UBSan passed 15/15; its Windows job was still building the isolated transcribe.cpp Vulkan CLI at last inspection. Do not mark the pair passed until Reliability #989 completes.
+**Completed documentation commit pair:** Reliability #989 (52363221610) + Build Examples #609 (52363221694) passed on exact docs SHA b8d66923b7943c96ad1adcb4f4c137ffaf78d0ab. Reliability Windows 33/33; portable ASan/UBSan 15/15.
 
 **Core 92C real-world acceptance:** Passed on the newer current-source #608 package. Built-in and classic Vulkan inference, bundled Silero VAD, JSONL, output publication/no-overwrite/replace/hard-link/cleanup, actual CTRL+BREAK/exit 130 for both execution paths, and discrete NVIDIA GPU use are demonstrated. Exact #547 package was authenticated and inspected but both inference attempts failed with 0x80070035 because that older executable predates the Media Foundation path normalization fix. See the 92C evidence section below.
 
@@ -1477,3 +1477,15 @@ Durable local evidence folder: `C:\Users\HU\Documents\ChatGpt\WhisperDesktop-92C
 
 ### 92C status
 The core real-world headless acceptance gates are now demonstrated on the current-source #608 package: Built-in inference, classic Vulkan inference, bundled Silero VAD, JSONL/result handling, publication/no-overwrite/replace/hard-link protections, cleanup, actual CTRL+BREAK/exit 130 for both execution paths, and discrete NVIDIA GPU use. Keep the Persian GGUF input-dependent test open. This closes the core 92C headless acceptance slice; it does not close the overall overhaul, CUDA execution, Model Manager, installer/portable acceptance, Explorer drag/drop or 92D.
+
+
+## Follow-up validation — exact docs SHA c8b56be15d9bcc6925b244b6d16dc67841c83dfa
+- Reliability #989 (52363221610) passed on exact SHA b8d66923b7943c96ad1adcb4f4c137ffaf78d0ab: Windows job 33/33; portable ASan/UBSan 15/15.
+- Build Examples #609 (52363221694) passed on the same docs SHA.
+- Latest docs commit c8b56be15d9bcc6925b244b6d16dc67841c83dfa is being validated by Reliability #990 (52365696228) and Build Examples #610 (52365696232). At this update, sanitizer 15/15 had passed; Windows Reliability had reached the classic whisper.cpp Vulkan build with no failures reported; Build Examples was at the classic Vulkan build with no failures reported. These two runs are still active and are not yet passes.
+
+## Additional Built-in DirectCompute GPU proof — 2026-12-28
+- Ran actual #608 packaged WhisperDesktop on Columbia WMA (198.762 seconds), medium GGML model, bundled Silero VAD enabled. Exit 0; transcript published (3,050 bytes / 25 cues); JSONL events captured; no-overwrite exit 4 preserved transcript/audit hashes; hard-link alias exit 3; explicit replacement exit 0; all staging/audit cleanup checks passed.
+- While the actual app process was running, NVIDIA GeForce RTX 3050 Ti Laptop GPU reported 87% utilization and 3,434 MiB memory used; a later sample during the same run showed 83% and 3,434 MiB. This confirms Built-in DirectCompute used the NVIDIA GPU on the long sample, not CPU fallback.
+- Transcript SHA-256: 68C570BD2225035BFBFC8375DDC9740239549648AAFDFB281B072C066498170F.
+- Raw report, JSONL, SRT and stderr are in C:\Users\HU\Documents\ChatGpt\WhisperDesktop-92C-evidence-20261228\builtin-columbia\.
