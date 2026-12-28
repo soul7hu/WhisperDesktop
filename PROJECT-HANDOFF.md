@@ -1297,3 +1297,23 @@ The supplied local llama.cpp bundle successfully initialized CUDA and enumerated
 6. Verify real inference on the RTX 3050 Ti for both formats when compatible binaries are available.
 
 Keep both CUDA paths fail-closed until their own tests pass. Do not trigger CI while the Silero VAD packaging source still requires an unapproved download. Runtime always uses the bundled `<exe-dir>\\silero_vad.onnx`.
+
+
+
+## Resume update — Patch 134 classic CUDA dispatch isolation (2026-12-28)
+
+Latest branch tip: `4a05b4514da331f770db986b1b0136a06d6870ad`.
+
+**Implemented (not yet CI-validated):**
+- The engine-job service contract now has a distinct `runCuda` method.
+- Classic CUDA dispatch no longer calls the Vulkan service.
+- CUDA is no longer classified as a Vulkan engine for fallback policy.
+- The production adapter validates job ID, selected engine and output format, then reports `E_NOTIMPL` explicitly. It does not enter Vulkan command construction, parsing or output coordination.
+- Portable and ATL tests cover service isolation and fail-closed adapter behavior.
+- Patch 134 replay manifest and Reliability workflow generation/parity step are committed.
+
+**Next implementation slice:** create the dedicated classic whisper.cpp CUDA one-shot host: backend-specific command construction, shared external-process lifetime/cancellation with a narrowly resolved DLL search path, driver/device identity from CUDA Driver API, progress/result parsing that does not consume Vulkan device logs, and the existing safe output publication path. Then add CUDA chunk/resume support with a stable runtime/plugin fingerprint.
+
+**GGUF CUDA:** remains an approved target, but pinned transcribe.cpp commit `fcdf11ce393741db1bf7a84c9d3b6d74c6684866` documents `TRANSCRIBE_CUDA` as Linux + NVCC. First prove or implement Windows build support, then add a separate GGUF CUDA engine identity and protocol. Do not mark it ready prematurely.
+
+No CI was run. Both CI workflows currently fetch the pinned Silero VAD asset; the no-download source/packaging issue must be reconciled before triggering builds.
