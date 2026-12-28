@@ -454,7 +454,7 @@ void LoadModelDlg::updateEngineControls()
 	::SetWindowTextW( m_hWnd, L"Choose Engine and Model" );
 	::SetDlgItemTextW( m_hWnd, IDC_MODEL_PATH_LABEL, L"Whisper model:" );
 	LPCTSTR hint = L"Choose a model and one of the three supported Whisper engines.";
-	switch( loadScreenEngineChoice( engineSelector.GetCurSel() ) )
+	switch( WhisperDesktop::modelScreenEngineChoiceFromIndex( engineSelector.GetCurSel() ) )
 	{
 	case WhisperDesktop::EngineChoice::AutoVulkan:
 		hint = L"Automatically use the matching Vulkan engine when the model, output format and audio duration are eligible; otherwise use built-in Whisper.";
