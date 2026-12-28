@@ -10,9 +10,10 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory=$true)][string]$ExePath,
-    [Parameter(Mandatory=$true)][string]$ModelPath,
-    [Parameter(Mandatory=$true)][string]$AudioPath,
+    [string]$ExePath,
+    [string]$ModelPath,
+    [string]$AudioPath,
+    [switch]$ValidateOnly,
     [ValidateSet('builtin','auto-vulkan','whispercpp-vulkan','transcribecpp-vulkan')][string]$Engine='builtin',
     [ValidatePattern('^[A-Za-z]{2,3}$')][string]$Language='en',
     [string]$EvidenceDirectory=(Join-Path $env:TEMP ('WhisperDesktop-cancel-'+[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))),
@@ -21,16 +22,6 @@ param(
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
-$exe=(Resolve-Path -LiteralPath $ExePath).Path
-$model=(Resolve-Path -LiteralPath $ModelPath).Path
-$audio=(Resolve-Path -LiteralPath $AudioPath).Path
-$evidence=[IO.Path]::GetFullPath($EvidenceDirectory)
-New-Item -ItemType Directory -Path $evidence -Force | Out-Null
-$out=Join-Path $evidence 'cancelled.srt'
-$stdout=Join-Path $evidence 'cancelled.stdout.jsonl'
-$stderr=Join-Path $evidence 'cancelled.stderr.txt'
-if(Test-Path -LiteralPath $out){throw "Refusing to overwrite $out"}
-
 function Quote-WindowsArgument([string]$Value){
     $b=New-Object Text.StringBuilder
     [void]$b.Append('"')
@@ -88,6 +79,23 @@ public static class WhisperDesktopCtrlBreakNative {
 }
 '@
 }
+
+if($ValidateOnly){
+    Write-Host 'Headless cancellation native helper compiled successfully.'
+    return
+}
+if([string]::IsNullOrWhiteSpace($ExePath) -or [string]::IsNullOrWhiteSpace($ModelPath) -or [string]::IsNullOrWhiteSpace($AudioPath)){
+    throw 'ExePath, ModelPath and AudioPath are required unless -ValidateOnly is used.'
+}
+$exe=(Resolve-Path -LiteralPath $ExePath).Path
+$model=(Resolve-Path -LiteralPath $ModelPath).Path
+$audio=(Resolve-Path -LiteralPath $AudioPath).Path
+$evidence=[IO.Path]::GetFullPath($EvidenceDirectory)
+New-Item -ItemType Directory -Path $evidence -Force | Out-Null
+$out=Join-Path $evidence 'cancelled.srt'
+$stdout=Join-Path $evidence 'cancelled.stdout.jsonl'
+$stderr=Join-Path $evidence 'cancelled.stderr.txt'
+if(Test-Path -LiteralPath $out){throw "Refusing to overwrite $out"}
 $args=@('--input',$audio,'--output',$out,'--format','srt','--engine',$Engine,'--language',$Language,'--model',$model,'--no-vad','--no-audio-verification')
 $cmd=(Quote-WindowsArgument $exe)+' '+(($args|ForEach-Object{Quote-WindowsArgument $_}) -join ' ')
 $handle=[IntPtr]::Zero;$launchError=0
