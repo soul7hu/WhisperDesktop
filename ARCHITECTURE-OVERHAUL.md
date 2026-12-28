@@ -3174,4 +3174,3 @@ Read-only inspection of `VulkanOutputCoordinator.h` shows why the new CUDA proce
 - It owns important shared behavior that must be preserved: process/read HRESULT ordering, the `audioVerify=0` repeat guard, missing-segment fallback, VAD timeline remapping, builtin audio verification, review publication, audit persistence, cancellation ordering and transcript writer HRESULT handling.
 
 Next safe refactor: extract an engine-neutral external execution result contract (release/process/read/restore codes, exit code, diagnostics and common transcript cues) and a transcript-quality repeat detector. Make the output/review coordinator consume those common contracts while preserving the existing Vulkan adapter as a compatibility wrapper. Add parity tests for Vulkan before connecting CUDA. Then build the dedicated CUDA job host over the same shared output pipeline, with separate `usedCuda` reporting and no Vulkan command/log parsing.
-
