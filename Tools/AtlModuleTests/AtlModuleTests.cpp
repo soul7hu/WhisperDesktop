@@ -2387,6 +2387,7 @@ void testEngineJobRuntimeProbe( const TempDirectory& temp )
 	{
 		probedFamilies.push_back( family );
 		(void)backend;
+		(void)backend;
 		if( family == EngineBackend::EngineFamily::WhisperCpp )
 		{
 			reason = L"classic engine manifest mismatch";

@@ -359,7 +359,6 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 
 			VulkanCli::Options options;
 			options.executable = executablePath;
-			if( request.classicCuda ) options.dllSearchPath = cudaRuntime.searchPath;
 			std::wstring modelArgument, inputArgument, outputArgument;
 			if( gguf )
 			{

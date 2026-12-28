@@ -304,7 +304,6 @@ static const LPCTSTR regValInput = L"sourceMedia";
 static const LPCTSTR regValOutFormat = L"resultFormat";
 static const LPCTSTR regValOutPath = L"resultPath";
 static const LPCTSTR regValUseInputFolder = L"useInputFolder";
-static const LPCTSTR regValVadModel = L"sileroVadModel";
 static const LPCTSTR regValVadEnabled = L"sileroVadEnabledV2";
 static const LPCTSTR regValVulkanEnabled = L"vulkanEngineEnabled";
 static const LPCTSTR regValEngineChoice = L"transcriptionEngineChoice";
@@ -651,10 +650,7 @@ static const LPCTSTR vadModelFilter =
 
 void TranscribeDlg::onBrowseVadModel()
 {
-	CString path;
-	vadModelPath.GetWindowText( path );
-	if( getOpenFileName( m_hWnd, L"Select Silero VAD ONNX model", vadModelFilter, path ) )
-		vadModelPath.SetWindowText( path );
+	vadModelPath.SetWindowText( WhisperDesktop::EngineJobRuntimeProbe::bundledSileroVadPath().c_str() );
 }
 
 void TranscribeDlg::updateVadControls()
@@ -674,9 +670,6 @@ void TranscribeDlg::updateVadControls()
 	}
 	else
 	{
-		CString selectedModel;
-		vadModelPath.GetWindowText( selectedModel );
-		selectedModel.Trim();
 		const std::wstring bundledModel = WhisperDesktop::EngineJobRuntimeProbe::bundledSileroVadPath();
 		if( bundledModel.empty() || !PathFileExists( bundledModel.c_str() ) )
 			vadEnabled.SetWindowText( L"Silero VAD unavailable (bundled model missing)" );
@@ -737,11 +730,11 @@ static bool findCudaEngine( CString& exePath, CString* verificationReason, AppSt
 		if( verificationReason != nullptr && !reason.empty() ) *verificationReason = reason.c_str();
 		return false;
 	}
-	CudaRuntimeResolver::Result runtime;
+	WhisperDesktop::CudaRuntimeResolver::Result runtime;
 	const CString configuredRoot = state.stringLoad( L"cudaToolkitRoot" );
 	const std::wstring toolkitRoot( configuredRoot.GetString(), static_cast<std::size_t>( configuredRoot.GetLength() ) );
-	if( !CudaRuntimeResolver::scan( resolvedPath, toolkitRoot,
-		CudaRuntimeResolver::parentDirectory( resolvedPath ), true, runtime ) )
+	if( !WhisperDesktop::CudaRuntimeResolver::scan( resolvedPath, toolkitRoot,
+		WhisperDesktop::CudaRuntimeResolver::parentDirectory( resolvedPath ), true, runtime ) )
 	{
 		if( verificationReason != nullptr ) *verificationReason = runtime.reason.c_str();
 		return false;
