@@ -1125,6 +1125,17 @@ jobs:
           }
           Write-Host 'Applied and verified Patch 128 stdout-capture fix and headless smoke harness.'
 
+          $smokeScriptPath = Join-Path $env:GITHUB_WORKSPACE 'Tools/HeadlessSmokeTest.ps1'
+          $tokens = $null
+          $parseErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile($smokeScriptPath, [ref]$tokens, [ref]$parseErrors) | Out-Null
+          if ($parseErrors.Count -gt 0) {
+            $parseErrors | ForEach-Object { Write-Host $_.Message }
+            throw 'Headless smoke PowerShell script has syntax errors.'
+          }
+          Write-Host 'Headless smoke PowerShell script parsed successfully.'
+
+
 
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
