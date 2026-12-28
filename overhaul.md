@@ -1580,3 +1580,19 @@ The user ran `llama-cli.exe --version` and `llama-cli.exe --list-devices` from `
 - Silero VAD is always resolved beside the application executable as `<exe-dir>\\silero_vad.onnx`; it is bundled with the app and is not an optional CUDA/toolkit asset.
 
 **Implementation order:** (1) separate classic CUDA dispatch from the Vulkan service; (2) implement/test classic whisper.cpp CUDA one-shot and chunk/resume execution using only compatible local runtime DLLs; (3) establish Windows transcribe.cpp CUDA build feasibility; (4) add a distinct GGUF CUDA engine/backend identity, CLI protocol and chunk/resume path; (5) complete real RTX 3050 Ti inference and paired CI/package validation. Keep execution fail-closed until each slice passes its own gates.
+
+
+
+## 2026-12-28 — Patch 134: separate classic CUDA dispatch from Vulkan
+
+Current branch tip after this slice: `4a05b4514da331f770db986b1b0136a06d6870ad`.
+
+The first implementation slice is committed:
+- `IEngineJobServices` now has a distinct `runCuda` contract.
+- `EngineJobHost` routes `WhisperCppCuda` to `runCuda`, not `runVulkan`.
+- `EngineDispatcher::isVulkanEngine` now identifies only the two actual Vulkan variants. A CUDA failure cannot enter the Vulkan-to-built-in fallback path through that classification.
+- `EngineJobExecutionServicesAdapter::runCuda` validates job/engine/output-format identity and deliberately returns `E_NOTIMPL` with an explicit diagnostic. It does not construct a Vulkan request or invoke Vulkan parsing.
+- Portable management tests assert a classic CUDA invocation calls the CUDA service and makes zero Vulkan service calls. ATL adapter tests cover wrong job/engine rejection and the fail-closed dedicated CUDA result.
+- Patch 134 manifest and Reliability replay/generation step were added after Patch 133.
+
+This is an architectural isolation step, **not CUDA inference support**. The dedicated CUDA process/command/result/chunk host is still pending. No CI was triggered: the Reliability/Build workflows still fetch the pinned Silero VAD asset, and the no-download packaging source has not yet been reconciled. The Patch 134 test/build evidence is therefore pending.
