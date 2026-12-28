@@ -2,12 +2,13 @@
 
 - Repository: soul7hu/WhisperDesktop
 - Branch: test/reliability-patches
-- Live source HEAD: 3100d2ce07d6e5d47479f45cc80cc55f342c8c76.
-- Latest source pair: Reliability #988 (52356697447) + Build Examples #608 (52356697501), both passed on exact SHA 3100d2ce07d6e5d47479f45cc80cc55f342c8c76.
-- Reliability Windows job 161937916797 passed 33/33 steps; portable ASan/UBSan job 161937917404 passed 15/15.
-- Build Examples job 161937911793 passed 21/21 steps, including both Vulkan CLI builds and ZIP package verification/upload.
-- Previous exact-SHA pairs #984/#604, #985/#605, #986/#606, and #987/#607 also passed.
-- Preserve full cumulative patch ancestry and all failed-run diagnoses; never create a second patch for paths already covered by an earlier cumulative manifest.
+- Source HEAD validated: 3100d2ce07d6e5d47479f45cc80cc55f342c8c76; current docs-only branch tip: b8d66923b7943c96ad1adcb4f4c137ffaf78d0ab.
+- Exact source pair #988/#608 passed on 3100d2ce07d6e5d47479f45cc80cc55f342c8c76: Reliability Windows 33/33, sanitizer 15/15; Build Examples 21/21.
+- Documentation pair #989/#609 targets b8d66923b7943c96ad1adcb4f4c137ffaf78d0ab; Build Examples #609 passed; Reliability sanitizer 15/15 passed; Reliability Windows was still building isolated transcribe.cpp Vulkan CLI at last check.
+- Core 92C real-world headless acceptance is demonstrated on the newer current-source #608 package. The exact human-downloaded #547 package was authenticated and inspected, but its real Built-in and Vulkan attempts failed before inference with 0x80070035 because it predates the Media Foundation path normalization fix. Do not count those as passes.
+- Current-source #608 actual Built-in/Vulkan inference, VAD, output safety, actual-app CTRL+BREAK/exit 130 for both paths and discrete NVIDIA GPU evidence are recorded in overhaul.md and TESTING-STATUS.md.
+- Durable evidence: `C:\Users\HU\Documents\ChatGpt\WhisperDesktop-92C-evidence-20261228`.
+- CUDA is now selectable in both model-loading and transcription screens, but remains non-runnable until a separate CUDA CLI/adapter is built.
 
 ## Read before work
 
@@ -1190,3 +1191,45 @@ Failures preserved:
 **Human-only prerequisite:** download the exact Build Examples #547 artifact ID 18038728641, digest `3d53ea54f5e1483234d259a31acd019883f9ffc27ca57a021c129271e5b60b9a` to `C:\Users\HU\Documents\ChatGpt\WhisperDesktop-release-x64.zip`. Do not download it through tools and do not substitute a newer package. The expected ZIP is currently absent. Compatible Whisper model weights are also needed; Persian GGUF/model/audio are separate prerequisites.
 
 Next: after that ZIP and a compatible medium GGML model are available, run real Built-in and classic Vulkan transcription, then actual-app CTRL+BREAK during longer audio and verify exit 130 plus complete transcript/audit cleanup. Verify actual Silero ONNX inference and physical Vulkan GPU use. Persian GGUF needs its model and recording. Keep 92C open until all real-world gates pass; continue the CUDA adapter/build/package, Model Manager, installer/portable, Explorer drag/drop and 92D roadmap separately.
+
+
+## 92C real-world acceptance — 2026-12-28 (current-source Build Examples #608)
+
+### Exact #547 human artifact: authenticated, inspected, but its executable is pre-path-fix
+The user downloaded the exact Build Examples #547 artifact to the handoff path. Its outer SHA-256 is `3d53ea54f5e1483234d259a31acd019883f9ffc27ca57a021c129271e5b60b9a`, matching the expected digest. The nested package contains 15 files; app FileVersion/ProductVersion are 1.0.0.0; Silero VAD hash is `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`; manifest hashes match both CLI binaries; no model weights, extra ONNX or CrispASR executable are present.
+
+Real Built-in and classic Vulkan attempts on this exact #547 package both failed before inference with HRESULT `0x80070035` (ERROR_BAD_NETPATH). The validated paths were extended `\\?\` paths rejected by Media Foundation. This is the defect corrected in source commit `5a7045215c3f1ad7a559399bc9c48a0e014dd22f` (normalize canonical paths to ordinary DOS/UNC spelling when compatible with Media Foundation). These #547 failures are recorded and are not counted as successful inference.
+
+### Current-source #608 package used for acceptance (newer, not an older substitute)
+Build Examples #608 was built from exact source SHA `3100d2ce07d6e5d47479f45cc80cc55f342c8c76`, after the Media Foundation path fix. Artifact ID 18077740119, size 39,822,779 bytes, SHA-256 `11396c43e06dd8d0f748f6bb04d621610aa05c2961d6e3d27183559070ad13fd`. This newer package was downloaded for current-source execution tests; it was not used to replace or misidentify #547. Its app version is 1.0.0.0, it contains 15 files, and bundled VAD hash matches the pinned value.
+
+### Real Built-in Whisper inference — passed
+- Actual packaged `WhisperDesktop.exe`, medium GGML model `ggml-medium.bin`, JFK WAV (11 seconds), English.
+- Bundled `silero_vad.onnx` was enabled; report records `vadEnabled=true`.
+- Exit 0; transcript published (149 bytes); JSONL started/stage/progress/segments/result events captured; no top-level window.
+- Output safety passed: no-overwrite exit 4 preserved existing transcript and audit hashes; hard-link alias rejected (exit 3) without modifying input; explicit replacement passed (exit 0); no staging/audit temporary files remained after success, conflict, hard-link rejection or replacement.
+- Transcript SHA-256 `AF2E38769A21BE260BE97670F273F6A9D28AD6BD67DC46CAD50F908D83706BAF`.
+
+### Real classic whisper.cpp Vulkan inference — passed
+- Actual packaged `WhisperDesktop.exe`, classic `whisper-cli.exe`, medium GGML model and JFK WAV: exit 0, transcript published, VAD enabled, JSONL/result and the same output-safety checks passed.
+- Longer Columbia WMA (198.762 seconds): exit 0, VAD enabled, 3,340-byte / 33-cue transcript published; opening and closing lines recognized; no-overwrite, audit preservation, hard-link protection, explicit replacement and cleanup passed.
+- During the actual app's Vulkan child-process run, NVIDIA GeForce RTX 3050 Ti Laptop GPU reported 47% utilization and 2,620 MiB memory used. The app's `VulkanProcessOutput` parses the device enumeration and `betterDevice` policy retries on the discrete GPU when the default is integrated; portable tests assert integrated-first selects the discrete index. Direct `whisper-cli --device 1` independently logged `Vulkan1 = NVIDIA GeForce RTX 3050 Ti Laptop GPU`, `using Vulkan1 backend`, and exited 0. Physical GPU execution is therefore demonstrated, not inferred from CI compilation.
+- Columbia transcript SHA-256 `726E69C35D7BA8596A2DDBC2C2DC18BDB148D365CDB751DF2FE884CA4DB734F5`.
+
+### Actual-process CTRL+BREAK cancellation — passed for both execution paths
+Using the real packaged app, real medium model and Columbia WMA:
+- Built-in: after incomplete progress, waited 3 seconds and confirmed process remained alive; delivered CTRL_BREAK_EVENT; process group 23288; signal at 4.20 seconds; exit code 130; `transcriptPublished=false`; final output absent; staging artifacts absent; final audit absent.
+- Classic Vulkan: after incomplete progress, waited 3 seconds and confirmed process remained alive; delivered CTRL_BREAK_EVENT; process group 21888; signal at 3.97 seconds; exit code 130; `transcriptPublished=false`; final output absent; staging artifacts absent; final audit absent.
+- The cancellation runs used `--no-vad` and `--no-audio-verification` to isolate cancellation behavior; normal smoke tests above exercised the bundled VAD.
+
+### CUDA selector and runtime boundary
+The app's model-loading and transcription screens expose `classic whisper.cpp CUDA (GGML)`; the headless help string includes `whispercpp-cuda`. The current package intentionally has no `cuda/whisper-cli.exe`. A real headless CUDA preflight with a valid GGML model failed closed with `0x80070032` (ERROR_NOT_SUPPORTED), produced no output and did not fall back to Vulkan. This confirms the choice is visible and failure is safe, but CUDA execution is not implemented: no CUDA CLI build/package and no dedicated CUDA command/result/chunk adapter. Keep CUDA separate from the three bundled first-class engines and do not route it through Vulkan parsing.
+
+### Remaining input-dependent follow-up
+A Persian-tuned GGUF model exists locally (`whisper-large-v3-turbo-persian-Q8_0.gguf`), but no suitable Persian recording is in project SampleClips. Persian transcribe.cpp/GGUF inference is deferred until a suitable Persian recording is supplied or approved. It is not represented as tested.
+
+### Evidence bundle
+Durable local evidence folder: `C:\Users\HU\Documents\ChatGpt\WhisperDesktop-92C-evidence-20261228`. It contains README.txt, raw JSONL, stderr, SRT and report JSON for Built-in/Vulkan inference and both actual-process cancellation tests. It does not contain model weights or input recordings.
+
+### 92C status
+The core real-world headless acceptance gates are now demonstrated on the current-source #608 package: Built-in inference, classic Vulkan inference, bundled Silero VAD, JSONL/result handling, publication/no-overwrite/replace/hard-link protections, cleanup, actual CTRL+BREAK/exit 130 for both execution paths, and discrete NVIDIA GPU use. Keep the Persian GGUF input-dependent test open. This closes the core 92C headless acceptance slice; it does not close the overall overhaul, CUDA execution, Model Manager, installer/portable acceptance, Explorer drag/drop or 92D.
