@@ -14,11 +14,9 @@ A paired pass means Reliability and Build Examples both complete successfully on
 
 Repository: `soul7hu/WhisperDesktop`  
 Branch: `test/reliability-patches`  
-**Live branch HEAD:** `8323a398626f5776b1be6380d07823c89b76f079` (documentation-only descendant).  
-**Latest implementation candidate:** `4a05b4514da331f770db986b1b0136a06d6870ad` (Patch 134 dispatch isolation + replay manifest/workflow).  
-**Last paired-CI source checkpoint:** `125e5a30a25bf1a23cba8d277af4b922049b51ad`.
+**Latest implementation candidate:** `4a05b4514da331f770db986b1b0136a06d6870ad` (Patch 134: classic CUDA dispatch isolation and replay workflow). Fetch the live branch ref at the start of every work session; documentation-only descendants may advance independently.
 
-**Latest completed source pair before Patch 134:** Reliability #992 (run `52375440122`) + Build Examples #612 (run `52375440252`) passed on exact source SHA `125e5a30a25bf1a23cba8d277af4b922049b51ad`. Patch 134 and its tests are newer and not CI-validated; CI was intentionally not triggered because packaging still downloads the pinned Silero VAD asset.
+**Last paired-CI source checkpoint:** `125e5a30a25bf1a23cba8d277af4b922049b51ad`. Reliability #992 (run `52375440122`) + Build Examples #612 (run `52375440252`) both passed on that exact source SHA. Patch 134 and its regression tests are newer and not yet validated by CI.
 
 **Core 92C real-world acceptance:** The #608 package on source SHA `3100d2ce07d6e5d47479f45cc80cc55f342c8c76` demonstrated Built-in and classic Vulkan inference, bundled Silero VAD, JSONL, output safety, actual CTRL+BREAK/exit 130 for both execution paths, and discrete NVIDIA GPU use. The exact human-downloaded #547 package predates the Media Foundation path fix and failed before inference with 0x80070035; it is not counted as a pass.
 

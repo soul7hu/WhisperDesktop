@@ -2,8 +2,7 @@
 
 - Repository: soul7hu/WhisperDesktop
 - Branch: test/reliability-patches
-- Live branch HEAD: `8323a398626f5776b1be6380d07823c89b76f079` (docs-only descendant).
-- Latest implementation candidate: `4a05b4514da331f770db986b1b0136a06d6870ad` (Patch 134 CUDA dispatch isolation and replay manifest).
+- Latest implementation candidate: `4a05b4514da331f770db986b1b0136a06d6870ad` (Patch 134 CUDA dispatch isolation and replay manifest). Fetch the live branch ref before every new work session.
 - Last paired-CI source checkpoint: `125e5a30a25bf1a23cba8d277af4b922049b51ad`; Reliability #992 (52375440122) + Build Examples #612 (52375440252) passed on that exact SHA.
 - Patch 134 is newer than that paired checkpoint and remains unvalidated; no CI was triggered because the workflows still download the pinned Silero VAD asset.
 - Core 92C real-world headless acceptance remains demonstrated on the #608 package at source SHA 3100d2ce07d6e5d47479f45cc80cc55f342c8c76. The exact human-downloaded #547 package predates the Media Foundation path fix and failed before inference with 0x80070035; do not count it as a pass.

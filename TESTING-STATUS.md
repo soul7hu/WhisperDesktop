@@ -3,11 +3,11 @@
 Last reconciled: 2026-12-28 — CUDA dual-format decision and Patch 134 dispatch isolation
 Repository: soul7hu/WhisperDesktop
 Candidate branch: test/reliability-patches
-Live branch HEAD: 8323a398626f5776b1be6380d07823c89b76f079 (docs-only descendant)
 Latest implementation candidate: 4a05b4514da331f770db986b1b0136a06d6870ad
 Last paired-CI source checkpoint: 125e5a30a25bf1a23cba8d277af4b922049b51ad
 Latest completed source pair before Patch 134: Reliability #992 (52375440122) + Build Examples #612 (52375440252), exact SHA 125e5a30a25bf1a23cba8d277af4b922049b51ad; both passed.
-Patch 134 source and replay changes are newer and unvalidated; no CI was triggered because VAD packaging still downloads the pinned ONNX asset.
+Patch 134 source and replay changes are newer and unvalidated; no CI was triggered because VAD packaging still downloads the pinned ONNX asset. Fetch the live branch ref before the next work session.
+
 Clean-build baseline: 080e7e1037a3e5d322adf462a57e1cfe57c4da1f (pinned; do not rebase automatically). Master and tag v1.0.0 remain untouched; this branch is a test candidate, not a stable release.
 
 This branch is a **test candidate**, not a stable release.
