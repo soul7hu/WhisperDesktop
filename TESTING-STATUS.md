@@ -3,7 +3,7 @@
 Last reconciled: 2026-12-28 — Patches 135–136 CUDA CLI/process and dynamic backend discovery
 Repository: soul7hu/WhisperDesktop
 Candidate branch: test/reliability-patches
-Live branch HEAD: a6d18dfa04879927dc33e5684d5c09965c1dcb6a
+Source checkpoint: a758b45adc027fca5a7f2212a6db9db2cf9107cd (docs-only branch descendant at reconciliation: 14d2f2ff01beaa3a8465c56ea885de8d07de51c7)
 Latest implementation slices: Patch 135 (CUDA CLI/process) and Patch 136 (dynamic CUDA backend plugin closure)
 Last paired-CI source checkpoint: 125e5a30a25bf1a23cba8d277af4b922049b51ad
 Latest paired runs: Reliability #992 (52375440122) + Build Examples #612 (52375440252), both passed on the exact source checkpoint above.
@@ -3479,3 +3479,13 @@ Latest live branch HEAD at this reconciliation: `a6d18dfa04879927dc33e5684d5c099
 **Validation status:** no CI was triggered because Reliability and Build Examples still download the pinned Silero VAD asset, contrary to the current no-download requirement. The fresh local checkout `/chatgpt/WhisperDesktop-cuda-work` reached the branch before Patch 136, but this machine exposes no `g++`, `clang++`, `cl.exe`, CMake or MSBuild command; therefore no local compile was possible. Patch 135/136 tests are added but unexecuted. No Whisper model, CUDA DLL/runtime/toolkit, or Silero asset was downloaded by this work.
 
 **Next steps:** (1) validate source syntax/tests when a no-download build path is available; (2) fingerprint the complete resolved DLL + dynamic plugin closure and include driver/device identity in chunk journal profile; (3) implement a dedicated CUDA job executor that preserves audio/VAD, model release/restore, cancellation, review and atomic output publication; (4) investigate Windows transcribe.cpp CUDA separately before enabling GGUF CUDA.
+
+
+
+## Additional safety note — dynamic plugin size and ABI
+
+Patch 136 discovers a matching `ggml-cuda.dll` only beside the selected Whisper executable and makes it a second PE dependency-closure root. It does not yet solve two remaining deployment constraints:
+
+- The existing `CudaRuntimeResolver::inspectPe` currently rejects PE files larger than 512 MiB and reads accepted images into a byte vector. A large dynamically loaded CUDA backend can exceed that cap; the user's separate llama.cpp `ggml-cuda.dll` was inventoried at roughly 798 MB, but it is not assumed ABI-compatible and must not be used as the Whisper plugin. Before relying on large bundled plugins, replace the whole-file copy with bounded/memory-mapped PE inspection or another measured safe strategy.
+- The complete resolved closure is not yet cryptographically fingerprinted and bound to the CUDA chunk journal. Do not enable CUDA chunk/resume until each resolved DLL (including the bundled plugin) and the driver/device identity participate in the backend fingerprint.
+
