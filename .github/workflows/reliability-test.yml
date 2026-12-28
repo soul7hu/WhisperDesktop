@@ -1412,6 +1412,7 @@ jobs:
             'Examples/WhisperDesktop/HeadlessJobConfiguration.h',
             'Examples/WhisperDesktop/VulkanJobExecutor.h',
             'Examples/WhisperDesktop/TranscribeDlg.cpp'
+            'Examples/WhisperDesktop/WhisperDesktop.cpp',
           )
           $patch133Text = Get-Content -LiteralPath $patch133Manifest -Raw
           foreach ($relative in $patch133Paths) {

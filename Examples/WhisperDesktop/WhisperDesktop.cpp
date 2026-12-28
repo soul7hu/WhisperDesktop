@@ -67,7 +67,7 @@ int __stdcall wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpC
 		if( parsed.status == HeadlessJob::ParseStatus::HelpRequested )
 		{
 			HeadlessEngineExecutionEvents::writeLine(
-				"WhisperDesktop --input <audio> (--output <file> [--format text|text-timestamps|srt|vtt|srt-words] | --no-output) [--engine builtin|auto-vulkan|whispercpp-vulkan|transcribecpp-vulkan] [--language en|fa] [--model <path>] [--translate|--no-translate] [--vad-model <onnx>|--no-vad] [--verify-audio|--no-audio-verification] [--replace-output]" );
+				"WhisperDesktop --input <audio> (--output <file> [--format text|text-timestamps|srt|vtt|srt-words] | --no-output) [--engine builtin|auto-vulkan|whispercpp-vulkan|transcribecpp-vulkan|whispercpp-cuda] [--language en|fa] [--model <path>] [--translate|--no-translate] [--vad-model <onnx>|--no-vad] [--verify-audio|--no-audio-verification] [--replace-output]" );
 			LocalFree( arguments );
 			return 0;
 		}

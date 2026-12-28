@@ -14,3 +14,4 @@ diff --git a/Examples/WhisperDesktop/HeadlessCommandLineHost.h b/Examples/Whispe
 diff --git a/Examples/WhisperDesktop/VulkanJobExecutor.h b/Examples/WhisperDesktop/VulkanJobExecutor.h
 diff --git a/Examples/WhisperDesktop/HeadlessJobRequest.h b/Examples/WhisperDesktop/HeadlessJobRequest.h
 diff --git a/Examples/WhisperDesktop/HeadlessJobConfiguration.h b/Examples/WhisperDesktop/HeadlessJobConfiguration.h
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.cpp b/Examples/WhisperDesktop/WhisperDesktop.cpp
