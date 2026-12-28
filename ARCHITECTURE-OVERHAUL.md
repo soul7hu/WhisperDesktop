@@ -3118,3 +3118,15 @@ Do not require a complete CUDA Toolkit merely to execute a prebuilt CUDA-enabled
 ### Safe sequence
 
 First split the existing classic CUDA callback away from `runVulkan` without enabling execution. Then add classic CUDA one-shot execution and its tests; next add the CUDA chunk/journal fingerprint. In parallel, establish transcribe.cpp Windows CUDA feasibility. Only then add the GGUF CUDA engine choice/identity and its dedicated adapter. Do not enable either CUDA choice based on folder presence or a llama.cpp-only device check.
+
+
+
+## Patch 134 implementation — classic CUDA service isolation (2026-12-28)
+
+At branch tip `4a05b4514da331f770db986b1b0136a06d6870ad`, classic CUDA dispatch has been separated from Vulkan:
+- Added `IEngineJobServices::runCuda`; `EngineJobHost` routes `WhisperCppCuda` through it.
+- Removed `WhisperCppCuda` from `EngineDispatch::isVulkanEngine`. This prevents a CUDA unsupported result from being treated as a Vulkan result eligible for the Vulkan-to-built-in fallback policy.
+- Added a dedicated `EngineJobExecutionServicesAdapter::runCuda` guard. It validates the immutable job/engine/output-format contract, emits a clear unavailable diagnostic and returns `E_NOTIMPL` until the CUDA process/result host exists. It does not call `VulkanJobExecutionHost`, `VulkanCli` or Vulkan output parsing.
+- Added portable and ATL regression coverage. Patch 134's manifest and exact post-Patch-133 replay/generation step are wired into Reliability.
+
+This deliberately preserves fail-closed behavior; it does not yet execute CUDA. Next: implement the classic whisper.cpp CUDA request/command/process/result path with driver-based device identity, then chunk/resume fingerprinting. GGUF CUDA remains a separate later slice because the pinned transcribe.cpp source documents CUDA as Linux + NVCC; Windows support needs a reviewed build/port before readiness can be enabled. CI has not run because VAD packaging still downloads its pinned ONNX asset.
