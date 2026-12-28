@@ -3164,3 +3164,14 @@ Patch 136 discovers a matching `ggml-cuda.dll` only beside the selected Whisper 
 
 - The existing `CudaRuntimeResolver::inspectPe` currently rejects PE files larger than 512 MiB and reads accepted images into a byte vector. A large dynamically loaded CUDA backend can exceed that cap; the user's separate llama.cpp `ggml-cuda.dll` was inventoried at roughly 798 MB, but it is not assumed ABI-compatible and must not be used as the Whisper plugin. Before relying on large bundled plugins, replace the whole-file copy with bounded/memory-mapped PE inspection or another measured safe strategy.
 - The complete resolved closure is not yet cryptographically fingerprinted and bound to the CUDA chunk journal. Do not enable CUDA chunk/resume until each resolved DLL (including the bundled plugin) and the driver/device identity participate in the backend fingerprint.
+
+
+## Next integration boundary — engine-neutral transcript/output pipeline
+
+Read-only inspection of `VulkanOutputCoordinator.h` shows why the new CUDA process result must not yet be wired directly into it:
+- It consumes `VulkanExecutionResult`, reports `usedVulkan`, and emits Vulkan-specific diagnostics/reasons.
+- Its repeat-quality guard calls `VulkanCli::repeating` twice, despite operating on common transcript cues.
+- It owns important shared behavior that must be preserved: process/read HRESULT ordering, the `audioVerify=0` repeat guard, missing-segment fallback, VAD timeline remapping, builtin audio verification, review publication, audit persistence, cancellation ordering and transcript writer HRESULT handling.
+
+Next safe refactor: extract an engine-neutral external execution result contract (release/process/read/restore codes, exit code, diagnostics and common transcript cues) and a transcript-quality repeat detector. Make the output/review coordinator consume those common contracts while preserving the existing Vulkan adapter as a compatibility wrapper. Add parity tests for Vulkan before connecting CUDA. Then build the dedicated CUDA job host over the same shared output pipeline, with separate `usedCuda` reporting and no Vulkan command/log parsing.
+
