@@ -1,13 +1,12 @@
 # WhisperDesktop — current testing status
 
-Last reconciled: 2026-12-28 92C headless execution and acceptance-preparation reconciliation
+Last reconciled: 2026-12-28 CUDA selector and bundled Silero VAD
 Repository: soul7hu/WhisperDesktop
 Candidate branch: test/reliability-patches
-Live branch HEAD: c9d185bc7aeafd28ed987a6eb9c39c3adbbce408
-Latest application-source change: a8930f2eb0ac97ab44919828a23f754b7fc6ac7d
-Latest headless smoke-harness change: e3cbf3aa9d7f8ac373e659c099e593ba3d718737
-Latest workflow-contract change: c9d185bc7aeafd28ed987a6eb9c39c3adbbce408
-Latest exact-SHA paired pass: Reliability #937 (52279166941) + Build Examples #557 (52279166924), both on c9d185bc7aeafd28ed987a6eb9c39c3adbbce408.
+Live source HEAD: 46cb338614b10c6307a011cecfa667fe1b8893f9
+Latest source change: 46cb338614b10c6307a011cecfa667fe1b8893f9
+Latest completed exact-SHA pair: Reliability #970 (52339263306) + Build Examples #590 (52339263248) on d08f253f76e7d6f3916762b12db3af701cc7b354.
+Current pair: Reliability #971 (52341688537) + Build Examples #591 (52341688521), both on 46cb338614b10c6307a011cecfa667fe1b8893f9; in progress at last check. Portable ASan/UBSan passed; Windows jobs were building the classic Vulkan CLI. No failures reported.
 Clean-build baseline: 080e7e1037a3e5d322adf462a57e1cfe57c4da1f (pinned; do not rebase automatically). Master and tag v1.0.0 remain untouched; this branch is a test candidate, not a stable release.
 
 This branch is a **test candidate**, not a stable release.
@@ -3223,3 +3222,30 @@ Patch 127's CLI model-path synchronization and Windows path-safety tests are imp
 - The Reliability workflow now cumulatively replays Patch 128 and parses the PowerShell script before building. Latest source-changing HEAD at this reconciliation is `8fa2a004cd26411e4078feee0e39cfbb46766509`; Reliability #132 (`52210511203`) and Build Examples #132 (`52210511267`) are still running on the prior d248d6b source. The new exact-SHA pair on 8fa2a004 has started: Reliability #133 (`52211473865`) and Build Examples #133 (`52211473811`). Earlier descendant runs on `8dcbc16`, `530b7b0`, `23a42cc` and `6badfbd` remain in progress; none is counted as a paired pass.
 - **Not yet executed:** the script has not run against the user's local model on the physical RTX 3050 Ti. The no-dialog real transcription and real OS Ctrl+C/Break acceptance remain open until local evidence is produced. The smoke script disables VAD and audio verification to isolate the base transcription path; those remain part of 92D integration validation.
 
+
+
+## Latest reconciliation — 2026-12-28 CUDA selector and bundled Silero VAD
+
+### Exact-SHA evidence
+- d08f253f76e7d6f3916762b12db3af701cc7b354: Reliability #970 (52339263306) passed Windows 33/33 and portable ASan/UBSan 15/15; Build Examples #590 (52339263248) passed all applicable steps. Windows job 161878054802, portable job 161878053823, Build Examples job 161878054665.
+- 46cb338614b10c6307a011cecfa667fe1b8893f9: Reliability #971 (52341688537) and Build Examples #591 (52341688521) were still running at this reconciliation. Portable sanitizer passed; Reliability Windows was on the classic Vulkan CLI build and Build Examples was on the same CLI build. No failures reported. A running job is not a pass.
+- Build Examples #590 artifacts: release x64 artifact 18067579534, 39,822,789 bytes, digest `sha256:ddc83d4be7ae6b2ce6e70f4ef42e4bb88eef14868bbe23243fbb0f53edf4810b`; app test artifact 18068028703, 39,677,664 bytes, digest `sha256:a29ae1dee4b4aa14aaf95d9410580515634bf1d43e1dcd89a24f7e9b1ac35727`; main artifact 18068837911, 502,157 bytes, digest `sha256:62ab9249f60165ed2fd0e457600d2a31bf8aab18a465cb7d7e185829321ec8d1`. Build workflow package verification and upload passed; artifacts were not downloaded independently.
+
+### CUDA selection versus readiness
+- TranscribeDlg selector explicitly adds `whisper.cpp CUDA (GGML)`; selection index 4 maps to EngineChoice::WhisperCppCuda. Headless parser and smoke/cancellation scripts accept `whispercpp-cuda`.
+- EngineBinaryIdentity keeps classic CUDA Planned; no CUDA executable build/package step exists in .github/workflows/build.yml. VulkanJobExecutor rejects CUDA before the Vulkan command/result adapter. This is fail-closed and intentional.
+- Pinned whisper.cpp v1.9.6 commit `96ec4d9823e9d0211944172da35f9f29134af990` supports `--device` and `--no-gpu`; CUDA execution must use a separate backend-specific adapter. Do not send CUDA through Vulkan argument or result parsing.
+- Resolver recursively enumerates Toolkit bin DLL candidates, follows only PE imports, checks AMD64 architecture, core CUDA 12.4+ file versions, System32 nvcuda/driver API and device enumeration, then builds a child PATH from resolved dependency directories. It does not yet package/load CUDA or prove a real inference.
+
+### Silero VAD
+- GUI normal run, queue, drag/drop and headless saved-default resolve the bundled model beside WhisperDesktop.exe. Stale registry VAD paths are ignored; explicit `--vad-model` remains an override.
+- Commit 46cb338614b10c6307a011cecfa667fe1b8893f9 changes the last GUI missing-model message from a browse instruction to a bundled application-folder error.
+- Build Examples #590 passed pinned Silero download/hash verification and release ZIP validation.
+
+### Human artifact and local inputs
+- Exact Build Examples #547 artifact remains human-only: artifact ID 18038728641, digest `3d53ea54f5e1483234d259a31acd019883f9ffc27ca57a021c129271e5b60b9a`, run 52266915469. Expected ZIP path remains absent. An older extracted folder exists, but its engines.manifest timestamp predates #547 and it is not used.
+- SampleClips contains jfk.wav and columbia.wma. Compatible Whisper model weights were not found in the standard local paths checked; no Persian recording is present.
+- The discovered local llama CUDA runtime bundle is not a full Toolkit root: no bin/include/nvcc.exe, and CUDA_PATH is unset. Do not mistake it for the selected Toolkit folder.
+
+### Remaining acceptance
+92C is not complete. Real Built-in inference, real classic Vulkan inference, actual-app CTRL+BREAK during longer inference, exit 130 and full output/audit cleanup, and physical GPU/backend confirmation await the exact #547 artifact and compatible model. Persian GGUF awaits a Persian model and recording. CUDA still needs a dedicated command/result/chunk adapter, reproducible CUDA build/package, device-selection contract tests and real hardware validation. Model Manager, installer/portable, Explorer drag/drop and 92D remain open.

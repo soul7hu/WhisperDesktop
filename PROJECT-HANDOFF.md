@@ -2,14 +2,12 @@
 
 - Repository: soul7hu/WhisperDesktop
 - Branch: test/reliability-patches
-- Live HEAD: c9d185bc7aeafd28ed987a6eb9c39c3adbbce408.
-- Latest application-source commit: a8930f2eb0ac97ab44919828a23f754b7fc6ac7d.
-- Latest headless smoke-harness commit: e3cbf3aa9d7f8ac373e659c099e593ba3d718737.
-- Latest Reliability workflow contract commit: c9d185bc7aeafd28ed987a6eb9c39c3adbbce408.
-- Exact-SHA paired passes: #927/#547 (0bdbb4f), #928/#548 (19c6209), #929/#549 (fa9f033), #930/#550 (fe7cf12), #931/#551 (fd54fb2), #934/#554 (e3cbf3a), #935/#555 (a8930f2), #937/#557 (c9d185b).
-- Current HEAD pair #937/#557 is green: Reliability Windows 33/33, portable ASan/UBSan 15/15, Build Examples 21/21 applicable steps.
-- Intermediate Reliability failures #932/#933/#936 were caused by PowerShell test/workflow defects and fixed in descendants; their matching Build Examples runs passed. Details are in TESTING-STATUS.md.
-- Upstream update watch #203 completed successfully on c9d185b and did not move the branch.
+- Live source HEAD: 46cb338614b10c6307a011cecfa667fe1b8893f9.
+- Latest source change: 46cb338614b10c6307a011cecfa667fe1b8893f9 (bundled Silero VAD missing-file message).
+- CUDA selector/headless CLI commits: c611599f49dbcb64b673ef2c49d91d770e01baa1 and later readiness/probe fixes through d08f253f76e7d6f3916762b12db3af701cc7b354.
+- Exact-SHA pass: Reliability #970 + Build Examples #590 on d08f253f76e7d6f3916762b12db3af701cc7b354.
+- Current exact-SHA pair: Reliability #971 (52341688537) + Build Examples #591 (52341688521) on 46cb338614b10c6307a011cecfa667fe1b8893f9; both still running at last check. Portable sanitizer passed; Windows jobs were building classic whisper.cpp Vulkan. No failures reported.
+- Four-document reconciliation follows this source state; keep all old failure records and historical source pointers.
 
 ## Read before work
 
@@ -1145,3 +1143,16 @@ Patch 127 is implemented and exact-SHA validated. The immediate remaining gap is
 - The Reliability workflow now cumulatively replays Patch 128 and parses the PowerShell script before building. Latest source-changing HEAD at this reconciliation is `8fa2a004cd26411e4078feee0e39cfbb46766509`; Reliability #132 (`52210511203`) and Build Examples #132 (`52210511267`) are still running on the prior d248d6b source. The new exact-SHA pair on 8fa2a004 has started: Reliability #133 (`52211473865`) and Build Examples #133 (`52211473811`). Earlier descendant runs on `8dcbc16`, `530b7b0`, `23a42cc` and `6badfbd` remain in progress; none is counted as a paired pass.
 - **Not yet executed:** the script has not run against the user's local model on the physical RTX 3050 Ti. The no-dialog real transcription and real OS Ctrl+C/Break acceptance remain open until local evidence is produced. The smoke script disables VAD and audio verification to isolate the base transcription path; those remain part of 92D integration validation.
 
+
+
+## Current resume point — 2026-12-28
+
+Source HEAD: 46cb338614b10c6307a011cecfa667fe1b8893f9. The previous exact pair #970/#590 passed on d08f253 (Reliability Windows 33/33, portable ASan/UBSan 15/15, Build Examples applicable steps passed). The exact pair #971/#591 on 46cb338614b10c6307a011cecfa667fe1b8893f9 is currently in progress; sanitizer passed, while both Windows jobs are still building the classic Vulkan CLI. No failures have been reported. Do not treat either active run as a pass.
+
+Silero VAD resolution is now consistent across GUI transcription, queue, drag/drop and headless saved defaults: always derive the bundled `silero_vad.onnx` path from the application directory, ignore stale saved paths, and retain explicit CLI override semantics. Commit 46cb338614b10c6307a011cecfa667fe1b8893f9 corrects the final obsolete browse prompt.
+
+CUDA now appears in the transcription selector as `whisper.cpp CUDA (GGML)` and in the headless parser as `whispercpp-cuda`. It is still intentionally unavailable for execution: EngineBinaryIdentity says Planned, Build Examples does not build/package a CUDA CLI, and the executor fails closed rather than routing CUDA through Vulkan parsing. Do not claim CUDA inference. The current resolver checks dependency closure/architecture/runtime/driver/device, but there is no dedicated CUDA command/result/chunk adapter.
+
+The exact #547 artifact remains the only approved manual package. Its ZIP is not present at the expected path. The extracted local package folder is older (its engines.manifest timestamp predates the #547 workflow), so do not use it. The local llama CUDA runtime bundle is not a full Toolkit root (no bin/include/nvcc); a separate Toolkit path is still unconfirmed.
+
+Next steps: finish #971/#591 and inspect all job steps; if green, update this handoff with the final exact-SHA result. Then keep 92C open pending the user's exact #547 download and compatible Whisper model, run real Built-in/classic Vulkan inference and actual-process CTRL+BREAK cleanup, and test Persian GGUF only with suitable Persian audio. Continue CUDA adapter/build work separately without weakening the three-engine product rule or Vulkan behavior.
