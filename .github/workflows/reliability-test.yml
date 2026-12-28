@@ -1192,14 +1192,15 @@ jobs:
           Write-Host "CTRL+BREAK fixture source length: $($fixtureSource.Length) characters"
           dotnet build $fixtureProject -c Release -o $fixtureDir --nologo
           if ($LASTEXITCODE -ne 0) { throw 'Could not compile the deterministic CTRL+BREAK console fixture.' }
-          $fixtureExe = Join-Path $fixtureDir 'HeadlessCancellationSignalFixture.exe'
-          if (-not (Test-Path -LiteralPath $fixtureExe -PathType Leaf)) { throw 'The console fixture apphost executable was not produced.' }
+          $fixtureDll = Join-Path $fixtureDir 'HeadlessCancellationSignalFixture.dll'
+          if (-not (Test-Path -LiteralPath $fixtureDll -PathType Leaf)) { throw 'The deterministic console fixture DLL was not produced.' }
+          $dotnetExe = (Get-Command dotnet -ErrorAction Stop).Source
           $fixtureModel = Join-Path $env:RUNNER_TEMP 'headless-cancel-model.bin'
           $fixtureAudio = Join-Path $env:RUNNER_TEMP 'headless-cancel-audio.wav'
           Set-Content -LiteralPath $fixtureModel -Value 'fixture-only' -Encoding ASCII
           Set-Content -LiteralPath $fixtureAudio -Value 'fixture-only' -Encoding ASCII
           $fixtureEvidence = Join-Path $env:RUNNER_TEMP 'headless-cancel-fixture-evidence'
-          & $cancellationSmokeScript -ExePath $fixtureExe -ModelPath $fixtureModel -AudioPath $fixtureAudio -EvidenceDirectory $fixtureEvidence -StartupTimeoutSeconds 20 -CompletionTimeoutSeconds 20
+          & $cancellationSmokeScript -ExePath $dotnetExe -PrefixArguments @($fixtureDll) -ModelPath $fixtureModel -AudioPath $fixtureAudio -EvidenceDirectory $fixtureEvidence -StartupTimeoutSeconds 20 -CompletionTimeoutSeconds 20
           if (-not (Test-Path -LiteralPath (Join-Path $fixtureEvidence 'headless-cancellation-report.json') -PathType Leaf)) {
             throw 'The CTRL+BREAK process-group fixture did not produce its cancellation evidence report.'
           }

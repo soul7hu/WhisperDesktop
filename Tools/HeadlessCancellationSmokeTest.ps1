@@ -13,6 +13,7 @@ param(
     [string]$ExePath,
     [string]$ModelPath,
     [string]$AudioPath,
+    [string[]]$PrefixArguments = @(),
     [switch]$ValidateOnly,
     [ValidateSet('builtin','auto-vulkan','whispercpp-vulkan','transcribecpp-vulkan')][string]$Engine='builtin',
     [ValidatePattern('^[A-Za-z]{2,3}$')][string]$Language='en',
@@ -113,7 +114,7 @@ $out=Join-Path $evidence 'cancelled.srt'
 $stdout=Join-Path $evidence 'cancelled.stdout.jsonl'
 $stderr=Join-Path $evidence 'cancelled.stderr.txt'
 if(Test-Path -LiteralPath $out){throw "Refusing to overwrite $out"}
-$arguments=@('--input',$audio,'--output',$out,'--format','srt','--engine',$Engine,'--language',$Language,'--model',$model,'--no-vad','--no-audio-verification')
+$arguments=@($PrefixArguments)+@('--input',$audio,'--output',$out,'--format','srt','--engine',$Engine,'--language',$Language,'--model',$model,'--no-vad','--no-audio-verification')
 $cmd=(Quote-WindowsArgument $exe)+' '+(($arguments|ForEach-Object{Quote-WindowsArgument $_}) -join ' ')
 $handle=[IntPtr]::Zero;$launchError=0
 $group=[WhisperDesktopCtrlBreakNative]::Launch($exe,$cmd,(Split-Path -Parent $exe),$stdout,$stderr,[ref]$handle,[ref]$launchError)
