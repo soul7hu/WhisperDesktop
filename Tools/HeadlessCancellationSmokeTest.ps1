@@ -1,0 +1,125 @@
+#requires -Version 5.1
+<#
+.SYNOPSIS
+  Sends a real CTRL+BREAK event to a live no-dialog WhisperDesktop job.
+.DESCRIPTION
+  Run against a sufficiently long local recording. The target starts in its own
+  console process group; after a progress/stage JSONL event this harness sends
+  CTRL+BREAK and requires exit 130, transcriptPublished=false, and no final SRT.
+  Model weights are never downloaded or copied.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory=$true)][string]$ExePath,
+    [Parameter(Mandatory=$true)][string]$ModelPath,
+    [Parameter(Mandatory=$true)][string]$AudioPath,
+    [ValidateSet('builtin','auto-vulkan','whispercpp-vulkan','transcribecpp-vulkan')][string]$Engine='builtin',
+    [ValidatePattern('^[A-Za-z]{2,3}$')][string]$Language='en',
+    [string]$EvidenceDirectory=(Join-Path $env:TEMP ('WhisperDesktop-cancel-'+[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))),
+    [ValidateRange(30,7200)][int]$StartupTimeoutSeconds=180,
+    [ValidateRange(30,7200)][int]$CompletionTimeoutSeconds=180
+)
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+$exe=(Resolve-Path -LiteralPath $ExePath).Path
+$model=(Resolve-Path -LiteralPath $ModelPath).Path
+$audio=(Resolve-Path -LiteralPath $AudioPath).Path
+$evidence=[IO.Path]::GetFullPath($EvidenceDirectory)
+New-Item -ItemType Directory -Path $evidence -Force | Out-Null
+$out=Join-Path $evidence 'cancelled.srt'
+$stdout=Join-Path $evidence 'cancelled.stdout.jsonl'
+$stderr=Join-Path $evidence 'cancelled.stderr.txt'
+if(Test-Path -LiteralPath $out){throw "Refusing to overwrite $out"}
+
+function Quote-WindowsArgument([string]$Value){
+    $b=New-Object Text.StringBuilder
+    [void]$b.Append('"')
+    $slashes=0
+    foreach($ch in $Value.ToCharArray()){
+        if($ch -eq [char]92){$slashes++;continue}
+        if($ch -eq [char]34){
+            if($slashes -gt 0){[void]$b.Append(('\'*(2*$slashes)))}
+            [void]$b.Append('\"');$slashes=0;continue
+        }
+        if($slashes -gt 0){[void]$b.Append(('\'*$slashes));$slashes=0}
+        [void]$b.Append($ch)
+    }
+    if($slashes -gt 0){[void]$b.Append(('\'*(2*$slashes)))}
+    [void]$b.Append('"')
+    return $b.ToString()
+}
+
+if(-not ('WhisperDesktopCtrlBreakNative' -as [type])){
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class WhisperDesktopCtrlBreakNative {
+ [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+ struct SI { public int cb; public string reserved,desktop,title; public int x,y,xs,ys,xc,yc,fill,flags; public short show,reserved2; public IntPtr reservedPtr,input,output,error; }
+ [StructLayout(LayoutKind.Sequential)]
+ struct PI { public IntPtr process,thread; public uint pid,tid; }
+ [StructLayout(LayoutKind.Sequential)]
+ struct SA { public int length; public IntPtr descriptor; [MarshalAs(UnmanagedType.Bool)] public bool inherit; }
+ [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern IntPtr CreateFile(string n,uint a,uint s,ref SA sa,uint c,uint f,IntPtr t);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern bool CloseHandle(IntPtr h);
+ [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern bool CreateProcess(string app,StringBuilder cmd,IntPtr pa,IntPtr ta,bool inherit,uint flags,IntPtr env,string cwd,ref SI si,out PI pi);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern bool GenerateConsoleCtrlEvent(uint e,uint group);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern bool SetConsoleCtrlHandler(IntPtr h,bool add);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern uint WaitForSingleObject(IntPtr h,uint ms);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern bool GetExitCodeProcess(IntPtr h,out uint code);
+ public static uint Launch(string exe,string cmd,string cwd,string stdout,string stderr,out IntPtr process) {
+  process=IntPtr.Zero; SA sa=new SA(); sa.length=Marshal.SizeOf(typeof(SA)); sa.inherit=true;
+  IntPtr o=CreateFile(stdout,0x40000000,3,ref sa,2,0x80,IntPtr.Zero); if(o==new IntPtr(-1))return 0;
+  IntPtr e=CreateFile(stderr,0x40000000,3,ref sa,2,0x80,IntPtr.Zero); if(e==new IntPtr(-1)){CloseHandle(o);return 0;}
+  IntPtr i=CreateFile("NUL",0x80000000,3,ref sa,3,0x80,IntPtr.Zero); if(i==new IntPtr(-1)){CloseHandle(o);CloseHandle(e);return 0;}
+  SI si=new SI();si.cb=Marshal.SizeOf(typeof(SI));si.flags=0x100;si.input=i;si.output=o;si.error=e;
+  PI pi;bool ok=CreateProcess(exe,new StringBuilder(cmd),IntPtr.Zero,IntPtr.Zero,true,0x200,IntPtr.Zero,cwd,ref si,out pi);
+  int err=ok?0:Marshal.GetLastWin32Error();CloseHandle(i);CloseHandle(o);CloseHandle(e);
+  if(!ok)return (uint)err;CloseHandle(pi.thread);process=pi.process;return pi.pid;
+ }
+ public static bool SendBreak(uint group){if(!SetConsoleCtrlHandler(IntPtr.Zero,true))return false;try{return GenerateConsoleCtrlEvent(1,group);}finally{SetConsoleCtrlHandler(IntPtr.Zero,false);}}
+ public static bool Exited(IntPtr h){return WaitForSingleObject(h,0)==0;}
+ public static bool Wait(IntPtr h,uint ms){return WaitForSingleObject(h,ms)==0;}
+ public static uint Code(IntPtr h){uint c;if(!GetExitCodeProcess(h,out c))throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());return c;}
+ public static void Close(IntPtr h){if(h!=IntPtr.Zero)CloseHandle(h);}
+}
+'@
+}
+$args=@('--input',$audio,'--output',$out,'--format','srt','--engine',$Engine,'--language',$Language,'--model',$model,'--no-vad','--no-audio-verification')
+$cmd=(Quote-WindowsArgument $exe)+' '+(($args|ForEach-Object{Quote-WindowsArgument $_}) -join ' ')
+$handle=[IntPtr]::Zero
+$group=[WhisperDesktopCtrlBreakNative]::Launch($exe,$cmd,(Split-Path -Parent $exe),$stdout,$stderr,[ref]$handle)
+if($group -eq 0){throw "CreateProcess failed: Win32 $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"}
+$sent=$false;$exit=$null
+try{
+ $watch=[Diagnostics.Stopwatch]::StartNew()
+ while($watch.Elapsed.TotalSeconds -lt $StartupTimeoutSeconds){
+  if([WhisperDesktopCtrlBreakNative]::Exited($handle)){throw "Process exited before live progress; use longer audio. Exit $([WhisperDesktopCtrlBreakNative]::Code($handle))."}
+  if(Test-Path -LiteralPath $stdout){
+   $text=[IO.File]::ReadAllText($stdout)
+   if($text -match '"type"\s*:\s*"(progress|stage)"'){
+    $sent=[WhisperDesktopCtrlBreakNative]::SendBreak([uint32]$group)
+    if(-not $sent){throw "CTRL+BREAK failed: Win32 $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"}
+    break
+   }
+  }
+  Start-Sleep -Milliseconds 100
+ }
+ if(-not $sent){throw "No live progress/stage event within $StartupTimeoutSeconds seconds. See $stdout and $stderr"}
+ if(-not [WhisperDesktopCtrlBreakNative]::Wait($handle,[uint32]($CompletionTimeoutSeconds*1000))){throw "Process did not stop within $CompletionTimeoutSeconds seconds after CTRL+BREAK"}
+ $exit=[WhisperDesktopCtrlBreakNative]::Code($handle)
+}finally{[WhisperDesktopCtrlBreakNative]::Close($handle)}
+$raw=if(Test-Path -LiteralPath $stdout){[IO.File]::ReadAllText($stdout)}else{''}
+$events=@()
+foreach($line in ($raw -split '\r?\n')){if([string]::IsNullOrWhiteSpace($line)){continue};try{$events+=(ConvertFrom-Json -InputObject $line -ErrorAction Stop)}catch{throw "Non-JSON stdout; inspect $stdout"}}
+$results=@($events|Where-Object{$_.type -eq 'result'})
+if($exit -ne 130){throw "Expected exit 130 after CTRL+BREAK; got $exit. See $stdout and $stderr"}
+if($results.Count -ne 1){throw "Expected one result event; found $($results.Count). See $stdout"}
+if($results[0].transcriptPublished){throw 'Cancelled job reported transcriptPublished=true'}
+if(Test-Path -LiteralPath $out){throw 'Cancelled job left a final transcript'}
+$report=[ordered]@{schema=1;engine=$Engine;language=$Language;modelFile=[IO.Path]::GetFileName($model);audioFile=[IO.Path]::GetFileName($audio);processGroupId=$group;controlEvent='CTRL_BREAK_EVENT';signalSent=$sent;processExitCode=$exit;transcriptPublished=[bool]$results[0].transcriptPublished;finalOutputAbsent=$true;jsonEventTypes=@($events|ForEach-Object{$_.type});stdout=$stdout;stderr=$stderr}
+$reportPath=Join-Path $evidence 'headless-cancellation-report.json'
+$report|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $reportPath -Encoding UTF8
+Write-Host 'HEADLESS CTRL+BREAK CANCELLATION PASSED'
+Write-Host "Evidence report: $reportPath"

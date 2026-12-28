@@ -1135,6 +1135,18 @@ jobs:
           }
           Write-Host 'Headless smoke PowerShell script parsed successfully.'
 
+          $cancellationSmokeScript = Join-Path $env:GITHUB_WORKSPACE 'Tools/HeadlessCancellationSmokeTest.ps1'
+          if (-not (Test-Path -LiteralPath $cancellationSmokeScript -PathType Leaf)) { throw "Missing cancellation smoke script: $cancellationSmokeScript" }
+          $cancellationTokens = $null
+          $cancellationParseErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile($cancellationSmokeScript, [ref]$cancellationTokens, [ref]$cancellationParseErrors) | Out-Null
+          if ($cancellationParseErrors.Count -gt 0) {
+            $details = ($cancellationParseErrors | ForEach-Object { $_.Message }) -join '; '
+            throw "Headless cancellation smoke script has syntax errors: $details"
+          }
+          Write-Host 'Headless cancellation smoke PowerShell script parsed successfully.'
+
+
           # Earlier cumulative patch manifests are generated against the event checkout and can
           # already carry later edits to overlapping files. Accept Patch 129 as already covered
           # only when every manifest path exactly matches the branch source; otherwise generate it.
@@ -1190,6 +1202,26 @@ jobs:
             throw 'Legacy CrispASR settings must not be restored as the selected engine.'
           }
           Write-Host 'Verified Patch 129: CrispASR remains dormant until Engine Manager.'
+
+          # Patch 130 adds a real CTRL+BREAK acceptance harness.
+          $patch130Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\130-headless-ctrl-break-smoke.patch'
+          if (-not (Test-Path -LiteralPath $patch130Manifest -PathType Leaf)) { throw "Missing Patch 130 manifest: $patch130Manifest" }
+          $generatedPatch130 = Join-Path $env:RUNNER_TEMP 'patch130-generated.patch'
+          $generationReport130 = Join-Path $evidenceDir 'patch130-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch130Manifest --output $generatedPatch130 --report $generationReport130
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 130 from the exact post-Patch-129 worktree.' }
+          Copy-Item $generatedPatch130 (Join-Path $evidenceDir '130-generated-from-post129.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch130
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 130 does not apply to the clean post-Patch-129 worktree.' }
+          git apply --ignore-whitespace $generatedPatch130
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 130.' }
+          $replayedCancellationScript = Join-Path $buildDir 'Tools/HeadlessCancellationSmokeTest.ps1'
+          if ((Get-FileHash -LiteralPath $replayedCancellationScript -Algorithm SHA256).Hash -ne
+              (Get-FileHash -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Tools/HeadlessCancellationSmokeTest.ps1') -Algorithm SHA256).Hash) {
+            throw 'Patch 130 cancellation smoke script differs after clean replay.'
+          }
+          Write-Host 'Applied and verified Patch 130 real CTRL+BREAK smoke harness.'
+
 
 
 
