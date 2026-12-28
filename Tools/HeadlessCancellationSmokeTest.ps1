@@ -26,7 +26,7 @@ Set-StrictMode -Version Latest
 function Read-SharedText([string]$Path) {
     $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
     try {
-        $reader = New-Object System.IO.StreamReader($stream)
+        $reader = [System.IO.StreamReader]::new($stream)
         try { return $reader.ReadToEnd() }
         finally { $reader.Dispose() }
     }
