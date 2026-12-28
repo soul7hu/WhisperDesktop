@@ -68,16 +68,18 @@ public static class WhisperDesktopCtrlBreakNative {
  [DllImport("kernel32.dll",SetLastError=true)] static extern bool SetConsoleCtrlHandler(IntPtr h,bool add);
  [DllImport("kernel32.dll",SetLastError=true)] static extern uint WaitForSingleObject(IntPtr h,uint ms);
  [DllImport("kernel32.dll",SetLastError=true)] static extern bool GetExitCodeProcess(IntPtr h,out uint code);
- public static uint Launch(string exe,string cmd,string cwd,string stdout,string stderr,out IntPtr process) {
-  process=IntPtr.Zero; SA sa=new SA(); sa.length=Marshal.SizeOf(typeof(SA)); sa.inherit=true;
-  IntPtr o=CreateFile(stdout,0x40000000,3,ref sa,2,0x80,IntPtr.Zero); if(o==new IntPtr(-1))return 0;
-  IntPtr e=CreateFile(stderr,0x40000000,3,ref sa,2,0x80,IntPtr.Zero); if(e==new IntPtr(-1)){CloseHandle(o);return 0;}
-  IntPtr i=CreateFile("NUL",0x80000000,3,ref sa,3,0x80,IntPtr.Zero); if(i==new IntPtr(-1)){CloseHandle(o);CloseHandle(e);return 0;}
+ public static uint Launch(string exe,string cmd,string cwd,string stdout,string stderr,out IntPtr process,out int errorCode) {
+  process=IntPtr.Zero;errorCode=0;SA sa=new SA();sa.length=Marshal.SizeOf(typeof(SA));sa.inherit=true;
+  IntPtr o=CreateFile(stdout,0x40000000,3,ref sa,2,0x80,IntPtr.Zero);if(o==new IntPtr(-1)){errorCode=Marshal.GetLastWin32Error();return 0;}
+  IntPtr e=CreateFile(stderr,0x40000000,3,ref sa,2,0x80,IntPtr.Zero);if(e==new IntPtr(-1)){errorCode=Marshal.GetLastWin32Error();CloseHandle(o);return 0;}
+  IntPtr i=CreateFile("NUL",0x80000000,3,ref sa,3,0x80,IntPtr.Zero);if(i==new IntPtr(-1)){errorCode=Marshal.GetLastWin32Error();CloseHandle(o);CloseHandle(e);return 0;}
   SI si=new SI();si.cb=Marshal.SizeOf(typeof(SI));si.flags=0x100;si.input=i;si.output=o;si.error=e;
   PI pi;bool ok=CreateProcess(exe,new StringBuilder(cmd),IntPtr.Zero,IntPtr.Zero,true,0x200,IntPtr.Zero,cwd,ref si,out pi);
-  int err=ok?0:Marshal.GetLastWin32Error();CloseHandle(i);CloseHandle(o);CloseHandle(e);
-  if(!ok)return (uint)err;CloseHandle(pi.thread);process=pi.process;return pi.pid;
+  if(!ok)errorCode=Marshal.GetLastWin32Error();CloseHandle(i);CloseHandle(o);CloseHandle(e);
+  if(!ok)return 0;CloseHandle(pi.thread);process=pi.process;return pi.pid;
  }
+ [DllImport("kernel32.dll",SetLastError=true)] static extern bool TerminateProcess(IntPtr h,uint code);
+ public static void Terminate(IntPtr h){if(h!=IntPtr.Zero)TerminateProcess(h,0xC000013A);}
  public static bool SendBreak(uint group){if(!SetConsoleCtrlHandler(IntPtr.Zero,true))return false;try{return GenerateConsoleCtrlEvent(1,group);}finally{SetConsoleCtrlHandler(IntPtr.Zero,false);}}
  public static bool Exited(IntPtr h){return WaitForSingleObject(h,0)==0;}
  public static bool Wait(IntPtr h,uint ms){return WaitForSingleObject(h,ms)==0;}
@@ -88,9 +90,9 @@ public static class WhisperDesktopCtrlBreakNative {
 }
 $args=@('--input',$audio,'--output',$out,'--format','srt','--engine',$Engine,'--language',$Language,'--model',$model,'--no-vad','--no-audio-verification')
 $cmd=(Quote-WindowsArgument $exe)+' '+(($args|ForEach-Object{Quote-WindowsArgument $_}) -join ' ')
-$handle=[IntPtr]::Zero
-$group=[WhisperDesktopCtrlBreakNative]::Launch($exe,$cmd,(Split-Path -Parent $exe),$stdout,$stderr,[ref]$handle)
-if($group -eq 0){throw "CreateProcess failed: Win32 $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"}
+$handle=[IntPtr]::Zero;$launchError=0
+$group=[WhisperDesktopCtrlBreakNative]::Launch($exe,$cmd,(Split-Path -Parent $exe),$stdout,$stderr,[ref]$handle,[ref]$launchError)
+if($group -eq 0){throw "CreateProcess failed: Win32 $launchError"}
 $sent=$false;$exit=$null
 try{
  $watch=[Diagnostics.Stopwatch]::StartNew()
@@ -109,7 +111,7 @@ try{
  if(-not $sent){throw "No live progress/stage event within $StartupTimeoutSeconds seconds. See $stdout and $stderr"}
  if(-not [WhisperDesktopCtrlBreakNative]::Wait($handle,[uint32]($CompletionTimeoutSeconds*1000))){throw "Process did not stop within $CompletionTimeoutSeconds seconds after CTRL+BREAK"}
  $exit=[WhisperDesktopCtrlBreakNative]::Code($handle)
-}finally{[WhisperDesktopCtrlBreakNative]::Close($handle)}
+}finally{if($handle -ne [IntPtr]::Zero -and -not [WhisperDesktopCtrlBreakNative]::Exited($handle)){[WhisperDesktopCtrlBreakNative]::Terminate($handle);[void][WhisperDesktopCtrlBreakNative]::Wait($handle,5000)};[WhisperDesktopCtrlBreakNative]::Close($handle)}
 $raw=if(Test-Path -LiteralPath $stdout){[IO.File]::ReadAllText($stdout)}else{''}
 $events=@()
 foreach($line in ($raw -split '\r?\n')){if([string]::IsNullOrWhiteSpace($line)){continue};try{$events+=(ConvertFrom-Json -InputObject $line -ErrorAction Stop)}catch{throw "Non-JSON stdout; inspect $stdout"}}
