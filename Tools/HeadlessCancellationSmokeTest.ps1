@@ -4,8 +4,9 @@
   Sends a real CTRL+BREAK event to a live no-dialog WhisperDesktop job.
 .DESCRIPTION
   Run against a sufficiently long local recording. The target starts in its own
-  console process group; after a progress/segment JSONL event this harness sends
-  CTRL+BREAK and requires exit 130, transcriptPublished=false, and no final SRT.
+  console process group; after an incomplete progress JSONL event this harness
+  waits for a configurable settle interval, verifies the process is still alive,
+  then sends CTRL+BREAK and requires exit 130 and complete output/audit cleanup.
   Model weights are never downloaded or copied.
 #>
 [CmdletBinding()]
@@ -19,7 +20,8 @@ param(
     [ValidatePattern('^[A-Za-z]{2,3}$')][string]$Language='en',
     [string]$EvidenceDirectory=(Join-Path $env:TEMP ('WhisperDesktop-cancel-'+[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))),
     [ValidateRange(30,7200)][int]$StartupTimeoutSeconds=180,
-    [ValidateRange(30,7200)][int]$CompletionTimeoutSeconds=180
+    [ValidateRange(30,7200)][int]$CompletionTimeoutSeconds=180,
+    [ValidateRange(0,30)][int]$ProgressSettleSeconds=3
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -129,14 +131,32 @@ $cmd=(Quote-WindowsArgument $exe)+' '+(($arguments|ForEach-Object{Quote-WindowsA
 $handle=[IntPtr]::Zero;$launchError=0
 $group=[WhisperDesktopCtrlBreakNative]::Launch($exe,$cmd,(Split-Path -Parent $exe),$stdout,$stderr,[ref]$handle,[ref]$launchError)
 if($group -eq 0){throw "CreateProcess failed: Win32 $launchError"}
-$sent=$false;$exit=$null
+$sent=$false;$exit=$null;$progressFractionAtSignal=$null;$processAliveAfterSettle=$false;$signalElapsedSeconds=$null
 try{
  $watch=[Diagnostics.Stopwatch]::StartNew()
  while($watch.Elapsed.TotalSeconds -lt $StartupTimeoutSeconds){
   if([WhisperDesktopCtrlBreakNative]::Exited($handle)){throw "Process exited before live progress; use longer audio. Exit $([WhisperDesktopCtrlBreakNative]::Code($handle))."}
   if(Test-Path -LiteralPath $stdout){
    $text=Read-SharedText $stdout
-   if($text -match '"type"\s*:\s*"(progress|segments)"'){
+   $progressEvent = $null
+   foreach($line in ($text -split '\r?\n')){
+    if([string]::IsNullOrWhiteSpace($line)){continue}
+    try{
+     $candidate=ConvertFrom-Json -InputObject $line -ErrorAction Stop
+     if($candidate.type -eq 'progress' -and $null -ne $candidate.fraction -and [double]$candidate.fraction -lt 1.0){
+      $progressEvent=$candidate
+      break
+     }
+    }catch{}
+   }
+   if($null -ne $progressEvent){
+    $progressFractionAtSignal=[double]$progressEvent.fraction
+    if($ProgressSettleSeconds -gt 0){Start-Sleep -Seconds $ProgressSettleSeconds}
+    $processAliveAfterSettle=-not [WhisperDesktopCtrlBreakNative]::Exited($handle)
+    if(-not $processAliveAfterSettle){
+     throw "Process completed during the $ProgressSettleSeconds-second settle interval after progress fraction $progressFractionAtSignal; use a longer recording."
+    }
+    $signalElapsedSeconds=[Math]::Round($watch.Elapsed.TotalSeconds,2)
     $sent=[WhisperDesktopCtrlBreakNative]::SendBreak([uint32]$group)
     if(-not $sent){throw "CTRL+BREAK failed: Win32 $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"}
     break
@@ -162,7 +182,7 @@ if($stagingArtifacts.Count -gt 0){$names=($stagingArtifacts|ForEach-Object{$_.Na
 $auditPath=$out+'.audit.txt'
 if(Test-Path -LiteralPath $auditPath){throw 'Cancelled job left a published audit sidecar'}
 if(Test-Path -LiteralPath ($auditPath+'.writing')){throw 'Cancelled job left an audit sidecar writing file'}
-$report=[ordered]@{schema=1;engine=$Engine;language=$Language;modelFile=[IO.Path]::GetFileName($model);audioFile=[IO.Path]::GetFileName($audio);processGroupId=$group;controlEvent='CTRL_BREAK_EVENT';signalSent=$sent;processExitCode=$exit;transcriptPublished=[bool]$results[0].transcriptPublished;finalOutputAbsent=$true;stagingArtifactsAbsent=$true;finalAuditAbsent=$true;jsonEventTypes=@($events|ForEach-Object{$_.type});stdout=$stdout;stderr=$stderr}
+$report=[ordered]@{schema=1;engine=$Engine;language=$Language;modelFile=[IO.Path]::GetFileName($model);audioFile=[IO.Path]::GetFileName($audio);processGroupId=$group;controlEvent='CTRL_BREAK_EVENT';signalSent=$sent;progressFractionAtSignal=$progressFractionAtSignal;progressSettleSeconds=$ProgressSettleSeconds;processAliveAfterSettle=$processAliveAfterSettle;signalElapsedSeconds=$signalElapsedSeconds;processExitCode=$exit;transcriptPublished=[bool]$results[0].transcriptPublished;finalOutputAbsent=$true;stagingArtifactsAbsent=$true;finalAuditAbsent=$true;jsonEventTypes=@($events|ForEach-Object{$_.type});stdout=$stdout;stderr=$stderr}
 $reportPath=Join-Path $evidence 'headless-cancellation-report.json'
 $report|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $reportPath -Encoding UTF8
 Write-Host 'HEADLESS CTRL+BREAK CANCELLATION PASSED'
