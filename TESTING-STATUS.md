@@ -1,12 +1,13 @@
 # WhisperDesktop — current testing status
 
-Last reconciled: 2026-12-28 core 92C real-world acceptance
+Last reconciled: 2026-12-28 — CUDA dual-format decision and Patch 134 dispatch isolation
 Repository: soul7hu/WhisperDesktop
 Candidate branch: test/reliability-patches
-Source HEAD validated: 3100d2ce07d6e5d47479f45cc80cc55f342c8c76
-Current docs-only branch tip: b8d66923b7943c96ad1adcb4f4c137ffaf78d0ab
-Latest completed source pair: Reliability #988 (52356697447) + Build Examples #608 (52356697501), exact SHA 3100d2ce07d6e5d47479f45cc80cc55f342c8c76; Windows 33/33, sanitizer 15/15, Build Examples 21/21.
-Previous docs pair: Reliability #989 (52363221610) + Build Examples #609 (52363221694), exact SHA b8d66923b7943c96ad1adcb4f4c137ffaf78d0ab; both passed, Reliability Windows 33/33 and sanitizer 15/15.
+Live branch HEAD: 8323a398626f5776b1be6380d07823c89b76f079 (docs-only descendant)
+Latest implementation candidate: 4a05b4514da331f770db986b1b0136a06d6870ad
+Last paired-CI source checkpoint: 125e5a30a25bf1a23cba8d277af4b922049b51ad
+Latest completed source pair before Patch 134: Reliability #992 (52375440122) + Build Examples #612 (52375440252), exact SHA 125e5a30a25bf1a23cba8d277af4b922049b51ad; both passed.
+Patch 134 source and replay changes are newer and unvalidated; no CI was triggered because VAD packaging still downloads the pinned ONNX asset.
 Clean-build baseline: 080e7e1037a3e5d322adf462a57e1cfe57c4da1f (pinned; do not rebase automatically). Master and tag v1.0.0 remain untouched; this branch is a test candidate, not a stable release.
 
 This branch is a **test candidate**, not a stable release.
