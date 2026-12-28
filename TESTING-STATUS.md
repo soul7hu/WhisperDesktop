@@ -3417,3 +3417,23 @@ Local VAD evidence: an already-packaged `silero_vad.onnx` exists in the user's c
 
 
 This confirms the existing llama.cpp CUDA runtime can initialize and enumerate the GPU. It does not validate Whisper CUDA execution, the pinned whisper.cpp GGML ABI, or model transcription. No CUDA/model downloads were performed.
+
+
+
+## 2026-12-28 — CUDA dual-format scope and validation status
+
+**Decision:** CUDA is targeted for both classic whisper.cpp/GGML `.bin` and transcribe.cpp/GGUF on Windows x64, alongside the existing Vulkan variants. Three engine families / five concrete variants; Auto Vulkan remains a policy. This is an approved roadmap target, not a claim of current support.
+
+**Current implementation facts at branch checkpoint 8b035a770cae5894a4b68e0653755f0701140626:**
+- UI and CLI expose classic whisper.cpp CUDA (GGML) only.
+- `EngineBackend::supports` currently allows whisper.cpp CUDA on Windows, but transcribe.cpp CUDA only on Linux.
+- Runtime preflight resolves the selected classic CUDA executable and recursively checks static/delay PE imports, x64 layout, driver API and device availability.
+- `VulkanJobExecutor` intentionally returns unsupported after CUDA preflight and before Vulkan parsing/audio preparation. `VulkanChunkRunner` returns `E_NOTIMPL` before workspace/journal creation for CUDA.
+- `EngineJobHost` currently routes `whisperCppCuda` to the Vulkan-named `runVulkan` service. This is an architectural seam to fix first; it is not evidence that CUDA uses Vulkan parsing.
+- Resolver does not discover arbitrary dynamic `LoadLibrary` plugins. Any CUDA backend plugin must be an explicit dependency root with recursively resolved imports and a stable fingerprint.
+- The user's existing llama.cpp runtime bundle enumerated the RTX 3050 Ti successfully with no model loaded. This does not prove Whisper CUDA compatibility or inference.
+- Pinned transcribe.cpp commit `fcdf11ce393741db1bf7a84c9d3b6d74c6684866` documents `TRANSCRIBE_CUDA` as Linux + NVCC. Windows GGUF CUDA requires a reviewed upstream/build feasibility or port; keep Windows readiness false until proven.
+- No CUDA executable is packaged. No CUDA or Whisper model downloads are permitted. A complete Toolkit is a source-build requirement, not a universal runtime requirement.
+- Runtime Silero VAD lookup remains the bundled `<exe-dir>\\silero_vad.onnx`.
+
+**Validation gate:** Separate command/device/result protocols; no Vulkan parser reuse; x64/runtime/plugin dependency closure; real inference on the intended model format; cancellation and output transaction safety; backend-specific chunk journal fingerprint; exact-SHA Reliability + Build Examples pair and package verification. CI remains paused until the existing VAD packaging download is reconciled with the user's no-download requirement.
