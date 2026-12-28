@@ -1282,15 +1282,40 @@ jobs:
           # Patch 131 removes the last first-class CrispASR entry point from the model screen.
           $patch131Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\131-disable-legacy-crispasr-model-screen.patch'
           if (-not (Test-Path -LiteralPath $patch131Manifest -PathType Leaf)) { throw "Missing Patch 131 manifest: $patch131Manifest" }
-          $generatedPatch131 = Join-Path $env:RUNNER_TEMP 'patch131-generated.patch'
-          $generationReport131 = Join-Path $evidenceDir 'patch131-generation-report.json'
-          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch131Manifest --output $generatedPatch131 --report $generationReport131
-          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 131 from the exact post-Patch-130 worktree.' }
-          Copy-Item $generatedPatch131 (Join-Path $evidenceDir '131-generated-from-post130.patch') -Force
-          git apply --ignore-whitespace --check $generatedPatch131
-          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 131 does not apply to the clean post-Patch-130 worktree.' }
-          git apply --ignore-whitespace $generatedPatch131
-          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 131.' }
+          $patch131Paths = @(Get-Content -LiteralPath $patch131Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/(.+)$') {
+              if ($Matches[1] -ne $Matches[2]) { throw "Patch 131 contains a rename or unsafe path: $_" }
+              $Matches[1]
+            }
+          })
+          if ($patch131Paths.Count -eq 0) { throw 'Patch 131 manifest contains no source paths.' }
+          $patch131AlreadyCovered = $true
+          foreach ($relative in $patch131Paths) {
+            $basePath = Join-Path $buildDir $relative
+            $targetPath = Join-Path $env:GITHUB_WORKSPACE $relative
+            $baseExists = Test-Path -LiteralPath $basePath -PathType Leaf
+            $targetExists = Test-Path -LiteralPath $targetPath -PathType Leaf
+            if ($baseExists -ne $targetExists) { $patch131AlreadyCovered = $false; break }
+            if (-not $baseExists) { throw "Patch 131 path is missing from both replay and event trees: $relative" }
+            $baseHash = (Get-FileHash -LiteralPath $basePath -Algorithm SHA256).Hash
+            $targetHash = (Get-FileHash -LiteralPath $targetPath -Algorithm SHA256).Hash
+            if ($baseHash -ne $targetHash) { $patch131AlreadyCovered = $false; break }
+          }
+          if ($patch131AlreadyCovered) {
+            Write-Host 'Patch 131 is already fully represented by earlier cumulative patch replay; exact path hashes match the event checkout.'
+            Set-Content -LiteralPath (Join-Path $evidenceDir '131-already-covered-by-earlier-patch.txt') -Value ($patch131Paths -join "`n") -Encoding UTF8
+          }
+          else {
+            $generatedPatch131 = Join-Path $env:RUNNER_TEMP 'patch131-generated.patch'
+            $generationReport131 = Join-Path $evidenceDir 'patch131-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch131Manifest --output $generatedPatch131 --report $generationReport131
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 131 from the exact post-Patch-130 worktree.' }
+            Copy-Item $generatedPatch131 (Join-Path $evidenceDir '131-generated-from-post130.patch') -Force
+            git apply --ignore-whitespace --check $generatedPatch131
+            if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 131 does not apply to the clean post-Patch-130 worktree.' }
+            git apply --ignore-whitespace $generatedPatch131
+            if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 131.' }
+          }
           foreach ($relative in @(
             'Examples/WhisperDesktop/LoadModelDlg.cpp',
             'Examples/WhisperDesktop/ManagementLayer.h',
