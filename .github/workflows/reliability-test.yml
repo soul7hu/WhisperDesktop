@@ -1145,6 +1145,7 @@ jobs:
             throw "Headless cancellation smoke script has syntax errors: $details"
           }
           Write-Host 'Headless cancellation smoke PowerShell script parsed successfully.'
+          & $cancellationSmokeScript -ValidateOnly
 
 
           # Earlier cumulative patch manifests are generated against the event checkout and can
