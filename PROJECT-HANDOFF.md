@@ -1259,3 +1259,15 @@ The core real-world headless acceptance gates are now demonstrated on the curren
 - CUDA execution is not enabled. The standard package still has only the three approved engines and no `cuda/whisper-cli.exe`. CUDA preflight fails closed before Vulkan parsing and CPU fallback; no CUDA chunk workspace/journal is created.
 - Build Examples #612 succeeded on source SHA 125e5a3. Reliability #992 completed successfully: patch replay, ATL smoke test (including folder-layout test), whisper.cpp Vulkan build, transcribe.cpp Vulkan build and --help smoke test, plus portable ASan/UBSan all passed.
 - Next: obtain the exact CUDA folder path and verify whether it contains `nvcc.exe`, `include/cuda_runtime.h` and x64 import libraries. If it is runtime-only, it can satisfy execution DLL loading but cannot compile the CUDA CLI. Also obtain/locate the existing app folder containing `silero_vad.onnx` if CI must become fully no-download.
+
+## Resume update — 2026-12-28: verified local CUDA bundle
+
+Local CUDA directory supplied by user: `C:\Users\HU\Documents\Ai\llama-b13717-bin-win-cuda-12.4-x64`.
+
+Read-only inventory:
+- Present: CUDA 12 runtime DLLs (`cudart64_12.dll`, `cublas64_12.dll`, `cublasLt64_12.dll`), prebuilt `ggml-cuda.dll` (798 MB), and llama.cpp CLI tools.
+- Missing: NVCC, PTX assembler, CUDA headers, CUDA import libraries and Compute Sanitizer.
+- This is a runtime/prebuilt llama.cpp bundle, not a complete CUDA development toolkit. No model was loaded or downloaded. Do not touch the unrelated GGUF model in this folder.
+- Pending harmless verification: run existing `llama-cli.exe --version` and `--list-devices` only.
+
+Engineering consequence: current resolver parses static/delay PE imports, not arbitrary `LoadLibrary` plugin discovery. The `ggml-cuda.dll` in the user's llama.cpp bundle is not automatically reusable by whisper.cpp: exact GGML ABI/build compatibility must be proved. If Whisper CUDA uses dynamic GGML backend loading, add explicit plugin-root inspection and fingerprinting before execution; do not broaden PATH to the full 1.4 GB+ folder. Keep current CUDA path fail-closed. A separate local compiler installation may exist elsewhere, but has not been searched or established.

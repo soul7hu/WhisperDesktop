@@ -3084,3 +3084,15 @@ Reliability run #992 completed successfully on source SHA 125e5a3. The Windows j
 
 ### Build constraint
 A runtime DLL folder is not necessarily a CUDA compiler installation. A local CUDA CLI build needs `nvcc`, CUDA headers/import libraries and the pinned whisper.cpp source configured with `GGML_CUDA=ON`; use architecture 86 for the RTX 3050 Ti. No CUDA toolkit download is permitted. The exact path and compiler contents of the user's 1.4 GB folder remain unverified.
+
+## 2026-12-28 — Actual local CUDA bundle and resolver boundary
+
+The user-provided local folder is `C:\Users\HU\Documents\Ai\llama-b13717-bin-win-cuda-12.4-x64`. A read-only recursive PowerShell inventory confirmed:
+- Present: `cudart64_12.dll`, `cublas64_12.dll`, `cublasLt64_12.dll`, `ggml-cuda.dll` (798 MB), and llama.cpp prebuilt tools including `llama-cli.exe`.
+- Absent: `nvcc.exe`, `ptxas.exe`, `cuda_runtime.h`, `cublas_v2.h`, `cudart.lib`, `cublas.lib`, `nvrtc.lib`, `nvJitLink.lib`, and Compute Sanitizer.
+- Therefore the folder is a runtime/prebuilt bundle, not a CUDA SDK. It is not sufficient evidence that the pinned whisper.cpp CUDA CLI can be compiled locally. Do not download the missing compiler/toolkit files.
+- The folder contains an unrelated GGUF model. Do not use it for Whisper or load it during CUDA checks.
+
+Important newly confirmed resolver gap: `CudaRuntimeResolver::inspectPe` follows PE static imports and delay imports only. Its own comment acknowledges dynamic loads are outside the allowlist. The supplied bundle includes `ggml-cuda.dll`, which is commonly a dynamically discovered GGML backend plugin in plugin-enabled llama.cpp builds. Do not assume it is used by the pinned whisper.cpp build, or that its GGML backend ABI matches. If the eventual CUDA Whisper executable dynamically loads a backend plugin, the resolver must accept that plugin as an explicit, trusted dependency root, recursively inspect its imports, include its resolved paths in the child search path, and fingerprint the plugin plus transitive dependencies. Alternatively, prove the Whisper executable statically links its CUDA backend and has no runtime plugin load. Never blindly add the entire CUDA folder to PATH or load every DLL.
+
+The user has been asked to run only `llama-cli.exe --version` and `llama-cli.exe --list-devices` from this folder. This is a no-model, no-download test; result is pending.

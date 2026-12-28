@@ -3402,3 +3402,15 @@ The core real-world headless acceptance gates are now demonstrated on the curren
   3. A recursive root with no `bin`.
 - The test passed in Reliability #992's ATL smoke-test step.
 - This validates folder selection only. It does not prove a CUDA executable exists, that all real runtime dependencies resolve, or that GPU inference runs. No CUDA CLI binary is packaged, so end-to-end CUDA execution remains untested and intentionally disabled.
+
+## 2026-12-28 — Local CUDA bundle audit
+
+User-supplied folder inventory completed without modifying files or downloading anything.
+
+Present: `cudart64_12.dll`, `cublas64_12.dll`, `cublasLt64_12.dll`, prebuilt `ggml-cuda.dll` (798,257,152 bytes), and `llama-cli.exe` plus other llama.cpp tools.
+
+Absent: `nvcc.exe`, `ptxas.exe`, `cuda_runtime.h`, `cublas_v2.h`, `cudart.lib`, `cublas.lib`, `nvrtc.lib`, `nvJitLink.lib`, `compute-sanitizer.exe`. This is a runtime/prebuilt bundle, not a development toolkit; do not download missing components. A local `llama-cli --version` / `--list-devices` check is pending and must not load a model.
+
+The bundled `ggml-cuda.dll` is not proven compatible with pinned whisper.cpp GGML ABI. Current `CudaRuntimeResolver` follows static/delay PE imports only; dynamic backend plugins require explicit dependency roots and fingerprints. CUDA Whisper execution remains disabled until this is addressed and a dedicated compatible CUDA CLI/adapter is available.
+
+Local VAD evidence: an already-packaged `silero_vad.onnx` exists in the user's current release folder, size 2,327,524 bytes, SHA-256 `1A153A22F4509E292A94E67D6F9B85E8DEB25B4988682B7E174C65279D8788E3`. Runtime already resolves it beside the application executable. CI currently downloads this same pinned model during packaging; a no-model-download CI fix still requires placing this existing local asset into a source-controlled project path (or otherwise making it available to the workflow). Do not trigger new CI runs until the asset source is reconciled.

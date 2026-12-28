@@ -1529,3 +1529,27 @@ The core real-world headless acceptance gates are now demonstrated on the curren
 - Build Examples run #612 succeeded; its package verification step passed. The package contained the three approved executables and the single bundled VAD file, with no CUDA executable or Whisper model weights.
 - Reliability run #992: patch replay/source parity, ATL module/CComObject smoke test (including the new CUDA folder-layout test), and portable ASan/UBSan passed. Reliability run #992 subsequently completed successfully; the final isolated transcribe.cpp Vulkan CLI build and its --help smoke test passed.
 - Previous baseline Reliability #991 and Build Examples #611 passed on source checkpoint `cac884c668918bf239b741a9a6328cbde7b79200`.
+
+## 2026-12-28 — User's local CUDA bundle inventory (read-only)
+
+The user supplied and inventoried the existing local folder `C:\Users\HU\Documents\Ai\llama-b13717-bin-win-cuda-12.4-x64`. Do not download models, CUDA Toolkit files, CUDA DLLs or replacement components.
+
+Confirmed in the folder:
+- CUDA runtime: `cudart64_12.dll`, `cublas64_12.dll`, `cublasLt64_12.dll`.
+- Prebuilt GGML CUDA backend: `ggml-cuda.dll` (798,257,152 bytes).
+- Prebuilt llama.cpp executables including `llama-cli.exe`.
+- The folder is a 57-file bundle, approximately 5.01 GB total; it also contains a large unrelated GGUF model. Never load, copy, inspect or use that model for Whisper work.
+
+Not present in the recursive inventory:
+- `nvcc.exe`, `ptxas.exe`, `compute-sanitizer.exe`.
+- CUDA headers `cuda_runtime.h`, `cublas_v2.h`.
+- Import libraries `cudart.lib`, `cublas.lib`, `nvrtc.lib`, `nvJitLink.lib`.
+
+Conclusion: this is a CUDA runtime + prebuilt llama.cpp distribution, not a CUDA development toolkit. It can supply runtime DLLs for an already-built compatible CUDA Whisper executable, but it cannot compile a new CUDA backend by itself. A no-download local `llama-cli.exe --version` and `--list-devices` check has been requested; result is pending.
+
+Compatibility warning: do not assume the bundled `ggml-cuda.dll` can be loaded by the pinned whisper.cpp executable. It belongs to a separate llama.cpp/ggml build and must match the exact GGML backend ABI/build configuration. If the eventual Whisper executable uses dynamic GGML backend loading, `ggml-cuda.dll` is a dynamic-load root that the current PE static/delay-import-only resolver will not discover automatically. The future CUDA resolver must explicitly model and fingerprint every dynamically loaded backend plugin and its transitive dependencies, or the Whisper build must use a documented static CUDA linkage strategy.
+
+Next:
+1. Collect the requested version/device-list output from the existing `llama-cli.exe` without loading a model.
+2. Do not try to build CUDA from this bundle; first verify whether a separate CUDA compiler/toolkit already exists locally (without installing anything).
+3. Keep CUDA execution fail-closed until a compatible `cuda/whisper-cli.exe`, dedicated CUDA request/command/result adapter, and dynamic-plugin dependency closure are verified.
