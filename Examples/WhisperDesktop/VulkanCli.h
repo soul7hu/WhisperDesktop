@@ -72,6 +72,8 @@ namespace WhisperDesktop { namespace VulkanCli
 	struct Options
 	{
 		std::wstring executable, model, input, outputPrefix;
+		// Only the recursively resolved CUDA DLL dependency directories are passed to the child.
+		std::wstring dllSearchPath;
 		std::wstring batchList = L"input.list";
 		std::string language = "auto";
 		bool translate = false;

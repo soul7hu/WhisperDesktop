@@ -31,7 +31,8 @@ namespace WhisperDesktop { namespace TranscribeCppVulkanEngine
 		{
 			const std::wstring command = VulkanCli::batchCommand( request.options );
 			result.processCode = services.runProcess(
-				command, request.workingDirectory, cancellation, result.exitCode,
+				command, request.workingDirectory, request.options.dllSearchPath,
+					cancellation, result.exitCode,
 				[&]( const std::string& line )
 				{
 					if( line.empty() || line.front() != '{' )

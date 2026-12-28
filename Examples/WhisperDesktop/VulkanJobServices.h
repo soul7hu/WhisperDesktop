@@ -50,7 +50,7 @@ namespace WhisperDesktop
 		CAtlFile* transcriptFile_ = nullptr;
 		static std::int32_t runProcess(
 			const std::wstring& command, const std::wstring& directory,
-			const CancellationToken& cancellation, std::uint32_t& childExitCode,
+			const std::wstring& dllSearchPath, const CancellationToken& cancellation, std::uint32_t& childExitCode,
 			const VulkanEngineProcess::LineHandler& onLine ) noexcept
 		{
 			const std::atomic<bool>* cancelFlag = cancellation.nativeFlag();
@@ -59,7 +59,7 @@ namespace WhisperDesktop
 			{
 				DWORD nativeExitCode = 0;
 				const HRESULT hr = ExternalProcess::runHiddenProcess(
-					command, directory.c_str(), *cancelFlag, nativeExitCode, onLine );
+					command, directory.c_str(), *cancelFlag, nativeExitCode, onLine, INFINITE, dllSearchPath );
 				childExitCode = static_cast<std::uint32_t>( nativeExitCode );
 				return static_cast<std::int32_t>( hr );
 			}

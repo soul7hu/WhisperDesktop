@@ -7,6 +7,8 @@
 #include <atomic>
 #include <cstddef>
 #include <string>
+#include <vector>
+#include <cwchar>
 
 namespace WhisperDesktop { namespace ExternalProcess
 {
@@ -33,13 +35,66 @@ namespace WhisperDesktop { namespace ExternalProcess
 		}
 	};
 
+	inline bool buildRestrictedEnvironmentBlock( const std::wstring& dllSearchPath,
+	std::vector<wchar_t>& block )
+	{
+		LPWCH raw = GetEnvironmentStringsW();
+		if( raw == nullptr ) return false;
+		std::vector<std::wstring> entries;
+		for( const wchar_t* item = raw; *item; item += wcslen( item ) + 1 )
+		{
+			std::wstring entry( item );
+			const std::size_t equal = entry.find( L'=' );
+			const std::size_t keyStart = !entry.empty() && entry[0] == L'=' ? 1u : 0u;
+			const std::size_t keyEnd = entry.find( L'=', keyStart );
+			if( keyEnd != std::wstring::npos &&
+				_wcsicmp( entry.substr( keyStart, keyEnd - keyStart ).c_str(), L"PATH" ) == 0 )
+				continue;
+			entries.push_back( std::move( entry ) );
+		}
+		FreeEnvironmentStringsW( raw );
+
+		std::wstring restrictedPath = dllSearchPath;
+		wchar_t systemPath[ 32768 ]{}, windowsPath[ 32768 ]{};
+		const UINT systemLength = GetSystemDirectoryW( systemPath, static_cast<UINT>( std::size( systemPath ) ) );
+		const UINT windowsLength = GetWindowsDirectoryW( windowsPath, static_cast<UINT>( std::size( windowsPath ) ) );
+		if( systemLength == 0 || systemLength >= std::size( systemPath ) ||
+			windowsLength == 0 || windowsLength >= std::size( windowsPath ) )
+			return false;
+		auto appendPath = [&]( const std::wstring& value )
+		{
+			if( value.empty() ) return;
+			if( !restrictedPath.empty() ) restrictedPath.push_back( L';' );
+			restrictedPath += value;
+		};
+		appendPath( systemPath );
+		appendPath( windowsPath );
+		entries.push_back( L"PATH=" + restrictedPath );
+		auto key = []( const std::wstring& entry )
+		{
+			const std::size_t start = !entry.empty() && entry[0] == L'=' ? 1u : 0u;
+			const std::size_t end = entry.find( L'=', start );
+			return entry.substr( start, end == std::wstring::npos ? std::wstring::npos : end - start );
+		};
+		std::sort( entries.begin(), entries.end(), [&]( const auto& a, const auto& b )
+			{ return _wcsicmp( key( a ).c_str(), key( b ).c_str() ) < 0; } );
+		block.clear();
+		for( const auto& entry : entries )
+		{
+			block.insert( block.end(), entry.begin(), entry.end() );
+			block.push_back( L'\\0' );
+		}
+		block.push_back( L'\\0' );
+		return true;
+	}
+
 	// Runs a console program without a window and passes each output line to the callback.
 	// Returning false from the callback, or requesting cancellation, stops the child.
 	// Returns S_FALSE for a stopped child and S_OK when the process exits normally.
 	template<class OnLine>
 	HRESULT runHiddenProcess( const std::wstring& commandLine, const wchar_t* directory,
 		const std::atomic<bool>& cancel, DWORD& exitCode, OnLine&& onLine,
-		DWORD timeoutMs = INFINITE )
+		DWORD timeoutMs = INFINITE, const std::wstring& dllSearchPath = L"" )
 	{
 		exitCode = 0;
 		ScopedHandle job( CreateJobObjectW( nullptr, nullptr ) );
@@ -74,8 +129,18 @@ namespace WhisperDesktop { namespace ExternalProcess
 
 		PROCESS_INFORMATION pi{};
 		std::wstring command = commandLine;
+		std::vector<wchar_t> environmentBlock;
+		LPVOID environment = nullptr;
+		DWORD creationFlags = CREATE_NO_WINDOW | CREATE_SUSPENDED;
+		if( !dllSearchPath.empty() )
+		{
+			if( !buildRestrictedEnvironmentBlock( dllSearchPath, environmentBlock ) )
+				return HRESULT_FROM_WIN32( GetLastError() == ERROR_SUCCESS ? ERROR_INVALID_DATA : GetLastError() );
+			environment = environmentBlock.data();
+			creationFlags |= CREATE_UNICODE_ENVIRONMENT;
+		}
 		if( !CreateProcessW( nullptr, command.data(), nullptr, nullptr, TRUE,
-			CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, directory, &si, &pi ) )
+			creationFlags, environment, directory, &si, &pi ) )
 			return HRESULT_FROM_WIN32( GetLastError() );
 		ScopedHandle process( pi.hProcess ), mainThread( pi.hThread );
 

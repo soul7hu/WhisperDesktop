@@ -15,6 +15,7 @@ namespace WhisperDesktop { namespace VulkanEngineProcess
 	using ProcessRunner = std::function<std::int32_t(
 		const std::wstring& commandLine,
 		const std::wstring& workingDirectory,
+		const std::wstring& dllSearchPath,
 		const CancellationToken& cancellation,
 		std::uint32_t& exitCode,
 		const LineHandler& onLine )>;

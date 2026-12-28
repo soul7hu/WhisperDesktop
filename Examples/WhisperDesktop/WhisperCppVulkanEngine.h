@@ -38,7 +38,8 @@ namespace WhisperDesktop { namespace ClassicVulkanEngine
 			{
 				const std::wstring command = VulkanCli::buildCommandLine( request.options );
 				result.processCode = services.runProcess(
-					command, request.workingDirectory, cancellation, result.exitCode,
+					command, request.workingDirectory, request.options.dllSearchPath,
+					cancellation, result.exitCode,
 					[&]( const std::string& line )
 					{
 						return processOutput.consumeLine(

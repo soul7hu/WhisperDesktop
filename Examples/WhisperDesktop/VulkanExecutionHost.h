@@ -161,7 +161,7 @@ namespace WhisperDesktop
 						chunkRequest.overlapTicks = request.overlapTicks;
 
 						auto runChunkProcess = [&]( const std::wstring& command, const std::wstring& directory,
-							const VulkanCli::Options&, bool, const std::atomic<bool>&, DWORD& childExitCode,
+							const VulkanCli::Options& chunkOptions, bool, const std::atomic<bool>&, DWORD& childExitCode,
 							const VulkanEngineProcess::LineHandler& onLine ) -> HRESULT
 						{
 							if( !services.runProcess ) return E_POINTER;
@@ -169,7 +169,7 @@ namespace WhisperDesktop
 							// Use the original job token: the chunk runner's atomic reference
 							// is the same flag, but it is intentionally exposed as const.
 							const std::int32_t code = services.runProcess(
-								command, directory, cancellation, childCode, onLine );
+								command, directory, chunkOptions.dllSearchPath, cancellation, childCode, onLine );
 							childExitCode = static_cast<DWORD>( childCode );
 							return static_cast<HRESULT>( code );
 						};
