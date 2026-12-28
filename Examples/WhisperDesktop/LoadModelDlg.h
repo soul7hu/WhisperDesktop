@@ -10,6 +10,7 @@ class LoadModelDlg:
 {
 	AppState& appState;
 	bool crispAsrOnly = false;
+	WhisperDesktop::EngineChoice selectedEngineChoice = WhisperDesktop::EngineChoice::BuiltinWhisper;
 public:
 	static constexpr UINT IDD = IDD_OPEN_MODEL;
 	static constexpr UINT WM_CALLBACK_STATUS = WM_APP + 1;

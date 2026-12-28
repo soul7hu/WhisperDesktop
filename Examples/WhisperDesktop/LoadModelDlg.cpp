@@ -119,6 +119,30 @@ void showCrispAsrOptions( AppState& state, HWND owner )
 
 constexpr int progressMaxInteger = 1024 * 8;
 
+static WhisperDesktop::EngineChoice loadScreenEngineChoice( int selection ) noexcept
+{
+	switch( selection )
+	{
+	case 1: return WhisperDesktop::EngineChoice::WhisperCppVulkan;
+	case 2: return WhisperDesktop::EngineChoice::TranscribeCppVulkan;
+	case 3: return WhisperDesktop::EngineChoice::WhisperCppCuda;
+	case 0:
+	default: return WhisperDesktop::EngineChoice::BuiltinWhisper;
+	}
+}
+
+static int loadScreenEngineSelection( std::uint32_t choice ) noexcept
+{
+	switch( static_cast<WhisperDesktop::EngineChoice>( choice ) )
+	{
+	case WhisperDesktop::EngineChoice::WhisperCppVulkan: return 1;
+	case WhisperDesktop::EngineChoice::TranscribeCppVulkan: return 2;
+	case WhisperDesktop::EngineChoice::WhisperCppCuda: return 3;
+	case WhisperDesktop::EngineChoice::BuiltinWhisper:
+	default: return 0;
+	}
+}
+
 HRESULT LoadModelDlg::show()
 {
 	auto res = DoModal( nullptr );
@@ -146,7 +170,10 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 	DoDataExchange( false );
 	cbConsole.initialize( m_hWnd, IDC_CONSOLE, appState );
 	implPopulateCombobox( cbModelType, appState.source.impl );
-	engineSelector.AddString( L"WhisperDesktop (built-in)" );
+	engineSelector.AddString( L"Built-in Whisper" );
+	engineSelector.AddString( L"classic whisper.cpp Vulkan (GGML)" );
+	engineSelector.AddString( L"transcribe.cpp Vulkan (GGUF)" );
+	engineSelector.AddString( L"classic whisper.cpp CUDA (GGML)" );
 	// Legacy CrispASR settings must never restore a selectable first-class engine.
 	const std::uint32_t savedEngineChoice = appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu );
 	if( !WhisperDesktop::isWhisperEngineChoiceValue( savedEngineChoice ) )
@@ -159,14 +186,11 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 	}
 	appState.dwordStore( L"transcribeEngine", 0u );
 	crispAsrOnly = false;
-	engineSelector.SetCurSel( 0 );
-	static const wchar_t* backends[] = {
-		L"auto", L"parakeet", L"whisper", L"thewhisper", L"quds", L"canary", L"qwen3",
-		L"voxtral", L"cohere", L"granite", L"funasr", L"fun-asr-mlt-nano"
-	};
-	CString backend = appState.stringLoad( L"crispAsrBackend" );
-	if( backend.IsEmpty() ) backend = L"parakeet";
-	crispPopulateCombo( m_hWnd, IDC_LOAD_BACKEND, backends, _countof( backends ), backend );
+	engineSelector.SetCurSel( loadScreenEngineSelection(
+		appState.dwordLoad( L"transcriptionEngineChoice", 0u ) ) );
+	crispBackendSelector.ShowWindow( SW_HIDE );
+	crispOptionsButton.ShowWindow( SW_HIDE );
+	::ShowWindow( GetDlgItem( IDC_LOAD_BACKEND_LABEL ), SW_HIDE );
 	HRESULT hr = work.create( this );
 	if( FAILED( hr ) )
 	{
@@ -177,8 +201,8 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 	}
 	editorsWindows = {
 		engineSelector, modelPath, GetDlgItem( IDC_BROWSE ), cbModelType,
-		GetDlgItem( IDC_MODEL_ADV ), GetDlgItem( IDC_MODEL_MANAGER ), crispBackendSelector, crispOptionsButton,
-		GetDlgItem( IDC_LOAD_BACKEND_LABEL ), GetDlgItem( IDC_MODEL_HINT ),
+		GetDlgItem( IDC_MODEL_ADV ), GetDlgItem( IDC_MODEL_MANAGER ),
+		GetDlgItem( IDC_MODEL_HINT ),
 		GetDlgItem( IDC_MODEL_PATH_LABEL ), GetDlgItem( IDC_MODEL_IMPL_LABEL ),
 		GetDlgItem( IDC_HYPERLINKS ), GetDlgItem( IDOK ), GetDlgItem( IDCANCEL )
 	};
@@ -257,45 +281,20 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 {
 	modelPath.GetWindowText( path );
 	path.Trim();
-	crispAsrOnly = engineSelector.GetCurSel() == 1;
-	if( crispAsrOnly )
-	{
-		CString backend;
-		crispBackendSelector.GetWindowText( backend );
-		if( backend.IsEmpty() ) backend = L"parakeet";
-		if( path.IsEmpty() || path.CompareNoCase( L"auto" ) == 0 )
-		{
-			if( appState.dwordLoad( L"crispAsrAutoDownload", 0u ) == 0u )
-				return validationError( L"Select a local model or enable automatic model downloads in CrispASR options." );
-			appState.stringStore( L"crispAsrModel", L"auto" );
-		}
-		else
-		{
-			const CString extension = ::PathFindExtension( path );
-			if( backend.CompareNoCase( L"whisper" ) == 0 && extension.CompareNoCase( L".gguf" ) == 0 )
-				return validationError( L"The standard Whisper backend expects a legacy Whisper GGML .bin model. This GGUF file cannot be loaded by that backend. Choose Auto or a matching GGUF backend if the model family is supported." );
-			if( backend.CompareNoCase( L"thewhisper" ) == 0 && extension.CompareNoCase( L".gguf" ) != 0 )
-				return validationError( L"TheWhisper requires a GGUF model. For auto-download, leave the model path blank; for a local model, choose TheStageAI/thewhisper-large-v3-turbo." );
-			CAtlFile file;
-			HRESULT hr = file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING );
-			if( FAILED( hr ) )
-				return validationError( L"Unable to open the CrispASR model file", hr );
-			appState.stringStore( L"crispAsrModel", path );
-		}
-		appState.stringStore( L"crispAsrBackend", backend );
-		const auto transition = WhisperDesktop::planEngineChoiceTransition(
-			appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu ),
-			appState.dwordLoad( L"lastWhisperEngineChoice", 0xFFFFFFFFu ),
-			WhisperDesktop::EngineChoice::CrispAsr,
-			appState.dwordLoad( L"vulkanEngineEnabled", 0u ) != 0u );
-		appState.dwordStore( L"transcribeEngine", transition.transcribeEngineEnabled ? 1u : 0u );
-		appState.dwordStore( L"lastWhisperEngineChoice", transition.lastWhisperChoice );
-		appState.dwordStore( L"transcriptionEngineChoice", transition.selectedChoice );
-		EndDialog( IDOK );
-		return 0;
-	}
+	crispAsrOnly = false;
+	selectedEngineChoice = loadScreenEngineChoice( engineSelector.GetCurSel() );
 	if( path.GetLength() <= 0 )
 		return validationError( L"Please select a Whisper model file (.bin or .gguf)" );
+	{
+		const CString extension = ::PathFindExtension( path );
+		if( ( selectedEngineChoice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
+			selectedEngineChoice == WhisperDesktop::EngineChoice::WhisperCppCuda ) &&
+			extension.CompareNoCase( L".bin" ) != 0 )
+			return validationError( L"classic whisper.cpp requires a GGML .bin model." );
+		if( selectedEngineChoice == WhisperDesktop::EngineChoice::TranscribeCppVulkan &&
+			extension.CompareNoCase( L".gguf" ) != 0 )
+			return validationError( L"transcribe.cpp requires a GGUF model." );
+	}
 	{
 		CAtlFile file;
 		HRESULT hr = file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING );
@@ -392,15 +391,15 @@ LRESULT LoadModelDlg::OnCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHand
 
 	appState.source.path = path;
 	appState.source.impl = impl;
+	const auto transition = WhisperDesktop::planEngineChoiceTransition(
+		appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu ),
+		appState.dwordLoad( L"lastWhisperEngineChoice", 0xFFFFFFFFu ),
+		selectedEngineChoice, appState.dwordLoad( L"vulkanEngineEnabled", 0u ) != 0u );
 	appState.dwordStore( L"transcribeEngine", 0u );
-	if( appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu ) ==
-		static_cast<uint32_t>( WhisperDesktop::EngineChoice::CrispAsr ) )
-	{
-		const auto restoredChoice = WhisperDesktop::restoreWhisperEngineChoiceAfterCrispAsr(
-			appState.dwordLoad( L"lastWhisperEngineChoice", 0xFFFFFFFFu ),
-			appState.dwordLoad( L"vulkanEngineEnabled", 0u ) != 0u );
-		appState.dwordStore( L"transcriptionEngineChoice", restoredChoice );
-	}
+	appState.dwordStore( L"lastWhisperEngineChoice", transition.lastWhisperChoice );
+	appState.dwordStore( L"transcriptionEngineChoice", transition.selectedChoice );
+	if( transition.updateLegacyVulkanEnabled )
+		appState.dwordStore( L"vulkanEngineEnabled", transition.legacyVulkanEnabled ? 1u : 0u );
 	appState.saveModelSource();
 
 	EndDialog( IDOK );
@@ -464,32 +463,34 @@ LRESULT LoadModelDlg::OnBackendChange( UINT, INT, HWND, BOOL& )
 
 void LoadModelDlg::updateEngineControls()
 {
-	crispAsrOnly = engineSelector.GetCurSel() == 1;
-	const int showCrisp = crispAsrOnly ? SW_SHOW : SW_HIDE;
-	const int showWhisper = crispAsrOnly ? SW_HIDE : SW_SHOW;
-	::ShowWindow( GetDlgItem( IDC_LOAD_BACKEND_LABEL ), showCrisp );
-	crispBackendSelector.ShowWindow( showCrisp );
-	crispOptionsButton.ShowWindow( showCrisp );
-	::ShowWindow( GetDlgItem( IDC_MODEL_IMPL_LABEL ), showWhisper );
-	cbModelType.ShowWindow( showWhisper );
-	::ShowWindow( GetDlgItem( IDC_MODEL_ADV ), showWhisper );
-	::ShowWindow( GetDlgItem( IDC_MODEL_MANAGER ), showWhisper );
-	::ShowWindow( GetDlgItem( IDC_HYPERLINKS ), showWhisper );
+	crispAsrOnly = false;
+	crispBackendSelector.ShowWindow( SW_HIDE );
+	crispOptionsButton.ShowWindow( SW_HIDE );
+	::ShowWindow( GetDlgItem( IDC_LOAD_BACKEND_LABEL ), SW_HIDE );
+	::ShowWindow( GetDlgItem( IDC_MODEL_IMPL_LABEL ), SW_SHOW );
+	cbModelType.ShowWindow( SW_SHOW );
+	::ShowWindow( GetDlgItem( IDC_MODEL_ADV ), SW_SHOW );
+	::ShowWindow( GetDlgItem( IDC_MODEL_MANAGER ), SW_SHOW );
+	::ShowWindow( GetDlgItem( IDC_HYPERLINKS ), SW_SHOW );
 	::SetWindowTextW( m_hWnd, L"Choose Engine and Model" );
-	if( crispAsrOnly )
+	::SetDlgItemTextW( m_hWnd, IDC_MODEL_PATH_LABEL, L"Whisper model:" );
+	LPCTSTR hint = L"Choose a model and one of the three supported Whisper engines.";
+	switch( loadScreenEngineChoice( engineSelector.GetCurSel() ) )
 	{
-		updateCrispModelHint();
-		::SetDlgItemTextW( m_hWnd, IDC_MODEL_PATH_LABEL, L"CrispASR model:" );
-		CString value = appState.stringLoad( L"crispAsrModel" );
-		if( value.CompareNoCase( L"auto" ) == 0 ) value.Empty();
-		modelPath.SetWindowText( value );
+	case WhisperDesktop::EngineChoice::WhisperCppVulkan:
+		hint = L"classic whisper.cpp Vulkan uses a GGML .bin model.";
+		break;
+	case WhisperDesktop::EngineChoice::TranscribeCppVulkan:
+		hint = L"transcribe.cpp Vulkan uses a GGUF model.";
+		break;
+	case WhisperDesktop::EngineChoice::WhisperCppCuda:
+		hint = L"classic whisper.cpp CUDA uses a GGML .bin model. CUDA execution requires its separate CUDA CLI/runtime.";
+		break;
+	default:
+		break;
 	}
-	else
-	{
-		::SetDlgItemTextW( m_hWnd, IDC_MODEL_HINT, L"Choose a Whisper model and its implementation." );
-		::SetDlgItemTextW( m_hWnd, IDC_MODEL_PATH_LABEL, L"Whisper model:" );
-		modelPath.SetWindowText( appState.source.path );
-	}
+	::SetDlgItemTextW( m_hWnd, IDC_MODEL_HINT, hint );
+	modelPath.SetWindowText( appState.source.path );
 }
 LRESULT LoadModelDlg::OnEngineChange( UINT, INT, HWND, BOOL& )
 {
