@@ -564,7 +564,6 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			return false;
 		}
 		const std::wstring appDir = std::move( canonicalAppDir );
-		executablePath = std::move( canonicalExecutable );
 		wchar_t systemBuffer[ 32768 ]{};
 		const UINT systemLength = GetSystemDirectoryW( systemBuffer, static_cast<UINT>( std::size( systemBuffer ) ) );
 		if( systemLength == 0 || systemLength >= std::size( systemBuffer ) )
@@ -588,7 +587,7 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			return false;
 		}
 
-		std::vector<std::wstring> pending{ executablePath };
+		std::vector<std::wstring> pending{ canonicalExecutable };
 		std::set<std::wstring, CaseInsensitiveLess> visited;
 		std::set<std::wstring, CaseInsensitiveLess> searchDirectories;
 		bool sawCudaRuntime = false;

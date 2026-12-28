@@ -35,8 +35,7 @@ namespace WhisperDesktop
 
 		static std::wstring defaultVadPath()
 		{
-			const std::wstring directory = EngineJobRuntimeProbe::currentApplicationDirectory();
-			return directory.empty() ? std::wstring{} : directory + L"silero_vad.onnx";
+			return EngineJobRuntimeProbe::bundledSileroVadPath();
 		}
 
 	public:
@@ -54,8 +53,9 @@ namespace WhisperDesktop
 				saved.translate = appState.boolLoad( L"translate" );
 				saved.outputFormat = static_cast<EngineOutputFormat>( appState.dwordLoad( L"resultFormat", 0u ) );
 				saved.vadEnabled = appState.dwordLoad( L"sileroVadEnabledV2", 0u ) != 0;
-				saved.vadModelPath = asWide( appState.stringLoad( L"sileroVadModel" ) );
-				if( saved.vadModelPath.empty() ) saved.vadModelPath = defaultVadPath();
+				// Silero is a required bundled runtime asset. Ignore stale/custom
+				// registry paths and always resolve it beside the application.
+				saved.vadModelPath = defaultVadPath();
 				saved.verifyAudio = appState.dwordLoad( L"audioVerify", 1u ) != 0;
 				saved.vulkanOptions.classicThreads = appState.dwordLoad( L"whisperCppVulkanThreads", 0u );
 				saved.vulkanOptions.classicDevice = appState.dwordLoad( L"whisperCppVulkanDevice", 0xFFFFFFFFu );

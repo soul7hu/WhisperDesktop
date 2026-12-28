@@ -9,3 +9,6 @@ diff --git a/Examples/WhisperDesktop/TranscribeCppVulkanEngine.h b/Examples/Whis
 diff --git a/Examples/WhisperDesktop/VulkanCli.h b/Examples/WhisperDesktop/VulkanCli.h
 diff --git a/Examples/WhisperDesktop/VulkanEngineProcess.h b/Examples/WhisperDesktop/VulkanEngineProcess.h
 diff --git a/Examples/WhisperDesktop/WhisperCppVulkanEngine.h b/Examples/WhisperDesktop/WhisperCppVulkanEngine.h
+diff --git a/Examples/WhisperDesktop/EngineJobRuntimeProbe.h b/Examples/WhisperDesktop/EngineJobRuntimeProbe.h
+diff --git a/Examples/WhisperDesktop/HeadlessCommandLineHost.h b/Examples/WhisperDesktop/HeadlessCommandLineHost.h
+diff --git a/Examples/WhisperDesktop/VulkanJobExecutor.h b/Examples/WhisperDesktop/VulkanJobExecutor.h

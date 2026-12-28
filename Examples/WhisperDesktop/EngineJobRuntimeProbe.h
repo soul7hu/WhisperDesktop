@@ -85,6 +85,12 @@ namespace WhisperDesktop
 			return fullPath.substr( 0, separator + 1 );
 		}
 
+		static std::wstring bundledSileroVadPath()
+		{
+			const std::wstring directory = currentApplicationDirectory();
+			return directory.empty() ? std::wstring{} : directory + L"silero_vad.onnx";
+		}
+
 		static Services makeWindowsServices( std::wstring cudaToolkitRoot = {} )
 		{
 			const std::wstring directory = currentApplicationDirectory();

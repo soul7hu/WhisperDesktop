@@ -37,7 +37,6 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 		std::uint32_t classicThreads = 0, classicDevice = 0xFFFFFFFFu;
 		bool classicCuda = false;
 		std::wstring cudaToolkitRoot;
-		std::string cudaRuntimeFingerprint;
 		std::uint32_t ggufThreads = 0, ggufDevice = 0xFFFFFFFFu;
 		std::uint64_t jobId = 0;
 	};
@@ -296,22 +295,6 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 					request.classicDevice >= cudaRuntime.devices.size() )
 					return unsupported( result, L"The selected CUDA device index is not available on this computer." );
 			}
-			if( request.classicCuda )
-			{
-				request.cudaRuntimeFingerprint = "driver-api=" + std::to_string( cudaRuntime.driverVersion );
-				for( const auto& file : cudaRuntime.resolvedFiles )
-				{
-					std::string hash;
-					const HRESULT hashHr = WindowsFileHash::sha256File( file, hash );
-					if( FAILED( hashHr ) )
-						return unsupported( result, L"A resolved CUDA runtime DLL could not be fingerprinted for safe resume." );
-					request.cudaRuntimeFingerprint += ";" + hash;
-				}
-				for( const auto& device : cudaRuntime.devices )
-					request.cudaRuntimeFingerprint += ";device=" + std::to_string( device.index ) +
-						":" + std::to_string( device.computeMajor ) + "." +
-						std::to_string( device.computeMinor );
-			}
 
 			// This execution host is still the Vulkan CLI adapter. Keep CUDA fail-closed
 			// until a dedicated CUDA command/result/chunk adapter replaces VulkanCli.
@@ -429,8 +412,6 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 
 			VulkanExecutionRequest executionRequest;
 			executionRequest.gguf = gguf;
-			executionRequest.classicCuda = request.classicCuda;
-			executionRequest.backendFingerprint = request.cudaRuntimeFingerprint;
 			executionRequest.vadEnabled = request.vadEnabled;
 			executionRequest.wavPath = wavPath;
 			executionRequest.sourcePath = request.sourcePath;

@@ -407,15 +407,10 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 	transcribeOutputPath.SetWindowText( appState.stringLoad( regValOutPath ) );
 
 	// Restore optional Silero VAD settings. Whisper itself remains the loaded GPU model.
-	CString applicationDirectory;
-	CString vadModel = appState.stringLoad( regValVadModel );
-	if( vadModel.IsEmpty() && getApplicationDirectory( applicationDirectory ) )
-	{
-		CString candidate = applicationDirectory + L"silero_vad.onnx";
-		if( PathFileExists( candidate ) )
-			vadModel = candidate;
-	}
-	vadModelPath.SetWindowText( vadModel );
+	const std::wstring bundledVad = WhisperDesktop::EngineJobRuntimeProbe::bundledSileroVadPath();
+	vadModelPath.SetWindowText( bundledVad.c_str() );
+	vadModelPath.SetReadOnly( TRUE );
+	vadModelBrowse.EnableWindow( FALSE );
 	const uint32_t useVad = appState.dwordLoad( regValVadEnabled, 0u );
 	vadEnabled.SetCheck( useVad ? BST_CHECKED : BST_UNCHECKED );
 
@@ -682,16 +677,19 @@ void TranscribeDlg::updateVadControls()
 		CString selectedModel;
 		vadModelPath.GetWindowText( selectedModel );
 		selectedModel.Trim();
-		if( selectedModel.IsEmpty() || !PathFileExists( selectedModel ) )
-			vadEnabled.SetWindowText( L"Use Silero VAD (select a local ONNX model; none bundled)" );
+		const std::wstring bundledModel = WhisperDesktop::EngineJobRuntimeProbe::bundledSileroVadPath();
+		if( bundledModel.empty() || !PathFileExists( bundledModel.c_str() ) )
+			vadEnabled.SetWindowText( L"Silero VAD unavailable (bundled model missing)" );
 		else
-			vadEnabled.SetWindowText( L"Use Silero VAD (experimental; speech only)" );
+			vadEnabled.SetWindowText( L"Use bundled Silero VAD (speech detection)" );
 	}
 
-	const BOOL enabled = runtimeAvailable && isChecked( vadEnabled ) ? TRUE : FALSE;
-	vadEnabled.EnableWindow( runtimeAvailable ? TRUE : FALSE );
-	vadModelPath.EnableWindow( enabled );
-	vadModelBrowse.EnableWindow( enabled );
+	const std::wstring bundledModel = WhisperDesktop::EngineJobRuntimeProbe::bundledSileroVadPath();
+	const bool modelAvailable = !bundledModel.empty() && PathFileExists( bundledModel.c_str() );
+	const BOOL enabled = runtimeAvailable && modelAvailable && isChecked( vadEnabled ) ? TRUE : FALSE;
+	vadEnabled.EnableWindow( runtimeAvailable && modelAvailable ? TRUE : FALSE );
+	vadModelPath.EnableWindow( FALSE );
+	vadModelBrowse.EnableWindow( FALSE );
 }
 
 void TranscribeDlg::onVadChange()
@@ -1892,12 +1890,12 @@ void TranscribeDlg::onAddToQueue()
 	request.outputFormat = static_cast<std::uint32_t>( formatIndex );
 	request.engineChoice = choice;
 	request.useVad = vadEnabled.GetCheck() == BST_CHECKED;
-	CString vadPath;
-	vadModelPath.GetWindowText( vadPath );
+	CString vadPath( WhisperDesktop::EngineJobRuntimeProbe::bundledSileroVadPath().c_str() );
+	vadModelPath.SetWindowText( vadPath );
 	request.vadModelPath.assign( (LPCWSTR)vadPath, (size_t)vadPath.GetLength() );
 	if( request.useVad && ( vadPath.IsEmpty() || !PathFileExists( vadPath ) ) )
 	{
-		transcribeError( L"Silero VAD model not found. Select the silero_vad.onnx model file.", HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND ) );
+		transcribeError( L"The bundled Silero VAD model is missing from the application folder.", HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND ) );
 		return;
 	}
 	if( request.outputFormat != static_cast<std::uint32_t>( eOutputFormat::None ) )
@@ -2624,13 +2622,14 @@ void TranscribeDlg::onTranscribe()
 	if( !transcribeArgs.useCrispAsr )
 	{
 		transcribeArgs.useVad = ( vadEnabled.GetCheck() == BST_CHECKED );
-		vadModelPath.GetWindowText( transcribeArgs.pathVadModel );
+		transcribeArgs.pathVadModel = WhisperDesktop::EngineJobRuntimeProbe::bundledSileroVadPath().c_str();
+		vadModelPath.SetWindowText( transcribeArgs.pathVadModel );
 		if( transcribeArgs.useVad && ( transcribeArgs.pathVadModel.IsEmpty() || !PathFileExists( transcribeArgs.pathVadModel ) ) )
 		{
 			transcribeError( L"Silero VAD model not found. Select the silero_vad.onnx model file.", HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND ) );
 			return;
 		}
-		appState.stringStore( regValVadModel, transcribeArgs.pathVadModel );
+		// The bundled model path is derived from the application directory.
 		appState.dwordStore( regValVadEnabled, transcribeArgs.useVad ? 1u : 0u );
 		transcribeArgs.useVulkan = selectedVulkan;
 		appState.dwordStore( regValVulkanEnabled, transcribeArgs.useVulkan ? 1u : 0u );

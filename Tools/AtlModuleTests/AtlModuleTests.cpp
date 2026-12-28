@@ -2383,9 +2383,10 @@ void testEngineJobRuntimeProbe( const TempDirectory& temp )
 		CHECK( path == configuration.modelPath );
 		return detectedFormat;
 	};
-	services.findEngine = [&]( EngineBackend::EngineFamily family, std::wstring& reason )
+	services.findEngine = [&]( EngineBackend::EngineFamily family, EngineBackend::ComputeBackend backend, std::wstring& reason )
 	{
 		probedFamilies.push_back( family );
+		(void)backend;
 		if( family == EngineBackend::EngineFamily::WhisperCpp )
 		{
 			reason = L"classic engine manifest mismatch";

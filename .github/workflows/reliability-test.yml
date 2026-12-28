@@ -1406,6 +1406,9 @@ jobs:
             'Examples/WhisperDesktop/VulkanCli.h',
             'Examples/WhisperDesktop/VulkanEngineProcess.h',
             'Examples/WhisperDesktop/WhisperCppVulkanEngine.h',
+            'Examples/WhisperDesktop/EngineJobRuntimeProbe.h',
+            'Examples/WhisperDesktop/HeadlessCommandLineHost.h',
+            'Examples/WhisperDesktop/VulkanJobExecutor.h',
             'Examples/WhisperDesktop/TranscribeDlg.cpp'
           )
           $patch133Text = Get-Content -LiteralPath $patch133Manifest -Raw
