@@ -1685,6 +1685,7 @@ int main()
 	testModelCatalogue();
 	testCrispAsrProcessAdapter();
 	testVulkanEngineProcessAdapters();
+	testCudaCliAndProcessAdapter();
 	int scopeExitCalls = 0;
 	{
 		auto cleanup = makeScopeExit( [&] { ++scopeExitCalls; } );
@@ -2607,7 +2608,7 @@ static void testCudaCliAndProcessAdapter()
 	CudaCli::Options o;o.executable=L"C:\\Program Files\\Whisper\\whisper-cli.exe";o.model=L"D:\\Models\\medium.bin";o.input=L"C:\\Temp\\input.wav";o.outputPrefix=L"C:\\Temp\\out";o.language="fa";o.translate=true;o.device=1;o.threads=6;
 	auto cmd=CudaCli::buildCommandLine(o);CHECK(!cmd.empty()&&cmd.find(L"-dev 1")!=std::wstring::npos);CHECK(cmd.find(L"-ng")==std::wstring::npos&&cmd.find(L"-tr")!=std::wstring::npos&&cmd.find(L"-t 6")!=std::wstring::npos);
 	o.device=128;CHECK(CudaCli::buildCommandLine(o).empty());int p=-1;CHECK(CudaCli::parseProgress("whisper_print_progress_callback: progress =  42%",p)&&p==42);CHECK(!CudaCli::parseProgress("ggml_vulkan: 0 = NVIDIA GPU",p));
-	const std::string srt="1\\r\\n00:00:01,000 --> 00:00:02,500\\r\\nHello CUDA\\r\\n\\r\\n";std::vector<TranscriptModel::Cue> cues;CHECK(CudaCli::parseSrt(srt,cues)&&cues.size()==1);
+	const std::string srt="1\r\n00:00:01,000 --> 00:00:02,500\r\nHello CUDA\r\n\r\n";std::vector<TranscriptModel::Cue> cues;CHECK(CudaCli::parseSrt(srt,cues)&&cues.size()==1);
 	if(cues.size()==1){CHECK(cues[0].begin==10000000ULL&&cues[0].end==25000000ULL);CHECK(cues[0].text=="Hello CUDA");}
 	CudaEngineProcess::Request r;r.options=o;r.options.device=0;r.outputPath=L"C:\\Temp\\out.srt";r.workingDirectory=L"C:\\Temp";r.dllSearchPath=L"C:\\CUDA\\bin";
 	std::atomic<bool> cancel{false};int runs=0,reads=0,stages=0;double progress=0;CudaEngineProcess::Services s;
