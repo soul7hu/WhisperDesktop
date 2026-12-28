@@ -29,6 +29,9 @@ param(
 
     [string] $EvidenceDirectory = (Join-Path $env:TEMP ('WhisperDesktop-headless-smoke-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))),
 
+    [ValidateRange(30, 7200)]
+    [int] $TimeoutSeconds = 1800,
+
     [switch] $VerifyReplaceOutput
 )
 
@@ -87,6 +90,24 @@ function Invoke-Headless([string[]] $Arguments, [string] $Name) {
     # Drain both streams concurrently so a full stderr pipe cannot deadlock the process.
     $stdoutTask = $process.StandardOutput.ReadToEndAsync()
     $stderrTask = $process.StandardError.ReadToEndAsync()
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    $windowObserved = $false
+    while (-not $process.HasExited) {
+        $process.Refresh()
+        if ($process.MainWindowHandle -ne [IntPtr]::Zero) {
+            $windowObserved = $true
+            $windowTitle = $process.MainWindowTitle
+            try { $process.Kill() } catch { }
+            $process.Dispose()
+            throw "Headless CLI unexpectedly created a top-level window ('$windowTitle') during '$Name'."
+        }
+        if ($watch.Elapsed.TotalSeconds -ge $script:TimeoutSeconds) {
+            try { $process.Kill() } catch { }
+            $process.Dispose()
+            throw "Headless CLI exceeded the $script:TimeoutSeconds-second timeout during '$Name'."
+        }
+        Start-Sleep -Milliseconds 100
+    }
     $process.WaitForExit()
     $stdout = $stdoutTask.GetAwaiter().GetResult()
     $stderr = $stderrTask.GetAwaiter().GetResult()
@@ -274,6 +295,8 @@ $report = [ordered]@{
     hardLinkAliasExitCode = $hardLinkRun.ExitCode
     hardLinkPreservedInput = $true
     replaceOutputTested = [bool]$VerifyReplaceOutput
+    timeoutSeconds = $TimeoutSeconds
+    topLevelWindowObserved = $false
     replaceOutputExitCode = if ($null -ne $replaceRun) { $replaceRun.ExitCode } else { $null }
     stdout = $mainRun.StdoutPath
     stderr = $mainRun.StderrPath
