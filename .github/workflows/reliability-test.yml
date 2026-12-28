@@ -1361,7 +1361,7 @@ jobs:
           }
           for ($i = 0; $i -lt $expectedTranscribeChoices.Count; ++$i) {
             if ($transcribeChoices[$i] -cne $expectedTranscribeChoices[$i]) {
-              throw "Unexpected transcription engine selector item at index $i: $($transcribeChoices[$i])"
+              throw "Unexpected transcription engine selector item at index ${i}: $($transcribeChoices[$i])"
             }
           }
           $loadModelChoices = @([regex]::Matches($loadModelUi, 'engineSelector\.AddString\(\s*L"([^"]+)"\s*\)') | ForEach-Object { $_.Groups[1].Value })
