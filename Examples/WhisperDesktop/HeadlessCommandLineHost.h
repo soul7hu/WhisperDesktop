@@ -50,6 +50,17 @@ namespace WhisperDesktop
 		}
 
 	public:
+		static HRESULT applyValidatedModelPath( AppState& appState, const std::wstring& canonicalPath ) noexcept
+		{
+			std::uint64_t size = 0;
+			const HRESULT hr = fileSize( canonicalPath, size );
+			if( FAILED( hr ) ) return hr;
+			appState.source.path = canonicalPath.c_str();
+			appState.source.sizeInBytes = size;
+			appState.source.found = true;
+			return S_OK;
+		}
+
 		static int run( AppState& appState, const HeadlessJob::Request& request ) noexcept
 		{
 			try
@@ -77,18 +88,19 @@ namespace WhisperDesktop
 					? request.engine == HeadlessJob::Engine::BuiltinWhisper
 					: resolveWhisperEngineChoice( saved.engineChoice, saved.rememberedWhisperEngineChoice,
 						saved.legacyVulkanEnabled ) == static_cast<std::uint32_t>( EngineChoice::BuiltinWhisper );
-				if( builtin && !request.modelPathOverride.empty() )
+				// An explicit --model path is authoritative for every engine. If a saved
+				// source exists, retain its GPU/Hybrid implementation preference; an
+				// explicit path must also work on a fresh profile with no saved model.
+				const HRESULT sourceHr = appState.findModelSource();
+				if( FAILED( sourceHr ) )
 				{
-					appState.source.path = request.modelPathOverride.c_str();
+					if( request.modelPathOverride.empty() )
+					{
+						HeadlessEngineExecutionEvents::emitError( sourceHr,
+							L"No saved Whisper model is available. Load a model in the GUI or pass --model." );
+						return 3;
+					}
 					appState.source.impl = Whisper::eModelImplementation::GPU;
-					appState.source.found = true;
-					const HRESULT sizeHr = fileSize( request.modelPathOverride, appState.source.sizeInBytes );
-					if( FAILED( sizeHr ) ) { HeadlessEngineExecutionEvents::emitError( sizeHr, L"Model file could not be opened." ); return 3; }
-				}
-				else
-				{
-					const HRESULT sourceHr = appState.findModelSource();
-					if( FAILED( sourceHr ) ) { HeadlessEngineExecutionEvents::emitError( sourceHr, L"No saved Whisper model is available. Load a model in the GUI or pass --model." ); return 3; }
 				}
 
 				const std::wstring savedModelPath = asWide( appState.source.path );
@@ -136,9 +148,17 @@ namespace WhisperDesktop
 				configuration.modelPath = paths.modelPath;
 				configuration.outputPath = paths.outputPath;
 				configuration.finalOutputPath = paths.outputPath;
-				if( builtin ) appState.source.path = paths.modelPath.c_str();
+				// The Vulkan model session restores through AppState::reloadModel().
+				// Keep that source synchronized with the exact canonical path that
+				// passed validation, not the stale registry path.
+				HRESULT hr = applyValidatedModelPath( appState, paths.modelPath );
+				if( FAILED( hr ) )
+				{
+					HeadlessEngineExecutionEvents::emitError( hr, L"The validated model path could not be applied." );
+					return 3;
+				}
 
-				HRESULT hr = appState.reloadModel();
+				hr = appState.reloadModel();
 				if( FAILED( hr ) )
 				{
 					HeadlessEngineExecutionEvents::emitError( hr, L"The saved Whisper model could not be loaded." );

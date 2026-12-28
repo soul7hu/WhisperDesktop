@@ -43,6 +43,8 @@
 #include "../../Examples/WhisperDesktop/HeadlessEngineExecutionEvents.h"
 #include "../../Examples/WhisperDesktop/HeadlessTranscriptionJobExecution.h"
 #include "../../Examples/WhisperDesktop/HeadlessCancellationRegistration.h"
+#include "../../Examples/WhisperDesktop/HeadlessCommandLineHost.h"
+#include "../../Examples/WhisperDesktop/HeadlessWindowsPathValidation.h"
 #include "../../Examples/WhisperDesktop/EngineJobObserver.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioPreparation.h"
 #include "../../Examples/WhisperDesktop/VulkanAudioInputHost.h"
@@ -2983,6 +2985,61 @@ void testTranscriptionJobComposition()
 
 
 
+void testHeadlessModelPathAndWindowsValidation()
+{
+	using namespace WhisperDesktop;
+	TempDirectory temp;
+	CHECK( temp.create() );
+	if( temp.path.empty() ) return;
+
+	const std::wstring input = temp.file( L"input.wav" );
+	const std::wstring model = temp.file( L"override.gguf" );
+	const std::wstring vad = temp.file( L"silero_vad.onnx" );
+	const std::wstring output = temp.file( L"output.srt" );
+	const std::wstring hardLink = temp.file( L"input-hardlink.wav" );
+	CHECK( writeFile( input, "audio" ) );
+	CHECK( writeFile( model, "model" ) );
+	CHECK( writeFile( vad, "vad" ) );
+
+	const auto valid = HeadlessWindowsPathValidation::validate(
+		input, output, model, vad, true, false );
+	CHECK( SUCCEEDED( valid.status ) );
+	CHECK( !valid.inputPath.empty() && !valid.modelPath.empty() && !valid.vadModelPath.empty() );
+	CHECK( !valid.outputExists );
+
+	// A canonical model path from validation must become the AppState source
+	// used by AppStateVulkanModelSession::reloadModel, for GGUF and GGML alike.
+	AppState appState;
+	appState.source.impl = Whisper::eModelImplementation::GPU;
+	CHECK( SUCCEEDED( HeadlessCommandLineHost::applyValidatedModelPath( appState, valid.modelPath ) ) );
+	CHECK( appState.source.path == valid.modelPath.c_str() );
+	CHECK( appState.source.found && appState.source.sizeInBytes == 5 );
+	CHECK( appState.source.impl == Whisper::eModelImplementation::GPU );
+
+	CHECK( writeFile( output, "existing transcript" ) );
+	const auto conflict = HeadlessWindowsPathValidation::validate(
+		input, output, model, vad, true, false );
+	CHECK( conflict.status == HRESULT_FROM_WIN32( ERROR_FILE_EXISTS ) );
+	const auto replace = HeadlessWindowsPathValidation::validate(
+		input, output, model, vad, true, true );
+	CHECK( SUCCEEDED( replace.status ) && replace.outputExists );
+
+	CHECK( CreateHardLinkW( hardLink.c_str(), input.c_str(), nullptr ) );
+	const auto hardLinkAlias = HeadlessWindowsPathValidation::validate(
+		input, hardLink, model, vad, true, true );
+	CHECK( hardLinkAlias.status == HRESULT_FROM_WIN32( ERROR_INVALID_PARAMETER ) );
+
+	const auto missingInput = HeadlessWindowsPathValidation::validate(
+		temp.file( L"missing.wav" ), output, model, vad, true, true );
+	CHECK( FAILED( missingInput.status ) );
+	const auto missingModel = HeadlessWindowsPathValidation::validate(
+		input, output, temp.file( L"missing-model.bin" ), vad, true, true );
+	CHECK( FAILED( missingModel.status ) );
+	const auto missingVad = HeadlessWindowsPathValidation::validate(
+		input, output, model, temp.file( L"missing-vad.onnx" ), true, true );
+	CHECK( FAILED( missingVad.status ) );
+}
+
 void testHeadlessCancellationGateLifetime()
 {
 	using namespace WhisperDesktop;
@@ -4295,6 +4352,7 @@ int main( int argc, char** argv )
 		testTranscriptionJobExecutionServicesFactory();
 		testTranscriptionJobComposition();
 		testHeadlessTranscriptionJobExecution();
+		testHeadlessModelPathAndWindowsValidation();
 		testHeadlessCancellationGateLifetime();
 		testHeadlessEngineExecutionEvents();
 		testVulkanJobServices( temp );
