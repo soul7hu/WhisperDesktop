@@ -1183,17 +1183,7 @@ jobs:
           $fixtureDir = Join-Path $env:RUNNER_TEMP 'headless-cancellation-fixture'
           New-Item -ItemType Directory -Path $fixtureDir -Force | Out-Null
           $fixtureProject = Join-Path $fixtureDir 'HeadlessCancellationSignalFixture.csproj'
-          $fixtureProjectText = @'
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
-    <UseAppHost>true</UseAppHost>
-    <ImplicitUsings>disable</ImplicitUsings>
-    <Nullable>disable</Nullable>
-  </PropertyGroup>
-</Project>
-'@
+          $fixtureProjectText = '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><UseAppHost>true</UseAppHost><ImplicitUsings>disable</ImplicitUsings><Nullable>disable</Nullable></PropertyGroup></Project>'
           Set-Content -LiteralPath $fixtureProject -Value $fixtureProjectText -Encoding UTF8
           $fixtureSourcePath = Join-Path $fixtureDir 'Program.cs'
           Set-Content -LiteralPath $fixtureSourcePath -Value $fixtureSource -Encoding UTF8
