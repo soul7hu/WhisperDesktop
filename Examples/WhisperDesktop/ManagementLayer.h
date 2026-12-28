@@ -533,13 +533,13 @@ enum class EngineChoice : std::uint8_t
 		switch( reason )
 		{
 		case EngineFallback::MissingModel: return "no Whisper model is loaded";
-		case EngineFallback::OutputRequired: return "the Vulkan engine requires a transcript output file";
+		case EngineFallback::OutputRequired: return "the selected external engine requires a transcript output file";
 		case EngineFallback::WordTimestampsRequireBuiltin: return "word-level timestamps use the built-in engine";
 		case EngineFallback::DurationUnknown: return "the recording duration could not be determined";
 		case EngineFallback::RecordingTooShort: return "the recording is shorter than five minutes";
-		case EngineFallback::UnknownModelFormat: return "the model format is not supported by the Vulkan tools";
-		case EngineFallback::EngineUnavailable: return "the matching Vulkan command-line engine is not installed";
-		case EngineFallback::ModelFormatMismatch: return "the selected Vulkan engine does not match the loaded model format";
+		case EngineFallback::UnknownModelFormat: return "the model format is not supported by the selected external engine";
+		case EngineFallback::EngineUnavailable: return "the matching engine/backend executable is not installed or verified";
+		case EngineFallback::ModelFormatMismatch: return "the selected external engine does not match the loaded model format";
 		default: return "";
 		}
 	}
