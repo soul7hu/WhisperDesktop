@@ -1557,3 +1557,26 @@ Next:
 
 ### Local CUDA runtime device check (2026-12-28)
 The user ran `llama-cli.exe --version` and `llama-cli.exe --list-devices` from `C:\Users\HU\Documents\Ai\llama-b13717-bin-win-cuda-12.4-x64`. The CLI reported version `1.2.0-dev` (build 13717, commit `e7f360d90`), built with Clang 22.1.8 for Windows x86_64. Device enumeration succeeded: `CUDA0: NVIDIA GeForce RTX 3050 Ti Laptop GPU (4095 MiB, 3295 MiB free)`. Both process exit codes were 0. No model was loaded. This confirms that the supplied llama.cpp CUDA runtime bundle initializes and sees the GPU; it does not prove that its `ggml-cuda.dll` is ABI-compatible with pinned whisper.cpp or that Whisper CUDA inference works.
+
+
+
+## 2026-12-28 — CUDA dual-format support decision
+
+**Decision (approved): CUDA support is a product target for both model families on Windows x64.**
+- Classic whisper.cpp + GGML `.bin` models: CUDA backend target.
+- transcribe.cpp + GGUF models: CUDA backend target.
+- Existing Vulkan support remains available for both existing engine paths. CUDA is a compute backend, not a model format.
+- Product architecture therefore has three engine families and five concrete execution variants: Built-in Whisper/DirectCompute; classic whisper.cpp/Vulkan; classic whisper.cpp/CUDA; transcribe.cpp/Vulkan; transcribe.cpp/CUDA. Auto Vulkan remains a selection policy, not an engine.
+- Do not advertise either CUDA variant as ready until its compatible executable, runtime closure, device selection, inference, cancellation, output and resume paths are verified.
+
+**Runtime/development distinction:** A complete CUDA Toolkit is not a general runtime requirement. A prebuilt CUDA-enabled executable can run with its compatible CUDA runtime DLLs and NVIDIA display driver; NVCC, headers and import libraries are needed only when compiling a CUDA backend from source. The user's existing local runtime bundle has successfully initialized CUDA and enumerated the RTX 3050 Ti through its own llama.cpp executable. This does not establish compatibility with whisper.cpp or transcribe.cpp. Never download CUDA components or Whisper weights.
+
+**Compatibility constraints:**
+- Do not reuse the bundle's `ggml-cuda.dll` with another GGML build unless its backend ABI/build compatibility is proven.
+- Resolve and fingerprint the complete dependency closure, including explicitly declared dynamically loaded backend plugins and their transitive imports. Do not expose the whole CUDA folder on PATH or load every DLL.
+- Classic CUDA must have its own service, command construction, process result handling and chunk/checkpoint adapter. Do not route it through Vulkan parsing or `VulkanCli::parseDevice`.
+- GGUF CUDA needs a separate transcribe.cpp CUDA command/result path and a Windows-capable build. The pinned transcribe.cpp README/CMake currently describes `TRANSCRIBE_CUDA` as Linux + NVCC; Windows GGUF CUDA therefore requires an explicit upstream/build feasibility step or a reviewed Windows port. Keep it unavailable on Windows until proven.
+- Preserve CUDA/Vulkan engine identity and non-empty backend fingerprints in resume journals; never reuse checkpoints across backend/plugin/runtime changes.
+- Silero VAD is always resolved beside the application executable as `<exe-dir>\\silero_vad.onnx`; it is bundled with the app and is not an optional CUDA/toolkit asset.
+
+**Implementation order:** (1) separate classic CUDA dispatch from the Vulkan service; (2) implement/test classic whisper.cpp CUDA one-shot and chunk/resume execution using only compatible local runtime DLLs; (3) establish Windows transcribe.cpp CUDA build feasibility; (4) add a distinct GGUF CUDA engine/backend identity, CLI protocol and chunk/resume path; (5) complete real RTX 3050 Ti inference and paired CI/package validation. Keep execution fail-closed until each slice passes its own gates.
