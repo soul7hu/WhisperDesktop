@@ -2348,6 +2348,12 @@ void testBuiltinWhisperExecutionHost()
 void testEngineJobRuntimeProbe( const TempDirectory& temp )
 {
 	using namespace WhisperDesktop;
+	const std::wstring bundledVad = EngineJobRuntimeProbe::bundledSileroVadPath();
+	CHECK( !bundledVad.empty() );
+	CHECK( bundledVad.size() >= std::wstring( L"silero_vad.onnx" ).size() );
+	CHECK( _wcsicmp( bundledVad.c_str() + bundledVad.size() - std::wstring( L"silero_vad.onnx" ).size(),
+		L"silero_vad.onnx" ) == 0 );
+
 
 	const std::uint32_t classicMagic = 0x67676d6c;
 	const std::uint32_t ggufMagic = 0x46554747;

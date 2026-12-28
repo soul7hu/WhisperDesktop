@@ -645,9 +645,6 @@ void TranscribeDlg::onBrowseOutput()
 }
 
 
-static const LPCTSTR vadModelFilter =
-	L"Silero VAD ONNX model (*.onnx)\0*.onnx\0All files (*.*)\0*.*\0\0";
-
 void TranscribeDlg::onBrowseVadModel()
 {
 	vadModelPath.SetWindowText( WhisperDesktop::EngineJobRuntimeProbe::bundledSileroVadPath().c_str() );
@@ -672,7 +669,10 @@ void TranscribeDlg::updateVadControls()
 	{
 		const std::wstring bundledModel = WhisperDesktop::EngineJobRuntimeProbe::bundledSileroVadPath();
 		if( bundledModel.empty() || !PathFileExists( bundledModel.c_str() ) )
+		{
+			vadEnabled.SetCheck( BST_UNCHECKED );
 			vadEnabled.SetWindowText( L"Silero VAD unavailable (bundled model missing)" );
+		}
 		else
 			vadEnabled.SetWindowText( L"Use bundled Silero VAD (speech detection)" );
 	}
@@ -2010,8 +2010,8 @@ LRESULT TranscribeDlg::onDropFiles( UINT, WPARAM wParam, LPARAM, BOOL& handled )
 		return 0;
 	}
 	const bool useVad = vadEnabled.GetCheck() == BST_CHECKED;
-	CString vadPath;
-	vadModelPath.GetWindowText( vadPath );
+	CString vadPath( WhisperDesktop::EngineJobRuntimeProbe::bundledSileroVadPath().c_str() );
+	vadModelPath.SetWindowText( vadPath );
 	if( useVad && ( vadPath.IsEmpty() || !PathFileExists( vadPath ) ) )
 	{
 		transcribeError( L"Silero VAD model not found. Select the silero_vad.onnx model file." );
