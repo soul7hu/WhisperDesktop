@@ -2014,7 +2014,7 @@ LRESULT TranscribeDlg::onDropFiles( UINT, WPARAM wParam, LPARAM, BOOL& handled )
 	vadModelPath.SetWindowText( vadPath );
 	if( useVad && ( vadPath.IsEmpty() || !PathFileExists( vadPath ) ) )
 	{
-		transcribeError( L"Silero VAD model not found. Select the silero_vad.onnx model file." );
+		transcribeError( L"The bundled Silero VAD model is missing from the application folder." );
 		return 0;
 	}
 	const auto profile = WhisperDesktop::resolveVulkanOptionsProfile( choice, inspectWhisperModelFormat( appState.source.path ) );
