@@ -1,18 +1,29 @@
 # WhisperDesktop — current testing status
 
-Last reconciled: 2026-12-28 Patch 127 exact-SHA closeout; Patch 128 smoke harness in progress  
+Last reconciled: 2026-12-28 Patch 129 exact-SHA closeout  
 Repository: `soul7hu/WhisperDesktop`  
 Candidate branch: `test/reliability-patches`  
-Source branch tip before this documentation-only reconciliation: `8fa2a004cd26411e4078feee0e39cfbb46766509`. This docs-only update advances branch tip without changing source.  
-Latest fully validated source checkpoint: `6f6de7fb12b8acb496d94ff276a0e18f2b9a3bfa`; Reliability #896 and Build Examples #516 both passed on that exact SHA.  
-Latest source-changing HEAD exact-SHA pair: Reliability #133 (`52211473865`) and Build Examples #133 (`52211473811`) on `8fa2a004cd26411e4078feee0e39cfbb46766509` is in progress. The earlier #132 pair on `d248d6b0e09c698872faafac3d60372b12304592` remains in progress. Do not count it as a pass until both complete. Master remains untouched.
+Latest source-changing HEAD: `0cc409eb03f9792d944e585ae5842c1c26d8a783`.  
+Latest exact-SHA paired pass: Reliability #135 (`52214838195`) + Build Examples #135 (`52214838175`).  
+Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Master and tag v1.0.0 remain untouched; this branch is a test candidate, not a stable release.
 
-Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). The candidate remains a test branch, not a stable release. Master and tag v1.0.0 retain product version 1.0.0.0.
-
-This branch is a **test candidate**, not a stable release. `master` remains untouched.
-
+This branch is a **test candidate**, not a stable release.
 
 ## Latest CI evidence
+
+## Latest reconciliation — 2026-12-28 Patch 129 closeout
+
+- Exact source SHA: `0cc409eb03f9792d944e585ae5842c1c26d8a783`.
+- Reliability #135 [run](https://github.com/soul7hu/WhisperDesktop/actions/runs/52214838195) and Build Examples #135 [run](https://github.com/soul7hu/WhisperDesktop/actions/runs/52214838175) both completed successfully on the same SHA.
+- Reliability portable ASan/UBSan job `161466905464`: 15/15 steps succeeded. Reliability Windows job `161466905638`: 33/33 steps succeeded. Build Examples Release x64 job `161466905045`: successful, 21 successful steps; the optional “Attach binaries to release” step was skipped because this was a branch push, not a tagged release.
+- Reliability artifact `WhisperDesktop-test-x64`, ID `18018173626`, 39,615,835 bytes, SHA-256 `be439da210c1b115779ee8b44e8ae1f15e8e3a436c96591264c36b79ca4ed56b`. Downloaded and inspected: 15 files. Engine manifest entries match actual classic Vulkan CLI SHA-256 `a4432369744a6a9d8fcff4771c0eac4dad7199bd0a1bba940e204b10b1d1d520` and GGUF Vulkan CLI SHA-256 `b41292972b41c871a5122f2829075ebb3b09194db50db4637a9c5ef7e76d1c0d`. Silero VAD SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`.
+- Build Examples release artifact `WhisperDesktop-release-x64`, ID `18018821204`, 39,761,110 bytes, outer SHA-256 `8da0a4f875d3925b3837836b44eb6456130050986c1151f06652c37e9f923628`. Downloaded and inspected. Outer ZIP contains `WhisperDesktop.zip`, `main.zip`, `SHA256SUMS.txt`. The embedded checksum file matches app ZIP SHA-256 `37dce87b8c507a4a88a19be1936f1876c30138b543e7ecd625201c86171ff123` and main ZIP SHA-256 `37ad3a11464fa37f7f66096c8a5f262a4f32cdfb2948bc07fde013e9a76d43cc`. The app ZIP has 15 entries; engine manifest matches classic CLI SHA-256 `ec203e353915effb6536029a9a983dd35f8df1e672fa21d4f95863736ac5e120` and GGUF Vulkan CLI SHA-256 `114c083794eff2fbf47141d001ab2b7a30984598d6189048ea2fe3d254c6b0b6`. Silero VAD hash matches the pinned value. No `.bin`/`.gguf` model weights, CrispASR or Parakeet files.
+- Patch 129 disables the legacy CrispASR selector, prevents saved legacy CrispASR preference from being restored as a first-class engine, normalizes invalid/legacy choices to supported Whisper engines, and updates UI/README/workflow text. The legacy code remains in source only for historical compatibility. The standard package README explicitly says CrispASR cannot be selected/launched through standard UI or headless CLI and is reserved for a future Engine Manager.
+- Failure history: Reliability #134 [run](https://github.com/soul7hu/WhisperDesktop/actions/runs/52214145705) failed during clean-source replay because Patch 129's generated patch was empty. Earlier cumulative patch manifests already included all six Patch 129 source files. The fix in `0cc409e` compares each manifest path's presence and SHA-256 between post-Patch-128 replay and event checkout; exact matches are recorded as already covered, otherwise the patch is generated/applied and all paths are rechecked. This was a replay-manifest overlap, not a C++ or test failure. Reliability #135 passed.
+- Build Examples job details: main app and examples, classic whisper.cpp Vulkan, transcribe.cpp GGUF Vulkan, binary collection, package/checksum verification and artifact upload all succeeded. The release-attachment step was skipped by design.
+- **Validation boundary:** 92C remains incomplete. The headless script has only been syntax-parsed by CI, not run against a real local model/audio file. Real no-dialog inference, physical RTX 3050 Ti GPU/backend selection and real OS Ctrl+C/Break during a live transcription are unproven. 92D also remains open: all three engines plus VAD/audio verification, repeated/missing-segment handling, Persian RTL, fallback, settings compatibility and no silent CPU fallback need integrated acceptance.
+- Next acceptance sequence: on the user's Windows machine run `Tools/HeadlessSmokeTest.ps1` first with Built-in Whisper and then classic Vulkan against a real local model and `SampleClips/jfk.wav`; inspect JSONL, exit code, transcript timestamps/content, no-overwrite and hard-link evidence. Then run a longer live transcription and send real Ctrl+C/Break; require exit 130 and prove no partial/final transcript publication. Extend to Persian GGUF/transcribe.cpp, then complete 92D. Do not mark the overhaul complete based on CI alone.
+
 
 ## Latest reconciliation — 2026-12-28
 

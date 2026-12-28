@@ -2,13 +2,14 @@
 
 - Repository: `soul7hu/WhisperDesktop`
 - Branch: `test/reliability-patches`
-- Source branch tip before this documentation-only reconciliation: `8fa2a004cd26411e4078feee0e39cfbb46766509`. This docs-only update advances branch tip without changing source.
-- Latest fully validated source checkpoint: `6f6de7fb12b8acb496d94ff276a0e18f2b9a3bfa`; exact-SHA Reliability #896 and Build Examples #516 both passed.
-- Latest source work after that checkpoint adds stdout preservation and the real headless smoke harness. Pair #132 (`52210511203` / `52210511267`) on prior source d248d6b is still running; the new pair for current source HEAD 8fa2a004 is #133 (`52211473865` / `52211473811`) and is in progress. Reliability portable ASan/UBSan passed 15/15; Windows and Release builds remain active with no failed steps reported.
-- Patch 127 is implemented and validated: explicit `--model` override now synchronizes the AppState model-session path with the canonical validated path; ATL path-safety tests pass.
-- Patch 128 adds redirected JSONL capture and `Tools/HeadlessSmokeTest.ps1`, including transcript, no-overwrite, hard-link, optional replacement, no-window and timeout checks. The PowerShell parser check passed in the latest Reliability clean-source preparation step.
-- Release package from Patch 127 was independently inspected: 15 files, exactly the two approved external Vulkan CLIs, pinned Silero VAD, version 1.0.0.0, and no model weights/CrispASR/Parakeet.
-- **92C is still incomplete:** the real smoke script has not yet been run against the user's local model/audio on the RTX 3050 Ti; real OS Ctrl+C/Break during live transcription also remains unproven. Master remains untouched.
+- Latest source-changing HEAD: `0cc409eb03f9792d944e585ae5842c1c26d8a783`.
+- Exact-SHA pair passed: Reliability #135 (`52214838195`) and Build Examples #135 (`52214838175`).
+- Reliability portable ASan/UBSan: job `161466905464`, 15/15 successful steps. Reliability Windows: job `161466905638`, 33/33 successful steps. Build Examples Release x64: job `161466905045`, successful; 21 successful steps and optional GitHub release attachment skipped as expected on a branch push.
+- Patch 129 removes CrispASR from the first-class selector and normalizes old persisted Crisp choices to a supported Whisper engine. Legacy Crisp code remains dormant only; no CrispASR binary/model is packaged.
+- Patch 129's first replay attempt failed because the generated patch was empty: earlier cumulative manifests already contained all six changed paths. The current workflow checks each manifest path's existence and SHA-256, accepts already-covered state only on exact match, otherwise generates/applies the patch and verifies parity. Reliability #135 passed.
+- Both exact-run artifacts were independently downloaded and inspected. Reliability artifact `18018173626` (39,615,835 bytes; SHA-256 `be439da210c1b115779ee8b44e8ae1f15e8e3a436c96591264c36b79ca4ed56b`) contains 15 files and has matching engine manifest hashes and pinned Silero VAD hash. Build Examples release artifact `18018821204` (39,761,110 bytes; SHA-256 `8da0a4f875d3925b3837836b44eb6456130050986c1151f06652c37e9f923628`) contains app/main ZIPs and checksum file; nested checksums and both engine hashes match. Neither app package contains model weights, CrispASR or Parakeet.
+- **92C remains incomplete:** real no-dialog transcription with a real local model/audio file and real OS Ctrl+C/Break cancellation on Windows have not been performed. Green CI proves replay/tests/build/package integrity, not real GPU inference.
+- Next: run `Tools/HeadlessSmokeTest.ps1` on the user's Windows machine with Built-in Whisper and classic Vulkan using the known local model and `SampleClips/jfk.wav`; inspect JSONL/SRT/output safety; then perform live Ctrl+C/Break and verify exit 130/no publication. Extend to Persian GGUF/transcribe.cpp and 92D after base acceptance. Model Manager, CUDA selective DLL dependency inspection/loading, installer/portable checks, Explorer drag/drop, and physical GPU/quality/performance acceptance remain open.
 
 ## Read before work
 

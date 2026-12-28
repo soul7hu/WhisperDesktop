@@ -1,6 +1,4 @@
-> Current source pointer (2026-12-28): source branch tip before this documentation-only reconciliation `8fa2a004cd26411e4078feee0e39cfbb46766509`; latest fully validated source checkpoint `6f6de7fb12b8acb496d94ff276a0e18f2b9a3bfa` (Reliability #896 + Build Examples #516 exact-SHA pair passed). Patch 128 smoke-harness descendants are on branch but d248d6b pair #132 is still running; the new 8fa2a004 pair #133 (`52211473865` / `52211473811`) is now the current validation target. See root `overhaul.md` and `TESTING-STATUS.md` for the live boundary.
-
-
+> Current source pointer (2026-12-28): live source HEAD `0cc409eb03f9792d944e585ae5842c1c26d8a783`; exact-SHA Reliability #135 (`52214838195`) and Build Examples #135 (`52214838175`) both passed. Patch 129 disables legacy CrispASR selector/settings restoration and passed clean cumulative replay, portable tests, Windows ATL/build checks and package validation. Reliability #134's empty Patch 129 generator was corrected by exact per-manifest-path SHA coverage detection. Both exact-SHA artifacts were downloaded and inspected; their manifests/checksums and no-model-weight/no-Crisp package policy passed. 92C is still not complete: no real local model/audio transcription or live OS Ctrl+C/Break has been demonstrated. See root `overhaul.md` and `TESTING-STATUS.md` for full run/artifact evidence and next acceptance sequence.
 
 ## Patch 124 closeout — exact-SHA validation and artifacts — 2026-12-27 22:32 CET
 
