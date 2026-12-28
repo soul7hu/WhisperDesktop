@@ -1198,6 +1198,17 @@ void testWavChunk( const TempDirectory& temp )
 		CHECK( CudaRuntimeResolver::selectRuntimeDirectory( runtimeRoot, selected, reason ) );
 		CHECK( selected == runtimeRoot );
 
+		const std::wstring appDirectory = temp.file( L"cuda-app-directory" );
+		CHECK( CreateDirectoryW( appDirectory.c_str(), nullptr ) != FALSE );
+		std::wstring pluginPath, pluginReason;
+		CHECK( CudaRuntimeResolver::locateBundledBackendPlugin( appDirectory, pluginPath, pluginReason ) );
+		CHECK( pluginPath.empty() ); // A static build is permitted when no dynamic plugin is bundled.
+		CHECK( writeFile( appDirectory + L"\\ggml-cuda.dll", "plugin fixture" ) );
+		CHECK( CudaRuntimeResolver::locateBundledBackendPlugin( appDirectory, pluginPath, pluginReason ) );
+		CHECK( pluginPath == appDirectory + L"\\ggml-cuda.dll" );
+		DeleteFileW( pluginPath.c_str() );
+		RemoveDirectoryW( appDirectory.c_str() );
+
 		const std::wstring recursiveRoot = temp.file( L"cuda-runtime-recursive" );
 		CHECK( CreateDirectoryW( recursiveRoot.c_str(), nullptr ) != FALSE );
 		CHECK( CudaRuntimeResolver::selectRuntimeDirectory( recursiveRoot, selected, reason ) );
