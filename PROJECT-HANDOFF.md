@@ -2,12 +2,12 @@
 
 - Repository: soul7hu/WhisperDesktop
 - Branch: test/reliability-patches
-- Live source HEAD: 46cb338614b10c6307a011cecfa667fe1b8893f9.
-- Latest source change: 46cb338614b10c6307a011cecfa667fe1b8893f9 (bundled Silero VAD missing-file message).
-- CUDA selector/headless CLI commits: c611599f49dbcb64b673ef2c49d91d770e01baa1 and later readiness/probe fixes through d08f253f76e7d6f3916762b12db3af701cc7b354.
-- Exact-SHA pass: Reliability #970 + Build Examples #590 on d08f253f76e7d6f3916762b12db3af701cc7b354.
-- Current exact-SHA pair: Reliability #971 (52341688537) + Build Examples #591 (52341688521) on 46cb338614b10c6307a011cecfa667fe1b8893f9; both still running at last check. Portable sanitizer passed; Windows jobs were building classic whisper.cpp Vulkan. No failures reported.
-- Four-document reconciliation follows this source state; keep all old failure records and historical source pointers.
+- Live source HEAD: 30bf9f3c41792e63cb698a075aa2162bc0c7e02b.
+- Latest source change: 30bf9f3c41792e63cb698a075aa2162bc0c7e02b (headless smoke now exercises bundled Silero VAD).
+- Latest completed source pair: Reliability #971 + Build Examples #591 on 46cb338614b10c6307a011cecfa667fe1b8893f9.
+- Current source pair: Reliability #973 (52343765572) + Build Examples #593 (52343765602) on 30bf9f3c41792e63cb698a075aa2162bc0c7e02b; both still running at last check. Portable ASan/UBSan 15/15 passed; Windows jobs were building Vulkan CLIs.
+- Documentation commit pair: Reliability #972 (52343284791) + Build Examples #592 (52343284866) on 7dae7a73c703d5ccb1ebc28b9318ffe3d88c8d64; still running at last check.
+- Preserve all historical failures and patch-replay ancestry.
 
 ## Read before work
 
@@ -1156,3 +1156,18 @@ CUDA now appears in the transcription selector as `whisper.cpp CUDA (GGML)` and 
 The exact #547 artifact remains the only approved manual package. Its ZIP is not present at the expected path. The extracted local package folder is older (its engines.manifest timestamp predates the #547 workflow), so do not use it. The local llama CUDA runtime bundle is not a full Toolkit root (no bin/include/nvcc); a separate Toolkit path is still unconfirmed.
 
 Next steps: finish #971/#591 and inspect all job steps; if green, update this handoff with the final exact-SHA result. Then keep 92C open pending the user's exact #547 download and compatible Whisper model, run real Built-in/classic Vulkan inference and actual-process CTRL+BREAK cleanup, and test Persian GGUF only with suitable Persian audio. Continue CUDA adapter/build work separately without weakening the three-engine product rule or Vulkan behavior.
+
+
+## Current resume point — 2026-12-28
+
+Live source HEAD: 30bf9f3c41792e63cb698a075aa2162bc0c7e02b. The exact source pair #971/#591 on 46cb338 passed (Reliability Windows 33/33, portable ASan/UBSan 15/15, Build Examples both Vulkan CLIs/package verification). The latest source pair #973/#593 on 30bf9f3c41792e63cb698a075aa2162bc0c7e02b was still running at last check: portable sanitizer 15/15 passed; Windows jobs were building the classic whisper.cpp and transcribe.cpp Vulkan CLIs. The docs-only pair #972/#592 on 7dae7a7 was also still running. No failures were reported in these active pairs.
+
+Resolved failures: Reliability #968/#969 failed because the ATL test expected two engine probes after CUDA added a third backend. d08f253 corrected the test to assert classic Vulkan, classic CUDA, then GGUF Vulkan; #970/#590 passed afterward. Preserve those failures and root cause in the testing ledger.
+
+The main headless smoke harness now requires the bundled `silero_vad.onnx` beside the executable and passes it via `--vad-model`. The current local synthetic fixture run passed for Built-in and CUDA selector values, JSONL capture, output publication, no-overwrite, hard-link protection, replacement and staging/audit cleanup. The synthetic cancellation fixture received CTRL+BREAK and exited 130; the deliberate staging-leak fixture was rejected. These do not count as actual Whisper inference, ONNX VAD inference or actual-app cancellation.
+
+CUDA is visible in TranscribeDlg and accepted by the headless parser, but remains Planned: no CUDA CLI build/package and no dedicated backend-specific command/result/chunk adapter. The current resolver inspects the PE dependency closure, x64 architecture, core DLL versions, driver and device, but it does not prove execution. The discovered local llama CUDA runtime folder is not a full Toolkit root (no bin/include/nvcc); a separate Toolkit path remains unconfirmed.
+
+The exact #547 artifact is still the only approved manual package. Its ZIP is absent at the expected path. The local extracted package folder is older (its engines.manifest timestamp predates the #547 run), so do not use it. Compatible Whisper model weights and Persian recording input are also not available in the standard local paths checked.
+
+Next: finish #972/#592 and #973/#593, inspect every job and package log, then reconcile this handoff again with their exact conclusions. 92C remains open pending the exact #547 download and compatible model: run real Built-in and classic Vulkan inference, actual-app CTRL+BREAK during the longer recording, verify exit 130 and complete output/audit cleanup, and test actual bundled VAD. Persian GGUF requires the Persian model and recording. Continue the CUDA execution/build roadmap separately without weakening Vulkan or the three-engine product rule.
