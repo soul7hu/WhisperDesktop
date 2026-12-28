@@ -115,6 +115,10 @@
 #define IDC_VULKAN_THREADS               1104
 #define IDC_VULKAN_DEVICE                1105
 #define IDC_ENGINE_READINESS              1106
+#define IDC_CUDA_TOOLKIT_LABEL             1107
+#define IDC_CUDA_TOOLKIT_PATH              1108
+#define IDC_CUDA_TOOLKIT_BROWSE            1109
+#define IDC_CUDA_TOOLKIT_STATUS            1110
 #define IDC_MODEL_MANAGER              1107
 #define IDC_MM_MODELS                   1108
 #define IDC_MM_DETAILS                  1109

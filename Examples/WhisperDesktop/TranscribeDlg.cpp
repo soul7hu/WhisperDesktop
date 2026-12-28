@@ -31,6 +31,7 @@
 #include "EngineJobObserver.h"
 #include "TranscriptionJobObserver.h"
 #include <functional>
+#include <shlobj.h>
 #include "VulkanAudioPreparation.h"
 #include "VulkanAudioInputHost.h"
 #include "TranscriptionReviewHost.h"
@@ -192,6 +193,7 @@ namespace
 	{
 		AppState& appState;
 		bool gguf = false;
+		CString cudaRoot;
 		LPCTSTR threadsKey() const noexcept
 		{
 			return WhisperDesktop::vulkanThreadsSettingKey( gguf
@@ -211,10 +213,23 @@ namespace
 			MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
 			COMMAND_ID_HANDLER( IDOK, OnOk )
 			COMMAND_ID_HANDLER( IDCANCEL, OnCancel )
+			COMMAND_ID_HANDLER( IDC_CUDA_TOOLKIT_BROWSE, OnBrowseCuda )
 		END_MSG_MAP()
 		LRESULT OnInitDialog( UINT, WPARAM, LPARAM, BOOL& )
 		{
-			::SetWindowTextW( m_hWnd, gguf ? L"transcribe.cpp Vulkan Options" : L"whisper.cpp Vulkan Options" );
+			::SetWindowTextW( m_hWnd, gguf ? L"transcribe.cpp Vulkan Options" : L"whisper.cpp GPU Options" );
+			for( const int control : { IDC_CUDA_TOOLKIT_LABEL, IDC_CUDA_TOOLKIT_PATH, IDC_CUDA_TOOLKIT_BROWSE, IDC_CUDA_TOOLKIT_STATUS } )
+				::ShowWindow( GetDlgItem( control ), gguf ? SW_HIDE : SW_SHOW );
+			cudaRoot = appState.stringLoad( L"cudaToolkitRoot" );
+			if( cudaRoot.IsEmpty() )
+			{
+				wchar_t environmentRoot[ 32768 ]{};
+				const DWORD length = GetEnvironmentVariableW( L"CUDA_PATH", environmentRoot, static_cast<DWORD>( sizeof( environmentRoot ) / sizeof( environmentRoot[0] ) ) );
+				if( length > 0 && length < sizeof( environmentRoot ) / sizeof( environmentRoot[0] ) ) cudaRoot = environmentRoot;
+			}
+			::SetDlgItemTextW( m_hWnd, IDC_CUDA_TOOLKIT_PATH, cudaRoot );
+			::SetDlgItemTextW( m_hWnd, IDC_CUDA_TOOLKIT_STATUS,
+				L"Only x64 DLLs in the executable dependency closure are exposed to the child process." );
 			uint32_t threads = appState.dwordLoad( threadsKey(), 0u );
 			if( threads > 256u ) threads = 0u;
 			const uint32_t storedDevice = appState.dwordLoad( deviceKey(), 0xFFFFFFFFu );
@@ -234,13 +249,46 @@ namespace
 			{
 				::MessageBoxW( m_hWnd,
 					L"Threads must be between 0 and 256. The GPU device index must be -1 (automatic) or between 0 and 127.",
-					L"Invalid Vulkan options", MB_OK | MB_ICONWARNING );
+					L"Invalid engine options", MB_OK | MB_ICONWARNING );
 				return 0;
 			}
 			appState.dwordStore( threadsKey(), threads );
 			appState.dwordStore( deviceKey(),
 				device < 0 ? 0xFFFFFFFFu : static_cast<uint32_t>( device ) );
+			if( !gguf )
+			{
+				::GetDlgItemTextW( m_hWnd, IDC_CUDA_TOOLKIT_PATH, cudaRoot.GetBuffer( 32768 ), 32768 );
+				cudaRoot.ReleaseBuffer();
+				cudaRoot.Trim();
+				if( !cudaRoot.IsEmpty() )
+				{
+					const DWORD attributes = GetFileAttributesW( cudaRoot );
+					if( attributes == INVALID_FILE_ATTRIBUTES || ( attributes & FILE_ATTRIBUTE_DIRECTORY ) == 0 )
+					{
+						::MessageBoxW( m_hWnd, L"Choose an existing CUDA Toolkit folder, such as the v12.4 directory.",
+							L"Invalid CUDA Toolkit folder", MB_OK | MB_ICONWARNING );
+						return 0;
+					}
+				}
+				appState.stringStore( L"cudaToolkitRoot", cudaRoot );
+			}
 			EndDialog( IDOK );
+			return 0;
+		}
+		LRESULT OnBrowseCuda( UINT, INT, HWND, BOOL& )
+		{
+			BROWSEINFOW browse{};
+			browse.hwndOwner = m_hWnd;
+			browse.lpszTitle = L"Select the CUDA Toolkit 12.4 or newer folder";
+			browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+			PIDLIST_ABSOLUTE selected = SHBrowseForFolderW( &browse );
+			if( selected != nullptr )
+			{
+				wchar_t path[ 32768 ]{};
+				if( SHGetPathFromIDListW( selected, path ) )
+					::SetDlgItemTextW( m_hWnd, IDC_CUDA_TOOLKIT_PATH, path );
+				CoTaskMemFree( selected );
+			}
 			return 0;
 		}
 		LRESULT OnCancel( UINT, INT, HWND, BOOL& )
@@ -674,7 +722,7 @@ static bool findVulkanEngine( CString& exePath, bool gguf = false, CString* veri
 	return found;
 }
 
-static bool findCudaEngine( CString& exePath, CString* verificationReason = nullptr )
+static bool findCudaEngine( CString& exePath, CString* verificationReason, AppState& state )
 {
 	if( verificationReason != nullptr ) verificationReason->Empty();
 	CString directory;
@@ -685,9 +733,23 @@ static bool findCudaEngine( CString& exePath, CString* verificationReason = null
 		WhisperDesktop::EngineBackend::EngineFamily::WhisperCpp,
 		WhisperDesktop::EngineBackend::ComputeBackend::Cuda,
 		WhisperDesktop::EngineBackend::TargetPlatform::Windows, resolvedPath, reason );
-	if( !resolvedPath.empty() ) exePath = resolvedPath.c_str();
-	if( verificationReason != nullptr && !reason.empty() ) *verificationReason = reason.c_str();
-	return found;
+	if( !found )
+	{
+		if( verificationReason != nullptr && !reason.empty() ) *verificationReason = reason.c_str();
+		return false;
+	}
+	CudaRuntimeResolver::Result runtime;
+	const CString configuredRoot = state.stringLoad( L"cudaToolkitRoot" );
+	const std::wstring toolkitRoot( configuredRoot.GetString(), static_cast<std::size_t>( configuredRoot.GetLength() ) );
+	const std::wstring appDir( directory.GetString(), static_cast<std::size_t>( directory.GetLength() ) );
+	if( !CudaRuntimeResolver::scan( resolvedPath, toolkitRoot, appDir, true, runtime ) )
+	{
+		if( verificationReason != nullptr ) *verificationReason = runtime.reason.c_str();
+		return false;
+	}
+	exePath = resolvedPath.c_str();
+	if( verificationReason != nullptr ) *verificationReason = runtime.reason.c_str();
+	return true;
 }
 
 static bool findCrispAsrEngine( CString& exePath )
@@ -1280,7 +1342,8 @@ static const wchar_t* engineReadinessModelFormat( WhisperDesktop::ModelFormat fo
 static WhisperDesktop::EngineReadiness::Assessment assessEngineReadiness(
 	WhisperDesktop::EngineKind engine, bool modelCompatible, bool binaryVerified,
 	bool transcribeVulkanProbePassed = false,
-	bool builtinDirectComputeConfirmed = false )
+	bool builtinDirectComputeConfirmed = false,
+	bool cudaRuntimeProbePassed = false )
 {
 	using namespace WhisperDesktop;
 	const auto mapping = EngineBackendSelection::mapEngineKind( engine );
@@ -1293,7 +1356,8 @@ static WhisperDesktop::EngineReadiness::Assessment assessEngineReadiness(
 		: EngineReadiness::Evidence::Missing;
 	// The bounded transcribe.cpp --list-devices probe proves Vulkan runtime,
 	// driver and GPU enumeration together. Other backends remain Unknown.
-	if( engine == EngineKind::TranscribeCppVulkan && transcribeVulkanProbePassed )
+	if( ( engine == EngineKind::TranscribeCppVulkan && transcribeVulkanProbePassed ) ||
+		( engine == EngineKind::WhisperCppCuda && cudaRuntimeProbePassed ) )
 	{
 		evidence.runtime = EngineReadiness::Evidence::Present;
 		evidence.driver = EngineReadiness::Evidence::Present;
@@ -1363,7 +1427,7 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, 
 			if( probeCuda )
 			{
 				CString executable, verificationReason;
-				engineReadinessProbeAvailable = findCudaEngine( executable, &verificationReason );
+				engineReadinessProbeAvailable = findCudaEngine( executable, &verificationReason, appState );
 				if( !engineReadinessProbeAvailable )
 					engineReadinessProbeReason = verificationReason.IsEmpty()
 						? L"Expected cuda\\whisper-cli.exe beside WhisperDesktop.exe; CUDA runtime readiness is not yet verified."
@@ -1496,7 +1560,8 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 					appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) );
 			const auto readiness = assessEngineReadiness(
 				plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
-				transcribeProbePassed, builtinDirectComputeConfirmed );
+				transcribeProbePassed, builtinDirectComputeConfirmed,
+				choice == WhisperDesktop::EngineChoice::WhisperCppCuda && engineReadinessProbeAvailable );
 			if( plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
 				!transcribeDeviceProbeComplete )
 				status = L"Auto: checking transcribe.cpp Vulkan runtime, driver and GPU device asynchronously...";
@@ -2604,6 +2669,8 @@ void TranscribeDlg::onTranscribe()
 	executionConfiguration.verifyAudio = appState.dwordLoad( L"audioVerify", 1u ) != 0;
 	executionConfiguration.replaceExistingOutput = transcribeArgs.replaceOutput;
 	executionConfiguration.engineChoice = transcribeArgs.engineChoice;
+	executionConfiguration.cudaToolkitRoot = std::wstring(
+		(LPCWSTR)appState.stringLoad( L"cudaToolkitRoot" ) );
 	executionConfiguration.useCrispAsr = transcribeArgs.useCrispAsr;
 	executionConfiguration.useVulkan = transcribeArgs.useVulkan;
 	executionConfiguration.modelPath = std::wstring(
