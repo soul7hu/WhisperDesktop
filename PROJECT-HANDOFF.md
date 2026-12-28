@@ -1275,3 +1275,25 @@ Engineering consequence: current resolver parses static/delay PE imports, not ar
 
 ### CUDA device-enumeration evidence (2026-12-28)
 The supplied local llama.cpp bundle successfully initialized CUDA and enumerated the user's RTX 3050 Ti Laptop GPU. Available memory reported by the CLI: 4095 MiB total, 3295 MiB free. This is a positive runtime check, not an end-to-end Whisper inference test. The bundle still lacks NVCC, CUDA headers and import libraries; its `ggml-cuda.dll` ABI is not proven compatible with pinned whisper.cpp. CUDA execution remains fail-closed.
+
+
+
+## Handoff decision — CUDA targets both GGML BIN and GGUF (2026-12-28)
+
+**Approved scope:** Keep Built-in Whisper; classic whisper.cpp Vulkan + CUDA for GGML `.bin`; transcribe.cpp Vulkan + CUDA for GGUF. This yields three engine families and five concrete engine/backend variants. Auto Vulkan remains a policy choice.
+
+**Current verified state:** Classic CUDA is selectable and has runtime-folder/device preflight, but execution deliberately fails closed before Vulkan parsing/audio work. The existing `EngineJobHost` currently wires the classic CUDA callback to the Vulkan-named service; separating that callback is the first implementation task. `VulkanChunkRunner` returns `E_NOTIMPL` for CUDA before workspace creation. No CUDA Whisper CLI is packaged. The user's llama.cpp runtime bundle successfully enumerated the RTX 3050 Ti, but no Whisper inference was performed.
+
+**Important correction:** The complete CUDA Toolkit is not required just to run a prebuilt CUDA-enabled executable. NVCC, headers and import libraries are needed to compile a backend from source. Use the user's existing local runtime DLLs only after proving compatibility; do not download CUDA components or models. Do not assume its `ggml-cuda.dll` is compatible with the pinned whisper.cpp GGML ABI.
+
+**GGUF CUDA feasibility:** The pinned transcribe.cpp commit's CMake option and README currently describe CUDA as Linux + NVCC. Windows GGUF CUDA is an approved target but remains an engineering feasibility/port task. Do not expose it as ready or alter the support matrix until a real Windows build and tests prove it.
+
+**Next work:**
+1. Split classic CUDA dispatch into a dedicated service/host; no CUDA callback may call `runVulkan`.
+2. Implement classic CUDA one-shot command/result handling, driver/device verification, runtime/plugin closure and cancellation.
+3. Add classic CUDA chunk/resume support with a stable dependency/backend fingerprint.
+4. Audit and establish Windows transcribe.cpp CUDA build feasibility.
+5. Add a distinct GGUF CUDA engine/backend identity, command/result protocol and chunk/resume support.
+6. Verify real inference on the RTX 3050 Ti for both formats when compatible binaries are available.
+
+Keep both CUDA paths fail-closed until their own tests pass. Do not trigger CI while the Silero VAD packaging source still requires an unapproved download. Runtime always uses the bundled `<exe-dir>\\silero_vad.onnx`.
