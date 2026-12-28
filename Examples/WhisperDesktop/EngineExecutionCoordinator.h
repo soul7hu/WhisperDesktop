@@ -12,6 +12,7 @@ namespace WhisperDesktop
 	{
 		std::function<std::int32_t( const EngineInvocation& )> builtinWhisper;
 		std::function<std::int32_t( const EngineInvocation& )> whisperCppVulkan;
+		std::function<std::int32_t( const EngineInvocation& )> whisperCppCuda;
 		std::function<std::int32_t( const EngineInvocation& )> transcribeCppVulkan;
 		// Legacy external compatibility only; this is not part of the bundled engine set.
 		std::function<std::int32_t( const EngineInvocation& )> crispAsr;
@@ -111,11 +112,12 @@ namespace WhisperDesktop
 
 				HostAdapter builtin( EngineKind::BuiltinWhisper, callbacks.builtinWhisper );
 				HostAdapter classic( EngineKind::WhisperCppVulkan, callbacks.whisperCppVulkan );
+				HostAdapter classicCuda( EngineKind::WhisperCppCuda, callbacks.whisperCppCuda );
 				HostAdapter gguf( EngineKind::TranscribeCppVulkan, callbacks.transcribeCppVulkan );
 				HostAdapter crisp( EngineKind::CrispAsr, callbacks.crispAsr );
 				EngineAdapterRegistry adapters;
 				if( !adapters.add( builtin ) || !adapters.add( classic ) ||
-					!adapters.add( gguf ) || !adapters.add( crisp ) )
+					!adapters.add( classicCuda ) || !adapters.add( gguf ) || !adapters.add( crisp ) )
 				{
 					result.disposition = EngineExecutionDisposition::Dispatched;
 					result.engine = { result.plan.selected, EngineRunStatus::Failed,

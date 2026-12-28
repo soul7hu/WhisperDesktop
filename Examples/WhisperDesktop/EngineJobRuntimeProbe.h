@@ -20,7 +20,7 @@ namespace WhisperDesktop
 		struct Services
 		{
 			std::function<ModelFormat( const std::wstring& )> inspectModelFormat;
-			std::function<bool( EngineBackend::EngineFamily, std::wstring& )> findEngine;
+			std::function<bool( EngineBackend::EngineFamily, EngineBackend::ComputeBackend, std::wstring& )> findEngine;
 		};
 
 		struct Result
@@ -65,6 +65,7 @@ namespace WhisperDesktop
 			return configuration.useVulkan ||
 				configuration.engineChoice == EngineChoice::AutoVulkan ||
 				configuration.engineChoice == EngineChoice::WhisperCppVulkan ||
+				configuration.engineChoice == EngineChoice::WhisperCppCuda ||
 				configuration.engineChoice == EngineChoice::TranscribeCppVulkan;
 		}
 
@@ -92,11 +93,12 @@ namespace WhisperDesktop
 				return inspectModelFormat( path );
 			};
 			services.findEngine = [directory](
-				EngineBackend::EngineFamily family, std::wstring& reason )
+				EngineBackend::EngineFamily family, EngineBackend::ComputeBackend backend,
+				std::wstring& reason )
 			{
 				std::wstring executablePath;
 				return WindowsEngineBinaryLocator::findInDirectory(
-					directory, family, EngineBackend::ComputeBackend::Vulkan,
+					directory, family, backend,
 					EngineBackend::TargetPlatform::Windows, executablePath, reason );
 			};
 			return services;
@@ -119,16 +121,20 @@ namespace WhisperDesktop
 			if( services.inspectModelFormat )
 				result.facts.modelFormat = services.inspectModelFormat( configuration.modelPath );
 
-			std::wstring classicReason, ggufReason;
+			std::wstring classicReason, cudaReason, ggufReason;
 			if( services.findEngine )
 			{
 				result.facts.hasClassicVulkan = services.findEngine(
-					EngineBackend::EngineFamily::WhisperCpp, classicReason );
+					EngineBackend::EngineFamily::WhisperCpp, EngineBackend::ComputeBackend::Vulkan, classicReason );
+				result.facts.hasClassicCuda = services.findEngine(
+					EngineBackend::EngineFamily::WhisperCpp, EngineBackend::ComputeBackend::Cuda, cudaReason );
 				result.facts.hasGgufVulkan = services.findEngine(
-					EngineBackend::EngineFamily::TranscribeCpp, ggufReason );
+					EngineBackend::EngineFamily::TranscribeCpp, EngineBackend::ComputeBackend::Vulkan, ggufReason );
 			}
 
-			if( result.facts.modelFormat == ModelFormat::Gguf && !ggufReason.empty() )
+			if( configuration.engineChoice == EngineChoice::WhisperCppCuda && !cudaReason.empty() )
+				result.vulkanSkipReason = std::move( cudaReason );
+			else if( result.facts.modelFormat == ModelFormat::Gguf && !ggufReason.empty() )
 				result.vulkanSkipReason = std::move( ggufReason );
 			else if( result.facts.modelFormat == ModelFormat::ClassicGgml && !classicReason.empty() )
 				result.vulkanSkipReason = std::move( classicReason );

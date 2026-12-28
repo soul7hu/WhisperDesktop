@@ -66,6 +66,10 @@ namespace WhisperDesktop
 				{
 					return services.runVulkan( invocation );
 				};
+				callbacks.whisperCppCuda = [&services]( const EngineInvocation& invocation )
+				{
+					return services.runVulkan( invocation );
+				};
 				callbacks.transcribeCppVulkan = [&services]( const EngineInvocation& invocation )
 				{
 					return services.runVulkan( invocation );

@@ -12,6 +12,7 @@ namespace WhisperDesktop { namespace EngineDispatch
 	inline bool isVulkanEngine( EngineKind kind ) noexcept
 	{
 		return kind == EngineKind::WhisperCppVulkan ||
+			kind == EngineKind::WhisperCppCuda ||
 			kind == EngineKind::TranscribeCppVulkan;
 	}
 
