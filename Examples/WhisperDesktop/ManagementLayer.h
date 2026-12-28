@@ -629,7 +629,7 @@ enum class EngineChoice : std::uint8_t
 
 	// Version 1 formalizes the existing registry profile without renaming or deleting
 	// legacy values. Migration reads the old values and retains today's safe defaults.
-	enum class PreferredEngine : std::uint8_t { Whisper, CrispAsr };
+	enum class PreferredEngine : std::uint8_t { Whisper, CrispAsr }; // CrispAsr is reserved for legacy compatibility until Engine Manager.
 	struct LegacySettings
 	{
 		std::uint32_t schemaVersion = 0;
@@ -652,8 +652,8 @@ enum class EngineChoice : std::uint8_t
 	inline SettingsV1 migrateSettings( const LegacySettings& legacy ) noexcept
 	{
 		SettingsV1 result;
-		result.preferredEngine = legacy.transcribeEngine == 1
-			? PreferredEngine::CrispAsr : PreferredEngine::Whisper;
+		// Legacy CrispASR selection is intentionally not restored as a first-class engine.
+		result.preferredEngine = PreferredEngine::Whisper;
 		result.vadEnabled = legacy.vadEnabled;
 		result.vulkanEnabled = legacy.vulkanEnabled;
 		result.audioVerify = legacy.audioVerify;

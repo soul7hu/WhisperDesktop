@@ -157,11 +157,11 @@ uint32_t AppState::languageRead()
 	return UINT_MAX;
 }
 
-WhisperDesktop::SettingsV1 AppState::loadSettings( bool crispAsDefault )
+WhisperDesktop::SettingsV1 AppState::loadSettings()
 {
 	WhisperDesktop::LegacySettings legacy;
 	legacy.schemaVersion = dwordLoad( L"settingsSchemaVersion", 0u );
-	legacy.transcribeEngine = dwordLoad( L"transcribeEngine", crispAsDefault ? 1u : 0u );
+	legacy.transcribeEngine = dwordLoad( L"transcribeEngine", 0u );
 	legacy.vadEnabled = dwordLoad( L"sileroVadEnabledV2", 0u ) != 0;
 	legacy.vulkanEnabled = dwordLoad( L"vulkanEngineEnabled", 0u ) != 0;
 	legacy.audioVerify = dwordLoad( L"audioVerify", 1u ) != 0;

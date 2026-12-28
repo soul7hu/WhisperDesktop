@@ -305,16 +305,13 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 	engineSelector.AddString( L"Auto Vulkan (files over 5 minutes)" );
 	engineSelector.AddString( L"whisper.cpp Vulkan (GGML)" );
 	engineSelector.AddString( L"transcribe.cpp Vulkan (GGUF)" );
-	engineSelector.AddString( L"CrispASR" );
 	uint32_t savedEngineChoice = appState.dwordLoad( regValEngineChoice, 0xFFFFFFFFu );
-	if( savedEngineChoice > static_cast<uint32_t>( WhisperDesktop::EngineChoice::CrispAsr ) )
+	if( !WhisperDesktop::isWhisperEngineChoiceValue( savedEngineChoice ) )
 	{
-		const auto settings = appState.loadSettings( appState.model == nullptr );
-		savedEngineChoice = settings.preferredEngine == WhisperDesktop::PreferredEngine::CrispAsr
-			? static_cast<uint32_t>( WhisperDesktop::EngineChoice::CrispAsr )
-			: ( settings.vulkanEnabled
-				? static_cast<uint32_t>( WhisperDesktop::EngineChoice::AutoVulkan )
-				: static_cast<uint32_t>( WhisperDesktop::EngineChoice::BuiltinWhisper ) );
+		const auto settings = appState.loadSettings();
+		savedEngineChoice = WhisperDesktop::resolveWhisperEngineChoice(
+			savedEngineChoice, 0xFFFFFFFFu, settings.vulkanEnabled );
+		appState.dwordStore( regValEngineChoice, savedEngineChoice );
 	}
 	engineSelector.SetCurSel( static_cast<int>( savedEngineChoice ) );
 	resultSummary.SetWindowText( L"No transcription has been completed yet. The latest result will appear here." );
@@ -1765,7 +1762,7 @@ void TranscribeDlg::onAddToQueue()
 	const auto choice = selectedEngineChoice();
 	if( choice == WhisperDesktop::EngineChoice::CrispAsr )
 	{
-		transcribeError( L"CrispASR queue jobs are not supported yet. Manual single-file transcription remains available." );
+		transcribeError( L"CrispASR is disabled until the future Engine Manager is available. Choose one of the three Whisper engines." );
 		return;
 	}
 	if( appState.model == nullptr )
@@ -1889,7 +1886,7 @@ LRESULT TranscribeDlg::onDropFiles( UINT, WPARAM wParam, LPARAM, BOOL& handled )
 	const auto choice = selectedEngineChoice();
 	if( choice == WhisperDesktop::EngineChoice::CrispAsr )
 	{
-		transcribeError( L"CrispASR is not supported by the sequential queue. Choose one of the three Whisper engines." );
+		transcribeError( L"CrispASR is disabled until the future Engine Manager is available. Choose one of the three Whisper engines." );
 		return 0;
 	}
 	if( appState.model == nullptr )
@@ -2413,7 +2410,12 @@ void TranscribeDlg::onTranscribe()
 	}
 
 	transcribeArgs.engineChoice = selectedEngineChoice();
-	transcribeArgs.useCrispAsr = transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::CrispAsr;
+	if( !WhisperDesktop::isWhisperEngineChoiceValue( static_cast<std::uint32_t>( transcribeArgs.engineChoice ) ) )
+	{
+		transcribeError( L"CrispASR is disabled until the future Engine Manager is available. Choose one of the three Whisper engines." );
+		return;
+	}
+	transcribeArgs.useCrispAsr = false;
 	appState.dwordStore( regValEngineChoice, static_cast<uint32_t>( transcribeArgs.engineChoice ) );
 	appState.dwordStore( L"transcribeEngine", transcribeArgs.useCrispAsr ? 1u : 0u );
 	const bool selectedVulkan = transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::AutoVulkan ||
@@ -2423,7 +2425,7 @@ void TranscribeDlg::onTranscribe()
 		appState.dwordStore( regValVulkanEnabled, selectedVulkan ? 1u : 0u );
 	if( !transcribeArgs.useCrispAsr && appState.model == nullptr )
 	{
-		transcribeError( L"No Whisper model is loaded. Press Back to load one, or choose CrispASR." );
+		transcribeError( L"No Whisper model is loaded. Press Back to load one." );
 		return;
 	}
 	if( transcribeArgs.useCrispAsr )

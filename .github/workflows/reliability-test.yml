@@ -1135,6 +1135,42 @@ jobs:
           }
           Write-Host 'Headless smoke PowerShell script parsed successfully.'
 
+          # Patch 129 keeps the legacy CrispASR implementation dormant until Engine Manager.
+          $patch129Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\129-disable-legacy-crispasr-selector.patch'
+          if (-not (Test-Path -LiteralPath $patch129Manifest -PathType Leaf)) {
+            throw "Missing Patch 129 path manifest: $patch129Manifest"
+          }
+          $generatedPatch129 = Join-Path $env:RUNNER_TEMP 'patch129-generated.patch'
+          $generationReport129 = Join-Path $evidenceDir 'patch129-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch129Manifest --output $generatedPatch129 --report $generationReport129
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 129 from the exact post-Patch-128 worktree.' }
+          Copy-Item $generatedPatch129 (Join-Path $evidenceDir '129-generated-from-post128.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch129
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 129 does not apply to the clean post-Patch-128 worktree.' }
+          git apply --ignore-whitespace $generatedPatch129
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 129.' }
+          foreach ($relative in @(
+            'Examples/WhisperDesktop/AppState.cpp',
+            'Examples/WhisperDesktop/AppState.h',
+            'Examples/WhisperDesktop/ManagementLayer.h',
+            'Examples/WhisperDesktop/TranscribeDlg.cpp',
+            'Examples/WhisperDesktop/TranscribeDlg.h',
+            'Tools/PortableTests/ManagementLayerTests.cpp'
+          )) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if ((Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) {
+              throw "Patch 129 replay differs from branch source: $relative"
+            }
+          }
+          $transcribeDlgSource = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/TranscribeDlg.cpp') -Raw
+          if ($transcribeDlgSource -match 'engineSelector\.AddString\(\s*L"CrispASR"\s*\)') {
+            throw 'CrispASR must not be exposed as a first-class engine selector option.'
+          }
+          Write-Host 'Applied and verified Patch 129: CrispASR remains dormant until Engine Manager.'
+
+
 
 
 

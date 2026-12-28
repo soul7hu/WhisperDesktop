@@ -2116,7 +2116,7 @@ int main()
 	legacy.crispAsrAutoDownload = false;
 	const SettingsV1 migrated = migrateSettings( legacy );
 	CHECK( migrated.schemaVersion == SettingsV1::version );
-	CHECK( migrated.preferredEngine == PreferredEngine::CrispAsr );
+	CHECK( migrated.preferredEngine == PreferredEngine::Whisper );
 	CHECK( migrated.vadEnabled && migrated.vulkanEnabled );
 	CHECK( !migrated.audioVerify && !migrated.crispAsrAutoDownload );
 
@@ -2141,6 +2141,9 @@ int main()
 	CHECK( !isWhisperEngineChoiceValue( 255u ) );
 	CHECK( resolveWhisperEngineChoice( 3u, 0u, false ) == 3u );
 	CHECK( resolveWhisperEngineChoice( 4u, 3u, false ) == 3u );
+	// Persisted CrispASR choices are legacy-only and normalize to a supported Whisper path.
+	CHECK( resolveWhisperEngineChoice( 4u, 0xFFFFFFFFu, true ) == 1u );
+	CHECK( resolveWhisperEngineChoice( 4u, 0xFFFFFFFFu, false ) == 0u );
 	CHECK( restoreWhisperEngineChoiceAfterCrispAsr( 2u, false ) == 2u );
 	CHECK( restoreWhisperEngineChoiceAfterCrispAsr( 4u, true ) == 1u );
 	CHECK( restoreWhisperEngineChoiceAfterCrispAsr( 4u, false ) == 0u );

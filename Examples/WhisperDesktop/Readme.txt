@@ -64,10 +64,12 @@ loader itself is provided by the GPU driver.
 Microsoft download:
 https://aka.ms/vs/17/release/vc_redist.x64.exe
 
-CrispASR compatibility
-----------------------
+CrispASR legacy compatibility
+-----------------------------
 
-CrispASR is not part of the standard package. Existing external CrispASR
-integration and saved settings are retained for compatibility, but no
-CrispASR executable or model is bundled. The supported bundled engine set is
-limited to the three Whisper paths listed above.
+The legacy CrispASR integration and saved settings remain in source only for
+historical compatibility. CrispASR is disabled in the standard UI and cannot
+be selected or launched. No CrispASR executable or model is bundled. It may be
+revisited only through the separate future Engine Manager. The supported
+transcription engines are Built-in Whisper, classic whisper.cpp Vulkan (GGML),
+and transcribe.cpp Vulkan (GGUF).

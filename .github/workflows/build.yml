@@ -291,8 +291,8 @@ jobs:
           Copy-Item 'THIRD_PARTY_NOTICES.md' $app
           Copy-Item (Join-Path $env:RUNNER_TEMP 'silero_vad.onnx') (Join-Path $app 'silero_vad.onnx') -Force
 
-          # CrispASR remains a separately installed optional engine; it is not redistributed in this ZIP.
-          Write-Host 'CrispASR is external and optional. See Readme.txt for installation instructions.'
+          # CrispASR legacy integration is dormant and not selectable until the future Engine Manager.
+          Write-Host 'CrispASR is disabled and is not bundled in the standard package.'
 
           $vulkanEngine = Join-Path $env:RUNNER_TEMP 'vulkan-engine'
           $vulkanExe = Join-Path $vulkanEngine 'whisper-cli.exe'

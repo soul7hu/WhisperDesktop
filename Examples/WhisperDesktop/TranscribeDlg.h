@@ -155,13 +155,11 @@ private:
 	WhisperDesktop::EngineChoice selectedEngineChoice() const
 	{
 		const int selection = engineSelector.GetCurSel();
-		if( selection >= 0 && selection <= static_cast<int>( WhisperDesktop::EngineChoice::CrispAsr ) )
-			return static_cast<WhisperDesktop::EngineChoice>( selection );
-		const auto settings = appState.loadSettings( appState.model == nullptr );
-		if( settings.preferredEngine == WhisperDesktop::PreferredEngine::CrispAsr )
-			return WhisperDesktop::EngineChoice::CrispAsr;
-		return settings.vulkanEnabled ? WhisperDesktop::EngineChoice::AutoVulkan
-			: WhisperDesktop::EngineChoice::BuiltinWhisper;
+		const std::uint32_t requested = selection >= 0
+			? static_cast<std::uint32_t>( selection ) : 0xFFFFFFFFu;
+		const auto settings = appState.loadSettings();
+		return static_cast<WhisperDesktop::EngineChoice>(
+			WhisperDesktop::resolveWhisperEngineChoice( requested, 0xFFFFFFFFu, settings.vulkanEnabled ) );
 	}
 	bool isCrispAsr() const
 	{
