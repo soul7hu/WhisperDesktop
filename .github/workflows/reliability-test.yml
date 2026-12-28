@@ -1508,6 +1508,26 @@ jobs:
           }
           Write-Host 'Applied and verified Patch 134: classic CUDA dispatch is isolated from Vulkan execution.'
 
+          # Patch 135 adds a backend-specific classic CUDA CLI and one-shot result protocol.
+          $patch135Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\135-classic-cuda-cli-process.patch'
+          if (-not (Test-Path -LiteralPath $patch135Manifest -PathType Leaf)) { throw "Missing Patch 135 manifest: $patch135Manifest" }
+          $patch135Paths = @('Examples/WhisperDesktop/CudaCli.h','Examples/WhisperDesktop/CudaEngineProcess.h','Tools/PortableTests/ManagementLayerTests.cpp')
+          $patch135Text = Get-Content -LiteralPath $patch135Manifest -Raw
+          foreach ($relative in $patch135Paths) { if (-not $patch135Text.Contains("diff --git a/$relative b/$relative")) { throw "Patch 135 manifest is missing: $relative" } }
+          $patch135Covered = $true
+          foreach ($relative in $patch135Paths) { $a=Join-Path $buildDir $relative; $b=Join-Path $env:GITHUB_WORKSPACE $relative; if (-not (Test-Path -LiteralPath $a -PathType Leaf) -or (Get-FileHash $a -Algorithm SHA256).Hash -ne (Get-FileHash $b -Algorithm SHA256).Hash) { $patch135Covered=$false; break } }
+          if (-not $patch135Covered) {
+            $generatedPatch135=Join-Path $env:RUNNER_TEMP 'patch135-generated.patch'; $generationReport135=Join-Path $evidenceDir 'patch135-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch135Manifest --output $generatedPatch135 --report $generationReport135
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 135 from exact post-Patch-134 tree.' }
+            if (-not (Test-Path -LiteralPath $generatedPatch135 -PathType Leaf) -or (Get-Item $generatedPatch135).Length -eq 0) { throw 'Patch 135 generated empty output.' }
+            Copy-Item $generatedPatch135 (Join-Path $evidenceDir '135-generated-from-post134.patch') -Force
+            git apply --ignore-whitespace --check $generatedPatch135; if ($LASTEXITCODE -ne 0) { throw 'Patch 135 does not apply to clean post-Patch-134 tree.' }
+            git apply --ignore-whitespace $generatedPatch135; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 135.' }
+          }
+          foreach ($relative in $patch135Paths) { $a=Join-Path $buildDir $relative; $b=Join-Path $env:GITHUB_WORKSPACE $relative; if (-not (Test-Path -LiteralPath $a -PathType Leaf) -or (Get-FileHash $a -Algorithm SHA256).Hash -ne (Get-FileHash $b -Algorithm SHA256).Hash) { throw "Patch 135 replay differs: $relative" } }
+          Write-Host 'Applied and verified Patch 135: CUDA CLI/result protocol is isolated from Vulkan.'
+
           # Keep the user-facing product surface aligned with the three bundled engines.
           $transcribeUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/TranscribeDlg.cpp') -Raw
           $loadModelUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/LoadModelDlg.cpp') -Raw
