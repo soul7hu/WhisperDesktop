@@ -1,0 +1,515 @@
+#pragma once
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <winnt.h>
+#include <winver.h>
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+#pragma comment(lib, "Version.lib")
+
+// WTL-free CUDA runtime discovery for the classic whisper.cpp CUDA backend.
+// It inspects only the executable's recursive PE import closure. It never
+// copies Toolkit DLLs and never loads Toolkit DLLs into the desktop process.
+// The returned search path contains only directories holding required imports;
+// Windows loads only the DLLs named by the PE import tables in the child process.
+namespace WhisperDesktop { namespace CudaRuntimeResolver
+{
+	struct Device
+	{
+		int index = -1;
+		std::wstring name;
+		int computeMajor = 0;
+		int computeMinor = 0;
+	};
+
+	struct Result
+	{
+		bool ready = false;
+		std::wstring reason;
+		std::wstring searchPath;
+		std::vector<std::wstring> resolvedFiles;
+		std::vector<Device> devices;
+		int driverVersion = 0;
+	};
+
+	struct PeImage
+	{
+		std::vector<unsigned char> bytes;
+		std::vector<std::wstring> imports;
+		WORD machine = 0;
+	};
+
+	struct FileVersion
+	{
+		unsigned major = 0, minor = 0, build = 0, revision = 0;
+	};
+
+	struct CaseInsensitiveLess
+	{
+		bool operator()( const std::wstring& a, const std::wstring& b ) const noexcept
+		{
+			return _wcsicmp( a.c_str(), b.c_str() ) < 0;
+		}
+	};
+
+	inline std::wstring lower( std::wstring value )
+	{
+		std::transform( value.begin(), value.end(), value.begin(),
+			[]( wchar_t c ) { return static_cast<wchar_t>( towlower( c ) ); } );
+		return value;
+	}
+
+	inline std::wstring join( const std::wstring& a, const std::wstring& b )
+	{
+		if( a.empty() ) return b;
+		if( a.back() == L'\\' || a.back() == L'/' ) return a + b;
+		return a + L"\\" + b;
+	}
+
+	inline std::wstring parentDirectory( const std::wstring& path )
+	{
+		const std::size_t p = path.find_last_of( L"\\/" );
+		return p == std::wstring::npos ? std::wstring() : path.substr( 0, p );
+	}
+
+	inline bool fileExists( const std::wstring& path ) noexcept
+	{
+		const DWORD attributes = GetFileAttributesW( path.c_str() );
+		return attributes != INVALID_FILE_ATTRIBUTES &&
+			( attributes & FILE_ATTRIBUTE_DIRECTORY ) == 0;
+	}
+
+	inline bool directoryExists( const std::wstring& path ) noexcept
+	{
+		const DWORD attributes = GetFileAttributesW( path.c_str() );
+		return attributes != INVALID_FILE_ATTRIBUTES &&
+			( attributes & FILE_ATTRIBUTE_DIRECTORY ) != 0;
+	}
+
+	inline bool readCString( const std::vector<unsigned char>& bytes,
+		std::size_t offset, std::wstring& value )
+	{
+		if( offset >= bytes.size() ) return false;
+		std::string narrow;
+		for( std::size_t i = offset; i < bytes.size() && i - offset < 512; ++i )
+		{
+			if( bytes[i] == 0 )
+			{
+				if( narrow.empty() ) return false;
+				value.assign( narrow.begin(), narrow.end() );
+				return true;
+			}
+			narrow.push_back( static_cast<char>( bytes[i] ) );
+		}
+		return false;
+	}
+
+	inline bool rvaToOffset( const PeImage& image, const IMAGE_NT_HEADERS64* nt,
+		DWORD rva, std::size_t& offset ) noexcept
+	{
+		if( rva < nt->OptionalHeader.SizeOfHeaders && rva < image.bytes.size() )
+		{
+			offset = rva;
+			return true;
+		}
+		const IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION( nt );
+		for( unsigned i = 0; i < nt->FileHeader.NumberOfSections; ++i )
+		{
+			const DWORD span = (std::max)( section[i].Misc.VirtualSize, section[i].SizeOfRawData );
+			if( rva < section[i].VirtualAddress ||
+				rva - section[i].VirtualAddress >= span )
+				continue;
+			const std::uint64_t raw = static_cast<std::uint64_t>( section[i].PointerToRawData ) +
+				( rva - section[i].VirtualAddress );
+			if( raw >= image.bytes.size() ) return false;
+			offset = static_cast<std::size_t>( raw );
+			return true;
+		}
+		return false;
+	}
+
+	inline bool appendImportNames( PeImage& image, const IMAGE_NT_HEADERS64* nt,
+		const IMAGE_DATA_DIRECTORY& directory )
+	{
+		if( directory.VirtualAddress == 0 || directory.Size == 0 ) return true;
+		std::size_t offset = 0;
+		if( !rvaToOffset( image, nt, directory.VirtualAddress, offset ) ) return false;
+		const std::size_t limit = (std::min)( image.bytes.size(),
+			offset + static_cast<std::size_t>( directory.Size ) );
+		for( std::size_t p = offset, count = 0;
+			p + sizeof( IMAGE_IMPORT_DESCRIPTOR ) <= limit && count < 4096;
+			p += sizeof( IMAGE_IMPORT_DESCRIPTOR ), ++count )
+		{
+			const auto* descriptor = reinterpret_cast<const IMAGE_IMPORT_DESCRIPTOR*>( image.bytes.data() + p );
+			if( descriptor->Name == 0 ) return true;
+			std::size_t nameOffset = 0;
+			std::wstring name;
+			if( !rvaToOffset( image, nt, descriptor->Name, nameOffset ) ||
+				!readCString( image.bytes, nameOffset, name ) )
+				return false;
+			image.imports.push_back( std::move( name ) );
+		}
+		return true;
+	}
+
+	inline bool appendDelayImportNames( PeImage& image, const IMAGE_NT_HEADERS64* nt,
+		const IMAGE_DATA_DIRECTORY& directory )
+	{
+		struct DelayDescriptor
+		{
+			DWORD attributes, name, module, iat, names, boundIat, unloadIat, timestamp;
+		};
+		if( directory.VirtualAddress == 0 || directory.Size == 0 ) return true;
+		std::size_t offset = 0;
+		if( !rvaToOffset( image, nt, directory.VirtualAddress, offset ) ) return false;
+		const std::size_t limit = (std::min)( image.bytes.size(),
+			offset + static_cast<std::size_t>( directory.Size ) );
+		for( std::size_t p = offset, count = 0;
+			p + sizeof( DelayDescriptor ) <= limit && count < 4096;
+			p += sizeof( DelayDescriptor ), ++count )
+		{
+			const auto* descriptor = reinterpret_cast<const DelayDescriptor*>( image.bytes.data() + p );
+			if( descriptor->name == 0 ) return true;
+			DWORD nameRva = descriptor->name;
+			if( ( descriptor->attributes & 1u ) == 0 )
+			{
+				if( descriptor->name < nt->OptionalHeader.ImageBase ) return false;
+				const ULONGLONG delta = static_cast<ULONGLONG>( descriptor->name ) -
+					nt->OptionalHeader.ImageBase;
+				if( delta > MAXDWORD ) return false;
+				nameRva = static_cast<DWORD>( delta );
+			}
+			std::size_t nameOffset = 0;
+			std::wstring name;
+			if( !rvaToOffset( image, nt, nameRva, nameOffset ) ||
+				!readCString( image.bytes, nameOffset, name ) )
+				return false;
+			image.imports.push_back( std::move( name ) );
+		}
+		return true;
+	}
+
+	inline bool inspectPe( const std::wstring& path, PeImage& image, std::wstring& reason )
+	{
+		std::ifstream stream( path, std::ios::binary | std::ios::ate );
+		if( !stream )
+		{
+			reason = L"Cannot open dependency: " + path;
+			return false;
+		}
+		const std::streamoff length = stream.tellg();
+		if( length < static_cast<std::streamoff>( sizeof( IMAGE_DOS_HEADER ) ) ||
+			length > 512ll * 1024 * 1024 )
+		{
+			reason = L"Invalid or oversized PE image: " + path;
+			return false;
+		}
+		image.bytes.resize( static_cast<std::size_t>( length ) );
+		stream.seekg( 0 );
+		stream.read( reinterpret_cast<char*>( image.bytes.data() ), length );
+		if( !stream )
+		{
+			reason = L"Could not read PE image: " + path;
+			return false;
+		}
+		const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>( image.bytes.data() );
+		if( dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew < 0 )
+		{
+			reason = L"File is not a valid Windows PE image: " + path;
+			return false;
+		}
+		const std::size_t ntOffset = static_cast<std::size_t>( dos->e_lfanew );
+		if( ntOffset + sizeof( IMAGE_NT_HEADERS64 ) > image.bytes.size() )
+		{
+			reason = L"Truncated PE header: " + path;
+			return false;
+		}
+		const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>( image.bytes.data() + ntOffset );
+		if( nt->Signature != IMAGE_NT_SIGNATURE ||
+			nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC )
+		{
+			reason = L"CUDA runtime dependency is not a 64-bit PE image: " + path;
+			return false;
+		}
+		image.machine = nt->FileHeader.Machine;
+		if( image.machine != IMAGE_FILE_MACHINE_AMD64 )
+		{
+			reason = L"CUDA runtime dependency has the wrong architecture (expected x64): " + path;
+			return false;
+		}
+		if( !appendImportNames( image, nt,
+			nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT] ) ||
+			!appendDelayImportNames( image, nt,
+			nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT] ) )
+		{
+			reason = L"Could not parse the PE dependency table: " + path;
+			return false;
+		}
+		return true;
+	}
+
+	inline bool getFileVersion( const std::wstring& path, FileVersion& version )
+	{
+		DWORD ignored = 0;
+		const DWORD size = GetFileVersionInfoSizeW( path.c_str(), &ignored );
+		if( size == 0 ) return false;
+		std::vector<unsigned char> data( size );
+		if( !GetFileVersionInfoW( path.c_str(), 0, size, data.data() ) ) return false;
+		VS_FIXEDFILEINFO* fixed = nullptr;
+		UINT fixedSize = 0;
+		if( !VerQueryValueW( data.data(), L"\\", reinterpret_cast<void**>( &fixed ), &fixedSize ) ||
+			fixed == nullptr || fixedSize < sizeof( VS_FIXEDFILEINFO ) )
+			return false;
+		version.major = HIWORD( fixed->dwFileVersionMS );
+		version.minor = LOWORD( fixed->dwFileVersionMS );
+		version.build = HIWORD( fixed->dwFileVersionLS );
+		version.revision = LOWORD( fixed->dwFileVersionLS );
+		return true;
+	}
+
+	inline bool isApiSet( const std::wstring& name ) noexcept
+	{
+		const std::wstring value = lower( name );
+		return value.rfind( L"api-ms-win-", 0 ) == 0 ||
+			value.rfind( L"ext-ms-win-", 0 ) == 0;
+	}
+
+	inline bool isCudaCoreDll( const std::wstring& name ) noexcept
+	{
+		const std::wstring value = lower( name );
+		return value == L"cublas64_12.dll" || value == L"cublaslt64_12.dll";
+	}
+
+	inline bool collectDlls( const std::wstring& directory,
+		std::map<std::wstring, std::vector<std::wstring>, CaseInsensitiveLess>& files,
+		unsigned depth, std::size_t& count )
+	{
+		if( depth > 10 || count > 32768 ) return false;
+		WIN32_FIND_DATAW data{};
+		HANDLE find = FindFirstFileW( join( directory, L"*" ).c_str(), &data );
+		if( find == INVALID_HANDLE_VALUE ) return false;
+		do
+		{
+			if( wcscmp( data.cFileName, L"." ) == 0 || wcscmp( data.cFileName, L".." ) == 0 )
+				continue;
+			if( ( data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT ) != 0 )
+				continue;
+			const std::wstring full = join( directory, data.cFileName );
+			if( ( data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) != 0 )
+			{
+				if( !collectDlls( full, files, depth + 1, count ) )
+				{
+					FindClose( find );
+					return false;
+				}
+				continue;
+			}
+			++count;
+			const std::wstring name = lower( data.cFileName );
+			if( name.size() > 4 && name.substr( name.size() - 4 ) == L".dll" )
+				files[name].push_back( full );
+		} while( FindNextFileW( find, &data ) );
+		const DWORD error = GetLastError();
+		FindClose( find );
+		return error == ERROR_NO_MORE_FILES;
+	}
+
+	inline bool probeDriver( Result& result )
+	{
+		HMODULE driver = LoadLibraryExW( L"nvcuda.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32 );
+		if( driver == nullptr )
+		{
+			result.reason = L"The NVIDIA display driver DLL nvcuda.dll was not found in Windows System32.";
+			return false;
+		}
+		using CuInit = int ( __stdcall* )( unsigned int );
+		using CuCount = int ( __stdcall* )( int* );
+		using CuVersion = int ( __stdcall* )( int* );
+		using CuName = int ( __stdcall* )( char*, int, int );
+		using CuCapability = int ( __stdcall* )( int*, int*, int );
+		const auto init = reinterpret_cast<CuInit>( GetProcAddress( driver, "cuInit" ) );
+		const auto count = reinterpret_cast<CuCount>( GetProcAddress( driver, "cuDeviceGetCount" ) );
+		const auto version = reinterpret_cast<CuVersion>( GetProcAddress( driver, "cuDriverGetVersion" ) );
+		const auto name = reinterpret_cast<CuName>( GetProcAddress( driver, "cuDeviceGetName" ) );
+		const auto capability = reinterpret_cast<CuCapability>( GetProcAddress( driver, "cuDeviceComputeCapability" ) );
+		if( init == nullptr || count == nullptr || version == nullptr )
+		{
+			FreeLibrary( driver );
+			result.reason = L"The NVIDIA driver does not expose the required CUDA Driver API.";
+			return false;
+		}
+		int driverVersion = 0, deviceCount = 0;
+		const bool initialized = init( 0 ) == 0;
+		const bool versionOk = version( &driverVersion ) == 0;
+		const bool countOk = initialized && count( &deviceCount ) == 0;
+		if( !initialized || !versionOk || !countOk || deviceCount <= 0 )
+		{
+			FreeLibrary( driver );
+			result.reason = L"The NVIDIA driver did not initialize a CUDA device.";
+			return false;
+		}
+		result.driverVersion = driverVersion;
+		if( driverVersion < 12040 )
+		{
+			FreeLibrary( driver );
+			result.reason = L"The installed NVIDIA driver is too old for the CUDA 12.4 runtime (driver API 12.4 or newer is required).";
+			return false;
+		}
+		for( int i = 0; i < deviceCount; ++i )
+		{
+			Device device;
+			device.index = i;
+			char deviceName[ 256 ]{};
+			if( name != nullptr && name( deviceName, static_cast<int>( sizeof( deviceName ) ), i ) == 0 )
+				device.name.assign( deviceName, deviceName + strlen( deviceName ) );
+			if( capability != nullptr )
+				(void)capability( &device.computeMajor, &device.computeMinor, i );
+			result.devices.push_back( std::move( device ) );
+		}
+		FreeLibrary( driver );
+		return true;
+	}
+
+	inline bool scan( const std::wstring& executablePath, std::wstring toolkitRoot,
+		const std::wstring& applicationDirectory, bool requireDevice, Result& result )
+	{
+		result = {};
+		if( toolkitRoot.empty() )
+		{
+			std::vector<wchar_t> env( 32768 );
+			const DWORD length = GetEnvironmentVariableW( L"CUDA_PATH", env.data(),
+				static_cast<DWORD>( env.size() ) );
+			if( length > 0 && length < env.size() )
+				toolkitRoot.assign( env.data(), length );
+		}
+		if( toolkitRoot.empty() || !directoryExists( toolkitRoot ) )
+		{
+			result.reason = L"Select the CUDA Toolkit 12.4 folder (the folder containing bin and include).";
+			return false;
+		}
+		if( !fileExists( executablePath ) )
+		{
+			result.reason = L"The bundled classic whisper.cpp CUDA executable is missing.";
+			return false;
+		}
+		const std::wstring appDir = applicationDirectory.empty()
+			? parentDirectory( executablePath ) : applicationDirectory;
+		wchar_t systemBuffer[ 32768 ]{};
+		const UINT systemLength = GetSystemDirectoryW( systemBuffer, static_cast<UINT>( std::size( systemBuffer ) ) );
+		if( systemLength == 0 || systemLength >= std::size( systemBuffer ) )
+		{
+			result.reason = L"Windows System32 could not be resolved.";
+			return false;
+		}
+		const std::wstring systemDirectory( systemBuffer, systemLength );
+
+		std::map<std::wstring, std::vector<std::wstring>, CaseInsensitiveLess> candidates;
+		std::size_t fileCount = 0;
+		if( !collectDlls( toolkitRoot, candidates, 0, fileCount ) )
+		{
+			result.reason = L"The CUDA Toolkit folder could not be scanned safely (reparse points are not followed; folder depth and file count are bounded).";
+			return false;
+		}
+
+		std::vector<std::wstring> pending{ executablePath };
+		std::set<std::wstring, CaseInsensitiveLess> visited;
+		std::set<std::wstring, CaseInsensitiveLess> searchDirectories;
+		bool sawCublas = false, sawCublasLt = false;
+		for( std::size_t cursor = 0; cursor < pending.size(); ++cursor )
+		{
+			const std::wstring current = pending[cursor];
+			if( !visited.insert( current ).second ) continue;
+			if( visited.size() > 4096 )
+			{
+				result.reason = L"The CUDA dependency graph exceeded its safety bound.";
+				return false;
+			}
+			PeImage image;
+			if( !inspectPe( current, image, result.reason ) ) return false;
+			for( const std::wstring& imported : image.imports )
+			{
+				const std::wstring name = lower( imported );
+				if( isApiSet( name ) ) continue;
+				if( name == L"nvcuda.dll" )
+				{
+					// The driver DLL belongs to the installed display driver, never the Toolkit.
+					if( !fileExists( join( systemDirectory, name ) ) && requireDevice )
+					{
+						result.reason = L"The NVIDIA driver-owned nvcuda.dll is missing from System32; it must not be copied from the Toolkit.";
+						return false;
+					}
+					continue;
+				}
+				const std::wstring appCandidate = join( appDir, imported );
+				if( fileExists( appCandidate ) )
+				{
+					if( lower( parentDirectory( current ) ) == lower( appDir ) )
+						pending.push_back( appCandidate );
+					continue;
+				}
+				const std::wstring systemCandidate = join( systemDirectory, imported );
+				if( fileExists( systemCandidate ) ) continue;
+
+				auto found = candidates.find( name );
+				if( found == candidates.end() || found->second.empty() )
+				{
+					result.reason = L"Missing CUDA dependency in the selected Toolkit folder: " + imported;
+					return false;
+				}
+				if( found->second.size() != 1 )
+				{
+					result.reason = L"Multiple copies of " + imported +
+						L" exist under the selected folder. Select the exact CUDA Toolkit version directory, not its parent.";
+					return false;
+				}
+				const std::wstring dependencyPath = found->second.front();
+				PeImage dependency;
+				if( !inspectPe( dependencyPath, dependency, result.reason ) ) return false;
+				if( isCudaCoreDll( name ) )
+				{
+					FileVersion version;
+					if( !getFileVersion( dependencyPath, version ) ||
+						version.major != 12 || version.minor < 4 )
+					{
+						result.reason = L"CUDA runtime version mismatch for " + imported +
+							L"; CUDA 12.4 or newer within major version 12 is required.";
+						return false;
+					}
+					if( name == L"cublas64_12.dll" ) sawCublas = true;
+					if( name == L"cublaslt64_12.dll" ) sawCublasLt = true;
+				}
+				searchDirectories.insert( parentDirectory( dependencyPath ) );
+				result.resolvedFiles.push_back( dependencyPath );
+				pending.push_back( dependencyPath );
+			}
+		}
+		if( !sawCublas || !sawCublasLt )
+		{
+			result.reason = L"The CUDA executable does not resolve both required cuBLAS 12 runtime libraries.";
+			return false;
+		}
+		if( requireDevice && !probeDriver( result ) ) return false;
+
+		for( const auto& directory : searchDirectories )
+		{
+			if( !result.searchPath.empty() ) result.searchPath.push_back( L';' );
+			result.searchPath += directory;
+		}
+		result.ready = true;
+		result.reason = L"CUDA 12.4+ dependency closure and x64 architecture verified";
+		if( requireDevice )
+		{
+			result.reason += L"; NVIDIA driver ready; devices: ";
+			result.reason += std::to_wstring( result.devices.size() );
+		}
+		return true;
+	}
+} }
