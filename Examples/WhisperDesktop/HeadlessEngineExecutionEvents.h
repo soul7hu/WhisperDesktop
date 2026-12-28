@@ -58,19 +58,23 @@ namespace WhisperDesktop
 		static bool attachParentConsole() noexcept
 		{
 #ifdef _WIN32
-			// Preserve an inherited console, pipe or file handle. In particular, a
-			// redirected stdout is how automation captures the JSONL event stream;
-			// AttachConsole would replace that handle with the console screen buffer.
-			HANDLE handle = GetStdHandle( STD_OUTPUT_HANDLE );
+			// Attach to the parent console so Ctrl+C/Break reaches the registered
+			// cancellation handler, but restore inherited redirected handles after
+			// AttachConsole replaces the process standard handles with console handles.
+			HANDLE savedOutput = GetStdHandle( STD_OUTPUT_HANDLE );
+			HANDLE savedError = GetStdHandle( STD_ERROR_HANDLE );
 			DWORD handleFlags = 0;
-			if( handle != nullptr && handle != INVALID_HANDLE_VALUE &&
-				GetHandleInformation( handle, &handleFlags ) )
-				return true;
+			const bool keepOutput = savedOutput != nullptr && savedOutput != INVALID_HANDLE_VALUE &&
+				GetHandleInformation( savedOutput, &handleFlags );
+			const bool keepError = savedError != nullptr && savedError != INVALID_HANDLE_VALUE &&
+				GetHandleInformation( savedError, &handleFlags );
 			if( !AttachConsole( ATTACH_PARENT_PROCESS ) && GetLastError() != ERROR_ACCESS_DENIED )
-				return false;
-			handle = GetStdHandle( STD_OUTPUT_HANDLE );
-			return handle != nullptr && handle != INVALID_HANDLE_VALUE &&
-				GetHandleInformation( handle, &handleFlags );
+				return keepOutput;
+			if( keepOutput && !SetStdHandle( STD_OUTPUT_HANDLE, savedOutput ) ) return false;
+			if( keepError && !SetStdHandle( STD_ERROR_HANDLE, savedError ) ) return false;
+			HANDLE activeOutput = GetStdHandle( STD_OUTPUT_HANDLE );
+			return activeOutput != nullptr && activeOutput != INVALID_HANDLE_VALUE &&
+				GetHandleInformation( activeOutput, &handleFlags );
 #else
 			return false;
 #endif
