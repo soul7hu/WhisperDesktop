@@ -1051,21 +1051,31 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 126.' }
           Write-Host 'Applied generated Patch 126 from the exact post-Patch-125 worktree.'
 
-          # Patch 127 keeps the AppState model session on the canonical validated --model path.
-          $patch127Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\\127-headless-model-path-validation.patch'
-          if (-not (Test-Path -LiteralPath $patch127Manifest -PathType Leaf)) {
-            throw "Missing Patch 127 path manifest: $patch127Manifest"
+          # Patch 127 edits files already owned by the Patch 126 replay manifest.
+          # The generated Patch 126 therefore carries their current cumulative
+          # contents. Verify those paths against the checked-out source instead
+          # of trying to generate an empty second patch for the same files.
+          $patch127Paths = @(
+            'Examples/WhisperDesktop/HeadlessCommandLineHost.h',
+            'Tools/AtlModuleTests/AtlModuleTests.cpp'
+          )
+          $patch127Evidence = @()
+          foreach ($relative in $patch127Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                -not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
+              throw "Patch 127 replay path is missing: $relative"
+            }
+            $replayedHash = (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash
+            $sourceHash = (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash
+            if ($replayedHash -ne $sourceHash) {
+              throw "Patch 127 source is not reproduced by cumulative Patch 126 replay: $relative"
+            }
+            $patch127Evidence += [ordered]@{ path = $relative; sha256 = $sourceHash }
           }
-          $generatedPatch127 = Join-Path $env:RUNNER_TEMP 'patch127-generated.patch'
-          $generationReport127 = Join-Path $evidenceDir 'patch127-generation-report.json'
-          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch127Manifest --output $generatedPatch127 --report $generationReport127
-          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 127 from the exact post-Patch-126 source tree.' }
-          Copy-Item $generatedPatch127 (Join-Path $evidenceDir '127-generated-from-post126.patch') -Force
-          git apply --ignore-whitespace --check $generatedPatch127
-          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 127 does not apply to the clean post-Patch-126 worktree.' }
-          git apply --ignore-whitespace $generatedPatch127
-          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 127.' }
-          Write-Host 'Applied generated Patch 127 from the exact post-Patch-126 worktree.'
+          $patch127Evidence | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $evidenceDir 'patch127-replay-verification.json') -Encoding utf8
+          Write-Host 'Verified Patch 127 model-path source and ATL tests are included in cumulative Patch 126 replay.'
 
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
