@@ -7,6 +7,7 @@
 #include <winver.h>
 #include <algorithm>
 #include <cstdint>
+#include <cstddef>
 #include <cwctype>
 #include <iterator>
 #include <utility>
@@ -403,14 +404,34 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 	inline bool isCudaCoreDll( const std::wstring& name ) noexcept
 	{
 		const std::wstring value = lower( name );
-		return value == L"cublas64_12.dll" || value == L"cublaslt64_12.dll";
+		return value == L"cudart64_12.dll" ||
+			value == L"cublas64_12.dll" || value == L"cublaslt64_12.dll";
+	}
+
+	inline bool canonicalPath( const std::wstring& path, std::wstring& canonical )
+	{
+		canonical.clear();
+		if( path.empty() || path.find( L';' ) != std::wstring::npos ) return false;
+		std::vector<wchar_t> buffer( 32768 );
+		const DWORD length = GetFullPathNameW( path.c_str(),
+			static_cast<DWORD>( buffer.size() ), buffer.data(), nullptr );
+		if( length == 0 || length >= buffer.size() ) return false;
+		canonical.assign( buffer.data(), length );
+		return canonical.find( L';' ) == std::wstring::npos;
+	}
+
+	inline bool isReparsePoint( const std::wstring& path ) noexcept
+	{
+		const DWORD attributes = GetFileAttributesW( path.c_str() );
+		return attributes == INVALID_FILE_ATTRIBUTES ||
+			( attributes & FILE_ATTRIBUTE_REPARSE_POINT ) != 0;
 	}
 
 	inline bool collectDlls( const std::wstring& directory,
 		std::map<std::wstring, std::vector<std::wstring>, CaseInsensitiveLess>& files,
 		unsigned depth, std::size_t& count )
 	{
-		if( depth > 10 || count > 32768 ) return false;
+		if( depth > 10 || count > 32768 || isReparsePoint( directory ) ) return false;
 		WIN32_FIND_DATAW data{};
 		HANDLE find = FindFirstFileW( join( directory, L"*" ).c_str(), &data );
 		if( find == INVALID_HANDLE_VALUE ) return false;
@@ -430,7 +451,11 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 				}
 				continue;
 			}
-			++count;
+			if( ++count > 32768 )
+			{
+				FindClose( find );
+				return false;
+			}
 			const std::wstring name = lower( data.cFileName );
 			if( name.size() > 4 && name.substr( name.size() - 4 ) == L".dll" )
 				files[name].push_back( full );
@@ -442,8 +467,13 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 
 	inline bool probeDriver( Result& result )
 	{
-		HMODULE driver = LoadLibraryExW( L"nvcuda.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32 );
-		if( driver == nullptr )
+		struct DriverModule
+		{
+			HMODULE value = nullptr;
+			~DriverModule() { if( value != nullptr ) FreeLibrary( value ); }
+		} driver;
+		driver.value = LoadLibraryExW( L"nvcuda.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32 );
+		if( driver.value == nullptr )
 		{
 			result.reason = L"The NVIDIA display driver DLL nvcuda.dll was not found in Windows System32.";
 			return false;
@@ -453,32 +483,30 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		using CuVersion = int ( __stdcall* )( int* );
 		using CuName = int ( __stdcall* )( char*, int, int );
 		using CuCapability = int ( __stdcall* )( int*, int*, int );
-		const auto init = reinterpret_cast<CuInit>( GetProcAddress( driver, "cuInit" ) );
-		const auto count = reinterpret_cast<CuCount>( GetProcAddress( driver, "cuDeviceGetCount" ) );
-		const auto version = reinterpret_cast<CuVersion>( GetProcAddress( driver, "cuDriverGetVersion" ) );
-		const auto name = reinterpret_cast<CuName>( GetProcAddress( driver, "cuDeviceGetName" ) );
-		const auto capability = reinterpret_cast<CuCapability>( GetProcAddress( driver, "cuDeviceComputeCapability" ) );
-		if( init == nullptr || count == nullptr || version == nullptr )
+		const auto init = reinterpret_cast<CuInit>( GetProcAddress( driver.value, "cuInit" ) );
+		const auto count = reinterpret_cast<CuCount>( GetProcAddress( driver.value, "cuDeviceGetCount" ) );
+		const auto version = reinterpret_cast<CuVersion>( GetProcAddress( driver.value, "cuDriverGetVersion" ) );
+		const auto name = reinterpret_cast<CuName>( GetProcAddress( driver.value, "cuDeviceGetName" ) );
+		const auto capability = reinterpret_cast<CuCapability>( GetProcAddress( driver.value, "cuDeviceComputeCapability" ) );
+		if( init == nullptr || count == nullptr || version == nullptr ||
+			name == nullptr || capability == nullptr )
 		{
-			FreeLibrary( driver );
-			result.reason = L"The NVIDIA driver does not expose the required CUDA Driver API.";
+			result.reason = L"The NVIDIA driver does not expose the complete CUDA Driver API required for device verification.";
 			return false;
 		}
 		int driverVersion = 0, deviceCount = 0;
-		const bool initialized = init( 0 ) == 0;
-		const bool versionOk = version( &driverVersion ) == 0;
-		const bool countOk = initialized && count( &deviceCount ) == 0;
-		if( !initialized || !versionOk || !countOk || deviceCount <= 0 )
+		if( init( 0 ) != 0 || version( &driverVersion ) != 0 ||
+			count( &deviceCount ) != 0 || deviceCount <= 0 || deviceCount > 64 )
 		{
-			FreeLibrary( driver );
-			result.reason = L"The NVIDIA driver did not initialize a CUDA device.";
+			result.reason = L"The NVIDIA driver could not initialize or enumerate a bounded CUDA device list.";
 			return false;
 		}
 		result.driverVersion = driverVersion;
+		// Require the CUDA 12.4 Driver API level for the full 12.4 runtime feature set.
+		// This is cuDriverGetVersion's API capability value, not the display-driver package version.
 		if( driverVersion < 12040 )
 		{
-			FreeLibrary( driver );
-			result.reason = L"The installed NVIDIA driver is too old for the CUDA 12.4 runtime (driver API 12.4 or newer is required).";
+			result.reason = L"The NVIDIA driver exposes an older CUDA Driver API; full CUDA 12.4 runtime compatibility requires API level 12.4 or newer.";
 			return false;
 		}
 		for( int i = 0; i < deviceCount; ++i )
@@ -486,13 +514,18 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			Device device;
 			device.index = i;
 			char deviceName[ 256 ]{};
-			if( name != nullptr && name( deviceName, static_cast<int>( sizeof( deviceName ) ), i ) == 0 )
-				device.name.assign( deviceName, deviceName + strlen( deviceName ) );
-			if( capability != nullptr )
-				(void)capability( &device.computeMajor, &device.computeMinor, i );
+			if( name( deviceName, static_cast<int>( sizeof( deviceName ) ), i ) != 0 ||
+				deviceName[0] == '\0' ||
+				capability( &device.computeMajor, &device.computeMinor, i ) != 0 ||
+				device.computeMajor <= 0 || device.computeMinor < 0 )
+			{
+				result.devices.clear();
+				result.reason = L"The NVIDIA driver could not return a valid name and compute capability for every CUDA device.";
+				return false;
+			}
+			device.name.assign( deviceName, deviceName + strlen( deviceName ) );
 			result.devices.push_back( std::move( device ) );
 		}
-		FreeLibrary( driver );
 		return true;
 	}
 
@@ -508,18 +541,29 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			if( length > 0 && length < env.size() )
 				toolkitRoot.assign( env.data(), length );
 		}
-		if( toolkitRoot.empty() || !directoryExists( toolkitRoot ) )
+		std::wstring canonicalToolkitRoot;
+		if( toolkitRoot.empty() || !canonicalPath( toolkitRoot, canonicalToolkitRoot ) ||
+			!directoryExists( canonicalToolkitRoot ) || isReparsePoint( canonicalToolkitRoot ) )
 		{
-			result.reason = L"Select the CUDA Toolkit 12.4 folder (the folder containing bin and include).";
+			result.reason = L"Select a real CUDA Toolkit 12.4 folder (the folder containing bin and include); reparse-point roots are not accepted.";
 			return false;
 		}
+		toolkitRoot = std::move( canonicalToolkitRoot );
 		if( !fileExists( executablePath ) )
 		{
 			result.reason = L"The bundled classic whisper.cpp CUDA executable is missing.";
 			return false;
 		}
-		const std::wstring appDir = applicationDirectory.empty()
-			? parentDirectory( executablePath ) : applicationDirectory;
+		std::wstring canonicalExecutable, canonicalAppDir;
+		if( !canonicalPath( executablePath, canonicalExecutable ) ||
+			!canonicalPath( applicationDirectory.empty() ? parentDirectory( executablePath ) : applicationDirectory,
+				canonicalAppDir ) || isReparsePoint( canonicalAppDir ) )
+		{
+			result.reason = L"The CUDA executable or application directory could not be canonicalized safely.";
+			return false;
+		}
+		const std::wstring appDir = std::move( canonicalAppDir );
+		executablePath = std::move( canonicalExecutable );
 		wchar_t systemBuffer[ 32768 ]{};
 		const UINT systemLength = GetSystemDirectoryW( systemBuffer, static_cast<UINT>( std::size( systemBuffer ) ) );
 		if( systemLength == 0 || systemLength >= std::size( systemBuffer ) )
@@ -529,9 +573,15 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		}
 		const std::wstring systemDirectory( systemBuffer, systemLength );
 
+		const std::wstring toolkitBin = join( toolkitRoot, L"bin" );
+		if( !directoryExists( toolkitBin ) || isReparsePoint( toolkitBin ) )
+		{
+			result.reason = L"The selected CUDA Toolkit folder must contain a non-reparse bin directory.";
+			return false;
+		}
 		std::map<std::wstring, std::vector<std::wstring>, CaseInsensitiveLess> candidates;
 		std::size_t fileCount = 0;
-		if( !collectDlls( toolkitRoot, candidates, 0, fileCount ) )
+		if( !collectDlls( toolkitBin, candidates, 0, fileCount ) )
 		{
 			result.reason = L"The CUDA Toolkit folder could not be scanned safely (reparse points are not followed; folder depth and file count are bounded).";
 			return false;
@@ -540,7 +590,7 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		std::vector<std::wstring> pending{ executablePath };
 		std::set<std::wstring, CaseInsensitiveLess> visited;
 		std::set<std::wstring, CaseInsensitiveLess> searchDirectories;
-		bool sawCublas = false, sawCublasLt = false;
+		bool sawCudaRuntime = false;
 		for( std::size_t cursor = 0; cursor < pending.size(); ++cursor )
 		{
 			const std::wstring current = pending[cursor];
@@ -569,8 +619,7 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 				const std::wstring appCandidate = join( appDir, imported );
 				if( fileExists( appCandidate ) )
 				{
-					if( lower( parentDirectory( current ) ) == lower( appDir ) )
-						pending.push_back( appCandidate );
+					pending.push_back( appCandidate );
 					continue;
 				}
 				const std::wstring systemCandidate = join( systemDirectory, imported );
@@ -601,25 +650,31 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 							L"; CUDA 12.4 or newer within major version 12 is required.";
 						return false;
 					}
-					if( name == L"cublas64_12.dll" ) sawCublas = true;
-					if( name == L"cublaslt64_12.dll" ) sawCublasLt = true;
+					sawCudaRuntime = true;
 				}
 				searchDirectories.insert( parentDirectory( dependencyPath ) );
 				result.resolvedFiles.push_back( dependencyPath );
 				pending.push_back( dependencyPath );
 			}
 		}
-		if( !sawCublas || !sawCublasLt )
+		if( !sawCudaRuntime )
 		{
-			result.reason = L"The CUDA executable does not resolve both required cuBLAS 12 runtime libraries.";
+			result.reason = L"The CUDA executable dependency closure does not contain a CUDA 12.4 runtime library (cudart or cuBLAS).";
 			return false;
 		}
 		if( requireDevice && !probeDriver( result ) ) return false;
 
 		for( const auto& directory : searchDirectories )
 		{
+			std::wstring canonicalDirectory;
+			if( !canonicalPath( directory, canonicalDirectory ) ||
+				canonicalDirectory.find( L';' ) != std::wstring::npos )
+			{
+				result.reason = L"A resolved CUDA DLL directory cannot be represented safely in the child PATH.";
+				return false;
+			}
 			if( !result.searchPath.empty() ) result.searchPath.push_back( L';' );
-			result.searchPath += directory;
+			result.searchPath += canonicalDirectory;
 		}
 		result.ready = true;
 		result.reason = L"CUDA 12.4+ dependency closure and x64 architecture verified";
