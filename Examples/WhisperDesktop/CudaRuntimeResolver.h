@@ -47,6 +47,8 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 	{
 		std::vector<unsigned char> bytes;
 		std::vector<std::wstring> imports;
+		std::vector<IMAGE_SECTION_HEADER> sections;
+		IMAGE_NT_HEADERS64 nt{};
 		WORD machine = 0;
 	};
 
@@ -62,6 +64,16 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			return _wcsicmp( a.c_str(), b.c_str() ) < 0;
 		}
 	};
+
+	template<class T>
+	inline bool readStruct( const std::vector<unsigned char>& bytes,
+		std::size_t offset, T& value ) noexcept
+	{
+		if( offset > bytes.size() || sizeof( T ) > bytes.size() - offset )
+			return false;
+		std::memcpy( &value, bytes.data() + offset, sizeof( T ) );
+		return true;
+	}
 
 	inline std::wstring lower( std::wstring value )
 	{
@@ -98,106 +110,146 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 	}
 
 	inline bool readCString( const std::vector<unsigned char>& bytes,
-		std::size_t offset, std::wstring& value )
+		std::size_t offset, std::size_t available, std::wstring& value )
 	{
-		if( offset >= bytes.size() ) return false;
+		if( offset >= bytes.size() || available == 0 ) return false;
+		const std::size_t limit = (std::min)( available,
+			(std::min)( bytes.size() - offset, static_cast<std::size_t>( 260 ) ) );
 		std::string narrow;
-		for( std::size_t i = offset; i < bytes.size() && i - offset < 512; ++i )
+		for( std::size_t i = 0; i < limit; ++i )
 		{
-			if( bytes[i] == 0 )
+			const unsigned char c = bytes[offset + i];
+			if( c == 0 )
 			{
 				if( narrow.empty() ) return false;
 				value.assign( narrow.begin(), narrow.end() );
 				return true;
 			}
-			narrow.push_back( static_cast<char>( bytes[i] ) );
+			if( c < 0x20 || c > 0x7e ) return false;
+			narrow.push_back( static_cast<char>( c ) );
 		}
 		return false;
 	}
 
-	inline bool rvaToOffset( const PeImage& image, const IMAGE_NT_HEADERS64* nt,
-		DWORD rva, std::size_t& offset ) noexcept
+	inline bool isSafeDllName( const std::wstring& name ) noexcept
 	{
-		if( rva < nt->OptionalHeader.SizeOfHeaders && rva < image.bytes.size() )
+		if( name.empty() || name.size() > 260 ||
+			name.find_first_of( L"\\/:;") != std::wstring::npos ||
+			name == L"." || name == L".." )
+			return false;
+		for( wchar_t c : name )
+			if( c < 0x20 || c > 0x7e ) return false;
+		const std::wstring normalized = lower( name );
+		return normalized.size() > 4 &&
+			normalized.substr( normalized.size() - 4 ) == L".dll";
+	}
+
+	inline bool rvaToOffset( const PeImage& image, DWORD rva,
+		std::size_t requiredBytes, std::size_t& offset,
+		std::size_t& availableBytes ) noexcept
+	{
+		offset = 0;
+		availableBytes = 0;
+		const std::uint64_t address = rva;
+		if( address < image.nt.OptionalHeader.SizeOfHeaders )
 		{
-			offset = rva;
+			if( address >= image.bytes.size() ) return false;
+			const std::uint64_t headerAvailable = image.nt.OptionalHeader.SizeOfHeaders - address;
+			const std::uint64_t fileAvailable = image.bytes.size() - static_cast<std::size_t>( address );
+			const std::uint64_t available = (std::min)( headerAvailable, fileAvailable );
+			if( requiredBytes > available ) return false;
+			offset = static_cast<std::size_t>( address );
+			availableBytes = static_cast<std::size_t>( available );
 			return true;
 		}
-		const IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION( nt );
-		for( unsigned i = 0; i < nt->FileHeader.NumberOfSections; ++i )
+		for( const IMAGE_SECTION_HEADER& section : image.sections )
 		{
-			const DWORD span = (std::max)( section[i].Misc.VirtualSize, section[i].SizeOfRawData );
-			if( rva < section[i].VirtualAddress ||
-				rva - section[i].VirtualAddress >= span )
-				continue;
-			const std::uint64_t raw = static_cast<std::uint64_t>( section[i].PointerToRawData ) +
-				( rva - section[i].VirtualAddress );
+			if( address < section.VirtualAddress ) continue;
+			const std::uint64_t delta = address - section.VirtualAddress;
+			// A mapped RVA must be backed by bytes in the file, not merely by
+			// the section's virtual size (which may describe zero-filled memory).
+			if( delta >= section.SizeOfRawData ) continue;
+			const std::uint64_t raw = static_cast<std::uint64_t>( section.PointerToRawData ) + delta;
 			if( raw >= image.bytes.size() ) return false;
+			const std::uint64_t sectionAvailable = section.SizeOfRawData - delta;
+			const std::uint64_t fileAvailable = image.bytes.size() - static_cast<std::size_t>( raw );
+			const std::uint64_t available = (std::min)( sectionAvailable, fileAvailable );
+			if( requiredBytes > available ) return false;
 			offset = static_cast<std::size_t>( raw );
+			availableBytes = static_cast<std::size_t>( available );
 			return true;
 		}
 		return false;
 	}
 
-	inline bool appendImportNames( PeImage& image, const IMAGE_NT_HEADERS64* nt,
+	inline bool appendImportNames( PeImage& image,
 		const IMAGE_DATA_DIRECTORY& directory )
 	{
-		if( directory.VirtualAddress == 0 || directory.Size == 0 ) return true;
-		std::size_t offset = 0;
-		if( !rvaToOffset( image, nt, directory.VirtualAddress, offset ) ) return false;
-		const std::size_t limit = (std::min)( image.bytes.size(),
-			offset + static_cast<std::size_t>( directory.Size ) );
+		if( directory.VirtualAddress == 0 && directory.Size == 0 ) return true;
+		if( directory.VirtualAddress == 0 || directory.Size < sizeof( IMAGE_IMPORT_DESCRIPTOR ) ||
+			directory.Size > 16u * 1024u * 1024u ) return false;
+		std::size_t offset = 0, available = 0;
+		if( !rvaToOffset( image, directory.VirtualAddress, directory.Size, offset, available ) )
+			return false;
+		const std::size_t limit = offset + directory.Size;
 		for( std::size_t p = offset, count = 0;
-			p + sizeof( IMAGE_IMPORT_DESCRIPTOR ) <= limit && count < 4096;
+			p <= limit - sizeof( IMAGE_IMPORT_DESCRIPTOR ) && count < 4096;
 			p += sizeof( IMAGE_IMPORT_DESCRIPTOR ), ++count )
 		{
-			const auto* descriptor = reinterpret_cast<const IMAGE_IMPORT_DESCRIPTOR*>( image.bytes.data() + p );
-			if( descriptor->Name == 0 ) return true;
-			std::size_t nameOffset = 0;
+			IMAGE_IMPORT_DESCRIPTOR descriptor{};
+			if( !readStruct( image.bytes, p, descriptor ) ) return false;
+			if( descriptor.Name == 0 ) return true;
+			std::size_t nameOffset = 0, nameAvailable = 0;
 			std::wstring name;
-			if( !rvaToOffset( image, nt, descriptor->Name, nameOffset ) ||
-				!readCString( image.bytes, nameOffset, name ) )
+			if( !rvaToOffset( image, descriptor.Name, 1, nameOffset, nameAvailable ) ||
+				!readCString( image.bytes, nameOffset, nameAvailable, name ) ||
+				!isSafeDllName( name ) )
 				return false;
 			image.imports.push_back( std::move( name ) );
 		}
-		return true;
+		// An import table without a bounded null descriptor is malformed.
+		return false;
 	}
 
-	inline bool appendDelayImportNames( PeImage& image, const IMAGE_NT_HEADERS64* nt,
+	inline bool appendDelayImportNames( PeImage& image,
 		const IMAGE_DATA_DIRECTORY& directory )
 	{
 		struct DelayDescriptor
 		{
 			DWORD attributes, name, module, iat, names, boundIat, unloadIat, timestamp;
 		};
-		if( directory.VirtualAddress == 0 || directory.Size == 0 ) return true;
-		std::size_t offset = 0;
-		if( !rvaToOffset( image, nt, directory.VirtualAddress, offset ) ) return false;
-		const std::size_t limit = (std::min)( image.bytes.size(),
-			offset + static_cast<std::size_t>( directory.Size ) );
+		if( directory.VirtualAddress == 0 && directory.Size == 0 ) return true;
+		if( directory.VirtualAddress == 0 || directory.Size < sizeof( DelayDescriptor ) ||
+			directory.Size > 16u * 1024u * 1024u ) return false;
+		std::size_t offset = 0, available = 0;
+		if( !rvaToOffset( image, directory.VirtualAddress, directory.Size, offset, available ) )
+			return false;
+		const std::size_t limit = offset + directory.Size;
 		for( std::size_t p = offset, count = 0;
-			p + sizeof( DelayDescriptor ) <= limit && count < 4096;
+			p <= limit - sizeof( DelayDescriptor ) && count < 4096;
 			p += sizeof( DelayDescriptor ), ++count )
 		{
-			const auto* descriptor = reinterpret_cast<const DelayDescriptor*>( image.bytes.data() + p );
-			if( descriptor->name == 0 ) return true;
-			DWORD nameRva = descriptor->name;
-			if( ( descriptor->attributes & 1u ) == 0 )
+			DelayDescriptor descriptor{};
+			if( !readStruct( image.bytes, p, descriptor ) ) return false;
+			if( descriptor.name == 0 ) return true;
+			DWORD nameRva = descriptor.name;
+			if( ( descriptor.attributes & 1u ) == 0 )
 			{
-				if( descriptor->name < nt->OptionalHeader.ImageBase ) return false;
-				const ULONGLONG delta = static_cast<ULONGLONG>( descriptor->name ) -
-					nt->OptionalHeader.ImageBase;
+				if( descriptor.name < image.nt.OptionalHeader.ImageBase ) return false;
+				const ULONGLONG delta = static_cast<ULONGLONG>( descriptor.name ) -
+					image.nt.OptionalHeader.ImageBase;
 				if( delta > MAXDWORD ) return false;
 				nameRva = static_cast<DWORD>( delta );
 			}
-			std::size_t nameOffset = 0;
+			std::size_t nameOffset = 0, nameAvailable = 0;
 			std::wstring name;
-			if( !rvaToOffset( image, nt, nameRva, nameOffset ) ||
-				!readCString( image.bytes, nameOffset, name ) )
+			if( !rvaToOffset( image, nameRva, 1, nameOffset, nameAvailable ) ||
+				!readCString( image.bytes, nameOffset, nameAvailable, name ) ||
+				!isSafeDllName( name ) )
 				return false;
 			image.imports.push_back( std::move( name ) );
 		}
-		return true;
+		return false;
 	}
 
 	inline bool inspectPe( const std::wstring& path, PeImage& image, std::wstring& reason )
@@ -215,6 +267,7 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			reason = L"Invalid or oversized PE image: " + path;
 			return false;
 		}
+		image = {};
 		image.bytes.resize( static_cast<std::size_t>( length ) );
 		stream.seekg( 0 );
 		stream.read( reinterpret_cast<char*>( image.bytes.data() ), length );
@@ -223,37 +276,99 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			reason = L"Could not read PE image: " + path;
 			return false;
 		}
-		const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>( image.bytes.data() );
-		if( dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew < 0 )
+		IMAGE_DOS_HEADER dos{};
+		if( !readStruct( image.bytes, 0, dos ) ||
+			dos.e_magic != IMAGE_DOS_SIGNATURE || dos.e_lfanew < 0 )
 		{
 			reason = L"File is not a valid Windows PE image: " + path;
 			return false;
 		}
-		const std::size_t ntOffset = static_cast<std::size_t>( dos->e_lfanew );
-		if( ntOffset + sizeof( IMAGE_NT_HEADERS64 ) > image.bytes.size() )
+		const std::size_t ntOffset = static_cast<std::size_t>( dos.e_lfanew );
+		DWORD signature = 0;
+		IMAGE_FILE_HEADER fileHeader{};
+		if( !readStruct( image.bytes, ntOffset, signature ) ||
+			signature != IMAGE_NT_SIGNATURE ||
+			!readStruct( image.bytes, ntOffset + sizeof( DWORD ), fileHeader ) )
 		{
-			reason = L"Truncated PE header: " + path;
+			reason = L"Truncated PE file header: " + path;
 			return false;
 		}
-		const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>( image.bytes.data() + ntOffset );
-		if( nt->Signature != IMAGE_NT_SIGNATURE ||
-			nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC )
+		if( fileHeader.Machine != IMAGE_FILE_MACHINE_AMD64 ||
+			fileHeader.SizeOfOptionalHeader < sizeof( IMAGE_OPTIONAL_HEADER64 ) ||
+			fileHeader.SizeOfOptionalHeader > 4096 ||
+			fileHeader.NumberOfSections == 0 || fileHeader.NumberOfSections > 96 )
+		{
+			reason = L"CUDA runtime dependency has an unsupported PE architecture or header layout: " + path;
+			return false;
+		}
+		const std::size_t optionalOffset = ntOffset + sizeof( DWORD ) + sizeof( IMAGE_FILE_HEADER );
+		if( optionalOffset > image.bytes.size() ||
+			fileHeader.SizeOfOptionalHeader > image.bytes.size() - optionalOffset )
+		{
+			reason = L"Truncated PE optional header: " + path;
+			return false;
+		}
+		IMAGE_OPTIONAL_HEADER64 optional{};
+		std::memcpy( &optional, image.bytes.data() + optionalOffset, sizeof( optional ) );
+		if( optional.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC )
 		{
 			reason = L"CUDA runtime dependency is not a 64-bit PE image: " + path;
 			return false;
 		}
-		image.machine = nt->FileHeader.Machine;
-		if( image.machine != IMAGE_FILE_MACHINE_AMD64 )
+		const std::size_t directoryOffset = offsetof( IMAGE_OPTIONAL_HEADER64, DataDirectory );
+		if( fileHeader.SizeOfOptionalHeader < directoryOffset )
 		{
-			reason = L"CUDA runtime dependency has the wrong architecture (expected x64): " + path;
+			reason = L"PE optional header omits the data-directory table: " + path;
 			return false;
 		}
-		if( !appendImportNames( image, nt,
-			nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT] ) ||
-			!appendDelayImportNames( image, nt,
-			nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT] ) )
+		const std::size_t availableDirectories =
+			( fileHeader.SizeOfOptionalHeader - directoryOffset ) / sizeof( IMAGE_DATA_DIRECTORY );
+		if( optional.NumberOfRvaAndSizes > availableDirectories ||
+			optional.NumberOfRvaAndSizes > IMAGE_NUMBEROF_DIRECTORY_ENTRIES )
 		{
-			reason = L"Could not parse the PE dependency table: " + path;
+			reason = L"PE data-directory count exceeds the optional-header bounds: " + path;
+			return false;
+		}
+		const std::size_t sectionOffset = optionalOffset + fileHeader.SizeOfOptionalHeader;
+		const std::size_t sectionBytes =
+			static_cast<std::size_t>( fileHeader.NumberOfSections ) * sizeof( IMAGE_SECTION_HEADER );
+		if( sectionOffset > image.bytes.size() ||
+			sectionBytes > image.bytes.size() - sectionOffset )
+		{
+			reason = L"Truncated PE section table: " + path;
+			return false;
+		}
+		image.nt.Signature = signature;
+		image.nt.FileHeader = fileHeader;
+		image.nt.OptionalHeader = optional;
+		image.machine = fileHeader.Machine;
+		image.sections.resize( fileHeader.NumberOfSections );
+		for( std::size_t i = 0; i < image.sections.size(); ++i )
+		{
+			if( !readStruct( image.bytes, sectionOffset + i * sizeof( IMAGE_SECTION_HEADER ),
+				image.sections[i] ) )
+			{
+				reason = L"Could not read PE section table: " + path;
+				return false;
+			}
+			const auto& section = image.sections[i];
+			if( section.SizeOfRawData != 0 &&
+				( section.PointerToRawData > image.bytes.size() ||
+					section.SizeOfRawData > image.bytes.size() - section.PointerToRawData ) )
+			{
+				reason = L"PE section raw data extends beyond the file: " + path;
+				return false;
+			}
+		}
+		IMAGE_DATA_DIRECTORY imports{}, delayImports{};
+		if( optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_IMPORT )
+			imports = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+		if( optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT )
+			delayImports = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT];
+		if( !appendImportNames( image, imports ) ||
+			!appendDelayImportNames( image, delayImports ) )
+		{
+			reason = L"Could not safely parse the bounded PE dependency table: " + path;
 			return false;
 		}
 		return true;
