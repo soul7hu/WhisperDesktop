@@ -1550,6 +1550,10 @@ Conclusion: this is a CUDA runtime + prebuilt llama.cpp distribution, not a CUDA
 Compatibility warning: do not assume the bundled `ggml-cuda.dll` can be loaded by the pinned whisper.cpp executable. It belongs to a separate llama.cpp/ggml build and must match the exact GGML backend ABI/build configuration. If the eventual Whisper executable uses dynamic GGML backend loading, `ggml-cuda.dll` is a dynamic-load root that the current PE static/delay-import-only resolver will not discover automatically. The future CUDA resolver must explicitly model and fingerprint every dynamically loaded backend plugin and its transitive dependencies, or the Whisper build must use a documented static CUDA linkage strategy.
 
 Next:
-1. Collect the requested version/device-list output from the existing `llama-cli.exe` without loading a model.
+1. Completed no-model CUDA runtime check: existing `llama-cli.exe` reports version `1.2.0-dev` (build 13717, commit `e7f360d90`) and lists `CUDA0: NVIDIA GeForce RTX 3050 Ti Laptop GPU` with 4095 MiB total / 3295 MiB free; both commands exit 0.
 2. Do not try to build CUDA from this bundle; first verify whether a separate CUDA compiler/toolkit already exists locally (without installing anything).
 3. Keep CUDA execution fail-closed until a compatible `cuda/whisper-cli.exe`, dedicated CUDA request/command/result adapter, and dynamic-plugin dependency closure are verified.
+
+
+### Local CUDA runtime device check (2026-12-28)
+The user ran `llama-cli.exe --version` and `llama-cli.exe --list-devices` from `C:\Users\HU\Documents\Ai\llama-b13717-bin-win-cuda-12.4-x64`. The CLI reported version `1.2.0-dev` (build 13717, commit `e7f360d90`), built with Clang 22.1.8 for Windows x86_64. Device enumeration succeeded: `CUDA0: NVIDIA GeForce RTX 3050 Ti Laptop GPU (4095 MiB, 3295 MiB free)`. Both process exit codes were 0. No model was loaded. This confirms that the supplied llama.cpp CUDA runtime bundle initializes and sees the GPU; it does not prove that its `ggml-cuda.dll` is ABI-compatible with pinned whisper.cpp or that Whisper CUDA inference works.
