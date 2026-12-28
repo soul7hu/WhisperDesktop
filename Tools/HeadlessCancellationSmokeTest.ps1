@@ -156,7 +156,13 @@ if($exit -ne 130){throw "Expected exit 130 after CTRL+BREAK; got $exit. See $std
 if($results.Count -ne 1){throw "Expected one result event; found $($results.Count). See $stdout"}
 if($results[0].transcriptPublished){throw 'Cancelled job reported transcriptPublished=true'}
 if(Test-Path -LiteralPath $out){throw 'Cancelled job left a final transcript'}
-$report=[ordered]@{schema=1;engine=$Engine;language=$Language;modelFile=[IO.Path]::GetFileName($model);audioFile=[IO.Path]::GetFileName($audio);processGroupId=$group;controlEvent='CTRL_BREAK_EVENT';signalSent=$sent;processExitCode=$exit;transcriptPublished=[bool]$results[0].transcriptPublished;finalOutputAbsent=$true;jsonEventTypes=@($events|ForEach-Object{$_.type});stdout=$stdout;stderr=$stderr}
+$stagingPattern=[IO.Path]::GetFileName($out)+'.part.*'
+$stagingArtifacts=@(Get-ChildItem -LiteralPath (Split-Path -Parent $out) -Filter $stagingPattern -File -Force -ErrorAction Stop)
+if($stagingArtifacts.Count -gt 0){$names=($stagingArtifacts|ForEach-Object{$_.Name}) -join ', ';throw "Cancelled job left output staging artifacts: $names"}
+$auditPath=$out+'.audit.txt'
+if(Test-Path -LiteralPath $auditPath){throw 'Cancelled job left a published audit sidecar'}
+if(Test-Path -LiteralPath ($auditPath+'.writing')){throw 'Cancelled job left an audit sidecar writing file'}
+$report=[ordered]@{schema=1;engine=$Engine;language=$Language;modelFile=[IO.Path]::GetFileName($model);audioFile=[IO.Path]::GetFileName($audio);processGroupId=$group;controlEvent='CTRL_BREAK_EVENT';signalSent=$sent;processExitCode=$exit;transcriptPublished=[bool]$results[0].transcriptPublished;finalOutputAbsent=$true;stagingArtifactsAbsent=$true;finalAuditAbsent=$true;jsonEventTypes=@($events|ForEach-Object{$_.type});stdout=$stdout;stderr=$stderr}
 $reportPath=Join-Path $evidence 'headless-cancellation-report.json'
 $report|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $reportPath -Encoding UTF8
 Write-Host 'HEADLESS CTRL+BREAK CANCELLATION PASSED'
