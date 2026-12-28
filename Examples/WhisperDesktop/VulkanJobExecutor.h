@@ -296,11 +296,6 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 					request.classicDevice >= cudaRuntime.devices.size() )
 					return unsupported( result, L"The selected CUDA device index is not available on this computer." );
 			}
-			// This execution host is still the Vulkan CLI adapter. Keep CUDA fail-closed
-			// until a dedicated CUDA command/result/chunk adapter replaces VulkanCli.
-			if( request.classicCuda )
-				return unsupported( result, L"The CUDA Toolkit and device checks passed, but the dedicated CUDA CLI execution adapter is not implemented yet. No Vulkan command or CPU fallback was attempted." );
-
 			if( request.classicCuda )
 			{
 				request.cudaRuntimeFingerprint = "driver-api=" + std::to_string( cudaRuntime.driverVersion );
@@ -317,6 +312,11 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 						":" + std::to_string( device.computeMajor ) + "." +
 						std::to_string( device.computeMinor );
 			}
+
+			// This execution host is still the Vulkan CLI adapter. Keep CUDA fail-closed
+			// until a dedicated CUDA command/result/chunk adapter replaces VulkanCli.
+			if( request.classicCuda )
+				return unsupported( result, L"The CUDA Toolkit and device checks passed, but the dedicated CUDA CLI execution adapter is not implemented yet. No Vulkan command or CPU fallback was attempted." );
 
 			if( request.vadEnabled && ( request.originalPcm == nullptr || request.originalSampleCount == 0 ) )
 				return fail( result, E_INVALIDARG, L"VAD requires a decoded PCM audio buffer." );

@@ -138,6 +138,11 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 		stopped = false;
 		notes.clear();
 		skipReason.clear();
+		if( settings.classicCuda )
+		{
+			skipReason = L"CUDA chunk execution is not enabled until its dedicated CLI and checkpoint adapter are implemented.";
+			return E_NOTIMPL;
+		}
 		try
 		{
 			std::uint64_t totalFrames = 0, durationTicks = 0;
