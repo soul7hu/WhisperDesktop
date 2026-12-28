@@ -1151,32 +1151,32 @@ jobs:
           # console fixture. This validates signal delivery and the harness in CI;
           # it does not replace a real Whisper/model/audio cancellation acceptance run.
           $fixtureSource = @'
-using System;
-using System.Runtime.InteropServices;
-using System.Threading;
-public static class HeadlessCancellationSignalFixture {
-  enum ControlType : uint { CtrlC = 0, CtrlBreak = 1 }
-  [UnmanagedFunctionPointer(CallingConvention.Winapi)]
-  delegate bool HandlerRoutine(ControlType type);
-  static readonly ManualResetEvent stopped = new ManualResetEvent(false);
-  static readonly HandlerRoutine handler = OnControl;
-  [DllImport("kernel32.dll", SetLastError=true)]
-  static extern bool SetConsoleCtrlHandler(HandlerRoutine routine, bool add);
-  static bool OnControl(ControlType type) {
-    if (type != ControlType.CtrlBreak) return false;
-    Console.WriteLine("{\"type\":\"result\",\"status\":1,\"exitCode\":130,\"transcriptPublished\":false}");
-    Console.Out.Flush();
-    stopped.Set();
-    return true;
-  }
-  public static int Main() {
-    if (!SetConsoleCtrlHandler(handler, true)) return 10;
-    Console.WriteLine("{\"type\":\"started\",\"jobId\":1}");
-    Console.WriteLine("{\"type\":\"progress\",\"fraction\":0.25}");
-    Console.Out.Flush();
-    return stopped.WaitOne(20000) ? 130 : 11;
-  }
-}
+          using System;
+          using System.Runtime.InteropServices;
+          using System.Threading;
+          public static class HeadlessCancellationSignalFixture {
+            enum ControlType : uint { CtrlC = 0, CtrlBreak = 1 }
+            [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+            delegate bool HandlerRoutine(ControlType type);
+            static readonly ManualResetEvent stopped = new ManualResetEvent(false);
+            static readonly HandlerRoutine handler = OnControl;
+            [DllImport("kernel32.dll", SetLastError=true)]
+            static extern bool SetConsoleCtrlHandler(HandlerRoutine routine, bool add);
+            static bool OnControl(ControlType type) {
+              if (type != ControlType.CtrlBreak) return false;
+              Console.WriteLine("{\"type\":\"result\",\"status\":1,\"exitCode\":130,\"transcriptPublished\":false}");
+              Console.Out.Flush();
+              stopped.Set();
+              return true;
+            }
+            public static int Main() {
+              if (!SetConsoleCtrlHandler(handler, true)) return 10;
+              Console.WriteLine("{\"type\":\"started\",\"jobId\":1}");
+              Console.WriteLine("{\"type\":\"progress\",\"fraction\":0.25}");
+              Console.Out.Flush();
+              return stopped.WaitOne(20000) ? 130 : 11;
+            }
+          }
 '@
           # A hosted runner may have no interactive console; allocate one so CTRL+BREAK has a target console.
           # The harness itself handles an already-attached console without replacing redirected child handles.
