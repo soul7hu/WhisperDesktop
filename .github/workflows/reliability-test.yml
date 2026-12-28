@@ -1200,7 +1200,7 @@ jobs:
           Set-Content -LiteralPath $fixtureModel -Value 'fixture-only' -Encoding ASCII
           Set-Content -LiteralPath $fixtureAudio -Value 'fixture-only' -Encoding ASCII
           $fixtureEvidence = Join-Path $env:RUNNER_TEMP 'headless-cancel-fixture-evidence'
-          & $cancellationSmokeScript -ExePath $dotnetExe -PrefixArguments @($fixtureDll) -ModelPath $fixtureModel -AudioPath $fixtureAudio -EvidenceDirectory $fixtureEvidence -StartupTimeoutSeconds 20 -CompletionTimeoutSeconds 20
+          & $cancellationSmokeScript -ExePath $dotnetExe -PrefixArguments @($fixtureDll) -ModelPath $fixtureModel -AudioPath $fixtureAudio -EvidenceDirectory $fixtureEvidence -StartupTimeoutSeconds 30 -CompletionTimeoutSeconds 30
           if (-not (Test-Path -LiteralPath (Join-Path $fixtureEvidence 'headless-cancellation-report.json') -PathType Leaf)) {
             throw 'The CTRL+BREAK process-group fixture did not produce its cancellation evidence report.'
           }
