@@ -1,18 +1,78 @@
 # WhisperDesktop — current testing status
 
-Last reconciled: 2026-12-28 Patch 130/131 cancellation cleanup assertion update  
-Repository: `soul7hu/WhisperDesktop`  
-Candidate branch: `test/reliability-patches`  
-Latest source-changing HEAD: `0bdbb4ffb33cdfa314d699d120bfac716ed0598a`.  
-Previous exact-SHA paired pass: Reliability #927 (`52266915461`) + Build Examples #547 (`52266915469`).  
-Current exact-SHA pair: Reliability #930 (`52275471464`) + Build Examples #550 (`52275471453`) in progress.  
-Clean-build baseline: `080e7e1037a3e5d322adf462a57e1cfe57c4da1f` (pinned; do not rebase automatically). Master and tag v1.0.0 remain untouched; this branch is a test candidate, not a stable release.
+Last reconciled: 2026-12-28 92C headless execution and acceptance-preparation reconciliation
+Repository: soul7hu/WhisperDesktop
+Candidate branch: test/reliability-patches
+Live branch HEAD: c9d185bc7aeafd28ed987a6eb9c39c3adbbce408
+Latest application-source change: a8930f2eb0ac97ab44919828a23f754b7fc6ac7d
+Latest headless smoke-harness change: e3cbf3aa9d7f8ac373e659c099e593ba3d718737
+Latest workflow-contract change: c9d185bc7aeafd28ed987a6eb9c39c3adbbce408
+Latest exact-SHA paired pass: Reliability #937 (52279166941) + Build Examples #557 (52279166924), both on c9d185bc7aeafd28ed987a6eb9c39c3adbbce408.
+Clean-build baseline: 080e7e1037a3e5d322adf462a57e1cfe57c4da1f (pinned; do not rebase automatically). Master and tag v1.0.0 remain untouched; this branch is a test candidate, not a stable release.
 
 This branch is a **test candidate**, not a stable release.
 
 ## Latest CI evidence
 
-## Latest reconciliation — 2026-12-28 cancellation staging-cleanup assertion update
+## Latest reconciliation — 2026-12-28 92C headless execution and acceptance-preparation closeout
+
+### Exact-SHA CI evidence
+
+- Current HEAD c9d185bc7aeafd28ed987a6eb9c39c3adbbce408: Reliability #937 (52279166941) and Build Examples #557 (52279166924) both passed.
+  - Reliability Windows job 161674853054: 33/33 steps passed.
+  - Reliability portable ASan/UBSan job 161674853534: 15/15 steps passed.
+  - Build Examples job 161674852900: 21/21 applicable steps passed; classic whisper.cpp Vulkan, transcribe.cpp GGUF Vulkan, package verification and release artifact upload all succeeded.
+  - The Reliability log confirms generated Patch 125 replay, Patch 128 replay and parity, Patch 131 replay, exact source parity, headless smoke script syntax, three-engine UI contract, ATL/Stage 3 Windows file/journal tests, DTW tests, ONNX Runtime 1.32.0 and Silero VAD v6.2.1 hash verification.
+- Saved-settings migration source a8930f2eb0ac97ab44919828a23f754b7fc6ac7d: Reliability #935 (52278332402) + Build Examples #555 (52278332442) passed. Portable ASan/UBSan 15/15; Windows 33/33; Build Examples 21/21 applicable steps.
+- Corrected smoke harness source e3cbf3aa9d7f8ac373e659c099e593ba3d718737: Reliability #934 (52277999482) + Build Examples #554 (52277999402) passed. Reliability portable 15/15 and Windows 33/33; Build Examples 21/21 applicable steps.
+- Previous exact-SHA pairs also passed: #931/#551 on fd54fb2, #930/#550 on fe7cf12, #929/#549 on fa9f033, #928/#548 on 19c6209, and #927/#547 on 0bdbb4f.
+
+### Failures and root causes retained
+
+- Reliability #925 on ca422aaa failed because the cancellation harness used File.ReadAllText on redirected stdout while the child process still held the file open. The follow-up changed the reader to shared FileStream access and a supported StreamReader construction; the current local synthetic CTRL+BREAK fixture exercises that shared-read path.
+- Reliability #932 on 93e0995 failed because the first CRLF timestamp regex repair inserted a literal newline into the PowerShell string. Reliability #933 on a889efd failed because the attempted correction left a duplicated trailing script block. e3cbf3a fixed both; #934/#554 passed.
+- Reliability #936 on 7aaa036 failed because PowerShell parsed $i: as an invalid scoped variable in the UI contract error string. c9d185b changed it to ${i}:; #937/#557 passed.
+- Build Examples #552, #553 and #556 passed on their respective SHAs. The failed intermediate Reliability commits are superseded and are not accepted as passing.
+
+### Implementation decisions and replay integrity
+
+- HeadlessSavedPreferences now uses UINT32_MAX for missing current and remembered engine choices. HeadlessCommandLineHost uses the same missing-value sentinel when lastWhisperEngineChoice is absent. This allows resolveWhisperEngineChoice to fall back to the legacy Vulkan toggle instead of silently defaulting to Built-in. Portable tests cover invalid legacy CrispASR choice plus missing remembered choice with Vulkan enabled/disabled.
+- No new patch manifest was created. Headless host/configuration changes remain in Patch 125, smoke harness changes in Patch 128, and model-loading UI plus management regression test changes in Patch 131. Reliability #937 regenerated and verified these cumulative patches and exact source parity.
+- Three-engine product contract: TranscribeDlg has Built-in Whisper, Auto Vulkan policy, classic whisper.cpp Vulkan (GGML), transcribe.cpp Vulkan (GGUF). LoadModelDlg is built-in-only. ModelManagerDlg, ModelCatalogue and ModelAdvancedDlg expose no CrispASR. The headless CLI accepts the three engines plus Auto Vulkan and explicitly rejects CrispASR. Legacy CrispASR enum/adapter code remains dormant for compatibility only and is not bundled.
+- Package workflow verifies exactly the three approved engine executables, pinned Silero VAD, engine manifest hashes, no model weights and no CrispASR executable. The current #557 package artifact is CI evidence only and must not replace the human-requested #547 artifact.
+- Non-fatal MSVC C4003 macro warnings were observed in upstream ggml-vulkan.cpp (IM2COL, CREATE_CONVS, GDN_CM1_SHADER). The classic and GGUF Vulkan builds completed successfully; no associated build failure occurred.
+
+### Local Windows synthetic harness evidence — not real Whisper inference
+
+- Downloaded the exact live HeadlessSmokeTest.ps1 and HeadlessCancellationSmokeTest.ps1 scripts; both parsed successfully. The native CTRL+BREAK helper compiled locally.
+- A purpose-built synthetic executable was used; it did not load a Whisper model or decode the audio. The harness passed for builtin, auto-vulkan, whispercpp-vulkan and transcribecpp-vulkan argument modes.
+- Normal synthetic run: JSONL started/progress/result captured; synthetic SRT published; exit 0.
+- No-overwrite synthetic run: exit 4; existing transcript hash and existing audit-sidecar hash preserved.
+- Hard-link synthetic run: exit 3; input bytes unchanged.
+- Explicit replace synthetic run: exit 0; old output replaced.
+- No .part.* staging files or audit-writing temp files remained after success, conflict, hard-link rejection or replacement.
+- Synthetic CTRL+BREAK run: process-group signal delivered; exit 130; transcriptPublished=false; no final transcript, no staging artifact and no audit sidecar.
+- Negative cancellation fixture deliberately left a transcript .part file, staged audit file and audit-writing file; the harness rejected it as expected.
+- These results validate harness behavior and Windows signal delivery to the fixture only. They do not prove actual WhisperDesktop inference, actual-app cancellation or physical GPU use.
+
+### Package and local-input evidence
+
+- Required human artifact: Build Examples #547, artifact WhisperDesktop-release-x64, ID 18038728641, size 39,761,296 bytes, SHA-256 3d53ea54f5e1483234d259a31acd019883f9ffc27ca57a021c129271e5b60b9a. It remains unexpired until 2027-01-27 09:47 UTC. The expected local file C:\Users\HU\Documents\ChatGpt\WhisperDesktop-release-x64.zip is not present; the handoff request remains open. Do not download it through tools and do not substitute #554/#555/#557.
+- #547 predates the later a8930f2 saved-engine migration fix. Explicit --engine smoke tests against #547 can validate the headless execution path, while the new saved-settings fallback itself is validated by current CI tests.
+- SampleClips contains jfk.wav, columbia.wma and English reference text files. The exact model weights ggml-medium.bin, ggml-large-v3-turbo-q8_0.bin and whisper-large-v3-turbo-persian-Q8_0.gguf were not found in the standard local Documents, Downloads, AppData Local/Roaming, D:\Library, D:\Downloads, D:\Programs or F:\Library locations searched. Their location is unconfirmed, not globally disproven. No Persian recording is present in SampleClips.
+
+### Remaining blockers and next executable steps
+
+- 92C is not complete until the user downloads the exact #547 artifact and real application tests pass.
+- Locate an existing medium GGML model or download it through Model Manager after the artifact is available. Run real Built-in Whisper and classic whisper.cpp Vulkan with jfk.wav.
+- Run the actual app against columbia.wma, send CTRL+BREAK during live inference, and require exit 130, no published transcript, no .part.* staging files and no final/audit-writing sidecar.
+- Verify actual RTX 3050 Ti Vulkan backend selection; CI compilation is not physical GPU runtime evidence.
+- Persian GGUF testing awaits a compatible Persian model and suitable Persian recording.
+- Model Manager, CUDA recursive version/architecture/dependency inspection and selective DLL loading, installer/portable acceptance, Explorer drag/drop and 92D all-engine integration remain open.
+
+## Latest CI evidence
+
+## Previous reconciliation — 2026-12-28 cancellation staging-cleanup assertion update (superseded by current 92C reconciliation)
 
 - Source SHA: `fe7cf1275e94baf8e1e86fa2faa6e91f5983019f`; this commit changes only `Tools/HeadlessCancellationSmokeTest.ps1`.
 - Reliability #930 [run](https://github.com/soul7hu/WhisperDesktop/actions/runs/52275471464) and Build Examples #550 [run](https://github.com/soul7hu/WhisperDesktop/actions/runs/52275471453) are the exact-SHA validation pair and remain in progress at this checkpoint.

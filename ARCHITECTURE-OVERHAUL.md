@@ -1,4 +1,5 @@
-> Current source pointer (2026-12-28): latest source-changing HEAD `fe7cf1275e94baf8e1e86fa2faa6e91f5983019f`; current exact-SHA Reliability #930 (`52275471464`) and Build Examples #550 (`52275471453`) are in progress. Previous exact-SHA pair #927/#547 passed on parent source `0bdbb4ffb33cdfa314d699120bfac716ed0598a`. Patch 130 adds a Windows CTRL+BREAK harness; the latest test-only refinement checks OutputTransaction `.part.*` staging cleanup and audit sidecars. Local Windows positive and negative fixture tests pass, but actual Whisper inference/cancellation is still not proven. See root `overhaul.md`, `TESTING-STATUS.md` and `PROJECT-HANDOFF.md` for current run evidence, local assets and next acceptance steps.
+> Current source pointer (2026-12-28): live branch HEAD c9d185bc7aeafd28ed987a6eb9c39c3adbbce408; latest application-source change a8930f2eb0ac97ab44919828a23f754b7fc6ac7d; latest smoke-harness change e3cbf3aa9d7f8ac373e659c099e593ba3d718737. Reliability #937 and Build Examples #557 passed on current HEAD. Reliability confirms Patch 125/128/131 replay, source parity, the three-engine UI contract, ATL/Stage 3 tests, DTW, ONNX Runtime and Silero VAD. Local synthetic smoke/cancellation fixtures pass, but actual WhisperDesktop inference and actual-process cancellation remain pending the user's download of the exact Build Examples #547 artifact. See root overhaul.md, PROJECT-HANDOFF.md and TESTING-STATUS.md for complete run/failure history, local asset status and next acceptance steps.
+
 
 ## Patch 130 output-cleanup assertion refinement — 2026-12-28
 
@@ -7,6 +8,27 @@ The cancellation harness now verifies the cleanup contract implemented by `Outpu
 On the user's Windows machine, the current script's parser and native helper compiled. A positive fixture passed the CTRL+BREAK process-group path and all cleanup checks. A deliberately faulty fixture that left `cancelled.srt.part.fixture` was rejected, proving the new guard catches a leaked staging file. This is harness-level validation only; the actual WhisperDesktop process has not yet been cancelled during real inference.
 
 Local model/audio assets are available for the next stage: medium GGML, large-v3-turbo GGML, Persian-tuned GGUF, JFK WAV and a 3m18s Columbia WMA sample. The exact current app artifact must be downloaded from the authenticated GitHub Actions page before real tests; older local package hashes do not match the current build.
+
+## 92C headless execution, settings migration and UI contract — 2026-12-28
+
+The current headless path is now covered at the engineering/test boundary:
+
+- wWinMain detects argument-driven execution, attaches the parent console for JSONL, initializes AppState with headless mode and avoids the GUI dialog path.
+- HeadlessCommandLineHost validates paths, applies the canonical model path to AppState before reload, installs the console cancellation registration and runs the shared job execution path. A stopped job maps to exit code 130.
+- HeadlessModelPathPolicy keeps AppState.source.path, sizeInBytes and found synchronized with the validated model path while preserving the selected implementation. An explicit CLI model override is not persisted to settings.
+- HeadlessSavedPreferences uses UINT32_MAX for missing engineChoice and rememberedWhisperEngineChoice. The headless host uses the same missing-value sentinel for lastWhisperEngineChoice, allowing legacyVulkanEnabled to migrate to AutoVulkan/Built-in consistently with the GUI. Portable tests cover the invalid legacy CrispAsr value and both legacy Vulkan toggle states.
+- The existing Patch 125 manifest covers the host/configuration change; Patch 128 covers the smoke harness; Patch 131 covers the model-loading UI and management-layer regression tests. No redundant patch manifest was added. Current Reliability #937 confirms all three cumulative replays and exact source parity.
+
+The product surface is explicitly guarded: TranscribeDlg offers three first-class engines (Built-in Whisper, classic whisper.cpp Vulkan/GGML and transcribe.cpp/GGUF Vulkan) plus Auto Vulkan as a policy. LoadModelDlg is the built-in model loader. Model Manager/catalogue/advanced model screens expose no CrispASR. The headless CLI accepts the supported engines and rejects CrispASR. Legacy CrispASR enum/adapter code remains dormant for compatibility only and is not packaged. The release packaging workflow verifies exactly the approved executables, pinned Silero VAD, engine manifest hashes, no model weights and no CrispASR executable.
+
+The smoke harness accepts CRLF and LF SRT cue lines and checks .part.* and audit-writing temporary-file cleanup after normal publication, no-overwrite conflict, hard-link rejection and explicit replacement. It also checks preservation of a pre-existing audit sidecar on conflict. Local synthetic fixture validation passed for all four CLI engine-policy arguments; the fixture does not perform inference. The cancellation fixture received real Windows CTRL_BREAK_EVENT, exited 130 and cleaned transcript/audit staging. A deliberately leaking fixture was rejected. This is not actual WhisperDesktop runtime acceptance.
+
+Exact-SHA validation: Reliability #934/Build Examples #554 passed on e3cbf3a; Reliability #935/Build Examples #555 passed on a8930f2; Reliability #937/Build Examples #557 passed on c9d185b. Portable ASan/UBSan passed 15/15; current Reliability Windows passed 33/33; current Build Examples passed all 21 applicable steps. Non-fatal MSVC C4003 macro warnings were observed in upstream ggml-vulkan.cpp, but both Vulkan CLI builds and package verification passed.
+
+The exact Build Examples #547 release artifact remains a human-only prerequisite. It predates the later saved-settings fallback fix, so explicit --engine inference/cancellation tests can validate the headless runtime but not that later migration behavior. The exact artifact is not present locally. Model weights were not found in the standard local paths searched; English JFK/Columbia samples and reference text are present; no Persian recording is in SampleClips.
+
+92C remains open until the user downloads the exact #547 artifact and real Built-in/classic Vulkan inference, actual-app CTRL+BREAK exit-130 cleanup and physical RTX 3050 Ti backend selection are demonstrated. Persian GGUF requires a suitable Persian model and recording. Model Manager, CUDA selective dependency loading, installer/portable checks, Explorer drag/drop and 92D integration remain open.
+
 
 ## Patch 124 closeout — exact-SHA validation and artifacts — 2026-12-27 22:32 CET
 
