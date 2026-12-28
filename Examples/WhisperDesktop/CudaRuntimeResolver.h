@@ -41,6 +41,8 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		std::wstring reason;
 		std::wstring searchPath;
 		std::vector<std::wstring> resolvedFiles;
+		// The dynamically loaded ggml CUDA backend must come from the same app bundle as the executable.
+		std::wstring backendPluginPath;
 		std::vector<Device> devices;
 		int driverVersion = 0;
 	};
@@ -428,6 +430,38 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			( attributes & FILE_ATTRIBUTE_REPARSE_POINT ) != 0;
 	}
 
+	// whisper.cpp's modern GGML builds may load ggml-cuda.dll dynamically, so
+	// that DLL is not necessarily present in the executable's PE import table.
+	// Only accept the plugin beside the selected whisper.cpp executable; never
+	// borrow a same-named plugin from the user's external llama.cpp runtime folder.
+	inline bool locateBundledBackendPlugin( const std::wstring& applicationDirectory,
+		std::wstring& pluginPath, std::wstring& reason )
+	{
+		pluginPath.clear();
+		reason.clear();
+		const std::wstring candidate = join( applicationDirectory, L"ggml-cuda.dll" );
+		const DWORD attributes = GetFileAttributesW( candidate.c_str() );
+		if( attributes == INVALID_FILE_ATTRIBUTES )
+		{
+			const DWORD error = GetLastError();
+			if( error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND )
+				return true; // Static CUDA builds need no dynamic backend plugin.
+			reason = L"The bundled CUDA backend plugin could not be inspected safely.";
+			return false;
+		}
+		if( ( attributes & ( FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT ) ) != 0 )
+		{
+			reason = L"The bundled ggml-cuda.dll must be a regular file, not a directory or reparse point.";
+			return false;
+		}
+		if( !canonicalPath( candidate, pluginPath ) )
+		{
+			reason = L"The bundled CUDA backend plugin path could not be canonicalized safely.";
+			return false;
+		}
+		return true;
+	}
+
 	// A selected folder may be either a normal Toolkit root or a runtime bundle
 	// containing the CUDA DLLs directly. Prefer direct DLLs when present; otherwise
 	// use the conventional Toolkit bin directory, or recursively scan the root.
@@ -630,9 +664,24 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			return false;
 		}
 
+		std::wstring backendPluginPath;
+		if( !locateBundledBackendPlugin( appDir, backendPluginPath, result.reason ) )
+			return false;
+		if( !backendPluginPath.empty() )
+		{
+			PeImage pluginImage;
+			if( !inspectPe( backendPluginPath, pluginImage, result.reason ) )
+				return false;
+			result.backendPluginPath = backendPluginPath;
+			result.resolvedFiles.push_back( backendPluginPath );
+		}
 		std::vector<std::wstring> pending{ canonicalExecutable };
+		if( !backendPluginPath.empty() )
+			pending.push_back( backendPluginPath );
 		std::set<std::wstring, CaseInsensitiveLess> visited;
 		std::set<std::wstring, CaseInsensitiveLess> searchDirectories;
+		if( !backendPluginPath.empty() )
+			searchDirectories.insert( appDir );
 		bool sawCudaRuntime = false;
 		for( std::size_t cursor = 0; cursor < pending.size(); ++cursor )
 		{
