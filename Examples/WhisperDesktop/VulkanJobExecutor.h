@@ -14,7 +14,7 @@
 #include "VulkanJobServices.h"
 #include "VulkanOutputCoordinator.h"
 #include "WindowsShortPath.h"
-#include "WindowsVulkanEngineLocator.h"
+#include "WindowsEngineBinaryLocator.h"
 
 namespace WhisperDesktop { namespace VulkanJobExecutor
 {
@@ -33,6 +33,7 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 		VulkanOutputCoordinator::OutputFormat format = VulkanOutputCoordinator::OutputFormat::None;
 		int outputFormatValue = 0;
 		std::uint32_t classicThreads = 0, classicDevice = 0xFFFFFFFFu;
+		bool classicCuda = false;
 		std::uint32_t ggufThreads = 0, ggufDevice = 0xFFFFFFFFu;
 		std::uint64_t jobId = 0;
 	};
@@ -257,6 +258,8 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 				return unsupported( result, requiresBuiltinOutput
 					? L"word alignment uses the built-in engine" : L"unknown model header" );
 			const bool gguf = route == VulkanCli::Route::Gguf;
+			if( request.classicCuda && gguf )
+				return unsupported( result, L"CUDA is only supported by classic whisper.cpp GGML models." );
 
 			std::wstring appDirectory = request.applicationDirectory;
 			if( appDirectory.empty() )
@@ -265,10 +268,18 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 				if( FAILED( hr ) ) return fail( result, hr, L"The application directory could not be resolved." );
 			}
 			std::wstring executablePath, verificationReason;
-			if( !WindowsVulkanEngineLocator::findInDirectory(
-				appDirectory, gguf, executablePath, verificationReason ) )
+			const EngineBackend::EngineFamily family = gguf
+				? EngineBackend::EngineFamily::TranscribeCpp : EngineBackend::EngineFamily::WhisperCpp;
+			const EngineBackend::ComputeBackend backend = gguf
+				? EngineBackend::ComputeBackend::Vulkan
+				: request.classicCuda ? EngineBackend::ComputeBackend::Cuda : EngineBackend::ComputeBackend::Vulkan;
+			if( !WindowsEngineBinaryLocator::findInDirectory(
+				appDirectory, family, backend, EngineBackend::TargetPlatform::Windows,
+				executablePath, verificationReason ) )
 				return unsupported( result, verificationReason.empty()
-					? ( gguf ? L"GGUF Vulkan engine is not installed." : L"classic Vulkan engine is not installed." )
+					? ( gguf ? L"GGUF Vulkan engine is not installed." :
+						request.classicCuda ? L"classic whisper.cpp CUDA engine is not installed." :
+						L"classic Vulkan engine is not installed." )
 					: verificationReason );
 
 			if( request.vadEnabled && ( request.originalPcm == nullptr || request.originalSampleCount == 0 ) )

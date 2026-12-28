@@ -152,11 +152,16 @@ private:
 	}
 
 	void printModelDescription();
+	static int engineChoiceSelectionIndex( WhisperDesktop::EngineChoice choice ) noexcept
+	{
+		return choice == WhisperDesktop::EngineChoice::WhisperCppCuda
+			? 4 : static_cast<int>( choice );
+	}
 	WhisperDesktop::EngineChoice selectedEngineChoice() const
 	{
 		const int selection = engineSelector.GetCurSel();
-		const std::uint32_t requested = selection >= 0
-			? static_cast<std::uint32_t>( selection ) : 0xFFFFFFFFu;
+		const std::uint32_t requested = selection == 4 ? 5u :
+			selection >= 0 && selection <= 3 ? static_cast<std::uint32_t>( selection ) : 0xFFFFFFFFu;
 		const auto settings = appState.loadSettings();
 		return static_cast<WhisperDesktop::EngineChoice>(
 			WhisperDesktop::resolveWhisperEngineChoice( requested, 0xFFFFFFFFu, settings.vulkanEnabled ) );

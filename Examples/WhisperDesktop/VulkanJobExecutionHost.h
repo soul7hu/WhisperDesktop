@@ -51,6 +51,7 @@ namespace WhisperDesktop
 			request.outputFormatValue = static_cast<int>( configuration.outputFormat );
 			request.classicThreads = configuration.vulkanOptions.classicThreads;
 			request.classicDevice = configuration.vulkanOptions.classicDevice;
+			request.classicCuda = configuration.engineChoice == EngineChoice::WhisperCppCuda;
 			request.ggufThreads = configuration.vulkanOptions.ggufThreads;
 			request.ggufDevice = configuration.vulkanOptions.ggufDevice;
 			request.jobId = configuration.jobId;
