@@ -123,9 +123,10 @@ static WhisperDesktop::EngineChoice loadScreenEngineChoice( int selection ) noex
 {
 	switch( selection )
 	{
-	case 1: return WhisperDesktop::EngineChoice::WhisperCppVulkan;
-	case 2: return WhisperDesktop::EngineChoice::TranscribeCppVulkan;
-	case 3: return WhisperDesktop::EngineChoice::WhisperCppCuda;
+	case 1: return WhisperDesktop::EngineChoice::AutoVulkan;
+	case 2: return WhisperDesktop::EngineChoice::WhisperCppVulkan;
+	case 3: return WhisperDesktop::EngineChoice::TranscribeCppVulkan;
+	case 4: return WhisperDesktop::EngineChoice::WhisperCppCuda;
 	case 0:
 	default: return WhisperDesktop::EngineChoice::BuiltinWhisper;
 	}
@@ -135,9 +136,10 @@ static int loadScreenEngineSelection( std::uint32_t choice ) noexcept
 {
 	switch( static_cast<WhisperDesktop::EngineChoice>( choice ) )
 	{
-	case WhisperDesktop::EngineChoice::WhisperCppVulkan: return 1;
-	case WhisperDesktop::EngineChoice::TranscribeCppVulkan: return 2;
-	case WhisperDesktop::EngineChoice::WhisperCppCuda: return 3;
+	case WhisperDesktop::EngineChoice::AutoVulkan: return 1;
+	case WhisperDesktop::EngineChoice::WhisperCppVulkan: return 2;
+	case WhisperDesktop::EngineChoice::TranscribeCppVulkan: return 3;
+	case WhisperDesktop::EngineChoice::WhisperCppCuda: return 4;
 	case WhisperDesktop::EngineChoice::BuiltinWhisper:
 	default: return 0;
 	}
@@ -171,6 +173,7 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 	cbConsole.initialize( m_hWnd, IDC_CONSOLE, appState );
 	implPopulateCombobox( cbModelType, appState.source.impl );
 	engineSelector.AddString( L"Built-in Whisper" );
+	engineSelector.AddString( L"Auto (use Vulkan when eligible)" );
 	engineSelector.AddString( L"classic whisper.cpp Vulkan (GGML)" );
 	engineSelector.AddString( L"transcribe.cpp Vulkan (GGUF)" );
 	engineSelector.AddString( L"classic whisper.cpp CUDA (GGML)" );
@@ -477,6 +480,9 @@ void LoadModelDlg::updateEngineControls()
 	LPCTSTR hint = L"Choose a model and one of the three supported Whisper engines.";
 	switch( loadScreenEngineChoice( engineSelector.GetCurSel() ) )
 	{
+	case WhisperDesktop::EngineChoice::AutoVulkan:
+		hint = L"Automatically use the matching Vulkan engine when the model, output format and audio duration are eligible; otherwise use built-in Whisper.";
+		break;
 	case WhisperDesktop::EngineChoice::WhisperCppVulkan:
 		hint = L"classic whisper.cpp Vulkan uses a GGML .bin model.";
 		break;
