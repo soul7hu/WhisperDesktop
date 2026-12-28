@@ -84,10 +84,6 @@ namespace WhisperDesktop
 				saved.vulkanOptions.ggufThreads = appState.dwordLoad( L"transcribeCppVulkanThreads", 0u );
 				saved.vulkanOptions.ggufDevice = appState.dwordLoad( L"transcribeCppVulkanDevice", 0xFFFFFFFFu );
 
-				const bool builtin = request.engineSpecified
-					? request.engine == HeadlessJob::Engine::BuiltinWhisper
-					: resolveWhisperEngineChoice( saved.engineChoice, saved.rememberedWhisperEngineChoice,
-						saved.legacyVulkanEnabled ) == static_cast<std::uint32_t>( EngineChoice::BuiltinWhisper );
 				// An explicit --model path is authoritative for every engine. If a saved
 				// source exists, retain its GPU/Hybrid implementation preference; an
 				// explicit path must also work on a fresh profile with no saved model.
