@@ -5,7 +5,7 @@
 **Repository:** \`soul7hu/WhisperDesktop\`  
 **Branch:** \`test/reliability-patches\`  
 **Code/source commit tested:** \`9500221a01a2c90a488e395025c615021e253d2a\`  
-**Current handoff base:** \`a87a1c02d547248e718b8c882ebd81ebf5baaa2c\` (documentation-only, \`[skip ci]\`). The completion update is documentation-only and does not schedule another build.
+**Current handoff base:** \`5ddaec43efc410a5e4d6d6e440ae00df48ed51bd\` (documentation-only, \`[skip ci]\`). The completion update is documentation-only and does not schedule another build.
 
 ### Local-only Model Manager — implementation and tests
 
@@ -43,14 +43,19 @@ Upstream update watch #246 (\`52595778404\`) succeeded; it is maintenance-only. 
 
 ### Strict no-download rule — CI policy incident and next prerequisite
 
-The later, authoritative CUDA section in this roadmap explicitly warns that the user's “never download models” rule may include the bundled Silero VAD asset. It says not to trigger another Build Examples/Reliability run until an already-held, hash-matching local VAD copy is sourced or the user explicitly resolves the policy. That caveat was missed when #665/#1014 were started based on the older handoff summary.
+The user's no-download rule applies to the bundled Silero VAD asset as well. The user has now supplied direct PowerShell evidence for two already-existing local copies with the exact pinned SHA-256. This resolves local asset discovery, but the existing file still must be staged into the hosted build input without a network fetch before another CI build is started.
 
 - The source tree at \`9500221a\` contains no \`silero_vad.onnx\`; this was checked in the recursive Git tree.
 - Both workflows still have a step named “Download and verify … Silero VAD runtime model.” #665 and #1014 executed that step on hosted runners using the pinned upstream source and hash \`1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3\`. #665 copied the 2,327,524-byte file into its package. This was a hosted-runner model download; it must not be described as approved merely because it did not download to the user's PC.
 - No VAD, model weight, runtime or package was downloaded to the user's local PC in this continuation. The pinned ONNX Runtime SDK and native build dependencies were also fetched by hosted runners.
 - Both runs are complete; no cancellation was needed after the final status check. Their artifacts are evidence for this source SHA, but do not waive the model-download policy.
-- A read-only search for an existing local \`silero_vad.onnx\` was attempted through the workstation connector, but the tunnel had expired. A follow-up user-run search request could not be queued for the same reason; no local path was verified and no local files were changed.
-- **Do not start another Build Examples or Reliability run** until the pinned VAD is supplied from an already-held local copy in the repository/build input, or the user explicitly clarifies that fetching this bundled VAD on hosted runners is allowed. The follow-up must change both workflows to verify/copy that local pinned file without fetching it. Keep the VAD hash check and package inclusion.
+- **User-verified local asset search (PowerShell, 2026-12-29):** two existing copies of `silero_vad.onnx` were found:
+  - `C:\Users\HU\Documents\ChatGpt\WhisperDesktop-cuda-work\Examples\WhisperDesktop\silero_vad.onnx`
+  - `C:\Users\HU\Documents\ChatGpt\WhisperDesktop-release-x64\WhisperDesktop\silero_vad.onnx`
+  Both are exactly 2,327,524 bytes and have SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`, matching the pinned VAD hash. These are verified existing local files; do not download, replace or delete them.
+- The earlier recursive Git-tree check still establishes that `silero_vad.onnx` is not committed at source SHA `9500221a`. The user's project-workspace copy above is the intended build input, but a local path is not automatically visible to GitHub-hosted runners. An attempt to access that workspace through the workstation tunnel returned `Tunnel-client has not been seen for 300 seconds`; therefore the file bytes have not yet been staged into the build input by this session.
+- **Next prerequisite before any new Build Examples or Reliability run:** stage/copy the existing project-workspace file into a controlled build input without fetching it, then change both workflows to copy that staged file, verify its exact SHA-256 and package inclusion, and fail if it is absent. Remove the hosted `Invoke-WebRequest` VAD download path. Keep the existing package hash and single-ONNX inclusion checks. No further build is authorized until this no-network input path is in place.
+- #665 and #1014 are already-completed historical runs. Their hosted runners did fetch the pinned VAD while building; that policy deviation is recorded and is not treated as approval. Their compile/package evidence remains valid for code at SHA `9500221a`, but those runs do not prove the no-download workflow change described above.
 
 ### 92C, 92D and remaining acceptance
 
