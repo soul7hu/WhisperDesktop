@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <utility>
 #include "EngineBinaryIdentity.h"
 namespace WhisperDesktop { namespace EngineBinaryLocator
 {

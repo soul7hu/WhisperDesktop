@@ -75,12 +75,12 @@ namespace WhisperDesktop { namespace EngineBinaryIdentity
 				L"gguf-vulkan\\transcribe-cli.exe", "gguf-vulkan/transcribe-cli.exe" };
 
 		if( engine == EngineFamily::WhisperCpp && backend == ComputeBackend::Cuda )
-			return { Availability::Bundled, engine, backend,
-				L"cuda\\whisper-cli.exe", "cuda/whisper-cli.exe" };
+			return { Availability::External, engine, backend,
+				L"whisper-cli.exe", "cuda-backend.manifest" };
 
 		if( engine == EngineFamily::TranscribeCpp && backend == ComputeBackend::Cuda )
-			return { Availability::Bundled, engine, backend,
-				L"gguf-cuda\\transcribe-cli.exe", "gguf-cuda/transcribe-cli.exe" };
+			return { Availability::External, engine, backend,
+				L"transcribe-cli.exe", "cuda-backend.manifest" };
 
 		return { Availability::SupportedNotBundled, engine, backend, nullptr, nullptr };
 	}

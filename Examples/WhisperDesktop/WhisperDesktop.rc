@@ -142,7 +142,7 @@ STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "GPU Engine Options"
 FONT 9, "Segoe UI", 400, 0, 0x0
 BEGIN
-    GROUPBOX        "Runtime and GPU",IDC_STATIC,7,7,286,162
+    GROUPBOX        "Runtime and GPU",IDC_STATIC,7,7,286,174
     LTEXT           "CPU threads (0 = tool default):",IDC_STATIC,14,24,132,10
     EDITTEXT        IDC_VULKAN_THREADS,150,21,48,14,ES_NUMBER | ES_AUTOHSCROLL
     LTEXT           "GPU device index (-1 = automatic):",IDC_STATIC,14,46,132,10
