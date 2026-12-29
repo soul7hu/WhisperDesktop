@@ -1,0 +1,209 @@
+diff --git a/.github/workflows/reliability-test.yml b/.github/workflows/reliability-test.yml
+--- a/.github/workflows/reliability-test.yml
++++ b/.github/workflows/reliability-test.yml
+@@ -2239,6 +2239,45 @@
+                 (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 153 replay differs from branch source: $relative" }
+           }
+           Write-Host "Applied and verified Patch 153: $($patch153Paths.Count) paths; official bundle provenance, offline build tooling and v5 manifest validation match branch source."
++
++          # Patch 154 releases completed classic-CUDA chunk workspaces only after transcript publication.
++          $patch154Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\154-cleanup-classic-cuda-resume-workspace.patch'
++          if (-not (Test-Path -LiteralPath $patch154Manifest -PathType Leaf)) { throw "Missing Patch 154 manifest: $patch154Manifest" }
++          $patch154ManifestPaths = @(Get-Content -LiteralPath $patch154Manifest | ForEach-Object {
++            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
++          })
++          $patch154Paths = @($patch154ManifestPaths | Sort-Object -Unique)
++          if ($patch154ManifestPaths.Count -ne $patch154Paths.Count -or $patch154Paths.Count -eq 0) { throw 'Patch 154 manifest is empty or contains duplicate paths.' }
++          $patch154Covered = $true
++          foreach ($relative in $patch154Paths) {
++            $replayedPath = Join-Path $buildDir $relative
++            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
++            $replayedExists = Test-Path -LiteralPath $replayedPath -PathType Leaf
++            $sourceExists = Test-Path -LiteralPath $sourcePath -PathType Leaf
++            if ($replayedExists -ne $sourceExists) { $patch154Covered = $false; break }
++            if ($sourceExists -and (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
++                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { $patch154Covered = $false; break }
++          }
++          if (-not $patch154Covered) {
++            $generatedPatch154 = Join-Path $env:RUNNER_TEMP 'patch154-generated.patch'
++            $generationReport154 = Join-Path $evidenceDir 'patch154-generation-report.json'
++            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch154Manifest --output $generatedPatch154 --report $generationReport154
++            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 154 from the exact post-Patch-153 worktree.' }
++            $report154 = Get-Content -LiteralPath $generationReport154 -Raw | ConvertFrom-Json
++            if ((Get-FileHash -LiteralPath $generatedPatch154 -Algorithm SHA256).Hash.ToLowerInvariant() -cne ([string]$report154.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 154 generated patch SHA-256 differs from its report.' }
++            git apply --ignore-whitespace --check $generatedPatch154; if ($LASTEXITCODE -ne 0) { throw 'Patch 154 does not apply to the clean post-Patch-153 tree.' }
++            git apply --ignore-whitespace $generatedPatch154; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 154.' }
++          }
++          foreach ($relative in $patch154Paths) {
++            $replayedPath = Join-Path $buildDir $relative
++            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
++            $replayedExists = Test-Path -LiteralPath $replayedPath -PathType Leaf
++            $sourceExists = Test-Path -LiteralPath $sourcePath -PathType Leaf
++            if ($replayedExists -ne $sourceExists) { throw "Patch 154 replay existence differs from branch source: $relative" }
++            if ($sourceExists -and (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
++                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 154 replay differs from branch source: $relative" }
++          }
++          Write-Host "Applied and verified Patch 154: $($patch154Paths.Count) paths; classic CUDA published-output cleanup and resumable failure retention match branch source."
+ 
+           # Synthetic PE fixture proves import names cannot read past the
+           # section's raw-data boundary into an overlay or following section.
+diff --git a/Examples/WhisperDesktop/CudaExecutionHost.h b/Examples/WhisperDesktop/CudaExecutionHost.h
+--- a/Examples/WhisperDesktop/CudaExecutionHost.h
++++ b/Examples/WhisperDesktop/CudaExecutionHost.h
+@@ -95,6 +95,16 @@
+ 		result.code = FAILED( hr ) ? hr : E_FAIL;
+ 		result.errorMessage = message;
+ 		return result.code;
++	}
++
++	inline HRESULT completeWrittenOutput( Session& session, Result& result, HRESULT outputHr )
++	{
++		if( FAILED( outputHr ) )
++			return fail( result, outputHr, L"The CUDA transcript could not be written." );
++		session.releaseResources( true );
++		result.outcome = Outcome::Succeeded;
++		result.code = outputHr;
++		return outputHr;
+ 	}
+ 
+ 	inline HRESULT unsupported( Result& result, const std::wstring& reason )
+@@ -370,8 +380,7 @@
+ 			switch( output.disposition )
+ 			{
+ 			case EngineOutputCoordinator::Disposition::Written:
+-				if( FAILED( outputHr ) ) return fail( result, outputHr, L"The CUDA transcript could not be written." );
+-				result.outcome = Outcome::Succeeded; result.code = outputHr; return outputHr;
++					return completeWrittenOutput( session, result, outputHr );
+ 			case EngineOutputCoordinator::Disposition::UseBuiltin:
+ 				return unsupported( result, output.skipReason );
+ 			case EngineOutputCoordinator::Disposition::Cancelled:
+diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlModuleTests.cpp
+--- a/Tools/AtlModuleTests/AtlModuleTests.cpp
++++ b/Tools/AtlModuleTests/AtlModuleTests.cpp
+@@ -1,4 +1,4 @@
+-#include "../../Examples/WhisperDesktop/framework.h"
++﻿#include "../../Examples/WhisperDesktop/framework.h"
+ #include "../../Examples/WhisperDesktop/Utils/WTL/atlapp.h"
+ #include <atlcom.h>
+ #include <algorithm>
+@@ -1014,6 +1014,112 @@
+ 		WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( directory );
+ 		WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( changedDirectory );
+ 	}
++
++	void testCudaChunkSessionPublicationCleanup( const TempDirectory& temp )
++	{
++		using namespace WhisperDesktop;
++		const std::wstring sourcePath = temp.file( L"cuda-session-source.wav" );
++		const std::wstring modelPath = temp.file( L"cuda-session-model.bin" );
++		const std::wstring outputPath = temp.file( L"cuda-session-output.srt" );
++		CHECK( writeFile( sourcePath, "classic CUDA session source" ) );
++		CHECK( writeFile( modelPath, "classic CUDA session model" ) );
++
++		Journal::Record request;
++		request.jobId = 3001;
++		request.engine = EngineKind::WhisperCppCuda;
++		CHECK( buildFingerprint( sourcePath, request.input ) );
++		CHECK( buildFingerprint( modelPath, request.model ) );
++		CHECK( SUCCEEDED( WindowsFileHash::toUtf8( outputPath, request.outputPath ) ) );
++		request.language = "en";
++		request.profile = "classic-cuda-session-publication=v1";
++		const std::uint64_t second = Chunking::ticksPerSecond;
++		const auto plan = Chunking::makePlan( 100 * second, 60 * second, 10 * second );
++		CHECK( plan.size() == 2 );
++		for( const auto& chunk : plan )
++			request.chunks.push_back( { chunk, false, {}, {} } );
++		CHECK( Journal::valid( request ) );
++
++		CudaExecutionHost::Session completedSession;
++		std::wstring completedDirectory, completedJournal;
++		Journal::Record completedRecord;
++		HANDLE completedLease = INVALID_HANDLE_VALUE;
++		const HRESULT completedPrepare = JobWorkspace::prepare(
++			request, completedDirectory, completedJournal, completedRecord, completedLease );
++		CHECK( SUCCEEDED( completedPrepare ) && completedLease != INVALID_HANDLE_VALUE );
++		if( FAILED( completedPrepare ) || completedLease == INVALID_HANDLE_VALUE )
++		{
++			JobWorkspace::releaseLease( completedLease );
++			JobWorkspace::cleanupCompletedWorkspace( completedDirectory );
++			return;
++		}
++		completedSession.chunkSession().lease = completedLease;
++		completedSession.chunkSession().directory = completedDirectory;
++		std::string completedHash;
++		CHECK( SUCCEEDED( JobWorkspace::writeCheckpointAtomic(
++			completedDirectory, "chunk-0000.srt", "completed CUDA checkpoint\n", completedHash ) ) );
++		completedRecord.chunks[0].complete = true;
++		completedRecord.chunks[0].resultFile = "chunk-0000.srt";
++		completedRecord.chunks[0].resultSha256 = completedHash;
++		CHECK( SUCCEEDED( JournalStore::saveAtomic( completedJournal, completedRecord ) ) );
++
++		CudaExecutionHost::Result completedResult;
++		CHECK( CudaExecutionHost::completeWrittenOutput(
++			completedSession, completedResult, S_OK ) == S_OK );
++		CHECK( completedResult.outcome == CudaExecutionHost::Outcome::Succeeded && completedResult.code == S_OK );
++		CHECK( completedSession.chunkSession().lease == INVALID_HANDLE_VALUE );
++		CHECK( completedSession.chunkSession().directory.empty() );
++		CHECK( GetFileAttributesW( completedDirectory.c_str() ) == INVALID_FILE_ATTRIBUTES );
++
++		// Failed/cancelled publication must release the lease but retain checkpoints for resume.
++		Journal::Record retainedRequest = request;
++		retainedRequest.jobId = 3002;
++		retainedRequest.profile += ";retain-on-failure";
++		CudaExecutionHost::Session retainedSession;
++		std::wstring retainedDirectory, retainedJournal;
++		Journal::Record retainedRecord;
++		HANDLE retainedLease = INVALID_HANDLE_VALUE;
++		const HRESULT retainedPrepare = JobWorkspace::prepare(
++			retainedRequest, retainedDirectory, retainedJournal, retainedRecord, retainedLease );
++		CHECK( SUCCEEDED( retainedPrepare ) && retainedLease != INVALID_HANDLE_VALUE );
++		if( FAILED( retainedPrepare ) || retainedLease == INVALID_HANDLE_VALUE )
++		{
++			JobWorkspace::releaseLease( retainedLease );
++			JobWorkspace::cleanupCompletedWorkspace( retainedDirectory );
++			return;
++		}
++		retainedSession.chunkSession().lease = retainedLease;
++		retainedSession.chunkSession().directory = retainedDirectory;
++		std::string retainedHash;
++		CHECK( SUCCEEDED( JobWorkspace::writeCheckpointAtomic(
++			retainedDirectory, "chunk-0000.srt", "retained CUDA checkpoint\n", retainedHash ) ) );
++		retainedRecord.chunks[0].complete = true;
++		retainedRecord.chunks[0].resultFile = "chunk-0000.srt";
++		retainedRecord.chunks[0].resultSha256 = retainedHash;
++		CHECK( SUCCEEDED( JournalStore::saveAtomic( retainedJournal, retainedRecord ) ) );
++		CudaExecutionHost::Result failedResult;
++		CHECK( CudaExecutionHost::completeWrittenOutput(
++			retainedSession, failedResult, E_FAIL ) == E_FAIL );
++		CHECK( failedResult.outcome == CudaExecutionHost::Outcome::Failed );
++		CHECK( retainedSession.chunkSession().lease != INVALID_HANDLE_VALUE );
++		CHECK( GetFileAttributesW( ( retainedDirectory + L"\\chunk-0000.srt" ).c_str() ) != INVALID_FILE_ATTRIBUTES );
++		retainedSession.releaseResources( false );
++		CHECK( retainedSession.chunkSession().lease == INVALID_HANDLE_VALUE );
++		CHECK( GetFileAttributesW( retainedDirectory.c_str() ) != INVALID_FILE_ATTRIBUTES );
++
++		Journal::Record resumedRequest = retainedRequest;
++		resumedRequest.jobId = 3003;
++		std::wstring resumedDirectory, resumedJournal;
++		Journal::Record resumedRecord;
++		HANDLE resumedLease = INVALID_HANDLE_VALUE;
++		CHECK( SUCCEEDED( JobWorkspace::prepare(
++			resumedRequest, resumedDirectory, resumedJournal, resumedRecord, resumedLease ) ) );
++		CHECK( resumedLease != INVALID_HANDLE_VALUE && resumedDirectory == retainedDirectory );
++		CHECK( resumedRecord.chunks.size() == 2 && resumedRecord.chunks[0].complete );
++		JobWorkspace::releaseLease( resumedLease );
++		JobWorkspace::cleanupCompletedWorkspace( retainedDirectory );
++			CHECK( GetFileAttributesW( retainedDirectory.c_str() ) == INVALID_FILE_ATTRIBUTES );
++	}
++
+ 
+ 	void testChunkRestartLifecycle( const TempDirectory& temp )
+ 	{
+@@ -5130,6 +5236,7 @@
+ 		testTranscriptionJobHost( temp );
+ 		testWavChunk( temp );
+ 		testJobWorkspace( temp );
++		testCudaChunkSessionPublicationCleanup( temp );
+ 		testChunkRestartLifecycle( temp );
+ 		testCudaRuntimeDirectorySelection( temp );
+ 			testCudaLargePeMemoryMapping( temp );

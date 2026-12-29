@@ -97,6 +97,16 @@ namespace WhisperDesktop::CudaExecutionHost
 		return result.code;
 	}
 
+	inline HRESULT completeWrittenOutput( Session& session, Result& result, HRESULT outputHr )
+	{
+		if( FAILED( outputHr ) )
+			return fail( result, outputHr, L"The CUDA transcript could not be written." );
+		session.releaseResources( true );
+		result.outcome = Outcome::Succeeded;
+		result.code = outputHr;
+		return outputHr;
+	}
+
 	inline HRESULT unsupported( Result& result, const std::wstring& reason )
 	{
 		result.outcome = Outcome::Unsupported;
@@ -370,8 +380,7 @@ namespace WhisperDesktop::CudaExecutionHost
 			switch( output.disposition )
 			{
 			case EngineOutputCoordinator::Disposition::Written:
-				if( FAILED( outputHr ) ) return fail( result, outputHr, L"The CUDA transcript could not be written." );
-				result.outcome = Outcome::Succeeded; result.code = outputHr; return outputHr;
+					return completeWrittenOutput( session, result, outputHr );
 			case EngineOutputCoordinator::Disposition::UseBuiltin:
 				return unsupported( result, output.skipReason );
 			case EngineOutputCoordinator::Disposition::Cancelled:

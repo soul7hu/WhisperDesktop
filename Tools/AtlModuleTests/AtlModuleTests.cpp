@@ -1,4 +1,4 @@
-#include "../../Examples/WhisperDesktop/framework.h"
+﻿#include "../../Examples/WhisperDesktop/framework.h"
 #include "../../Examples/WhisperDesktop/Utils/WTL/atlapp.h"
 #include <atlcom.h>
 #include <algorithm>
@@ -1014,6 +1014,112 @@ void testWavChunk( const TempDirectory& temp )
 		WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( directory );
 		WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( changedDirectory );
 	}
+
+	void testCudaChunkSessionPublicationCleanup( const TempDirectory& temp )
+	{
+		using namespace WhisperDesktop;
+		const std::wstring sourcePath = temp.file( L"cuda-session-source.wav" );
+		const std::wstring modelPath = temp.file( L"cuda-session-model.bin" );
+		const std::wstring outputPath = temp.file( L"cuda-session-output.srt" );
+		CHECK( writeFile( sourcePath, "classic CUDA session source" ) );
+		CHECK( writeFile( modelPath, "classic CUDA session model" ) );
+
+		Journal::Record request;
+		request.jobId = 3001;
+		request.engine = EngineKind::WhisperCppCuda;
+		CHECK( buildFingerprint( sourcePath, request.input ) );
+		CHECK( buildFingerprint( modelPath, request.model ) );
+		CHECK( SUCCEEDED( WindowsFileHash::toUtf8( outputPath, request.outputPath ) ) );
+		request.language = "en";
+		request.profile = "classic-cuda-session-publication=v1";
+		const std::uint64_t second = Chunking::ticksPerSecond;
+		const auto plan = Chunking::makePlan( 100 * second, 60 * second, 10 * second );
+		CHECK( plan.size() == 2 );
+		for( const auto& chunk : plan )
+			request.chunks.push_back( { chunk, false, {}, {} } );
+		CHECK( Journal::valid( request ) );
+
+		CudaExecutionHost::Session completedSession;
+		std::wstring completedDirectory, completedJournal;
+		Journal::Record completedRecord;
+		HANDLE completedLease = INVALID_HANDLE_VALUE;
+		const HRESULT completedPrepare = JobWorkspace::prepare(
+			request, completedDirectory, completedJournal, completedRecord, completedLease );
+		CHECK( SUCCEEDED( completedPrepare ) && completedLease != INVALID_HANDLE_VALUE );
+		if( FAILED( completedPrepare ) || completedLease == INVALID_HANDLE_VALUE )
+		{
+			JobWorkspace::releaseLease( completedLease );
+			JobWorkspace::cleanupCompletedWorkspace( completedDirectory );
+			return;
+		}
+		completedSession.chunkSession().lease = completedLease;
+		completedSession.chunkSession().directory = completedDirectory;
+		std::string completedHash;
+		CHECK( SUCCEEDED( JobWorkspace::writeCheckpointAtomic(
+			completedDirectory, "chunk-0000.srt", "completed CUDA checkpoint\n", completedHash ) ) );
+		completedRecord.chunks[0].complete = true;
+		completedRecord.chunks[0].resultFile = "chunk-0000.srt";
+		completedRecord.chunks[0].resultSha256 = completedHash;
+		CHECK( SUCCEEDED( JournalStore::saveAtomic( completedJournal, completedRecord ) ) );
+
+		CudaExecutionHost::Result completedResult;
+		CHECK( CudaExecutionHost::completeWrittenOutput(
+			completedSession, completedResult, S_OK ) == S_OK );
+		CHECK( completedResult.outcome == CudaExecutionHost::Outcome::Succeeded && completedResult.code == S_OK );
+		CHECK( completedSession.chunkSession().lease == INVALID_HANDLE_VALUE );
+		CHECK( completedSession.chunkSession().directory.empty() );
+		CHECK( GetFileAttributesW( completedDirectory.c_str() ) == INVALID_FILE_ATTRIBUTES );
+
+		// Failed/cancelled publication must release the lease but retain checkpoints for resume.
+		Journal::Record retainedRequest = request;
+		retainedRequest.jobId = 3002;
+		retainedRequest.profile += ";retain-on-failure";
+		CudaExecutionHost::Session retainedSession;
+		std::wstring retainedDirectory, retainedJournal;
+		Journal::Record retainedRecord;
+		HANDLE retainedLease = INVALID_HANDLE_VALUE;
+		const HRESULT retainedPrepare = JobWorkspace::prepare(
+			retainedRequest, retainedDirectory, retainedJournal, retainedRecord, retainedLease );
+		CHECK( SUCCEEDED( retainedPrepare ) && retainedLease != INVALID_HANDLE_VALUE );
+		if( FAILED( retainedPrepare ) || retainedLease == INVALID_HANDLE_VALUE )
+		{
+			JobWorkspace::releaseLease( retainedLease );
+			JobWorkspace::cleanupCompletedWorkspace( retainedDirectory );
+			return;
+		}
+		retainedSession.chunkSession().lease = retainedLease;
+		retainedSession.chunkSession().directory = retainedDirectory;
+		std::string retainedHash;
+		CHECK( SUCCEEDED( JobWorkspace::writeCheckpointAtomic(
+			retainedDirectory, "chunk-0000.srt", "retained CUDA checkpoint\n", retainedHash ) ) );
+		retainedRecord.chunks[0].complete = true;
+		retainedRecord.chunks[0].resultFile = "chunk-0000.srt";
+		retainedRecord.chunks[0].resultSha256 = retainedHash;
+		CHECK( SUCCEEDED( JournalStore::saveAtomic( retainedJournal, retainedRecord ) ) );
+		CudaExecutionHost::Result failedResult;
+		CHECK( CudaExecutionHost::completeWrittenOutput(
+			retainedSession, failedResult, E_FAIL ) == E_FAIL );
+		CHECK( failedResult.outcome == CudaExecutionHost::Outcome::Failed );
+		CHECK( retainedSession.chunkSession().lease != INVALID_HANDLE_VALUE );
+		CHECK( GetFileAttributesW( ( retainedDirectory + L"\\chunk-0000.srt" ).c_str() ) != INVALID_FILE_ATTRIBUTES );
+		retainedSession.releaseResources( false );
+		CHECK( retainedSession.chunkSession().lease == INVALID_HANDLE_VALUE );
+		CHECK( GetFileAttributesW( retainedDirectory.c_str() ) != INVALID_FILE_ATTRIBUTES );
+
+		Journal::Record resumedRequest = retainedRequest;
+		resumedRequest.jobId = 3003;
+		std::wstring resumedDirectory, resumedJournal;
+		Journal::Record resumedRecord;
+		HANDLE resumedLease = INVALID_HANDLE_VALUE;
+		CHECK( SUCCEEDED( JobWorkspace::prepare(
+			resumedRequest, resumedDirectory, resumedJournal, resumedRecord, resumedLease ) ) );
+		CHECK( resumedLease != INVALID_HANDLE_VALUE && resumedDirectory == retainedDirectory );
+		CHECK( resumedRecord.chunks.size() == 2 && resumedRecord.chunks[0].complete );
+		JobWorkspace::releaseLease( resumedLease );
+		JobWorkspace::cleanupCompletedWorkspace( retainedDirectory );
+			CHECK( GetFileAttributesW( retainedDirectory.c_str() ) == INVALID_FILE_ATTRIBUTES );
+	}
+
 
 	void testChunkRestartLifecycle( const TempDirectory& temp )
 	{
@@ -5130,6 +5236,7 @@ int main( int argc, char** argv )
 		testTranscriptionJobHost( temp );
 		testWavChunk( temp );
 		testJobWorkspace( temp );
+		testCudaChunkSessionPublicationCleanup( temp );
 		testChunkRestartLifecycle( temp );
 		testCudaRuntimeDirectorySelection( temp );
 			testCudaLargePeMemoryMapping( temp );
