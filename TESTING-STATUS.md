@@ -1,6 +1,54 @@
 # WhisperDesktop — current testing status
+## Live project state — 2026-12-29
 
-## Current CUDA build and artifact results — 2026-12-29
+**Repository:** `soul7hu/WhisperDesktop`  
+**Branch:** `test/reliability-patches`  
+**Code HEAD being validated:** `ffb6e8aa0ecd1eafa11f1c31dcd94259cade8b8c`  
+**Last code correction:** `ca29bc7ce40892001536587e12495b481018a664` removed the newly added `whisper.medium.en` remote-download catalogue record to preserve the roadmap's local-only model-management rule. `ffb6e8aa` then corrected Reliability Patch 156 replay logic so it skips patch generation only when every manifest path already exists (or is absent) on both sides and its SHA-256 matches exactly.
+
+### Current implementation state
+
+- Managed-model verification now opens and rejects directories/reparse points, hashes the already-open handle, and preserves the handle position. Downloader verification and local import use the same validated handle for header/format/SHA-256 checks; imported temporary files are hashed before the handle is closed. Managed Models directory creation rejects directory reparse points. ATL tests cover regular files, directory rejection, file/directory symbolic links where supported, duplicate import, cancellation cleanup, original-file preservation and verified downloader input.
+- The model catalogue remains at seven records. Do not add a remote model-weight catalogue entry or initiate a Whisper-weight download. The existing Model Manager download UI/worker path is still present in the code and conflicts with the current local-only roadmap; it is an outstanding item to disable/remove and test. No Whisper weights were downloaded by these changes.
+- The distinct transcribe.cpp/GGUF CUDA service route is covered by portable job-host/coordinator assertions. The Windows adapter now has optional injected runners, defaulting to the real classic and GGUF CUDA hosts in production. ATL success-path fakes verify separate engine roots, model/input/output paths, runtime root, CUDA thread/device settings, VAD/audio-verification/language/output-format settings, job identity and result-to-observer mapping for both CUDA variants. This verifies adapter contracts, not actual inference.
+- The Reliability workflow has been repaired to parse and to replay patches 150–156 from a clean source tree. Historical manifests whose files are absent in both trees are reported/skipped; post-replay checks compare existence parity and SHA-256. Patch 156 now skips generation only when its files already match the exact replay tree, and otherwise retains generation/apply/hash checks.
+
+### Exact CI state at this handoff refresh
+
+| Workflow | Run | Event SHA | State at last inspection |
+|---|---:|---|---|
+| Build Examples | #658 / `52587406129` | `f8542cdba83337a406096d2150a17386fb36e592` | App, portable C++ regressions, CUDA PowerShell tests, patch-generator tests and ATL tests passed; classic Vulkan build was in progress. |
+| Build Examples | #659 / `52587943753` | `ca29bc7ce40892001536587e12495b481018a664` | Pinned Silero VAD download/hash passed; main app build was in progress. |
+| Build Examples | #660 / `52588132622` | `ffb6e8aa0ecd1eafa11f1c31dcd94259cade8b8c` | Exact checkout and Reliability-YAML validator passed; Windows SDK setup was in progress. |
+| Reliability | #1007 / `52587406154` | `f8542cdba83337a406096d2150a17386fb36e592` | Portable ASan/UBSan job passed; Windows replay job failed because Patch 156 generated an empty duplicate patch. The `ffb6e8aa` workflow correction addresses this exact case. |
+| Reliability | #1008 / `52587943654` | `ca29bc7ce40892001536587e12495b481018a664` | Portable ASan/UBSan job passed; Windows validation was still running. |
+| Reliability | #1009 / `52588132742` | `ffb6e8aa0ecd1eafa11f1c31dcd94259cade8b8c` | Both Windows replay/build and Linux sanitizer jobs were running; no conclusion yet. |
+
+Build Examples downloads the pinned Silero VAD model only on its ephemeral hosted Windows runner, validates its SHA-256, and requires it in the packaged app ZIP. This does not download anything to the user's metered PC. The package check on the latest source SHA is still pending. Do not claim a release-ready package until the actual ZIP confirms the VAD file and all other required contents.
+
+### Remaining original-overhaul gates
+
+1. **92C headless startup:** complete the branch from `wWinMain` before dialogs, initialize only the required runtime services, load an already-local model, and emit machine-readable progress/result/error with deterministic exit codes. No hidden `TranscribeDlg`, MessageBox or alternate transcription path.
+2. **92D full integration:** injected-host happy paths now exist for both CUDA adapters, but still need complete progress, cancellation, process failure, empty-output, output-publication, review/audit and cancellation-order coverage across the shared job/output transaction. Keep `EngineExecutionCoordinator`, `EngineJobHost`, `TranscriptionJobHost`, `VulkanJobExecutor`, `VulkanOutputCoordinator`, `VulkanJobServices` and `OutputTransaction`; do not create a duplicate result host.
+3. **Model Manager local-only lifecycle:** preserve installed inventory, import/verify/use/remove and source/licence presentation; remove or disable the legacy model-download UI/worker; test update/replace without touching arbitrary manual paths or an active model.
+4. **Packaging/release:** verify the exact latest ZIP contains pinned `silero_vad.onnx`, app/runtime files and the three approved bundled engine families; no Whisper weights, CUDA runtime payload, CrispASR or unrelated engines. Confirm product version `1.0.0.0`, installer and portable behavior.
+5. **Manual Windows acceptance:** Explorer multi-file drag/drop and queue ordering, duplicate/unsupported files, installer/portable startup, long-recording chunk/resume/restart, Persian real-audio and repeated/missing-segment verification.
+6. **Physical GPU acceptance:** real classic GGML `.bin` CUDA and transcribe.cpp GGUF CUDA transcription on the RTX 3050 Ti, with explicit proof of selected CUDA backend and no silent CPU/Vulkan fallback. Device enumeration and `--help` do not count as inference.
+
+The approved product remains C++/WTL, English UI, Persian RTL correction, version `1.0.0.0`, three bundled engine families and five execution variants. Future Engine Manager and CrispASR remain deferred; Rust migration is out of scope. Never download Whisper weights, CUDA/toolkit/runtime assets, packages or models to the user's metered PC without explicit approval.
+
+### Build interpretation
+
+- Build Examples #658 has passed the app, portable C++ tests, CUDA manifest/PE PowerShell regressions, patch-generator tests and ATL module tests; at last inspection it had moved to the classic Vulkan CLI build. The transcribe.cpp Vulkan CLI, release ZIP contents, artifact upload and actual ZIP Silero hash still require completion/inspection.
+- Build Examples #659 is older than the current source SHA; its app/packaging result cannot validate the final Patch156 workflow correction.
+- Build Examples #660 is the exact current code SHA at this handoff point; only the initial runner setup and YAML validator were complete at the last inspection.
+- Reliability #1007 is a failed Windows replay run with a successful portable sanitizer sibling. Its only final Windows failure was an empty candidate for Patch 156 even though the clean post-Patch155 tree already had identical bytes. Reliability #1009 adds the explicit precoverage SHA check; it remains in progress.
+- A passing portable ASan/UBSan job does not substitute for the Windows ATL/UI, package, Vulkan, or GPU gates.
+
+
+
+
+## Completed CUDA build and artifact results — 2026-12-29 (historical artifact milestone)
 
 - CUDA workflow run #10 `52562499431` on event SHA `c15fbd23a0dfc130263273396db59909107ed50f` completed SUCCESS. Transcribe job `162642873434` and classic job `162642873866` both passed source/toolchain checks, compilation/linking, manifest generation, package validation, GPU-less `--help` smoke and upload.
 - Classic artifact `WhisperDesktop-classic-whisper-cuda-x64`: ID `18164817821`, 87,338,792 bytes, ZIP SHA-256 `c9ca0ae25bd0182cfd89d6206e6bc93be6f1421010a749d99348265fac2428e7`. All nine checksum entries and all six x64 PE files validate. `whisper-cli.exe` SHA-256 `a490ba6482ce9c506f8abd60d97753190caf332472e0c11894a05d1fefe8a001`; `ggml-cuda.dll` SHA-256 `29f1895c0d9eff8c17a3d3d95788cc3b87a8e6e76c9d5fe562ff9552adaf02e7`. Exact source/GGML pins: whisper.cpp `96ec4d9823e9d0211944172da35f9f29134af990` / `95cd75075ba54801c6e80258f78719fa594fd18c`. CMake build is Release, `GGML_CUDA=ON`, `GGML_VULKAN=OFF`, dynamic CUDA, SM 8.6, minimum runtime 12.4.

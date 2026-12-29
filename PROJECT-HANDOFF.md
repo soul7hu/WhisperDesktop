@@ -1,6 +1,70 @@
-## Current handoff — remote Windows CUDA builds — 2026-12-29
+## Previous CUDA artifact handoff snapshot — 2026-12-29 (superseded by current handoff above)
+## Live project state — 2026-12-29
 
-## Current artifact and integration status — 2026-12-29
+**Repository:** `soul7hu/WhisperDesktop`  
+**Branch:** `test/reliability-patches`  
+**Code HEAD being validated:** `ffb6e8aa0ecd1eafa11f1c31dcd94259cade8b8c`  
+**Last code correction:** `ca29bc7ce40892001536587e12495b481018a664` removed the newly added `whisper.medium.en` remote-download catalogue record to preserve the roadmap's local-only model-management rule. `ffb6e8aa` then corrected Reliability Patch 156 replay logic so it skips patch generation only when every manifest path already exists (or is absent) on both sides and its SHA-256 matches exactly.
+
+### Current implementation state
+
+- Managed-model verification now opens and rejects directories/reparse points, hashes the already-open handle, and preserves the handle position. Downloader verification and local import use the same validated handle for header/format/SHA-256 checks; imported temporary files are hashed before the handle is closed. Managed Models directory creation rejects directory reparse points. ATL tests cover regular files, directory rejection, file/directory symbolic links where supported, duplicate import, cancellation cleanup, original-file preservation and verified downloader input.
+- The model catalogue remains at seven records. Do not add a remote model-weight catalogue entry or initiate a Whisper-weight download. The existing Model Manager download UI/worker path is still present in the code and conflicts with the current local-only roadmap; it is an outstanding item to disable/remove and test. No Whisper weights were downloaded by these changes.
+- The distinct transcribe.cpp/GGUF CUDA service route is covered by portable job-host/coordinator assertions. The Windows adapter now has optional injected runners, defaulting to the real classic and GGUF CUDA hosts in production. ATL success-path fakes verify separate engine roots, model/input/output paths, runtime root, CUDA thread/device settings, VAD/audio-verification/language/output-format settings, job identity and result-to-observer mapping for both CUDA variants. This verifies adapter contracts, not actual inference.
+- The Reliability workflow has been repaired to parse and to replay patches 150–156 from a clean source tree. Historical manifests whose files are absent in both trees are reported/skipped; post-replay checks compare existence parity and SHA-256. Patch 156 now skips generation only when its files already match the exact replay tree, and otherwise retains generation/apply/hash checks.
+
+### Exact CI state at this handoff refresh
+
+| Workflow | Run | Event SHA | State at last inspection |
+|---|---:|---|---|
+| Build Examples | #658 / `52587406129` | `f8542cdba83337a406096d2150a17386fb36e592` | App, portable C++ regressions, CUDA PowerShell tests, patch-generator tests and ATL tests passed; classic Vulkan build was in progress. |
+| Build Examples | #659 / `52587943753` | `ca29bc7ce40892001536587e12495b481018a664` | Pinned Silero VAD download/hash passed; main app build was in progress. |
+| Build Examples | #660 / `52588132622` | `ffb6e8aa0ecd1eafa11f1c31dcd94259cade8b8c` | Exact checkout and Reliability-YAML validator passed; Windows SDK setup was in progress. |
+| Reliability | #1007 / `52587406154` | `f8542cdba83337a406096d2150a17386fb36e592` | Portable ASan/UBSan job passed; Windows replay job failed because Patch 156 generated an empty duplicate patch. The `ffb6e8aa` workflow correction addresses this exact case. |
+| Reliability | #1008 / `52587943654` | `ca29bc7ce40892001536587e12495b481018a664` | Portable ASan/UBSan job passed; Windows validation was still running. |
+| Reliability | #1009 / `52588132742` | `ffb6e8aa0ecd1eafa11f1c31dcd94259cade8b8c` | Both Windows replay/build and Linux sanitizer jobs were running; no conclusion yet. |
+
+Build Examples downloads the pinned Silero VAD model only on its ephemeral hosted Windows runner, validates its SHA-256, and requires it in the packaged app ZIP. This does not download anything to the user's metered PC. The package check on the latest source SHA is still pending. Do not claim a release-ready package until the actual ZIP confirms the VAD file and all other required contents.
+
+### Remaining original-overhaul gates
+
+1. **92C headless startup:** complete the branch from `wWinMain` before dialogs, initialize only the required runtime services, load an already-local model, and emit machine-readable progress/result/error with deterministic exit codes. No hidden `TranscribeDlg`, MessageBox or alternate transcription path.
+2. **92D full integration:** injected-host happy paths now exist for both CUDA adapters, but still need complete progress, cancellation, process failure, empty-output, output-publication, review/audit and cancellation-order coverage across the shared job/output transaction. Keep `EngineExecutionCoordinator`, `EngineJobHost`, `TranscriptionJobHost`, `VulkanJobExecutor`, `VulkanOutputCoordinator`, `VulkanJobServices` and `OutputTransaction`; do not create a duplicate result host.
+3. **Model Manager local-only lifecycle:** preserve installed inventory, import/verify/use/remove and source/licence presentation; remove or disable the legacy model-download UI/worker; test update/replace without touching arbitrary manual paths or an active model.
+4. **Packaging/release:** verify the exact latest ZIP contains pinned `silero_vad.onnx`, app/runtime files and the three approved bundled engine families; no Whisper weights, CUDA runtime payload, CrispASR or unrelated engines. Confirm product version `1.0.0.0`, installer and portable behavior.
+5. **Manual Windows acceptance:** Explorer multi-file drag/drop and queue ordering, duplicate/unsupported files, installer/portable startup, long-recording chunk/resume/restart, Persian real-audio and repeated/missing-segment verification.
+6. **Physical GPU acceptance:** real classic GGML `.bin` CUDA and transcribe.cpp GGUF CUDA transcription on the RTX 3050 Ti, with explicit proof of selected CUDA backend and no silent CPU/Vulkan fallback. Device enumeration and `--help` do not count as inference.
+
+The approved product remains C++/WTL, English UI, Persian RTL correction, version `1.0.0.0`, three bundled engine families and five execution variants. Future Engine Manager and CrispASR remain deferred; Rust migration is out of scope. Never download Whisper weights, CUDA/toolkit/runtime assets, packages or models to the user's metered PC without explicit approval.
+
+### Cumulative source commits since the previous handoff baseline
+
+The following are ordinary fast-forward commits after `515b0a06eb21243a72d6f60d54b138100949e92d`, in ancestry order:
+
+`ac9fc4b5a1b15694cad4f182a9fef5fee7b7f5d9` — same-handle Model Manager verification and initial GGUF-CUDA dispatch tests.  
+`919c95fd3e87d44f90715b078e13c13895a5c0c7` — restore Reliability replay and pinned Silero packaging policy.  
+`3d3d4018987d6618ca2877e945d08ed2179e1504` — isolate the GGUF-CUDA observer in the ATL test.  
+`94eaaf5b5ae2759eadd52296c29ade6aebf5e901`, `458f977d0c7752fa45646f81ff88fce5670ae6af`, `b0064824eb16046fa6e7c3ff9b9290a27c93e418`, `8804c8f9425f7a4314da761b96ee4767f5d5a8dd` — Patch 155 replay wiring, repair/validation of its workflow block, YAML-tail cleanup and hosted YAML validation.  
+`5abc0c921e91d2a022d27f1f793893d3386bfb26` — reject directory reparse points for the managed Models folder.  
+`9fd81582c1eb18cae8c2cd6196892219d4a19838` — tolerate stale manifest paths absent from both source trees and guard Windows-only resolver tests from Linux builds.  
+`67e6038e65a17cf4438fc7f96c80586df7c3fd7c`, `a0d1a322011d17ec11780955bf70bb17871292c3`, `0eb2a4fb714e46e32428fa41f72c3d38c5fbeef5`, `f8542cdba83337a406096d2150a17386fb36e592` — historical replay-existence checks, loop-boundary corrections, injected fake CUDA runners and Patch 152 syntax correction. The failed intermediate workflow states remain in Actions history; do not rewrite or suppress them.  
+`ca29bc7ce40892001536587e12495b481018a664` — remove the added English-medium model download record and restore the seven-entry local catalogue.  
+`ffb6e8aa0ecd1eafa11f1c31dcd94259cade8b8c` — Patch 156 clean-replay parity check; already-covered source files no longer cause an empty generated patch to fail.
+
+No reset, rebase or force-push was used. The four-document refresh is a documentation-only child of the source HEAD above and is committed with `[skip ci]`; CI remains tied to its exact event SHA.
+
+### Immediate continuation
+
+1. Monitor Reliability #1009 first. Confirm Patch 156 is accepted as already-covered only after exact file existence and SHA-256 equality, then verify the source replay continues through all later patch checks and reaches the Windows build/tests.
+2. Monitor Build Examples #660 through ATL tests, both Vulkan engine builds, exact app ZIP inspection and uploads. The pinned Silero VAD hash step passed only after the actual run reaches it; verify the ZIP entry and SHA.
+3. Reconcile results from #658/#659/#1008 as historical/intermediate runs, never as validation of a later SHA.
+4. After the latest runs settle, fix concrete failures and rerun. Keep the latest code SHA and exact run/job IDs at the top of this file and `TESTING-STATUS.md`.
+5. Continue the original 92C/92D, Model Manager local-only lifecycle, installer/portable/Explorer, Persian audio, long-recording and RTX 3050 Ti inference gates. Do not claim full overhaul completion from CI success alone.
+
+
+
+
+## CUDA artifact and integration status at that checkpoint
 
 - The branch tip before this handoff update was `935ba13c04b6ea42187f1414d88abe0baee69d5e`, published on `test/reliability-patches` by ordinary fast-forward from source base `7be9ee2c6f50253c4b47a0c3a5ce89f3bf48f21b`. Cumulative commits after that base, in order: `cd50e3b07a6df678938ccb14c9a9fd25438cf0a3`, `f2ec08881ab2204b392cdc9f77264465cdfcd3b8`, `2fcf9fac682496397dec31411364d5b4a87db67c`, `e4f003d875e3ee3c7a028447ed3968119efa0994`, `3442669512ae107eccf91fbc2cd9581d3c6bec01`, `a4ff3b0730ccd3173c9ddf40b64534df2fec6b89`, `0653328e7219f2b636e3bd092894eceebf21507e`, `25268d7fe19df412baca20c7708ba2b0a2bcadbc`, `d97c94ad9b312e8dc6c43197e7aa0e735483f022`, `48a75a2c13c6557c954b73693933d764790d9a4d`, `c15fbd23a0dfc130263273396db59909107ed50f`, `38b576f6978ea905030c99088c6e2d823e0c9d26`, `fb62a45d2769289415857b40457bcd83ee3c5243`, `f9141a78cc689c0da01289c86749115ea643d65a`, and `935ba13c04b6ea42187f1414d88abe0baee69d5e`. All are ordinary fast-forward commits; no reset, rebase or force-push was used.
 - CUDA run #10 `52562499431`, event SHA `c15fbd23a0dfc130263273396db59909107ed50f`, completed SUCCESS. Transcribe job `162642873434` and classic job `162642873866` both passed all steps: pinned source/toolchain checks, compilation/linking, manifest generation, x64/import/package validation, GPU-less CLI help and artifact upload.
