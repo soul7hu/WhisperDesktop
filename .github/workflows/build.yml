@@ -10,6 +10,7 @@ on:
     types: [ published ]
 
 permissions:
+  actions: read
   contents: write
 
 env:
@@ -127,22 +128,52 @@ jobs:
 
           Write-Host "Verified ONNX Runtime $($onnxPin.version) SDK."
 
-      - name: Download and verify pinned Silero VAD runtime model
+      - name: Reuse pinned Silero VAD from verified GitHub artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: WhisperDesktop-release-x64
+          repository: ${{ github.repository }}
+          run-id: 52595778374
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/silero-vad-artifact
+
+      - name: Verify and stage pinned Silero VAD runtime model
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $upstream = Get-Content -LiteralPath '.github/upstream-sources.json' -Raw | ConvertFrom-Json
           $vadPin = $upstream.buildPins.sileroVad
+          $artifactRoot = Join-Path $env:RUNNER_TEMP 'silero-vad-artifact'
+          $releaseZip = Join-Path $artifactRoot 'WhisperDesktop.zip'
+          $sumsPath = Join-Path $artifactRoot 'SHA256SUMS.txt'
+          if (-not (Test-Path -LiteralPath $releaseZip -PathType Leaf) -or
+              -not (Test-Path -LiteralPath $sumsPath -PathType Leaf)) {
+            throw 'The retained GitHub VAD source artifact is incomplete.'
+          }
+          $sumLines = @(Get-Content -LiteralPath $sumsPath | Where-Object { $_ -match '^[0-9a-fA-F]{64}\s+\*?WhisperDesktop\.zip$' })
+          if ($sumLines.Count -ne 1) { throw 'The retained GitHub artifact has no unique WhisperDesktop.zip checksum entry.' }
+          $recordedZipHash = ($sumLines[0] -split '\s+')[0].ToLowerInvariant()
+          $actualZipHash = (Get-FileHash -LiteralPath $releaseZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $expectedZipHash = 'ed93268721af893d586896880779bb23d3adbb85b106e4977192ce29c4ac2dc3'
+          if ($recordedZipHash -cne $expectedZipHash -or $actualZipHash -cne $expectedZipHash) {
+            throw "Retained GitHub VAD source package checksum mismatch: recorded=$recordedZipHash actual=$actualZipHash"
+          }
+          $payloadRoot = Join-Path $env:RUNNER_TEMP 'silero-vad-payload'
+          Remove-Item -LiteralPath $payloadRoot -Recurse -Force -ErrorAction SilentlyContinue
+          Expand-Archive -LiteralPath $releaseZip -DestinationPath $payloadRoot
+          $vadSource = Join-Path $payloadRoot 'silero_vad.onnx'
           $vadPath = Join-Path $env:RUNNER_TEMP 'silero_vad.onnx'
-          $vadUrl = "https://raw.githubusercontent.com/$($vadPin.repository)/$($vadPin.tag)/$($vadPin.modelPath)"
-          Invoke-WebRequest -Uri $vadUrl -OutFile $vadPath -TimeoutSec 120
-          if (-not (Test-Path -LiteralPath $vadPath -PathType Leaf) -or (Get-Item -LiteralPath $vadPath).Length -le 0) {
-            throw 'The pinned Silero VAD model download is missing or empty.'
+          if (-not (Test-Path -LiteralPath $vadSource -PathType Leaf)) {
+            throw 'The retained GitHub package does not contain silero_vad.onnx at its root.'
+          }
+          Copy-Item -LiteralPath $vadSource -Destination $vadPath -Force
+          if ((Get-Item -LiteralPath $vadPath).Length -ne 2327524) {
+            throw 'The retained Silero VAD has an unexpected file size.'
           }
           $actual = (Get-FileHash -LiteralPath $vadPath -Algorithm SHA256).Hash.ToLowerInvariant()
           $expected = ([string]$vadPin.sha256).ToLowerInvariant()
           if ($actual -cne $expected) { throw "Pinned Silero VAD SHA-256 mismatch: $actual" }
-          Write-Host "Verified Silero VAD $($vadPin.tag), SHA-256 $actual."
+          Write-Host "Reused Silero VAD from Actions run 52595778374; verified package checksum and model SHA-256 $actual."
 
       - name: Build ComputeShaders project
         shell: pwsh
