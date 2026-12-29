@@ -110,11 +110,11 @@ jobs:
           if (@(git -C $source status --porcelain --untracked-files=all).Count -ne 0) { throw 'Pinned whisper.cpp checkout is not clean.' }
           $cl = (Get-Command cl.exe -ErrorAction Stop).Source
           foreach ($tool in @('lib.exe', 'link.exe', 'dumpbin.exe', 'cmake.exe', 'ninja.exe', 'nvcc.exe')) { [void](Get-Command $tool -ErrorAction Stop) }
-          $compiler = (& $cl /Bv 2>&1 | Out-String)
+          $compilerVersion = (Get-Item -LiteralPath $cl -Force).VersionInfo.FileVersion
           $nvcc = (& nvcc --version 2>&1 | Out-String)
           $cmakeVersion = (& cmake --version | Select-Object -First 1).Trim()
           $ninjaVersion = (& ninja --version | Select-Object -First 1).Trim()
-          if ($compiler -notmatch 'Compiler Version 19\.38\.') { throw "Expected CUDA-supported MSVC 14.38 toolset, got: $compiler" }
+          if ($compilerVersion -notmatch '^19\.38\.') { throw "Expected CUDA-supported MSVC 14.38 toolset, got cl.exe FileVersion=$compilerVersion at $cl" }
           if ($cmakeVersion -cne "cmake version $env:CMAKE_PIN") { throw "Expected CMake $env:CMAKE_PIN, got: $cmakeVersion" }
           if ($ninjaVersion -cne $env:NINJA_PIN) { throw "Expected Ninja $env:NINJA_PIN, got: $ninjaVersion" }
           if ($nvcc -notmatch 'release\s+12\.4') { throw "Expected CUDA 12.4 nvcc, got: $nvcc" }
@@ -126,7 +126,7 @@ jobs:
           Write-Host "CUDA_TOOLKIT_VERSION=$env:CUDA_TOOLKIT_VERSION"
           Write-Host "CMAKE_VERSION=$cmakeVersion"
           Write-Host "NINJA_VERSION=$ninjaVersion"
-          Write-Host "MSVC_COMPILER=$compiler"
+          Write-Host "MSVC_COMPILER=$compilerVersion ($cl)"
           Write-Host "NVCC_VERSION=$nvcc"
 
       - name: Run CUDA runtime and builder contract regressions
@@ -166,7 +166,11 @@ jobs:
           )
           & cmake @cmakeArgs
           if ($LASTEXITCODE -ne 0) { throw "whisper.cpp CUDA CMake configure failed: $LASTEXITCODE" }
-          $cache = Get-Content -LiteralPath (Join-Path $build 'CMakeCache.txt') -Raw
+          $cachePath = Join-Path $build 'CMakeCache.txt'
+          $cacheEntries = @{}
+          foreach ($line in (Get-Content -LiteralPath $cachePath)) {
+            if ($line -match '^([^:#][^:]*):[^=]*=(.*)$') { $cacheEntries[$Matches[1]] = $Matches[2] }
+          }
           $expectedCacheValues = [ordered]@{
             GGML_CUDA = 'ON'
             GGML_CUDA_NCCL = 'OFF'
@@ -188,11 +192,17 @@ jobs:
             CMAKE_BUILD_TYPE = 'Release'
           }
           foreach ($entry in $expectedCacheValues.GetEnumerator()) {
-            $pattern = "(?m)^$([regex]::Escape($entry.Key)):[^=]*=$([regex]::Escape([string]$entry.Value))$"
-            if ($cache -notmatch $pattern) { throw "CMake cache does not contain required CUDA-only setting: $($entry.Key)=$($entry.Value)" }
+            if (-not $cacheEntries.ContainsKey($entry.Key) -or $cacheEntries[$entry.Key] -cne [string]$entry.Value) {
+              $actual = if ($cacheEntries.ContainsKey($entry.Key)) { $cacheEntries[$entry.Key] } else { '<missing>' }
+              throw "CMake cache CUDA-only setting mismatch: $($entry.Key) expected '$($entry.Value)', actual '$actual'."
+            }
           }
-          if ($cache -notmatch '(?m)^CMAKE_CUDA_ARCHITECTURES:[^=]*=86$') { throw 'CMake cache does not pin CUDA code generation to SM 8.6.' }
-          if ($cache -match '(?m)^GGML_VULKAN:BOOL=(ON|1|TRUE)$') { throw 'Vulkan was unexpectedly enabled in the classic CUDA build.' }
+          if (-not $cacheEntries.ContainsKey('CMAKE_CUDA_ARCHITECTURES') -or $cacheEntries['CMAKE_CUDA_ARCHITECTURES'] -cne '86') {
+            throw 'CMake cache does not pin CUDA code generation to SM 8.6.'
+          }
+          if ($cacheEntries.ContainsKey('GGML_VULKAN') -and $cacheEntries['GGML_VULKAN'] -match '^(?i:ON|1|TRUE)$') {
+            throw 'Vulkan was unexpectedly enabled in the classic CUDA build.'
+          }
           Write-Host "Verified CUDA-only CMake cache: $build\CMakeCache.txt"
 
       - name: Build and authenticate whisper-cli.exe
@@ -443,8 +453,9 @@ jobs:
           if (@(git -C $source status --porcelain --untracked-files=all).Count -ne 0) { throw 'Pinned transcribe.cpp checkout is not clean.' }
           foreach ($tool in @('cl.exe', 'lib.exe', 'link.exe', 'dumpbin.exe')) { [void](Get-Command $tool -ErrorAction Stop) }
           if (-not (Test-Path -LiteralPath $env:CUDA_PATH -PathType Container)) { throw "CUDA runtime root is missing: $env:CUDA_PATH" }
-          $clVersion = (& cl /Bv 2>&1 | Out-String)
-          if ($clVersion -notmatch 'Compiler Version 19\.38\.') { throw "Expected CUDA-supported MSVC 14.38 toolset, got: $clVersion" }
+          $clPath = (Get-Command cl.exe -ErrorAction Stop).Source
+          $clVersion = (Get-Item -LiteralPath $clPath -Force).VersionInfo.FileVersion
+          if ($clVersion -notmatch '^19\.38\.') { throw "Expected CUDA-supported MSVC 14.38 toolset, got cl.exe FileVersion=$clVersion at $clPath" }
           Write-Host "TRANSCRIBE_CPP_COMMIT=$sourceSha"
           Write-Host "TRANSCRIBE_CPP_GGML_TREE=$ggmlTree"
           Write-Host "CUDA_RUNTIME_ROOT=$env:CUDA_PATH"
