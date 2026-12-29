@@ -44,6 +44,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Import-Module Microsoft.PowerShell.Utility -Force
 Import-Module (Join-Path $PSScriptRoot 'CudaRuntimeVersion.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'CudaNativeBundleContract.psm1') -Force
 
 if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) {
     throw "CUDA executable not found: $Executable"
@@ -164,6 +165,7 @@ if ($isOfficialPrebuilt) {
         'ggml-cpu.dll' = 'a0fabf134cb7d755534ae552f8cebd113c0f7a2947d8e5721e43db0b74eea09f'
         'ggml-cuda.dll' = 'e2ec487def48f15f1993c8a562efdf588455f7f66a118538859949b5e0ef866b'
     }
+    Assert-CudaNativeBundleDllSet -Root $applicationDirectory -ExpectedDllNames @($expectedNativeDllHashes.Keys)
     $expectedDlls = @('transcribe-cli.exe') + @($expectedNativeDllHashes.Keys)
     foreach ($name in $expectedDlls) {
         $path = Join-Path $applicationDirectory $name

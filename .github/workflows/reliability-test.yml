@@ -2282,6 +2282,7 @@ jobs:
           # Synthetic PE fixture proves import names cannot read past the
           # section's raw-data boundary into an overlay or following section.
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
+          & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaNativeBundleContract.ps1')
 
           # Keep the user-facing product surface aligned with the five approved execution variants.
           $transcribeUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/TranscribeDlg.cpp') -Raw

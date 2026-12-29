@@ -13,6 +13,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Import-Module Microsoft.PowerShell.Utility -Force
 Import-Module (Join-Path $PSScriptRoot '..\Tools\CudaRuntimeVersion.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot '..\Tools\CudaNativeBundleContract.psm1') -Force
 
 $expectedCommit = 'fcdf11ce393741db1bf7a84c9d3b6d74c6684866'
 $expectedGgmlTree = 'ecd3d8ca0a60305f2be05597782071fdac5850eb'
@@ -146,6 +147,7 @@ foreach ($name in $expectedNativeDllHashes.Keys) {
     $actualHash = (Get-FileHash -LiteralPath (Join-Path $nativeRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($actualHash -cne $expectedNativeDllHashes[$name]) { throw "Extracted native DLL differs from the pinned v0.6.0 archive content: $name" }
 }
+Assert-CudaNativeBundleDllSet -Root $nativeRoot -ExpectedDllNames @('transcribe.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu.dll', 'ggml-cuda.dll')
 $unexpectedBackendDlls = @(Get-ChildItem -LiteralPath $nativeRoot -Filter 'ggml-*.dll' -File | Where-Object {
     $_.Name -notin @('ggml-base.dll', 'ggml-cpu.dll', 'ggml-cuda.dll')
 })
