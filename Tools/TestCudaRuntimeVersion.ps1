@@ -65,6 +65,52 @@ function New-TestPeImportFixture([bool] $CrossesSectionBoundary) {
     return ,$bytes
 }
 
+function New-TestPeExportFixture([bool] $CrossesSectionBoundary) {
+    # Minimal x64 PE32+ with one named export; the negative fixture places
+    # its NUL terminator in the file overlay, beyond the section's raw bytes.
+    $bytes = New-Object byte[] 0x410
+    [Array]::Copy([Text.Encoding]::ASCII.GetBytes('MZ'), 0, $bytes, 0, 2)
+    Set-TestUInt32 $bytes 0x3c 0x80
+    [Array]::Copy([Text.Encoding]::ASCII.GetBytes("PE`0`0"), 0, $bytes, 0x80, 4)
+    Set-TestUInt16 $bytes 0x84 0x8664
+    Set-TestUInt16 $bytes 0x86 1
+    Set-TestUInt16 $bytes 0x94 0xF0
+    Set-TestUInt16 $bytes 0x96 0x2022
+
+    $optional = 0x98
+    Set-TestUInt16 $bytes $optional 0x20b
+    Set-TestUInt32 $bytes ($optional + 60) 0x200
+    Set-TestUInt32 $bytes ($optional + 108) 16
+    Set-TestUInt32 $bytes ($optional + 112) 0x1000
+    Set-TestUInt32 $bytes ($optional + 116) 40
+
+    $section = $optional + 0xF0
+    [Array]::Copy([Text.Encoding]::ASCII.GetBytes('.rdata'), 0, $bytes, $section, 6)
+    Set-TestUInt32 $bytes ($section + 8) 0x200
+    Set-TestUInt32 $bytes ($section + 12) 0x1000
+    Set-TestUInt32 $bytes ($section + 16) 0x200
+    Set-TestUInt32 $bytes ($section + 20) 0x200
+
+    # IMAGE_EXPORT_DIRECTORY: one function, one name, one ordinal entry.
+    Set-TestUInt32 $bytes 0x210 1
+    Set-TestUInt32 $bytes 0x214 1
+    Set-TestUInt32 $bytes 0x218 1
+    Set-TestUInt32 $bytes 0x21c 0x1040
+    Set-TestUInt32 $bytes 0x220 0x1044
+    Set-TestUInt32 $bytes 0x224 0x1048
+    Set-TestUInt32 $bytes 0x240 0x1050
+    Set-TestUInt32 $bytes 0x244 $(if ($CrossesSectionBoundary) { 0x11ff } else { 0x1060 })
+    Set-TestUInt16 $bytes 0x248 0
+    if ($CrossesSectionBoundary) {
+        $bytes[0x3ff] = [byte][char]'X'
+        $bytes[0x400] = 0
+    }
+    else {
+        [Array]::Copy([Text.Encoding]::ASCII.GetBytes("test_export`0"), 0, $bytes, 0x260, 12)
+    }
+    return ,$bytes
+}
+
 function New-TestPeOversizedImportFixture([string] $Path, [bool] $DelayDirectory) {
     $base = New-TestPeImportFixture $false
     $optional = 0x98
@@ -106,12 +152,16 @@ New-Item -ItemType Directory -Path $fixtureDirectory -Force | Out-Null
 try {
     $validFixture = Join-Path $fixtureDirectory 'valid-import.exe'
     $crossSectionFixture = Join-Path $fixtureDirectory 'cross-section-import.exe'
+    $validExportFixture = Join-Path $fixtureDirectory 'valid-export.exe'
+    $crossSectionExportFixture = Join-Path $fixtureDirectory 'cross-section-export.exe'
     $controlFixture = Join-Path $fixtureDirectory 'control-byte-import.exe'
     $semicolonFixture = Join-Path $fixtureDirectory 'semicolon-import.exe'
     $oversizedStaticFixture = Join-Path $fixtureDirectory 'oversized-static-import.exe'
     $oversizedDelayFixture = Join-Path $fixtureDirectory 'oversized-delay-import.exe'
     [IO.File]::WriteAllBytes($validFixture, (New-TestPeImportFixture $false))
     [IO.File]::WriteAllBytes($crossSectionFixture, (New-TestPeImportFixture $true))
+    [IO.File]::WriteAllBytes($validExportFixture, (New-TestPeExportFixture $false))
+    [IO.File]::WriteAllBytes($crossSectionExportFixture, (New-TestPeExportFixture $true))
 
     $controlBytes = New-TestPeImportFixture $false
     $controlName = [byte[]]@(0x62, 0x61, 0x64, 0x1f, 0x6e, 0x61, 0x6d, 0x65, 0x2e, 0x64, 0x6c, 0x6c, 0)
@@ -129,6 +179,16 @@ try {
     $fixtureImports = @(Get-CudaPeImports -Path $validFixture)
     if ($fixtureImports.Count -ne 1 -or $fixtureImports[0].Name -ne 'cudart64_12.dll') {
         throw 'PE import fixture did not produce the expected bounded DLL name.'
+    }
+    $fixtureExports = @(Get-CudaPeExportNames -Path $validExportFixture)
+    if ($fixtureExports.Count -ne 1 -or $fixtureExports[0] -ne 'test_export') {
+        throw 'PE export fixture did not produce the expected bounded export name.'
+    }
+    $crossSectionExportRejected = $false
+    try { $null = @(Get-CudaPeExportNames -Path $crossSectionExportFixture) }
+    catch { $crossSectionExportRejected = $true }
+    if (-not $crossSectionExportRejected) {
+        throw 'PE export name crossing the section raw-data boundary was incorrectly accepted.'
     }
     $crossSectionRejected = $false
     try { $null = @(Get-CudaPeImports -Path $crossSectionFixture) }

@@ -440,10 +440,11 @@ function Get-CudaPeExportNames {
             if ($offset -lt 0 -or $offset -ge $stream.Length -or $RequiredBytes -le 0 -or $RequiredBytes -gt $available) {
                 throw "PE export RVA range exceeds backed file bytes: $Path"
             }
-            return [long]$offset
+            return [pscustomobject]@{ Offset = [long]$offset; Available = [long]$available }
         }
 
-        $exportOffset = & $rvaToOffset $exportRva 40
+        $exportRange = & $rvaToOffset $exportRva 40
+        $exportOffset = [long]$exportRange.Offset
         $stream.Position = $exportOffset + 20
         $numberOfFunctions = $reader.ReadUInt32()
         $numberOfNames = $reader.ReadUInt32()
@@ -455,8 +456,8 @@ function Get-CudaPeExportNames {
             $addressOfFunctions -eq 0 -or $addressOfNames -eq 0 -or $addressOfNameOrdinals -eq 0) {
             throw "The PE export name table has invalid counts or pointers: $Path"
         }
-        $namesOffset = & $rvaToOffset $addressOfNames ([long]$numberOfNames * 4)
-        $ordinalsOffset = & $rvaToOffset $addressOfNameOrdinals ([long]$numberOfNames * 2)
+        $namesOffset = (& $rvaToOffset $addressOfNames ([long]$numberOfNames * 4)).Offset
+        $ordinalsOffset = (& $rvaToOffset $addressOfNameOrdinals ([long]$numberOfNames * 2)).Offset
         $null = & $rvaToOffset $addressOfFunctions ([long]$numberOfFunctions * 4)
         $names = [System.Collections.Generic.List[string]]::new()
         for ($i = 0; $i -lt $numberOfNames; $i++) {
@@ -465,12 +466,13 @@ function Get-CudaPeExportNames {
             if ($nameRva -eq 0) { throw "The PE export name table contains a null entry: $Path" }
             $stream.Position = $ordinalsOffset + ([long]$i * 2)
             if ($reader.ReadUInt16() -ge $numberOfFunctions) { throw "The PE export name ordinal is outside the function table: $Path" }
-            $nameOffset = & $rvaToOffset $nameRva
+            $nameRange = & $rvaToOffset $nameRva
+            $nameOffset = [long]$nameRange.Offset
+            $nameLengthLimit = [int][Math]::Min(512, [long]$nameRange.Available)
             $stream.Position = $nameOffset
             $bytes = [System.Collections.Generic.List[byte]]::new()
             $terminated = $false
-            for ($n = 0; $n -lt 512; $n++) {
-                if ($stream.Position -ge $stream.Length) { break }
+            for ($n = 0; $n -lt $nameLengthLimit; $n++) {
                 $byte = $reader.ReadByte()
                 if ($byte -eq 0) { $terminated = $true; break }
                 if ($byte -lt 0x21 -or $byte -gt 0x7e) { throw "PE export name contains a non-printable or non-ASCII byte: $Path" }
