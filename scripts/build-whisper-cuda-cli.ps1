@@ -18,6 +18,7 @@ param(
     [string]$CMakePath
 )
 
+# This build contract is covered by the external CUDA GitHub Actions workflow.
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot '..\Tools\CudaRuntimeVersion.psm1') -Force
 
