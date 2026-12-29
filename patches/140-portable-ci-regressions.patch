@@ -1,0 +1,83 @@
+diff --git a/.github/workflows/reliability-test.yml b/.github/workflows/reliability-test.yml
+--- a/.github/workflows/reliability-test.yml
++++ b/.github/workflows/reliability-test.yml
+@@ -9,6 +9,7 @@
+       - '**.md'
+       - 'patches/138-cuda-validation-workflow.patch'
+       - 'patches/139-cuda-msvc-compile-fixes.patch'
++      - 'patches/140-portable-ci-regressions.patch'
+       - '.github/workflows/build.yml'
+       - '.github/workflows/reliability-test.yml'
+       - 'Examples/WhisperDesktop/TranscribeCudaCli.h'
+@@ -22,6 +23,7 @@
+       - '**.md'
+       - 'patches/138-cuda-validation-workflow.patch'
+       - 'patches/139-cuda-msvc-compile-fixes.patch'
++      - 'patches/140-portable-ci-regressions.patch'
+       - '.github/workflows/build.yml'
+       - '.github/workflows/reliability-test.yml'
+       - 'Examples/WhisperDesktop/TranscribeCudaCli.h'
+@@ -1728,6 +1730,41 @@
+           }
+           Write-Host "Applied and verified Patch 139: $($patch139Paths.Count) paths; native compile fixes and regression tests reconciled."
+ 
++          # Patch 140 contains only the two portable-test expectation fixes.
++          $patch140Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\140-portable-ci-regressions.patch'
++          if (-not (Test-Path -LiteralPath $patch140Manifest -PathType Leaf)) { throw "Missing Patch 140 manifest: $patch140Manifest" }
++          $patch140ManifestPaths = @(Get-Content -LiteralPath $patch140Manifest | ForEach-Object {
++            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
++          })
++          $patch140Paths = @($patch140ManifestPaths | Sort-Object -Unique)
++          if ($patch140ManifestPaths.Count -ne $patch140Paths.Count -or $patch140Paths.Count -eq 0) { throw 'Patch 140 manifest is empty or contains duplicate paths.' }
++          $patch140Covered = $true
++          foreach ($relative in $patch140Paths) {
++            $replayedPath = Join-Path $buildDir $relative
++            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
++            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
++                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
++                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { $patch140Covered = $false; break }
++          }
++          if (-not $patch140Covered) {
++            $generatedPatch140 = Join-Path $env:RUNNER_TEMP 'patch140-generated.patch'
++            $generationReport140 = Join-Path $evidenceDir 'patch140-generation-report.json'
++            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch140Manifest --output $generatedPatch140 --report $generationReport140
++            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 140 from the exact post-Patch-139 worktree.' }
++            $report140 = Get-Content -LiteralPath $generationReport140 -Raw | ConvertFrom-Json
++            if ((Get-FileHash -LiteralPath $generatedPatch140 -Algorithm SHA256).Hash.ToLowerInvariant() -cne ([string]$report140.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 140 generated patch SHA-256 differs from its report.' }
++            git apply --ignore-whitespace --check $generatedPatch140; if ($LASTEXITCODE -ne 0) { throw 'Patch 140 does not apply to the clean post-Patch-139 tree.' }
++            git apply --ignore-whitespace $generatedPatch140; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 140.' }
++          }
++          foreach ($relative in $patch140Paths) {
++            $replayedPath = Join-Path $buildDir $relative
++            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
++            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
++                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
++                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 140 replay differs from branch source: $relative" }
++          }
++          Write-Host "Applied and verified Patch 140: $($patch140Paths.Count) paths; portable test regressions reconciled."
++
+           # Synthetic PE fixture proves import names cannot read past the
+           # section's raw-data boundary into an overlay or following section.
+           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
+diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
+--- a/Tools/PortableTests/ManagementLayerTests.cpp
++++ b/Tools/PortableTests/ManagementLayerTests.cpp
+@@ -1669,7 +1669,8 @@
+ 	result = buildHeadlessExecutionConfiguration( request, missingRemembered, 0x6E65, 46,
+ 		L"C:\\Models\\medium.bin", config );
+ 	CHECK( static_cast<bool>( result ) );
+-	CHECK( config.engineChoice == EngineChoice::WhisperCppCuda && config.useVulkan );
++	// A CUDA selection must not leak into the legacy Vulkan execution flag.
++	CHECK( config.engineChoice == EngineChoice::WhisperCppCuda && !config.useVulkan );
+ }
+ 
+ 
+@@ -1880,7 +1881,7 @@
+ 	CHECK( length > 0 && length < MAX_PATH );
+ 	if( length == 0 || length >= MAX_PATH ) return;
+ 	const std::wstring command = L"\"" + std::wstring( systemDirectory ) +
+-		L"\\cmd.exe\" /c \"echo stdout-line& echo stderr-line 1>&2\"";
++		L"\\cmd.exe\" /c \"echo stdout-line& echo stderr-line>&2\"";
+ 	const HRESULT hr = WhisperDesktop::ExternalProcess::runHiddenProcessSeparated(
+ 		command, systemDirectory, cancel, exitCode,
+ 		[&]( const std::string& line ) { stdoutLines.push_back( line ); return true; },

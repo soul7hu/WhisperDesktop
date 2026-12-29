@@ -1669,7 +1669,8 @@ static void testHeadlessJobConfigurationMapping()
 	result = buildHeadlessExecutionConfiguration( request, missingRemembered, 0x6E65, 46,
 		L"C:\\Models\\medium.bin", config );
 	CHECK( static_cast<bool>( result ) );
-	CHECK( config.engineChoice == EngineChoice::WhisperCppCuda && config.useVulkan );
+	// A CUDA selection must not leak into the legacy Vulkan execution flag.
+	CHECK( config.engineChoice == EngineChoice::WhisperCppCuda && !config.useVulkan );
 }
 
 
@@ -1880,7 +1881,7 @@ static void testSeparatedExternalProcessPipes()
 	CHECK( length > 0 && length < MAX_PATH );
 	if( length == 0 || length >= MAX_PATH ) return;
 	const std::wstring command = L"\"" + std::wstring( systemDirectory ) +
-		L"\\cmd.exe\" /c \"echo stdout-line& echo stderr-line 1>&2\"";
+		L"\\cmd.exe\" /c \"echo stdout-line& echo stderr-line>&2\"";
 	const HRESULT hr = WhisperDesktop::ExternalProcess::runHiddenProcessSeparated(
 		command, systemDirectory, cancel, exitCode,
 		[&]( const std::string& line ) { stdoutLines.push_back( line ); return true; },
