@@ -2166,6 +2166,41 @@ jobs:
           }
           Write-Host "Applied and verified Patch 151: $($patch151Paths.Count) paths; exact-source CUDA CLI build workflow is isolated from CUDA Toolkit, runtime DLL and Silero downloads."
 
+          # Patch 152 corrects the exact GGML upstream/patch provenance parser for the pinned source format.
+          $patch152Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\152-fix-transcribe-ggml-provenance-check.patch'
+          if (-not (Test-Path -LiteralPath $patch152Manifest -PathType Leaf)) { throw "Missing Patch 152 manifest: $patch152Manifest" }
+          $patch152ManifestPaths = @(Get-Content -LiteralPath $patch152Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch152Paths = @($patch152ManifestPaths | Sort-Object -Unique)
+          if ($patch152ManifestPaths.Count -ne $patch152Paths.Count -or $patch152Paths.Count -eq 0) { throw 'Patch 152 manifest is empty or contains duplicate paths.' }
+          $patch152Covered = $true
+          foreach ($relative in $patch152Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { $patch152Covered = $false; break }
+          }
+          if (-not $patch152Covered) {
+            $generatedPatch152 = Join-Path $env:RUNNER_TEMP 'patch152-generated.patch'
+            $generationReport152 = Join-Path $evidenceDir 'patch152-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch152Manifest --output $generatedPatch152 --report $generationReport152
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 152 from the exact post-Patch-151 worktree.' }
+            $report152 = Get-Content -LiteralPath $generationReport152 -Raw | ConvertFrom-Json
+            if ((Get-FileHash -LiteralPath $generatedPatch152 -Algorithm SHA256).Hash.ToLowerInvariant() -cne ([string]$report152.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 152 generated patch SHA-256 differs from its report.' }
+            git apply --ignore-whitespace --check $generatedPatch152; if ($LASTEXITCODE -ne 0) { throw 'Patch 152 does not apply to the clean post-Patch-151 tree.' }
+            git apply --ignore-whitespace $generatedPatch152; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 152.' }
+          }
+          foreach ($relative in $patch152Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 152 replay differs from branch source: $relative" }
+          }
+          Write-Host "Applied and verified Patch 152: $($patch152Paths.Count) paths; GGML upstream SHA and six downstream patches match the pinned source metadata."
+
           # Synthetic PE fixture proves import names cannot read past the
           # section's raw-data boundary into an overlay or following section.
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')

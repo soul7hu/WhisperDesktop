@@ -63,8 +63,21 @@ $ggmlTree = (& git -C $SourceRoot rev-parse 'HEAD:ggml').Trim().ToLowerInvariant
 if ($LASTEXITCODE -ne 0 -or $ggmlTree -ne $expectedGgmlTree) { throw "Unexpected pinned GGML tree: $ggmlTree" }
 
 $upstreamText = Get-Content -LiteralPath (Join-Path $SourceRoot 'ggml\UPSTREAM') -Raw
-if ($upstreamText -notmatch [regex]::Escape($expectedGgmlUpstream) -or $upstreamText -notmatch '(?m)^Patch-Count:\s*6\s*$') {
-    throw 'GGML upstream commit/patch provenance does not match the pinned build specification.'
+if ($upstreamText -notmatch "(?m)^sha:\s+$([regex]::Escape($expectedGgmlUpstream))\s*$") { throw 'GGML upstream commit does not match the pinned build specification.' }
+$expectedGgmlPatches = @(
+    'patches/ggml/0001-fix-threadpool-oversubscription.patch',
+    'patches/ggml/0002-backend-reg-filter.patch',
+    'patches/ggml/0003-metal-mapped-buffer-null.patch',
+    'patches/ggml/0004-cpu-x86-score-os-xsave-check.patch',
+    'patches/ggml/0005-vulkan-keep-physical-devices.patch',
+    'patches/ggml/0006-dev-props-device-uuid.patch'
+)
+$actualGgmlPatches = @($upstreamText -split "`r?`n" | ForEach-Object {
+    if ($_ -match '^\s+(patches/.+\.patch)\s*$') { $Matches[1] }
+})
+if ($actualGgmlPatches.Count -ne $expectedGgmlPatches.Count -or
+    [string]::Join("`n", $actualGgmlPatches) -cne [string]::Join("`n", $expectedGgmlPatches)) {
+    throw 'GGML downstream patch list/order does not match the pinned build specification.'
 }
 $cudaWorkflow = Get-Content -LiteralPath (Join-Path $SourceRoot '.github\workflows\cuda-windows.yml') -Raw
 if ($cudaWorkflow -notmatch '12\.9\.0') { throw 'Pinned CUDA Windows workflow no longer documents CUDA Toolkit 12.9.0.' }
