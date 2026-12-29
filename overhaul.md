@@ -1,9 +1,10 @@
 # WhisperDesktop overhaul — authoritative project index
-## Live project state — 2026-12-29 (source checkpoint 5452932f)
+## Live project state — 2026-12-29 (handoff refreshed from branch tip a89b5fc; validated source SHA 5452932f)
 
 **Repository:** `soul7hu/WhisperDesktop`  
 **Branch:** `test/reliability-patches`  
-**Current code/source HEAD:** `5452932fcde4a1c4fc6fa15727c5f7235618fed0`
+**Branch tip used for this reconciliation:** `a89b5fc82c79b6db45dbb1be1023bea69410f214` (documentation-only handoff refresh, `[skip ci]`)  
+**Latest validated code/source HEAD:** `5452932fcde4a1c4fc6fa15727c5f7235618fed0`
 
 ### Latest source change — Patch 157
 
@@ -12,43 +13,52 @@ Commit `5452932f` adds `patches/157-replay-missing-external-engine-and-maintenan
 - Three source mismatches: `EngineBinaryLocator.h`, `EngineReadiness.h`, and `WindowsEngineBinaryLocator.h`.
 - Eleven missing source entries: the SRT analyzer, CUDA builder, Patch88 repair-guard files, patch-regeneration script, upstream checker, CUDA native-bundle contract module/tests, transcribe CUDA runtime test, and two upstream update scripts.
 
-Patch157 is generated on the hosted Windows runner from the exact post-Patch156 replay tree. It skips generation only when every path already has matching existence and SHA-256; otherwise it verifies the generated patch hash, checks/applies it, then verifies each target path again. The final source-tree comparison remains enabled.
+Reliability #1010 generated Patch 157 from the exact post-Patch-156 replay tree, verified/applied it, checked the 14 paths by existence and SHA-256, and passed the final source-tree reproduction gate. This closes the specific 14-path failure from #1009 without weakening the final comparison.
 
-### CI state for current source HEAD
+### Exact-SHA CI results — completed
 
-| Workflow | Run | Exact SHA | Last inspected state |
+| Workflow | Run | Exact source SHA | Result and evidence |
 |---|---:|---|---|
-| Reliability | #1010 / `52589413989` | `5452932fcde4a1c4fc6fa15727c5f7235618fed0` | Both jobs are running. Windows job passed checkout, Patch88 safety guard and portable logic tests; .NET/MSBuild setup is underway. Linux ASan/UBSan job has compiled portable tests and serializer benchmark, passed benchmark parity, and is compiling management-layer tests. Patch157 replay has not yet been reached. |
-| Build Examples | #661 / `52589414096` | `5452932fcde4a1c4fc6fa15727c5f7235618fed0` | Exact checkout/YAML validation, SDK setup, WebView2, ONNX SDK, pinned Silero download+hash, ComputeShaders build and shader compression have passed; next is the application and regression build. |
-| Upstream update watch | #242 / `52589413994` | `5452932fcde4a1c4fc6fa15727c5f7235618fed0` | Running at last check; unrelated to the product compile gates. |
+| Reliability | #1010 / `52589413989` | `5452932fcde4a1c4fc6fa15727c5f7235618fed0` | **SUCCESS.** Windows clean-source replay/build and Linux ASan/UBSan jobs both passed. Patch 157's 14 paths and final branch-source parity passed; serializer/DTW/ATL tests, app build, classic Vulkan and GGUF Vulkan builds also passed. |
+| Build Examples | #661 / `52589414096` | `5452932fcde4a1c4fc6fa15727c5f7235618fed0` | **SUCCESS.** App and main examples, portable C++ regressions, CUDA runtime PE/manifest PowerShell tests, patch-generator tests, ATL tests, classic whisper.cpp Vulkan and transcribe.cpp GGUF Vulkan builds, release ZIP checksums and package-content verification all passed. |
+| Upstream update watch | #242 / `52589413994` | `5452932fcde4a1c4fc6fa15727c5f7235618fed0` | **SUCCESS.** Maintenance watch workflow only; not a product acceptance gate. |
 
-### Previous replay result, now superseded by Patch 157
+Reliability #1010 artifacts:
+- `WhisperDesktop-test-source`, artifact `18174147040`, 15,123,024 bytes, SHA-256 `978a0244615236b4a44e938f3f7f9ebadcf1fcc3d49f1139ef24472ccd793eaf`.
+- `WhisperDesktop-test-x64`, artifact `18175080668`, 39,719,527 bytes, SHA-256 `ef9a4f36a53c55ff59e95343f9bcf01bb17ac01471812d6677ee1675aef4a30f`.
 
-Reliability #1009 (`52588132742`, source `ffb6e8aa...`) proved that patches 150–156 applied and byte-verified, including the already-covered Patch156 condition. It then failed the final patch-set/source comparison because the 14 paths now listed by Patch157 were missing from the old expected-files/replay set or contained older locator/readiness versions. Patch157 is specifically intended to close that reported set; #1010 must prove it, not assumptions or a weakened check.
+### Build Examples #661 — verified package artifacts
 
-Earlier Build Examples runs remain exact-SHA evidence only:
-- #658 (`52587406129`, `f8542cd...`) passed app, portable, CUDA PowerShell, patch-generator and ATL checks, and reached the Vulkan engine builds.
-- #659 (`52587943753`, `ca29bc7...`) passed app, portable, CUDA PowerShell, patch-generator and ATL checks and reached Vulkan builds.
-- #660 (`52588132622`, `ffb6e8aa...`) passed app, portable, CUDA PowerShell, patch-generator and ATL checks and was building classic Vulkan at last inspection.
-None validates Patch157 because they predate it.
+The hosted runner downloaded and SHA-256 verified the pinned Silero VAD model, placed it beside the app, and verified that the actual release ZIP contained that exact pinned asset. The ZIP gate also checked the required app/runtime/engine files, the approved executable set (app plus the two Vulkan CLIs), engine manifest contents and executable hashes, and rejected Whisper `.bin`/`.gguf` model weights and unapproved ONNX files. This was a hosted-runner download only; nothing was downloaded to the user's metered PC.
+
+- `WhisperDesktop-release-x64`, artifact `18173004413`, 39,865,797 bytes, SHA-256 `1ea18230b31ebf45d0bc4c1ea577ea5a7a32cb0dad9f93ae3a92eae2cab58b53`. This is the release ZIP artifact produced and validated by the workflow.
+- `WhisperDesktop-x64`, artifact `18175670325`, 39,719,547 bytes, SHA-256 `1687282a9439fbb22ef49a67bb20b84499e436e6da0d1bf267362dea9854e835`.
+- `main-x64`, artifact `18175290893`, 502,155 bytes, SHA-256 `c12dac62681bb50dbfd9e377f149933fcc92cea683a7f4c51798ee92d7fbc0af`.
+
+The artifacts were reported unexpired through **January 28, 2027**. The “Attach binaries to release” step was skipped because #661 was a push-triggered workflow, not a GitHub Release event; the ZIP is available as a workflow artifact, not as an attached published release. CI package validation passed, but installer/portable installation and manual Windows acceptance are still separate gates.
+
+### Previous replay failure — closed by Patch 157
+
+Reliability #1009 (`52588132742`, source `ffb6e8aa...`) passed Patches 150–156 but failed the final patch-set/source comparison on the 14 external-engine/maintenance paths now covered by Patch 157. Reliability #1010 passed the corrected cumulative replay, including Patch 157 and the final source-tree comparison. The #1007–#1009 failures remain historical evidence; they are not current build failures.
 
 ### Model Manager product constraint
 
-The catalogue is back to seven records. Do not add a remote model-weight catalogue entry or download Whisper weights. The legacy Model Manager download button/worker still exists and conflicts with the roadmap's local-only rule; disabling/removing that UI/worker and testing the local import/verify/use/remove lifecycle remains open. Recent same-handle hashing, reparse-point rejection, directory-junction rejection and ATL import/cancellation/source-preservation tests remain in the source.
+The catalogue is back to seven records. Do not add a remote model-weight catalogue entry or download Whisper weights. The legacy Model Manager download button/worker still exists and conflicts with the roadmap's local-only rule; disabling/removing that UI/worker and testing the local import/verify/use/remove lifecycle remains open. Recent same-handle hashing, reparse-point rejection, directory-junction rejection and ATL import/cancellation/source-preservation tests remain in the source and passed Build Examples #661's ATL suite.
 
 ### Remaining original overhaul gates
 
-1. 92C headless startup from `wWinMain`: no dialog/MessageBox/second transcription path; use existing shared job runner and deterministic machine-readable exit results.
-2. 92D complete execution/output contract: progress, cancellation, process failure, empty output, output publication, review/audit and cancellation-order coverage across all required engine variants.
-3. Model Manager local-only lifecycle: remove legacy remote download UI/worker; keep installed inventory/import/verify/use/remove and safe replacement.
-4. Release acceptance: exact app ZIP with pinned `silero_vad.onnx`, version `1.0.0.0`, only approved bundled engines, and installer/portable smoke tests.
-5. Manual Windows acceptance: Explorer multi-file drop/queue ordering, duplicate/unsupported files, long-recording chunk/resume/restart, Persian real-audio and repeat/missing-segment verification.
-6. Physical RTX 3050 Ti inference for classic GGML `.bin` CUDA and transcribe.cpp GGUF CUDA, proving the CUDA backend is actually selected with no silent CPU/Vulkan fallback.
+1. **92C headless startup from `wWinMain`:** branch before dialogs, initialize only required services, load an already-local model, and produce machine-readable progress/results with deterministic exit codes. No hidden dialog, MessageBox or second transcription path.
+2. **92D execution/output completion:** injected success-path tests now cover both CUDA adapters and their request/result mapping, but the full progress, cancellation, process-failure, empty-output, output-publication, review/audit and cancellation-order contract still needs complete regression coverage across all required engine variants.
+3. **Model Manager local-only lifecycle:** remove the legacy remote download UI/worker; preserve installed inventory/import/verify/use/remove, safe replacement, active-model protection and manual-path isolation.
+4. **Release acceptance:** CI-built ZIP contents, VAD, engine manifest and hashes passed. Still perform the installer/portable installation and startup smoke tests on Windows and confirm product version `1.0.0.0` in the installed app.
+5. **Manual Windows acceptance:** Explorer multi-file drop/queue ordering, duplicate/unsupported files, long-recording chunk/resume/restart, Persian real-audio, and repeat/missing-segment verification.
+6. **Physical GPU acceptance:** real classic GGML `.bin` CUDA and transcribe.cpp GGUF CUDA transcription on the RTX 3050 Ti, proving the selected CUDA backend and ruling out silent CPU/Vulkan fallback. The separately built CUDA CLI artifacts do not count as inference proof.
 
 The approved app remains C++/WTL, English UI, Persian RTL correction, three bundled engine families and five execution variants. Future Engine Manager and CrispASR stay deferred; Rust migration is out of scope. Never download weights, toolchains, runtimes or packages to the user's metered PC without explicit approval.
 
 
-## Live project state — 2026-12-29
+
+## Historical handoff checkpoint — source HEAD ffb6e8aa (superseded by the live state above)
 
 **Repository:** `soul7hu/WhisperDesktop`  
 **Branch:** `test/reliability-patches`  
