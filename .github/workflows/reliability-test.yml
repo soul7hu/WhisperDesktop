@@ -13,6 +13,7 @@ on:
       - 'patches/141-cuda-readiness-test-expectations.patch'
       - 'patches/142-no-vad-readiness-test-filter.patch'
       - 'patches/143-no-vad-filter-self-exclusion.patch'
+      - 'patches/144-atl-review-test-include.patch'
       - '.github/workflows/build.yml'
       - '.github/workflows/reliability-test.yml'
       - 'Examples/WhisperDesktop/TranscribeCudaCli.h'
@@ -31,6 +32,7 @@ on:
       - 'patches/141-cuda-readiness-test-expectations.patch'
       - 'patches/142-no-vad-readiness-test-filter.patch'
       - 'patches/143-no-vad-filter-self-exclusion.patch'
+      - 'patches/144-atl-review-test-include.patch'
       - '.github/workflows/build.yml'
       - '.github/workflows/reliability-test.yml'
       - 'Examples/WhisperDesktop/TranscribeCudaCli.h'
@@ -1877,6 +1879,41 @@ jobs:
                 (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 143 replay differs from branch source: $relative" }
           }
           Write-Host "Applied and verified Patch 143: $($patch143Paths.Count) paths; VAD workflow filter manifests are excluded."
+
+          # Patch 144 adds the missing public review-pipeline declaration to the ATL fixture.
+          $patch144Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\144-atl-review-test-include.patch'
+          if (-not (Test-Path -LiteralPath $patch144Manifest -PathType Leaf)) { throw "Missing Patch 144 manifest: $patch144Manifest" }
+          $patch144ManifestPaths = @(Get-Content -LiteralPath $patch144Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch144Paths = @($patch144ManifestPaths | Sort-Object -Unique)
+          if ($patch144ManifestPaths.Count -ne $patch144Paths.Count -or $patch144Paths.Count -eq 0) { throw 'Patch 144 manifest is empty or contains duplicate paths.' }
+          $patch144Covered = $true
+          foreach ($relative in $patch144Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { $patch144Covered = $false; break }
+          }
+          if (-not $patch144Covered) {
+            $generatedPatch144 = Join-Path $env:RUNNER_TEMP 'patch144-generated.patch'
+            $generationReport144 = Join-Path $evidenceDir 'patch144-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch144Manifest --output $generatedPatch144 --report $generationReport144
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 144 from the exact post-Patch-143 worktree.' }
+            $report144 = Get-Content -LiteralPath $generationReport144 -Raw | ConvertFrom-Json
+            if ((Get-FileHash -LiteralPath $generatedPatch144 -Algorithm SHA256).Hash.ToLowerInvariant() -cne ([string]$report144.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 144 generated patch SHA-256 differs from its report.' }
+            git apply --ignore-whitespace --check $generatedPatch144; if ($LASTEXITCODE -ne 0) { throw 'Patch 144 does not apply to the clean post-Patch-143 tree.' }
+            git apply --ignore-whitespace $generatedPatch144; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 144.' }
+          }
+          foreach ($relative in $patch144Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 144 replay differs from branch source: $relative" }
+          }
+          Write-Host "Applied and verified Patch 144: $($patch144Paths.Count) paths; ATL review pipeline declaration included."
 
           # Synthetic PE fixture proves import names cannot read past the
           # section's raw-data boundary into an overlay or following section.

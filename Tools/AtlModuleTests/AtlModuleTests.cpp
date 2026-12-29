@@ -50,6 +50,7 @@
 #include "../../Examples/WhisperDesktop/VulkanAudioInputHost.h"
 #include "../../Examples/WhisperDesktop/TranscriptionReviewHost.h"
 #include "../../Examples/WhisperDesktop/VulkanOutputCoordinator.h"
+#include "../../Examples/WhisperDesktop/VulkanOutputReview.h"
 #include "../../Examples/WhisperDesktop/GgufCli.h"
 #include "../../Examples/WhisperDesktop/WindowsEngineManifest.h"
 #include "../../Examples/WhisperDesktop/CudaRuntimeResolver.h"
