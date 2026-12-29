@@ -1,6 +1,6 @@
 # Latest hosted CUDA and CI reconciliation — 2026-12-29
 
-**Verified branch HEAD:** `2aad3a99357765c113ef3c0a1685f896cb50665f` on `test/reliability-patches`. This is the current handoff/documentation head, not the CUDA source trigger SHA.
+**CI source HEAD validated by Reliability #1021:** `2aad3a99357765c113ef3c0a1685f896cb50665f`. The four documentation reconciliation commits below this CI run subsequently advanced the branch; the live branch ref is authoritative for the current handoff HEAD.
 
 ## Confirmed results
 
