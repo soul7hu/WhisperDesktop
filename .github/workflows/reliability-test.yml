@@ -4,7 +4,7 @@ on:
   push:
     branches: [ test/reliability-patches ]
     # This full reliability job downloads the pinned Silero model later. Skip
-    # documentation and CI-wiring-only commits; source/test changes still run it.
+    # documentation and no-VAD validation-only changes; application/native source changes still run it.
     paths-ignore:
       - '**.md'
       - 'patches/138-cuda-validation-workflow.patch'
@@ -16,6 +16,7 @@ on:
       - 'Examples/WhisperDesktop/TranscribeCudaCli.h'
       - 'Examples/WhisperDesktop/VulkanJobExecutionHost.h'
       - 'Tools/PortableTests/ManagementLayerTests.cpp'
+      - 'Tools/PortableTests/EngineManifestTests.cpp'
       - 'Tools/AtlModuleTests/AtlModuleTests.cpp'
   pull_request:
     branches: [ test/reliability-patches ]
@@ -31,6 +32,7 @@ on:
       - 'Examples/WhisperDesktop/TranscribeCudaCli.h'
       - 'Examples/WhisperDesktop/VulkanJobExecutionHost.h'
       - 'Tools/PortableTests/ManagementLayerTests.cpp'
+      - 'Tools/PortableTests/EngineManifestTests.cpp'
       - 'Tools/AtlModuleTests/AtlModuleTests.cpp'
   workflow_dispatch:
 
@@ -1801,6 +1803,41 @@ jobs:
                 (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 141 replay differs from branch source: $relative" }
           }
           Write-Host "Applied and verified Patch 141: $($patch141Paths.Count) paths; CUDA readiness assertions match the five-variant package matrix."
+
+          # Patch 142 keeps portable readiness-test-only commits on the no-VAD workflow.
+          $patch142Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\142-no-vad-readiness-test-filter.patch'
+          if (-not (Test-Path -LiteralPath $patch142Manifest -PathType Leaf)) { throw "Missing Patch 142 manifest: $patch142Manifest" }
+          $patch142ManifestPaths = @(Get-Content -LiteralPath $patch142Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch142Paths = @($patch142ManifestPaths | Sort-Object -Unique)
+          if ($patch142ManifestPaths.Count -ne $patch142Paths.Count -or $patch142Paths.Count -eq 0) { throw 'Patch 142 manifest is empty or contains duplicate paths.' }
+          $patch142Covered = $true
+          foreach ($relative in $patch142Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { $patch142Covered = $false; break }
+          }
+          if (-not $patch142Covered) {
+            $generatedPatch142 = Join-Path $env:RUNNER_TEMP 'patch142-generated.patch'
+            $generationReport142 = Join-Path $evidenceDir 'patch142-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch142Manifest --output $generatedPatch142 --report $generationReport142
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 142 from the exact post-Patch-141 worktree.' }
+            $report142 = Get-Content -LiteralPath $generationReport142 -Raw | ConvertFrom-Json
+            if ((Get-FileHash -LiteralPath $generatedPatch142 -Algorithm SHA256).Hash.ToLowerInvariant() -cne ([string]$report142.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 142 generated patch SHA-256 differs from its report.' }
+            git apply --ignore-whitespace --check $generatedPatch142; if ($LASTEXITCODE -ne 0) { throw 'Patch 142 does not apply to the clean post-Patch-141 tree.' }
+            git apply --ignore-whitespace $generatedPatch142; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 142.' }
+          }
+          foreach ($relative in $patch142Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 142 replay differs from branch source: $relative" }
+          }
+          Write-Host "Applied and verified Patch 142: $($patch142Paths.Count) paths; readiness tests remain on the no-VAD validation workflow."
 
           # Synthetic PE fixture proves import names cannot read past the
           # section's raw-data boundary into an overlay or following section.
