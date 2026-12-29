@@ -2096,6 +2096,41 @@ jobs:
           }
           Write-Host "Applied and verified Patch 149: $($patch149Paths.Count) paths; ATL tests use the current CUDA-aware APIs."
 
+          # Patch 150 repairs ATL fixtures exposed by the first complete CUDA-aware test run.
+          $patch150Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\150-repair-atl-runtime-and-jsonl-fixtures.patch'
+          if (-not (Test-Path -LiteralPath $patch150Manifest -PathType Leaf)) { throw "Missing Patch 150 manifest: $patch150Manifest" }
+          $patch150ManifestPaths = @(Get-Content -LiteralPath $patch150Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch150Paths = @($patch150ManifestPaths | Sort-Object -Unique)
+          if ($patch150ManifestPaths.Count -ne $patch150Paths.Count -or $patch150Paths.Count -eq 0) { throw 'Patch 150 manifest is empty or contains duplicate paths.' }
+          $patch150Covered = $true
+          foreach ($relative in $patch150Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { $patch150Covered = $false; break }
+          }
+          if (-not $patch150Covered) {
+            $generatedPatch150 = Join-Path $env:RUNNER_TEMP 'patch150-generated.patch'
+            $generationReport150 = Join-Path $evidenceDir 'patch150-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch150Manifest --output $generatedPatch150 --report $generationReport150
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 150 from the exact post-Patch-149 worktree.' }
+            $report150 = Get-Content -LiteralPath $generationReport150 -Raw | ConvertFrom-Json
+            if ((Get-FileHash -LiteralPath $generatedPatch150 -Algorithm SHA256).Hash.ToLowerInvariant() -cne ([string]$report150.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 150 generated patch SHA-256 differs from its report.' }
+            git apply --ignore-whitespace --check $generatedPatch150; if ($LASTEXITCODE -ne 0) { throw 'Patch 150 does not apply to the clean post-Patch-149 tree.' }
+            git apply --ignore-whitespace $generatedPatch150; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 150.' }
+          }
+          foreach ($relative in $patch150Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 150 replay differs from branch source: $relative" }
+          }
+          Write-Host "Applied and verified Patch 150: $($patch150Paths.Count) paths; sparse PE, selective staging, JSONL batch and CUDA fail-closed fixtures match runtime behavior."
+
           # Synthetic PE fixture proves import names cannot read past the
           # section's raw-data boundary into an overlay or following section.
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')

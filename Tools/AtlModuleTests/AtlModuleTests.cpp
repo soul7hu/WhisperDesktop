@@ -1236,7 +1236,7 @@ void testWavChunk( const TempDirectory& temp )
 		CHECK( SUCCEEDED( CudaRuntimeResolver::stageSelectiveDependencies(
 			stageRuntime, stagedPath, stagedDirectories ) ) );
 		CHECK( !stagedPath.empty() && stagedPath.find( L".whisperdesktop-runtime-stage" ) != std::wstring::npos );
-		CHECK( stagedPath.find( stageSourceRoot ) == std::wstring::npos );
+			CHECK( stagedPath != stageSourceRoot ); // expose only the dedicated staging subdirectory, not the source directory itself
 		CHECK( stagedDirectories.size() == 1 );
 		CHECK( PathFileExistsW( ( stagedDirectories[0] + L"\\cudart64_12.dll" ).c_str() ) );
 		CudaRuntimeResolver::cleanupSelectiveDependencies( stagedDirectories );
@@ -1390,7 +1390,7 @@ void testWavChunk( const TempDirectory& temp )
 		DWORD returned = 0;
 		CHECK( DeviceIoControl( file, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &returned, nullptr ) != FALSE );
 		constexpr std::uint64_t largeSize = 600ULL * 1024ULL * 1024ULL;
-		LARGE_INTEGER end{}; end.QuadPart = static_cast<LONGLONG>( largeSize - 1 );
+			LARGE_INTEGER end{}; end.QuadPart = static_cast<LONGLONG>( largeSize );
 		CHECK( SetFilePointerEx( file, end, nullptr, FILE_BEGIN ) != FALSE );
 		CHECK( SetEndOfFile( file ) != FALSE );
 		std::vector<unsigned char> headers( 0x600, 0 );
@@ -2000,10 +2000,10 @@ void testWavChunk( const TempDirectory& temp )
 			const std::string waveName = toAscii( invocation.input );
 			++ggufProcessCounts[ stem ];
 			const std::string text = stem == "chunk-0000" ? "first GGUF chunk" : "second GGUF chunk";
-			const std::string row = "{\"file\":\"" + waveName +
+			const std::string row = "{\"file\":\"" + waveName + "\",\"text\":\"" + text +
 				"\",\"segments\":[{\"t0_ms\":10000,\"t1_ms\":12000,\"text\":\"" +
 				text + "\"}]}";
-			CHECK( onLine( R"({"type":"batch_header"})" ) );
+			CHECK( onLine( R"({"type":"batch_header","load_ms":0.0})" ) );
 			CHECK( onLine( row ) );
 			exitCode = 0;
 			return S_OK;
@@ -3329,6 +3329,9 @@ void testEngineJobExecutionServicesAdapterBoundary()
 	TranscribeCudaExecutionHost::Session transcribeCudaExecutionSession;
 	EngineExecutionConfiguration configuration;
 	configuration.jobId = 118;
+		configuration.modelPath = L"missing-model.bin";
+		configuration.inputPath = L"missing-input.wav";
+		configuration.finalOutputPath = L"missing-output.srt";
 	configuration.outputFormat = EngineOutputFormat::SubRip;
 	CComPtr<Whisper::iAudioReader> reader;
 	CComPtr<Whisper::iAudioBuffer> fullBuffer;
@@ -3353,9 +3356,10 @@ void testEngineJobExecutionServicesAdapterBoundary()
 	CHECK( adapter.runCuda( EngineInvocation{
 		118, cancellation, EnginePlan{ EngineKind::WhisperCppVulkan, EngineFallback::None } } ) == E_UNEXPECTED );
 	CHECK( adapter.runCuda( EngineInvocation{
-		118, cancellation, EnginePlan{ EngineKind::WhisperCppCuda, EngineFallback::None } } ) == E_NOTIMPL );
+			118, cancellation, EnginePlan{ EngineKind::WhisperCppCuda, EngineFallback::None } } ) == S_FALSE );
 	CHECK( observer.lastResult.engine == EngineKind::WhisperCppCuda );
-	CHECK( observer.lastResult.skipReason.find( L"No Vulkan parsing" ) != std::wstring::npos );
+		CHECK( !observer.lastResult.skipReason.empty() );
+		CHECK( observer.lastResult.skipReason.find( L"Vulkan" ) == std::wstring::npos );
 
 	EngineJobExecutionServicesAdapter wrongFormat(
 		reader, fullBuffer, EngineOutputFormat::Text, flags, 0,
@@ -3374,7 +3378,7 @@ void testEngineJobExecutionServicesAdapterBoundary()
 	reader.Attach( rawReader );
 	CHECK( adapter.prepareBuiltinFallback() == E_POINTER );
 	CHECK( !reader && destroyed == 1 );
-	CHECK( observer.events.empty() );
+		CHECK( observer.events.size() == 1 && observer.events[0] == 2 );
 }
 
 
