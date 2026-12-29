@@ -3,9 +3,21 @@ name: Reliability test build
 on:
   push:
     branches: [ test/reliability-patches ]
+    # This full reliability job downloads the pinned Silero model later. Skip
+    # documentation and CI-wiring-only commits; source/test changes still run it.
+    paths-ignore:
+      - '**.md'
+      - 'patches/138-cuda-validation-workflow.patch'
+      - '.github/workflows/build.yml'
+      - '.github/workflows/reliability-test.yml'
   pull_request:
     branches: [ test/reliability-patches ]
     types: [ opened, synchronize, reopened, ready_for_review ]
+    paths-ignore:
+      - '**.md'
+      - 'patches/138-cuda-validation-workflow.patch'
+      - '.github/workflows/build.yml'
+      - '.github/workflows/reliability-test.yml'
   workflow_dispatch:
 
 permissions:
@@ -1588,6 +1600,66 @@ jobs:
           }
           foreach ($relative in $patch137Paths) { $a=Join-Path $buildDir $relative; $b=Join-Path $env:GITHUB_WORKSPACE $relative; if (-not (Test-Path -LiteralPath $a -PathType Leaf) -or (Get-FileHash $a -Algorithm SHA256).Hash -ne (Get-FileHash $b -Algorithm SHA256).Hash) { throw "Patch 137 replay differs: $relative" } }
           Write-Host "Applied and verified Patch 137: $($patch137Paths.Count) source files, five execution variants and shared CUDA/output integration."
+
+          # Patch 138 reconciles the published handoff and adds no-VAD native
+          # validation to Build Examples. Keep this documentation/CI boundary
+          # replayable without running this VAD-downloading workflow on its own.
+          $patch138Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\138-cuda-validation-workflow.patch'
+          if (-not (Test-Path -LiteralPath $patch138Manifest -PathType Leaf)) { throw "Missing Patch 138 manifest: $patch138Manifest" }
+          $patch138ManifestPaths = @(Get-Content -LiteralPath $patch138Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch138Paths = @($patch138ManifestPaths | Sort-Object -Unique)
+          if ($patch138ManifestPaths.Count -ne $patch138Paths.Count) { throw 'Patch 138 manifest contains duplicate paths.' }
+          if ($patch138Paths.Count -eq 0) { throw 'Patch 138 manifest contains no paths.' }
+          $patch138Covered = $true
+          foreach ($relative in $patch138Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) {
+              $patch138Covered = $false
+              break
+            }
+          }
+          if (-not $patch138Covered) {
+            $generatedPatch138 = Join-Path $env:RUNNER_TEMP 'patch138-generated.patch'
+            $generationReport138 = Join-Path $evidenceDir 'patch138-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch138Manifest --output $generatedPatch138 --report $generationReport138
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 138 from the exact post-Patch-137 worktree.' }
+            if (-not (Test-Path -LiteralPath $generatedPatch138 -PathType Leaf) -or (Get-Item -LiteralPath $generatedPatch138).Length -eq 0) { throw 'Patch 138 generated empty output.' }
+            $report138 = Get-Content -LiteralPath $generationReport138 -Raw | ConvertFrom-Json
+            $reportedManifestPaths = @($report138.paths_from_manifest)
+            if ($reportedManifestPaths.Count -ne $patch138ManifestPaths.Count) { throw 'Patch 138 report path count differs from the committed manifest.' }
+            for ($i = 0; $i -lt $patch138ManifestPaths.Count; $i++) {
+              if ($reportedManifestPaths[$i] -cne $patch138ManifestPaths[$i]) { throw "Patch 138 report path differs at index $i." }
+            }
+            $reportedChangedPaths = @($report138.changed_files | ForEach-Object { $_.path })
+            $generatedPatchPaths = @(Get-Content -LiteralPath $generatedPatch138 | ForEach-Object {
+              if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+            })
+            if ($reportedChangedPaths.Count -ne $generatedPatchPaths.Count) { throw 'Patch 138 generated patch/report changed-file counts differ.' }
+            for ($i = 0; $i -lt $reportedChangedPaths.Count; $i++) {
+              if ($reportedChangedPaths[$i] -cne $generatedPatchPaths[$i]) { throw "Patch 138 generated patch/report changed path differs at index $i." }
+            }
+            $generatedPatchSha = (Get-FileHash -LiteralPath $generatedPatch138 -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($generatedPatchSha -cne ([string]$report138.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 138 generated patch SHA-256 differs from its report.' }
+            Copy-Item $generatedPatch138 (Join-Path $evidenceDir '138-generated-from-post137.patch') -Force
+            git apply --ignore-whitespace --check $generatedPatch138; if ($LASTEXITCODE -ne 0) { throw 'Patch 138 does not apply to the clean post-Patch-137 tree.' }
+            git apply --ignore-whitespace $generatedPatch138; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 138.' }
+          }
+          foreach ($relative in $patch138Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) {
+              throw "Patch 138 replay differs from branch source: $relative"
+            }
+          }
+          Write-Host "Applied and verified Patch 138: $($patch138Paths.Count) workflow paths; no-VAD Build Examples validation and Silero-safe path filters reconciled."
+
           # Synthetic PE fixture proves import names cannot read past the
           # section's raw-data boundary into an overlay or following section.
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')

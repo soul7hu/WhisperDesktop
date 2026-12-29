@@ -3,6 +3,8 @@ name: Build Examples
 on:
   push:
     branches: [ master, test/reliability-patches ]
+    paths-ignore:
+      - '**.md'
   workflow_dispatch:
   release:
     types: [ published ]
@@ -127,6 +129,59 @@ jobs:
         run: |
           msbuild ${{ env.SOLUTION }} /p:Configuration=${{ env.CONFIGURATION }} /p:Platform=x64 /m /v:m '/t:Examples\WhisperDesktop;Examples\main' /p:BuildProjectReferences=true
           if ($LASTEXITCODE -ne 0) { throw 'WhisperDesktop or main example build failed.' }
+
+      # This build job has an explicit no-Silero policy and never downloads a
+      # CUDA Toolkit/runtime. Run the native-independent and ATL regression
+      # suites here so validation does not require the VAD-downloading workflow.
+      - name: Run portable C++ regression tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Get-Command g++ -ErrorAction SilentlyContinue)) { throw 'g++ is required for the portable regression tests.' }
+          $testRoot = Join-Path $env:RUNNER_TEMP 'WhisperDesktop-portable-tests'
+          New-Item -ItemType Directory -Force -Path $testRoot | Out-Null
+          $tests = @(
+            @{ Source = 'Tools/PortableTests/main.cpp'; Name = 'portable-tests.exe' },
+            @{ Source = 'Tools/PortableTests/ManagementLayerTests.cpp'; Name = 'management-tests.exe' },
+            @{ Source = 'Tools/PortableTests/EngineManifestTests.cpp'; Name = 'engine-manifest-tests.exe' },
+            @{ Source = 'Tools/PortableTests/Stage3Tests.cpp'; Name = 'stage3-tests.exe' }
+          )
+          foreach ($test in $tests) {
+            $testExe = Join-Path $testRoot $test.Name
+            g++ -std=c++17 -O2 $test.Source -o $testExe
+            if ($LASTEXITCODE -ne 0) { throw "Portable C++ test did not compile: $($test.Source)" }
+            & $testExe
+            if ($LASTEXITCODE -ne 0) { throw "Portable C++ test failed: $($test.Source)" }
+          }
+
+      - name: Run CUDA runtime PE and manifest PowerShell tests
+        shell: pwsh
+        run: |
+          & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
+
+      - name: Run patch-generator regression tests
+        shell: pwsh
+        run: |
+          python scripts/test_generate_patch_from_worktree.py
+          if ($LASTEXITCODE -ne 0) { throw 'Patch generator mixed-line-ending/EOF regression test failed.' }
+          python scripts/test_patch88_repair_guard.py
+          if ($LASTEXITCODE -ne 0) { throw 'Patch 88 branch-repair safety guard tests failed.' }
+
+      - name: Build and run ATL module tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $testOutput = Join-Path $env:RUNNER_TEMP 'AtlModuleTests'
+          $testIntermediate = Join-Path $testOutput 'obj'
+          New-Item -ItemType Directory -Force -Path $testOutput, $testIntermediate | Out-Null
+          $outDir = $testOutput + '\'
+          $intDir = $testIntermediate + '\'
+          msbuild Tools\AtlModuleTests\AtlModuleTests.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:m "/p:OutDir=$outDir" "/p:IntDir=$intDir"
+          if ($LASTEXITCODE -ne 0) { throw 'ATL module lifetime tests did not compile.' }
+          $testExe = Join-Path $testOutput 'AtlModuleTests.exe'
+          if (-not (Test-Path -LiteralPath $testExe -PathType Leaf)) { throw 'ATL module test executable was not produced.' }
+          & $testExe
+          if ($LASTEXITCODE -ne 0) { throw 'ATL module / CComObject lifetime tests failed.' }
 
       - name: Build classic whisper.cpp Vulkan engine
         shell: pwsh
