@@ -727,9 +727,26 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		const BuildSpec& buildSpec = classicWhisperBuildSpec() )
 	{
 		std::string content;
-		if( !readBoundedTextFile( join( applicationDirectory, L"cuda-backend.manifest" ), content ) )
+		const std::wstring manifestPath = join( applicationDirectory, L"cuda-backend.manifest" );
+		const DWORD manifestAttributes = GetFileAttributesW( manifestPath.c_str() );
+		if( manifestAttributes == INVALID_FILE_ATTRIBUTES )
 		{
-				reason = L"The CUDA executable has no readable cuda-backend.manifest; its pinned engine/GGML backend ABI cannot be authenticated.";
+			reason = L"The CUDA executable has no readable cuda-backend.manifest; its pinned engine/GGML backend ABI cannot be authenticated.";
+			return false;
+		}
+		if( ( manifestAttributes & ( FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT ) ) != 0 )
+		{
+			reason = L"The CUDA backend manifest must be a regular file, not a directory or reparse point.";
+			return false;
+		}
+		if( isReparsePoint( executablePath ) )
+		{
+			reason = L"The selected CUDA executable must be a regular file, not a reparse point.";
+			return false;
+		}
+		if( !readBoundedTextFile( manifestPath, content ) )
+		{
+			reason = L"The CUDA executable has no readable cuda-backend.manifest; its pinned engine/GGML backend ABI cannot be authenticated.";
 			return false;
 		}
 		std::map<std::string, std::string> fields;
@@ -1318,6 +1335,11 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		if( !fileExists( executablePath ) )
 		{
 				result.reason = L"The selected pinned CUDA executable is missing.";
+			return false;
+		}
+		if( isReparsePoint( executablePath ) )
+		{
+			result.reason = L"The selected CUDA executable is a reparse point; select a regular authenticated engine file.";
 			return false;
 		}
 		std::wstring canonicalExecutable, canonicalAppDir;

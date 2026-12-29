@@ -153,14 +153,38 @@ namespace WhisperDesktop
 				std::wstring classicReason, cudaReason, ggufReason, ggufCudaReason;
 			if( services.findEngine )
 			{
-				result.facts.hasClassicVulkan = services.findEngine(
-					EngineBackend::EngineFamily::WhisperCpp, EngineBackend::ComputeBackend::Vulkan, classicReason );
-				result.facts.hasClassicCuda = services.findEngine(
-					EngineBackend::EngineFamily::WhisperCpp, EngineBackend::ComputeBackend::Cuda, cudaReason );
-				result.facts.hasGgufVulkan = services.findEngine(
-					EngineBackend::EngineFamily::TranscribeCpp, EngineBackend::ComputeBackend::Vulkan, ggufReason );
+				switch( configuration.engineChoice )
+				{
+				case EngineChoice::WhisperCppCuda:
+					result.facts.hasClassicCuda = services.findEngine(
+						EngineBackend::EngineFamily::WhisperCpp, EngineBackend::ComputeBackend::Cuda, cudaReason );
+					break;
+				case EngineChoice::TranscribeCppCuda:
 					result.facts.hasGgufCuda = services.findEngine(
 						EngineBackend::EngineFamily::TranscribeCpp, EngineBackend::ComputeBackend::Cuda, ggufCudaReason );
+					break;
+				case EngineChoice::WhisperCppVulkan:
+					result.facts.hasClassicVulkan = services.findEngine(
+						EngineBackend::EngineFamily::WhisperCpp, EngineBackend::ComputeBackend::Vulkan, classicReason );
+					break;
+				case EngineChoice::TranscribeCppVulkan:
+					result.facts.hasGgufVulkan = services.findEngine(
+						EngineBackend::EngineFamily::TranscribeCpp, EngineBackend::ComputeBackend::Vulkan, ggufReason );
+					break;
+				default:
+					// Automatic Vulkan planning retains the complete availability
+					// snapshot. Explicit backends validate only the selected engine,
+					// avoiding expensive hashes of unrelated external CUDA folders.
+					result.facts.hasClassicVulkan = services.findEngine(
+						EngineBackend::EngineFamily::WhisperCpp, EngineBackend::ComputeBackend::Vulkan, classicReason );
+					result.facts.hasClassicCuda = services.findEngine(
+						EngineBackend::EngineFamily::WhisperCpp, EngineBackend::ComputeBackend::Cuda, cudaReason );
+					result.facts.hasGgufVulkan = services.findEngine(
+						EngineBackend::EngineFamily::TranscribeCpp, EngineBackend::ComputeBackend::Vulkan, ggufReason );
+					result.facts.hasGgufCuda = services.findEngine(
+						EngineBackend::EngineFamily::TranscribeCpp, EngineBackend::ComputeBackend::Cuda, ggufCudaReason );
+					break;
+				}
 			}
 
 				if( configuration.engineChoice == EngineChoice::WhisperCppCuda && !cudaReason.empty() )

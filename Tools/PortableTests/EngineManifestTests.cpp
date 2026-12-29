@@ -91,6 +91,16 @@ int main()
 			[&](const std::wstring&,const std::wstring&,const std::string&,std::wstring&){verified=true;return true;});
 		CHECK(ggufCuda&&!verified&&probes.size()==1);
 		CHECK(path==L"C:\\Engines\\TranscribeCuda\\transcribe-cli.exe");
+		probes.clear();verified=false;
+		const bool missingExternalExecutable=EngineBinaryLocator::findInDirectoriesWithProbe(
+			L"C:\\Apps\\WhisperDesktop",L"C:\\Engines\\TranscribeCuda",
+			EngineBackend::EngineFamily::TranscribeCpp,EngineBackend::ComputeBackend::Cuda,
+			EngineBackend::TargetPlatform::Windows,path,reason,
+			[&](const std::wstring& p){probes.push_back(p);return false;},
+			[&](const std::wstring&,const std::wstring&,const std::string&,std::wstring&){verified=true;return true;});
+		CHECK(!missingExternalExecutable&&!verified&&probes.size()==1);
+		CHECK(path==L"C:\\Engines\\TranscribeCuda\\transcribe-cli.exe");
+		CHECK(reason==L"the expected engine executable was not found in the selected folder");
 		probes.clear();
 		const bool missingExternal=EngineBinaryLocator::findInDirectoriesWithProbe(L"C:\\Apps\\WhisperDesktop",
 			L"",EngineBackend::EngineFamily::TranscribeCpp,EngineBackend::ComputeBackend::Cuda,

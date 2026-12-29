@@ -56,6 +56,8 @@ $runtimeRootPath = (Resolve-Path -LiteralPath $RuntimeRoot).Path
 if (((Get-Item -LiteralPath $runtimeRootPath).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
     throw 'The selected CUDA runtime root must not be a reparse point.'
 }
+$runtimeRootItem = Get-Item -LiteralPath $runtimeRootPath -Force
+if (-not $runtimeRootItem.PSIsContainer) { throw 'The selected CUDA runtime root must be a directory.' }
 if ($MinimumRuntimeVersion -notmatch '^(?<major>[0-9]+)\.(?<minor>[0-9]+)$') {
     throw 'MinimumRuntimeVersion must be the application runtime floor as a major.minor value (for example 12.4).'
 }
@@ -78,8 +80,18 @@ switch ($Engine) {
 }
 
 $executable = (Resolve-Path -LiteralPath $Executable).Path
+$executableItem = Get-Item -LiteralPath $executable -Force
+if ($executableItem.PSIsContainer -or
+    ($executableItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+    throw 'The CUDA executable must be a regular file, not a reparse point.'
+}
 $executableHash = (Get-FileHash -LiteralPath $executable -Algorithm SHA256).Hash.ToLowerInvariant()
 $applicationDirectory = Split-Path -Parent $executable
+$applicationDirectoryItem = Get-Item -LiteralPath $applicationDirectory -Force
+if (-not $applicationDirectoryItem.PSIsContainer -or
+    ($applicationDirectoryItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+    throw 'The CUDA engine directory must be a regular directory, not a reparse point.'
+}
 $manifestPath = if ([string]::IsNullOrWhiteSpace($OutputPath)) {
     Join-Path $applicationDirectory 'cuda-backend.manifest'
 } else {
@@ -88,7 +100,16 @@ $manifestPath = if ([string]::IsNullOrWhiteSpace($OutputPath)) {
 if ([IO.Path]::GetFileName($manifestPath) -cne 'cuda-backend.manifest') {
     throw 'OutputPath must name cuda-backend.manifest.'
 }
+$expectedManifestPath = Join-Path $applicationDirectory 'cuda-backend.manifest'
+if (-not $manifestPath.Equals([IO.Path]::GetFullPath($expectedManifestPath), [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'cuda-backend.manifest must be published beside the authenticated executable so the application resolver can find it.'
+}
 $sourceRootPath = (Resolve-Path -LiteralPath $SourceRoot).Path.TrimEnd('\')
+$sourceRootItem = Get-Item -LiteralPath $sourceRootPath -Force
+if (-not $sourceRootItem.PSIsContainer -or
+    ($sourceRootItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+    throw 'The pinned CUDA source root must be a regular directory, not a reparse point.'
+}
 $engineCommit = if ($Engine -eq 'whisper.cpp') { '96ec4d9823e9d0211944172da35f9f29134af990' } else { 'fcdf11ce393741db1bf7a84c9d3b6d74c6684866' }
 $expectedGgmlTree = if ($Engine -eq 'whisper.cpp') { '95cd75075ba54801c6e80258f78719fa594fd18c' } else { 'ecd3d8ca0a60305f2be05597782071fdac5850eb' }
 $normalizeArchitectures = { param([string]$Value) @($Value -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Sort-Object -Unique) -join ';' }
@@ -103,6 +124,12 @@ if ($isOfficialPrebuilt) {
     }
     $buildInfoPath = (Resolve-Path -LiteralPath $PrebuiltBuildInfo).Path
     $bundlePath = (Resolve-Path -LiteralPath $PrebuiltBundle).Path
+    foreach ($inputFile in @($buildInfoPath, $bundlePath)) {
+        $inputItem = Get-Item -LiteralPath $inputFile -Force
+        if ($inputItem.PSIsContainer -or ($inputItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw "Official prebuilt provenance inputs must be regular files, not directories or reparse points: $inputFile"
+        }
+    }
     $buildInfo = Get-Content -LiteralPath $buildInfoPath -Raw | ConvertFrom-Json
     $bundleItem = Get-Item -LiteralPath $bundlePath
     $bundleHash = (Get-FileHash -LiteralPath $bundlePath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -203,9 +230,18 @@ else {
     if (-not [string]::IsNullOrWhiteSpace($PrebuiltBundle)) { throw 'PrebuiltBundle requires PrebuiltBuildInfo and cannot be mixed with a local CMake build.' }
     if ([string]::IsNullOrWhiteSpace($BuildDirectory)) { throw 'BuildDirectory is required for a locally compiled CUDA backend.' }
     $buildDirectoryPath = (Resolve-Path -LiteralPath $BuildDirectory).Path.TrimEnd('\')
+    $buildDirectoryItem = Get-Item -LiteralPath $buildDirectoryPath -Force
+    if (-not $buildDirectoryItem.PSIsContainer -or
+        ($buildDirectoryItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw 'The CUDA CMake build directory must be a regular directory, not a reparse point.'
+    }
     if (-not (Test-Path -LiteralPath (Join-Path $buildDirectoryPath 'CMakeCache.txt') -PathType Leaf)) {
         throw "CMakeCache.txt was not found in the declared CUDA build directory: $buildDirectoryPath"
     }
+$cmakeCacheItem = Get-Item -LiteralPath (Join-Path $buildDirectoryPath 'CMakeCache.txt') -Force
+if (($cmakeCacheItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+    throw 'CMakeCache.txt must be a regular file, not a reparse point.'
+}
 if (-not $executable.StartsWith($buildDirectoryPath + '\', [StringComparison]::OrdinalIgnoreCase)) {
     throw 'The executable must be the exact build output inside the declared CMake build directory.'
 }
@@ -329,9 +365,7 @@ if (($executableItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -
 $runtimeNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 $runtimeDllIndex = [System.Collections.Generic.Dictionary[string,object]]::new([System.StringComparer]::OrdinalIgnoreCase)
 $runtimeDllPaths = [System.Collections.Generic.Dictionary[string,string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-foreach ($dll in (Get-ChildItem -LiteralPath $runtimeRootPath -Filter '*.dll' -File -Recurse -Force -ErrorAction Stop)) {
-    if (($dll.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or
-        $dll.FullName.IndexOf(([IO.Path]::DirectorySeparatorChar + '.whisperdesktop-runtime-stage' + [IO.Path]::DirectorySeparatorChar), [StringComparison]::OrdinalIgnoreCase) -ge 0) { continue }
+foreach ($dll in (Get-CudaRuntimeDllInventory -Root $runtimeRootPath)) {
     if (-not $runtimeDllIndex.ContainsKey($dll.Name)) {
         $runtimeDllIndex[$dll.Name] = [System.Collections.Generic.List[string]]::new()
     }
@@ -498,16 +532,26 @@ if (-not $outputDirectory.Equals($applicationDirectory.TrimEnd('\'), [StringComp
     throw 'cuda-backend.manifest must be written beside the executable and its engine companion DLLs.'
 }
 
-if (Test-Path -LiteralPath $manifestPath) {
-    throw "Refusing to overwrite an existing CUDA backend manifest: $manifestPath"
-}
-$manifestStream = [System.IO.File]::Open($manifestPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+$manifestTempPath = "$manifestPath.$PID.$([Guid]::NewGuid().ToString('N')).tmp"
+$manifestPublished = $false
+$manifestTempCreated = $false
+$manifestStream = $null
 try {
+    $manifestStream = [System.IO.File]::Open($manifestTempPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+    $manifestTempCreated = $true
     $manifestWriter = [System.IO.StreamWriter]::new($manifestStream, [System.Text.UTF8Encoding]::new($false))
     try { $manifestWriter.Write($manifest + "`n") }
     finally { $manifestWriter.Dispose() }
+    $manifestStream = $null
+    [System.IO.File]::Move($manifestTempPath, $manifestPath)
+    $manifestPublished = $true
 }
-finally { if ($manifestStream) { $manifestStream.Dispose() } }
+finally {
+    if ($manifestStream) { $manifestStream.Dispose() }
+    if ($manifestTempCreated -and -not $manifestPublished -and (Test-Path -LiteralPath $manifestTempPath -PathType Leaf)) {
+        [System.IO.File]::Delete($manifestTempPath)
+    }
+}
 Write-Host "Wrote pinned CUDA build identity: $manifestPath"
 Write-Host "Engine: $Engine ($engineCommit)"
 Write-Host "Backend: $mode; runtime DLL allowlist: $($runtimeNames -join ', '); dependency closure: $($runtimeClosureNames -join ', ')"

@@ -209,6 +209,81 @@ if ($RuntimeRoot) {
 }
 
 
+# Runtime inventory must mirror the native resolver's bounded recursive scan,
+# prefer Toolkit bin when the selected root has no direct DLLs, and never follow
+# reparse-point directories.
+$inventoryRoot = Join-Path ([IO.Path]::GetTempPath()) ("cuda-runtime-inventory-{0}-{1}" -f $PID, [Guid]::NewGuid().ToString('N'))
+$inventoryTarget = Join-Path ([IO.Path]::GetTempPath()) ("cuda-runtime-target-{0}-{1}" -f $PID, [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path (Join-Path $inventoryRoot 'bin\nested') -Force | Out-Null
+New-Item -ItemType Directory -Path $inventoryTarget -Force | Out-Null
+try {
+    $nestedRuntimeDll = Join-Path $inventoryRoot 'bin\nested\cudart64_12.dll'
+    [IO.File]::WriteAllBytes($nestedRuntimeDll, [byte[]]@(0x4D, 0x5A))
+    [IO.File]::WriteAllBytes((Join-Path $inventoryTarget 'junction-only.dll'), [byte[]]@(0x4D, 0x5A))
+    $inventory = @(Get-CudaRuntimeDllInventory -Root $inventoryRoot)
+    if ($inventory.Count -ne 1 -or $inventory[0].FullName -cne $nestedRuntimeDll) {
+        throw 'Recursive CUDA runtime inventory did not select the Toolkit bin tree exactly.'
+    }
+    $duplicateDirectory = Join-Path $inventoryRoot 'bin\duplicate'
+    New-Item -ItemType Directory -Path $duplicateDirectory -Force | Out-Null
+    [IO.File]::WriteAllBytes((Join-Path $duplicateDirectory 'cudart64_12.dll'), [byte[]]@(0x4D, 0x5A))
+    $inventory = @(Get-CudaRuntimeDllInventory -Root $inventoryRoot)
+    if (@($inventory | Where-Object { $_.Name -ieq 'cudart64_12.dll' }).Count -ne 2) {
+        throw 'Recursive CUDA runtime inventory collapsed duplicate DLL basenames instead of exposing ambiguity.'
+    }
+
+    $junctionPath = Join-Path $inventoryRoot 'bin\linked-runtime'
+    $junctionOutput = & $env:ComSpec /d /c "mklink /J `"$junctionPath`" `"$inventoryTarget`"" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $inventory = @(Get-CudaRuntimeDllInventory -Root $inventoryRoot)
+        if ($inventory.Name -contains 'junction-only.dll') {
+            throw 'Recursive CUDA runtime inventory followed a reparse-point directory.'
+        }
+        Write-Output 'PASS: reparse-point runtime directories are not followed.'
+    }
+    else {
+        Write-Warning 'SKIP: this Windows account could not create a temporary junction; reparse-point traversal test was not executable.'
+    }
+
+    $deepPath = Join-Path $inventoryRoot 'bin'
+    for ($depth = 1; $depth -le 11; $depth++) {
+        $deepPath = Join-Path $deepPath ("d{0}" -f $depth)
+        New-Item -ItemType Directory -Path $deepPath -Force | Out-Null
+    }
+    [IO.File]::WriteAllBytes((Join-Path $deepPath 'too-deep.dll'), [byte[]]@(0x4D, 0x5A))
+    $depthRejected = $false
+    try { $null = @(Get-CudaRuntimeDllInventory -Root $inventoryRoot) }
+    catch { $depthRejected = $true }
+    if (-not $depthRejected) { throw 'Recursive CUDA runtime inventory accepted a tree deeper than 10 levels.' }
+    Write-Output 'PASS: recursive CUDA runtime inventory enforces its depth bound.'
+}
+finally {
+    Remove-Item -LiteralPath $inventoryRoot -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $inventoryTarget -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# Confirm same-directory File.Move refuses an existing destination and leaves
+# both files intact; a competing manifest must never be overwritten.
+$atomicFixtureDirectory = Join-Path ([IO.Path]::GetTempPath()) ("cuda-manifest-publish-{0}-{1}" -f $PID, [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $atomicFixtureDirectory -Force | Out-Null
+try {
+    $existingManifest = Join-Path $atomicFixtureDirectory 'cuda-backend.manifest'
+    $candidateManifest = Join-Path $atomicFixtureDirectory 'cuda-backend.manifest.candidate.tmp'
+    [IO.File]::WriteAllText($existingManifest, 'pre-existing-manifest')
+    [IO.File]::WriteAllText($candidateManifest, 'new-manifest')
+    $moveRejected = $false
+    try { [IO.File]::Move($candidateManifest, $existingManifest) }
+    catch { $moveRejected = $true }
+    if (-not $moveRejected -or
+        [IO.File]::ReadAllText($existingManifest) -cne 'pre-existing-manifest' -or
+        -not (Test-Path -LiteralPath $candidateManifest -PathType Leaf)) {
+        throw 'Atomic manifest publication overwrote or consumed a competing destination.'
+    }
+}
+finally {
+    Remove-Item -LiteralPath $atomicFixtureDirectory -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # The transcribe.cpp external-engine builder must publish its authentication
 # sidecar as part of the same create-new transaction as the CLI/build-info.
 $builderPath = Join-Path $PSScriptRoot '..\scripts\build-transcribe-cuda-cli.ps1'
@@ -218,6 +293,10 @@ $manifestWriterText = Get-Content -LiteralPath $manifestWriterPath -Raw
 if ($builderText -notmatch '(?s)\[Parameter\(Mandatory\s*=\s*\$true\)\]\s*\[ValidateNotNullOrEmpty\(\)\]\s*\[string\]\$RuntimeRoot') {
     throw 'The transcribe.cpp CUDA CLI builder must require an explicit existing CUDA runtime root.'
 }
+if ($builderText -notmatch '\[switch\]\$SkipCudaDeviceProbe' -or
+    $builderText -notmatch '\$SkipCudaDeviceProbe\s*\)\s*\{\s*Write-Host ''CUDA device initialization was intentionally skipped') {
+    throw 'The transcribe.cpp CUDA builder must support a GPU-less hosted runner without treating missing physical hardware as a build failure.'
+}
 foreach ($requiredText in @(
     'WriteCudaBackendManifest.ps1',
     'PrebuiltBuildInfo = $nativeBuildInfoPath',
@@ -225,7 +304,11 @@ foreach ($requiredText in @(
     'Executable = $nativeCliPath',
     "RuntimeDlls = @('cudart64_12.dll', 'cublas64_12.dll', 'cublasLt64_12.dll')",
     '$nativeManifestPath = Join-Path $NativeRoot',
-    '-ceq $buildInfoHash'
+    '-ceq $buildInfoHash',
+    '$nativeCliPublished = $true',
+    '$nativeBuildInfoPublished = $true',
+    '$nativeCliPublished -and (Test-Path -LiteralPath $nativeCliPath',
+    '$nativeBuildInfoPublished -and (Test-Path -LiteralPath $nativeBuildInfoPath'
 )) {
     if ($builderText -notmatch [regex]::Escape($requiredText)) {
         throw "The transcribe.cpp CUDA CLI builder is missing its manifest-publication contract: $requiredText"
@@ -237,6 +320,142 @@ if ($builderText.IndexOf('WriteCudaBackendManifest.ps1', [StringComparison]::Ord
 }
 if ($manifestWriterText -notmatch "\[ValidateSet\('whisper\.cpp','transcribe\.cpp'\)\]") {
     throw 'The shared CUDA manifest writer must continue to support both pinned engine families.'
+}
+if ($builderText -notmatch '\[string\]::IsNullOrWhiteSpace\(\$RuntimeRoot\)\s+-or\s+-not \(Test-Path -LiteralPath \$RuntimeRoot -PathType Container\)') {
+    throw 'The transcribe.cpp CUDA CLI builder must reject a missing runtime folder before starting the build.'
+}
+if ($builderText -notmatch 'Get-CudaRuntimeDllInventory -Root \$RuntimeRoot' -or
+    $manifestWriterText -notmatch 'Get-CudaRuntimeDllInventory -Root \$runtimeRootPath') {
+    throw 'Both CUDA manifest/build paths must use the same bounded, reparse-safe runtime DLL inventory.'
+}
+if ($manifestWriterText -notmatch '\[System\.IO\.File\]::Move\(\$manifestTempPath, \$manifestPath\)' -or
+    $manifestWriterText -notmatch '\$manifestTempPath = "\$manifestPath\.\$PID\.\$\(\[Guid\]::NewGuid\(\)\.ToString\(''N''\)\)\.tmp"' -or
+    $manifestWriterText -notmatch '\$manifestTempCreated = \$true' -or
+    $manifestWriterText -notmatch '\$manifestTempCreated -and -not \$manifestPublished') {
+    throw 'The CUDA manifest writer must atomically publish from a unique create-new temporary file.'
+}
+if ($manifestWriterText -notmatch '\$expectedManifestPath = Join-Path \$applicationDirectory' -or
+    $manifestWriterText -notmatch 'cuda-backend\.manifest must be published beside the authenticated executable' -or
+    $manifestWriterText -notmatch 'The CUDA executable must be a regular file, not a reparse point') {
+    throw 'The manifest writer must enforce the application sidecar location and reject reparse-point executables.'
+}
+$tempOpenIndex = $manifestWriterText.IndexOf('[System.IO.File]::Open($manifestTempPath, [System.IO.FileMode]::CreateNew', [StringComparison]::Ordinal)
+$tempOwnedIndex = $manifestWriterText.IndexOf('$manifestTempCreated = $true', [StringComparison]::Ordinal)
+$manifestMoveIndex = $manifestWriterText.IndexOf('[System.IO.File]::Move($manifestTempPath, $manifestPath)', [StringComparison]::Ordinal)
+if ($tempOpenIndex -lt 0 -or $tempOwnedIndex -le $tempOpenIndex -or $manifestMoveIndex -le $tempOwnedIndex) {
+    throw 'The manifest temp ownership flag must be set only after create-new succeeds and before final publication.'
+}
+if ($builderText -match '\$manifestFields\[' -or $builderText -match '\[IO\.File\]::Delete\(\$nativeManifestPath\)') {
+    throw 'The CUDA CLI builder must never delete a manifest it did not create; a competing writer may own that path.'
+}
+$headlessHostPath = Join-Path $PSScriptRoot '..\Examples\WhisperDesktop\HeadlessCommandLineHost.h'
+$headlessHostText = Get-Content -LiteralPath $headlessHostPath -Raw
+foreach ($setting in @(
+    'classicCudaEngineRoot = asWide( appState.stringLoad( L"whisperCppCudaEngineRoot" ) )',
+    'ggufCudaEngineRoot = asWide( appState.stringLoad( L"transcribeCppCudaEngineRoot" ) )'
+)) {
+    if ($headlessHostText -notmatch [regex]::Escape($setting)) {
+        throw "Headless execution is missing persisted external CUDA engine setting: $setting"
+    }
+}
+$dialogPath = Join-Path $PSScriptRoot '..\Examples\WhisperDesktop\TranscribeDlg.cpp'
+$dialogText = Get-Content -LiteralPath $dialogPath -Raw
+foreach ($requiredText in @(
+    'appState.stringStore( L"cudaToolkitRoot", cudaRoot )',
+    'appState.stringStore( engineRootKey(), cudaEngineRoot )',
+    'executionConfiguration.classicCudaEngineRoot',
+    'executionConfiguration.ggufCudaEngineRoot',
+    'whisperCppCudaEngineRoot',
+    'transcribeCppCudaEngineRoot',
+    'cuda-backend.manifest'
+)) {
+    if ($dialogText -notmatch [regex]::Escape($requiredText)) {
+        throw "The CUDA options/readiness/job configuration UI is missing external engine wiring: $requiredText"
+    }
+}
+$runtimeProbePath = Join-Path $PSScriptRoot '..\Examples\WhisperDesktop\EngineJobRuntimeProbe.h'
+$runtimeProbeText = Get-Content -LiteralPath $runtimeProbePath -Raw
+$executionHostPath = Join-Path $PSScriptRoot '..\Examples\WhisperDesktop\EngineJobExecutionHost.h'
+$executionHostText = Get-Content -LiteralPath $executionHostPath -Raw
+$adapterPath = Join-Path $PSScriptRoot '..\Examples\WhisperDesktop\EngineJobExecutionServicesAdapter.h'
+$adapterText = Get-Content -LiteralPath $adapterPath -Raw
+foreach ($requiredText in @('classicCudaEngineRoot', 'ggufCudaEngineRoot')) {
+    if ($runtimeProbeText -notmatch [regex]::Escape($requiredText)) {
+        throw "The runtime probe is missing external CUDA engine-root support: $requiredText"
+    }
+}
+foreach ($requiredText in @(
+    'configuration.classicCudaEngineRoot',
+    'configuration.ggufCudaEngineRoot',
+    'request.cudaEngineRoot = configuration_.classicCudaEngineRoot',
+    'request.cudaEngineRoot = configuration_.ggufCudaEngineRoot'
+)) {
+    if (($executionHostText + $adapterText) -notmatch [regex]::Escape($requiredText)) {
+        throw "The runtime probe/execution adapter is missing selected external CUDA engine routing: $requiredText"
+    }
+}
+$classicHostPath = Join-Path $PSScriptRoot '..\Examples\WhisperDesktop\CudaExecutionHost.h'
+$ggufHostPath = Join-Path $PSScriptRoot '..\Examples\WhisperDesktop\TranscribeCudaExecutionHost.h'
+foreach ($hostPath in @($classicHostPath, $ggufHostPath)) {
+    $hostText = Get-Content -LiteralPath $hostPath -Raw
+    if ($hostText -notmatch 'request\.cudaEngineRoot' -or
+        $hostText -notmatch 'WindowsEngineBinaryLocator::findInDirectories' -or
+        $hostText -notmatch 'CudaRuntimeResolver::scan') {
+        throw "CUDA execution host does not resolve and authenticate its external engine/runtime roots: $hostPath"
+    }
+}
+$classicBuilderPath = Join-Path $PSScriptRoot '..\scripts\build-whisper-cuda-cli.ps1'
+$classicBuilderText = Get-Content -LiteralPath $classicBuilderPath -Raw
+foreach ($requiredText in @(
+    "`$expectedCommit = '96ec4d9823e9d0211944172da35f9f29134af990'",
+    "`$expectedGgmlTree = '95cd75075ba54801c6e80258f78719fa594fd18c'",
+    "'--target', 'whisper-cli'",
+    "Engine = 'whisper.cpp'",
+    'BuildDirectory = $buildPath',
+    'RuntimeRoot = $runtimePath',
+    'Get-CudaRuntimeDllInventory -Root $runtimePath',
+    'WriteCudaBackendManifest.ps1'
+)) {
+    if ($classicBuilderText -notmatch [regex]::Escape($requiredText)) {
+        throw "The classic whisper.cpp CUDA builder is missing its authenticated offline build contract: $requiredText"
+    }
+}
+if ($classicBuilderText -match 'Invoke-WebRequest|Start-BitsTransfer|git\s+clone|cmake\s+-S') {
+    throw 'The classic CUDA builder must not download or configure/fetch external dependencies.'
+}
+$cudaWorkflowPath = Join-Path $PSScriptRoot '..\.github\workflows\cuda-engine-build.yml'
+$cudaWorkflowText = Get-Content -LiteralPath $cudaWorkflowPath -Raw
+foreach ($requiredText in @(
+    'runs-on: windows-2022',
+    'repository: ggml-org/whisper.cpp',
+    'repository: handy-computer/transcribe.cpp',
+    '96ec4d9823e9d0211944172da35f9f29134af990',
+    'fcdf11ce393741db1bf7a84c9d3b6d74c6684866',
+    'cuda: ''12.4.1''',
+    'toolset: ''14.38''',
+    'Microsoft.VisualStudio.Component.VC.14.38.17.8.x86.x64',
+    "CMAKE_PIN: '3.31.6'",
+    "NINJA_PIN: '1.13.2'",
+    'FETCHCONTENT_FULLY_DISCONNECTED=ON',
+    'GGML_VULKAN=OFF',
+    'CMAKE_CUDA_ARCHITECTURES=86',
+    'GGML_CUDA_COMPRESSION_MODE=none',
+    '6478edc9fba3c0be3b7c8b53a657624175b61a10acbc3680ec4507f70f855246',
+    'ggml-vulkan.dll',
+    '-SkipCudaDeviceProbe',
+    'WhisperDesktop-classic-whisper-cuda-x64',
+    'WhisperDesktop-transcribe-cuda-x64',
+    'gpu_execution_tested = $false'
+)) {
+    if ($cudaWorkflowText -notmatch [regex]::Escape($requiredText)) {
+        throw "The hosted CUDA workflow is missing its pinned remote-build contract: $requiredText"
+    }
+}
+if ($cudaWorkflowText -match 'allow-unsupported-compiler|toolset:\s*''14\.44''') {
+    throw 'The hosted CUDA workflow must use the documented CUDA-compatible MSVC toolset rather than bypassing NVCC host-compiler validation.'
+}
+if ($cudaWorkflowText -match '(?i)C:\\\\Users\\\\|silero_vad\.onnx.{0,80}(Invoke-WebRequest|curl)|(?:Invoke-WebRequest|curl).{0,80}(silero_vad|\.gguf|\.bin)') {
+    throw 'The remote CUDA build workflow must not access user-local paths or download model/VAD assets.'
 }
 Write-Output 'External CUDA manifest-builder wiring checks passed.'
 

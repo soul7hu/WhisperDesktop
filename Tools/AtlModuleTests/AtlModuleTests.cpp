@@ -1540,6 +1540,30 @@ void testWavChunk( const TempDirectory& temp )
 		CHECK( !validateManifest( dynamicPlugin, CudaRuntimeResolver::classicWhisperBuildSpec() ) );
 		CHECK( !CudaRuntimeResolver::parseMinimumRuntimeVersion( "12.3", minimumRuntime ) );
 		CHECK( CudaRuntimeResolver::parseMinimumRuntimeVersion( "12.9", minimumRuntime ) );
+		// If this Windows account permits unprivileged file symlinks, prove that
+		// neither the executable nor its manifest may be authenticated through a
+		// reparse-point indirection. The test remains portable when symlink policy
+		// is disabled by the host.
+		const std::wstring manifestTarget = appDirectory + L"\\cuda-manifest-target.txt";
+		CHECK( writeFile( manifestTarget, dynamicManifest ) );
+		DeleteFileW( manifestPath.c_str() );
+		if( CreateSymbolicLinkW( manifestPath.c_str(), manifestTarget.c_str(), 0x2 ) )
+		{
+			CHECK( !validateManifest( L"", CudaRuntimeResolver::classicWhisperBuildSpec() ) );
+			CHECK( reason.find( L"reparse point" ) != std::wstring::npos );
+			DeleteFileW( manifestPath.c_str() );
+		}
+		DeleteFileW( manifestTarget.c_str() );
+		const std::wstring executableTarget = appDirectory + L"\\whisper-cli-target.exe";
+		CHECK( MoveFileW( manifestExe.c_str(), executableTarget.c_str() ) != FALSE );
+		if( CreateSymbolicLinkW( manifestExe.c_str(), executableTarget.c_str(), 0x2 ) )
+		{
+			CHECK( writeFile( manifestPath, dynamicManifest ) );
+			CHECK( !validateManifest( L"", CudaRuntimeResolver::classicWhisperBuildSpec() ) );
+			CHECK( reason.find( L"executable" ) != std::wstring::npos );
+			DeleteFileW( manifestExe.c_str() );
+		}
+		CHECK( MoveFileW( executableTarget.c_str(), manifestExe.c_str() ) != FALSE );
 		DeleteFileW( manifestPath.c_str() );
 		DeleteFileW( manifestExe.c_str() );
 		RemoveDirectoryW( appDirectory.c_str() );
@@ -3249,8 +3273,22 @@ void testEngineJobRuntimeProbe( const TempDirectory& temp )
 	configuration.useVulkan = false;
 	configuration.engineChoice = EngineChoice::WhisperCppCuda;
 	CHECK( EngineJobRuntimeProbe::requestsExternalEngine( configuration ) );
+	probedFamilies.clear();probedBackends.clear();
+	detectedFormat = ModelFormat::ClassicGgml;
+	const auto classicCuda = EngineJobRuntimeProbe::probe( configuration, true, durationTicks, services );
+	CHECK( !classicCuda.facts.hasClassicCuda && !classicCuda.facts.hasGgufCuda );
+	CHECK( classicCuda.vulkanSkipReason == L"classic engine manifest mismatch" );
+	CHECK( probedFamilies.size() == 1 && probedFamilies[0] == EngineBackend::EngineFamily::WhisperCpp );
+	CHECK( probedBackends.size() == 1 && probedBackends[0] == EngineBackend::ComputeBackend::Cuda );
 	configuration.engineChoice = EngineChoice::TranscribeCppCuda;
 	CHECK( EngineJobRuntimeProbe::requestsExternalEngine( configuration ) );
+	probedFamilies.clear();probedBackends.clear();
+	detectedFormat = ModelFormat::Gguf;
+	const auto ggufCuda = EngineJobRuntimeProbe::probe( configuration, true, durationTicks, services );
+	CHECK( !ggufCuda.facts.hasClassicCuda && !ggufCuda.facts.hasGgufCuda );
+	CHECK( ggufCuda.vulkanSkipReason == L"GGUF engine manifest mismatch" );
+	CHECK( probedFamilies.size() == 1 && probedFamilies[0] == EngineBackend::EngineFamily::TranscribeCpp );
+	CHECK( probedBackends.size() == 1 && probedBackends[0] == EngineBackend::ComputeBackend::Cuda );
 }
 
 

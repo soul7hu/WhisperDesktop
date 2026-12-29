@@ -129,6 +129,8 @@ namespace WhisperDesktop
 		// Preserve the historical settings key; its value is a CUDA runtime DLL
 		// folder, not a requirement for a full Toolkit installation.
 		configuration.cudaRuntimeRoot = asWide( appState.stringLoad( L"cudaToolkitRoot" ) );
+		configuration.classicCudaEngineRoot = asWide( appState.stringLoad( L"whisperCppCudaEngineRoot" ) );
+		configuration.ggufCudaEngineRoot = asWide( appState.stringLoad( L"transcribeCppCudaEngineRoot" ) );
 				// The Vulkan model session restores through AppState::reloadModel().
 				// Keep that source synchronized with the exact canonical path that
 				// passed validation, not the stale registry path.

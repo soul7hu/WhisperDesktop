@@ -1,10 +1,27 @@
 # WhisperDesktop — current testing status
 
-Last reconciled: 2026-12-29 — source base `5ccc9b44d58134bcf476a06149ef67384f8ca156`, handoff update `be1eb8a99b46ba4c80fdaa59ac64fe9df1de7ba4`, and expanded CUDA runtime-family rejection `c16f78959cf687aa5bd0934a8c68665c2aadd9ac` are published; CUDA inference remains unaccepted.
+## Remote Windows CUDA build lane — pending hosted CI
+
+Current source base: `7be9ee2c6f50253c4b47a0c3a5ce89f3bf48f21b` on `soul7hu/WhisperDesktop:test/reliability-patches`. The new candidate adds `.github/workflows/cuda-engine-build.yml` with two hosted `windows-2022` jobs. It has not yet been pushed or run; no new CLI, manifest, workflow run, job outcome, artifact ID or artifact hash is claimed.
+
+Pinned source requirements:
+
+- Classic whisper.cpp v1.9.6: `ggml-org/whisper.cpp` commit `96ec4d9823e9d0211944172da35f9f29134af990`; GGML tree `95cd75075ba54801c6e80258f78719fa594fd18c`.
+- transcribe.cpp v0.6.0: `handy-computer/transcribe.cpp` commit `fcdf11ce393741db1bf7a84c9d3b6d74c6684866`; GGML tree `ecd3d8ca0a60305f2be05597782071fdac5850eb`.
+- Official transcribe Windows CUDA bundle: 260,549,781 bytes; SHA-256 `6478edc9fba3c0be3b7c8b53a657624175b61a10acbc3680ec4507f70f855246`. Remote extraction is selective and omits `ggml-vulkan.dll`; the upstream contract's `backends=cuda,vulkan,cpu` remains distinct from the chosen `staged_backends=cpu,cuda` subset.
+
+Build contract: classic installs the CUDA-12.4-supported MSVC 14.38 side-by-side component on the hosted VS 2022 runner, then pins CMake 3.31.6, Ninja 1.13.2 and CUDA Toolkit 12.4.1; it builds dynamic CUDA with `GGML_VULKAN=OFF`, shared CUDA runtime and SM 8.6. transcribe compiles the pinned CLI sources against the official prebuilt native DLL bundle and uses the CUDA 12.4 runtime for dependency-closure/manifest validation. Its hosted job passes `-SkipCudaDeviceProbe`; this skips physical device initialization only and is not GPU execution evidence. Expected artifacts are `WhisperDesktop-classic-whisper-cuda-x64` and `WhisperDesktop-transcribe-cuda-x64`. Neither should contain model weights, Silero VAD, CUDA runtime DLLs, Vulkan plugins or toolchains.
+
+Local validation completed: PowerShell parsing of both builders, manifest writer, runtime module and test scripts; `Tools/TestCudaRuntimeVersion.ps1` against the existing CUDA 12.4 runtime; `Tools/TestTranscribeCudaRuntime.ps1` against the preserved official bundle/runtime (native init result 0, CPU+RTX 3050 Ti device count 2); selective extraction test confirming the Vulkan plugin remains excluded; `git diff --check`; `git diff --cached --check`. No YAML parser/actionlint is installed locally. No Visual Studio, C++ tools, CUDA toolkit, source checkout, package, runtime or artifact was installed/downloaded on the user's PC; existing local assets remain untouched.
+
+Hosted build success must be established from individual job logs and independently inspected artifacts. A hosted Windows runner has no guaranteed NVIDIA GPU, so successful compilation, PE/import validation, `--help` and manifests do not prove GPU execution. Final acceptance requires real classic GGML `.bin` CUDA inference and transcribe.cpp GGUF CUDA inference on the RTX 3050 Ti. Explicit CUDA must remain fail-closed without silent CPU/Vulkan fallback.
+
+## Historical pre-remote-build testing snapshot — 2026-12-29
+
+Last reconciled before the remote build workflow: authoritative GitHub/local branch HEAD `7be9ee2c6f50253c4b47a0c3a5ce89f3bf48f21b`; external CUDA discovery and local manifest/runtime hardening were present; CUDA inference remained unaccepted.
 Repository: soul7hu/WhisperDesktop
 Branch: test/reliability-patches
-Current ancestry: Patch 152 `39348e115d75570fa09b79fb5f1b2cc1b2e60df5` → Patch 153 `b7af590463cbeb5cda5ef4e0321dbf25a4df6e67` → Patch 154 `42b3b753b46700acbc5240f8eeae5de8bb3b066d` → exact NativeRoot DLL-set validation `c43921ca15ef2af6c2f69a49d0fc8a7283797449` → external-only app package corrections `276354aed6239ad2525f25628640ed7e711c3296`, `88b23faa17b739a8d01095e3def2fa6617bb7810`, `5ccc9b44d58134bcf476a06149ef67384f8ca156`, `c16f78959cf687aa5bd0934a8c68665c2aadd9ac`.
-No Actions workflow was triggered for these new commits. The new DLL-set PowerShell tests and release ZIP verifier changes are source-reviewed but not executed. No CI artifacts or binaries were downloaded.
+The pre-sync local HEAD `42b3b753b46700acbc5240f8eeae5de8bb3b066d` is the exact ancestor of the GitHub branch tip (`21 ahead, 0 behind`). Local branch was fast-forwarded to `7be9ee2c6f50253c4b47a0c3a5ce89f3bf48f21b` without reset/rebase. Original Patch 155 is retained in `.scratch\patch155-manifest-builder-atomic.patch` and `stash@{0}`; current implementation and documentation edits are uncommitted. No workflow was triggered during this continuation. No CI artifacts or packages were downloaded locally.
 
 ## User-confirmed CUDA deployment rule
 
@@ -17,20 +34,34 @@ Do not bundle CUDA executables, `ggml-cuda.dll`, GGML/transcribe native companio
 - `88b23faa17b739a8d01095e3def2fa6617bb7810`: corrected release ZIP entry path normalization.
 - `5ccc9b44d58134bcf476a06149ef67384f8ca156`: release ZIP now rejects all GGML/transcribe native DLLs and CUDA payload directories; `c16f789` extends the denylist to cuDNN, cuFFT, cuRAND, cuSOLVER, cuSPARSE, NPP, NVRTC, NVJitLink, NVTX, NVJPEG, NVBLAS and related CUDA DLL families.
 
-## External CUDA engine-root integration remains pending
+## External CUDA engine-root integration — source implementation present, acceptance pending
 
-The existing CUDA options dialog stores `cudaToolkitRoot` and uses it only for runtime DLL discovery. `TranscribeDlg::findCudaEngine` and `findTranscribeCudaEngine` still search the application directory, and `EngineBinaryIdentity` still points at packaged CUDA subdirectories. Thus the no-CUDA-payload release policy is now enforced, but external executable discovery is not yet connected. The next implementation must add an external engine-root contract and update the locator, runtime probe, UI/settings, manifest verification, builders and tests as one slice.
+Commits `29098a58` through `de0bd4d3` add separate external engine-root settings, classic/transcribe CUDA engine identities, locator routing, job/readiness probe routing, options UI folder selection and portable discovery tests. Local hardening now wires both roots into GUI and headless configuration, rejects reparse-point engine/runtime roots and executable/manifest files, uses bounded recursive runtime inventory, and avoids hashing unrelated engines for explicit CUDA selections. Both execution hosts validate the sidecar and exact dependency closure. Source implementation is traced; C++/ATL tests are added but not executable locally.
 
 ## Workflow safety
 
-No workflow was run for these commits; they include `[skip ci]`. Build Examples has package/dependency restoration and the Reliability workflow retains a Silero VAD download path. Do not trigger either until all download paths are reconciled with the user's no-download restriction. Historical run #628 on Patch 152 remains a successful older-SHA build, not validation of these changes. The pinned transcribe CUDA CLI run #2 failed before compile because nested PowerShell did not recognize `Get-FileHash`; do not reinterpret that as a compiler or inference failure.
+Intermediate commits without `[skip ci]` unintentionally triggered seven Build Examples runs: `52480974694`, `52481038061`, `52481173345`, `52481238847`, `52481266492`, `52481371804`, and `52481456941`. The first three failed app compilation while CUDA identity mappings were being corrected; the next two compiled the app but failed portable tests on stale expectations. Runs `52481371804` (SHA `78899b3b`) and `52481456941` (SHA `de0bd4d3`) passed the full job, including app build, portable tests, PowerShell tests, ATL, Vulkan smoke tests and packaging. These validate the discovery integration through `de0bd4d3`, not the later manifest-builder commit `7be9ee2` or local edits. The runner restored WebView2/NuGet/ONNX SDK dependencies; no Silero model was downloaded. No workflow was triggered during this continuation; no run exists for `7be9ee2`. Do not dispatch Build Examples or Reliability: the former restores dependencies and the latter retains a Silero VAD download path.
+
+| Build Examples run | Exact commit | Outcome |
+|---|---|---|
+| `52480974694` | `29098a58d0d16a94f76d7552cb5c386a02dd6ccf` | App compile failed during initial CUDA identity integration |
+| `52481038061` | `bc92d9cfcde4f67ef93d8d6eeeecc383c9473270` | App compile failed during external-root routing integration |
+| `52481173345` | `ec8f92ef4f0f91c04a68fdfbb8df342d9e35a6f7` | App compile failed during settings integration |
+| `52481238847` | `e1211b18d92d1cb86bec4dbd41db1b89022fd9d2` | App compiled; portable regression tests failed |
+| `52481266492` | `e688cada4c6a845489774b4c0617b5c062cfa77a` | App compiled; portable regression tests failed |
+| `52481371804` | `78899b3b94f1f1a87d445c835a4ddf502526e3c6` | Full Build Examples job passed |
+| `52481456941` | `de0bd4d364e23c169783e5f5f83172ca054e091f` | Full Build Examples job passed |
+
+The authoritative current commit `7be9ee2c6f50253c4b47a0c3a5ce89f3bf48f21b` has no associated push workflow run. The local uncommitted changes have not been published or tested by CI.
 
 ## CUDA acceptance remains pending
 
-- Native transcribe.cpp v0.6.0 CUDA initialization and RTX 3050 Ti enumeration were previously reported locally; this is not GGUF inference evidence.
+- `Tools/TestTranscribeCudaRuntime.ps1` was executed locally against the existing NativeRoot and CUDA 12.4 folder. It validated the five pinned native DLL hashes, the full current native DLL import closure, and the runtime allowlist; loaded `transcribe.dll` v0.6.0 / commit `fcdf11c`; initialized CUDA successfully (`0`); loaded `ggml-cuda.dll`; and enumerated CPU plus RTX 3050 Ti (SM 8.6, 4095 MiB). This is backend initialization/device enumeration, not GGUF inference.
 - Classic whisper.cpp CUDA/GGML `.bin` has no accepted exact-source executable/inference result.
 - transcribe.cpp CUDA/GGUF has no accepted exact-source CLI/inference result.
-- Native C++/ATL compilation, new PowerShell test execution, and the changed release ZIP verifier remain pending because the workspace tunnel was unavailable in this session. No local machine state is claimed.
+- Passed locally after reconciliation: `Tools/TestCudaRuntimeVersion.ps1` both without RuntimeRoot and with the existing CUDA 12.4 folder; `Tools/TestCudaNativeBundleContract.ps1` including expected-set and three negative fixtures; bounded recursive runtime inventory tests (nested Toolkit `bin`, duplicate basenames, junction skip and depth rejection); actual no-overwrite `File.Move` fixture; builder/writer/GUI/headless/readiness/host source-wiring assertions; PowerShell parser checks for both builders, writer, runtime module and test scripts; and `git diff --check`.
+- Not run: native C++ compilation, portable C++ executable, ATL executable, either CUDA CLI build, real manifest generation from a built CLI, CLI `--help`, or GGUF/classic `.bin` inference. No MSVC/ATL, CMake, Clang, GCC or NVCC toolchain is installed, and exact pinned whisper.cpp v1.9.6 / transcribe.cpp v0.6.0 source checkouts are absent. No dependencies were installed or downloaded.
+- Workspace cleanup removed 88 obsolete Patch 137–156 scratch snapshots/reports/diffs, two superseded untracked patch helper scripts, and `scripts/__pycache__`. The tracked `.scratch/port_fix.py` and `.scratch/strip_ws.py` project helpers were preserved. Patch 158 is the current recovery patch; the approved transcribe CUDA archive and extracted native bundle remain untouched. No model files were deleted; the preserved NativeRoot contains no model weights.
 - The five approved variants remain Built-in Whisper/DirectCompute; classic whisper.cpp Vulkan/GGML; transcribe.cpp Vulkan/GGUF; classic whisper.cpp CUDA/GGML; transcribe.cpp CUDA/GGUF. AutoVulkan is a selection policy, not another variant.
 
 ## Historical Patch 152 testing snapshot (superseded by this current summary)

@@ -87,6 +87,69 @@ function Test-CudaRuntimeVersionAtLeast {
         ($Actual.Major -eq $Required.Major -and $Actual.Minor -ge $Required.Minor)
 }
 
+function Get-CudaRuntimeDllInventory {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [ValidateNotNullOrEmpty()]
+        [string] $Root
+    )
+
+    $rootPath = [IO.Path]::GetFullPath($Root)
+    $rootItem = Get-Item -LiteralPath $rootPath -Force -ErrorAction Stop
+    if (-not $rootItem.PSIsContainer -or
+        ($rootItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw 'The selected CUDA runtime root must be an existing regular directory, not a reparse point.'
+    }
+
+    # Match CudaRuntimeResolver::selectRuntimeDirectory: prefer direct DLLs;
+    # otherwise use the conventional Toolkit bin folder when present.
+    $scanRoot = $rootPath
+    $directDlls = @(Get-ChildItem -LiteralPath $rootPath -Filter '*.dll' -File -Force -ErrorAction Stop |
+        Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0 })
+    if ($directDlls.Count -eq 0) {
+        $toolkitBin = Join-Path $rootPath 'bin'
+        if (Test-Path -LiteralPath $toolkitBin -PathType Container) {
+            $binItem = Get-Item -LiteralPath $toolkitBin -Force -ErrorAction Stop
+            if (($binItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                throw 'The selected CUDA Toolkit bin directory is a reparse point and cannot be scanned safely.'
+            }
+            $scanRoot = $toolkitBin
+        }
+    }
+
+    $pending = [System.Collections.Generic.Stack[object]]::new()
+    $pending.Push([pscustomobject]@{ Path = $scanRoot; Depth = 0 })
+    $files = [System.Collections.Generic.List[object]]::new()
+    $fileCount = 0
+    while ($pending.Count -gt 0) {
+        $directory = $pending.Pop()
+        if ($directory.Depth -gt 10) {
+            throw 'The selected CUDA runtime folder exceeds the safe recursion depth limit (10).'
+        }
+        $entries = Get-ChildItem -LiteralPath $directory.Path -Force -ErrorAction Stop
+        foreach ($entry in $entries) {
+            # Never follow junctions/symlinks. The native resolver applies the
+            # same rule and scans only ordinary directories/files.
+            if (($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+            if ($entry.PSIsContainer) {
+                if ($entry.Name -ieq '.whisperdesktop-runtime-stage') { continue }
+                if (($directory.Depth + 1) -gt 10) {
+                    throw 'The selected CUDA runtime folder exceeds the safe recursion depth limit (10).'
+                }
+                $pending.Push([pscustomobject]@{ Path = $entry.FullName; Depth = $directory.Depth + 1 })
+                continue
+            }
+            $fileCount++
+            if ($fileCount -gt 32768) {
+                throw 'The selected CUDA runtime folder exceeds the safe file-count limit (32768).'
+            }
+            if ($entry.Extension -ieq '.dll') { $files.Add($entry) }
+        }
+    }
+    return $files.ToArray()
+}
+
 function Test-CudaPe64File {
     [CmdletBinding()]
     param(
@@ -296,4 +359,4 @@ function Get-CudaPeImports {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-CudaRuntimeVersion, Test-CudaSafeDllName, Get-CudaRuntimeVersionFromFile, Test-CudaRuntimeVersionAtLeast, Test-CudaPe64File, Get-CudaPeImports
+Export-ModuleMember -Function ConvertTo-CudaRuntimeVersion, Test-CudaSafeDllName, Get-CudaRuntimeVersionFromFile, Test-CudaRuntimeVersionAtLeast, Get-CudaRuntimeDllInventory, Test-CudaPe64File, Get-CudaPeImports

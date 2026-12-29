@@ -300,27 +300,31 @@ namespace
 				if( !cudaRoot.IsEmpty() )
 				{
 					const DWORD attributes = GetFileAttributesW( cudaRoot );
-					if( attributes == INVALID_FILE_ATTRIBUTES || ( attributes & FILE_ATTRIBUTE_DIRECTORY ) == 0 )
+					if( attributes == INVALID_FILE_ATTRIBUTES ||
+						( attributes & FILE_ATTRIBUTE_DIRECTORY ) == 0 ||
+						( attributes & FILE_ATTRIBUTE_REPARSE_POINT ) != 0 )
 					{
-						::MessageBoxW( m_hWnd, L"Choose an existing folder containing CUDA runtime DLLs or a CUDA Toolkit root.",
+						::MessageBoxW( m_hWnd, L"Choose an existing regular folder containing CUDA runtime DLLs or a CUDA Toolkit root (reparse points are not accepted).",
 							L"Invalid CUDA runtime folder", MB_OK | MB_ICONWARNING );
 						return 0;
 					}
 				}
-				appState.stringStore( L"cudaToolkitRoot", cudaRoot );
 				::GetDlgItemTextW( m_hWnd, IDC_CUDA_ENGINE_PATH, cudaEngineRoot.GetBuffer( 32768 ), 32768 );
 				cudaEngineRoot.ReleaseBuffer();
 				cudaEngineRoot.Trim();
 				if( !cudaEngineRoot.IsEmpty() )
 				{
 					const DWORD attributes = GetFileAttributesW( cudaEngineRoot );
-					if( attributes == INVALID_FILE_ATTRIBUTES || ( attributes & FILE_ATTRIBUTE_DIRECTORY ) == 0 )
+					if( attributes == INVALID_FILE_ATTRIBUTES ||
+						( attributes & FILE_ATTRIBUTE_DIRECTORY ) == 0 ||
+						( attributes & FILE_ATTRIBUTE_REPARSE_POINT ) != 0 )
 					{
-						::MessageBoxW( m_hWnd, L"Choose an existing folder containing the selected CUDA engine executable and cuda-backend.manifest.",
+						::MessageBoxW( m_hWnd, L"Choose an existing regular folder containing the selected CUDA engine executable and cuda-backend.manifest (reparse points are not accepted).",
 							L"Invalid CUDA engine folder", MB_OK | MB_ICONWARNING );
 						return 0;
 					}
 				}
+				appState.stringStore( L"cudaToolkitRoot", cudaRoot );
 				appState.stringStore( engineRootKey(), cudaEngineRoot );
 			}
 			EndDialog( IDOK );
@@ -814,6 +818,7 @@ static bool findCudaEngine( CString& exePath, CString* verificationReason, AppSt
 
 static bool findTranscribeCudaEngine( CString& exePath, CString* verificationReason, AppState& state )
 {
+	if( verificationReason != nullptr ) verificationReason->Empty();
 	CString directory;
 	if( !getApplicationDirectory( directory ) ) return false;
 	std::wstring resolvedPath;
@@ -1528,8 +1533,8 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, 
 						: findCudaEngine( executable, &verificationReason, appState );
 				if( !engineReadinessProbeAvailable )
 					engineReadinessProbeReason = verificationReason.IsEmpty()
-						? ( gguf ? L"Expected gguf-cuda\\transcribe-cli.exe beside WhisperDesktop.exe; CUDA runtime readiness is not yet verified."
-							: L"Expected cuda\\whisper-cli.exe beside WhisperDesktop.exe; CUDA runtime readiness is not yet verified." )
+						? ( gguf ? L"Select an external folder containing transcribe-cli.exe and its authenticated cuda-backend.manifest; CUDA runtime readiness is not yet verified."
+							: L"Select an external folder containing whisper-cli.exe and its authenticated cuda-backend.manifest; CUDA runtime readiness is not yet verified." )
 						: (LPCTSTR)verificationReason;
 				invalidateTranscribeDeviceProbe();
 			}

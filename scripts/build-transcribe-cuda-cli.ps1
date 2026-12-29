@@ -9,11 +9,14 @@ param(
     [string]$NativeRoot,
     [Parameter(Mandatory = $true)]
     [ValidateNotNullOrEmpty()]
-    [string]$RuntimeRoot
+    [string]$RuntimeRoot,
+    [switch]$SkipCudaDeviceProbe
 )
 
 $ErrorActionPreference = 'Stop'
-if ([string]::IsNullOrWhiteSpace($RuntimeRoot)) { throw 'RuntimeRoot must identify the existing CUDA runtime folder used to generate the external engine manifest.' }
+if ([string]::IsNullOrWhiteSpace($RuntimeRoot) -or -not (Test-Path -LiteralPath $RuntimeRoot -PathType Container)) {
+    throw 'RuntimeRoot must identify an existing CUDA runtime folder used to generate the external engine manifest.'
+}
 Import-Module Microsoft.PowerShell.Utility -Force
 Import-Module (Join-Path $PSScriptRoot '..\Tools\CudaRuntimeVersion.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot '..\Tools\CudaNativeBundleContract.psm1') -Force
@@ -64,6 +67,10 @@ function Get-ExportNames {
 }
 
 $SourceRoot = (Resolve-Path -LiteralPath $SourceRoot).Path
+$sourceRootItem = Get-Item -LiteralPath $SourceRoot -Force
+if (-not $sourceRootItem.PSIsContainer -or ($sourceRootItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+    throw 'The pinned transcribe.cpp source root must be a regular directory, not a reparse point.'
+}
 if (-not (Test-Path -LiteralPath (Join-Path $SourceRoot 'examples\cli\main.cpp') -PathType Leaf)) { throw "Not a transcribe.cpp source checkout: $SourceRoot" }
 $sourceCommit = (& git -C $SourceRoot rev-parse HEAD).Trim().ToLowerInvariant()
 if ($LASTEXITCODE -ne 0 -or $sourceCommit -ne $expectedCommit) { throw "Unexpected transcribe.cpp source commit: $sourceCommit" }
@@ -186,8 +193,9 @@ if (-not [string]::IsNullOrWhiteSpace($RuntimeRoot)) {
         throw 'RuntimeRoot must be a regular directory, not a reparse point.'
     }
     $runtimeDlls = @{}
+    $runtimeInventory = @(Get-CudaRuntimeDllInventory -Root $RuntimeRoot)
     foreach ($name in @('cudart64_12.dll','cublas64_12.dll','cublasLt64_12.dll')) {
-        $matches = @(Get-ChildItem -LiteralPath $RuntimeRoot -Filter $name -File -Recurse -ErrorAction SilentlyContinue)
+        $matches = @($runtimeInventory | Where-Object { $_.Name -ieq $name })
         if ($matches.Count -ne 1) { throw "Expected exactly one existing $name under RuntimeRoot; found $($matches.Count)." }
         if (($matches[0].Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
             throw "CUDA runtime DLL must not be a reparse point: $($matches[0].FullName)"
@@ -216,7 +224,7 @@ try {
         if ($entry[0] -eq 'transcribe_version' -and $value -ne '0.6.0') { throw "Native DLL reports unexpected version: $value" }
         if ($entry[0] -eq 'transcribe_version_commit' -and -not $expectedCommit.StartsWith($value, [StringComparison]::OrdinalIgnoreCase)) { throw "Native DLL reports unexpected source commit: $value" }
     }
-    if (-not [string]::IsNullOrWhiteSpace($RuntimeRoot)) {
+    if (-not [string]::IsNullOrWhiteSpace($RuntimeRoot) -and -not $SkipCudaDeviceProbe) {
         $initProc = [TranscribeBuildProbe]::GetProcAddress($loaded, 'transcribe_init_backends_default')
         $countProc = [TranscribeBuildProbe]::GetProcAddress($loaded, 'transcribe_device_count')
         if ($initProc -eq [IntPtr]::Zero -or $countProc -eq [IntPtr]::Zero) { throw 'Native DLL is missing CUDA backend initialization/device-count exports.' }
@@ -227,6 +235,9 @@ try {
         $deviceCount = $count.Invoke()
         if ($deviceCount -lt 2) { throw "Expected CPU plus at least one CUDA device; transcribe_device_count returned $deviceCount." }
         Write-Host "Local CUDA runtime initialization succeeded; transcribe_device_count=$deviceCount."
+    }
+    elseif ($SkipCudaDeviceProbe) {
+        Write-Host 'CUDA device initialization was intentionally skipped: this build runner has no guaranteed NVIDIA GPU. Static PE imports, DLL identity, runtime closure, and CLI linkage are still validated.'
     }
 }
 finally { if ($loaded -ne [IntPtr]::Zero) { [void][TranscribeBuildProbe]::FreeLibrary($loaded) } }
@@ -367,14 +378,18 @@ if ((Test-Path -LiteralPath $nativeCliPath) -or
     (Test-Path -LiteralPath $nativeManifestPath)) {
     throw 'A native CLI, build-info or CUDA manifest destination already exists; refusing to overwrite it.'
 }
+$nativeCliPublished = $false
+$nativeBuildInfoPublished = $false
 [IO.File]::Move($cliPath, $nativeCliPath)
+$nativeCliPublished = $true
 try {
     [IO.File]::Move($buildInfoPath, $nativeBuildInfoPath)
+    $nativeBuildInfoPublished = $true
 }
 catch {
     $publishError = $_.Exception.Message
     try {
-        if ((Test-Path -LiteralPath $nativeCliPath -PathType Leaf) -and
+        if ($nativeCliPublished -and (Test-Path -LiteralPath $nativeCliPath -PathType Leaf) -and
             (Get-FileHash -LiteralPath $nativeCliPath -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $dllHashes['transcribe-cli.exe']) {
             [IO.File]::Delete($nativeCliPath)
         }
@@ -410,22 +425,11 @@ try {
 catch {
     $manifestError = $_.Exception.Message
     try {
-        if (Test-Path -LiteralPath $nativeManifestPath -PathType Leaf) {
-            $manifestFields = @{}
-            foreach ($line in (Get-Content -LiteralPath $nativeManifestPath)) {
-                $separator = $line.IndexOf('=')
-                if ($separator -gt 0) { $manifestFields[$line.Substring(0, $separator)] = $line.Substring($separator + 1) }
-            }
-            if ($manifestFields['engine'] -eq 'transcribe.cpp' -and
-                $manifestFields['executable_sha256'] -eq $dllHashes['transcribe-cli.exe']) {
-                [IO.File]::Delete($nativeManifestPath)
-            }
-        }
-        if ((Test-Path -LiteralPath $nativeBuildInfoPath -PathType Leaf) -and
+        if ($nativeBuildInfoPublished -and (Test-Path -LiteralPath $nativeBuildInfoPath -PathType Leaf) -and
             (Get-FileHash -LiteralPath $nativeBuildInfoPath -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $buildInfoHash) {
             [IO.File]::Delete($nativeBuildInfoPath)
         }
-        if ((Test-Path -LiteralPath $nativeCliPath -PathType Leaf) -and
+        if ($nativeCliPublished -and (Test-Path -LiteralPath $nativeCliPath -PathType Leaf) -and
             (Get-FileHash -LiteralPath $nativeCliPath -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $dllHashes['transcribe-cli.exe']) {
             [IO.File]::Delete($nativeCliPath)
         }

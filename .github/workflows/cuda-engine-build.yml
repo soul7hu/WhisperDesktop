@@ -1,0 +1,581 @@
+name: External Windows CUDA engines
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ test/reliability-patches ]
+    paths:
+      - '.github/workflows/cuda-engine-build.yml'
+      - 'scripts/build-whisper-cuda-cli.ps1'
+      - 'scripts/build-transcribe-cuda-cli.ps1'
+      - 'Tools/CudaRuntimeVersion.psm1'
+      - 'Tools/CudaNativeBundleContract.psm1'
+      - 'Tools/WriteCudaBackendManifest.ps1'
+      - 'Tools/TestCudaRuntimeVersion.ps1'
+      - 'Examples/WhisperDesktop/CudaRuntimeResolver.h'
+      - 'Examples/WhisperDesktop/EngineJobRuntimeProbe.h'
+      - 'Examples/WhisperDesktop/CudaExecutionHost.h'
+      - 'Examples/WhisperDesktop/TranscribeCudaExecutionHost.h'
+      - 'Examples/WhisperDesktop/TranscribeDlg.cpp'
+      - 'Examples/WhisperDesktop/HeadlessCommandLineHost.h'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: external-windows-cuda-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  WHISPER_CPP_COMMIT: 96ec4d9823e9d0211944172da35f9f29134af990
+  WHISPER_CPP_GGML_TREE: 95cd75075ba54801c6e80258f78719fa594fd18c
+  TRANSCRIBE_CPP_COMMIT: fcdf11ce393741db1bf7a84c9d3b6d74c6684866
+  TRANSCRIBE_CPP_GGML_TREE: ecd3d8ca0a60305f2be05597782071fdac5850eb
+  CUDA_TOOLKIT_VERSION: 12.4.1
+  CUDA_ARCHITECTURES: '86'
+  MSVC_TOOLSET_VERSION: '14.38'
+  CMAKE_PIN: '3.31.6'
+  NINJA_PIN: '1.13.2'
+  CONFIGURATION: Release
+
+jobs:
+  classic-whisper-cuda:
+    name: Build pinned whisper.cpp v1.9.6 CUDA / GGML bin
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - name: Checkout WhisperDesktop at the exact event SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+
+      - name: Checkout pinned whisper.cpp source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ggml-org/whisper.cpp
+          ref: 96ec4d9823e9d0211944172da35f9f29134af990
+          path: external/whisper.cpp
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+
+      - name: Install CUDA 12.4-supported MSVC 14.38 toolset on the hosted runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vsWhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vs_installer.exe'
+          if (-not (Test-Path -LiteralPath $vsWhere -PathType Leaf) -or -not (Test-Path -LiteralPath $installer -PathType Leaf)) {
+            throw 'The hosted Windows image does not contain the Visual Studio Installer/vswhere required to add the compatible MSVC toolset.'
+          }
+          $vsPath = (& $vsWhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1).Trim()
+          if (-not $vsPath -or -not (Test-Path -LiteralPath $vsPath -PathType Container)) { throw 'Could not locate the hosted VS 2022 installation.' }
+          $component = 'Microsoft.VisualStudio.Component.VC.14.38.17.8.x86.x64'
+          $install = Start-Process -FilePath $installer -ArgumentList @('modify', '--installPath', $vsPath, '--add', $component, '--quiet', '--norestart', '--wait') -PassThru -Wait -WindowStyle Hidden
+          if ($install.ExitCode -notin @(0, 3010)) { throw "Installing hosted MSVC 14.38 failed with exit code $($install.ExitCode)." }
+          $toolsets = @(Get-ChildItem -LiteralPath (Join-Path $vsPath 'VC\Tools\MSVC') -Directory | Where-Object Name -Like '14.38.*')
+          if ($toolsets.Count -eq 0) { throw 'The Visual Studio Installer returned without installing an MSVC 14.38 toolset.' }
+          Write-Host "HOSTED_VS_INSTALL=$vsPath"
+          Write-Host "HOSTED_MSVC_TOOLSET=$($toolsets[0].Name)"
+
+      - name: Initialize hosted MSVC x64 toolchain
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
+        with:
+          arch: x64
+          vsversion: '2022'
+          toolset: '14.38'
+
+      - name: Install CUDA Toolkit 12.4.1 on the hosted runner
+        uses: Jimver/cuda-toolkit@3d45d157f327c09c04b50ee6ccdea2d9d017ec76
+        with:
+          cuda: '12.4.1'
+          method: network
+          use-github-cache: true
+          use-local-cache: true
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "nvml_dev", "thrust"]'
+
+      - name: Verify pinned source, compiler, CMake, Ninja and CUDA toolkit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $eventSha = (git -C $env:GITHUB_WORKSPACE rev-parse HEAD).Trim().ToLowerInvariant()
+          if ($eventSha -ne $env:GITHUB_SHA.ToLowerInvariant()) { throw "WhisperDesktop checkout SHA mismatch: $eventSha" }
+          $source = Join-Path $env:GITHUB_WORKSPACE 'external\whisper.cpp'
+          $sourceSha = (git -C $source rev-parse HEAD).Trim().ToLowerInvariant()
+          $ggmlTree = (git -C $source rev-parse 'HEAD:ggml').Trim().ToLowerInvariant()
+          if ($sourceSha -cne $env:WHISPER_CPP_COMMIT) { throw "Unexpected whisper.cpp source commit: $sourceSha" }
+          if ($ggmlTree -cne $env:WHISPER_CPP_GGML_TREE) { throw "Unexpected whisper.cpp GGML tree: $ggmlTree" }
+          if (@(git -C $source status --porcelain --untracked-files=all).Count -ne 0) { throw 'Pinned whisper.cpp checkout is not clean.' }
+          $cl = (Get-Command cl.exe -ErrorAction Stop).Source
+          foreach ($tool in @('lib.exe', 'link.exe', 'dumpbin.exe', 'cmake.exe', 'ninja.exe', 'nvcc.exe')) { [void](Get-Command $tool -ErrorAction Stop) }
+          $compiler = (& $cl /Bv 2>&1 | Out-String)
+          $nvcc = (& nvcc --version 2>&1 | Out-String)
+          $cmakeVersion = (& cmake --version | Select-Object -First 1).Trim()
+          $ninjaVersion = (& ninja --version | Select-Object -First 1).Trim()
+          if ($compiler -notmatch 'Compiler Version 19\.38\.') { throw "Expected CUDA-supported MSVC 14.38 toolset, got: $compiler" }
+          if ($cmakeVersion -cne "cmake version $env:CMAKE_PIN") { throw "Expected CMake $env:CMAKE_PIN, got: $cmakeVersion" }
+          if ($ninjaVersion -cne $env:NINJA_PIN) { throw "Expected Ninja $env:NINJA_PIN, got: $ninjaVersion" }
+          if ($nvcc -notmatch 'release\s+12\.4') { throw "Expected CUDA 12.4 nvcc, got: $nvcc" }
+          if (-not (Test-Path -LiteralPath $env:CUDA_PATH -PathType Container)) { throw "CUDA_PATH is missing: $env:CUDA_PATH" }
+          Write-Host "EVENT_SHA=$eventSha"
+          Write-Host "WHISPER_CPP_COMMIT=$sourceSha"
+          Write-Host "WHISPER_CPP_GGML_TREE=$ggmlTree"
+          Write-Host "CUDA_PATH=$env:CUDA_PATH"
+          Write-Host "CUDA_TOOLKIT_VERSION=$env:CUDA_TOOLKIT_VERSION"
+          Write-Host "CMAKE_VERSION=$cmakeVersion"
+          Write-Host "NINJA_VERSION=$ninjaVersion"
+          Write-Host "MSVC_COMPILER=$compiler"
+          Write-Host "NVCC_VERSION=$nvcc"
+
+      - name: Run CUDA runtime and builder contract regressions
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1') -RuntimeRoot $env:CUDA_PATH
+          if ($LASTEXITCODE -ne 0) { throw 'CUDA runtime/builder contract regressions failed.' }
+
+      - name: Configure pinned whisper.cpp CUDA-only backend
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = Join-Path $env:GITHUB_WORKSPACE 'external\whisper.cpp'
+          $build = Join-Path $env:RUNNER_TEMP 'whisper-cuda-build'
+          $cmakeArgs = @(
+            '-S', $source, '-B', $build, '-G', 'Ninja',
+            '-DCMAKE_BUILD_TYPE=Release',
+            '-DCMAKE_CUDA_ARCHITECTURES=86',
+            '-DCMAKE_CUDA_RUNTIME_LIBRARY=Shared',
+            '-DFETCHCONTENT_FULLY_DISCONNECTED=ON',
+            '-DBUILD_SHARED_LIBS=ON',
+            '-DWHISPER_BUILD_TESTS=OFF',
+            '-DWHISPER_BUILD_EXAMPLES=ON',
+            '-DWHISPER_BUILD_SERVER=OFF',
+            '-DGGML_CUDA=ON',
+            '-DGGML_CUDA_NCCL=OFF',
+            '-DGGML_CUDA_CCCL_VERSION=',
+            '-DGGML_VULKAN=OFF',
+            '-DGGML_BACKEND_DL=ON',
+            '-DGGML_NATIVE=OFF',
+            '-DGGML_OPENMP=OFF',
+            '-DGGML_CPU_ALL_VARIANTS=OFF',
+            '-DGGML_BUILD_TESTS=OFF',
+            '-DGGML_BUILD_EXAMPLES=OFF',
+            '-DGGML_CUDA_COMPRESSION_MODE=none'
+          )
+          & cmake @cmakeArgs
+          if ($LASTEXITCODE -ne 0) { throw "whisper.cpp CUDA CMake configure failed: $LASTEXITCODE" }
+          $cache = Get-Content -LiteralPath (Join-Path $build 'CMakeCache.txt') -Raw
+          $expectedCacheValues = [ordered]@{
+            GGML_CUDA = 'ON'
+            GGML_CUDA_NCCL = 'OFF'
+            GGML_CUDA_CCCL_VERSION = ''
+            GGML_VULKAN = 'OFF'
+            GGML_BACKEND_DL = 'ON'
+            BUILD_SHARED_LIBS = 'ON'
+            GGML_OPENMP = 'OFF'
+            GGML_NATIVE = 'OFF'
+            GGML_CPU_ALL_VARIANTS = 'OFF'
+            GGML_BUILD_TESTS = 'OFF'
+            GGML_BUILD_EXAMPLES = 'OFF'
+            WHISPER_BUILD_TESTS = 'OFF'
+            WHISPER_BUILD_EXAMPLES = 'ON'
+            WHISPER_BUILD_SERVER = 'OFF'
+            GGML_CUDA_COMPRESSION_MODE = 'none'
+            CMAKE_CUDA_RUNTIME_LIBRARY = 'Shared'
+            FETCHCONTENT_FULLY_DISCONNECTED = 'ON'
+            CMAKE_BUILD_TYPE = 'Release'
+          }
+          foreach ($entry in $expectedCacheValues.GetEnumerator()) {
+            $pattern = "(?m)^$([regex]::Escape($entry.Key)):[^=]*=$([regex]::Escape([string]$entry.Value))$"
+            if ($cache -notmatch $pattern) { throw "CMake cache does not contain required CUDA-only setting: $($entry.Key)=$($entry.Value)" }
+          }
+          if ($cache -notmatch '(?m)^CMAKE_CUDA_ARCHITECTURES:[^=]*=86$') { throw 'CMake cache does not pin CUDA code generation to SM 8.6.' }
+          if ($cache -match '(?m)^GGML_VULKAN:BOOL=(ON|1|TRUE)$') { throw 'Vulkan was unexpectedly enabled in the classic CUDA build.' }
+          Write-Host "Verified CUDA-only CMake cache: $build\CMakeCache.txt"
+
+      - name: Build and authenticate whisper-cli.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = Join-Path $env:GITHUB_WORKSPACE 'external\whisper.cpp'
+          $build = Join-Path $env:RUNNER_TEMP 'whisper-cuda-build'
+          & (Join-Path $env:GITHUB_WORKSPACE 'scripts\build-whisper-cuda-cli.ps1') `
+            -SourceRoot $source `
+            -BuildDirectory $build `
+            -RuntimeRoot $env:CUDA_PATH `
+            -CudaArchitectures '86' `
+            -MinimumRuntimeVersion '12.4' `
+            -RuntimeDlls @('cudart64_12.dll', 'cublas64_12.dll', 'cublasLt64_12.dll')
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned whisper.cpp CUDA build/authentication failed.' }
+
+      - name: Validate classic CUDA package and GPU-less CLI help
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Import-Module (Join-Path $env:GITHUB_WORKSPACE 'Tools\CudaRuntimeVersion.psm1') -Force
+          $build = Join-Path $env:RUNNER_TEMP 'whisper-cuda-build'
+          $cli = @(Get-ChildItem -LiteralPath $build -Filter 'whisper-cli.exe' -File -Recurse)
+          if ($cli.Count -ne 1) { throw "Expected one whisper-cli.exe, found $($cli.Count)." }
+          $engineDir = $cli[0].Directory.FullName
+          $expectedDlls = @('ggml-base.dll', 'ggml-cpu.dll', 'ggml-cuda.dll', 'ggml.dll', 'whisper.dll')
+          $actualDlls = @(Get-ChildItem -LiteralPath $engineDir -Filter '*.dll' -File | ForEach-Object Name | Sort-Object)
+          if ([string]::Join(';', $actualDlls) -cne [string]::Join(';', @($expectedDlls | Sort-Object))) {
+            throw "Unexpected classic CUDA companion DLL set: $($actualDlls -join ', ')"
+          }
+          foreach ($name in @('whisper-cli.exe') + $expectedDlls) {
+            $path = Join-Path $engineDir $name
+            if (-not (Test-CudaPe64File -Path $path)) { throw "Classic CUDA output is not x64 PE32+: $name" }
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $engineDir 'cuda-backend.manifest') -PathType Leaf)) { throw 'Classic CUDA manifest is missing.' }
+          $manifest = Get-Content -LiteralPath (Join-Path $engineDir 'cuda-backend.manifest') -Raw
+          foreach ($required in @(
+            'engine=whisper.cpp', "engine_commit=$env:WHISPER_CPP_COMMIT",
+            "ggml_identity=tree:$env:WHISPER_CPP_GGML_TREE", 'mode=dynamic',
+            'cuda_architectures=86', 'cuda_min_runtime=12.4', 'plugin=ggml-cuda.dll'
+          )) { if ($manifest -notmatch [regex]::Escape($required)) { throw "Classic CUDA manifest missing: $required" } }
+          $manifestFields = @{}
+          foreach ($line in ($manifest -split "`r?`n")) { if ($line -match '^([^=]+)=(.*)$') { $manifestFields[$Matches[1]] = $Matches[2] } }
+          $actualExeHash = (Get-FileHash -LiteralPath $cli[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($manifestFields['executable_sha256'] -cne $actualExeHash) { throw 'Classic CUDA manifest executable hash does not match whisper-cli.exe.' }
+          $pluginHash = (Get-FileHash -LiteralPath (Join-Path $engineDir 'ggml-cuda.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($manifestFields['plugin_sha256'] -cne $pluginHash) { throw 'Classic CUDA manifest plugin hash does not match ggml-cuda.dll.' }
+          $runtimeAllowlist = @($manifestFields['runtime_dlls'] -split ';' | Where-Object { $_ })
+          $runtimeClosure = @($manifestFields['runtime_closure'] -split ';' | Where-Object { $_ })
+          if ($runtimeClosure.Count -eq 0) { throw 'Classic CUDA manifest has an empty runtime dependency closure.' }
+          foreach ($requiredRuntime in @('cudart64_12.dll', 'cublas64_12.dll', 'cublaslt64_12.dll')) {
+            if ($runtimeAllowlist -notcontains $requiredRuntime) { throw "Classic CUDA manifest omitted required runtime DLL $requiredRuntime." }
+          }
+          foreach ($runtimeName in $runtimeClosure) {
+            if ($runtimeAllowlist -notcontains $runtimeName) { throw "Classic CUDA runtime closure is not covered by the manifest allowlist: $runtimeName" }
+          }
+          foreach ($entry in ($manifestFields['engine_dlls'] -split ';')) {
+            $parts = $entry -split ':', 2
+            if ($parts.Count -ne 2) { throw "Malformed classic CUDA engine DLL manifest entry: $entry" }
+            $dllPath = Join-Path $engineDir $parts[0]
+            if (-not (Test-Path -LiteralPath $dllPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $dllPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $parts[1]) {
+              throw "Classic CUDA engine DLL hash mismatch: $($parts[0])"
+            }
+          }
+          $smoke = Join-Path $env:RUNNER_TEMP 'whisper-cuda-help-smoke'
+          New-Item -ItemType Directory -Path $smoke | Out-Null
+          Copy-Item (Join-Path $engineDir 'whisper-cli.exe') $smoke
+          foreach ($name in @('ggml-base.dll', 'ggml-cpu.dll', 'ggml.dll', 'whisper.dll')) { Copy-Item (Join-Path $engineDir $name) $smoke }
+          $oldPath = $env:PATH
+          try {
+            $env:PATH = "$smoke;$env:CUDA_PATH\bin;$oldPath"
+            $help = @(& (Join-Path $smoke 'whisper-cli.exe') --help 2>&1)
+            if ($LASTEXITCODE -ne 0) { throw "GPU-less whisper-cli --help failed: $LASTEXITCODE`n$($help -join "`n")" }
+            $helpText = $help -join "`n"
+            foreach ($option in @('--model', '-dev', '--device', '--no-gpu')) {
+              if ($helpText -notmatch [regex]::Escape($option)) { throw "whisper-cli --help is missing required option $option." }
+            }
+          }
+          finally { $env:PATH = $oldPath }
+          $artifact = Join-Path $env:GITHUB_WORKSPACE 'artifacts\classic-whisper-cuda'
+          New-Item -ItemType Directory -Path $artifact -Force | Out-Null
+          foreach ($name in @('whisper-cli.exe') + $expectedDlls + @('cuda-backend.manifest')) { Copy-Item (Join-Path $engineDir $name) $artifact }
+          foreach ($license in @('LICENSE', 'ggml\LICENSE')) {
+            $licensePath = Join-Path (Join-Path $env:GITHUB_WORKSPACE 'external\whisper.cpp') $license
+            if (Test-Path -LiteralPath $licensePath -PathType Leaf) { Copy-Item $licensePath (Join-Path $artifact (($license -replace '[\\/]', '-'))) }
+          }
+          $clVersion = (& cl /Bv 2>&1 | Out-String)
+          $nvccVersion = (& nvcc --version 2>&1 | Out-String)
+          $evidence = [ordered]@{
+            engine = 'whisper.cpp'
+            version = '1.9.6'
+            source_commit = $env:WHISPER_CPP_COMMIT
+            ggml_tree = $env:WHISPER_CPP_GGML_TREE
+            cuda_toolkit = '12.4.1'
+            cuda_architectures = @('86')
+            backend_mode = 'dynamic-cuda-only'
+            vulkan_built = $false
+            minimum_cuda_runtime = '12.4'
+            runtime_dlls_bundled = $false
+            runtime_dlls_allowlist = $runtimeAllowlist
+            runtime_dependency_closure = $runtimeClosure
+            model_weights_bundled = $false
+            physical_gpu_available_on_runner = $false
+            gpu_execution_tested = $false
+            cli_help_smoke = 'passed without ggml-cuda.dll in the smoke directory'
+            msvc = $clVersion
+            nvcc = $nvccVersion
+            cmake = (& cmake --version | Select-Object -First 1)
+            ninja = (& ninja --version | Select-Object -First 1)
+            msvc_toolset = $env:MSVC_TOOLSET_VERSION
+            runner_image_os = $env:ImageOS
+            runner_image_version = $env:ImageVersion
+            build_configuration = 'Release; GGML_CUDA=ON; GGML_VULKAN=OFF; GGML_BACKEND_DL=ON; CMAKE_CUDA_ARCHITECTURES=86; GGML_CUDA_COMPRESSION_MODE=none'
+          }
+          $evidence | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $artifact 'build-evidence.json') -Encoding utf8
+          $forbidden = @(Get-ChildItem -LiteralPath $artifact -Recurse -File | Where-Object {
+            $_.Extension -in @('.bin', '.gguf') -or $_.Name -ieq 'silero_vad.onnx' -or
+            $_.Name -match '^(?i:(cudart|cublas|nvrtc|nvjitlink|nvtoolsext|nvtx|cufft|curand|cusolver|cusparse|npp|nvjpeg|nvblas|nvcuda)).*\.dll$' -or
+            $_.Name -ieq 'ggml-vulkan.dll'
+          })
+          if ($forbidden.Count -ne 0) { throw "Forbidden file in classic CUDA artifact: $($forbidden.FullName -join ', ')" }
+          $hashLines = foreach ($file in (Get-ChildItem -LiteralPath $artifact -File | Sort-Object Name)) {
+            "{0}  {1}" -f (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $file.Name
+          }
+          $hashLines | Set-Content -LiteralPath (Join-Path $artifact 'SHA256SUMS.txt') -Encoding ascii
+          foreach ($line in (Get-Content -LiteralPath (Join-Path $artifact 'SHA256SUMS.txt'))) {
+            if ($line -notmatch '^(?<hash>[0-9a-f]{64})  (?<name>.+)$') { throw "Malformed classic CUDA checksum line: $line" }
+            $filePath = Join-Path $artifact $Matches.name
+            if ((Get-FileHash -LiteralPath $filePath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $Matches.hash) { throw "Classic CUDA artifact checksum mismatch: $($Matches.name)" }
+          }
+          Write-Host "CLASSIC_CUDA_ARTIFACT=$artifact"
+          Get-ChildItem -LiteralPath $artifact -File | Select-Object Name, Length
+
+      - name: Upload classic whisper.cpp CUDA artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: WhisperDesktop-classic-whisper-cuda-x64
+          path: artifacts/classic-whisper-cuda/
+          if-no-files-found: error
+          retention-days: 30
+
+  transcribe-cuda:
+    name: Build pinned transcribe.cpp v0.6.0 CLI with the official CUDA DLL bundle
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - name: Checkout WhisperDesktop at the exact event SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+
+      - name: Checkout pinned transcribe.cpp source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: handy-computer/transcribe.cpp
+          ref: fcdf11ce393741db1bf7a84c9d3b6d74c6684866
+          path: external/transcribe.cpp
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+
+      - name: Install CUDA-compatible MSVC 14.38 toolset on the hosted runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vsWhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vs_installer.exe'
+          if (-not (Test-Path -LiteralPath $vsWhere -PathType Leaf) -or -not (Test-Path -LiteralPath $installer -PathType Leaf)) {
+            throw 'The hosted Windows image does not contain the Visual Studio Installer/vswhere required to add the compatible MSVC toolset.'
+          }
+          $vsPath = (& $vsWhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1).Trim()
+          if (-not $vsPath -or -not (Test-Path -LiteralPath $vsPath -PathType Container)) { throw 'Could not locate the hosted VS 2022 installation.' }
+          $component = 'Microsoft.VisualStudio.Component.VC.14.38.17.8.x86.x64'
+          $install = Start-Process -FilePath $installer -ArgumentList @('modify', '--installPath', $vsPath, '--add', $component, '--quiet', '--norestart', '--wait') -PassThru -Wait -WindowStyle Hidden
+          if ($install.ExitCode -notin @(0, 3010)) { throw "Installing hosted MSVC 14.38 failed with exit code $($install.ExitCode)." }
+          $toolsets = @(Get-ChildItem -LiteralPath (Join-Path $vsPath 'VC\Tools\MSVC') -Directory | Where-Object Name -Like '14.38.*')
+          if ($toolsets.Count -eq 0) { throw 'The Visual Studio Installer returned without installing an MSVC 14.38 toolset.' }
+          Write-Host "HOSTED_VS_INSTALL=$vsPath"
+          Write-Host "HOSTED_MSVC_TOOLSET=$($toolsets[0].Name)"
+
+      - name: Initialize hosted MSVC x64 toolchain
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
+        with:
+          arch: x64
+          vsversion: '2022'
+          toolset: '14.38'
+
+      - name: Install only the CUDA 12.4 runtime libraries on the hosted runner
+        uses: Jimver/cuda-toolkit@3d45d157f327c09c04b50ee6ccdea2d9d017ec76
+        with:
+          cuda: '12.4.1'
+          method: network
+          use-github-cache: true
+          use-local-cache: true
+          sub-packages: '["cudart", "cublas"]'
+
+      - name: Download and selectively stage the exact official v0.6.0 native bundle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archiveName = 'transcribe-native-0.6.0-windows-x86_64-cuda.tar.gz'
+          $archive = Join-Path $env:RUNNER_TEMP $archiveName
+          $url = "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/$archiveName"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $item = Get-Item -LiteralPath $archive
+          $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($item.Length -ne 260549781 -or $hash -cne '6478edc9fba3c0be3b7c8b53a657624175b61a10acbc3680ec4507f70f855246') {
+            throw "Official transcribe.cpp CUDA bundle identity mismatch: size=$($item.Length), sha256=$hash"
+          }
+          $extractRoot = Join-Path $env:RUNNER_TEMP 'transcribe-native-extract'
+          New-Item -ItemType Directory -Path $extractRoot | Out-Null
+          $prefix = 'transcribe-native-windows-x86_64-cuda/'
+          $members = @(
+            'contract.json', 'transcribe.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu.dll', 'ggml-cuda.dll',
+            'licenses/LICENSE', 'licenses/LICENSE-ggml', 'licenses/LICENSE-miniz', 'licenses/LICENSE-silero_vad'
+          ) | ForEach-Object { $prefix + $_ }
+          & tar.exe -xzf $archive -C $extractRoot @members
+          if ($LASTEXITCODE -ne 0) { throw 'Selective extraction of the pinned transcribe.cpp CUDA bundle failed.' }
+          $nativeRoot = Join-Path $extractRoot 'transcribe-native-windows-x86_64-cuda'
+          if (-not (Test-Path -LiteralPath (Join-Path $nativeRoot 'contract.json') -PathType Leaf)) { throw 'Selective native bundle extraction did not produce contract.json.' }
+          if (Test-Path -LiteralPath (Join-Path $nativeRoot 'ggml-vulkan.dll')) { throw 'The Vulkan plugin must remain excluded from the selected CPU+CUDA NativeRoot.' }
+          Write-Host "OFFICIAL_BUNDLE_SHA256=$hash"
+          Write-Host "OFFICIAL_BUNDLE_SIZE=$($item.Length)"
+          Write-Host "SELECTED_NATIVE_ROOT=$nativeRoot"
+
+      - name: Run CUDA runtime and exact NativeRoot contract regressions
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1') -RuntimeRoot $env:CUDA_PATH
+          if ($LASTEXITCODE -ne 0) { throw 'CUDA runtime/builder contract regressions failed.' }
+          & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaNativeBundleContract.ps1')
+          if ($LASTEXITCODE -ne 0) { throw 'Exact NativeRoot contract regressions failed.' }
+
+      - name: Verify pinned source, MSVC and CUDA runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = Join-Path $env:GITHUB_WORKSPACE 'external\transcribe.cpp'
+          $sourceSha = (git -C $source rev-parse HEAD).Trim().ToLowerInvariant()
+          $ggmlTree = (git -C $source rev-parse 'HEAD:ggml').Trim().ToLowerInvariant()
+          if ($sourceSha -cne $env:TRANSCRIBE_CPP_COMMIT) { throw "Unexpected transcribe.cpp source commit: $sourceSha" }
+          if ($ggmlTree -cne $env:TRANSCRIBE_CPP_GGML_TREE) { throw "Unexpected transcribe.cpp GGML tree: $ggmlTree" }
+          if (@(git -C $source status --porcelain --untracked-files=all).Count -ne 0) { throw 'Pinned transcribe.cpp checkout is not clean.' }
+          foreach ($tool in @('cl.exe', 'lib.exe', 'link.exe', 'dumpbin.exe')) { [void](Get-Command $tool -ErrorAction Stop) }
+          if (-not (Test-Path -LiteralPath $env:CUDA_PATH -PathType Container)) { throw "CUDA runtime root is missing: $env:CUDA_PATH" }
+          $clVersion = (& cl /Bv 2>&1 | Out-String)
+          if ($clVersion -notmatch 'Compiler Version 19\.38\.') { throw "Expected CUDA-supported MSVC 14.38 toolset, got: $clVersion" }
+          Write-Host "TRANSCRIBE_CPP_COMMIT=$sourceSha"
+          Write-Host "TRANSCRIBE_CPP_GGML_TREE=$ggmlTree"
+          Write-Host "CUDA_RUNTIME_ROOT=$env:CUDA_PATH"
+          Write-Host "MSVC_COMPILER=$clVersion"
+
+      - name: Build and authenticate transcribe-cli.exe without requiring a hosted GPU
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = Join-Path $env:GITHUB_WORKSPACE 'external\transcribe.cpp'
+          $nativeRoot = Join-Path $env:RUNNER_TEMP 'transcribe-native-extract\transcribe-native-windows-x86_64-cuda'
+          $output = Join-Path $env:RUNNER_TEMP 'transcribe-cli-build'
+          & (Join-Path $env:GITHUB_WORKSPACE 'scripts\build-transcribe-cuda-cli.ps1') `
+            -SourceRoot $source `
+            -OutputRoot $output `
+            -BundlePath (Join-Path $env:RUNNER_TEMP 'transcribe-native-0.6.0-windows-x86_64-cuda.tar.gz') `
+            -NativeRoot $nativeRoot `
+            -RuntimeRoot $env:CUDA_PATH `
+            -SkipCudaDeviceProbe
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned transcribe.cpp CUDA CLI build/authentication failed.' }
+
+      - name: Validate transcribe CUDA package and dependency closure
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Import-Module (Join-Path $env:GITHUB_WORKSPACE 'Tools\CudaRuntimeVersion.psm1') -Force
+          Import-Module (Join-Path $env:GITHUB_WORKSPACE 'Tools\CudaNativeBundleContract.psm1') -Force
+          $nativeRoot = Join-Path $env:RUNNER_TEMP 'transcribe-native-extract\transcribe-native-windows-x86_64-cuda'
+          $expectedDlls = @('transcribe.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu.dll', 'ggml-cuda.dll')
+          Assert-CudaNativeBundleDllSet -Root $nativeRoot -ExpectedDllNames $expectedDlls
+          foreach ($name in @('transcribe-cli.exe') + $expectedDlls) {
+            $path = Join-Path $nativeRoot $name
+            if (-not (Test-CudaPe64File -Path $path)) { throw "Transcribe CUDA output is not x64 PE32+: $name" }
+          }
+          $manifestPath = Join-Path $nativeRoot 'cuda-backend.manifest'
+          $manifest = Get-Content -LiteralPath $manifestPath -Raw
+          foreach ($required in @(
+            'format=WhisperDesktop-CUDA-Backend-v5', 'engine=transcribe.cpp',
+            "engine_commit=$env:TRANSCRIBE_CPP_COMMIT", "ggml_identity=tree:$env:TRANSCRIBE_CPP_GGML_TREE",
+            'mode=dynamic', 'cuda_architectures=75;80;86;89;90', 'cuda_min_runtime=12.4',
+            'provenance=official-release', 'cuda_build_toolkit=12.9.0', 'bundle_version=0.6.0',
+            'runtime_closure=cublas64_12.dll;cublaslt64_12.dll;cudart64_12.dll'
+          )) { if ($manifest -notmatch [regex]::Escape($required)) { throw "Transcribe CUDA manifest missing: $required" } }
+          $artifact = Join-Path $env:GITHUB_WORKSPACE 'artifacts\transcribe-cuda'
+          New-Item -ItemType Directory -Path $artifact -Force | Out-Null
+          foreach ($name in @('transcribe-cli.exe') + $expectedDlls + @('contract.json', 'build-info.json', 'cuda-backend.manifest')) {
+            Copy-Item (Join-Path $nativeRoot $name) $artifact
+          }
+          foreach ($license in @('LICENSE', 'LICENSE-ggml', 'LICENSE-miniz', 'LICENSE-silero_vad')) {
+            $licensePath = Join-Path $nativeRoot "licenses\$license"
+            if (-not (Test-Path -LiteralPath $licensePath -PathType Leaf)) { throw "Native bundle license is missing: $license" }
+            Copy-Item $licensePath (Join-Path $artifact $license)
+          }
+          $buildInfo = Get-Content -LiteralPath (Join-Path $artifact 'build-info.json') -Raw | ConvertFrom-Json
+          if ($buildInfo.source_commit -cne $env:TRANSCRIBE_CPP_COMMIT -or $buildInfo.cli_compiler -notmatch 'Compiler Version') {
+            throw 'Transcribe build-info does not authenticate the pinned source/compiler.'
+          }
+          if ($buildInfo.official_native_bundle_sha256 -cne '6478edc9fba3c0be3b7c8b53a657624175b61a10acbc3680ec4507f70f855246' -or
+              $buildInfo.official_native_bundle_size -ne 260549781 -or
+              [string]::Join(';', @($buildInfo.staged_backends)) -cne 'cpu;cuda' -or
+              [string]::Join(';', @($buildInfo.cuda_architectures)) -cne '75;80;86;89;90') {
+            throw 'Transcribe build-info does not preserve the official bundle identity, staged CPU+CUDA set, or CUDA architecture list.'
+          }
+          foreach ($name in $expectedDlls + @('transcribe-cli.exe')) {
+            $expectedHash = $buildInfo.dll_sha256.PSObject.Properties[$name].Value
+            $actualHash = (Get-FileHash -LiteralPath (Join-Path $nativeRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ([string]::IsNullOrWhiteSpace([string]$expectedHash) -or $actualHash -cne [string]$expectedHash) {
+              throw "Transcribe build-info hash mismatch: $name"
+            }
+          }
+          $manifestFields = @{}
+          foreach ($line in ($manifest -split "`r?`n")) { if ($line -match '^([^=]+)=(.*)$') { $manifestFields[$Matches[1]] = $Matches[2] } }
+          $actualExeHash = (Get-FileHash -LiteralPath (Join-Path $nativeRoot 'transcribe-cli.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($manifestFields['executable_sha256'] -cne $actualExeHash) { throw 'Transcribe CUDA manifest executable hash does not match transcribe-cli.exe.' }
+          $pluginHash = (Get-FileHash -LiteralPath (Join-Path $nativeRoot 'ggml-cuda.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($manifestFields['plugin_sha256'] -cne $pluginHash) { throw 'Transcribe CUDA manifest plugin hash does not match ggml-cuda.dll.' }
+          foreach ($entry in ($manifestFields['engine_dlls'] -split ';')) {
+            $parts = $entry -split ':', 2
+            if ($parts.Count -ne 2) { throw "Malformed transcribe CUDA engine DLL manifest entry: $entry" }
+            $dllPath = Join-Path $nativeRoot $parts[0]
+            if (-not (Test-Path -LiteralPath $dllPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $dllPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $parts[1]) {
+              throw "Transcribe CUDA engine DLL hash mismatch: $($parts[0])"
+            }
+          }
+          $forbidden = @(Get-ChildItem -LiteralPath $artifact -Recurse -File | Where-Object {
+            $_.Extension -in @('.bin', '.gguf') -or $_.Name -ieq 'silero_vad.onnx' -or
+            $_.Name -match '^(?i:(cudart|cublas|nvrtc|nvjitlink|nvtoolsext|nvtx|cufft|curand|cusolver|cusparse|npp|nvjpeg|nvblas|nvcuda)).*\.dll$' -or
+            $_.Name -ieq 'ggml-vulkan.dll'
+          })
+          if ($forbidden.Count -ne 0) { throw "Forbidden file in transcribe CUDA artifact: $($forbidden.FullName -join ', ')" }
+          $evidence = [ordered]@{
+            engine = 'transcribe.cpp'
+            version = '0.6.0'
+            source_commit = $env:TRANSCRIBE_CPP_COMMIT
+            ggml_tree = $env:TRANSCRIBE_CPP_GGML_TREE
+            native_bundle_sha256 = '6478edc9fba3c0be3b7c8b53a657624175b61a10acbc3680ec4507f70f855246'
+            native_bundle_size = 260549781
+            native_bundle_cuda_build_toolkit = '12.9.0'
+            native_bundle_declared_runtime_minimum = '12.1'
+            selected_staged_backends = @('cpu', 'cuda')
+            cuda_architectures = @(75, 80, 86, 89, 90)
+            omitted_upstream_backend = 'ggml-vulkan.dll'
+            selected_runtime_minimum = '12.4'
+            runtime_dlls_bundled = $false
+            runtime_dlls_allowlist = @($manifestFields['runtime_dlls'] -split ';')
+            runtime_dependency_closure = @($manifestFields['runtime_closure'] -split ';')
+            model_weights_bundled = $false
+            physical_gpu_available_on_runner = $false
+            gpu_execution_tested = $false
+            cli_help_smoke = 'passed using CPU companion DLLs; CUDA plugin remains in final artifact'
+            msvc = $buildInfo.cli_compiler
+            msvc_toolset = $env:MSVC_TOOLSET_VERSION
+            runner_image_os = $env:ImageOS
+            runner_image_version = $env:ImageVersion
+          }
+          $evidence | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $artifact 'build-evidence.json') -Encoding utf8
+          $hashLines = foreach ($file in (Get-ChildItem -LiteralPath $artifact -File | Sort-Object Name)) {
+            "{0}  {1}" -f (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $file.Name
+          }
+          $hashLines | Set-Content -LiteralPath (Join-Path $artifact 'SHA256SUMS.txt') -Encoding ascii
+          foreach ($line in (Get-Content -LiteralPath (Join-Path $artifact 'SHA256SUMS.txt'))) {
+            if ($line -notmatch '^(?<hash>[0-9a-f]{64})  (?<name>.+)$') { throw "Malformed transcribe CUDA checksum line: $line" }
+            $filePath = Join-Path $artifact $Matches.name
+            if ((Get-FileHash -LiteralPath $filePath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $Matches.hash) { throw "Transcribe CUDA artifact checksum mismatch: $($Matches.name)" }
+          }
+          Write-Host "TRANSCRIBE_CUDA_ARTIFACT=$artifact"
+          Get-ChildItem -LiteralPath $artifact -File | Select-Object Name, Length
+
+      - name: Upload transcribe.cpp CUDA artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: WhisperDesktop-transcribe-cuda-x64
+          path: artifacts/transcribe-cuda/
+          if-no-files-found: error
+          retention-days: 30
