@@ -1,3 +1,12 @@
+## CUDA latest-source rebuild checkpoint — 2026-12-29 (run #12)
+
+- External Windows CUDA run #12: `52620524727`, exact source SHA `932ffc81fbfcb6f9e60572a656b8cbac0b0ed383`.
+- **transcribe.cpp v0.6.0 job `162850470355` passed** all stages: exact-SHA checkout, pinned source, MSVC 14.38, CUDA 12.4 runtime staging, runtime/NativeRoot regressions, source/compiler/runtime verification, CLI build/authentication, CUDA package/dependency-closure validation, and artifact upload.
+- Latest-source artifact `WhisperDesktop-transcribe-cuda-x64`: ID `18190250392`, 247,614,929 bytes, SHA-256 `92ca3165257d62d2ff352c3ec57973b2e4d41cd4580fe55a292409a64f746f16`, expires 2027-01-28. Upload log confirms successful finalization.
+- **classic whisper.cpp v1.9.6 job `162850470778` is still in progress** at CLI build/authentication step 10. CUDA 12.4.1 setup, pinned source/compiler verification, regressions and CUDA-only configuration passed. Package/dependency validation, GPU-less CLI help and artifact upload are still pending. Do not call run #12 complete.
+- Run #12's transcribe artifact is hosted only; no artifact was downloaded to the user's PC. Hosted compilation/package checks are not real RTX 3050 Ti inference.
+- Next: recheck classic job `162850470778`; after completion inspect its package-validation and upload logs/artifact digest. Then reconcile run #12 and current branch HEAD across the handoff files.
+
 # Latest hosted CUDA and CI reconciliation — 2026-12-29
 
 **CI source HEAD validated by Reliability #1021:** `2aad3a99357765c113ef3c0a1685f896cb50665f`. The four documentation reconciliation commits below this CI run subsequently advanced the branch; the live branch ref is authoritative for the current handoff HEAD.
