@@ -2147,7 +2147,7 @@ jobs:
             if ($replayedExists -ne $sourceExists) { $patch152Covered = $false; break }
             if ($sourceExists -and (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
                 (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { $patch152Covered = $false; break }
-          }}
+          }
           if (-not $patch152Covered) {
             $generatedPatch152 = Join-Path $env:RUNNER_TEMP 'patch152-generated.patch'
             $generationReport152 = Join-Path $evidenceDir 'patch152-generation-report.json'
