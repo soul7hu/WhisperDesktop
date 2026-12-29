@@ -180,11 +180,13 @@ if (Test-CudaRuntimeVersionAtLeast -Actual $cuda124 -Required $required129) {
 }
 
 if ($RuntimeRoot) {
+    $runtimeInventory = @(Get-CudaRuntimeDllInventory -Root $RuntimeRoot)
     foreach ($name in @('cudart64_12.dll', 'cublas64_12.dll', 'cublasLt64_12.dll')) {
-        $path = Join-Path $RuntimeRoot $name
-        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-            throw "Required CUDA 12.x runtime DLL is missing: $path"
+        $matches = @($runtimeInventory | Where-Object { $_.Name -ieq $name })
+        if ($matches.Count -ne 1) {
+            throw "Expected exactly one $name in the selected CUDA runtime root (including its Toolkit bin directory); found $($matches.Count): $RuntimeRoot"
         }
+        $path = $matches[0].FullName
         $item = Get-Item -LiteralPath $path -Force
         if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
             throw "CUDA runtime DLL is a reparse point: $path"
