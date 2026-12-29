@@ -56,7 +56,8 @@ namespace WhisperDesktop::WindowsModelImporter {
   }catch(const std::bad_alloc&){r.error=E_OUTOFMEMORY;return r;}catch(...){r.error=E_UNEXPECTED;return r;}
  }
  inline Result importFile(const std::wstring&sourcePath,const CancellationToken&cancel,ProgressCallback progress=nullptr,void*context=nullptr)noexcept{
-  std::wstring dir;Result result;result.error=WindowsModelDownloader::modelDirectory(dir);if(FAILED(result.error))return result;
+  Result result;if(cancel.requested()){result.status=Status::Cancelled;result.error=HRESULT_FROM_WIN32(ERROR_CANCELLED);return result;}
+  std::wstring dir;result.error=WindowsModelDownloader::modelDirectory(dir);if(FAILED(result.error))return result;
   return importFileToDirectory(sourcePath,dir,cancel,progress,context);
  }
 }

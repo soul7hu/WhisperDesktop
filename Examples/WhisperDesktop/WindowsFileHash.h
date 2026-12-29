@@ -42,7 +42,8 @@ namespace WhisperDesktop::WindowsFileHash
 			file = INVALID_HANDLE_VALUE;
 			return hr;
 		}
-		if( ( info.dwFileAttributes & ( FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT ) ) != 0 )
+		if( GetFileType( file ) != FILE_TYPE_DISK ||
+			( info.dwFileAttributes & ( FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT ) ) != 0 )
 		{
 			CloseHandle( file );
 			file = INVALID_HANDLE_VALUE;

@@ -3,49 +3,9 @@ name: Reliability test build
 on:
   push:
     branches: [ test/reliability-patches ]
-    # This full reliability job downloads the pinned Silero model later. Skip
-    # documentation and no-VAD validation-only changes; application/native source changes still run it.
-    paths-ignore:
-      - '**.md'
-      - 'patches/138-cuda-validation-workflow.patch'
-      - 'patches/139-cuda-msvc-compile-fixes.patch'
-      - 'patches/140-portable-ci-regressions.patch'
-      - 'patches/141-cuda-readiness-test-expectations.patch'
-      - 'patches/142-no-vad-readiness-test-filter.patch'
-      - 'patches/143-no-vad-filter-self-exclusion.patch'
-      - 'patches/144-atl-review-test-include.patch'
-      - '.github/workflows/build.yml'
-      - '.github/workflows/reliability-test.yml'
-      - 'Examples/WhisperDesktop/TranscribeCudaCli.h'
-      - 'Examples/WhisperDesktop/VulkanJobExecutionHost.h'
-      - 'Tools/PortableTests/ManagementLayerTests.cpp'
-      - 'Tools/PortableTests/EngineManifestTests.cpp'
-      - 'Tools/AtlModuleTests/AtlModuleTests.cpp'
-      # This workflow downloads Silero VAD. Keep automatic branch/PR triggers
-      # disabled under the current no-VAD policy; use Build Examples instead.
-      - '**'
   pull_request:
     branches: [ test/reliability-patches ]
     types: [ opened, synchronize, reopened, ready_for_review ]
-    paths-ignore:
-      - '**.md'
-      - 'patches/138-cuda-validation-workflow.patch'
-      - 'patches/139-cuda-msvc-compile-fixes.patch'
-      - 'patches/140-portable-ci-regressions.patch'
-      - 'patches/141-cuda-readiness-test-expectations.patch'
-      - 'patches/142-no-vad-readiness-test-filter.patch'
-      - 'patches/143-no-vad-filter-self-exclusion.patch'
-      - 'patches/144-atl-review-test-include.patch'
-      - '.github/workflows/build.yml'
-      - '.github/workflows/reliability-test.yml'
-      - 'Examples/WhisperDesktop/TranscribeCudaCli.h'
-      - 'Examples/WhisperDesktop/VulkanJobExecutionHost.h'
-      - 'Tools/PortableTests/ManagementLayerTests.cpp'
-      - 'Tools/PortableTests/EngineManifestTests.cpp'
-      - 'Tools/AtlModuleTests/AtlModuleTests.cpp'
-      # This workflow downloads Silero VAD. Keep automatic branch/PR triggers
-      # disabled under the current no-VAD policy; use Build Examples instead.
-      - '**'
   workflow_dispatch:
 
 permissions:

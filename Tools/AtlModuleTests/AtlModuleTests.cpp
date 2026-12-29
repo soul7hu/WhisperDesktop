@@ -5268,6 +5268,11 @@ void testModelManagerFileSafety( const TempDirectory& temp )
 		modelPath, temp.path, CancellationToken(),
 		[]( std::uint64_t, std::uint64_t, bool, void* ) noexcept { return false; } );
 	CHECK( cancelledDuringCopy.status == WindowsModelImporter::Status::Cancelled );
+	std::wstring partPattern = temp.path + L"\\local-import-*.part";
+	WIN32_FIND_DATAW partData{};
+	HANDLE partSearch = FindFirstFileW( partPattern.c_str(), &partData );
+	CHECK( partSearch == INVALID_HANDLE_VALUE );
+	if( partSearch != INVALID_HANDLE_VALUE ) FindClose( partSearch );
 	CHECK( readFile( modelPath, originalAfter ) && originalAfter == bytes );
 
 	const std::wstring invalidPath = temp.file( L"invalid-model.txt" );
