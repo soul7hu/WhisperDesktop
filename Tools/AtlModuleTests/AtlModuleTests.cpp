@@ -3596,6 +3596,111 @@ void testEngineJobExecutionServicesAdapterBoundary()
 	CHECK( !ggufObserver.lastResult.skipReason.empty() );
 	CHECK( ggufObserver.lastResult.skipReason.find( L"Vulkan" ) == std::wstring::npos );
 
+	// Successful injected-host paths prove the adapter preserves distinct CUDA
+	// request contracts and maps execution status, backend evidence and output units.
+	configuration.inputPath = L"C:\\audio\\adapter-input.wav";
+	configuration.finalOutputPath = L"C:\\output\\adapter-output.srt";
+	configuration.cudaRuntimeRoot = L"C:\\runtime\\cuda";
+	configuration.classicCudaEngineRoot = L"C:\\engines\\classic-cuda";
+	configuration.ggufCudaEngineRoot = L"C:\\engines\\gguf-cuda";
+	configuration.useVad = true;
+	configuration.verifyAudio = false;
+	configuration.translate = true;
+	configuration.language = 17;
+	configuration.vulkanOptions.classicCudaThreads = 3;
+	configuration.vulkanOptions.classicCudaDevice = 2;
+	configuration.vulkanOptions.ggufCudaThreads = 5;
+	configuration.vulkanOptions.ggufCudaDevice = 1;
+
+	int classicRunnerCalls = 0;
+	TestEngineJobObserver classicCudaObserver;
+	EngineJobExecutionServicesAdapter::ClassicCudaRunner classicRunner =
+		[&]( const CudaExecutionHost::Request& request, const CancellationToken& token,
+			CudaExecutionHost::Session&, const CudaExecutionHost::Services& services,
+			CudaExecutionHost::Result& result ) -> HRESULT
+		{
+			++classicRunnerCalls;
+			CHECK( !token.requested() );
+			CHECK( request.modelPath == configuration.modelPath );
+			CHECK( request.sourcePath == configuration.inputPath );
+			CHECK( request.finalOutputPath == configuration.finalOutputPath );
+			CHECK( request.cudaRuntimeRoot == configuration.cudaRuntimeRoot );
+			CHECK( request.cudaEngineRoot == configuration.classicCudaEngineRoot );
+			CHECK( request.durationTicks == 4567 );
+			CHECK( request.vadEnabled && !request.verifyAudio && request.translate );
+			CHECK( request.language == 17 );
+			CHECK( request.format == EngineOutputCoordinator::OutputFormat::SubRip );
+			CHECK( request.outputFormatValue == static_cast<int>( EngineOutputFormat::SubRip ) );
+			CHECK( request.threads == 3 && request.device == 2 && request.jobId == configuration.jobId );
+			CHECK( request.vadModelPath.find( L"silero_vad.onnx" ) != std::wstring::npos );
+			CHECK( !services.releaseWhisperModel == false && !services.restoreWhisperModel == false );
+			CHECK( static_cast<bool>( services.process.runProcess ) );
+			result.outcome = CudaExecutionHost::Outcome::Succeeded;
+			result.code = S_OK;
+			result.usedCuda = true;
+			result.outputUnits = 13;
+			result.mediaDuration = 7654;
+			result.notes = L"classic CUDA host injected";
+			return S_OK;
+		};
+	EngineJobExecutionServicesAdapter classicInjected(
+		reader, fullBuffer, EngineOutputFormat::SubRip, flags, 4567,
+		vulkanExecutionHost, cudaExecutionSession, transcribeCudaExecutionSession,
+		jobServices, configuration, classicCudaObserver, std::move( classicRunner ) );
+	CHECK( classicInjected.runCuda( EngineInvocation{
+		118, cancellation, EnginePlan{ EngineKind::WhisperCppCuda, EngineFallback::None } } ) == S_OK );
+	CHECK( classicRunnerCalls == 1 && classicInjected.outputUnits() == 13 );
+	CHECK( classicCudaObserver.lastResult.engine == EngineKind::WhisperCppCuda );
+	CHECK( classicCudaObserver.lastResult.status == S_OK && classicCudaObserver.lastResult.usedCuda );
+	CHECK( classicCudaObserver.lastResult.outputUnits == 13 );
+	CHECK( classicCudaObserver.lastResult.mediaDuration == 7654 );
+	CHECK( classicCudaObserver.lastResult.note == L"classic CUDA host injected" );
+
+	int ggufRunnerCalls = 0;
+	TestEngineJobObserver ggufCudaObserver;
+	EngineJobExecutionServicesAdapter::GgufCudaRunner ggufRunner =
+		[&]( const TranscribeCudaExecutionHost::Request& request, const CancellationToken& token,
+			TranscribeCudaExecutionHost::Session&, const TranscribeCudaExecutionHost::Services& services,
+			TranscribeCudaExecutionHost::Result& result ) -> HRESULT
+		{
+			++ggufRunnerCalls;
+			CHECK( !token.requested() );
+			CHECK( request.modelPath == L"C:\\models\\adapter.gguf" );
+			CHECK( request.sourcePath == configuration.inputPath );
+			CHECK( request.finalOutputPath == configuration.finalOutputPath );
+			CHECK( request.cudaRuntimeRoot == configuration.cudaRuntimeRoot );
+			CHECK( request.cudaEngineRoot == configuration.ggufCudaEngineRoot );
+			CHECK( request.durationTicks == 4567 );
+			CHECK( request.vadEnabled && !request.verifyAudio && request.translate );
+			CHECK( request.language == 17 );
+			CHECK( request.format == EngineOutputCoordinator::OutputFormat::SubRip );
+			CHECK( request.threads == 5 && request.device == 1 && request.jobId == configuration.jobId );
+			CHECK( request.vadModelPath.find( L"silero_vad.onnx" ) != std::wstring::npos );
+			CHECK( static_cast<bool>( services.releaseWhisperModel ) );
+			CHECK( static_cast<bool>( services.restoreWhisperModel ) );
+			CHECK( static_cast<bool>( services.process.runProcess ) );
+			result.outcome = TranscribeCudaExecutionHost::Outcome::Succeeded;
+			result.code = S_OK;
+			result.usedCuda = true;
+			result.outputUnits = 19;
+			result.mediaDuration = 8765;
+			result.notes = L"transcribe.cpp CUDA host injected";
+			return S_OK;
+		};
+	configuration.modelPath = L"C:\\models\\adapter.gguf";
+	EngineJobExecutionServicesAdapter ggufInjected(
+		reader, fullBuffer, EngineOutputFormat::SubRip, flags, 4567,
+		vulkanExecutionHost, cudaExecutionSession, transcribeCudaExecutionSession,
+		jobServices, configuration, ggufCudaObserver, {}, std::move( ggufRunner ) );
+	CHECK( ggufInjected.runGgufCuda( EngineInvocation{
+		118, cancellation, EnginePlan{ EngineKind::TranscribeCppCuda, EngineFallback::None } } ) == S_OK );
+	CHECK( ggufRunnerCalls == 1 && ggufInjected.outputUnits() == 19 );
+	CHECK( ggufCudaObserver.lastResult.engine == EngineKind::TranscribeCppCuda );
+	CHECK( ggufCudaObserver.lastResult.status == S_OK && ggufCudaObserver.lastResult.usedCuda );
+	CHECK( ggufCudaObserver.lastResult.outputUnits == 19 );
+	CHECK( ggufCudaObserver.lastResult.mediaDuration == 8765 );
+	CHECK( ggufCudaObserver.lastResult.note == L"transcribe.cpp CUDA host injected" );
+
 	int destroyed = 0;
 	CComObject<TestWhisperAudioReader>* rawReader = nullptr;
 	CHECK( SUCCEEDED( CComObject<TestWhisperAudioReader>::CreateInstance( &rawReader ) ) );

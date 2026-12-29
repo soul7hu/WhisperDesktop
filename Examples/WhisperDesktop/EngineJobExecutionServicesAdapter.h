@@ -6,6 +6,8 @@
 
 #include <atlbase.h>
 #include <cstdint>
+#include <functional>
+#include <utility>
 
 #include "../../Whisper/API/iContext.h"
 #include "BuiltinWhisperExecutionHost.h"
@@ -25,6 +27,15 @@ namespace WhisperDesktop
 {
 	class EngineJobExecutionServicesAdapter final : public IEngineJobServices
 	{
+	public:
+		using ClassicCudaRunner = std::function<HRESULT(
+			const CudaExecutionHost::Request&, const CancellationToken&, CudaExecutionHost::Session&,
+			const CudaExecutionHost::Services&, CudaExecutionHost::Result& )>;
+		using GgufCudaRunner = std::function<HRESULT(
+			const TranscribeCudaExecutionHost::Request&, const CancellationToken&, TranscribeCudaExecutionHost::Session&,
+			const TranscribeCudaExecutionHost::Services&, TranscribeCudaExecutionHost::Result& )>;
+
+	private:
 		CComPtr<Whisper::iAudioReader>& reader_;
 		CComPtr<Whisper::iAudioBuffer>& fullBuffer_;
 		EngineOutputFormat outputFormat_;
@@ -36,6 +47,8 @@ namespace WhisperDesktop
 		VulkanJobServices& jobServices_;
 		const EngineExecutionConfiguration& configuration_;
 		IEngineJobObserver& observer_;
+		ClassicCudaRunner classicCudaRunner_;
+		GgufCudaRunner ggufCudaRunner_;
 		std::size_t outputUnits_ = 0;
 
 	public:
@@ -50,12 +63,15 @@ namespace WhisperDesktop
 				TranscribeCudaExecutionHost::Session& transcribeCudaExecutionSession,
 			VulkanJobServices& jobServices,
 			const EngineExecutionConfiguration& configuration,
-			IEngineJobObserver& observer ) noexcept
+			IEngineJobObserver& observer,
+			ClassicCudaRunner classicCudaRunner = {},
+			GgufCudaRunner ggufCudaRunner = {} ) noexcept
 			: reader_( reader ), fullBuffer_( fullBuffer ), outputFormat_( outputFormat ),
 			  resultFlags_( resultFlags ), durationTicks_( durationTicks ),
 				  vulkanExecutionHost_( vulkanExecutionHost ), cudaExecutionSession_( cudaExecutionSession ),
 				  transcribeCudaExecutionSession_( transcribeCudaExecutionSession ), jobServices_( jobServices ),
-			  configuration_( configuration ), observer_( observer )
+			  configuration_( configuration ), observer_( observer ),
+			  classicCudaRunner_( std::move( classicCudaRunner ) ), ggufCudaRunner_( std::move( ggufCudaRunner ) )
 		{
 		}
 
@@ -138,8 +154,10 @@ namespace WhisperDesktop
 				CudaExecutionHost::Services services = jobServices_.cudaExecutionServices();
 					services.audioPreparation = EngineAudioPreparation::makeSileroServices();
 				CudaExecutionHost::Result result;
-				const HRESULT hr = CudaExecutionHost::run(
-					request, jobServices_.cancellationToken(), cudaExecutionSession_, services, result );
+				const CancellationToken& cancellation = jobServices_.cancellationToken();
+				const HRESULT hr = classicCudaRunner_
+					? classicCudaRunner_( request, cancellation, cudaExecutionSession_, services, result )
+					: CudaExecutionHost::run( request, cancellation, cudaExecutionSession_, services, result );
 				outputUnits_ = result.outputUnits;
 			EngineJobUiResult update;
 			update.engine = invocation.plan.selected;
@@ -183,8 +201,10 @@ namespace WhisperDesktop
 				TranscribeCudaExecutionHost::Services services = jobServices_.transcribeCudaExecutionServices();
 					services.audioPreparation = EngineAudioPreparation::makeSileroServices();
 				TranscribeCudaExecutionHost::Result result;
-					const HRESULT hr = TranscribeCudaExecutionHost::run(
-						request, jobServices_.cancellationToken(), transcribeCudaExecutionSession_, services, result );
+				const CancellationToken& cancellation = jobServices_.cancellationToken();
+				const HRESULT hr = ggufCudaRunner_
+					? ggufCudaRunner_( request, cancellation, transcribeCudaExecutionSession_, services, result )
+					: TranscribeCudaExecutionHost::run( request, cancellation, transcribeCudaExecutionSession_, services, result );
 				outputUnits_ = result.outputUnits;
 				EngineJobUiResult update;
 				update.engine = invocation.plan.selected;
