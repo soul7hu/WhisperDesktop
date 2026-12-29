@@ -26,13 +26,13 @@ The app must always resolve its bundled `silero_vad.onnx` from the application d
 
 A paired pass means Reliability and Build Examples both complete successfully on the same exact commit SHA. A sanitizer-only success, a running/queued job, a cancelled run, or success on a different SHA is not a paired pass.
 
-## Live branch and validation pointers — 2026-12-28
+## Live branch and validation pointers — 2026-12-29
 
 Repository: `soul7hu/WhisperDesktop`
 Branch: `test/reliability-patches`
-**Implementation base at this continuation:** `c98f7bb57052909731fea1da85a5006120d5fcb2` on `test/reliability-patches`. Patch 137 is being integrated on top of Patches 134–136; refresh the remote branch and record the resulting commit after integration. Preserve all ancestry; do not force-push or replace the branch with a snapshot.
+**Current local implementation:** Patch 137 commit `b565a71878ad6a58cb1f29ce759caddbe378d6dd`, parent `c98f7bb57052909731fea1da85a5006120d5fcb2`, on `test/reliability-patches`, followed by a documentation reconciliation commit. Local branch is two commits ahead of origin and has not been pushed. Preserve all ancestry; do not force-push or replace the branch with a snapshot.
 
-**Last paired-CI source checkpoint:** `125e5a30a25bf1a23cba8d277af4b922049b51ad`. Reliability #992 (run `52375440122`) + Build Examples #612 (run `52375440252`) both passed on that exact source SHA. Patches 134–136 are newer and remain unvalidated. No CI was triggered because packaging still downloads the pinned Silero VAD asset.
+**Last paired-CI source checkpoint:** `125e5a30a25bf1a23cba8d277af4b922049b51ad`. Reliability #992 (run `52375440122`) + Build Examples #612 (run `52375440252`) both passed on that exact source SHA. Patch 137 commit `b565a71878ad6a58cb1f29ce759caddbe378d6dd` is newer and remains unvalidated by CI. No CI was triggered because Reliability still downloads the pinned Silero VAD asset.
 
 **Core 92C real-world acceptance:** The #608 package on source SHA `3100d2ce07d6e5d47479f45cc80cc55f342c8c76` demonstrated Built-in and classic Vulkan inference, bundled Silero VAD, JSONL, output safety, actual CTRL+BREAK/exit 130 for both execution paths, and discrete NVIDIA GPU use. The exact human-downloaded #547 package predates the Media Foundation path fix and failed before inference with 0x80070035; it is not counted as a pass.
 

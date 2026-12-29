@@ -1,9 +1,9 @@
 # WhisperDesktop — current testing status
 
-Last reconciled: 2026-12-29 — Patch 137 local replay and PowerShell validation updated; native build still pending
+Last reconciled: 2026-12-29 — Patch 137 committed locally; native build and inference still pending
 Repository: soul7hu/WhisperDesktop
 Candidate branch: test/reliability-patches
-Implementation base: c98f7bb57052909731fea1da85a5006120d5fcb2; Patch 137 worktree changes are not yet committed
+Implementation base: c98f7bb57052909731fea1da85a5006120d5fcb2; Patch 137 commit: b565a71878ad6a58cb1f29ce759caddbe378d6dd (two local commits ahead of origin after documentation reconciliation; not pushed)
 Latest implementation slice: Patch 137 integrates classic `.bin` CUDA, GGUF CUDA, shared output/review, runtime manifest v4 and five-variant UI/headless/queue paths
 Last paired-CI source checkpoint: 125e5a30a25bf1a23cba8d277af4b922049b51ad
 Latest paired runs: Reliability #992 (52375440122) + Build Examples #612 (52375440252), both passed on the exact source checkpoint above.

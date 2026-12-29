@@ -2,7 +2,7 @@
 
 - Repository: soul7hu/WhisperDesktop
 - Branch: test/reliability-patches
-- Implementation base: `c98f7bb57052909731fea1da85a5006120d5fcb2`; Patch 137 remains uncommitted on the live branch, preserving Patches 134–136 ancestry. Local Patch 137 replay and exact byte parity now pass for all 76 manifest paths.
+- Patch 137 implementation commit: `b565a71878ad6a58cb1f29ce759caddbe378d6dd`, parent `c98f7bb57052909731fea1da85a5006120d5fcb2`; preserves Patches 134–136 ancestry. A documentation reconciliation commit follows it; local branch is two commits ahead of origin and is not pushed. Replay and exact byte parity pass for all 76 manifest paths.
 - Approved product decision: three engine families and five variants — Built-in Whisper/DirectCompute; classic whisper.cpp `.bin` on Vulkan and CUDA; transcribe.cpp GGUF on Vulkan and CUDA. Auto Vulkan is policy only.
 - Patch 135 established the dedicated classic CUDA command/process boundary; Patch 136 added app-bundled plugin dependency discovery. Patch 137 now integrates both CUDA hosts, shared output/review pipeline, chunk identity, headless/queue paths and runtime manifest v4 hardening.
 - `runCuda` and `runGgufCuda` now dispatch to dedicated hosts rather than returning E_NOTIMPL. Both remain fail-closed until matching prebuilt executables and genuine inference are verified.
@@ -26,7 +26,7 @@
 - transcribe.cpp's pinned batch JSONL protocol does not emit incremental decode progress. The current wrapper reports stage changes (about 10% during inference, then 95–99% at completion); cancellation still terminates the child. This is a known progress-quality limitation, not a reason to synthesize misleading progress.
 - Existing local WhisperDesktop packages contain Vulkan `whisper-cli.exe` and `transcribe-cli.exe` only. No CUDA executables were found in the searched Ai, ChatGpt or Downloads folders. Both CUDA hosts remain fail-closed; neither CUDA inference path has been verified.
 - Official artifact metadata was inspected without downloading. whisper.cpp's pinned v1.9.6 release has no assets; the b5907 CUDA 12.4 x64 ZIP is built from commit/tree `5eaee0cc9024eb9e9a99469199920c8b7f5cb9ec` / `335c169e80e1ba676d7c804f76af64137f9049e7`, not the pinned `96ec4d9823e9d0211944172da35f9f29134af990` / `bf31a3c3535eea85fef3bb7e5b4fee55132dc1c3`. transcribe.cpp v0.6.0 has a Windows CUDA native bundle, but its workflow builds with CUDA 12.9.0, excludes runtime DLLs, and does not provide `transcribe-cli.exe`; it cannot satisfy the 12.4 runtime/CLI contract.
-- Final Patch 137 generator/replay: 76 manifest paths, 61 source paths, no expected-files gaps; CI-style LF replay at `c98f7bb57052909731fea1da85a5006120d5fcb2` passed byte parity for all paths. Current candidate hashes and sizes are in `.scratch/patch137-report.json` and `.scratch/patch137-report-ci.json`; no commit or push was made.
+- Final Patch 137 generator/replay: 76 manifest paths, 61 source paths, no expected-files gaps; CI-style LF replay at `c98f7bb57052909731fea1da85a5006120d5fcb2` passed byte parity for all paths. Current candidate hashes and sizes are in `.scratch/patch137-report.json` and `.scratch/patch137-report-ci.json`. Local implementation commit `b565a71878ad6a58cb1f29ce759caddbe378d6dd` and a documentation reconciliation commit were created; no push was made.
 - No CI, download, model access or VAD publication occurred. The Reliability workflow still downloads Silero VAD; native compile/ATL tests remain pending due missing local build tools.
 
 ## Read before work

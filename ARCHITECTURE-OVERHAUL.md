@@ -1,4 +1,4 @@
-> Current source pointer (2026-12-29): live branch `test/reliability-patches`, implementation base `c98f7bb57052909731fea1da85a5006120d5fcb2`. Patch 137 remains uncommitted; clean replay and source parity now pass locally. Last paired CI remains #992/#612 on `125e5a30a25bf1a23cba8d277af4b922049b51ad`; no later CI was triggered because Reliability still downloads Silero VAD. The accepted 92C real-world checkpoint is Build Examples #608, not the older #547 artifact.
+> Current source pointer (2026-12-29): live branch `test/reliability-patches`; Patch 137 implementation is locally committed as `b565a71878ad6a58cb1f29ce759caddbe378d6dd`, parent/base `c98f7bb57052909731fea1da85a5006120d5fcb2`, followed by a documentation reconciliation commit. Local HEAD is two commits ahead of origin; not pushed. Clean replay and source parity pass locally. Last paired CI remains #992/#612 on `125e5a30a25bf1a23cba8d277af4b922049b51ad`; no later CI was triggered because Reliability still downloads Silero VAD. The accepted 92C real-world checkpoint is Build Examples #608, not the older #547 artifact.
 
 ## Current implementation checkpoint — Patch 137 integration — 2026-12-28
 
@@ -16,11 +16,11 @@ Confirmed local runtime evidence remains: the user's existing CUDA 12.4 DLL fold
 
 The application always resolves bundled `silero_vad.onnx` beside the executable. CI still downloads the VAD asset, and the user has not authorized publishing the local VAD file; do not trigger packaging workflows. No CUDA components or model weights may be downloaded.
 
-Patch 137 is not yet a real-inference acceptance: compatible prebuilt executables are still an external prerequisite, and native compilation/ATL execution must be reported separately from portable/PowerShell checks. The detailed exact commit and validation evidence must be added after the current integration is committed.
+Patch 137 commit `b565a71878ad6a58cb1f29ce759caddbe378d6dd` records the local integration; it is not pushed and is not a real-inference acceptance. Compatible prebuilt executables remain an external prerequisite, and native compilation/ATL execution must be reported separately from portable/PowerShell checks.
 
 ### Patch 137 continuation review and local validation — 2026-12-29
 
-- Confirmed live local/remote branch tip remains `c98f7bb57052909731fea1da85a5006120d5fcb2`; no remote advancement was found. Patch 137 remains uncommitted.
+- Confirmed origin branch tip remains `c98f7bb57052909731fea1da85a5006120d5fcb2`; local HEAD is the documentation reconciliation commit above Patch 137 implementation commit `b565a71878ad6a58cb1f29ce759caddbe378d6dd`, two commits ahead. No push or remote advancement occurred.
 - Corrected PE import-table terminator validation: a static-import null descriptor and delay-import null descriptor must be entirely zero, not merely have a zero DLL-name field. ATL regression assertions cover both valid and malformed terminators.
 - Corrected `CudaRuntimeVersion.psm1` to require the complete declared import/delay-import directory to fit inside the mapped PE section and file before reading descriptors. The runtime C++ scanner already enforced this range check.
 - Corrected PowerShell PE import-name reads to stop at the available raw bytes in the containing section, matching the C++ `readCString` boundary. Added a synthetic x64 PE fixture whose DLL name terminator exists only in an overlay beyond the section; the scanner accepts the valid fixture and rejects the cross-boundary fixture. Reliability now runs this no-download test after Patch 137 replay.
