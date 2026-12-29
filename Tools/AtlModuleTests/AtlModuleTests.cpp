@@ -1173,13 +1173,11 @@ void testWavChunk( const TempDirectory& temp )
 	}
 
 
-	void testCudaChunkEngineIdentity()
+	void testVulkanChunkEngineIdentity()
 	{
 		using namespace WhisperDesktop;
 		VulkanChunkRunner::Request request;
 		CHECK( VulkanChunkRunner::engineKindFor( request ) == EngineKind::WhisperCppVulkan );
-		request.classicCuda = true;
-		CHECK( VulkanChunkRunner::engineKindFor( request ) == EngineKind::WhisperCppCuda );
 		request.gguf = true;
 		CHECK( VulkanChunkRunner::engineKindFor( request ) == EngineKind::TranscribeCppVulkan );
 	}
@@ -1263,19 +1261,29 @@ void testWavChunk( const TempDirectory& temp )
 			"mode=static\n";
 		const std::string manifestSuffix =
 			"plugin=none\nplugin_sha256=none\n"
-				"engine_dlls=none\n"
+			"engine_dlls=none\n"
+			"dynamic_dlls=none\n"
+			"runtime_closure=cudart64_12.dll;cublas64_12.dll;cublasLt64_12.dll\n"
 			"runtime_dlls=cudart64_12.dll;cublas64_12.dll;cublasLt64_12.dll\n";
 		CHECK( writeFile( manifestPath, manifestPrefix + "executable_sha256=" + executableHash + "\n" + manifestSuffix ) );
 		std::string buildIdentity;
+		std::vector<std::wstring> runtimeAllowlist;
 		std::vector<std::wstring> dynamicDependencies;
-			std::vector<std::wstring> engineDependencies;
-			std::vector<std::pair<int, int>> cudaArchitectures;
+		std::vector<std::wstring> runtimeClosure;
+		std::vector<std::wstring> engineDependencies;
+		std::vector<std::pair<int, int>> cudaArchitectures;
 		CudaRuntimeResolver::FileVersion minimumRuntime;
-		CHECK( CudaRuntimeResolver::validateBuildManifest(
-				manifestExe, appDirectory, L"", buildIdentity, dynamicDependencies, engineDependencies, cudaArchitectures, minimumRuntime, reason ) );
+		auto validateManifest = [&]( const std::wstring& pluginPath, const CudaRuntimeResolver::BuildSpec& spec )
+		{
+			return CudaRuntimeResolver::validateBuildManifest( manifestExe, appDirectory, pluginPath,
+				buildIdentity, runtimeAllowlist, dynamicDependencies, runtimeClosure, engineDependencies,
+				cudaArchitectures, minimumRuntime, reason, spec );
+		};
+		CHECK( validateManifest( L"", CudaRuntimeResolver::classicWhisperBuildSpec() ) );
 		CHECK( buildIdentity.find( "whisper.cpp@96ec4d9823e9d0211944172da35f9f29134af990" ) == 0 );
 		CHECK( minimumRuntime.major == 12 && minimumRuntime.minor == 4 );
-			CHECK( cudaArchitectures.size() == 1 && cudaArchitectures[0].first == 8 && cudaArchitectures[0].second == 6 );
+		CHECK( cudaArchitectures.size() == 1 && cudaArchitectures[0].first == 8 && cudaArchitectures[0].second == 6 );
+		CHECK( runtimeAllowlist.size() == 3 && runtimeClosure.size() == 3 && dynamicDependencies.empty() );
 		std::vector<std::pair<int, int>> parsedArchitectures;
 		CHECK( CudaRuntimeResolver::parseCudaArchitectureList( "86;89", parsedArchitectures ) );
 		CHECK( parsedArchitectures.size() == 2 && parsedArchitectures[0] == std::make_pair( 8, 6 ) &&
@@ -1303,47 +1311,44 @@ void testWavChunk( const TempDirectory& temp )
 		unsupportedArchitecturePrefix.replace( architectureField, std::strlen( "cuda_architectures=86" ), "cuda_architectures=89" );
 		CHECK( writeFile( manifestPath, unsupportedArchitecturePrefix +
 			"executable_sha256=" + executableHash + "\n" + manifestSuffix ) );
-		CHECK( !CudaRuntimeResolver::validateBuildManifest( manifestExe, appDirectory, L"",
-			buildIdentity, dynamicDependencies, engineDependencies, cudaArchitectures, minimumRuntime, reason ) );
-		CHECK( dynamicDependencies.size() == 3 );
-		CHECK( dynamicDependencies[0] == L"cudart64_12.dll" );
-		CHECK( dynamicDependencies[1] == L"cublas64_12.dll" );
-		CHECK( dynamicDependencies[2] == L"cublasLt64_12.dll" );
+		CHECK( !validateManifest( L"", CudaRuntimeResolver::classicWhisperBuildSpec() ) );
+		CHECK( runtimeAllowlist.size() == 3 );
+		CHECK( runtimeAllowlist[0] == L"cudart64_12.dll" );
+		CHECK( runtimeAllowlist[1] == L"cublas64_12.dll" );
+		CHECK( runtimeAllowlist[2] == L"cublasLt64_12.dll" );
 		const std::wstring companionPath = appDirectory + L"\\ggml-base.dll";
 		CHECK( writeFile( companionPath, "pinned engine companion fixture" ) );
 		std::string companionHash;
 		CHECK( SUCCEEDED( WindowsFileHash::sha256File( companionPath, companionHash ) ) );
 		const std::string companionManifest = manifestPrefix + "executable_sha256=" + executableHash +
 			"\nplugin=none\nplugin_sha256=none\nengine_dlls=ggml-base.dll:" + companionHash +
+			"\ndynamic_dlls=none\nruntime_closure=cudart64_12.dll;cublas64_12.dll;cublasLt64_12.dll" +
 			"\nruntime_dlls=cudart64_12.dll;cublas64_12.dll;cublasLt64_12.dll\n";
 		CHECK( writeFile( manifestPath, companionManifest ) );
-		CHECK( CudaRuntimeResolver::validateBuildManifest( manifestExe, appDirectory, L"",
-			buildIdentity, dynamicDependencies, engineDependencies, cudaArchitectures, minimumRuntime, reason ) );
+		CHECK( validateManifest( L"", CudaRuntimeResolver::classicWhisperBuildSpec() ) );
 		CHECK( engineDependencies.size() == 1 && engineDependencies[0] == companionPath );
 		CHECK( writeFile( companionPath, "modified unrelated ggml companion" ) );
-		CHECK( !CudaRuntimeResolver::validateBuildManifest( manifestExe, appDirectory, L"",
-			buildIdentity, dynamicDependencies, engineDependencies, cudaArchitectures, minimumRuntime, reason ) );
+		CHECK( !validateManifest( L"", CudaRuntimeResolver::classicWhisperBuildSpec() ) );
 		DeleteFileW( companionPath.c_str() );
 		const std::wstring dynamicPlugin = appDirectory + L"\\ggml-cuda.dll";
 		CHECK( writeFile( dynamicPlugin, "same-build plugin fixture" ) );
 		std::string pluginHash;
 		CHECK( SUCCEEDED( WindowsFileHash::sha256File( dynamicPlugin, pluginHash ) ) );
 		CHECK( writeFile( manifestPath, manifestPrefix + "mode=dynamic\n" ) );
-		CHECK( !CudaRuntimeResolver::validateBuildManifest(
-			manifestExe, appDirectory, dynamicPlugin, buildIdentity, dynamicDependencies, engineDependencies, cudaArchitectures, minimumRuntime, reason ) ); // duplicate mode is rejected
+		CHECK( !validateManifest( dynamicPlugin, CudaRuntimeResolver::classicWhisperBuildSpec() ) ); // duplicate mode is rejected
 		const std::string dynamicManifest =
 			"format=WhisperDesktop-CUDA-Backend-v4\nengine=whisper.cpp\n"
 			"engine_commit=96ec4d9823e9d0211944172da35f9f29134af990\n"
 			"ggml_identity=tree:95cd75075ba54801c6e80258f78719fa594fd18c\n"
 			"cuda_min_runtime=12.4\n"
 			"cuda_architectures=86\n"
-				"mode=dynamic\nexecutable_sha256=" + executableHash +
+			"mode=dynamic\nexecutable_sha256=" + executableHash +
 			"\nplugin=ggml-cuda.dll\nplugin_sha256=" + pluginHash +
-				"\nengine_dlls=none"
+			"\nengine_dlls=none"
+			"\ndynamic_dlls=none\nruntime_closure=cudart64_12.dll;cublas64_12.dll;cublasLt64_12.dll"
 			"\nruntime_dlls=cudart64_12.dll;cublas64_12.dll;cublasLt64_12.dll\n";
 		CHECK( writeFile( manifestPath, dynamicManifest ) );
-		CHECK( CudaRuntimeResolver::validateBuildManifest(
-			manifestExe, appDirectory, dynamicPlugin, buildIdentity, dynamicDependencies, engineDependencies, cudaArchitectures, minimumRuntime, reason ) );
+		CHECK( validateManifest( dynamicPlugin, CudaRuntimeResolver::classicWhisperBuildSpec() ) );
 		CHECK( buildIdentity.find( ";mode=dynamic;plugin=" ) != std::string::npos );
 		DeleteFileW( dynamicPlugin.c_str() );
 		const std::string transcribeManifest =
@@ -1352,17 +1357,16 @@ void testWavChunk( const TempDirectory& temp )
 			"ggml_identity=tree:ecd3d8ca0a60305f2be05597782071fdac5850eb\n"
 			"cuda_min_runtime=12.9\n"
 			"cuda_architectures=86\n"
-				"mode=static\nexecutable_sha256=" + executableHash +
-				"\nplugin=none\nplugin_sha256=none\nengine_dlls=none\n"
+			"mode=static\nexecutable_sha256=" + executableHash +
+			"\nplugin=none\nplugin_sha256=none\nengine_dlls=none\n"
+			"dynamic_dlls=none\nruntime_closure=cudart64_12.dll;cublas64_12.dll;cublasLt64_12.dll\n"
 				"runtime_dlls=cudart64_12.dll;cublas64_12.dll;cublasLt64_12.dll\n";
 		CHECK( writeFile( manifestPath, transcribeManifest ) );
-		CHECK( CudaRuntimeResolver::validateBuildManifest( manifestExe, appDirectory, L"",
-			buildIdentity, dynamicDependencies, engineDependencies, cudaArchitectures, minimumRuntime, reason, CudaRuntimeResolver::transcribeCppBuildSpec() ) );
+		CHECK( validateManifest( L"", CudaRuntimeResolver::transcribeCppBuildSpec() ) );
 		CHECK( buildIdentity.find( "transcribe.cpp@fcdf11ce393741db1bf7a84c9d3b6d74c6684866" ) == 0 );
 		CHECK( minimumRuntime.major == 12 && minimumRuntime.minor == 9 );
 		CHECK( writeFile( manifestPath, dynamicManifest + "mode=static\n" ) );
-		CHECK( !CudaRuntimeResolver::validateBuildManifest(
-			manifestExe, appDirectory, dynamicPlugin, buildIdentity, dynamicDependencies, engineDependencies, cudaArchitectures, minimumRuntime, reason ) );
+		CHECK( !validateManifest( dynamicPlugin, CudaRuntimeResolver::classicWhisperBuildSpec() ) );
 		CHECK( !CudaRuntimeResolver::parseMinimumRuntimeVersion( "12.3", minimumRuntime ) );
 		CHECK( CudaRuntimeResolver::parseMinimumRuntimeVersion( "12.9", minimumRuntime ) );
 		DeleteFileW( manifestPath.c_str() );
@@ -3029,21 +3033,24 @@ void testEngineJobRuntimeProbe( const TempDirectory& temp )
 	CHECK( !gguf.facts.hasClassicVulkan && !gguf.facts.hasGgufVulkan );
 	CHECK( gguf.vulkanSkipReason == L"GGUF engine manifest mismatch" );
 	CHECK( inspectCalls == 1 );
-	CHECK( probedFamilies.size() == 3 );
+	CHECK( probedFamilies.size() == 4 );
 	CHECK( probedFamilies[0] == EngineBackend::EngineFamily::WhisperCpp );
 	CHECK( probedFamilies[1] == EngineBackend::EngineFamily::WhisperCpp );
 	CHECK( probedFamilies[2] == EngineBackend::EngineFamily::TranscribeCpp );
+	CHECK( probedFamilies[3] == EngineBackend::EngineFamily::TranscribeCpp );
 	CHECK( probedBackends[0] == EngineBackend::ComputeBackend::Vulkan );
 	CHECK( probedBackends[1] == EngineBackend::ComputeBackend::Cuda );
 	CHECK( probedBackends[2] == EngineBackend::ComputeBackend::Vulkan );
+	CHECK( probedBackends[3] == EngineBackend::ComputeBackend::Cuda );
 	CHECK( !gguf.facts.hasClassicCuda );
+	CHECK( !gguf.facts.hasGgufCuda );
 
 	detectedFormat = ModelFormat::ClassicGgml;
 	const auto classic = EngineJobRuntimeProbe::probe(
 		configuration, true, durationTicks, services );
 	CHECK( classic.facts.modelFormat == ModelFormat::ClassicGgml );
 	CHECK( classic.vulkanSkipReason == L"classic engine manifest mismatch" );
-	CHECK( inspectCalls == 2 && probedFamilies.size() == 6 && probedBackends.size() == 6 );
+	CHECK( inspectCalls == 2 && probedFamilies.size() == 8 && probedBackends.size() == 8 );
 
 	// A failed duration query or a negative duration remains unknown, while the
 	// progress callback retains its separate raw-duration policy in the adapter.
@@ -3054,7 +3061,7 @@ void testEngineJobRuntimeProbe( const TempDirectory& temp )
 		configuration, true, -1, services );
 	CHECK( !negativeDuration.facts.durationKnown && negativeDuration.facts.durationTicks == 0 );
 
-	// A non-Vulkan job must not inspect the model format or probe either CLI.
+	// A built-in-only job must not inspect the model format or probe external engines.
 	configuration.engineChoice = EngineChoice::BuiltinWhisper;
 	configuration.useVulkan = false;
 	const int previousInspectCalls = inspectCalls;
@@ -3064,10 +3071,15 @@ void testEngineJobRuntimeProbe( const TempDirectory& temp )
 	CHECK( builtin.facts.durationKnown && builtin.facts.durationTicks == static_cast<std::uint64_t>( durationTicks ) );
 	CHECK( builtin.facts.modelFormat == ModelFormat::Unknown );
 	CHECK( inspectCalls == previousInspectCalls && probedFamilies.size() == previousEngineCalls );
-	CHECK( !EngineJobRuntimeProbe::requestsVulkan( configuration ) );
+	CHECK( !EngineJobRuntimeProbe::requestsExternalEngine( configuration ) );
 
 	configuration.useVulkan = true;
-	CHECK( EngineJobRuntimeProbe::requestsVulkan( configuration ) );
+	CHECK( EngineJobRuntimeProbe::requestsExternalEngine( configuration ) );
+	configuration.useVulkan = false;
+	configuration.engineChoice = EngineChoice::WhisperCppCuda;
+	CHECK( EngineJobRuntimeProbe::requestsExternalEngine( configuration ) );
+	configuration.engineChoice = EngineChoice::TranscribeCppCuda;
+	CHECK( EngineJobRuntimeProbe::requestsExternalEngine( configuration ) );
 }
 
 
@@ -3313,6 +3325,8 @@ void testEngineJobExecutionServicesAdapterBoundary()
 	CancellationToken cancellation;
 	VulkanJobServices jobServices( modelSession, cancellation, &events, 118, 0, false );
 	VulkanExecutionHost vulkanExecutionHost;
+	CudaExecutionHost::Session cudaExecutionSession;
+	TranscribeCudaExecutionHost::Session transcribeCudaExecutionSession;
 	EngineExecutionConfiguration configuration;
 	configuration.jobId = 118;
 	configuration.outputFormat = EngineOutputFormat::SubRip;
@@ -3322,7 +3336,8 @@ void testEngineJobExecutionServicesAdapterBoundary()
 	const auto flags = static_cast<Whisper::eResultFlags>( 0 );
 	EngineJobExecutionServicesAdapter adapter(
 		reader, fullBuffer, EngineOutputFormat::SubRip, flags, 0,
-		vulkanExecutionHost, jobServices, configuration, observer );
+		vulkanExecutionHost, cudaExecutionSession, transcribeCudaExecutionSession,
+		jobServices, configuration, observer );
 
 	const EngineInvocation wrongJob{
 		119, cancellation, EnginePlan{ EngineKind::BuiltinWhisper, EngineFallback::None } };
@@ -3344,7 +3359,8 @@ void testEngineJobExecutionServicesAdapterBoundary()
 
 	EngineJobExecutionServicesAdapter wrongFormat(
 		reader, fullBuffer, EngineOutputFormat::Text, flags, 0,
-		vulkanExecutionHost, jobServices, configuration, observer );
+		vulkanExecutionHost, cudaExecutionSession, transcribeCudaExecutionSession,
+		jobServices, configuration, observer );
 	CHECK( wrongFormat.runVulkan( EngineInvocation{
 		118, cancellation, EnginePlan{ EngineKind::WhisperCppVulkan, EngineFallback::None } } ) == E_INVALIDARG );
 
@@ -5053,7 +5069,7 @@ int main( int argc, char** argv )
 		testCudaCompanionManifestAuthentication( temp );
 		testTranscribeCudaProcessAndDeviceRegistry();
 		testEngineOutputPartialCudaPolicy();
-		testCudaChunkEngineIdentity();
+		testVulkanChunkEngineIdentity();
 		testVulkanChunkRunnerLifecycle( temp );
 		testTranscriptionAudioInputHost();
 		testVulkanJobContext();
