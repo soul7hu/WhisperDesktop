@@ -28,6 +28,8 @@ namespace WhisperDesktop
 		std::wstring modelPath;
 		std::wstring vadModelPath;
 		std::wstring cudaRuntimeRoot;
+		std::wstring classicCudaEngineRoot;
+		std::wstring ggufCudaEngineRoot;
 		std::wstring outputPath;
 		std::wstring finalOutputPath;
 		std::uint32_t language = 0;

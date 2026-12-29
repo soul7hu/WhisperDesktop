@@ -7,7 +7,7 @@ namespace WhisperDesktop { namespace EngineBinaryIdentity
 {
 	enum class Availability : std::uint8_t
 	{
-		Unsupported, InProcess, Bundled, Planned, SupportedNotBundled
+		Unsupported, InProcess, Bundled, External, Planned, SupportedNotBundled
 	};
 
 	struct Identity
@@ -25,6 +25,10 @@ namespace WhisperDesktop { namespace EngineBinaryIdentity
 		constexpr bool packaged() const noexcept
 		{
 			return availability == Availability::Bundled && hasExecutable();
+		}
+		constexpr bool external() const noexcept
+		{
+			return availability == Availability::External && hasExecutable();
 		}
 	};
 
@@ -107,15 +111,15 @@ static_assert(
 		WhisperDesktop::EngineBackend::EngineFamily::WhisperCpp,
 		WhisperDesktop::EngineBackend::ComputeBackend::Cuda,
 		WhisperDesktop::EngineBackend::TargetPlatform::Windows ).availability ==
-				WhisperDesktop::EngineBinaryIdentity::Availability::Bundled,
-	"classic whisper.cpp CUDA has a distinct executable/package identity" );
+				WhisperDesktop::EngineBinaryIdentity::Availability::External,
+	"classic whisper.cpp CUDA has a distinct external executable identity" );
 static_assert(
 	WhisperDesktop::EngineBinaryIdentity::resolve(
 		WhisperDesktop::EngineBackend::EngineFamily::TranscribeCpp,
 		WhisperDesktop::EngineBackend::ComputeBackend::Cuda,
 		WhisperDesktop::EngineBackend::TargetPlatform::Windows ).availability ==
-				WhisperDesktop::EngineBinaryIdentity::Availability::Bundled,
-	"Windows transcribe.cpp CUDA has a distinct executable/package identity" );
+				WhisperDesktop::EngineBinaryIdentity::Availability::External,
+	"Windows transcribe.cpp CUDA has a distinct external executable identity" );
 static_assert(
 	WhisperDesktop::EngineBinaryIdentity::resolve(
 		WhisperDesktop::EngineBackend::EngineFamily::WhisperCpp,
