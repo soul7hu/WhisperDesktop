@@ -38,8 +38,8 @@ namespace WhisperDesktop::ModelCatalogue
 	inline constexpr std::uint32_t classicGgmlMagic = 0x67676d6c;
 	inline constexpr std::uint32_t ggufMagic = 0x46554747;
 
-	// Every URL is pinned to one immutable Hugging Face revision. A download is
-	// installable only when its byte range, format magic and full SHA-256 all match.
+	// These immutable source and licence fields describe known local models.
+	// A file is accepted only when its byte range, format magic and full SHA-256 match.
 	inline constexpr std::array<Record, 7> records{{
 		{ "whisper.tiny.en", "Whisper Tiny (English only)", "ggml-tiny.en.bin", "GGML", FileFormat::ClassicGgml, sourceRevision,
 		  repositoryPage, "MIT", licensePage, "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f", 64ULL*MiB, 100ULL*MiB },
