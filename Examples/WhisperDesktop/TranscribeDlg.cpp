@@ -209,7 +209,7 @@ namespace
 	{
 		AppState& appState;
 		bool gguf = false, cuda = false;
-		CString cudaRoot;
+		CString cudaRoot, cudaEngineRoot;
 		LPCTSTR threadsKey() const noexcept
 		{
 			if( cuda ) return WhisperDesktop::cudaThreadsSettingKey( gguf
@@ -218,6 +218,10 @@ namespace
 			return WhisperDesktop::vulkanThreadsSettingKey( gguf
 				? WhisperDesktop::VulkanOptionsProfile::TranscribeCpp
 				: WhisperDesktop::VulkanOptionsProfile::WhisperCpp );
+		}
+		LPCTSTR engineRootKey() const noexcept
+		{
+			return gguf ? L"transcribeCppCudaEngineRoot" : L"whisperCppCudaEngineRoot";
 		}
 		LPCTSTR deviceKey() const noexcept
 		{
@@ -237,13 +241,14 @@ namespace
 			COMMAND_ID_HANDLER( IDOK, OnOk )
 			COMMAND_ID_HANDLER( IDCANCEL, OnCancel )
 			COMMAND_ID_HANDLER( IDC_CUDA_TOOLKIT_BROWSE, OnBrowseCuda )
+			COMMAND_ID_HANDLER( IDC_CUDA_ENGINE_BROWSE, OnBrowseCudaEngine )
 		END_MSG_MAP()
 		LRESULT OnInitDialog( UINT, WPARAM, LPARAM, BOOL& )
 		{
 			::SetWindowTextW( m_hWnd, cuda
 				? ( gguf ? L"transcribe.cpp CUDA Options" : L"classic whisper.cpp CUDA Options" )
 				: ( gguf ? L"transcribe.cpp Vulkan Options" : L"whisper.cpp Vulkan Options" ) );
-			for( const int control : { IDC_CUDA_TOOLKIT_LABEL, IDC_CUDA_TOOLKIT_PATH, IDC_CUDA_TOOLKIT_BROWSE, IDC_CUDA_TOOLKIT_STATUS } )
+			for( const int control : { IDC_CUDA_TOOLKIT_LABEL, IDC_CUDA_TOOLKIT_PATH, IDC_CUDA_TOOLKIT_BROWSE, IDC_CUDA_TOOLKIT_STATUS, IDC_CUDA_ENGINE_LABEL, IDC_CUDA_ENGINE_PATH, IDC_CUDA_ENGINE_BROWSE, IDC_CUDA_ENGINE_STATUS } )
 				::ShowWindow( GetDlgItem( control ), cuda ? SW_SHOW : SW_HIDE );
 			cudaRoot = cuda ? appState.stringLoad( L"cudaToolkitRoot" ) : CString{};
 			if( cuda && cudaRoot.IsEmpty() )
@@ -256,6 +261,12 @@ namespace
 			::SetDlgItemTextW( m_hWnd, IDC_CUDA_TOOLKIT_PATH, cudaRoot );
 			::SetDlgItemTextW( m_hWnd, IDC_CUDA_TOOLKIT_STATUS,
 				L"Only x64 DLLs actually imported by the CUDA engine are exposed to the child process." );
+			cudaEngineRoot = cuda ? appState.stringLoad( engineRootKey() ) : CString{};
+			::SetDlgItemTextW( m_hWnd, IDC_CUDA_ENGINE_LABEL, L"External CUDA engine folder:" );
+			::SetDlgItemTextW( m_hWnd, IDC_CUDA_ENGINE_PATH, cudaEngineRoot );
+			::SetDlgItemTextW( m_hWnd, IDC_CUDA_ENGINE_STATUS, gguf
+				? L"Must contain transcribe-cli.exe and cuda-backend.manifest."
+				: L"Must contain whisper-cli.exe and cuda-backend.manifest." );
 			uint32_t threads = appState.dwordLoad( threadsKey(), 0u );
 			if( threads > 256u ) threads = 0u;
 			const uint32_t storedDevice = appState.dwordLoad( deviceKey(), 0xFFFFFFFFu );
@@ -297,6 +308,20 @@ namespace
 					}
 				}
 				appState.stringStore( L"cudaToolkitRoot", cudaRoot );
+				::GetDlgItemTextW( m_hWnd, IDC_CUDA_ENGINE_PATH, cudaEngineRoot.GetBuffer( 32768 ), 32768 );
+				cudaEngineRoot.ReleaseBuffer();
+				cudaEngineRoot.Trim();
+				if( !cudaEngineRoot.IsEmpty() )
+				{
+					const DWORD attributes = GetFileAttributesW( cudaEngineRoot );
+					if( attributes == INVALID_FILE_ATTRIBUTES || ( attributes & FILE_ATTRIBUTE_DIRECTORY ) == 0 )
+					{
+						::MessageBoxW( m_hWnd, L"Choose an existing folder containing the selected CUDA engine executable and cuda-backend.manifest.",
+							L"Invalid CUDA engine folder", MB_OK | MB_ICONWARNING );
+						return 0;
+					}
+				}
+				appState.stringStore( engineRootKey(), cudaEngineRoot );
 			}
 			EndDialog( IDOK );
 			return 0;
@@ -313,6 +338,22 @@ namespace
 				wchar_t path[ 32768 ]{};
 				if( SHGetPathFromIDListW( selected, path ) )
 					::SetDlgItemTextW( m_hWnd, IDC_CUDA_TOOLKIT_PATH, path );
+				CoTaskMemFree( selected );
+			}
+			return 0;
+		}
+		LRESULT OnBrowseCudaEngine( UINT, INT, HWND, BOOL& )
+		{
+			BROWSEINFOW browse{};
+			browse.hwndOwner = m_hWnd;
+			browse.lpszTitle = L"Select the folder containing the external CUDA engine executable and cuda-backend.manifest.";
+			browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+			PIDLIST_ABSOLUTE selected = SHBrowseForFolderW( &browse );
+			if( selected != nullptr )
+			{
+				wchar_t path[ 32768 ]{};
+				if( SHGetPathFromIDListW( selected, path ) )
+					::SetDlgItemTextW( m_hWnd, IDC_CUDA_ENGINE_PATH, path );
 				CoTaskMemFree( selected );
 			}
 			return 0;
@@ -746,8 +787,9 @@ static bool findCudaEngine( CString& exePath, CString* verificationReason, AppSt
 	CString directory;
 	if( !getApplicationDirectory( directory ) ) return false;
 	std::wstring resolvedPath, reason;
-	const bool found = WhisperDesktop::WindowsEngineBinaryLocator::findInDirectory(
+	const bool found = WhisperDesktop::WindowsEngineBinaryLocator::findInDirectories(
 		std::wstring( directory.GetString(), static_cast<std::size_t>( directory.GetLength() ) ),
+		std::wstring( (LPCWSTR)state.stringLoad( L"whisperCppCudaEngineRoot" ) ),
 		WhisperDesktop::EngineBackend::EngineFamily::WhisperCpp,
 		WhisperDesktop::EngineBackend::ComputeBackend::Cuda,
 		WhisperDesktop::EngineBackend::TargetPlatform::Windows, resolvedPath, reason );
@@ -776,8 +818,9 @@ static bool findTranscribeCudaEngine( CString& exePath, CString* verificationRea
 	if( !getApplicationDirectory( directory ) ) return false;
 	std::wstring resolvedPath;
 	std::wstring locatorReason;
-	if( !WhisperDesktop::WindowsEngineBinaryLocator::findInDirectory(
+	if( !WhisperDesktop::WindowsEngineBinaryLocator::findInDirectories(
 		std::wstring( (LPCWSTR)directory, static_cast<std::size_t>( directory.GetLength() ) ),
+		std::wstring( (LPCWSTR)state.stringLoad( L"transcribeCppCudaEngineRoot" ) ),
 		WhisperDesktop::EngineBackend::EngineFamily::TranscribeCpp,
 		WhisperDesktop::EngineBackend::ComputeBackend::Cuda,
 		WhisperDesktop::EngineBackend::TargetPlatform::Windows, resolvedPath, locatorReason ) )
@@ -2766,6 +2809,10 @@ void TranscribeDlg::onTranscribe()
 	executionConfiguration.engineChoice = transcribeArgs.engineChoice;
 					executionConfiguration.cudaRuntimeRoot = std::wstring(
 		(LPCWSTR)appState.stringLoad( L"cudaToolkitRoot" ) );
+	executionConfiguration.classicCudaEngineRoot = std::wstring(
+		(LPCWSTR)appState.stringLoad( L"whisperCppCudaEngineRoot" ) );
+	executionConfiguration.ggufCudaEngineRoot = std::wstring(
+		(LPCWSTR)appState.stringLoad( L"transcribeCppCudaEngineRoot" ) );
 	executionConfiguration.useCrispAsr = transcribeArgs.useCrispAsr;
 	executionConfiguration.useVulkan = transcribeArgs.useVulkan;
 	executionConfiguration.modelPath = std::wstring(
