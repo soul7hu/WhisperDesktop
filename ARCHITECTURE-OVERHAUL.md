@@ -6,7 +6,8 @@
 
 - **External CUDA run #11** (`52620471423`, source SHA `8d621d5402c5dc590230ec421bc29bd71c496006`):
   - transcribe.cpp v0.6.0 job `162833400966` completed successfully. It built/authenticated `transcribe-cli.exe`, validated the CUDA package and dependency closure, and uploaded artifact `WhisperDesktop-transcribe-cuda-x64` (ID `18185639395`, 247,614,929 bytes, SHA-256 `375c5e32d5ed1017dffb11f90b10c18e0a4a278ec7d76adb043eab256b68d6da`; expires 2027-01-28).
-  - classic whisper.cpp v1.9.6 job `162833401508` is **still in progress** at the `Build and authenticate whisper-cli.exe` step. CUDA 12.4.1 setup, pinned source/compiler verification, regression checks and CUDA-only configuration passed. Package validation and artifact upload are pending.
+  - classic whisper.cpp v1.9.6 job `162833401508` completed successfully. CUDA 12.4.1 setup, pinned source/compiler verification, regression checks, CUDA-only configuration, CLI build/authentication, package/dependency validation, GPU-less CLI help smoke check and artifact upload all passed.
+  - `WhisperDesktop-classic-whisper-cuda-x64`: artifact ID `18188328938`, 87,338,853 bytes, SHA-256 `aea7a6d58b362fdc67c2ef94a32fd429d564674108c7d86d1cac7bd2493f9ba4` (expires 2027-01-28).
 - **External CUDA run #12** (`52620524727`, source SHA `932ffc81fbfcb6f9e60572a656b8cbac0b0ed383`) remains **pending** behind the first run's concurrency group; no jobs or artifacts are available yet. Keep this queued latest-source rebuild in the ledger; do not treat it as a failure or success.
 - **Build Examples #666** (`52620524765`, source SHA `932ffc81fbfcb6f9e60572a656b8cbac0b0ed383`) completed successfully. Main app/examples, portable C++ tests, CUDA runtime PE/manifest PowerShell tests, patch-generator tests, ATL tests, classic Vulkan CLI, transcribe.cpp GGUF Vulkan CLI, binary collection, package verification and release ZIP uploads all passed. Push-triggered release attachment was skipped; no formal GitHub Release was published.
   - `WhisperDesktop-release-x64`: artifact ID `18187398650`, 39,859,385 bytes, SHA-256 `75f56901baad187b86501af81956305ad6b1b1cd62a7c20dcb9ad114a2f3f5c1`.
@@ -23,7 +24,7 @@
 
 Hosted compile, manifest/dependency-closure validation, CLI smoke checks and artifact upload do **not** prove actual CUDA inference on the user's RTX 3050 Ti. Real classic GGML `.bin` and transcribe.cpp GGUF inference on that GPU remains pending until workstation access is available. Do not download hosted artifacts to the user's PC without explicit approval.
 
-Next: continue monitoring CUDA run #11's classic job, then inspect its final logs and artifact digest; afterward monitor queued CUDA run #12 for the latest-source result. Preserve the distinction between run #11's transcribe success at `8d621d54` and run #12's pending validation at `932ffc81`.
+Next: monitor CUDA run #12 (`52620524727`, source SHA `932ffc81fbfcb6f9e60572a656b8cbac0b0ed383)). At the latest check, both engine jobs had passed setup, toolchain/runtime verification, regressions and CUDA-only configuration, and both were compiling their CLI (step 10); package validation and uploads remained pending. Preserve run #11's completed baseline artifacts at `8d621d54` separately from run #12's latest-source validation.
 
 # WhisperDesktop architecture overhaul — current state
 
