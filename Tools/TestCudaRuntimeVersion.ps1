@@ -320,21 +320,10 @@ if ($builderText.IndexOf('WriteCudaBackendManifest.ps1', [StringComparison]::Ord
     $builderText.IndexOf('[IO.File]::Move($buildInfoPath, $nativeBuildInfoPath)', [StringComparison]::Ordinal)) {
     throw 'The CUDA manifest must be generated only after the new CLI and build-info have been published.'
 }
-if ($builderText -notmatch [regex]::Escape('(\S+)') -or
-    $builderText -notmatch '\$requiredExports\s*=') {
-    throw 'The transcribe.cpp builder must parse the export-name token independently of dumpbin forwarder annotations and require the native API exports.'
-}
-$dumpbinFixture = @(
-    'ordinal hint RVA      name',
-    '      1    0 00001000 transcribe_version',
-    '      2    1 00001010 transcribe_version_commit (forwarded to transcribe.version_commit)',
-    '      3    2 00001020 transcribe_init_backends_default'
-)
-$fixtureExports = @($dumpbinFixture | ForEach-Object {
-    if ([string]$_ -match '^\s*\d+\s+\d+\s+[0-9A-Fa-f]+\s+(\S+)') { $Matches[1] }
-})
-foreach ($required in @('transcribe_version', 'transcribe_version_commit', 'transcribe_init_backends_default')) {
-    if ($fixtureExports -notcontains $required) { throw "Dumpbin forwarder fixture failed to retain export name: $required" }
+if ($builderText -notmatch '\bGet-CudaPeExportNames\b' -or
+    $builderText -notmatch '\$requiredExports\s*=' -or
+    (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'CudaRuntimeVersion.psm1') -Raw) -notmatch 'function Get-CudaPeExportNames') {
+    throw 'The transcribe.cpp builder must read named exports directly from the PE export table and require the native API exports.'
 }
 if ($manifestWriterText -notmatch "\[ValidateSet\('whisper\.cpp','transcribe\.cpp'\)\]") {
     throw 'The shared CUDA manifest writer must continue to support both pinned engine families.'

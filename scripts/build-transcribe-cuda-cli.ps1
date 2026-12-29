@@ -49,22 +49,13 @@ function Get-PeMachine {
 }
 
 function Get-ExportNames {
-    param([Parameter(Mandatory = $true)][string]$Dumpbin, [Parameter(Mandatory = $true)][string]$DllPath)
-    $lines = & $Dumpbin /nologo /exports $DllPath 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "dumpbin /exports failed for $DllPath." }
-    $names = [Collections.Generic.List[string]]::new()
-    foreach ($line in $lines) {
-        if ([string]$line -match '^\s*\d+\s+\d+\s+[0-9A-Fa-f]+\s+(\S+)') {
-            # dumpbin may append forwarder annotations after the export name.
-            # The .def file needs only the actual symbol token.
-            $name = $Matches[1].Trim()
-            if ($name.StartsWith('transcribe_', [StringComparison]::Ordinal)) { $names.Add($name) }
-        }
-    }
-    $result = @($names | Sort-Object -Unique)
+    param([Parameter(Mandatory = $true)][string]$DllPath)
+    $result = @(Get-CudaPeExportNames -Path $DllPath | Where-Object {
+        $_.StartsWith('transcribe_', [StringComparison]::Ordinal)
+    })
     $requiredExports = @('transcribe_version', 'transcribe_version_commit', 'transcribe_init_backends_default')
     $missingExports = @($requiredExports | Where-Object { $result -notcontains $_ })
-    if ($result.Count -lt 20 -or $missingExports.Count -ne 0) {
+    if ($result.Count -ne 171 -or $missingExports.Count -ne 0) {
         throw "transcribe.dll export table is incomplete; found $($result.Count) transcribe_* exports; missing: $($missingExports -join ', ')."
     }
     return $result
@@ -269,11 +260,10 @@ foreach ($name in @('transcribe.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu.dll
     if ((Get-PeMachine -Path $path) -ne 0x8664) { throw "Native component is not x64: $name" }
 }
 
-$dumpbin = (Get-Command dumpbin.exe -ErrorAction Stop).Source
 $libExe = (Get-Command lib.exe -ErrorAction Stop).Source
 $clExe = (Get-Command cl.exe -ErrorAction Stop).Source
 $linkExe = (Get-Command link.exe -ErrorAction Stop).Source
-$exports = @(Get-ExportNames -Dumpbin $dumpbin -DllPath (Join-Path $nativeRoot 'transcribe.dll'))
+$exports = @(Get-ExportNames -DllPath (Join-Path $nativeRoot 'transcribe.dll'))
 New-Item -ItemType Directory -Path $outputPath | Out-Null
 $OutputRoot = $outputPath
 $defPath = Join-Path $OutputRoot 'transcribe.def'

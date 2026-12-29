@@ -359,4 +359,132 @@ function Get-CudaPeImports {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-CudaRuntimeVersion, Test-CudaSafeDllName, Get-CudaRuntimeVersionFromFile, Test-CudaRuntimeVersionAtLeast, Get-CudaRuntimeDllInventory, Test-CudaPe64File, Get-CudaPeImports
+function Get-CudaPeExportNames {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [ValidateNotNullOrEmpty()]
+        [string] $Path
+    )
+
+    if (-not (Test-CudaPe64File -Path $Path)) {
+        throw "The PE export scanner requires a valid x64 PE32+ image: $Path"
+    }
+    $stream = $null
+    $reader = $null
+    try {
+        $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open,
+            [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+        $reader = [System.IO.BinaryReader]::new($stream)
+        $stream.Position = 0x3c
+        $peOffset = $reader.ReadInt32()
+        $stream.Position = $peOffset + 6
+        $sectionCount = $reader.ReadUInt16()
+        $stream.Position = $peOffset + 20
+        $optionalSize = $reader.ReadUInt16()
+        if ($sectionCount -lt 1 -or $sectionCount -gt 96 -or $optionalSize -lt 240) {
+            throw "The PE optional header or section table is incomplete: $Path"
+        }
+
+        $optionalStart = [long]$peOffset + 24
+        $stream.Position = $optionalStart + 60
+        $sizeOfHeaders = [long]$reader.ReadUInt32()
+        $stream.Position = $optionalStart + 108
+        $directoryCount = $reader.ReadUInt32()
+        if ($directoryCount -lt 1) { throw "The PE image has no export directory: $Path" }
+        $stream.Position = $optionalStart + 112
+        $exportRva = $reader.ReadUInt32()
+        $exportSize = $reader.ReadUInt32()
+        if ($exportRva -eq 0 -or $exportSize -lt 40 -or $exportSize -gt (16 * 1024 * 1024)) {
+            throw "The PE export directory is absent or outside the inspection size limit: $Path"
+        }
+
+        $sections = [System.Collections.Generic.List[object]]::new()
+        $stream.Position = $optionalStart + $optionalSize
+        for ($i = 0; $i -lt $sectionCount; $i++) {
+            $null = $reader.ReadBytes(8)
+            $virtualSize = $reader.ReadUInt32()
+            $virtualAddress = $reader.ReadUInt32()
+            $rawSize = $reader.ReadUInt32()
+            $rawPointer = $reader.ReadUInt32()
+            $null = $reader.ReadBytes(16)
+            $sections.Add([pscustomobject]@{
+                VirtualSize = [long]$virtualSize
+                VirtualAddress = [long]$virtualAddress
+                RawSize = [long]$rawSize
+                RawPointer = [long]$rawPointer
+            })
+        }
+        $rvaToOffset = {
+            param([uint32] $Rva, [long] $RequiredBytes = 1)
+            if ([long]$Rva -lt $sizeOfHeaders) {
+                $offset = [long]$Rva
+                $available = [Math]::Min($sizeOfHeaders - $offset, $stream.Length - $offset)
+            }
+            else {
+                $found = $false
+                foreach ($section in $sections) {
+                    $start = [long]$section.VirtualAddress
+                    $span = [Math]::Max([long]$section.VirtualSize, [long]$section.RawSize)
+                    if ([long]$Rva -ge $start -and [long]$Rva -lt ($start + $span)) {
+                        $delta = [long]$Rva - $start
+                        if ($delta -ge [long]$section.RawSize) { throw "PE export RVA points into an unbacked section: $Path" }
+                        $offset = [long]$section.RawPointer + $delta
+                        $available = [Math]::Min([long]$section.RawSize - $delta, $stream.Length - $offset)
+                        $found = $true
+                        break
+                    }
+                }
+                if (-not $found) { throw "PE export RVA cannot be mapped to a file offset: $Path" }
+            }
+            if ($offset -lt 0 -or $offset -ge $stream.Length -or $RequiredBytes -le 0 -or $RequiredBytes -gt $available) {
+                throw "PE export RVA range exceeds backed file bytes: $Path"
+            }
+            return [long]$offset
+        }
+
+        $exportOffset = & $rvaToOffset $exportRva 40
+        $stream.Position = $exportOffset + 20
+        $numberOfFunctions = $reader.ReadUInt32()
+        $numberOfNames = $reader.ReadUInt32()
+        $addressOfFunctions = $reader.ReadUInt32()
+        $addressOfNames = $reader.ReadUInt32()
+        $addressOfNameOrdinals = $reader.ReadUInt32()
+        if ($numberOfFunctions -eq 0 -or $numberOfNames -eq 0 -or
+            $numberOfNames -gt $numberOfFunctions -or $numberOfNames -gt 65536 -or
+            $addressOfFunctions -eq 0 -or $addressOfNames -eq 0 -or $addressOfNameOrdinals -eq 0) {
+            throw "The PE export name table has invalid counts or pointers: $Path"
+        }
+        $namesOffset = & $rvaToOffset $addressOfNames ([long]$numberOfNames * 4)
+        $ordinalsOffset = & $rvaToOffset $addressOfNameOrdinals ([long]$numberOfNames * 2)
+        $null = & $rvaToOffset $addressOfFunctions ([long]$numberOfFunctions * 4)
+        $names = [System.Collections.Generic.List[string]]::new()
+        for ($i = 0; $i -lt $numberOfNames; $i++) {
+            $stream.Position = $namesOffset + ([long]$i * 4)
+            $nameRva = $reader.ReadUInt32()
+            if ($nameRva -eq 0) { throw "The PE export name table contains a null entry: $Path" }
+            $stream.Position = $ordinalsOffset + ([long]$i * 2)
+            if ($reader.ReadUInt16() -ge $numberOfFunctions) { throw "The PE export name ordinal is outside the function table: $Path" }
+            $nameOffset = & $rvaToOffset $nameRva
+            $stream.Position = $nameOffset
+            $bytes = [System.Collections.Generic.List[byte]]::new()
+            $terminated = $false
+            for ($n = 0; $n -lt 512; $n++) {
+                if ($stream.Position -ge $stream.Length) { break }
+                $byte = $reader.ReadByte()
+                if ($byte -eq 0) { $terminated = $true; break }
+                if ($byte -lt 0x21 -or $byte -gt 0x7e) { throw "PE export name contains a non-printable or non-ASCII byte: $Path" }
+                $bytes.Add($byte)
+            }
+            if (-not $terminated -or $bytes.Count -eq 0) { throw "PE export name is empty or unterminated: $Path" }
+            $names.Add([System.Text.Encoding]::ASCII.GetString($bytes.ToArray()))
+        }
+        return @($names | Sort-Object -Unique)
+    }
+    finally {
+        if ($reader) { $reader.Dispose() }
+        elseif ($stream) { $stream.Dispose() }
+    }
+}
+
+Export-ModuleMember -Function ConvertTo-CudaRuntimeVersion, Test-CudaSafeDllName, Get-CudaRuntimeVersionFromFile, Test-CudaRuntimeVersionAtLeast, Get-CudaRuntimeDllInventory, Test-CudaPe64File, Get-CudaPeImports, Get-CudaPeExportNames

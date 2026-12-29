@@ -29,6 +29,13 @@ $expectedNativeHashes = @{
     'ggml-cuda.dll' = 'e2ec487def48f15f1993c8a562efdf588455f7f66a118538859949b5e0ef866b'
 }
 Assert-CudaNativeBundleDllSet -Root $nativePath -ExpectedDllNames @($expectedNativeHashes.Keys)
+$nativeExports = @(Get-CudaPeExportNames -Path (Join-Path $nativePath 'transcribe.dll'))
+$requiredExports = @('transcribe_version', 'transcribe_version_commit', 'transcribe_init_backends_default')
+$missingExports = @($requiredExports | Where-Object { $nativeExports -notcontains $_ })
+if ($nativeExports.Count -ne 171 -or $missingExports.Count -ne 0) {
+    throw "The pinned native DLL export table is incomplete; found $($nativeExports.Count) named exports; missing: $($missingExports -join ', ')."
+}
+Write-Output ("TRANSCRIBE_NAMED_EXPORTS={0}" -f $nativeExports.Count)
 foreach ($name in $expectedNativeHashes.Keys) {
     $path = Join-Path $nativePath $name
     if (-not (Test-CudaPe64File -Path $path)) { throw "Native engine component is not an x64 PE32+ image: $name" }
