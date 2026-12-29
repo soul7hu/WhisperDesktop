@@ -1,0 +1,76 @@
+diff --git a/.github/workflows/reliability-test.yml b/.github/workflows/reliability-test.yml
+--- a/.github/workflows/reliability-test.yml
++++ b/.github/workflows/reliability-test.yml
+@@ -2026,6 +2026,41 @@
+           }
+           Write-Host "Applied and verified Patch 147: $($patch147Paths.Count) paths; source-audit extension list includes .py/.ps1/.psm1."
+ 
++          # Patch 148 updates the second ATL EngineServices mock and job-factory call.
++          $patch148Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\148-atl-job-factory-cuda-sessions.patch'
++          if (-not (Test-Path -LiteralPath $patch148Manifest -PathType Leaf)) { throw "Missing Patch 148 manifest: $patch148Manifest" }
++          $patch148ManifestPaths = @(Get-Content -LiteralPath $patch148Manifest | ForEach-Object {
++            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
++          })
++          $patch148Paths = @($patch148ManifestPaths | Sort-Object -Unique)
++          if ($patch148ManifestPaths.Count -ne $patch148Paths.Count -or $patch148Paths.Count -eq 0) { throw 'Patch 148 manifest is empty or contains duplicate paths.' }
++          $patch148Covered = $true
++          foreach ($relative in $patch148Paths) {
++            $replayedPath = Join-Path $buildDir $relative
++            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
++            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
++                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
++                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { $patch148Covered = $false; break }
++          }
++          if (-not $patch148Covered) {
++            $generatedPatch148 = Join-Path $env:RUNNER_TEMP 'patch148-generated.patch'
++            $generationReport148 = Join-Path $evidenceDir 'patch148-generation-report.json'
++            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch148Manifest --output $generatedPatch148 --report $generationReport148
++            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 148 from the exact post-Patch-147 worktree.' }
++            $report148 = Get-Content -LiteralPath $generationReport148 -Raw | ConvertFrom-Json
++            if ((Get-FileHash -LiteralPath $generatedPatch148 -Algorithm SHA256).Hash.ToLowerInvariant() -cne ([string]$report148.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 148 generated patch SHA-256 differs from its report.' }
++            git apply --ignore-whitespace --check $generatedPatch148; if ($LASTEXITCODE -ne 0) { throw 'Patch 148 does not apply to the clean post-Patch-147 tree.' }
++            git apply --ignore-whitespace $generatedPatch148; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 148.' }
++          }
++          foreach ($relative in $patch148Paths) {
++            $replayedPath = Join-Path $buildDir $relative
++            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
++            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
++                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
++                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 148 replay differs from branch source: $relative" }
++          }
++          Write-Host "Applied and verified Patch 148: $($patch148Paths.Count) paths; all ATL engine service mocks and factory sessions match the CUDA-aware interface."
++
+           # Synthetic PE fixture proves import names cannot read past the
+           # section's raw-data boundary into an overlay or following section.
+           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
+diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlModuleTests.cpp
+--- a/Tools/AtlModuleTests/AtlModuleTests.cpp
++++ b/Tools/AtlModuleTests/AtlModuleTests.cpp
+@@ -3385,6 +3385,7 @@
+ 		EngineServices( int& c, HRESULT h, std::size_t n ) : calls(c), code(h), count(n) { }
+ 		std::int32_t runBuiltinWhisper( const EngineInvocation& ) override { ++calls; return code; }
+ 		std::int32_t runVulkan( const EngineInvocation& ) override { ++calls; return code; }
++			std::int32_t runCuda( const EngineInvocation& ) override { ++calls; return code; }
+ 		std::int32_t prepareBuiltinFallback() override { return S_OK; }
+ 		std::size_t outputUnits() const noexcept override { return count; }
+ 	};
+@@ -3507,6 +3508,8 @@
+ 		VulkanJobServices jobServices( model, CancellationToken( cancellationFlag ), nullptr, 12001, 1, false );
+ 		jobServices.setMediaFoundation( mediaFoundation );
+ 		VulkanExecutionHost vulkanExecutionHost;
++			CudaExecutionHost::Session cudaExecutionSession;
++			TranscribeCudaExecutionHost::Session transcribeCudaExecutionSession;
+ 		EngineExecutionConfiguration configuration;
+ 		configuration.jobId = 12001;
+ 		configuration.inputPath = L"factory-audio.wav";
+@@ -3515,8 +3518,8 @@
+ 		configuration.outputFormat = EngineOutputFormat::Text;
+ 		Observer observer;
+ 		auto services = TranscriptionJobExecutionServicesFactory::create(
+-			configuration, jobServices.cancellationToken(), vulkanExecutionHost, jobServices,
+-			observer, observer );
++				configuration, jobServices.cancellationToken(), vulkanExecutionHost,
++				cudaExecutionSession, transcribeCudaExecutionSession, jobServices, observer, observer );
+ 		CHECK( services != nullptr );
+ 		CAtlFile output;
+ 		CHECK( services->execute( output ) == S_OK );

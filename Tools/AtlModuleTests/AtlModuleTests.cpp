@@ -3385,6 +3385,7 @@ void testTranscriptionJobExecutionServices()
 		EngineServices( int& c, HRESULT h, std::size_t n ) : calls(c), code(h), count(n) { }
 		std::int32_t runBuiltinWhisper( const EngineInvocation& ) override { ++calls; return code; }
 		std::int32_t runVulkan( const EngineInvocation& ) override { ++calls; return code; }
+			std::int32_t runCuda( const EngineInvocation& ) override { ++calls; return code; }
 		std::int32_t prepareBuiltinFallback() override { return S_OK; }
 		std::size_t outputUnits() const noexcept override { return count; }
 	};
@@ -3507,6 +3508,8 @@ void testTranscriptionJobExecutionServicesFactory()
 		VulkanJobServices jobServices( model, CancellationToken( cancellationFlag ), nullptr, 12001, 1, false );
 		jobServices.setMediaFoundation( mediaFoundation );
 		VulkanExecutionHost vulkanExecutionHost;
+			CudaExecutionHost::Session cudaExecutionSession;
+			TranscribeCudaExecutionHost::Session transcribeCudaExecutionSession;
 		EngineExecutionConfiguration configuration;
 		configuration.jobId = 12001;
 		configuration.inputPath = L"factory-audio.wav";
@@ -3515,8 +3518,8 @@ void testTranscriptionJobExecutionServicesFactory()
 		configuration.outputFormat = EngineOutputFormat::Text;
 		Observer observer;
 		auto services = TranscriptionJobExecutionServicesFactory::create(
-			configuration, jobServices.cancellationToken(), vulkanExecutionHost, jobServices,
-			observer, observer );
+				configuration, jobServices.cancellationToken(), vulkanExecutionHost,
+				cudaExecutionSession, transcribeCudaExecutionSession, jobServices, observer, observer );
 		CHECK( services != nullptr );
 		CAtlFile output;
 		CHECK( services->execute( output ) == S_OK );
