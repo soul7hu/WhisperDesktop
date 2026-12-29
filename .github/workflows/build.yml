@@ -49,13 +49,15 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $manager = Get-Content -LiteralPath 'Examples/WhisperDesktop/ModelManagerDlg.cpp' -Raw
+          $appState = Get-Content -LiteralPath 'Examples/WhisperDesktop/AppState.cpp' -Raw
           $catalogue = Get-Content -LiteralPath 'Examples/WhisperDesktop/ModelCatalogue.h' -Raw
           $resource = Get-Content -LiteralPath 'Examples/WhisperDesktop/WhisperDesktop.rc' -Raw
           foreach ($obsoleteHeader in @('Examples/WhisperDesktop/WindowsModelDownloader.h', 'Examples/WhisperDesktop/ModelDownloadPolicy.h')) {
             if (Test-Path -LiteralPath $obsoleteHeader) { throw "Obsolete model-network header remains: $obsoleteHeader" }
           }
-          if ($manager -match '(?i)WindowsModelDownloader|downloadAndInstall|startDownload|onDownload|IDC_MM_DOWNLOAD|WinHttp') {
-            throw 'Model Manager contains a forbidden model-weight download path.'
+          if ($manager -match '(?i)WindowsModelDownloader|downloadAndInstall|startDownload|onDownload|IDC_MM_DOWNLOAD|WinHttp' -or
+              $appState -match '(?i)WindowsModelDownloader|downloadAndInstall|WinHttp') {
+            throw 'Application or Model Manager contains a forbidden model-weight download path.'
           }
           if ($catalogue -match '(?i)downloadUrl|repositoryPrefix|verifyDownloadedModel') {
             throw 'Model catalogue contains a model download endpoint.'

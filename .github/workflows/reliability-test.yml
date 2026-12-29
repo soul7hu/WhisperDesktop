@@ -2417,13 +2417,15 @@ jobs:
           $catalogueUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/ModelCatalogue.h') -Raw
 
           $managerResource = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/WhisperDesktop.rc') -Raw
+          $appStateUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/AppState.cpp') -Raw
           foreach ($obsoleteHeader in @('Examples/WhisperDesktop/WindowsModelDownloader.h', 'Examples/WhisperDesktop/ModelDownloadPolicy.h')) {
             if (Test-Path -LiteralPath (Join-Path $env:GITHUB_WORKSPACE $obsoleteHeader)) {
               throw "The local-only Model Manager must not ship obsolete model-network code: $obsoleteHeader"
             }
           }
-          if ($managerUi -match '(?i)WindowsModelDownloader|downloadAndInstall|startDownload|onDownload|IDC_MM_DOWNLOAD|WinHttp') {
-            throw 'The standard Model Manager must not expose or call a model-weight download path.'
+          if ($managerUi -match '(?i)WindowsModelDownloader|downloadAndInstall|startDownload|onDownload|IDC_MM_DOWNLOAD|WinHttp' -or
+              $appStateUi -match '(?i)WindowsModelDownloader|downloadAndInstall|WinHttp') {
+            throw 'The application and Model Manager must not expose or call a model-weight download path.'
           }
           if ($catalogueUi -match '(?i)downloadUrl|repositoryPrefix|verifyDownloadedModel') {
             throw 'The model catalogue must contain only local identification and verification metadata.'
