@@ -1,6 +1,6 @@
 #pragma once
 
-// WTL-free runtime facts and packaged Vulkan engine probing for one transcription job.
+// WTL-free runtime facts and installed external-engine probing for one transcription job.
 
 #include <Windows.h>
 #include <cstdint>
