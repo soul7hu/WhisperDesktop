@@ -147,6 +147,7 @@ Examples/WhisperDesktop/WindowsModelDownloader.h
 Examples/WhisperDesktop/WindowsModelImporter.h
 Examples/WhisperDesktop/WindowsShortPath.h
 Examples/WhisperDesktop/WindowsVulkanEngineLocator.h
+scripts/build-transcribe-cuda-cli.ps1
 scripts/generate_patch_from_worktree.py
 scripts/test_generate_patch_from_worktree.py
 Tools/AtlModuleTests/AtlModuleTests.cpp

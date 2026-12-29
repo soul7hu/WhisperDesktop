@@ -2131,6 +2131,41 @@ jobs:
           }
           Write-Host "Applied and verified Patch 150: $($patch150Paths.Count) paths; sparse PE, selective staging, JSONL batch and CUDA fail-closed fixtures match runtime behavior."
 
+          # Patch 151 adds a no-VAD build path for the exact-source transcribe.cpp CUDA CLI.
+          $patch151Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\151-build-pinned-transcribe-cuda-cli.patch'
+          if (-not (Test-Path -LiteralPath $patch151Manifest -PathType Leaf)) { throw "Missing Patch 151 manifest: $patch151Manifest" }
+          $patch151ManifestPaths = @(Get-Content -LiteralPath $patch151Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch151Paths = @($patch151ManifestPaths | Sort-Object -Unique)
+          if ($patch151ManifestPaths.Count -ne $patch151Paths.Count -or $patch151Paths.Count -eq 0) { throw 'Patch 151 manifest is empty or contains duplicate paths.' }
+          $patch151Covered = $true
+          foreach ($relative in $patch151Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { $patch151Covered = $false; break }
+          }
+          if (-not $patch151Covered) {
+            $generatedPatch151 = Join-Path $env:RUNNER_TEMP 'patch151-generated.patch'
+            $generationReport151 = Join-Path $evidenceDir 'patch151-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch151Manifest --output $generatedPatch151 --report $generationReport151
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 151 from the exact post-Patch-150 worktree.' }
+            $report151 = Get-Content -LiteralPath $generationReport151 -Raw | ConvertFrom-Json
+            if ((Get-FileHash -LiteralPath $generatedPatch151 -Algorithm SHA256).Hash.ToLowerInvariant() -cne ([string]$report151.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 151 generated patch SHA-256 differs from its report.' }
+            git apply --ignore-whitespace --check $generatedPatch151; if ($LASTEXITCODE -ne 0) { throw 'Patch 151 does not apply to the clean post-Patch-150 tree.' }
+            git apply --ignore-whitespace $generatedPatch151; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 151.' }
+          }
+          foreach ($relative in $patch151Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 151 replay differs from branch source: $relative" }
+          }
+          Write-Host "Applied and verified Patch 151: $($patch151Paths.Count) paths; exact-source CUDA CLI build workflow is isolated from CUDA Toolkit, runtime DLL and Silero downloads."
+
           # Synthetic PE fixture proves import names cannot read past the
           # section's raw-data boundary into an overlay or following section.
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
