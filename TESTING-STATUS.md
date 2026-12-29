@@ -1,6 +1,6 @@
 # WhisperDesktop — current testing status
 
-Last reconciled: 2026-12-29 — remote HEAD `5ccc9b44d58134bcf476a06149ef67384f8ca156`; Patch 153/154 and subsequent source-only corrections are published; CUDA inference remains unaccepted.
+Last reconciled: 2026-12-29 — source base `5ccc9b44d58134bcf476a06149ef67384f8ca156`, handoff update `be1eb8a99b46ba4c80fdaa59ac64fe9df1de7ba4`, and expanded CUDA runtime-family rejection `c16f78959cf687aa5bd0934a8c68665c2aadd9ac` are published; CUDA inference remains unaccepted.
 Repository: soul7hu/WhisperDesktop
 Branch: test/reliability-patches
 Current ancestry: Patch 152 `39348e115d75570fa09b79fb5f1b2cc1b2e60df5` → Patch 153 `b7af590463cbeb5cda5ef4e0321dbf25a4df6e67` → Patch 154 `42b3b753b46700acbc5240f8eeae5de8bb3b066d` → exact NativeRoot DLL-set validation `c43921ca15ef2af6c2f69a49d0fc8a7283797449` → external-only app package corrections `276354aed6239ad2525f25628640ed7e711c3296`, `88b23faa17b739a8d01095e3def2fa6617bb7810`, `5ccc9b44d58134bcf476a06149ef67384f8ca156`, `c16f78959cf687aa5bd0934a8c68665c2aadd9ac`.
