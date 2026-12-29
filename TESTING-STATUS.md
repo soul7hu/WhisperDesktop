@@ -1,8 +1,15 @@
 # WhisperDesktop — current testing status
 
-## Latest CUDA and Vulkan checkpoint — 2026-12-29 16:54 CET
+## Latest continuation — 2026-12-29 17:10 CET
 
-- Source HEAD: `a4ff3b0730ccd3173c9ddf40b64534df2fec6b89` on `test/reliability-patches`, same locally and remotely. The working tree contains the four handoff documents and a PE export-table parser fix.
+- Current branch HEAD is `25268d7fe19df412baca20c7708ba2b0a2bcadbc` locally and remotely. Commits `0653328e` and `25268d7f` are pushed. The tracked working tree contains only the four handoff-document updates; untracked `.scratch` files and the existing native bundle remain untouched.
+- CUDA run #6 `52554867950`: transcribe job `162609699725` failed in the old dumpbin export parser after setup/source/runtime checks passed. Classic job `162609700777` passed setup, runtime regressions and CUDA-only configure and remained in CLI compilation at last check. Run #7 `52558715806` for `0653328e...` and run #8 `52560117874` for `25268d7f...` are queued behind #6.
+- Build Examples #641 `52554867944` passed both Vulkan CLI builds on the previous parent commit. Build Examples #642 `52558715828` passed app/main, portable C++, CUDA runtime/manifest, patch-generator and ATL tests; classic Vulkan is building. Build Examples #643 `52560117879` is running on current HEAD.
+- The committed parser reads all 171 named exports from the exact pinned native DLL, validates PE file-backed RVAs and ordinals, and caps each export-name scan to its section's remaining raw bytes. The synthetic boundary fixture rejects a name whose NUL terminator lies in the file overlay. Local runtime tests passed: exact CUDA runtime closure, native v0.6.0 / commit `fcdf11c`, CUDA init result 0, and CPU plus RTX 3050 Ti SM 8.6 enumerated. This is device initialization only, not transcription inference.
+
+## Previous CUDA and Vulkan checkpoint — 2026-12-29 16:54 CET (superseded by the latest continuation above)
+
+- Source HEAD: `a4ff3b0730ccd3173c9ddf40b64534df2fec6b89` on `test/reliability-patches`, same locally and remotely. Tracked working tree is clean at 0653328e7219f2b636e3bd092894eceebf21507e; untracked .scratch assets remain preserved and unchanged.
 - CUDA run #6 `52554867950`: transcribe job `162609699725` failed at `build-transcribe-cuda-cli.ps1:68`. It passed hosted setup, exact source/bundle checks, runtime closure and DLL loading, then the `dumpbin` parser found 100 names but missed the two version exports. The exact native DLL has 171 named exports. The working-tree fix parses the PE32+ export directory directly, checks RVA bounds and ordinals, and requires exactly 171 exports plus the three required API names. Local regression against the exact bundle passed. Classic job `162609700777` passed setup, source/runtime checks and CUDA-only CMake configuration; its CLI build was still active at last check. No CUDA artifact is confirmed.
 - Build Examples #641 `52554867944` completed successfully. Job `162606514710` passed app/main builds, portable C++ and ATL tests, runtime/manifest tests, patch-generator tests, both Vulkan CLI builds, package verification and uploads. Artifacts: app `18160457165` (37,773,528 bytes; SHA-256 `726cc781ea577568b050b9f2e598ef4885e17854a9dc49beb2cbbbaa3f241052`); main `18158988462` (502,157 bytes; SHA-256 `7c136172860e432415f1f035503e11c86f480faf249c449b1b7bd21446c5e4e9`); release-validation ZIP `18160372397` (37,928,097 bytes; SHA-256 `70eec684faa1697c419a95992506ef8575cdbf23c51b0e8c5dc68f0349a709f6`). The validation ZIP still omits private Silero VAD.
 - Local native validation passed: 171 named exports; all required names; exact CUDA runtime closure; native v0.6.0 / commit `fcdf11c`; CUDA initialization result 0; CPU and RTX 3050 Ti SM 8.6 enumerated. `TestCudaRuntimeVersion.ps1`, `TestCudaNativeBundleContract.ps1`, `TestTranscribeCudaRuntime.ps1`, PowerShell syntax checks and `git diff --check` passed. This proves backend initialization/device enumeration only, not transcription inference.
@@ -10,7 +17,7 @@
 
 ## Remote Windows CUDA build lane — hosted CI in progress
 
-Current source HEAD: `a4ff3b0730ccd3173c9ddf40b64534df2fec6b89` on `soul7hu/WhisperDesktop:test/reliability-patches`, published from source base `7be9ee2c6f50253c4b47a0c3a5ce89f3bf48f21b` through six ordinary fast-forward commits. CUDA run #4 `52552704479` completed with both jobs failing after successful setup; run #5 `52553013133` on `3442669512ae107eccf91fbc2cd9581d3c6bec01` is active, and run #6 `52554867950` on current HEAD is pending behind workflow concurrency. No CUDA CLI, CUDA manifest or CUDA artifact has yet been produced.
+Current source HEAD: `0653328e7219f2b636e3bd092894eceebf21507e` on `soul7hu/WhisperDesktop:test/reliability-patches`, published from source base `7be9ee2c6f50253c4b47a0c3a5ce89f3bf48f21b` through seven ordinary fast-forward commits. CUDA run #6 `52554867950` has transcribe job `162609699725` failed in the old export parser and classic job `162609700777` still in the CLI build step at last check. CUDA run #7 `52558715806` for current HEAD is queued behind run #6. No CUDA artifact has yet been confirmed.
 
 Pinned source requirements:
 
