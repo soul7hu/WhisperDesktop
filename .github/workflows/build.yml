@@ -372,7 +372,7 @@ jobs:
             }
             $forbiddenCudaEntries = @($names | Where-Object {
               $_ -match '^(?i:cuda|gguf-cuda)/' -or
-              [IO.Path]::GetFileName($_) -match '^(?i:ggml(?:-[a-z0-9_-]+)?|transcribe|cudart64|cublas|cublaslt|nvrtc|nvjitlink|nvtoolsext|nvcuda).*\.dll$' -or
+              [IO.Path]::GetFileName($_) -match '^(?i:ggml(?:-[a-z0-9_-]+)?|transcribe|cuda|cudart|cublas|cudnn|cufft|curand|cusolver|cusparse|npp|nvrtc|nvjitlink|nvtoolsext|nvtx|nvjpeg|nvblas|nvcuda).*\.dll$' -or
               $_ -match '(?i)cuda-backend\.manifest$'
             })
             if ($forbiddenCudaEntries.Count -ne 0) {
