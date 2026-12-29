@@ -76,25 +76,28 @@ int main()
 				CHECK(rel=="gguf-vulkan/transcribe-cli.exe");why.clear();return true;});
 		CHECK(gguf&&verified&&probes.size()==1);
 		probes.clear();verified=false;
-		const bool cuda=EngineBinaryLocator::findInDirectoryWithProbe(L"C:\\Apps\\WhisperDesktop",
-			EngineBackend::EngineFamily::WhisperCpp,EngineBackend::ComputeBackend::Cuda,
+		const bool cuda=EngineBinaryLocator::findInDirectoriesWithProbe(L"C:\\Apps\\WhisperDesktop",
+			L"C:\\Engines\\ClassicCuda",EngineBackend::EngineFamily::WhisperCpp,
+			EngineBackend::ComputeBackend::Cuda,EngineBackend::TargetPlatform::Windows,path,reason,
+			[&](const std::wstring& p){probes.push_back(p);return true;},
+			[&](const std::wstring&,const std::wstring&,const std::string&,std::wstring&){verified=true;return true;});
+		CHECK(cuda&&!verified&&probes.size()==1);
+		CHECK(path==L"C:\\Engines\\ClassicCuda\\whisper-cli.exe");
+		probes.clear();verified=false;
+		const bool ggufCuda=EngineBinaryLocator::findInDirectoriesWithProbe(L"C:\\Apps\\WhisperDesktop",
+			L"C:\\Engines\\TranscribeCuda",EngineBackend::EngineFamily::TranscribeCpp,
+			EngineBackend::ComputeBackend::Cuda,EngineBackend::TargetPlatform::Windows,path,reason,
+			[&](const std::wstring& p){probes.push_back(p);return true;},
+			[&](const std::wstring&,const std::wstring&,const std::string&,std::wstring&){verified=true;return true;});
+		CHECK(ggufCuda&&!verified&&probes.size()==1);
+		CHECK(path==L"C:\\Engines\\TranscribeCuda\\transcribe-cli.exe");
+		probes.clear();
+		const bool missingExternal=EngineBinaryLocator::findInDirectoriesWithProbe(L"C:\\Apps\\WhisperDesktop",
+			L"",EngineBackend::EngineFamily::TranscribeCpp,EngineBackend::ComputeBackend::Cuda,
 			EngineBackend::TargetPlatform::Windows,path,reason,
-				[&](const std::wstring& p){probes.push_back(p);return true;},
-				[&](const std::wstring&,const std::wstring& p,const std::string& rel,std::wstring& why){
-					verified=true;CHECK(p==L"C:\\Apps\\WhisperDesktop\\cuda\\whisper-cli.exe");
-					CHECK(rel=="cuda/whisper-cli.exe");why.clear();return true;});
-			CHECK(cuda&&verified&&probes.size()==1);
-			CHECK(path==L"C:\\Apps\\WhisperDesktop\\cuda\\whisper-cli.exe");
-			probes.clear();verified=false;
-			const bool ggufCuda=EngineBinaryLocator::findInDirectoryWithProbe(L"C:\\Apps\\WhisperDesktop",
-			EngineBackend::EngineFamily::TranscribeCpp,EngineBackend::ComputeBackend::Cuda,
-			EngineBackend::TargetPlatform::Windows,path,reason,
-				[&](const std::wstring& p){probes.push_back(p);return true;},
-				[&](const std::wstring&,const std::wstring& p,const std::string& rel,std::wstring& why){
-					verified=true;CHECK(p==L"C:\\Apps\\WhisperDesktop\\gguf-cuda\\transcribe-cli.exe");
-					CHECK(rel=="gguf-cuda/transcribe-cli.exe");why.clear();return true;});
-			CHECK(ggufCuda&&verified&&probes.size()==1);
-			CHECK(path==L"C:\\Apps\\WhisperDesktop\\gguf-cuda\\transcribe-cli.exe");
+			[&](const std::wstring& p){probes.push_back(p);return true;},
+			[&](const std::wstring&,const std::wstring&,const std::string&,std::wstring&){return true;});
+		CHECK(!missingExternal&&probes.empty()&&!reason.empty());
 		const auto cudaChoice = EngineBackendSelection::mapEngineChoice( EngineChoice::WhisperCppCuda );
 		CHECK( cudaChoice.mapped() && cudaChoice.engine == EngineBackend::EngineFamily::WhisperCpp &&
 			cudaChoice.backend == EngineBackend::ComputeBackend::Cuda );
@@ -333,16 +336,16 @@ int main()
 			TargetPlatform::Windows, e ).status == Status::DeviceUnknown );
 
 		e.device = Evidence::Present;
-			// Both CUDA variants have distinct bundled Windows executable identities.
+			// Both CUDA variants have distinct external Windows executable identities.
 			// With the runtime still unverified, both must remain fail-closed as RuntimeUnknown.
 			const auto classicCuda = evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cuda,
 				TargetPlatform::Windows, e );
 			CHECK( classicCuda.status == Status::RuntimeUnknown &&
-				classicCuda.availability == EngineBinaryIdentity::Availability::Bundled && !classicCuda.ready() );
+				classicCuda.availability == EngineBinaryIdentity::Availability::External && !classicCuda.ready() );
 			const auto ggufCuda = evaluate( EngineFamily::TranscribeCpp, ComputeBackend::Cuda,
 				TargetPlatform::Windows, e );
 			CHECK( ggufCuda.status == Status::RuntimeUnknown &&
-				ggufCuda.availability == EngineBinaryIdentity::Availability::Bundled && !ggufCuda.ready() );
+				ggufCuda.availability == EngineBinaryIdentity::Availability::External && !ggufCuda.ready() );
 		CHECK( std::string( message( Status::RuntimeUnknown ) ).find( "not been checked" ) != std::string::npos );
 	}
 	{

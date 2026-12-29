@@ -47,8 +47,8 @@ namespace WhisperDesktop { namespace EngineBinaryIdentity
 			backend == EngineBackend::ComputeBackend::Cuda;
 	}
 
-	// Paths are package-relative and backend-specific. CUDA binaries remain
-	// separate from Vulkan binaries even when they share the same engine family.
+	// Vulkan paths are package-relative. CUDA paths are relative to the separately
+	// selected external engine folder; the runtime directory remains independent.
 	constexpr Identity resolve(
 		EngineBackend::EngineFamily engine,
 		EngineBackend::ComputeBackend backend,
