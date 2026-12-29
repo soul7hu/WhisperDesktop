@@ -9,6 +9,8 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <vector>
+#include "ManagementLayer.h"
 #include "ModelCatalogue.h"
 #include "WindowsFileHash.h"
 
@@ -134,4 +136,246 @@ namespace WhisperDesktop::WindowsModelStore
 			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
 		return S_OK;
 	}
+	inline HRESULT openManagedDirectory( const std::wstring& directory, HANDLE& handle ) noexcept
+	{
+		handle = INVALID_HANDLE_VALUE;
+		if( directory.empty() ) return E_INVALIDARG;
+		handle = CreateFileW(directory.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ, nullptr,
+			OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+		if( handle == INVALID_HANDLE_VALUE ) return lastError();
+		BY_HANDLE_FILE_INFORMATION info{};
+		if( !GetFileInformationByHandle(handle, &info) )
+		{
+			const HRESULT hr = lastError();
+			CloseHandle(handle); handle = INVALID_HANDLE_VALUE; return hr;
+		}
+		if( (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
+			(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 )
+		{
+			CloseHandle(handle); handle = INVALID_HANDLE_VALUE;
+			return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+		}
+		return S_OK;
+	}
+
+	inline std::wstring fullPath( const std::wstring& path )
+	{
+		if( path.empty() ) return {};
+		const DWORD required = GetFullPathNameW(path.c_str(), 0, nullptr, nullptr);
+		if( required == 0 ) return {};
+		std::vector<wchar_t> buffer(static_cast<std::size_t>(required) + 1);
+		const DWORD length = GetFullPathNameW(path.c_str(), static_cast<DWORD>(buffer.size()), buffer.data(), nullptr);
+		if( length == 0 || length >= buffer.size() ) return {};
+		std::wstring result(buffer.data(), length);
+		while( result.size() > 3 && result.back() == L'\\' ) result.pop_back();
+		return result;
+	}
+
+	inline bool samePath( const std::wstring& left, const std::wstring& right )
+	{
+		const std::wstring a = fullPath(left), b = fullPath(right);
+		return !a.empty() && !b.empty() && CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_EQUAL;
+	}
+
+	enum class InstallStatus : std::uint8_t { Installed, AlreadyInstalled, Cancelled, Failed };
+	struct InstallResult
+	{
+		InstallStatus status = InstallStatus::Failed;
+		HRESULT error = E_FAIL;
+		std::wstring path;
+		std::uint64_t bytes = 0;
+		ModelCatalogue::Verification verification = ModelCatalogue::Verification::InvalidCatalogueEntry;
+	};
+	using ProgressCallback = bool (*)(std::uint64_t, std::uint64_t, bool, void*) noexcept;
+
+	struct StagedFile
+	{
+		HANDLE value = INVALID_HANDLE_VALUE;
+		std::wstring path;
+		bool keep = false;
+		~StagedFile()
+		{
+			if( value != INVALID_HANDLE_VALUE ) CloseHandle(value);
+			if( !keep && !path.empty() ) DeleteFileW(path.c_str());
+		}
+	};
+
+	inline HRESULT makeStagedFile( const std::wstring& directory, StagedFile& staged )
+	{
+		for( unsigned attempt = 0; attempt < 8; ++attempt )
+		{
+			GUID id{}; HRESULT hr = CoCreateGuid(&id); if( FAILED(hr) ) return hr;
+			wchar_t text[40]{};
+			if( StringFromGUID2(id, text, static_cast<int>(_countof(text))) == 0 )
+				return HRESULT_FROM_WIN32(ERROR_GEN_FAILURE);
+			staged.path = directory;
+			if( !staged.path.empty() && staged.path.back() != L'\\' ) staged.path.push_back(L'\\');
+			staged.path += L"model-update-"; staged.path += text; staged.path += L".part";
+			staged.value = CreateFileW(staged.path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+				CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+			if( staged.value != INVALID_HANDLE_VALUE ) return S_OK;
+			const DWORD error = GetLastError();
+			if( error != ERROR_FILE_EXISTS && error != ERROR_ALREADY_EXISTS ) return HRESULT_FROM_WIN32(error);
+		}
+		return HRESULT_FROM_WIN32(ERROR_FILE_EXISTS);
+	}
+
+	inline InstallResult installCatalogueRevisionFromFileToDirectory( const ModelCatalogue::Record& record,
+		const std::wstring& sourcePath, const std::wstring& directory, const CancellationToken& cancellation,
+		ProgressCallback progress = nullptr, void* context = nullptr ) noexcept
+	{
+		InstallResult result;
+		try
+		{
+			if( !ModelCatalogue::isValidRecord(record) || !ModelCatalogue::validateCatalogue() ||
+				sourcePath.empty() || directory.empty() ) { result.error = E_INVALIDARG; return result; }
+			if( cancellation.requested() )
+			{
+				result.status = InstallStatus::Cancelled; result.error = HRESULT_FROM_WIN32(ERROR_CANCELLED); return result;
+			}
+			HANDLE directoryHandle = INVALID_HANDLE_VALUE;
+			result.error = openManagedDirectory(directory, directoryHandle);
+			if( FAILED(result.error) ) return result;
+			struct Guard { HANDLE value; ~Guard(){ if(value != INVALID_HANDLE_VALUE) CloseHandle(value); } } directoryGuard{directoryHandle};
+
+			HANDLE source = INVALID_HANDLE_VALUE;
+			result.error = WindowsFileHash::openRegularFileForRead(sourcePath, source);
+			if( FAILED(result.error) ) return result;
+			Guard sourceGuard{source};
+			LARGE_INTEGER sourceSize{};
+			if( !GetFileSizeEx(source, &sourceSize) || sourceSize.QuadPart < 0 ) { result.error = lastError(); return result; }
+			result.bytes = static_cast<std::uint64_t>(sourceSize.QuadPart);
+			if( result.bytes < record.minimumBytes || result.bytes > record.maximumBytes )
+			{
+				result.verification = result.bytes < record.minimumBytes ? ModelCatalogue::Verification::FileTooSmall : ModelCatalogue::Verification::FileTooLarge;
+				result.error = HRESULT_FROM_WIN32(ERROR_INVALID_DATA); return result;
+			}
+			const std::size_t extensionAt = sourcePath.find_last_of(L'.');
+			if( extensionAt == std::wstring::npos ) { result.error = HRESULT_FROM_WIN32(ERROR_BAD_FORMAT); return result; }
+			const std::wstring extension = sourcePath.substr(extensionAt);
+			const bool extensionMatches = record.format == ModelCatalogue::FileFormat::ClassicGgml
+				? CompareStringOrdinal(extension.c_str(), -1, L".bin", -1, TRUE) == CSTR_EQUAL
+				: CompareStringOrdinal(extension.c_str(), -1, L".gguf", -1, TRUE) == CSTR_EQUAL;
+			if( !extensionMatches ) { result.verification = ModelCatalogue::Verification::FormatMismatch; result.error = HRESULT_FROM_WIN32(ERROR_BAD_FORMAT); return result; }
+			std::uint32_t magic = 0; DWORD read = 0;
+			if( !ReadFile(source, &magic, sizeof(magic), &read, nullptr) ) { result.error = lastError(); return result; }
+			if( read != sizeof(magic) || !ModelCatalogue::isRecognizedMagic(magic) ||
+				ModelCatalogue::formatFromMagic(magic) != record.format )
+			{
+				result.verification = ModelCatalogue::Verification::FormatMismatch;
+				result.error = HRESULT_FROM_WIN32(ERROR_BAD_FORMAT); return result;
+			}
+
+			const std::string leaf = ModelCatalogue::managedFileName(record);
+			std::wstring wideLeaf;
+			if( leaf.empty() || !toWideUtf8(leaf, wideLeaf) ) { result.error = E_INVALIDARG; return result; }
+			result.path = directory;
+			if( !result.path.empty() && result.path.back() != L'\\' ) result.path.push_back(L'\\');
+			result.path += wideLeaf;
+			const DWORD attributes = GetFileAttributesW(result.path.c_str());
+			if( attributes != INVALID_FILE_ATTRIBUTES )
+			{
+				result.error = verifyFile(record, result.path, result.bytes, result.verification);
+				if( SUCCEEDED(result.error) ) result.status = InstallStatus::AlreadyInstalled;
+				else result.error = HRESULT_FROM_WIN32(ERROR_FILE_EXISTS);
+				return result;
+			}
+			const DWORD targetError = GetLastError();
+			if( targetError != ERROR_FILE_NOT_FOUND && targetError != ERROR_PATH_NOT_FOUND )
+			{ result.error = HRESULT_FROM_WIN32(targetError); return result; }
+
+			StagedFile staged;
+			result.error = makeStagedFile(directory, staged);
+			if( FAILED(result.error) ) return result;
+			LARGE_INTEGER zero{};
+			if( !SetFilePointerEx(source, zero, nullptr, FILE_BEGIN) ) { result.error = lastError(); return result; }
+			std::vector<BYTE> buffer(1u << 20);
+			std::uint64_t copied = 0;
+			for( ;; )
+			{
+				if( cancellation.requested() ) { result.status = InstallStatus::Cancelled; result.error = HRESULT_FROM_WIN32(ERROR_CANCELLED); return result; }
+				DWORD count = 0;
+				if( !ReadFile(source, buffer.data(), static_cast<DWORD>(buffer.size()), &count, nullptr) ) { result.error = lastError(); return result; }
+				if( count == 0 ) break;
+				DWORD offset = 0;
+				while( offset < count )
+				{
+					DWORD written = 0;
+					if( !WriteFile(staged.value, buffer.data() + offset, count - offset, &written, nullptr) || written == 0 )
+					{ result.error = lastError(); return result; }
+					offset += written;
+				}
+				copied += count;
+				if( progress && !progress(copied, result.bytes, true, context) )
+				{ result.status = InstallStatus::Cancelled; result.error = HRESULT_FROM_WIN32(ERROR_CANCELLED); return result; }
+			}
+			if( copied != result.bytes || !FlushFileBuffers(staged.value) ) { result.error = HRESULT_FROM_WIN32(ERROR_WRITE_FAULT); return result; }
+			std::string digest;
+			result.error = WindowsFileHash::sha256FileHandle(staged.value, digest);
+			if( FAILED(result.error) ) return result;
+			result.verification = ModelCatalogue::verifyCatalogueFile(record, copied, magic, digest);
+			if( result.verification != ModelCatalogue::Verification::Verified )
+			{ result.error = HRESULT_FROM_WIN32(ERROR_INVALID_DATA); return result; }
+			if( cancellation.requested() ) { result.status = InstallStatus::Cancelled; result.error = HRESULT_FROM_WIN32(ERROR_CANCELLED); return result; }
+			CloseHandle(staged.value); staged.value = INVALID_HANDLE_VALUE;
+			if( !MoveFileExW(staged.path.c_str(), result.path.c_str(), MOVEFILE_WRITE_THROUGH) )
+			{
+				const DWORD error = GetLastError();
+				if( error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS )
+				{
+					result.error = verifyFile(record, result.path, result.bytes, result.verification);
+					if( SUCCEEDED(result.error) ) result.status = InstallStatus::AlreadyInstalled;
+					else result.error = HRESULT_FROM_WIN32(ERROR_FILE_EXISTS);
+					return result;
+				}
+				result.error = HRESULT_FROM_WIN32(error); return result;
+			}
+			staged.keep = true;
+			result.status = InstallStatus::Installed; result.error = S_OK; return result;
+		}
+		catch( const std::bad_alloc& ) { result.error = E_OUTOFMEMORY; return result; }
+		catch( ... ) { result.error = E_UNEXPECTED; return result; }
+	}
+
+	inline InstallResult installCatalogueRevisionFromFile( const ModelCatalogue::Record& record,
+		const std::wstring& sourcePath, const CancellationToken& cancellation,
+		ProgressCallback progress = nullptr, void* context = nullptr ) noexcept
+	{
+		std::wstring directory;
+		InstallResult result;
+		result.error = modelDirectory(directory);
+		if( FAILED(result.error) ) return result;
+		return installCatalogueRevisionFromFileToDirectory(record, sourcePath, directory, cancellation, progress, context);
+	}
+
+	inline HRESULT removeManagedFile( const std::wstring& path, const std::wstring& directory,
+		const std::wstring& activeModelPath = {} ) noexcept
+	{
+		if( path.empty() || directory.empty() ) return E_INVALIDARG;
+		if( !activeModelPath.empty() && samePath(path, activeModelPath) ) return HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED);
+		HANDLE directoryHandle = INVALID_HANDLE_VALUE;
+		HRESULT hr = openManagedDirectory(directory, directoryHandle);
+		if( FAILED(hr) ) return hr;
+		struct Guard { HANDLE value; ~Guard(){ if(value != INVALID_HANDLE_VALUE) CloseHandle(value); } } directoryGuard{directoryHandle};
+		const std::wstring full = fullPath(path), root = fullPath(directory);
+		if( full.empty() || root.empty() || full.size() <= root.size() ||
+			CompareStringOrdinal(full.c_str(), static_cast<int>(root.size()), root.c_str(), static_cast<int>(root.size()), TRUE) != CSTR_EQUAL ||
+			full[root.size()] != L'\\' ) return HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED);
+		const std::size_t slash = full.find_last_of(L'\\');
+		if( slash == std::wstring::npos || !samePath(full.substr(0, slash), root) ) return HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED);
+		HANDLE file = CreateFileW(path.c_str(), DELETE | FILE_READ_ATTRIBUTES, FILE_SHARE_READ, nullptr,
+			OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+		if( file == INVALID_HANDLE_VALUE ) return lastError();
+		Guard fileGuard{file};
+		BY_HANDLE_FILE_INFORMATION info{};
+		if( !GetFileInformationByHandle(file, &info) ||
+			(info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0 )
+			return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+		if( !activeModelPath.empty() && samePath(path, activeModelPath) ) return HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED);
+		FILE_DISPOSITION_INFO disposition{};
+		disposition.DeleteFile = TRUE;
+		if( !SetFileInformationByHandle(file, FileDispositionInfo, &disposition, sizeof(disposition)) ) return lastError();
+		return S_OK;
+	}
+
 }

@@ -149,8 +149,38 @@ namespace WhisperDesktop::ModelCatalogue
 		if( !isValidRecord(record) ) return {};
 		const std::string_view fileName(record.fileName);
 		const std::size_t extensionAt = fileName.find_last_of('.');
+		return std::string(record.id) + "-" + std::string(record.sha256, 64) +
+			std::string(fileName.substr(extensionAt));
+	}
+
+	// Earlier releases used a 12-hex suffix. Keep this form for compatibility.
+	inline std::string legacyManagedFileName( const Record& record )
+	{
+		if( !isValidRecord(record) ) return {};
+		const std::string_view fileName(record.fileName);
+		const std::size_t extensionAt = fileName.find_last_of('.');
 		return std::string(record.id) + "-" + std::string(record.sha256, 12) +
 			std::string(fileName.substr(extensionAt));
+	}
+
+	inline bool parseManagedRevisionFileName( std::string_view leaf, std::string_view modelId,
+		std::string& digestPrefix, FileFormat& format ) noexcept
+	{
+		digestPrefix.clear();
+		if( modelId.empty() || !isSafeLeafFileName(modelId) ) return false;
+		const std::string prefix = std::string(modelId) + "-";
+		if( leaf.substr(0, prefix.size()) != prefix ) return false;
+		const std::size_t extensionAt = leaf.find_last_of('.');
+		if( extensionAt == std::string_view::npos || extensionAt <= prefix.size() ) return false;
+		const std::string_view extension = leaf.substr(extensionAt);
+		if( extension == ".bin" ) format = FileFormat::ClassicGgml;
+		else if( extension == ".gguf" ) format = FileFormat::Gguf;
+		else return false;
+		const std::string_view digest = leaf.substr(prefix.size(), extensionAt - prefix.size());
+		if( (digest.size() != 12 && digest.size() != 64) || !isHex(digest, digest.size()) ) return false;
+		try { digestPrefix.assign(digest); }
+		catch(...) { digestPrefix.clear(); return false; }
+		return true;
 	}
 
 	inline bool validateCatalogue() noexcept
