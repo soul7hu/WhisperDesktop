@@ -1496,3 +1496,6 @@ The source commits in this continuation were pushed without the repository's req
 - Runs `52481238847` (`e1211b18`), `52481371804` (`78899b3b`), and `52481456941` (`de0bd4d3`) were still in progress at the last status check. No conclusion is claimed for them.
 - The Build Examples jobs restored the WebView2 native SDK through NuGet and downloaded the ONNX Runtime SDK. The offline/private Silero VAD policy step passed; no model download was observed. The workflow had not reached package/artifact upload in the inspected jobs.
 - No cancellation action was available through the connected GitHub tools. This incident is separate from the actual CUDA engine/runtime validation, which remains untested.
+
+
+**Current handoff ref:** `test/reliability-patches` at `92ec4dcaead2c366344d62ede026cf8ad89bcfcb`. The latest source implementation commit remains `de0bd4d364e23c169783e5f5f83172ca054e091f`; the commits after it are documentation-only and carry `[skip ci]`. The two later Build Examples runs (`52481371804` and `52481456941`) were still executing the portable C++ regression-test step at the last check; their results are pending.
