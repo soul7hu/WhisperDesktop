@@ -330,7 +330,8 @@ $forbiddenFiles = @(Get-ChildItem -LiteralPath $nativeRoot -Recurse -File | Wher
 })
 if ($forbiddenFiles.Count -ne 0) { throw "Output unexpectedly contains prohibited runtime/model files: $($forbiddenFiles.FullName -join ', ')" }
 
-$clVersion = (& $clExe /Bv 2>&1 | Select-String -Pattern 'Compiler Version' | Select-Object -First 1).Line
+$clVersion = (Get-Item -LiteralPath $clExe -Force).VersionInfo.FileVersion
+if ($clVersion -notmatch '^19\.38\.') { throw "The transcribe.cpp CUDA CLI requires the CUDA-supported MSVC 14.38 compiler; found $clVersion at $clExe." }
 $dllHashes = [ordered]@{}
 foreach ($name in @('transcribe.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu.dll', 'ggml-cuda.dll', 'transcribe-cli.exe')) {
     $hashPath = if ($name -ceq 'transcribe-cli.exe') { $cliPath } else { Join-Path $nativeRoot $name }

@@ -291,7 +291,8 @@ jobs:
             $licensePath = Join-Path (Join-Path $env:GITHUB_WORKSPACE 'external\whisper.cpp') $license
             if (Test-Path -LiteralPath $licensePath -PathType Leaf) { Copy-Item $licensePath (Join-Path $artifact (($license -replace '[\\/]', '-'))) }
           }
-          $clVersion = (& cl /Bv 2>&1 | Out-String)
+          $clPath = (Get-Command cl.exe -ErrorAction Stop).Source
+          $clVersion = (Get-Item -LiteralPath $clPath -Force).VersionInfo.FileVersion
           $nvccVersion = (& nvcc --version 2>&1 | Out-String)
           $evidence = [ordered]@{
             engine = 'whisper.cpp'
@@ -510,7 +511,7 @@ jobs:
             Copy-Item $licensePath (Join-Path $artifact $license)
           }
           $buildInfo = Get-Content -LiteralPath (Join-Path $artifact 'build-info.json') -Raw | ConvertFrom-Json
-          if ($buildInfo.source_commit -cne $env:TRANSCRIBE_CPP_COMMIT -or $buildInfo.cli_compiler -notmatch 'Compiler Version') {
+          if ($buildInfo.source_commit -cne $env:TRANSCRIBE_CPP_COMMIT -or $buildInfo.cli_compiler -notmatch '^19\.38\.') {
             throw 'Transcribe build-info does not authenticate the pinned source/compiler.'
           }
           if ($buildInfo.official_native_bundle_sha256 -cne '6478edc9fba3c0be3b7c8b53a657624175b61a10acbc3680ec4507f70f855246' -or
