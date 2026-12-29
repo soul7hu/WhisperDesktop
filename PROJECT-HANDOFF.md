@@ -1,11 +1,15 @@
 # WhisperDesktop — project handoff
 
-## Live project state — 2026-12-29 (source validation at 9500221a)
+## Live project state — 2026-12-29 (GitHub validation in progress at 329a4b4d)
 
 **Repository:** \`soul7hu/WhisperDesktop\`  
 **Branch:** \`test/reliability-patches\`  
-**Code/source commit tested:** \`9500221a01a2c90a488e395025c615021e253d2a\`  
+**Code/source commit under validation:** \`329a4b4d0463db18436296ad845609eb0420c76f\`  
 **Current handoff base:** \`a87a1c02d547248e718b8c882ebd81ebf5baaa2c\` (documentation-only, \`[skip ci]\`). The completion update is documentation-only and does not schedule another build.
+
+### Current build status
+
+Builds are running on GitHub commit `329a4b4d0463db18436296ad845609eb0420c76f`. See the exact run/job evidence and current no-new-download VAD input policy below.
 
 ### Local-only Model Manager — implementation and tests
 
@@ -41,16 +45,28 @@ Artifacts (expire 2027-01-28):
 
 Upstream update watch #246 (\`52595778404\`) succeeded; it is maintenance-only. A non-fatal compiler warning \`C4013: 'logError' undefined; assuming extern returning int\` was emitted from \`Whisper/source/ggml.c\`; the app, tests and both workflows still passed. Keep this warning visible for future review rather than silently treating it as resolved.
 
-### Strict no-download rule — CI policy incident and next prerequisite
+### Current GitHub validation — source 329a4b4d
 
-The later, authoritative CUDA section in this roadmap explicitly warns that the user's “never download models” rule may include the bundled Silero VAD asset. It says not to trigger another Build Examples/Reliability run until an already-held, hash-matching local VAD copy is sourced or the user explicitly resolves the policy. That caveat was missed when #665/#1014 were started based on the older handoff summary.
+**Build Examples #666** — run `52610049350`, exact SHA `329a4b4d0463db18436296ad845609eb0420c76f` — **in progress**. Exact checkout, workflow YAML validation, local-only Model Manager static guard, .NET/MSBuild setup, WebView2 and ONNX Runtime setup, VAD artifact reuse/hash verification, ComputeShaders, shader compression, main app build, portable C++ regressions, CUDA PE/manifest PowerShell tests, patch-generator tests and ATL tests have passed. Classic whisper.cpp Vulkan CLI is building; transcribe.cpp GGUF Vulkan, ZIP validation and uploads remain queued.
 
-- The source tree at \`9500221a\` contains no \`silero_vad.onnx\`; this was checked in the recursive Git tree.
-- Both workflows still have a step named “Download and verify … Silero VAD runtime model.” #665 and #1014 executed that step on hosted runners using the pinned upstream source and hash \`1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3\`. #665 copied the 2,327,524-byte file into its package. This was a hosted-runner model download; it must not be described as approved merely because it did not download to the user's PC.
-- No VAD, model weight, runtime or package was downloaded to the user's local PC in this continuation. The pinned ONNX Runtime SDK and native build dependencies were also fetched by hosted runners.
-- Both runs are complete; no cancellation was needed after the final status check. Their artifacts are evidence for this source SHA, but do not waive the model-download policy.
-- A read-only search for an existing local \`silero_vad.onnx\` was attempted through the workstation connector, but the tunnel had expired. A follow-up user-run search request could not be queued for the same reason; no local path was verified and no local files were changed.
-- **Do not start another Build Examples or Reliability run** until the pinned VAD is supplied from an already-held local copy in the repository/build input, or the user explicitly clarifies that fetching this bundled VAD on hosted runners is allowed. The follow-up must change both workflows to verify/copy that local pinned file without fetching it. Keep the VAD hash check and package inclusion.
+**Reliability #1015** — run `52610049397`, exact SHA `329a4b4d0463db18436296ad845609eb0420c76f` — **in progress**. Exact checkout, Patch 88 safety guard, portable logic tests, clean-source patch generation/replay and final source parity, serializer benchmark, both DTW suites, ATL/CComObject lifetime tests, VAD artifact reuse/hash verification, DirectCompute shader generation, source ZIP, transcript editor JavaScript, app build, managed wrappers and source staging have passed. Classic whisper.cpp Vulkan is building; transcribe.cpp GGUF Vulkan, binary uploads and completion remain queued. Linux ASan/UBSan job `162797643144` completed successfully across serializer, management-layer, engine-manifest, Stage 3 and portable sanitizer tests.
+
+### No-new-download Silero VAD build input
+
+The user supplied PowerShell evidence for two already-existing local copies:
+- `C:\Users\HU\Documents\ChatGpt\WhisperDesktop-cuda-work\Examples\WhisperDesktop\silero_vad.onnx`
+- `C:\Users\HU\Documents\ChatGpt\WhisperDesktop-release-x64\WhisperDesktop\silero_vad.onnx`
+
+Each is 2,327,524 bytes and has the pinned SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`.
+
+To avoid depending on the disconnected workstation and avoid another upstream model fetch, both GitHub workflows now reuse the existing successful GitHub Actions artifact from Build Examples #665:
+- Source run: `52595778374`, artifact ID `18175504246`, name `WhisperDesktop-release-x64`, retained through 2027-01-28.
+- The artifact's `WhisperDesktop.zip` is independently pinned by its artifact `SHA256SUMS.txt`: SHA-256 `ed93268721af893d586896880779bb23d3adbb85b106e4977192ce29c4ac2dc3`.
+- The inner `silero_vad.onnx` was extracted and independently verified as 2,327,524 bytes, SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`.
+- Commit `329a4b4d` changes both workflows to use `actions/download-artifact@v4` with `actions: read`, verify the retained package checksum, extract only the VAD file, and verify its exact size and pinned SHA before packaging. The direct raw-GitHub and codeload VAD download/retry code has been removed.
+- Both #666 and #1015 have passed the artifact-reuse and VAD verification steps. No VAD model was downloaded to the user's PC or fetched anew from its upstream model repository by these runs. Hosted jobs do still retrieve the retained artifact from GitHub.
+
+The original #665/#1014 hosted build did fetch VAD from upstream before this reuse mechanism was added; this historical policy deviation remains recorded. The workstation tunnel was unavailable during this continuation, and no workstation files were changed. The user will advise when workstation access is available.
 
 ### 92C, 92D and remaining acceptance
 
