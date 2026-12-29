@@ -75,11 +75,12 @@ BEGIN
     LTEXT           "",IDC_MM_DETAILS,205,25,273,120,SS_LEFT | SS_NOPREFIX
     PUSHBUTTON      "Open source",IDC_MM_SOURCE,205,151,82,17
     PUSHBUTTON      "License",IDC_MM_LICENSE,294,151,70,17
-    PUSHBUTTON      "Update from file...",IDC_MM_UPDATE,205,177,88,18
-    PUSHBUTTON      "Cancel operation",IDC_MM_CANCEL_OPERATION,297,177,92,18,NOT WS_VISIBLE
+    LTEXT           "Local files only - import an existing model or update from a local file",IDC_STATIC,205,177,185,18,SS_LEFT | SS_NOPREFIX
+    PUSHBUTTON      "Update from file...",IDC_MM_UPDATE,205,198,88,18
+    PUSHBUTTON      "Cancel operation",IDC_MM_CANCEL_OPERATION,205,198,88,18,NOT WS_VISIBLE
     PUSHBUTTON      "Verify and Use",IDC_MM_USE,395,177,83,18
-    PUSHBUTTON      "Import local...",IDC_MM_IMPORT,205,202,78,18
-    PUSHBUTTON      "Remove managed copy",IDC_MM_REMOVE,289,202,125,18
+    PUSHBUTTON      "Import local...",IDC_MM_IMPORT,297,198,78,18
+    PUSHBUTTON      "Remove managed copy",IDC_MM_REMOVE,379,198,99,18
     CONTROL         "",IDC_MM_PROGRESS,"msctls_progress32",PBS_SMOOTH | WS_BORDER,7,222,471,9
     LTEXT           "",IDC_MM_PROGRESS_TEXT,7,235,471,12
     LTEXT           "",IDC_MM_STATUS,7,251,395,28

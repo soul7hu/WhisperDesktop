@@ -493,7 +493,13 @@ static void testModelCatalogue()
 	CHECK(!isSafeLeafFileName("C:\\model.bin"));
 	CHECK(!isSafeLeafFileName("folder/model.bin"));
 	CHECK(isSafeLeafFileName("whisper-medium-6c14d5adee5f.bin"));
-	CHECK(managedFileName(medium)=="whisper.medium-6c14d5adee5f.bin");
+	CHECK(managedFileName(medium)==std::string("whisper.medium-")+medium.sha256+".bin");
+	CHECK(legacyManagedFileName(medium)=="whisper.medium-6c14d5adee5f.bin");
+	std::string managedDigestPrefix; FileFormat managedFormat{};
+	CHECK(parseManagedRevisionFileName(managedFileName(medium),"whisper.medium",managedDigestPrefix,managedFormat));
+	CHECK(managedDigestPrefix==medium.sha256 && managedFormat==FileFormat::ClassicGgml);
+	CHECK(parseManagedRevisionFileName(legacyManagedFileName(medium),"whisper.medium",managedDigestPrefix,managedFormat));
+	CHECK(managedDigestPrefix=="6c14d5adee5f");
 	CHECK(managedFileName(badPath).empty());
 }
 
