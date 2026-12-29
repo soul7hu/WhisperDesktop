@@ -1,3 +1,15 @@
+## CUDA latest-source rebuild result — 2026-12-29 (run #12 complete)
+
+- External Windows CUDA run #12: `52620524727`, exact source SHA `932ffc81fbfcb6f9e60572a656b8cbac0b0ed383`.
+- **transcribe.cpp v0.6.0** job `162850470355`: completed successfully. Build/authentication, CUDA runtime staging, runtime/NativeRoot regressions, package/dependency-closure validation and upload all passed. Artifact: `WhisperDesktop-transcribe-cuda-x64`, ID `18190250392`, 247,614,929 bytes, SHA-256 `92ca3165257d62d2ff352c3ec57973b2e4d41cd4580fe55a292409a64f746f16`, expires 2027-01-28.
+- **classic whisper.cpp v1.9.6 / GGML .bin** job `162850470778`: completed successfully. Exact pinned source checkout, MSVC 14.38, CUDA Toolkit 12.4.1, CUDA-only configuration, build/authentication, manifest and executable/plugin hash checks, runtime dependency-closure/allowlist checks, GPU-less `whisper-cli.exe --help` smoke test, artifact checksum validation and upload all passed. Artifact: `WhisperDesktop-classic-whisper-cuda-x64`, ID `18189033563`, 87,338,839 bytes, SHA-256 `9c75ce6c2fcac51bb43606f107c91fba5324b8aa8fe1c9be1790baa78f9bd51f`, expires 2027-01-28.
+- Classic compiler emitted CUDA warning #221-D (floating-point value does not fit required floating-point type) from pinned whisper.cpp `ggml-cuda/common.cuh`; compilation and all validation steps still completed successfully. This is recorded as a non-fatal upstream compiler warning, not a build failure.
+- Both artifacts remain hosted on GitHub Actions; **no artifact was downloaded locally**. Hosted build/package validation does not prove real CUDA inference on the user's RTX 3050 Ti (SM 8.6).
+- Current branch at start of documentation reconciliation: `test/reliability-patches`, HEAD `4d796d9dae41ef25cbd5bbcf57ff58ed9132e175`. Documentation-only follow-up commits use `[skip ci]`.
+- **Next acceptance gate:** validate the two packaged engines on the user's actual RTX 3050 Ti using compatible GGML `.bin` and GGUF test models; verify CUDA device detection, real inference, output correctness, cancellation/error behavior, and explicit no-fallback behavior. Do not infer hardware inference success from hosted CI.
+
+---
+
 ## CUDA latest-source rebuild checkpoint — 2026-12-29 (run #12)
 
 - External Windows CUDA run #12: `52620524727`, exact source SHA `932ffc81fbfcb6f9e60572a656b8cbac0b0ed383`.
