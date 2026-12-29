@@ -4,49 +4,57 @@
 
 **Repository:** `soul7hu/WhisperDesktop`  
 **Branch:** `test/reliability-patches`  
-**Code/source commit under validation:** `9500221a01a2c90a488e395025c615021e253d2a`  
-**Handoff base:** this refresh is a documentation-only fast-forward on top of that source commit and uses `[skip ci]`.
+**Code/source commit tested:** `9500221a01a2c90a488e395025c615021e253d2a`  
+**Current handoff base:** `424b459dd375c028cafb34b6badef514861d5661` (documentation-only, `[skip ci]`). This correction is also documentation-only and will not schedule another build.
 
-### Current milestone — local-only Model Manager
+### Local-only Model Manager — implementation and tests
 
-The remote model-download capability has been removed; this is no longer an open implementation task.
+The remote model-download capability is removed; it is not an outstanding implementation task.
 
-- `132eb54f` removes `WindowsModelDownloader.h`, `ModelDownloadPolicy.h`, the Model Manager download button/worker and their project/resource wiring.
-- `6c063b8d` removes the final stale `AppState.cpp` include and adds that source file to Patch 158 replay ownership and the local-only contract checks.
-- `9500221a` corrects cumulative Reliability replay: Patch 155 now defers its five paths superseded by Patch 158 until Patch 158 is applied. The intermediate Patch 155 checks use a filtered manifest; the final full-tree parity check remains enabled.
-- The Model Manager retains seven immutable local-catalogue records, installed inventory, local GGML/GGUF import, pre-use SHA-256/format verification, source/licence information and managed-copy removal. Imported files are copied into the managed Models folder using digest-addressed names; cancellation removes the temporary copy and leaves the original source untouched. Removal is restricted to regular managed copies and is blocked for the active/selected model. Manual paths are not removed.
-- ATL `testModelManagerFileSafety` is invoked by the test executable and covers regular-file and hash checks, format validation, directory/junction/symlink rejection, duplicate import, source preservation and cancellation cleanup. It passed in Build Examples #665 and Reliability #1014's Windows job before the remaining engine builds.
+- `132eb54f` removes `WindowsModelDownloader.h`, `ModelDownloadPolicy.h`, the Model Manager download button/worker and related project/resource wiring.
+- `6c063b8d` removes the final stale `AppState.cpp` include, extends the local-only static guards and adds `AppState.cpp` to Patch 158's replay-owned paths.
+- `9500221a` fixes cumulative replay ownership: Patch 155 defers its five paths superseded by Patch 158 until Patch 158 is applied. The two Patch 155 intermediate checks use the filtered manifest; the full final branch/source parity check remains active and passed.
+- The manager retains seven local catalogue records, installed inventory, local GGML/GGUF import, pre-use format/SHA-256 verification and managed-copy removal. Imported files are content-addressed copies under the managed Models folder; cancellation cleans the temporary copy and leaves the original source intact. Removal is restricted to managed regular files and blocked for the active/selected model. Manual model paths are not removed.
+- ATL `testModelManagerFileSafety` is invoked by the test executable and covers file/hash/format checks, directory/junction/symlink rejection, duplicate import, source preservation and cancellation cleanup. Build Examples #665 passed the full ATL module test step.
 
-### Exact-SHA build state — source 9500221a
+### Exact-SHA CI results — source 9500221a
 
-| Workflow | Run | Current verified state |
-|---|---:|---|
-| Build Examples | #665 / `52595778374` | In progress. 18 steps successful, no failures. App/examples build, portable C++ regressions, CUDA runtime/manifest PowerShell checks, patch-generator regressions and ATL module tests passed; classic whisper.cpp Vulkan CLI build passed. transcribe.cpp GGUF Vulkan CLI build is running; package collection, ZIP verification and upload are pending. |
-| Reliability | #1014 / `52595778592` | In progress. Linux ASan/UBSan job `162748604588` completed successfully. Windows job `162748604925` has 25 successful steps and no failures; clean cumulative patch replay and final branch-source parity, serializer/DTW/ATL tests, app build, shader and editor checks passed. classic whisper.cpp Vulkan build is running; transcribe.cpp GGUF Vulkan build and artifact collection are pending. |
-| Upstream update watch | #246 / `52595778404` | Success; maintenance-only, not a product acceptance gate. |
+**Build Examples #665** — run `52595778374`, exact SHA `9500221a...`, completed successfully. The workflow passed the Reliability YAML validator and local-only Model Manager contract; built the app/examples, ComputeShaders, classic whisper.cpp Vulkan CLI and transcribe.cpp GGUF Vulkan CLI; passed portable C++ tests, CUDA runtime/manifest PowerShell tests, patch-generator tests and ATL module tests; collected binaries; verified release ZIP contents, executable/engine hashes and required files; and uploaded the artifacts.
 
-These are hosted-runner builds. The workflows downloaded and hash-verified their pinned ONNX Runtime SDK and required Silero VAD file on hosted runners; no model weights, toolchains, runtime files or packages were downloaded to the user's PC by this continuation. The VAD file remains the sole approved model/runtime asset bundled with the app.
+Artifacts (expires 2027-01-28):
+- `WhisperDesktop-release-x64`: ID `18175504246`, 39,859,460 bytes, SHA-256 `82773af7def660f1399a44cd256306933eec1c9db021a7a344c41523b5328cf2`. [Artifact](https://github.com/soul7hu/WhisperDesktop/actions/runs/52595778374/artifacts/18175504246)
+- `WhisperDesktop-x64`: ID `18176887029`, 39,712,779 bytes, SHA-256 `d8931309c3a4a15054ee545f3753885c0c0c5a8da80264acecd444ce5dcfbc03`.
+- `main-x64`: ID `18175034968`, 502,156 bytes, SHA-256 `f638d98dd1c96f99ba8c094e0b319d1a845d61d53096e0638aa0c75e4ed4f8a1`.
+- The release ZIP check required exactly the app plus the two approved Vulkan CLI executables; required the ONNX/VAD, manifest and notices; verified both CLI hashes and the pinned VAD hash; and rejected CUDA files, Whisper .bin/.gguf model weights and additional ONNX files. The app package's VAD file was 2,327,524 bytes. The GitHub Release attachment step was skipped because this was a branch push; no formal GitHub Release was published.
 
-### Replay/build failure ledger for this milestone
+**Reliability #1014** — run `52595778592`, exact SHA `9500221a...`, is not yet complete at this handoff correction:
+- Portable AddressSanitizer/UBSan job `162748604588` completed successfully, including the serializer benchmark, management-layer, engine-manifest, Stage 3 and portable suites.
+- Windows job `162748604925` has 26 successful steps and no failures. Exact SHA checkout, Patch 88 safety guard, cumulative patch generation, clean source reconstruction, final patch/source parity, serializer/DTW/ATL checks, shader generation, embedded editor validation, app build, classic Vulkan CLI and managed interop build passed. The isolated transcribe.cpp GGUF Vulkan CLI build is still running; artifact collection/upload are pending.
+- Upstream update watch #246 (`52595778404`) succeeded; it is maintenance-only.
 
-- Build Examples #662 (`52593409185`) exposed the stale `AppState.cpp` include after the downloader header was deleted; the include was removed in #`6c063b8d`.
-- Reliability #1011 (`52593409386`) exposed Patch 155 intermediate parity treating later Patch 158 changes as if they belonged to Patch 155; Linux ASan/UBSan passed. The ownership-aware replay correction is in `9500221a`.
-- Intermediate commit `c718e4bd` contained malformed Reliability YAML because a workflow-text replacement interpreted a PowerShell regex suffix as a JavaScript replacement token. Build Examples #664 (`52595597107`) failed at YAML validation before compilation; Reliability #1013 (`52595594334`) could not start its jobs. This was corrected from the clean `6c063b8d` workflow at `9500221a`. The current exact-SHA #665/#1014 runs both passed YAML validation and the corrected replay so far. The intermediate failure is retained here, not treated as a product-code failure.
+### Strict no-download rule — CI policy incident and next prerequisite
+
+The later, authoritative CUDA section in this roadmap explicitly warns that the user's “never download models” rule may include the bundled Silero VAD asset. It says not to trigger another Build Examples/Reliability run until an already-held, hash-matching local VAD copy is sourced or the user explicitly resolves the policy. That caveat was missed when #665/#1014 were started based on the older handoff summary.
+
+- The source tree at `9500221a` contains no `silero_vad.onnx`; this was checked in the recursive Git tree.
+- Both workflows still have a step named “Download and verify … Silero VAD runtime model.” #665 and #1014 executed that step on hosted runners using the pinned upstream source and hash `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`. #665 then copied the 2,327,524-byte file into the package. This was a hosted-runner model download; it must not be described as approved merely because it did not download to the user's PC.
+- No VAD, model weight, runtime or package was downloaded to the user's local PC in this continuation. The pinned ONNX Runtime SDK was also fetched by hosted runners as part of the build.
+- Build Examples #665 is already complete. Reliability #1014 had already fetched the VAD and was still completing its GGUF CLI build at the last check. The connected GitHub tools expose no workflow-cancellation action, so there was no available control to stop that active run.
+- A read-only search for an existing local `silero_vad.onnx` was attempted through the workstation connector, but the workstation tunnel had expired; no local path was verified and no local files were changed.
+- **Do not start another Build Examples or Reliability run** until the pinned VAD is supplied from an already-held local copy in the repository/build input, or the user explicitly clarifies that fetching this bundled VAD on hosted runners is allowed. The follow-up must change both workflows to verify/copy that local pinned file without fetching it. Keep the VAD hash check and package inclusion.
 
 ### 92C, 92D and remaining acceptance
 
-- **Core 92C headless acceptance is complete** on the user's Windows machine using the current-source Build Examples #608 package: real Built-in and classic Vulkan transcription, bundled Silero VAD, JSONL/result handling, output no-overwrite/replace/hard-link protections, cleanup, real CTRL+BREAK cancellation/exit 130 for both paths, and discrete NVIDIA GPU execution. The evidence and exact hashes are recorded in the 92C section below. The Persian GGUF real-audio test remains input-dependent and open.
-- **92D remains open.** Existing portable/ATL coverage includes job progress and cancellation, process/restore failures, cancellation-versus-commit arbitration, empty/no-output handling, transcript publication, audit warnings and failure, review/audit persistence, and transaction cleanup. The remaining gate is a complete cross-engine integration matrix for progress, cancellation, nonzero process exit, malformed/empty output, review/audit publication and cancellation ordering; unit/adapter tests alone do not close it.
-- **Model Manager remote-download removal and local importer/file-safety implementation are complete and CI-tested.** Still perform manual Windows UI acceptance for inventory, import/use/remove, active-model protection and safe update/replacement semantics.
-- **Release acceptance:** exact-SHA Build Examples #665 package/ZIP checks are still in progress. After they finish, inspect artifact IDs, ZIP contents, hashes and the app version `1.0.0.0`; install/portable startup smoke testing remains a separate manual gate.
-- **Manual Windows acceptance:** Explorer multi-file drag/drop and queue ordering, duplicate/unsupported file handling, long-recording chunk/resume/restart, and Persian real-audio/repeat/missing-segment verification remain open.
-- **CUDA acceptance:** both classic GGML and transcribe.cpp GGUF CUDA variants remain fail-closed until compatible pinned-source Windows binaries and full dependency manifests are available and genuine inference is proven on the RTX 3050 Ti. The local llama.cpp CUDA folder's GPU enumeration is not Whisper CUDA inference proof.
+- **Core 92C headless acceptance is complete** on the user's Windows machine using the current-source Build Examples #608 package: real Built-in and classic Vulkan transcription, bundled Silero VAD, JSONL/result handling, output no-overwrite/replace/hard-link protections, cleanup, real CTRL+BREAK cancellation/exit 130 for both paths, and discrete NVIDIA GPU execution. Persian GGUF real-audio testing remains input-dependent and open.
+- **92D remains open.** Existing portable/ATL tests cover progress and cancellation, process/restore failures, stop-versus-commit arbitration, empty/no-output handling, transcript publication, audit warnings/failures, review/audit persistence and transaction cleanup. The complete cross-engine integrated matrix for progress, cancellation, nonzero process exits, malformed/empty output, review/audit publication and cancellation ordering still needs reconciliation; unit/adapter tests do not close it.
+- Manual Windows acceptance remains: Model Manager inventory/import/use/remove and active-model protection; installer/portable startup and version `1.0.0.0`; Explorer multi-file drag/drop and queue order; duplicate/unsupported file handling; long-recording chunk/resume/restart; Persian real-audio/repeat/missing-segment verification.
+- CUDA remains separate and fail-closed until exact-compatible Windows x64 CUDA executables, runtime/plugin dependency closure and real .bin and GGUF inference are proven on the RTX 3050 Ti. A Vulkan build or the user's llama.cpp GPU enumeration is not Whisper CUDA inference evidence.
 
 ### Product and machine constraints
 
-Keep the application C++/WTL, English UI, Persian RTL correction and product version 1.0.0/1.0.0.0. Bundle exactly the three first-class engine families: Built-in Whisper, classic whisper.cpp Vulkan (GGML `.bin`), and transcribe.cpp Vulkan (GGUF). Do not bundle Whisper model weights; keep the required `silero_vad.onnx` exception. CUDA execution variants are separate external engines/backends, not additional bundled engine families. CrispASR and future modular Engine Manager remain deferred. No C# or Rust migration.
+Keep C++/WTL, English UI, the Persian RTL correction and product version 1.0.0/1.0.0.0. Bundle exactly three first-class engine families: Built-in Whisper, classic whisper.cpp Vulkan (GGML .bin), and transcribe.cpp Vulkan (GGUF). Do not bundle Whisper model weights; the required `silero_vad.onnx` is the only model-file exception, subject to the no-download rule above. CUDA variants are separate external execution backends, not extra bundled engine families. CrispASR and the future modular Engine Manager remain deferred. No C# or Rust migration.
 
-Do not download Whisper model weights, CUDA Toolkit/runtime components, toolchains or other packages to the user's metered PC without explicit approval. Preserve existing local assets. Never silently fall back from a requested GPU path to CPU or another engine.
+Preserve the user's metered-connection rule: do not download Whisper weights, VAD assets, CUDA Toolkit/runtime components, toolchains or other packages to the local PC without explicit approval. Do not fetch a VAD asset on hosted CI until the policy prerequisite above is resolved. Preserve existing local assets; do not delete or overwrite them. Never silently fall back from a requested GPU path to CPU or another engine.
 
 
 ## Historical handoff checkpoint — source HEAD ffb6e8aa (superseded by the live state above)
