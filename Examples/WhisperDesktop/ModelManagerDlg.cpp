@@ -363,12 +363,12 @@ void ModelManagerDlg::onUpdate()
 	if( !record || busy ) return;
 	CString source;
 	const wchar_t* filter = record->format == WhisperDesktop::ModelCatalogue::FileFormat::ClassicGgml
-		? L"Whisper GGML models (*.bin)\\0*.bin\\0All files (*.*)\\0*.*\\0\\0"
-		: L"Whisper GGUF models (*.gguf)\\0*.gguf\\0All files (*.*)\\0*.*\\0\\0";
+		? L"Whisper GGML models (*.bin)\0*.bin\0All files (*.*)\0*.*\0\0"
+		: L"Whisper GGUF models (*.gguf)\0*.gguf\0All files (*.*)\0*.*\0\0";
 	if( !getOpenFileName(m_hWnd, L"Select the current catalogue revision", filter, source) ) return;
 	CString name, prompt;
 	makeUtf16(name, record->displayName);
-	prompt.Format(L"Stage the selected file as the current revision of %s?\\n\\nThe existing managed revision will not be overwritten or removed. The new copy is published only after its size, format and full SHA-256 match.", name.GetString());
+	prompt.Format(L"Stage the selected file as the current revision of %s?\n\nThe existing managed revision will not be overwritten or removed. The new copy is published only after its size, format and full SHA-256 match.", name.GetString());
 	if( ::MessageBoxW(m_hWnd, prompt, L"Update managed model", MB_OKCANCEL | MB_ICONINFORMATION) != IDOK ) return;
 	task = Task::Update;
 	taskModelId = record->id;
@@ -530,7 +530,7 @@ LRESULT ModelManagerDlg::OnWorkerComplete( UINT, WPARAM, LPARAM, BOOL& )
 		}
 		else
 		{
-			CString message = L"Model update failed. The previous managed revision was not changed.\\n";
+			CString message = L"Model update failed. The previous managed revision was not changed.\n";
 			message += formatErrorMessage(updateResult.error);
 			setStatus(message);
 			progressText.SetWindowText(L"Update failed.");

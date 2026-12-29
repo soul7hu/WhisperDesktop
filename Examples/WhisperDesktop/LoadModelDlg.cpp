@@ -267,6 +267,9 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 	selectedEngineChoice = WhisperDesktop::modelScreenEngineChoiceFromIndex( engineSelector.GetCurSel() );
 	if( path.GetLength() <= 0 )
 		return validationError( L"Please select a Whisper model file (.bin or .gguf)" );
+	impl = implGetValue( cbModelType );
+	if( impl == (Whisper::eModelImplementation)0 )
+		return validationError( L"Please select a Whisper model implementation" );
 	{
 		const CString extension = ::PathFindExtension( path );
 		if( ( selectedEngineChoice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
@@ -310,9 +313,6 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 			}
 		}
 	}
-	impl = implGetValue( cbModelType );
-	if( impl == (Whisper::eModelImplementation)0 )
-		return validationError( L"Please select a Whisper model implementation" );
 	appState.dwordStore( L"transcribeEngine", 0u );
 	setPending( true );
 	const HRESULT postHr = work.post();

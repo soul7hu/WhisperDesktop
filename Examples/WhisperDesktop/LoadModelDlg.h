@@ -3,6 +3,7 @@
 #include "Utils/WTL/atlddx.h"
 #include "Utils/miscUtils.h"
 #include "WindowsFileHash.h"
+#include "ModelCatalogue.h"
 
 class LoadModelDlg:
 	public CDialogImpl<LoadModelDlg>,
