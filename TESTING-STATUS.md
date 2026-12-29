@@ -3613,3 +3613,17 @@ Read-only inspection of `VulkanOutputCoordinator.h` shows why the new CUDA proce
 - It owns important shared behavior that must be preserved: process/read HRESULT ordering, the `audioVerify=0` repeat guard, missing-segment fallback, VAD timeline remapping, builtin audio verification, review publication, audit persistence, cancellation ordering and transcript writer HRESULT handling.
 
 Implemented by Patch 137: the engine-neutral external execution result contract (release/process/read/restore codes, exit code, diagnostics and common transcript cues) and transcript-quality repeat detector are shared by the output/review coordinator. The existing Vulkan adapter remains as a compatibility wrapper, and both dedicated CUDA hosts use the same shared pipeline with separate `usedCuda` reporting and no Vulkan command/log parsing.
+
+
+## 2026-12-29 — External CUDA engine discovery implementation
+
+**Published source state:** branch `test/reliability-patches`; implementation HEAD before this handoff update: `de0bd4d364e23c169783e5f5f83172ca054e091f`.
+
+- CUDA engine identities are now `External`, not bundled. The classic engine folder is expected to contain `whisper-cli.exe`, its companion DLLs, and `cuda-backend.manifest`; the transcribe.cpp folder is expected to contain `transcribe-cli.exe`, its companion DLLs, and `cuda-backend.manifest`.
+- The two engine roots are independent settings (`whisperCppCudaEngineRoot` and `transcribeCppCudaEngineRoot`). `cudaToolkitRoot` remains the separate runtime-DLL search root. The options dialog exposes both concepts separately.
+- The selected roots now flow through UI readiness checks, `EngineJobRuntimeProbe`, immutable job configuration, the job execution host, and both CUDA execution hosts.
+- External CUDA discovery deliberately does not use the app-package `engines.manifest` paths. `CudaRuntimeResolver::scan` authenticates the external executable and companion DLL hashes using the adjacent `cuda-backend.manifest`, and validates the runtime dependency closure. The package manifest remains applicable to bundled Vulkan executables.
+- The transcribe.cpp builder currently publishes `transcribe-cli.exe` directly into the existing NativeRoot, so selecting that NativeRoot as the transcribe.cpp engine folder matches the locator layout. The CUDA backend manifest must also be present there; the CLI builder itself writes `build-info.json`, not that manifest. Confirm the approved local manifest-generation step before declaring the folder ready.
+- Portable tests now cover external-folder routing, missing-root fail-closed behavior, and the external readiness identity. **Tests have not been executed.** No build, CI workflow, download, or local-machine operation was run in this continuation.
+
+**Next:** finish the builder/manifest-generation contract for both CUDA engines; review all remaining locator call sites and settings behavior; then run the portable tests and Windows build when the local machine is available. Do not trigger workflows that download assets without explicit approval.

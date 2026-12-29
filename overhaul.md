@@ -1761,3 +1761,17 @@ Implemented by Patch 137: the engine-neutral external execution result contract 
 - The absence of a full Toolkit is not itself a runtime execution blocker: the existing 12.4 runtime can execute compatible prebuilt binaries. The current blockers are the absence of exact-source/ABI-compatible Windows CUDA CLI/plugin artifacts and the absence of an already-installed native build toolchain/development environment. Do not download Toolkit components or substitute mismatched plugins.
 - No native C++ build, ATL test run, or genuine `.bin`/GGUF CUDA inference was completed in this continuation. No CI was triggered because Reliability still downloads Silero VAD. No model was accessed or modified, no CUDA/runtime asset was downloaded, and no VAD was uploaded or published.
 - Next concrete milestone: obtain exact pinned-source Windows x64 CUDA 12.4 CLI/plugin artifacts with verified dependency closure for both engines, or provide an already-installed matching build environment. Then build the app, run portable/PowerShell/ATL/native checks and real transcription with both local user models before claiming acceptance.
+
+
+## 2026-12-29 — External CUDA engine discovery implementation
+
+**Published source state:** branch `test/reliability-patches`; implementation HEAD before this handoff update: `de0bd4d364e23c169783e5f5f83172ca054e091f`.
+
+- CUDA engine identities are now `External`, not bundled. The classic engine folder is expected to contain `whisper-cli.exe`, its companion DLLs, and `cuda-backend.manifest`; the transcribe.cpp folder is expected to contain `transcribe-cli.exe`, its companion DLLs, and `cuda-backend.manifest`.
+- The two engine roots are independent settings (`whisperCppCudaEngineRoot` and `transcribeCppCudaEngineRoot`). `cudaToolkitRoot` remains the separate runtime-DLL search root. The options dialog exposes both concepts separately.
+- The selected roots now flow through UI readiness checks, `EngineJobRuntimeProbe`, immutable job configuration, the job execution host, and both CUDA execution hosts.
+- External CUDA discovery deliberately does not use the app-package `engines.manifest` paths. `CudaRuntimeResolver::scan` authenticates the external executable and companion DLL hashes using the adjacent `cuda-backend.manifest`, and validates the runtime dependency closure. The package manifest remains applicable to bundled Vulkan executables.
+- The transcribe.cpp builder currently publishes `transcribe-cli.exe` directly into the existing NativeRoot, so selecting that NativeRoot as the transcribe.cpp engine folder matches the locator layout. The CUDA backend manifest must also be present there; the CLI builder itself writes `build-info.json`, not that manifest. Confirm the approved local manifest-generation step before declaring the folder ready.
+- Portable tests now cover external-folder routing, missing-root fail-closed behavior, and the external readiness identity. **Tests have not been executed.** No build, CI workflow, download, or local-machine operation was run in this continuation.
+
+**Next:** finish the builder/manifest-generation contract for both CUDA engines; review all remaining locator call sites and settings behavior; then run the portable tests and Windows build when the local machine is available. Do not trigger workflows that download assets without explicit approval.
