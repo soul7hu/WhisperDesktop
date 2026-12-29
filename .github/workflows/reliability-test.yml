@@ -21,6 +21,9 @@ on:
       - 'Tools/PortableTests/ManagementLayerTests.cpp'
       - 'Tools/PortableTests/EngineManifestTests.cpp'
       - 'Tools/AtlModuleTests/AtlModuleTests.cpp'
+      # This workflow downloads Silero VAD. Keep automatic branch/PR triggers
+      # disabled under the current no-VAD policy; use Build Examples instead.
+      - '**'
   pull_request:
     branches: [ test/reliability-patches ]
     types: [ opened, synchronize, reopened, ready_for_review ]
@@ -40,6 +43,9 @@ on:
       - 'Tools/PortableTests/ManagementLayerTests.cpp'
       - 'Tools/PortableTests/EngineManifestTests.cpp'
       - 'Tools/AtlModuleTests/AtlModuleTests.cpp'
+      # This workflow downloads Silero VAD. Keep automatic branch/PR triggers
+      # disabled under the current no-VAD policy; use Build Examples instead.
+      - '**'
   workflow_dispatch:
 
 permissions:
@@ -1914,6 +1920,41 @@ jobs:
                 (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 144 replay differs from branch source: $relative" }
           }
           Write-Host "Applied and verified Patch 144: $($patch144Paths.Count) paths; ATL review pipeline declaration included."
+
+          # Patch 145 keeps the VAD-downloading Reliability workflow manual-only.
+          $patch145Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\145-disable-vad-workflow-auto-triggers.patch'
+          if (-not (Test-Path -LiteralPath $patch145Manifest -PathType Leaf)) { throw "Missing Patch 145 manifest: $patch145Manifest" }
+          $patch145ManifestPaths = @(Get-Content -LiteralPath $patch145Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch145Paths = @($patch145ManifestPaths | Sort-Object -Unique)
+          if ($patch145ManifestPaths.Count -ne $patch145Paths.Count -or $patch145Paths.Count -eq 0) { throw 'Patch 145 manifest is empty or contains duplicate paths.' }
+          $patch145Covered = $true
+          foreach ($relative in $patch145Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { $patch145Covered = $false; break }
+          }
+          if (-not $patch145Covered) {
+            $generatedPatch145 = Join-Path $env:RUNNER_TEMP 'patch145-generated.patch'
+            $generationReport145 = Join-Path $evidenceDir 'patch145-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch145Manifest --output $generatedPatch145 --report $generationReport145
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 145 from the exact post-Patch-144 worktree.' }
+            $report145 = Get-Content -LiteralPath $generationReport145 -Raw | ConvertFrom-Json
+            if ((Get-FileHash -LiteralPath $generatedPatch145 -Algorithm SHA256).Hash.ToLowerInvariant() -cne ([string]$report145.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 145 generated patch SHA-256 differs from its report.' }
+            git apply --ignore-whitespace --check $generatedPatch145; if ($LASTEXITCODE -ne 0) { throw 'Patch 145 does not apply to the clean post-Patch-144 tree.' }
+            git apply --ignore-whitespace $generatedPatch145; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 145.' }
+          }
+          foreach ($relative in $patch145Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 145 replay differs from branch source: $relative" }
+          }
+          Write-Host "Applied and verified Patch 145: $($patch145Paths.Count) paths; automatic VAD workflow triggers disabled."
 
           # Synthetic PE fixture proves import names cannot read past the
           # section's raw-data boundary into an overlay or following section.
