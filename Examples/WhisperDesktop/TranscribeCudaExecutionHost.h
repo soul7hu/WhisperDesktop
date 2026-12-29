@@ -97,7 +97,7 @@ namespace WhisperDesktop::TranscribeCudaExecutionHost
 	struct Request
 	{
 		std::wstring applicationDirectory;
-		std::wstring modelPath, sourcePath, finalOutputPath, vadModelPath, cudaRuntimeRoot;
+		std::wstring modelPath, sourcePath, finalOutputPath, vadModelPath, cudaRuntimeRoot, cudaEngineRoot;
 		std::int64_t durationTicks = 0;
 		const float* originalPcm = nullptr;
 		std::size_t originalSampleCount = 0;
@@ -210,7 +210,7 @@ namespace WhisperDesktop::TranscribeCudaExecutionHost
 				if( FAILED( hr ) ) return fail( result, hr, L"The application directory could not be resolved." );
 			}
 			std::wstring executablePath, binaryReason;
-			if( !WindowsEngineBinaryLocator::findInDirectory( appDirectory,
+			if( !WindowsEngineBinaryLocator::findInDirectories( appDirectory, request.cudaEngineRoot,
 				EngineBackend::EngineFamily::TranscribeCpp, EngineBackend::ComputeBackend::Cuda,
 				EngineBackend::TargetPlatform::Windows, executablePath, binaryReason ) )
 				return unsupported( result, binaryReason.empty()

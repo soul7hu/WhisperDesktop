@@ -92,7 +92,8 @@ namespace WhisperDesktop
 			return directory.empty() ? std::wstring{} : directory + L"silero_vad.onnx";
 		}
 
-	static Services makeWindowsServices( std::wstring cudaRuntimeRoot = {} )
+	static Services makeWindowsServices( std::wstring cudaRuntimeRoot = {},
+			std::wstring classicCudaEngineRoot = {}, std::wstring ggufCudaEngineRoot = {} )
 		{
 			const std::wstring directory = currentApplicationDirectory();
 			Services services;
@@ -100,13 +101,18 @@ namespace WhisperDesktop
 			{
 				return inspectModelFormat( path );
 			};
-		services.findEngine = [directory, cudaRuntimeRoot = std::move( cudaRuntimeRoot )](
+		services.findEngine = [directory, cudaRuntimeRoot = std::move( cudaRuntimeRoot ),
+				classicCudaEngineRoot = std::move( classicCudaEngineRoot ),
+				ggufCudaEngineRoot = std::move( ggufCudaEngineRoot )](
 				EngineBackend::EngineFamily family, EngineBackend::ComputeBackend backend,
 				std::wstring& reason )
 			{
 				std::wstring executablePath;
-				if( !WindowsEngineBinaryLocator::findInDirectory(
-					directory, family, backend,
+				const std::wstring& externalRoot = family == EngineBackend::EngineFamily::TranscribeCpp
+					? ggufCudaEngineRoot : classicCudaEngineRoot;
+				if( !WindowsEngineBinaryLocator::findInDirectories(
+					directory, backend == EngineBackend::ComputeBackend::Cuda ? externalRoot : std::wstring{},
+					family, backend,
 					EngineBackend::TargetPlatform::Windows, executablePath, reason ) )
 					return false;
 					if( backend == EngineBackend::ComputeBackend::Cuda )

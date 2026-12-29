@@ -46,7 +46,7 @@ namespace WhisperDesktop::CudaExecutionHost
 	{
 		std::wstring applicationDirectory;
 		std::wstring modelPath, sourcePath, finalOutputPath, vadModelPath;
-		std::wstring cudaRuntimeRoot;
+		std::wstring cudaRuntimeRoot, cudaEngineRoot;
 		std::int64_t durationTicks = 0;
 		const float* originalPcm = nullptr;
 		std::size_t originalSampleCount = 0;
@@ -164,8 +164,8 @@ namespace WhisperDesktop::CudaExecutionHost
 				if( FAILED( hr ) ) return fail( result, hr, L"The application directory could not be resolved." );
 			}
 			std::wstring executablePath, binaryReason;
-			if( !WindowsEngineBinaryLocator::findInDirectory(
-				appDirectory, EngineBackend::EngineFamily::WhisperCpp,
+			if( !WindowsEngineBinaryLocator::findInDirectories(
+				appDirectory, request.cudaEngineRoot, EngineBackend::EngineFamily::WhisperCpp,
 				EngineBackend::ComputeBackend::Cuda, EngineBackend::TargetPlatform::Windows,
 				executablePath, binaryReason ) )
 				return unsupported( result, binaryReason.empty()

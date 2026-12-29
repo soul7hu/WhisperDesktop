@@ -98,7 +98,8 @@ namespace WhisperDesktop
 			EngineJobRuntimeProbe::Services runtimeServices;
 			if( EngineJobRuntimeProbe::requestsExternalEngine( configuration ) )
 			{
-			runtimeServices = EngineJobRuntimeProbe::makeWindowsServices( configuration.cudaRuntimeRoot );
+			runtimeServices = EngineJobRuntimeProbe::makeWindowsServices( configuration.cudaRuntimeRoot,
+					configuration.classicCudaEngineRoot, configuration.ggufCudaEngineRoot );
 				if( services.runtimeProbe.inspectModelFormat )
 					runtimeServices.inspectModelFormat = services.runtimeProbe.inspectModelFormat;
 				if( services.runtimeProbe.findEngine )

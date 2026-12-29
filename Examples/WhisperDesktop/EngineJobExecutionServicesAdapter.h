@@ -121,6 +121,7 @@ namespace WhisperDesktop
 				request.finalOutputPath = configuration_.finalOutputPath;
 				request.vadModelPath = EngineJobRuntimeProbe::bundledSileroVadPath();
 			request.cudaRuntimeRoot = configuration_.cudaRuntimeRoot;
+				request.cudaEngineRoot = configuration_.classicCudaEngineRoot;
 				request.durationTicks = durationTicks_;
 				request.originalPcm = fullBuffer_ ? fullBuffer_->getPcmMono() : nullptr;
 				request.originalSampleCount = fullBuffer_ ? fullBuffer_->countSamples() : 0;
@@ -166,6 +167,7 @@ namespace WhisperDesktop
 				request.finalOutputPath = configuration_.finalOutputPath;
 				request.vadModelPath = EngineJobRuntimeProbe::bundledSileroVadPath();
 			request.cudaRuntimeRoot = configuration_.cudaRuntimeRoot;
+				request.cudaEngineRoot = configuration_.ggufCudaEngineRoot;
 				request.durationTicks = durationTicks_;
 				request.originalPcm = fullBuffer_ ? fullBuffer_->getPcmMono() : nullptr;
 				request.originalSampleCount = fullBuffer_ ? fullBuffer_->countSamples() : 0;
