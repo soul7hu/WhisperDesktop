@@ -2290,14 +2290,29 @@ jobs:
           })
           $patch156Paths = @($patch156Paths | Sort-Object -Unique)
           if ($patch156Paths.Count -eq 0) { throw 'Patch 156 manifest is empty.' }
-          $generatedPatch156 = Join-Path $env:RUNNER_TEMP 'patch156-generated.patch'
-          $generationReport156 = Join-Path $evidenceDir 'patch156-generation-report.json'
-          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch156Manifest --output $generatedPatch156 --report $generationReport156
-          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 156 from the exact post-Patch-155 worktree.' }
-          $report156 = Get-Content -LiteralPath $generationReport156 -Raw | ConvertFrom-Json
-          if ((Get-FileHash -LiteralPath $generatedPatch156 -Algorithm SHA256).Hash.ToLowerInvariant() -cne ([string]$report156.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 156 generated patch SHA-256 differs from its report.' }
-          git apply --ignore-whitespace --check $generatedPatch156; if ($LASTEXITCODE -ne 0) { throw 'Patch 156 does not apply to the clean post-Patch-155 tree.' }
-          git apply --ignore-whitespace $generatedPatch156; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 156.' }
+          $patch156Covered = $true
+          foreach ($relative in $patch156Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            $replayedExists = Test-Path -LiteralPath $replayedPath -PathType Leaf
+            $sourceExists = Test-Path -LiteralPath $sourcePath -PathType Leaf
+            if ($replayedExists -ne $sourceExists) { $patch156Covered = $false; break }
+            if ($sourceExists -and (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { $patch156Covered = $false; break }
+          }
+          if (-not $patch156Covered) {
+            $generatedPatch156 = Join-Path $env:RUNNER_TEMP 'patch156-generated.patch'
+            $generationReport156 = Join-Path $evidenceDir 'patch156-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch156Manifest --output $generatedPatch156 --report $generationReport156
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 156 from the exact post-Patch-155 worktree.' }
+            $report156 = Get-Content -LiteralPath $generationReport156 -Raw | ConvertFrom-Json
+            if ((Get-FileHash -LiteralPath $generatedPatch156 -Algorithm SHA256).Hash.ToLowerInvariant() -cne ([string]$report156.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 156 generated patch SHA-256 differs from its report.' }
+            git apply --ignore-whitespace --check $generatedPatch156; if ($LASTEXITCODE -ne 0) { throw 'Patch 156 does not apply to the clean post-Patch-155 tree.' }
+            git apply --ignore-whitespace $generatedPatch156; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 156.' }
+
+          } else {
+            Write-Host "Patch 156 already matches the exact post-Patch-155 replay tree; no duplicate patch is necessary."
+          }
           foreach ($relative in $patch156Paths) {
             $replayedPath = Join-Path $buildDir $relative
             $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
