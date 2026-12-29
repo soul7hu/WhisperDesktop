@@ -1,0 +1,56 @@
+diff --git a/.github/workflows/reliability-test.yml b/.github/workflows/reliability-test.yml
+--- a/.github/workflows/reliability-test.yml
++++ b/.github/workflows/reliability-test.yml
+@@ -1991,6 +1991,41 @@
+           }
+           Write-Host "Applied and verified Patch 146: $($patch146Paths.Count) paths; ATL headless CUDA service double implements the complete interface."
+ 
++          # Patch 147 aligns source-path validation with script files in expected-files.txt.
++          $patch147Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\147-include-maintenance-scripts-in-patch-audit.patch'
++          if (-not (Test-Path -LiteralPath $patch147Manifest -PathType Leaf)) { throw "Missing Patch 147 manifest: $patch147Manifest" }
++          $patch147ManifestPaths = @(Get-Content -LiteralPath $patch147Manifest | ForEach-Object {
++            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
++          })
++          $patch147Paths = @($patch147ManifestPaths | Sort-Object -Unique)
++          if ($patch147ManifestPaths.Count -ne $patch147Paths.Count -or $patch147Paths.Count -eq 0) { throw 'Patch 147 manifest is empty or contains duplicate paths.' }
++          $patch147Covered = $true
++          foreach ($relative in $patch147Paths) {
++            $replayedPath = Join-Path $buildDir $relative
++            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
++            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
++                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
++                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { $patch147Covered = $false; break }
++          }
++          if (-not $patch147Covered) {
++            $generatedPatch147 = Join-Path $env:RUNNER_TEMP 'patch147-generated.patch'
++            $generationReport147 = Join-Path $evidenceDir 'patch147-generation-report.json'
++            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch147Manifest --output $generatedPatch147 --report $generationReport147
++            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 147 from the exact post-Patch-146 worktree.' }
++            $report147 = Get-Content -LiteralPath $generationReport147 -Raw | ConvertFrom-Json
++            if ((Get-FileHash -LiteralPath $generatedPatch147 -Algorithm SHA256).Hash.ToLowerInvariant() -cne ([string]$report147.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 147 generated patch SHA-256 differs from its report.' }
++            git apply --ignore-whitespace --check $generatedPatch147; if ($LASTEXITCODE -ne 0) { throw 'Patch 147 does not apply to the clean post-Patch-146 tree.' }
++            git apply --ignore-whitespace $generatedPatch147; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 147.' }
++          }
++          foreach ($relative in $patch147Paths) {
++            $replayedPath = Join-Path $buildDir $relative
++            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
++            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
++                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
++                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 147 replay differs from branch source: $relative" }
++          }
++          Write-Host "Applied and verified Patch 147: $($patch147Paths.Count) paths; source-audit extension list includes .py/.ps1/.psm1."
++
+           # Synthetic PE fixture proves import names cannot read past the
+           # section's raw-data boundary into an overlay or following section.
+           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
+@@ -2097,7 +2132,9 @@
+           $ErrorActionPreference = 'Stop'
+           # Compare three independent views: PR source changes, patch-touched files,
+           # and normalized source contents. Filename-only checks are not sufficient.
+-          $sourceExtensions = @('.c', '.cpp', '.h', '.hlsl', '.hlsli', '.vcxproj', '.filters', '.rc', '.sln', '.props', '.cs')
++          # Include maintenance/test scripts that are intentionally tracked in
++          # patches/expected-files.txt and copied into the complete source ZIP.
++          $sourceExtensions = @('.c', '.cpp', '.h', '.hlsl', '.hlsli', '.vcxproj', '.filters', '.rc', '.sln', '.props', '.cs', '.py', '.ps1', '.psm1')
+           $generatedPaths = @('Whisper/D3D/shaderNames.cpp', 'Whisper/D3D/shaderNames.h')
+           function Test-BuildSourcePath([string] $path) {
+             if ($path.StartsWith('.scratch/', [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
