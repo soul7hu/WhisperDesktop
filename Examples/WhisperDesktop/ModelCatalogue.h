@@ -42,7 +42,7 @@ namespace WhisperDesktop::ModelCatalogue
 
 	// Every URL is pinned to one immutable Hugging Face revision. A download is
 	// installable only when its byte range, format magic and full SHA-256 all match.
-	inline constexpr std::array<Record, 8> records{{
+	inline constexpr std::array<Record, 7> records{{
 		{ "whisper.tiny.en", "Whisper Tiny (English only)", "ggml-tiny.en.bin", "GGML", FileFormat::ClassicGgml, sourceRevision,
 		  "https://huggingface.co/ggerganov/whisper.cpp/resolve/0b364b566045a405be7225ee1e415a073e04da77/ggml-tiny.en.bin",
 		  repositoryPage, "MIT", licensePage, "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f", 64ULL*MiB, 100ULL*MiB },
@@ -61,9 +61,6 @@ namespace WhisperDesktop::ModelCatalogue
 		{ "whisper.medium", "Whisper Medium (multilingual)", "ggml-medium.bin", "GGML", FileFormat::ClassicGgml, sourceRevision,
 		  "https://huggingface.co/ggerganov/whisper.cpp/resolve/0b364b566045a405be7225ee1e415a073e04da77/ggml-medium.bin",
 		  repositoryPage, "MIT", licensePage, "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208", 1400ULL*MiB, 1700ULL*MiB },
-		{ "whisper.medium.en", "Whisper Medium (English only)", "ggml-medium.en.bin", "GGML", FileFormat::ClassicGgml, sourceRevision,
-		  "https://huggingface.co/ggerganov/whisper.cpp/resolve/0b364b566045a405be7225ee1e415a073e04da77/ggml-medium.en.bin",
-		  repositoryPage, "MIT", licensePage, "cc37e93478338ec7700281a7ac30a10128929eb8f427dda2e865faa8f6da4356", 1400ULL*MiB, 1700ULL*MiB },
 		{ "whisper.medium.q5_0", "Whisper Medium Q5_0 (multilingual)", "ggml-medium-q5_0.bin", "GGML", FileFormat::ClassicGgml, sourceRevision,
 		  "https://huggingface.co/ggerganov/whisper.cpp/resolve/0b364b566045a405be7225ee1e415a073e04da77/ggml-medium-q5_0.bin",
 		  repositoryPage, "MIT", licensePage, "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f", 500ULL*MiB, 620ULL*MiB }

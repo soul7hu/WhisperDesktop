@@ -468,21 +468,15 @@ static void testVulkanEngineProcessAdapters()
 static void testModelCatalogue()
 {
 	using namespace WhisperDesktop::ModelCatalogue;
-	CHECK( records.size() == 8 );
+	CHECK( records.size() == 7 );
 	CHECK( validateCatalogue() );
 	CHECK( findById("whisper.medium") != nullptr );
-	CHECK( findById("whisper.medium.en") != nullptr );
 	CHECK( findById("whisper.medium")->sha256 == std::string("6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208") );
-	CHECK( findById("whisper.medium.en")->fileName == std::string("ggml-medium.en.bin") );
-	CHECK( findById("whisper.medium.en")->sha256 == std::string("cc37e93478338ec7700281a7ac30a10128929eb8f427dda2e865faa8f6da4356") );
 	CHECK( findById("whisper.medium.q5_0") != nullptr );
 	CHECK( findById("whisper.persian.custom") == nullptr );
 	CHECK( findById("") == nullptr );
 	const Record& medium = *findById("whisper.medium");
 	CHECK( verifyDownloadedModel(medium, 1500ULL*MiB, classicGgmlMagic, medium.sha256) == Verification::Verified );
-	const Record& mediumEnglish = *findById("whisper.medium.en");
-	CHECK( verifyDownloadedModel(mediumEnglish, 1500ULL*MiB, classicGgmlMagic, mediumEnglish.sha256) == Verification::Verified );
-	CHECK( verifyDownloadedModel(mediumEnglish, 1500ULL*MiB, ggufMagic, mediumEnglish.sha256) == Verification::FormatMismatch );
 	CHECK( verifyDownloadedModel(medium, 1500ULL*MiB, ggufMagic, medium.sha256) == Verification::FormatMismatch );
 	CHECK( verifyDownloadedModel(medium, 1500ULL*MiB, 0x12345678, medium.sha256) == Verification::FormatMismatch );
 	CHECK( verifyDownloadedModel(medium, 1ULL*MiB, classicGgmlMagic, medium.sha256) == Verification::FileTooSmall );
