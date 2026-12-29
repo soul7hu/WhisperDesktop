@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 #include <new>
+#include <cstring>
 #include "ManagementLayer.h"
 #include "ModelCatalogue.h"
 #include "WindowsFileHash.h"
@@ -94,6 +95,8 @@ namespace WhisperDesktop::WindowsModelStore
 		catch( ... ) { result.clear(); return false; }
 	}
 
+	inline HRESULT openManagedDirectory( const std::wstring& directory, HANDLE& handle ) noexcept;
+
 	inline HRESULT verifyFile( const ModelCatalogue::Record& record,
 		const std::wstring& path, std::uint64_t& bytes,
 		ModelCatalogue::Verification& verification ) noexcept
@@ -103,11 +106,21 @@ namespace WhisperDesktop::WindowsModelStore
 		HANDLE file = INVALID_HANDLE_VALUE;
 		const HRESULT openHr = WindowsFileHash::openRegularFileForRead( path, file );
 		if( FAILED( openHr ) ) return openHr;
+		const std::size_t slash = path.find_last_of(L'\\');
+		if( slash == std::wstring::npos ) { CloseHandle(file); return E_INVALIDARG; }
+		HANDLE directoryHandle = INVALID_HANDLE_VALUE;
+		const HRESULT directoryHr = openManagedDirectory(path.substr(0, slash), directoryHandle);
+		if( FAILED(directoryHr) ) { CloseHandle(file); return directoryHr; }
 		struct FileGuard
 		{
 			HANDLE value;
 			~FileGuard() { if( value != INVALID_HANDLE_VALUE ) CloseHandle( value ); }
 		} guard{ file };
+		struct DirectoryGuard
+		{
+			HANDLE value;
+			~DirectoryGuard() { if( value != INVALID_HANDLE_VALUE ) CloseHandle( value ); }
+		} directoryGuard{ directoryHandle };
 		LARGE_INTEGER size{};
 		if( !GetFileSizeEx( file, &size ) || size.QuadPart < 0 ) return lastError();
 		bytes = static_cast<std::uint64_t>( size.QuadPart );
@@ -141,7 +154,7 @@ namespace WhisperDesktop::WindowsModelStore
 	{
 		handle = INVALID_HANDLE_VALUE;
 		if( directory.empty() ) return E_INVALIDARG;
-		handle = CreateFileW(directory.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ, nullptr,
+		handle = CreateFileW(directory.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_SHARE_READ, nullptr,
 			OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
 		if( handle == INVALID_HANDLE_VALUE ) return lastError();
 		BY_HANDLE_FILE_INFORMATION info{};
@@ -157,6 +170,31 @@ namespace WhisperDesktop::WindowsModelStore
 			return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
 		}
 		return S_OK;
+	}
+
+
+	inline HRESULT renameOpenFileNoReplace( HANDLE file, HANDLE directory, const std::wstring& leaf ) noexcept
+	{
+		if( file == INVALID_HANDLE_VALUE || directory == INVALID_HANDLE_VALUE || leaf.empty() ||
+			leaf.find_first_of(L"\\/") != std::wstring::npos ||
+			leaf.size() > (std::numeric_limits<DWORD>::max)() / sizeof(wchar_t) )
+			return E_INVALIDARG;
+		try
+		{
+			const std::size_t nameBytes = leaf.size() * sizeof(wchar_t);
+			std::vector<BYTE> storage(sizeof(FILE_RENAME_INFO) + nameBytes);
+			auto* rename = reinterpret_cast<FILE_RENAME_INFO*>(storage.data());
+			std::memset(rename, 0, storage.size());
+			rename->ReplaceIfExists = FALSE;
+			rename->RootDirectory = directory;
+			rename->FileNameLength = static_cast<DWORD>(nameBytes);
+			std::memcpy(rename->FileName, leaf.data(), nameBytes);
+			if( !SetFileInformationByHandle(file, FileRenameInfo, rename, static_cast<DWORD>(storage.size())) )
+				return lastError();
+			return S_OK;
+		}
+		catch( const std::bad_alloc& ) { return E_OUTOFMEMORY; }
+		catch( ... ) { return E_UNEXPECTED; }
 	}
 
 	inline std::wstring fullPath( const std::wstring& path )
@@ -212,7 +250,7 @@ namespace WhisperDesktop::WindowsModelStore
 			staged.path = directory;
 			if( !staged.path.empty() && staged.path.back() != L'\\' ) staged.path.push_back(L'\\');
 			staged.path += L"model-update-"; staged.path += text; staged.path += L".part";
-			staged.value = CreateFileW(staged.path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+			staged.value = CreateFileW(staged.path.c_str(), GENERIC_READ | GENERIC_WRITE | DELETE, 0, nullptr,
 				CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
 			if( staged.value != INVALID_HANDLE_VALUE ) return S_OK;
 			const DWORD error = GetLastError();
@@ -318,10 +356,10 @@ namespace WhisperDesktop::WindowsModelStore
 			if( result.verification != ModelCatalogue::Verification::Verified )
 			{ result.error = HRESULT_FROM_WIN32(ERROR_INVALID_DATA); return result; }
 			if( cancellation.requested() ) { result.status = InstallStatus::Cancelled; result.error = HRESULT_FROM_WIN32(ERROR_CANCELLED); return result; }
-			CloseHandle(staged.value); staged.value = INVALID_HANDLE_VALUE;
-			if( !MoveFileExW(staged.path.c_str(), result.path.c_str(), MOVEFILE_WRITE_THROUGH) )
+			const HRESULT publishHr = renameOpenFileNoReplace(staged.value, directoryHandle, wideLeaf);
+			if( FAILED(publishHr) )
 			{
-				const DWORD error = GetLastError();
+				const DWORD error = HRESULT_FACILITY(publishHr) == FACILITY_WIN32 ? HRESULT_CODE(publishHr) : ERROR_GEN_FAILURE;
 				if( error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS )
 				{
 					result.error = verifyFile(record, result.path, result.bytes, result.verification);
@@ -329,7 +367,7 @@ namespace WhisperDesktop::WindowsModelStore
 					else result.error = HRESULT_FROM_WIN32(ERROR_FILE_EXISTS);
 					return result;
 				}
-				result.error = HRESULT_FROM_WIN32(error); return result;
+				result.error = publishHr; return result;
 			}
 			staged.keep = true;
 			result.status = InstallStatus::Installed; result.error = S_OK; return result;

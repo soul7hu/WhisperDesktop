@@ -282,21 +282,32 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 			return validationError( L"transcribe.cpp requires a GGUF model." );
 	}
 	{
-		if( protectedModelFile != INVALID_HANDLE_VALUE )
+		if( protectedModelFile != INVALID_HANDLE_VALUE ) { CloseHandle(protectedModelFile); protectedModelFile = INVALID_HANDLE_VALUE; }
+		if( protectedModelDirectory != INVALID_HANDLE_VALUE ) { CloseHandle(protectedModelDirectory); protectedModelDirectory = INVALID_HANDLE_VALUE; }
+		HRESULT hr = S_OK;
+		if( !managerSelectedDigest.empty() && managerSelectedPath.CompareNoCase(path) == 0 )
 		{
-			CloseHandle(protectedModelFile);
-			protectedModelFile = INVALID_HANDLE_VALUE;
+			const std::wstring selectedPath(path.GetString());
+			const std::size_t slash = selectedPath.find_last_of(L'\\');
+			if( slash == std::wstring::npos ) return validationError(L"Invalid managed model path.");
+			hr = WhisperDesktop::WindowsModelStore::openManagedDirectory(
+				selectedPath.substr(0, slash), protectedModelDirectory );
+			if( FAILED(hr) ) return validationError(L"Unable to lock the managed model directory.", hr);
 		}
-		HRESULT hr = WhisperDesktop::WindowsFileHash::openRegularFileForRead(
+		hr = WhisperDesktop::WindowsFileHash::openRegularFileForRead(
 			std::wstring(path.GetString()), protectedModelFile );
 		if( FAILED(hr) )
+		{
+			if( protectedModelDirectory != INVALID_HANDLE_VALUE ) { CloseHandle(protectedModelDirectory); protectedModelDirectory = INVALID_HANDLE_VALUE; }
 			return validationError(L"Unable to open a regular model file without following a reparse point", hr);
+		}
 		LARGE_INTEGER size{};
 		if( !GetFileSizeEx(protectedModelFile, &size) || size.QuadPart < 4 )
 		{
 			hr = HRESULT_FROM_WIN32(GetLastError() == ERROR_SUCCESS ? ERROR_BAD_FORMAT : GetLastError());
 			CloseHandle(protectedModelFile);
 			protectedModelFile = INVALID_HANDLE_VALUE;
+			if( protectedModelDirectory != INVALID_HANDLE_VALUE ) { CloseHandle(protectedModelDirectory); protectedModelDirectory = INVALID_HANDLE_VALUE; }
 			return validationError(L"Unable to read the model file size", hr);
 		}
 		appState.source.sizeInBytes = static_cast<ULONGLONG>(size.QuadPart);
@@ -309,6 +320,7 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 				if( SUCCEEDED(hr) ) hr = HRESULT_FROM_WIN32(ERROR_CRC);
 				CloseHandle(protectedModelFile);
 				protectedModelFile = INVALID_HANDLE_VALUE;
+				if( protectedModelDirectory != INVALID_HANDLE_VALUE ) { CloseHandle(protectedModelDirectory); protectedModelDirectory = INVALID_HANDLE_VALUE; }
 				return validationError(L"The selected managed model changed after verification. Verify it again before loading.", hr);
 			}
 		}
@@ -319,11 +331,8 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 	if( FAILED(postHr) )
 	{
 		setPending(false);
-		if( protectedModelFile != INVALID_HANDLE_VALUE )
-		{
-			CloseHandle(protectedModelFile);
-			protectedModelFile = INVALID_HANDLE_VALUE;
-		}
+		if( protectedModelFile != INVALID_HANDLE_VALUE ) { CloseHandle(protectedModelFile); protectedModelFile = INVALID_HANDLE_VALUE; }
+		if( protectedModelDirectory != INVALID_HANDLE_VALUE ) { CloseHandle(protectedModelDirectory); protectedModelDirectory = INVALID_HANDLE_VALUE; }
 		return validationError(L"Unable to start the model loading worker.", postHr);
 	}
 	return 0;
@@ -368,9 +377,12 @@ void __stdcall LoadModelDlg::poolCallback() noexcept
 	CString adapter = appState.stringLoad( L"gpu" );
 	setup.adapter = adapter;
 	HANDLE loadGuard = protectedModelFile;
+	HANDLE directoryGuard = protectedModelDirectory;
 	protectedModelFile = INVALID_HANDLE_VALUE;
+	protectedModelDirectory = INVALID_HANDLE_VALUE;
 	HRESULT hr = ::loadModel( path, setup, &lmcb, &model );
 	if( loadGuard != INVALID_HANDLE_VALUE ) CloseHandle(loadGuard);
+	if( directoryGuard != INVALID_HANDLE_VALUE ) CloseHandle(directoryGuard);
 	if( SUCCEEDED( hr ) )
 		appState.model = model;
 	else

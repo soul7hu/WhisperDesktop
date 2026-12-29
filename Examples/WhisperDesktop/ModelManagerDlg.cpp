@@ -121,6 +121,9 @@ bool ModelManagerDlg::managedPathFor( const Record& record, std::wstring& path )
 	path.clear();
 	std::wstring directory;
 	if( FAILED( WhisperDesktop::WindowsModelStore::modelDirectory( directory ) ) ) return false;
+	HANDLE directoryHandle = INVALID_HANDLE_VALUE;
+	if( FAILED(WhisperDesktop::WindowsModelStore::openManagedDirectory(directory, directoryHandle)) ) return false;
+	struct DirectoryGuard { HANDLE value; ~DirectoryGuard(){ if(value!=INVALID_HANDLE_VALUE) CloseHandle(value); } } directoryGuard{directoryHandle};
 	const std::string leaf = WhisperDesktop::ModelCatalogue::managedFileName( record );
 	std::wstring wideLeaf;
 	if( leaf.empty() || !WhisperDesktop::WindowsModelStore::toWideUtf8( leaf, wideLeaf ) ) return false;
@@ -166,6 +169,9 @@ void ModelManagerDlg::refreshInventory()
 	std::wstring directory;
 	if( SUCCEEDED(WhisperDesktop::WindowsModelStore::modelDirectory(directory)) )
 	{
+		HANDLE inventoryDirectory = INVALID_HANDLE_VALUE;
+		if( FAILED(WhisperDesktop::WindowsModelStore::openManagedDirectory(directory, inventoryDirectory)) ) return;
+		struct InventoryDirectoryGuard { HANDLE value; ~InventoryDirectoryGuard(){ if(value!=INVALID_HANDLE_VALUE) CloseHandle(value); } } inventoryGuard{inventoryDirectory};
 		std::wstring pattern = directory;
 		if( !pattern.empty() && pattern.back() != L'\\' ) pattern.push_back(L'\\');
 		pattern += L"*.*";

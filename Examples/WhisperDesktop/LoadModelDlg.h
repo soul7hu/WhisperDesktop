@@ -3,6 +3,7 @@
 #include "Utils/WTL/atlddx.h"
 #include "Utils/miscUtils.h"
 #include "WindowsFileHash.h"
+#include "WindowsModelStore.h"
 #include "ModelCatalogue.h"
 
 class LoadModelDlg:
@@ -14,6 +15,7 @@ class LoadModelDlg:
 	bool crispAsrOnly = false;
 	WhisperDesktop::EngineChoice selectedEngineChoice = WhisperDesktop::EngineChoice::BuiltinWhisper;
 	HANDLE protectedModelFile = INVALID_HANDLE_VALUE;
+	HANDLE protectedModelDirectory = INVALID_HANDLE_VALUE;
 	CString managerSelectedPath;
 	std::string managerSelectedDigest;
 public:
