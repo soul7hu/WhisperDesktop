@@ -1,4 +1,25 @@
-> Current source pointer (2026-12-29): last published commit is Patch 152 `39348e115d75570fa09b79fb5f1b2cc1b2e60df5`; read-only GitHub branch metadata rechecked the live remote at the same SHA, without fetching repository objects. The worktree contains uncommitted Patch 153 and Patch 154 candidates. Patch 153 SHA-256 `fc7fdbd7b39b81efcb6f062d3ae4c7732e670a067b125e689bfca9fc317f0007` (7 paths, exact-base replay/byte parity passed); Patch 154 SHA-256 `8a4e16d5a48c488b36bea6cbf8ce410b322a2e9bf59bc87526e5c3cec053dd02` (3 paths, replay from post-Patch-153/byte parity passed).
+## Live remote reconciliation — 2026-12-29
+
+Repository: `soul7hu/WhisperDesktop`  
+Branch: `test/reliability-patches`  
+Verified remote HEAD: `5ccc9b44d58134bcf476a06149ef67384f8ca156`.
+
+The published ancestry after Patch 152 is cumulative and fast-forward only:
+- Patch 153: `b7af590463cbeb5cda5ef4e0321dbf25a4df6e67`.
+- Patch 154: `42b3b753b46700acbc5240f8eeae5de8bb3b066d`.
+- Exact NativeRoot DLL-set validation: `c43921ca15ef2af6c2f69a49d0fc8a7283797449`.
+- Remove CUDA payloads from the app package: `276354aed6239ad2525f25628640ed7e711c3296`, with ZIP path normalization correction `88b23faa17b739a8d01095e3def2fa6617bb7810` and broader native-DLL rejection `5ccc9b44d58134bcf476a06149ef67384f8ca156`.
+
+**CUDA packaging decision (user-confirmed):** do not bundle CUDA executables, `ggml-cuda.dll`, GGML/transcribe native companion DLLs, or CUDA runtime DLLs in WhisperDesktop or its release ZIP. Keep CUDA binaries and runtime external to the app and user-selected/detected. The standard release ZIP is restricted to the three existing app/Built-in/Vulkan executables; its verifier rejects CUDA engine directories, CUDA backend manifests, GGML/transcribe DLLs, and CUDA runtime/driver DLLs. This does not remove either CUDA execution target from the product roadmap.
+
+**Exact NativeRoot validation:** `Tools/CudaNativeBundleContract.psm1` is used by the offline transcribe CLI builder and official-prebuilt manifest writer. It requires the exact five expected DLL basenames at the NativeRoot top level, rejects unexpected or nested DLLs and reparse points, and has negative tests in `Tools/TestCudaNativeBundleContract.ps1`. The intentional CPU+CUDA staged set remains distinct from the archive's upstream `contract.backends=cuda,vulkan,cpu`; the selected `staged_backends=cpu,cuda` remains intentional. The absent `ggml-vulkan.dll` is not a defect.
+
+**Validation status:** the source changes were reviewed from GitHub and published with ordinary fast-forward ref updates. The new PowerShell tests and changed workflow packaging verifier have **not** been executed. No Actions workflow was triggered; the commits use `[skip ci]`. No model, source archive, runtime, DLL, dependency, package, SDK or Actions artifact was downloaded. The Chat On Steroids workspace tunnel was unavailable during this phone session, so no local/cloud-directory build or test is claimed.
+
+**Remaining acceptance:** both genuine CUDA inference paths are still mandatory and unproven: classic whisper.cpp CUDA/GGML `.bin`, and transcribe.cpp CUDA/GGUF. Device initialization/enumeration is not inference. Preserve the existing five-variant product target, keep explicit CUDA fail-closed without silent CPU/Vulkan fallback, and do not weaken source/ABI/runtime provenance to accept incompatible binaries.
+
+
+> Historical source pointer (Patch 152 snapshot; superseded by live reconciliation in overhaul.md): last published commit is Patch 152 `39348e115d75570fa09b79fb5f1b2cc1b2e60df5`; read-only GitHub branch metadata rechecked the live remote at the same SHA, without fetching repository objects. The worktree contains uncommitted Patch 153 and Patch 154 candidates. Patch 153 SHA-256 `fc7fdbd7b39b81efcb6f062d3ae4c7732e670a067b125e689bfca9fc317f0007` (7 paths, exact-base replay/byte parity passed); Patch 154 SHA-256 `8a4e16d5a48c488b36bea6cbf8ce410b322a2e9bf59bc87526e5c3cec053dd02` (3 paths, replay from post-Patch-153/byte parity passed).
 
 **Metered connection is a hard project constraint:** do not download anything else without explicit approval—not models, runtime DLLs, CUDA Toolkit, engine bundles, source trees, CI artifacts or dependencies. Preserve the existing archive and extracted DLLs; do not delete or move them. The network-fetching `transcribe-cuda-cli.yml` workflow has been removed from the local candidate and was not rerun.
 

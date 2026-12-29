@@ -1,12 +1,35 @@
 # WhisperDesktop — current testing status
 
-Last reconciled: 2026-12-29 — Patch 152 is last published; Patches 153/154 are uncommitted, replay-verified offline candidates; genuine CUDA inference remains pending
+Last reconciled: 2026-12-29 — remote HEAD `5ccc9b44d58134bcf476a06149ef67384f8ca156`; Patch 153/154 and subsequent source-only corrections are published; CUDA inference remains unaccepted.
 Repository: soul7hu/WhisperDesktop
-Candidate branch: test/reliability-patches
-Implementation base: c98f7bb57052909731fea1da85a5006120d5fcb2; Patch 137: b565a71878ad6a58cb1f29ce759caddbe378d6dd; Patch 152: 39348e115d75570fa09b79fb5f1b2cc1b2e60df5 (last published; read-only GitHub branch metadata rechecked the live remote at this SHA). No repository objects were fetched or pushed. Patches 153 and 154 remain uncommitted.
-Latest implementation slice: Patch 137 integrates classic `.bin` CUDA, GGUF CUDA, shared output/review, runtime manifest v4 and five-variant UI/headless/queue paths. Patch 153 adds v5 official-release provenance/offline build safeguards; Patch 154 fixes classic CUDA successful-output workspace cleanup.
-Latest successful Build Examples: #628 (run 52446892338, job 162243203057) on SHA 39348e1. No-Silero gate, app build, portable tests, PowerShell/patch-generator tests, ATL, classic Vulkan, GGUF Vulkan and packaging passed. Artifact ID 18114707165, 37,925,343 bytes, SHA-256 `60d1a570638226ca7ea3a9d6f8ee4205f25480df34f3005bc8ee651494c9bf03`; not downloaded. Upstream Watch #232 (run 52446892318, job 162243202854) passed. No Reliability run was created.
-Transcribe CUDA CLI workflow #2 (run 52446892343, job 162243203429) failed before compilation because nested `powershell.exe` lacked `Get-FileHash`. It also exposed the `.DllName`/`.Name` mismatch in the PE helper and used a workflow that downloaded the archive. Candidate fixes import Microsoft.PowerShell.Utility, use `.Name`, reuse the existing archive/extraction and remove the network-fetching workflow. The failed run was not retried.
+Branch: test/reliability-patches
+Current ancestry: Patch 152 `39348e115d75570fa09b79fb5f1b2cc1b2e60df5` → Patch 153 `b7af590463cbeb5cda5ef4e0321dbf25a4df6e67` → Patch 154 `42b3b753b46700acbc5240f8eeae5de8bb3b066d` → exact NativeRoot DLL-set validation `c43921ca15ef2af6c2f69a49d0fc8a7283797449` → external-only app package corrections `276354aed6239ad2525f25628640ed7e711c3296`, `88b23faa17b739a8d01095e3def2fa6617bb7810`, `5ccc9b44d58134bcf476a06149ef67384f8ca156`.
+No Actions workflow was triggered for these new commits. The new DLL-set PowerShell tests and release ZIP verifier changes are source-reviewed but not executed. No CI artifacts or binaries were downloaded.
+
+## User-confirmed CUDA deployment rule
+
+Do not bundle CUDA executables, `ggml-cuda.dll`, GGML/transcribe native companion DLLs, or CUDA runtime DLLs into WhisperDesktop or its release ZIP. They remain external user-selected/detected inputs. The build workflow no longer stages optional CUDA payloads into the app; the ZIP verifier rejects CUDA directories/manifests, GGML/transcribe DLLs and CUDA runtime/driver DLLs. This deployment rule does not remove either CUDA variant from the five-variant product target.
+
+## Latest source-only implementation
+
+- `c43921ca15ef2af6c2f69a49d0fc8a7283797449`: shared exact NativeRoot DLL-set validator, invoked by the offline transcribe CUDA CLI builder and official-prebuilt manifest writer. It rejects unexpected DLL basenames, nested DLLs and reparse points. Added negative tests for the expected set, unexpected helper DLL, nested Vulkan plugin and missing required DLL.
+- `276354aed6239ad2525f25628640ed7e711c3296`: removed CUDA executable/plugin/companion DLL staging into app package and removed optional CUDA ZIP payload handling.
+- `88b23faa17b739a8d01095e3def2fa6617bb7810`: corrected release ZIP entry path normalization.
+- `5ccc9b44d58134bcf476a06149ef67384f8ca156`: release ZIP now rejects all GGML/transcribe native DLLs in addition to CUDA runtime/driver DLLs and CUDA payload directories.
+
+## Workflow safety
+
+No workflow was run for these commits; they include `[skip ci]`. Build Examples has package/dependency restoration and the Reliability workflow retains a Silero VAD download path. Do not trigger either until all download paths are reconciled with the user's no-download restriction. Historical run #628 on Patch 152 remains a successful older-SHA build, not validation of these changes. The pinned transcribe CUDA CLI run #2 failed before compile because nested PowerShell did not recognize `Get-FileHash`; do not reinterpret that as a compiler or inference failure.
+
+## CUDA acceptance remains pending
+
+- Native transcribe.cpp v0.6.0 CUDA initialization and RTX 3050 Ti enumeration were previously reported locally; this is not GGUF inference evidence.
+- Classic whisper.cpp CUDA/GGML `.bin` has no accepted exact-source executable/inference result.
+- transcribe.cpp CUDA/GGUF has no accepted exact-source CLI/inference result.
+- Native C++/ATL compilation, new PowerShell test execution, and the changed release ZIP verifier remain pending because the workspace tunnel was unavailable in this session. No local machine state is claimed.
+- The five approved variants remain Built-in Whisper/DirectCompute; classic whisper.cpp Vulkan/GGML; transcribe.cpp Vulkan/GGUF; classic whisper.cpp CUDA/GGML; transcribe.cpp CUDA/GGUF. AutoVulkan is a selection policy, not another variant.
+
+## Historical Patch 152 testing snapshot (superseded by this current summary)
 
 ## Metered-connection and local-asset policy
 

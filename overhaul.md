@@ -1,5 +1,26 @@
 # WhisperDesktop overhaul — authoritative project index
 
+## Live remote reconciliation — 2026-12-29
+
+Repository: `soul7hu/WhisperDesktop`  
+Branch: `test/reliability-patches`  
+Verified remote HEAD: `5ccc9b44d58134bcf476a06149ef67384f8ca156`.
+
+The published ancestry after Patch 152 is cumulative and fast-forward only:
+- Patch 153: `b7af590463cbeb5cda5ef4e0321dbf25a4df6e67`.
+- Patch 154: `42b3b753b46700acbc5240f8eeae5de8bb3b066d`.
+- Exact NativeRoot DLL-set validation: `c43921ca15ef2af6c2f69a49d0fc8a7283797449`.
+- Remove CUDA payloads from the app package: `276354aed6239ad2525f25628640ed7e711c3296`, with ZIP path normalization correction `88b23faa17b739a8d01095e3def2fa6617bb7810` and broader native-DLL rejection `5ccc9b44d58134bcf476a06149ef67384f8ca156`.
+
+**CUDA packaging decision (user-confirmed):** do not bundle CUDA executables, `ggml-cuda.dll`, GGML/transcribe native companion DLLs, or CUDA runtime DLLs in WhisperDesktop or its release ZIP. Keep CUDA binaries and runtime external to the app and user-selected/detected. The standard release ZIP is restricted to the three existing app/Built-in/Vulkan executables; its verifier rejects CUDA engine directories, CUDA backend manifests, GGML/transcribe DLLs, and CUDA runtime/driver DLLs. This does not remove either CUDA execution target from the product roadmap.
+
+**Exact NativeRoot validation:** `Tools/CudaNativeBundleContract.psm1` is used by the offline transcribe CLI builder and official-prebuilt manifest writer. It requires the exact five expected DLL basenames at the NativeRoot top level, rejects unexpected or nested DLLs and reparse points, and has negative tests in `Tools/TestCudaNativeBundleContract.ps1`. The intentional CPU+CUDA staged set remains distinct from the archive's upstream `contract.backends=cuda,vulkan,cpu`; the selected `staged_backends=cpu,cuda` remains intentional. The absent `ggml-vulkan.dll` is not a defect.
+
+**Validation status:** the source changes were reviewed from GitHub and published with ordinary fast-forward ref updates. The new PowerShell tests and changed workflow packaging verifier have **not** been executed. No Actions workflow was triggered; the commits use `[skip ci]`. No model, source archive, runtime, DLL, dependency, package, SDK or Actions artifact was downloaded. The Chat On Steroids workspace tunnel was unavailable during this phone session, so no local/cloud-directory build or test is claimed.
+
+**Remaining acceptance:** both genuine CUDA inference paths are still mandatory and unproven: classic whisper.cpp CUDA/GGML `.bin`, and transcribe.cpp CUDA/GGUF. Device initialization/enumeration is not inference. Preserve the existing five-variant product target, keep explicit CUDA fail-closed without silent CPU/Vulkan fallback, and do not weaken source/ABI/runtime provenance to accept incompatible binaries.
+
+
 This file is the required starting point for every WhisperDesktop overhaul session. Read it, then reconcile the live branch with the detailed architecture history, operational handoff and testing ledger before changing code.
 
 ## Current authoritative decision — 2026-12-28
@@ -26,7 +47,7 @@ The app must always resolve its bundled `silero_vad.onnx` from the application d
 
 A paired pass means Reliability and Build Examples both complete successfully on the same exact commit SHA. A sanitizer-only success, a running/queued job, a cancelled run, or success on a different SHA is not a paired pass.
 
-## Current live branch and offline continuation — 2026-12-29
+## Historical snapshot — Patch 152 (superseded by live reconciliation above)
 
 Repository: `soul7hu/WhisperDesktop`
 Branch: `test/reliability-patches`
