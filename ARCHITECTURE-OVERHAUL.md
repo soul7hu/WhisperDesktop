@@ -3512,3 +3512,19 @@ The source commits in this continuation were pushed without the repository's req
 - Classic whisper.cpp has no dedicated CUDA builder script in the repository yet. Its existing shared writer already supports the equivalent contract for a locally built, pinned CUDA tree. Invoke it with -Engine 'whisper.cpp', the pinned clean SourceRoot, the exact CUDA BuildDirectory containing CMakeCache.txt, the whisper-cli.exe within that build directory, the selected RuntimeRoot, the exact CMAKE_CUDA_ARCHITECTURES value (must include 86), the matching build-toolkit MinimumRuntimeVersion, and the explicitly verified RuntimeDlls allowlist. The writer places cuda-backend.manifest beside the executable and pins the engine DLL companion hashes. This invocation is a documented contract, not yet executed or tested here.
 - Added source-level regression assertions to Tools/TestCudaRuntimeVersion.ps1 for the transcribe builder's mandatory runtime root, writer invocation, create-new sidecar guard, and rollback hash checks. These assertions have not yet been executed.
 - The previous two Build Examples runs (52481371804 and 52481456941) completed successfully, including app compilation and portable C++ tests, but they predate this builder-wiring change. No workflow was triggered for this change; its commit will use [skip ci]. No local Windows build, PowerShell execution, CUDA runtime scan, or real transcription has been performed.
+
+
+## GitHub-hosted CUDA rebuild continuation — 2026-12-29
+
+The workstation is currently unavailable. Continue preparation and validation entirely on GitHub-hosted Windows runners; do not download CUDA artifacts to the user's PC.
+
+- The live branch is `test/reliability-patches`; the current trigger commit is `932ffc81fbfcb6f9e60572a656b8cbac0b0ed383`.
+- `8d621d5402c5dc590230ec421bc29bd71c496006` updates the external CUDA workflow's push-path filter to include `Examples/WhisperDesktop/EngineJobExecutionServicesAdapter.h`, a CUDA dispatch integration dependency.
+- `932ffc81fbfcb6f9e60572a656b8cbac0b0ed383` adds a comment to the classic CUDA build script so its integration/build-contract change is included in the same hosted CI trigger path. No runtime behavior was changed by that comment.
+- External Windows CUDA engines run `52620471423` targets `8d621d54`; its classic whisper.cpp and transcribe.cpp jobs (`162833401508`, `162833400966`) are both in progress. At last inspection, checkout of the exact event SHA and pinned engine sources succeeded; the hosted MSVC 14.38 installation step was running in both jobs.
+- A second external CUDA run `52620524727` targets latest commit `932ffc81` and is pending behind the first run's concurrency group. This is a duplicate queued rebuild caused by the two sequential trigger commits; retain both records and prefer the latest-SHA run for final acceptance.
+- Build Examples run `52620524765` and Reliability run `52620525146` are also in progress at `932ffc81`. These validate the current application/source branch independently of the CUDA-only CLI builds.
+- The CUDA workflow targets pinned whisper.cpp v1.9.6 and transcribe.cpp v0.6.0, CUDA 12.4/12.4.1 and SM 8.6. Hosted compilation/package validation does not prove inference on the user's RTX 3050 Ti; real GPU inference remains pending until workstation access returns.
+- No CUDA artifact was downloaded to the user's PC. Existing GitHub artifacts remain hosted; do not retrieve them locally without explicit approval.
+- Next: monitor both CUDA runs and the Build Examples/Reliability runs; inspect each individual job's steps and logs, record artifact IDs and SHA-256 digests, then reconcile this section with the final outcomes. Preserve fail-closed CUDA runtime selection and do not silently fall back to CPU/Vulkan.
+
