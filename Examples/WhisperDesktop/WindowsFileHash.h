@@ -26,6 +26,101 @@ namespace WhisperDesktop::WindowsFileHash
 		}
 	};
 
+	inline HRESULT openRegularFileForRead( const std::wstring& path, HANDLE& file ) noexcept
+	{
+		file = INVALID_HANDLE_VALUE;
+		if( path.empty() ) return E_INVALIDARG;
+		file = CreateFileW( path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+			OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr );
+		if( file == INVALID_HANDLE_VALUE )
+			return HRESULT_FROM_WIN32( GetLastError() );
+		BY_HANDLE_FILE_INFORMATION info{};
+		if( !GetFileInformationByHandle( file, &info ) )
+		{
+			const HRESULT hr = HRESULT_FROM_WIN32( GetLastError() );
+			CloseHandle( file );
+			file = INVALID_HANDLE_VALUE;
+			return hr;
+		}
+		if( ( info.dwFileAttributes & ( FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT ) ) != 0 )
+		{
+			CloseHandle( file );
+			file = INVALID_HANDLE_VALUE;
+			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
+		}
+		return S_OK;
+	}
+
+	inline HRESULT sha256FileHandle( HANDLE file, std::string& result ) noexcept
+	{
+		result.clear();
+		if( file == nullptr || file == INVALID_HANDLE_VALUE ) return E_HANDLE;
+		LARGE_INTEGER zero{}, originalPosition{};
+		if( !SetFilePointerEx( file, zero, &originalPosition, FILE_CURRENT ) )
+			return HRESULT_FROM_WIN32( GetLastError() );
+		struct RestorePosition
+		{
+			HANDLE file;
+			LARGE_INTEGER position;
+			~RestorePosition() { SetFilePointerEx( file, position, nullptr, FILE_BEGIN ); }
+		} restore{ file, originalPosition };
+		if( !SetFilePointerEx( file, zero, nullptr, FILE_BEGIN ) )
+			return HRESULT_FROM_WIN32( GetLastError() );
+
+		struct HashHandles
+		{
+			BCRYPT_ALG_HANDLE algorithm = nullptr;
+			BCRYPT_HASH_HANDLE hash = nullptr;
+			~HashHandles()
+			{
+				if( hash ) BCryptDestroyHash( hash );
+				if( algorithm ) BCryptCloseAlgorithmProvider( algorithm, 0 );
+			}
+		} handles;
+		try
+		{
+			NTSTATUS status = BCryptOpenAlgorithmProvider( &handles.algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0 );
+			if( status < 0 ) return HRESULT_FROM_WIN32( ERROR_FUNCTION_FAILED );
+			DWORD objectLength = 0, hashLength = 0, bytes = 0;
+			status = BCryptGetProperty( handles.algorithm, BCRYPT_OBJECT_LENGTH,
+				reinterpret_cast<PUCHAR>( &objectLength ), sizeof( objectLength ), &bytes, 0 );
+			if( status < 0 || bytes != sizeof( objectLength ) )
+				return HRESULT_FROM_WIN32( ERROR_FUNCTION_FAILED );
+			status = BCryptGetProperty( handles.algorithm, BCRYPT_HASH_LENGTH,
+				reinterpret_cast<PUCHAR>( &hashLength ), sizeof( hashLength ), &bytes, 0 );
+			if( status < 0 || bytes != sizeof( hashLength ) || hashLength != 32 )
+				return HRESULT_FROM_WIN32( ERROR_FUNCTION_FAILED );
+			std::vector<UCHAR> object( objectLength ), digest( hashLength );
+			status = BCryptCreateHash( handles.algorithm, &handles.hash, object.data(), objectLength, nullptr, 0, 0 );
+			if( status < 0 ) return HRESULT_FROM_WIN32( ERROR_FUNCTION_FAILED );
+			std::vector<UCHAR> buffer( 1u << 20 );
+			for( ;; )
+			{
+				DWORD read = 0;
+				if( !ReadFile( file, buffer.data(), static_cast<DWORD>( buffer.size() ), &read, nullptr ) )
+					return HRESULT_FROM_WIN32( GetLastError() );
+				if( read == 0 ) break;
+				status = BCryptHashData( handles.hash, buffer.data(), read, 0 );
+				if( status < 0 ) return HRESULT_FROM_WIN32( ERROR_FUNCTION_FAILED );
+			}
+			status = BCryptFinishHash( handles.hash, digest.data(), hashLength, 0 );
+			if( status < 0 ) return HRESULT_FROM_WIN32( ERROR_FUNCTION_FAILED );
+			static constexpr char hex[] = "0123456789abcdef";
+			result.reserve( hashLength * 2 );
+			for( UCHAR value : digest )
+			{
+				result.push_back( hex[ value >> 4 ] );
+				result.push_back( hex[ value & 15 ] );
+			}
+			return S_OK;
+		}
+		catch( ... )
+		{
+			result.clear();
+			return E_OUTOFMEMORY;
+		}
+	}
+
 	inline HRESULT sha256File( const std::wstring& path, std::string& result ) noexcept
 	{
 		result.clear();

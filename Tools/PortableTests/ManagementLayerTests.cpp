@@ -468,15 +468,21 @@ static void testVulkanEngineProcessAdapters()
 static void testModelCatalogue()
 {
 	using namespace WhisperDesktop::ModelCatalogue;
-	CHECK( records.size() == 7 );
+	CHECK( records.size() == 8 );
 	CHECK( validateCatalogue() );
 	CHECK( findById("whisper.medium") != nullptr );
+	CHECK( findById("whisper.medium.en") != nullptr );
 	CHECK( findById("whisper.medium")->sha256 == std::string("6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208") );
+	CHECK( findById("whisper.medium.en")->fileName == std::string("ggml-medium.en.bin") );
+	CHECK( findById("whisper.medium.en")->sha256 == std::string("cc37e93478338ec7700281a7ac30a10128929eb8f427dda2e865faa8f6da4356") );
 	CHECK( findById("whisper.medium.q5_0") != nullptr );
 	CHECK( findById("whisper.persian.custom") == nullptr );
 	CHECK( findById("") == nullptr );
 	const Record& medium = *findById("whisper.medium");
 	CHECK( verifyDownloadedModel(medium, 1500ULL*MiB, classicGgmlMagic, medium.sha256) == Verification::Verified );
+	const Record& mediumEnglish = *findById("whisper.medium.en");
+	CHECK( verifyDownloadedModel(mediumEnglish, 1500ULL*MiB, classicGgmlMagic, mediumEnglish.sha256) == Verification::Verified );
+	CHECK( verifyDownloadedModel(mediumEnglish, 1500ULL*MiB, ggufMagic, mediumEnglish.sha256) == Verification::FormatMismatch );
 	CHECK( verifyDownloadedModel(medium, 1500ULL*MiB, ggufMagic, medium.sha256) == Verification::FormatMismatch );
 	CHECK( verifyDownloadedModel(medium, 1500ULL*MiB, 0x12345678, medium.sha256) == Verification::FormatMismatch );
 	CHECK( verifyDownloadedModel(medium, 1ULL*MiB, classicGgmlMagic, medium.sha256) == Verification::FileTooSmall );
@@ -972,11 +978,13 @@ struct FakeEngineJobServices final : IEngineJobServices, IEngineJobObserver
 	int builtinCalls = 0;
 	int vulkanCalls = 0;
 	int cudaCalls = 0;
+	int ggufCudaCalls = 0;
 	int fallbackCalls = 0;
 	int plannedCalls = 0;
 	std::int32_t builtinCode = 0;
 	std::int32_t vulkanCode = 0;
 	std::int32_t cudaCode = -1;
+	std::int32_t ggufCudaCode = 0;
 	std::int32_t fallbackCode = 0;
 	EngineKind lastBuiltinKind = EngineKind::WhisperCppVulkan;
 	EngineKind lastVulkanKind = EngineKind::BuiltinWhisper;
@@ -1003,6 +1011,12 @@ struct FakeEngineJobServices final : IEngineJobServices, IEngineJobObserver
 		++cudaCalls;
 		lastVulkanKind = invocation.plan.selected;
 		return cudaCode;
+	}
+	std::int32_t runGgufCuda( const EngineInvocation& invocation ) override
+	{
+		++ggufCudaCalls;
+		lastVulkanKind = invocation.plan.selected;
+		return ggufCudaCode;
 	}
 	std::int32_t prepareBuiltinFallback() override
 	{
@@ -1096,6 +1110,21 @@ static void testEngineJobHost()
 		CHECK( result.code == -1 && !result.cancelled );
 		CHECK( result.execution.engine.engine == EngineKind::WhisperCppCuda );
 		CHECK( services.cudaCalls == 1 && services.vulkanCalls == 0 );
+		CHECK( services.builtinCalls == 0 && services.fallbackCalls == 0 );
+	}
+
+	{
+		EngineExecutionConfiguration cudaConfiguration = configuration;
+		cudaConfiguration.engineChoice = EngineChoice::TranscribeCppCuda;
+		EngineExecutionRuntimeFacts cudaRuntime = runtime;
+		cudaRuntime.modelFormat = ModelFormat::Gguf;
+		cudaRuntime.hasGgufCuda = true;
+		FakeEngineJobServices services;
+		const EngineJobResult result = EngineJobHost::run(
+			cudaConfiguration, cudaRuntime, CancellationToken(), false, services, services );
+		CHECK( result.code == 0 && !result.cancelled );
+		CHECK( result.execution.engine.engine == EngineKind::TranscribeCppCuda );
+		CHECK( services.ggufCudaCalls == 1 && services.cudaCalls == 0 && services.vulkanCalls == 0 );
 		CHECK( services.builtinCalls == 0 && services.fallbackCalls == 0 );
 	}
 
@@ -1320,6 +1349,25 @@ static void testEngineExecutionCoordinator()
 		CHECK( result.disposition == EngineExecutionDisposition::Dispatched );
 		CHECK( result.plan.selected == EngineKind::WhisperCppCuda );
 		CHECK( result.engine.status == EngineRunStatus::Completed && cudaCalls == 1 );
+	}
+
+	// Explicit GGUF CUDA selection dispatches through transcribe.cpp, never Vulkan.
+	{
+		std::atomic<bool> cancel{ false };
+		EngineRequest cudaRequest = request;
+		cudaRequest.choice = EngineChoice::TranscribeCppCuda;
+		cudaRequest.modelFormat = ModelFormat::Gguf;
+		cudaRequest.hasGgufCuda = true;
+		int cudaCalls = 0, vulkanCalls = 0;
+		EngineExecutionCallbacks callbacks;
+		callbacks.transcribeCppCuda = [&]( const EngineInvocation& invocation )
+			{ ++cudaCalls; CHECK( invocation.plan.selected == EngineKind::TranscribeCppCuda ); return std::int32_t( 0 ); };
+		callbacks.transcribeCppVulkan = [&]( const EngineInvocation& ) { ++vulkanCalls; return std::int32_t( 0 ); };
+		const auto result = EngineExecutionCoordinator::execute(
+			cudaRequest, 104, CancellationToken( cancel ), false, callbacks );
+		CHECK( result.disposition == EngineExecutionDisposition::Dispatched );
+		CHECK( result.plan.selected == EngineKind::TranscribeCppCuda );
+		CHECK( result.engine.status == EngineRunStatus::Completed && cudaCalls == 1 && vulkanCalls == 0 );
 	}
 
 	// Explicit model-format mismatch remains a hard preflight failure.

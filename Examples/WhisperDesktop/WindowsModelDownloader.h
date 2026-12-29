@@ -139,43 +139,34 @@ namespace WhisperDesktop::WindowsModelDownloader
 	{
 		bytes = 0;
 		verification = ModelCatalogue::Verification::InvalidCatalogueEntry;
-		HANDLE file = CreateFileW( path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-			OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr );
-		if( file == INVALID_HANDLE_VALUE ) return lastError();
+		HANDLE file = INVALID_HANDLE_VALUE;
+		const HRESULT openHr = WindowsFileHash::openRegularFileForRead( path, file );
+		if( FAILED( openHr ) ) return openHr;
+		struct FileGuard { HANDLE value; ~FileGuard() { if( value != INVALID_HANDLE_VALUE ) CloseHandle( value ); } } guard{ file };
 		LARGE_INTEGER size{};
-		if( !GetFileSizeEx( file, &size ) || size.QuadPart < 0 )
-		{
-			const HRESULT hr = lastError();
-			CloseHandle( file );
-			return hr;
-		}
+		if( !GetFileSizeEx( file, &size ) || size.QuadPart < 0 ) return lastError();
 		bytes = static_cast<std::uint64_t>( size.QuadPart );
 		if( bytes < record.minimumBytes )
 		{
 			verification = ModelCatalogue::Verification::FileTooSmall;
-			CloseHandle( file );
 			return HRESULT_FROM_WIN32( ERROR_FILE_INVALID );
 		}
 		if( bytes > record.maximumBytes )
 		{
 			verification = ModelCatalogue::Verification::FileTooLarge;
-			CloseHandle( file );
 			return HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE );
 		}
 		std::uint32_t magic = 0;
 		DWORD read = 0;
-		const BOOL readOk = ReadFile( file, &magic, sizeof(magic), &read, nullptr );
-		const DWORD readError = readOk ? ERROR_SUCCESS : GetLastError();
-		CloseHandle( file );
-		if( !readOk ) return HRESULT_FROM_WIN32( readError );
-		if( read != sizeof(magic) )
+		if( !ReadFile( file, &magic, sizeof( magic ), &read, nullptr ) ) return lastError();
+		if( read != sizeof( magic ) )
 		{
 			verification = ModelCatalogue::Verification::FileTooSmall;
 			return HRESULT_FROM_WIN32( ERROR_BAD_FORMAT );
 		}
 		std::string digest;
-		const HRESULT hashHr = WindowsFileHash::sha256File( path, digest );
-		if( FAILED(hashHr) ) return hashHr;
+		const HRESULT hashHr = WindowsFileHash::sha256FileHandle( file, digest );
+		if( FAILED( hashHr ) ) return hashHr;
 		verification = ModelCatalogue::verifyDownloadedModel( record, bytes, magic, digest );
 		if( verification != ModelCatalogue::Verification::Verified )
 			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );

@@ -53,6 +53,8 @@
 #include "../../Examples/WhisperDesktop/VulkanOutputReview.h"
 #include "../../Examples/WhisperDesktop/GgufCli.h"
 #include "../../Examples/WhisperDesktop/WindowsEngineManifest.h"
+#include "../../Examples/WhisperDesktop/WindowsModelImporter.h"
+#include "../../Examples/WhisperDesktop/WindowsFileHash.h"
 #include "../../Examples/WhisperDesktop/CudaRuntimeResolver.h"
 #include <mfapi.h>
 #include <mfreadwrite.h>
@@ -3577,6 +3579,18 @@ void testEngineJobExecutionServicesAdapterBoundary()
 	CHECK( wrongFormat.runVulkan( EngineInvocation{
 		118, cancellation, EnginePlan{ EngineKind::WhisperCppVulkan, EngineFallback::None } } ) == E_INVALIDARG );
 
+	CHECK( adapter.runGgufCuda( EngineInvocation{
+		119, cancellation, EnginePlan{ EngineKind::TranscribeCppCuda, EngineFallback::None } } ) == E_UNEXPECTED );
+	CHECK( adapter.runGgufCuda( EngineInvocation{
+		118, cancellation, EnginePlan{ EngineKind::TranscribeCppVulkan, EngineFallback::None } } ) == E_UNEXPECTED );
+	configuration.modelPath = L"missing-model.gguf";
+	configuration.ggufCudaEngineRoot = L"Z:\\WhisperDesktop-missing-transcribe-cuda-engine";
+	CHECK( adapter.runGgufCuda( EngineInvocation{
+		118, cancellation, EnginePlan{ EngineKind::TranscribeCppCuda, EngineFallback::None } } ) == S_FALSE );
+	CHECK( observer.lastResult.engine == EngineKind::TranscribeCppCuda );
+	CHECK( !observer.lastResult.skipReason.empty() );
+	CHECK( observer.lastResult.skipReason.find( L"Vulkan" ) == std::wstring::npos );
+
 	int destroyed = 0;
 	CComObject<TestWhisperAudioReader>* rawReader = nullptr;
 	CHECK( SUCCEEDED( CComObject<TestWhisperAudioReader>::CreateInstance( &rawReader ) ) );
@@ -5193,6 +5207,91 @@ void testHeadlessEngineExecutionEvents()
 }
 
 
+void testModelManagerFileSafety( const TempDirectory& temp )
+{
+	using namespace WhisperDesktop;
+	const std::wstring modelPath = temp.file( L"manager-source.bin" );
+	const std::string bytes = std::string( "\x6c\x6d\x67\x67", 4 ) + "local test model payload";
+	CHECK( writeFile( modelPath, bytes ) );
+
+	HANDLE opened = INVALID_HANDLE_VALUE;
+	CHECK( SUCCEEDED( WindowsFileHash::openRegularFileForRead( modelPath, opened ) ) );
+	std::string handleDigest;
+	if( opened != INVALID_HANDLE_VALUE )
+	{
+		LARGE_INTEGER zero{}, original{}, after{};
+		CHECK( SetFilePointerEx( opened, zero, &original, FILE_CURRENT ) != FALSE );
+		CHECK( SUCCEEDED( WindowsFileHash::sha256FileHandle( opened, handleDigest ) ) );
+		CHECK( SetFilePointerEx( opened, zero, &after, FILE_CURRENT ) != FALSE );
+		CHECK( original.QuadPart == after.QuadPart );
+		CloseHandle( opened );
+	}
+	std::string pathDigest;
+	CHECK( SUCCEEDED( WindowsFileHash::sha256File( modelPath, pathDigest ) ) );
+	CHECK( handleDigest == pathDigest );
+
+	ModelCatalogue::Record smallRecord = *ModelCatalogue::findById( "whisper.medium" );
+	smallRecord.minimumBytes = 4;
+	smallRecord.maximumBytes = 1024;
+	smallRecord.sha256 = handleDigest.c_str();
+	std::uint64_t verifiedBytes = 0;
+	ModelCatalogue::Verification verification{};
+	CHECK( SUCCEEDED( WindowsModelDownloader::verifyFile(
+		smallRecord, modelPath, verifiedBytes, verification ) ) );
+	CHECK( verifiedBytes == bytes.size() && verification == ModelCatalogue::Verification::Verified );
+
+	HANDLE rejected = INVALID_HANDLE_VALUE;
+	CHECK( FAILED( WindowsFileHash::openRegularFileForRead( temp.path, rejected ) ) );
+	CHECK( rejected == INVALID_HANDLE_VALUE );
+
+	const auto imported = WindowsModelImporter::importFileToDirectory(
+		modelPath, temp.path, CancellationToken() );
+	CHECK( imported.status == WindowsModelImporter::Status::Imported );
+	CHECK( imported.error == S_OK && imported.bytes == bytes.size() );
+	CHECK( imported.format == ModelCatalogue::FileFormat::ClassicGgml );
+	CHECK( ModelCatalogue::equalsHexNoCase( imported.sha256, handleDigest ) );
+	std::string originalAfter, importedBytes;
+	CHECK( readFile( modelPath, originalAfter ) && originalAfter == bytes );
+	CHECK( readFile( imported.path, importedBytes ) && importedBytes == bytes );
+
+	const auto duplicate = WindowsModelImporter::importFileToDirectory(
+		modelPath, temp.path, CancellationToken() );
+	CHECK( duplicate.status == WindowsModelImporter::Status::AlreadyImported );
+	CHECK( duplicate.path == imported.path && duplicate.sha256 == imported.sha256 );
+
+	std::atomic<bool> cancelled{ true };
+	const auto preCancelled = WindowsModelImporter::importFileToDirectory(
+		modelPath, temp.path, CancellationToken( cancelled ) );
+	CHECK( preCancelled.status == WindowsModelImporter::Status::Cancelled );
+	CHECK( preCancelled.path.empty() );
+	const auto cancelledDuringCopy = WindowsModelImporter::importFileToDirectory(
+		modelPath, temp.path, CancellationToken(),
+		[]( std::uint64_t, std::uint64_t, bool, void* ) noexcept { return false; } );
+	CHECK( cancelledDuringCopy.status == WindowsModelImporter::Status::Cancelled );
+	CHECK( readFile( modelPath, originalAfter ) && originalAfter == bytes );
+
+	const std::wstring invalidPath = temp.file( L"invalid-model.txt" );
+	CHECK( writeFile( invalidPath, bytes ) );
+	const auto invalid = WindowsModelImporter::importFileToDirectory(
+		invalidPath, temp.path, CancellationToken() );
+	CHECK( invalid.status == WindowsModelImporter::Status::Failed );
+	CHECK( readFile( invalidPath, originalAfter ) && originalAfter == bytes );
+
+	const std::wstring linkPath = temp.file( L"manager-source-link.bin" );
+	if( CreateSymbolicLinkW( linkPath.c_str(), modelPath.c_str(), 0 ) )
+	{
+		rejected = INVALID_HANDLE_VALUE;
+		CHECK( FAILED( WindowsFileHash::openRegularFileForRead( linkPath, rejected ) ) );
+		CHECK( rejected == INVALID_HANDLE_VALUE );
+		CHECK( FAILED( WindowsModelDownloader::verifyFile(
+			smallRecord, linkPath, verifiedBytes, verification ) ) );
+		const auto linkedImport = WindowsModelImporter::importFileToDirectory(
+			linkPath, temp.path, CancellationToken() );
+		CHECK( linkedImport.status == WindowsModelImporter::Status::Failed );
+		DeleteFileW( linkPath.c_str() );
+	}
+}
+
 int main( int argc, char** argv )
 {
 	if( argc == 2 && std::strcmp( argv[1], "--process-child-output" ) == 0 )
@@ -5315,6 +5414,7 @@ int main( int argc, char** argv )
 		testCrispAsrEngineLocator( temp );
 		testVulkanEngineLocator( temp );
 		testExternalProcessRunner( temp );
+		testModelManagerFileSafety( temp );
 	}
 
 	CComObject<ModuleProbe>* probe = nullptr;
