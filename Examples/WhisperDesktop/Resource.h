@@ -119,10 +119,10 @@
 #define IDC_CUDA_TOOLKIT_PATH              1108
 #define IDC_CUDA_TOOLKIT_BROWSE            1109
 #define IDC_CUDA_TOOLKIT_STATUS            1110
-#define IDC_CUDA_ENGINE_LABEL               1111
-#define IDC_CUDA_ENGINE_PATH                1112
-#define IDC_CUDA_ENGINE_BROWSE              1113
-#define IDC_CUDA_ENGINE_STATUS              1114
+#define IDC_CUDA_ENGINE_LABEL               1140
+#define IDC_CUDA_ENGINE_PATH                1141
+#define IDC_CUDA_ENGINE_BROWSE              1142
+#define IDC_CUDA_ENGINE_STATUS              1143
 #define IDC_MODEL_MANAGER              1107
 #define IDC_MM_MODELS                   1108
 #define IDC_MM_DETAILS                  1109
