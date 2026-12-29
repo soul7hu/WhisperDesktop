@@ -7,10 +7,13 @@ param(
     [string]$BundlePath,
     [Parameter(Mandatory = $true)]
     [string]$NativeRoot,
+    [Parameter(Mandatory = $true)]
+    [ValidateNotNullOrEmpty()]
     [string]$RuntimeRoot
 )
 
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($RuntimeRoot)) { throw 'RuntimeRoot must identify the existing CUDA runtime folder used to generate the external engine manifest.' }
 Import-Module Microsoft.PowerShell.Utility -Force
 Import-Module (Join-Path $PSScriptRoot '..\Tools\CudaRuntimeVersion.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot '..\Tools\CudaNativeBundleContract.psm1') -Force
@@ -354,11 +357,15 @@ try {
     finally { $buildInfoWriter.Dispose() }
 }
 finally { if ($buildInfoStream) { $buildInfoStream.Dispose() } }
+$buildInfoHash = (Get-FileHash -LiteralPath $buildInfoPath -Algorithm SHA256).Hash.ToLowerInvariant()
 
 # Publish only the two newly generated outputs, with create-new semantics. The
 # pre-existing archive and DLLs are never extracted, copied, moved or replaced.
-if ((Test-Path -LiteralPath $nativeCliPath) -or (Test-Path -LiteralPath $nativeBuildInfoPath)) {
-    throw 'A native CLI/build-info destination appeared during the build; refusing to overwrite it.'
+$nativeManifestPath = Join-Path $NativeRoot 'cuda-backend.manifest'
+if ((Test-Path -LiteralPath $nativeCliPath) -or
+    (Test-Path -LiteralPath $nativeBuildInfoPath) -or
+    (Test-Path -LiteralPath $nativeManifestPath)) {
+    throw 'A native CLI, build-info or CUDA manifest destination already exists; refusing to overwrite it.'
 }
 [IO.File]::Move($cliPath, $nativeCliPath)
 try {
@@ -376,6 +383,57 @@ catch {
         throw "Could not publish build-info.json ($publishError); rollback of the newly created CLI also failed: $($_.Exception.Message)"
     }
     throw "Could not publish build-info.json; the newly created CLI output was rolled back: $publishError"
+}
+
+
+# The external engine folder is not ready until the executable, pinned native
+# companions, and exact CUDA runtime dependency closure are authenticated.
+# This uses the existing official archive/build-info and selected runtime folder;
+# it performs no download, archive extraction, or replacement of existing files.
+try {
+    $manifestArguments = @{
+        Engine = 'transcribe.cpp'
+        SourceRoot = $SourceRoot
+        PrebuiltBuildInfo = $nativeBuildInfoPath
+        PrebuiltBundle = $BundlePath
+        CudaArchitectures = '75;80;86;89;90'
+        Executable = $nativeCliPath
+        RuntimeRoot = $RuntimeRoot
+        MinimumRuntimeVersion = '12.4'
+        RuntimeDlls = @('cudart64_12.dll', 'cublas64_12.dll', 'cublasLt64_12.dll')
+    }
+    & (Join-Path $PSScriptRoot '..\Tools\WriteCudaBackendManifest.ps1') @manifestArguments
+    if (-not (Test-Path -LiteralPath $nativeManifestPath -PathType Leaf)) {
+        throw 'CUDA backend manifest writer returned without creating the expected sidecar.'
+    }
+}
+catch {
+    $manifestError = $_.Exception.Message
+    try {
+        if (Test-Path -LiteralPath $nativeManifestPath -PathType Leaf) {
+            $manifestFields = @{}
+            foreach ($line in (Get-Content -LiteralPath $nativeManifestPath)) {
+                $separator = $line.IndexOf('=')
+                if ($separator -gt 0) { $manifestFields[$line.Substring(0, $separator)] = $line.Substring($separator + 1) }
+            }
+            if ($manifestFields['engine'] -eq 'transcribe.cpp' -and
+                $manifestFields['executable_sha256'] -eq $dllHashes['transcribe-cli.exe']) {
+                [IO.File]::Delete($nativeManifestPath)
+            }
+        }
+        if ((Test-Path -LiteralPath $nativeBuildInfoPath -PathType Leaf) -and
+            (Get-FileHash -LiteralPath $nativeBuildInfoPath -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $buildInfoHash) {
+            [IO.File]::Delete($nativeBuildInfoPath)
+        }
+        if ((Test-Path -LiteralPath $nativeCliPath -PathType Leaf) -and
+            (Get-FileHash -LiteralPath $nativeCliPath -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $dllHashes['transcribe-cli.exe']) {
+            [IO.File]::Delete($nativeCliPath)
+        }
+    }
+    catch {
+        throw "CUDA manifest generation failed ($manifestError); rollback also failed: $($_.Exception.Message)"
+    }
+    throw "CUDA manifest generation failed; the newly published CLI/build-info were rolled back: $manifestError"
 }
 
 Write-Host "Built exact-source transcribe.cpp CUDA CLI: $nativeCliPath"

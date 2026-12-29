@@ -208,4 +208,36 @@ if ($RuntimeRoot) {
     }
 }
 
+
+# The transcribe.cpp external-engine builder must publish its authentication
+# sidecar as part of the same create-new transaction as the CLI/build-info.
+$builderPath = Join-Path $PSScriptRoot '..\scripts\build-transcribe-cuda-cli.ps1'
+$builderText = Get-Content -LiteralPath $builderPath -Raw
+$manifestWriterPath = Join-Path $PSScriptRoot 'WriteCudaBackendManifest.ps1'
+$manifestWriterText = Get-Content -LiteralPath $manifestWriterPath -Raw
+if ($builderText -notmatch '(?s)\[Parameter\(Mandatory\s*=\s*\$true\)\]\s*\[ValidateNotNullOrEmpty\(\)\]\s*\[string\]\$RuntimeRoot') {
+    throw 'The transcribe.cpp CUDA CLI builder must require an explicit existing CUDA runtime root.'
+}
+foreach ($requiredText in @(
+    'WriteCudaBackendManifest.ps1',
+    'PrebuiltBuildInfo = $nativeBuildInfoPath',
+    'PrebuiltBundle = $BundlePath',
+    'Executable = $nativeCliPath',
+    "RuntimeDlls = @('cudart64_12.dll', 'cublas64_12.dll', 'cublasLt64_12.dll')",
+    '$nativeManifestPath = Join-Path $NativeRoot',
+    '-ceq $buildInfoHash'
+)) {
+    if ($builderText -notmatch [regex]::Escape($requiredText)) {
+        throw "The transcribe.cpp CUDA CLI builder is missing its manifest-publication contract: $requiredText"
+    }
+}
+if ($builderText.IndexOf('WriteCudaBackendManifest.ps1', [StringComparison]::Ordinal) -lt
+    $builderText.IndexOf('[IO.File]::Move($buildInfoPath, $nativeBuildInfoPath)', [StringComparison]::Ordinal)) {
+    throw 'The CUDA manifest must be generated only after the new CLI and build-info have been published.'
+}
+if ($manifestWriterText -notmatch "\[ValidateSet\('whisper\.cpp','transcribe\.cpp'\)\]") {
+    throw 'The shared CUDA manifest writer must continue to support both pinned engine families.'
+}
+Write-Output 'External CUDA manifest-builder wiring checks passed.'
+
 Write-Output 'CUDA runtime version and bounded PE import tests passed.'
