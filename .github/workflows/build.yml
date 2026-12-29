@@ -37,6 +37,13 @@ jobs:
           if ($checkedOutSha -ne $eventSha) { throw "Build Examples checkout $checkedOutSha does not match event SHA $eventSha." }
           Write-Host "Build Examples is building exact event SHA $checkedOutSha."
 
+      - name: Validate Reliability workflow YAML and required jobs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ruby -e 'require "yaml"; workflow = YAML.load_file(".github/workflows/reliability-test.yml"); abort "Reliability workflow YAML must be a mapping" unless workflow.is_a?(Hash); jobs = workflow["jobs"] || workflow[true]; abort "Reliability workflow YAML has no jobs mapping" unless jobs.is_a?(Hash); abort "Reliability Windows build job missing" unless jobs.key?("build"); abort "Reliability portable sanitizer job missing" unless jobs.key?("portable-asan"); puts "Reliability workflow YAML parsed and both required jobs are present."'
+          if ($LASTEXITCODE -ne 0) { throw 'Reliability workflow YAML validation failed.' }
+
       - name: Setup .NET SDK (for CompressShaders tool)
         uses: actions/setup-dotnet@v6
         with:
