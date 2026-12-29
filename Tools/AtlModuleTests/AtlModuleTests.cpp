@@ -3579,17 +3579,22 @@ void testEngineJobExecutionServicesAdapterBoundary()
 	CHECK( wrongFormat.runVulkan( EngineInvocation{
 		118, cancellation, EnginePlan{ EngineKind::WhisperCppVulkan, EngineFallback::None } } ) == E_INVALIDARG );
 
-	CHECK( adapter.runGgufCuda( EngineInvocation{
-		119, cancellation, EnginePlan{ EngineKind::TranscribeCppCuda, EngineFallback::None } } ) == E_UNEXPECTED );
-	CHECK( adapter.runGgufCuda( EngineInvocation{
-		118, cancellation, EnginePlan{ EngineKind::TranscribeCppVulkan, EngineFallback::None } } ) == E_UNEXPECTED );
 	configuration.modelPath = L"missing-model.gguf";
 	configuration.ggufCudaEngineRoot = L"Z:\\WhisperDesktop-missing-transcribe-cuda-engine";
-	CHECK( adapter.runGgufCuda( EngineInvocation{
+	TestEngineJobObserver ggufObserver;
+	EngineJobExecutionServicesAdapter ggufAdapter(
+		reader, fullBuffer, EngineOutputFormat::SubRip, flags, 0,
+		vulkanExecutionHost, cudaExecutionSession, transcribeCudaExecutionSession,
+		jobServices, configuration, ggufObserver );
+	CHECK( ggufAdapter.runGgufCuda( EngineInvocation{
+		119, cancellation, EnginePlan{ EngineKind::TranscribeCppCuda, EngineFallback::None } } ) == E_UNEXPECTED );
+	CHECK( ggufAdapter.runGgufCuda( EngineInvocation{
+		118, cancellation, EnginePlan{ EngineKind::TranscribeCppVulkan, EngineFallback::None } } ) == E_UNEXPECTED );
+	CHECK( ggufAdapter.runGgufCuda( EngineInvocation{
 		118, cancellation, EnginePlan{ EngineKind::TranscribeCppCuda, EngineFallback::None } } ) == S_FALSE );
-	CHECK( observer.lastResult.engine == EngineKind::TranscribeCppCuda );
-	CHECK( !observer.lastResult.skipReason.empty() );
-	CHECK( observer.lastResult.skipReason.find( L"Vulkan" ) == std::wstring::npos );
+	CHECK( ggufObserver.lastResult.engine == EngineKind::TranscribeCppCuda );
+	CHECK( !ggufObserver.lastResult.skipReason.empty() );
+	CHECK( ggufObserver.lastResult.skipReason.find( L"Vulkan" ) == std::wstring::npos );
 
 	int destroyed = 0;
 	CComObject<TestWhisperAudioReader>* rawReader = nullptr;
