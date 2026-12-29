@@ -5,7 +5,7 @@
 **Repository:** \`soul7hu/WhisperDesktop\`  
 **Branch:** \`test/reliability-patches\`  
 **Code/source commit tested:** \`9500221a01a2c90a488e395025c615021e253d2a\`  
-**Current handoff base:** \`5ddaec43efc410a5e4d6d6e440ae00df48ed51bd\` (documentation-only, \`[skip ci]\`). The completion update is documentation-only and does not schedule another build.
+**Parent documentation checkpoint:** \`5ddaec43efc410a5e4d6d6e440ae00df48ed51bd\` (documentation-only, \`[skip ci]\`). This refresh records the user's later local VAD evidence; it does not change the tested code SHA or schedule another build.
 
 ### Local-only Model Manager — implementation and tests
 
