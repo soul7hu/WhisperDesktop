@@ -77,6 +77,10 @@ if ($architectures -notmatch '(^|;)86(;|$)' -or $architectures -cne $cachedArchi
 if ((Get-CudaCMakeCacheValue 'GGML_CUDA') -notin @('ON', '1', 'TRUE')) {
     throw 'The configured CMake build does not enable GGML_CUDA.'
 }
+$vulkanOption = Get-CudaCMakeCacheValue 'GGML_VULKAN'
+if ($vulkanOption -notin @('OFF', '0', 'FALSE')) {
+    throw "The classic CUDA build must explicitly disable GGML_VULKAN; cache='$vulkanOption'."
+}
 $backendDlOption = Get-CudaCMakeCacheValue 'GGML_BACKEND_DL'
 $sharedBuildOption = Get-CudaCMakeCacheValue 'BUILD_SHARED_LIBS'
 if ($null -eq $backendDlOption -or $null -eq $sharedBuildOption) {

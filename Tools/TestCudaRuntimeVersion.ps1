@@ -478,6 +478,7 @@ foreach ($requiredText in @(
     "`$expectedGgmlTree = '95cd75075ba54801c6e80258f78719fa594fd18c'",
     "'--target', 'whisper-cli'",
     "Engine = 'whisper.cpp'",
+    "Get-CudaCMakeCacheValue 'GGML_VULKAN'",
     'BuildDirectory = $buildPath',
     'RuntimeRoot = $runtimePath',
     'Get-CudaRuntimeDllInventory -Root $runtimePath',
