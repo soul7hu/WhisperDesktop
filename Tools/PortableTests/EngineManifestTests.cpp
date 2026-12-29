@@ -5,7 +5,9 @@
 #include "../../Examples/WhisperDesktop/EngineReadiness.h"
 #include "../../Examples/WhisperDesktop/BuiltinDirectComputeEvidence.h"
 #include "../../Examples/WhisperDesktop/TranscribeDeviceProbe.h"
+#ifdef _WIN32
 #include "../../Examples/WhisperDesktop/CudaRuntimeResolver.h"
+#endif
 #include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
 #include "../../Examples/WhisperDesktop/VulkanProcessOutput.h"
 #include <cstdio>
@@ -16,6 +18,7 @@ static int failures = 0;
 int main()
 {
 	using namespace WhisperDesktop::EngineManifest;
+#ifdef _WIN32
 	{
 		using namespace WhisperDesktop::CudaRuntimeResolver;
 		FileVersion cudart124, cublas124, cuda129, cmake124;
@@ -38,6 +41,7 @@ int main()
 		CHECK( !isCudaRuntimeDllName( L"nvcuda.dll" ) );
 		CHECK( !isCudaRuntimeDllName( L"vcruntime140.dll" ) );
 	}
+#endif
 	const std::string a(64, 'a'), b(64, 'b');
 	const std::string good = std::string("WHEM\t1\n") + "vulkan/whisper-cli.exe\t" + a + "\n" +
 		"gguf-vulkan/transcribe-cli.exe\t" + b + "\n";

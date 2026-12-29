@@ -32,7 +32,8 @@ def main() -> int:
         manifest.write_text(
             "diff --git a/mixed.txt b/mixed.txt\n"
             "diff --git a/deleted.txt b/deleted.txt\n"
-            "diff --git a/added.txt b/added.txt\n",
+            "diff --git a/added.txt b/added.txt\n"
+            "diff --git a/removed-from-both.txt b/removed-from-both.txt\n",
             encoding="utf-8",
         )
         output = root / "generated.patch"
@@ -56,8 +57,12 @@ def main() -> int:
         report_data = json.loads(report.read_text(encoding="utf-8"))
         if report_data.get("no_newline_markers") != 2:
             raise AssertionError(f"expected 2 EOF markers, got {report_data.get('no_newline_markers')}")
-        if report_data.get("paths_from_manifest") != ["mixed.txt", "deleted.txt", "added.txt"]:
+        if report_data.get("paths_from_manifest") != ["mixed.txt", "deleted.txt", "added.txt", "removed-from-both.txt"]:
             raise AssertionError("generator report did not preserve the manifest path list")
+        if report_data.get("skipped_absent_paths") != ["removed-from-both.txt"]:
+            raise AssertionError("generator did not explicitly report the stale path absent from both trees")
+        if len(report_data.get("changed_files", [])) != 3:
+            raise AssertionError("generator reported the wrong number of actual changed files")
 
         # Verify the generated patch is accepted and reproduces the exact target
         # bytes, including CRLF/LF distinctions and files without final newline.

@@ -54,6 +54,7 @@ def main() -> int:
 
     chunks: list[str] = []
     report_files: list[dict[str, object]] = []
+    skipped_absent_paths: list[str] = []
     no_newline_markers = 0
     for relative in paths:
         old_path = args.base_root / relative
@@ -61,7 +62,11 @@ def main() -> int:
         old_exists = old_path.is_file()
         new_exists = new_path.is_file()
         if not old_exists and not new_exists:
-            raise SystemExit(f"Manifest path is missing from both trees: {relative}")
+            # Historical manifests can retain a path removed from both exact
+            # snapshots. It contributes no final source bytes, so report and
+            # skip it instead of failing an otherwise reproducible patch.
+            skipped_absent_paths.append(relative)
+            continue
         old_bytes = old_path.read_bytes() if old_exists else b""
         new_bytes = new_path.read_bytes() if new_exists else b""
         if b"\0" in old_bytes or b"\0" in new_bytes:
@@ -114,6 +119,7 @@ def main() -> int:
         "method": "diff exact base worktree against target worktree using the committed patch manifest",
         "paths_from_manifest": paths,
         "changed_files": report_files,
+        "skipped_absent_paths": skipped_absent_paths,
         "no_newline_markers": no_newline_markers,
         "generated_patch_bytes": len(output_bytes),
         "generated_patch_sha256": sha256(output_bytes),

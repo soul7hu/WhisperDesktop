@@ -2273,6 +2273,31 @@ jobs:
                 (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 155 replay differs from branch source: $relative" }
           }
           Write-Host "Applied and verified Patch 155: $($patch155Paths.Count) paths; Model Manager file identity and all five engine dispatch variants match branch source."
+          # Patch 156 makes the exact-worktree generator tolerant of paths removed from both snapshots,
+          # and keeps Windows-only resolver tests out of Linux portable ASan/UBSan builds.
+          $patch156Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\156-portable-generator-absent-paths-and-platform-guard.patch'
+          if (-not (Test-Path -LiteralPath $patch156Manifest -PathType Leaf)) { throw "Missing Patch 156 manifest: $patch156Manifest" }
+          $patch156Paths = @(Get-Content -LiteralPath $patch156Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch156Paths = @($patch156Paths | Sort-Object -Unique)
+          if ($patch156Paths.Count -eq 0) { throw 'Patch 156 manifest is empty.' }
+          $generatedPatch156 = Join-Path $env:RUNNER_TEMP 'patch156-generated.patch'
+          $generationReport156 = Join-Path $evidenceDir 'patch156-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch156Manifest --output $generatedPatch156 --report $generationReport156
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 156 from the exact post-Patch-155 worktree.' }
+          $report156 = Get-Content -LiteralPath $generationReport156 -Raw | ConvertFrom-Json
+          if ((Get-FileHash -LiteralPath $generatedPatch156 -Algorithm SHA256).Hash.ToLowerInvariant() -cne ([string]$report156.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 156 generated patch SHA-256 differs from its report.' }
+          git apply --ignore-whitespace --check $generatedPatch156; if ($LASTEXITCODE -ne 0) { throw 'Patch 156 does not apply to the clean post-Patch-155 tree.' }
+          git apply --ignore-whitespace $generatedPatch156; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 156.' }
+          foreach ($relative in $patch156Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 156 replay differs from branch source: $relative" }
+          }
+          Write-Host "Applied and verified Patch 156: $($patch156Paths.Count) paths; absent-from-both paths are explicitly reported and Linux manifest tests remain platform-safe."
 
           # section's raw-data boundary into an overlay or following section.
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
