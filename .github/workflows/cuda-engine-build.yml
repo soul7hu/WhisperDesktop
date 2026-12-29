@@ -18,6 +18,7 @@ on:
       - 'Examples/WhisperDesktop/TranscribeCudaExecutionHost.h'
       - 'Examples/WhisperDesktop/TranscribeDlg.cpp'
       - 'Examples/WhisperDesktop/HeadlessCommandLineHost.h'
+      - 'Examples/WhisperDesktop/EngineJobExecutionServicesAdapter.h'
 
 permissions:
   contents: read
