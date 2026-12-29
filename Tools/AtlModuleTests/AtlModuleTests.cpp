@@ -5327,7 +5327,7 @@ void testModelManagerFileSafety( const TempDirectory& temp )
 	const std::wstring ordinaryDirectory = temp.file( L"managed-directory" );
 	CHECK( CreateDirectoryW( ordinaryDirectory.c_str(), nullptr ) != FALSE );
 	HRESULT directoryError = S_OK;
-	CHECK( WindowsModelDownloader::createDirectory( ordinaryDirectory, directoryError ) );
+	CHECK( WindowsModelStore::createDirectory( ordinaryDirectory, directoryError ) );
 	const std::wstring junctionTarget = temp.file( L"junction-target" );
 	CHECK( CreateDirectoryW( junctionTarget.c_str(), nullptr ) != FALSE );
 	const std::wstring junctionPath = temp.file( L"managed-directory-link" );
@@ -5335,7 +5335,7 @@ void testModelManagerFileSafety( const TempDirectory& temp )
 	if( CreateSymbolicLinkW( junctionPath.c_str(), junctionTarget.c_str(), junctionFlags ) )
 	{
 		directoryError = S_OK;
-		CHECK( !WindowsModelDownloader::createDirectory( junctionPath, directoryError ) );
+		CHECK( !WindowsModelStore::createDirectory( junctionPath, directoryError ) );
 		CHECK( directoryError == HRESULT_FROM_WIN32( ERROR_DIRECTORY ) );
 		RemoveDirectoryW( junctionPath.c_str() );
 	}
@@ -5362,7 +5362,7 @@ void testModelManagerFileSafety( const TempDirectory& temp )
 	smallRecord.sha256 = handleDigest.c_str();
 	std::uint64_t verifiedBytes = 0;
 	ModelCatalogue::Verification verification{};
-	CHECK( SUCCEEDED( WindowsModelDownloader::verifyFile(
+	CHECK( SUCCEEDED( WindowsModelStore::verifyFile(
 		smallRecord, modelPath, verifiedBytes, verification ) ) );
 	CHECK( verifiedBytes == bytes.size() && verification == ModelCatalogue::Verification::Verified );
 
@@ -5414,7 +5414,7 @@ void testModelManagerFileSafety( const TempDirectory& temp )
 		rejected = INVALID_HANDLE_VALUE;
 		CHECK( FAILED( WindowsFileHash::openRegularFileForRead( linkPath, rejected ) ) );
 		CHECK( rejected == INVALID_HANDLE_VALUE );
-		CHECK( FAILED( WindowsModelDownloader::verifyFile(
+		CHECK( FAILED( WindowsModelStore::verifyFile(
 			smallRecord, linkPath, verifiedBytes, verification ) ) );
 		const auto linkedImport = WindowsModelImporter::importFileToDirectory(
 			linkPath, temp.path, CancellationToken() );

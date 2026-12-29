@@ -18,7 +18,6 @@
 #include "../../Examples/WhisperDesktop/WhisperCppVulkanEngine.h"
 #include "../../Examples/WhisperDesktop/TranscribeCppVulkanEngine.h"
 #include "../../Examples/WhisperDesktop/ModelCatalogue.h"
-#include "../../Examples/WhisperDesktop/ModelDownloadPolicy.h"
 #include "../../Examples/WhisperDesktop/LocalModelImportPolicy.h"
 #include "../../Examples/WhisperDesktop/CudaEngineProcess.h"
 #include "../../Examples/WhisperDesktop/TranscribeCudaCli.h"
@@ -476,17 +475,17 @@ static void testModelCatalogue()
 	CHECK( findById("whisper.persian.custom") == nullptr );
 	CHECK( findById("") == nullptr );
 	const Record& medium = *findById("whisper.medium");
-	CHECK( verifyDownloadedModel(medium, 1500ULL*MiB, classicGgmlMagic, medium.sha256) == Verification::Verified );
-	CHECK( verifyDownloadedModel(medium, 1500ULL*MiB, ggufMagic, medium.sha256) == Verification::FormatMismatch );
-	CHECK( verifyDownloadedModel(medium, 1500ULL*MiB, 0x12345678, medium.sha256) == Verification::FormatMismatch );
-	CHECK( verifyDownloadedModel(medium, 1ULL*MiB, classicGgmlMagic, medium.sha256) == Verification::FileTooSmall );
-	CHECK( verifyDownloadedModel(medium, 1800ULL*MiB, classicGgmlMagic, medium.sha256) == Verification::FileTooLarge );
-	CHECK( verifyDownloadedModel(medium, 1500ULL*MiB, classicGgmlMagic,
+	CHECK( verifyCatalogueFile(medium, 1500ULL*MiB, classicGgmlMagic, medium.sha256) == Verification::Verified );
+	CHECK( verifyCatalogueFile(medium, 1500ULL*MiB, ggufMagic, medium.sha256) == Verification::FormatMismatch );
+	CHECK( verifyCatalogueFile(medium, 1500ULL*MiB, 0x12345678, medium.sha256) == Verification::FormatMismatch );
+	CHECK( verifyCatalogueFile(medium, 1ULL*MiB, classicGgmlMagic, medium.sha256) == Verification::FileTooSmall );
+	CHECK( verifyCatalogueFile(medium, 1800ULL*MiB, classicGgmlMagic, medium.sha256) == Verification::FileTooLarge );
+	CHECK( verifyCatalogueFile(medium, 1500ULL*MiB, classicGgmlMagic,
 		"0000000000000000000000000000000000000000000000000000000000000000") == Verification::HashMismatch );
-	CHECK( verifyDownloadedModel(medium, 1500ULL*MiB, classicGgmlMagic,
+	CHECK( verifyCatalogueFile(medium, 1500ULL*MiB, classicGgmlMagic,
 		"6C14D5ADEE5F86394037B4E4E8B59F1673B6CEE10E3CF0B11BBDBEE79C156208") == Verification::Verified );
 	Record badPath=medium; badPath.fileName="../outside.bin"; CHECK(!isValidRecord(badPath));
-	Record badUrl=medium; badUrl.downloadUrl="http://example.invalid/model.bin"; CHECK(!isValidRecord(badUrl));
+	Record badSource=medium; badSource.sourcePageUrl="https://example.invalid/model"; CHECK(!isValidRecord(badSource));
 	Record badRevision=medium; badRevision.sourceRevision="main"; CHECK(!isValidRecord(badRevision));
 	Record badLicense=medium; badLicense.licenseId="unknown"; CHECK(!isValidRecord(badLicense));
 	Record badHash=medium; badHash.sha256="not-a-sha256"; CHECK(!isValidRecord(badHash));
@@ -498,26 +497,6 @@ static void testModelCatalogue()
 	CHECK(managedFileName(badPath).empty());
 }
 
-
-static void testModelDownloadPolicy()
-{
-	using namespace WhisperDesktop::ModelCatalogue;
-	using namespace WhisperDesktop::ModelDownloadPolicy;
-	const Record& medium = *findById("whisper.medium");
-	CHECK( validateDeclaredLength(medium, false, 0) == ContentCheck::Accepted );
-	CHECK( validateDeclaredLength(medium, true, medium.minimumBytes) == ContentCheck::Accepted );
-	CHECK( validateDeclaredLength(medium, true, medium.maximumBytes) == ContentCheck::Accepted );
-	CHECK( validateDeclaredLength(medium, true, medium.minimumBytes - 1) == ContentCheck::DeclaredTooSmall );
-	CHECK( validateDeclaredLength(medium, true, medium.maximumBytes + 1) == ContentCheck::DeclaredTooLarge );
-	CHECK( validateReceivedBytes(medium, medium.maximumBytes, false, 0) == ContentCheck::Accepted );
-	CHECK( validateReceivedBytes(medium, medium.maximumBytes + 1, false, 0) == ContentCheck::ReceivedTooLarge );
-	CHECK( validateReceivedBytes(medium, 101, true, 100) == ContentCheck::BeyondDeclaredLength );
-	CHECK( validateCompletedBytes(medium, medium.minimumBytes, false, 0) == ContentCheck::Accepted );
-	CHECK( validateCompletedBytes(medium, medium.minimumBytes, true, medium.minimumBytes) == ContentCheck::Accepted );
-	CHECK( validateCompletedBytes(medium, medium.minimumBytes - 1, false, 0) == ContentCheck::DeclaredTooSmall );
-	CHECK( validateCompletedBytes(medium, medium.minimumBytes, true, medium.minimumBytes + 1) == ContentCheck::FinalLengthMismatch );
-	CHECK( validateCompletedBytes(medium, medium.maximumBytes + 1, false, 0) == ContentCheck::ReceivedTooLarge );
-}
 
 static void testEngineBackendCapabilityContract()
 {
@@ -1946,10 +1925,7 @@ int main()
 	testEngineJobHost();
 	testEngineExecutionEventContract();
 	testTranscriptionJobRunner();
-	testEngineBackendCapabilityContract();
-
-	testModelDownloadPolicy();
-
+	testEngineBackendCapabilityContract();
 	testModelCatalogue();
 	testCrispAsrProcessAdapter();
 	testVulkanEngineProcessAdapters();

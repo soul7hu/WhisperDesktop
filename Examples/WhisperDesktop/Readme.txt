@@ -30,8 +30,9 @@ the minimum compatible runtime version.
 
 Whisper transcription weights are not bundled and are never downloaded by the
 application. The package contains no Whisper .bin or .gguf model weights. Choose
-an existing local Whisper model. Custom GGUF and Persian-tuned model paths remain
-supported.
+an existing local Whisper model. Model Manager only imports, verifies, selects
+and removes local copies; it has no model-weight download path. Custom GGUF and
+Persian-tuned model paths remain supported.
 
 The pinned Silero VAD v6.2.1 support model is bundled as
 `silero_vad.onnx` beside WhisperDesktop.exe. The application always resolves

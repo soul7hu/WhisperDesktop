@@ -128,8 +128,7 @@
 #define IDC_MM_DETAILS                  1109
 #define IDC_MM_SOURCE                   1110
 #define IDC_MM_LICENSE                  1111
-#define IDC_MM_DOWNLOAD                 1112
-#define IDC_MM_CANCEL_DOWNLOAD          1113
+#define IDC_MM_CANCEL_OPERATION         1113
 #define IDC_MM_USE                      1114
 #define IDC_MM_REMOVE                   1115
 #define IDC_MM_PROGRESS                 1116

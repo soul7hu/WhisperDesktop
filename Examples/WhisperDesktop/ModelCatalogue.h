@@ -1,6 +1,6 @@
 #pragma once
-// Immutable, checksum-pinned model catalogue metadata and portable install checks.
-// The actual model parser remains Whisper::loadModel; this file never loads weights.
+// Immutable metadata for identifying and verifying known, already-local Whisper models.
+// This catalogue contains no model download endpoints and never loads or fetches weights.
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -23,7 +23,6 @@ namespace WhisperDesktop::ModelCatalogue
 		const char* formatLabel;
 		FileFormat format;
 		const char* sourceRevision;
-		const char* downloadUrl;
 		const char* sourcePageUrl;
 		const char* licenseId;
 		const char* licenseUrl;
@@ -33,7 +32,6 @@ namespace WhisperDesktop::ModelCatalogue
 	};
 
 	inline constexpr char sourceRevision[] = "0b364b566045a405be7225ee1e415a073e04da77";
-	inline constexpr char repositoryPrefix[] = "https://huggingface.co/ggerganov/whisper.cpp/resolve/";
 	inline constexpr char repositoryPage[] = "https://huggingface.co/ggerganov/whisper.cpp/tree/0b364b566045a405be7225ee1e415a073e04da77";
 	inline constexpr char licensePage[] = "https://huggingface.co/ggerganov/whisper.cpp";
 	inline constexpr std::uint64_t MiB = 1024ULL * 1024ULL;
@@ -44,25 +42,18 @@ namespace WhisperDesktop::ModelCatalogue
 	// installable only when its byte range, format magic and full SHA-256 all match.
 	inline constexpr std::array<Record, 7> records{{
 		{ "whisper.tiny.en", "Whisper Tiny (English only)", "ggml-tiny.en.bin", "GGML", FileFormat::ClassicGgml, sourceRevision,
-		  "https://huggingface.co/ggerganov/whisper.cpp/resolve/0b364b566045a405be7225ee1e415a073e04da77/ggml-tiny.en.bin",
 		  repositoryPage, "MIT", licensePage, "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f", 64ULL*MiB, 100ULL*MiB },
 		{ "whisper.base", "Whisper Base (multilingual)", "ggml-base.bin", "GGML", FileFormat::ClassicGgml, sourceRevision,
-		  "https://huggingface.co/ggerganov/whisper.cpp/resolve/0b364b566045a405be7225ee1e415a073e04da77/ggml-base.bin",
 		  repositoryPage, "MIT", licensePage, "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe", 120ULL*MiB, 180ULL*MiB },
 		{ "whisper.base.q5_1", "Whisper Base Q5_1 (multilingual)", "ggml-base-q5_1.bin", "GGML", FileFormat::ClassicGgml, sourceRevision,
-		  "https://huggingface.co/ggerganov/whisper.cpp/resolve/0b364b566045a405be7225ee1e415a073e04da77/ggml-base-q5_1.bin",
 		  repositoryPage, "MIT", licensePage, "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898", 50ULL*MiB, 80ULL*MiB },
 		{ "whisper.small", "Whisper Small (multilingual)", "ggml-small.bin", "GGML", FileFormat::ClassicGgml, sourceRevision,
-		  "https://huggingface.co/ggerganov/whisper.cpp/resolve/0b364b566045a405be7225ee1e415a073e04da77/ggml-small.bin",
 		  repositoryPage, "MIT", licensePage, "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b", 450ULL*MiB, 550ULL*MiB },
 		{ "whisper.small.q8_0", "Whisper Small Q8_0 (multilingual)", "ggml-small-q8_0.bin", "GGML", FileFormat::ClassicGgml, sourceRevision,
-		  "https://huggingface.co/ggerganov/whisper.cpp/resolve/0b364b566045a405be7225ee1e415a073e04da77/ggml-small-q8_0.bin",
 		  repositoryPage, "MIT", licensePage, "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f", 240ULL*MiB, 320ULL*MiB },
 		{ "whisper.medium", "Whisper Medium (multilingual)", "ggml-medium.bin", "GGML", FileFormat::ClassicGgml, sourceRevision,
-		  "https://huggingface.co/ggerganov/whisper.cpp/resolve/0b364b566045a405be7225ee1e415a073e04da77/ggml-medium.bin",
 		  repositoryPage, "MIT", licensePage, "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208", 1400ULL*MiB, 1700ULL*MiB },
 		{ "whisper.medium.q5_0", "Whisper Medium Q5_0 (multilingual)", "ggml-medium-q5_0.bin", "GGML", FileFormat::ClassicGgml, sourceRevision,
-		  "https://huggingface.co/ggerganov/whisper.cpp/resolve/0b364b566045a405be7225ee1e415a073e04da77/ggml-medium-q5_0.bin",
 		  repositoryPage, "MIT", licensePage, "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f", 500ULL*MiB, 620ULL*MiB }
 	}};
 
@@ -90,7 +81,7 @@ namespace WhisperDesktop::ModelCatalogue
 	inline bool isValidRecord( const Record& record ) noexcept
 	{
 		if( !nonEmpty(record.id) || !nonEmpty(record.displayName) || !nonEmpty(record.fileName) ||
-			!nonEmpty(record.formatLabel) || !nonEmpty(record.sourceRevision) || !nonEmpty(record.downloadUrl) ||
+			!nonEmpty(record.formatLabel) || !nonEmpty(record.sourceRevision) ||
 			!nonEmpty(record.sourcePageUrl) || !nonEmpty(record.licenseId) || !nonEmpty(record.licenseUrl) ||
 			!nonEmpty(record.sha256) )
 			return false;
@@ -104,15 +95,7 @@ namespace WhisperDesktop::ModelCatalogue
 			std::string_view(record.licenseId) != "MIT" ||
 			std::string_view(record.licenseUrl) != licensePage )
 			return false;
-		const std::string_view url(record.downloadUrl);
-		const std::string_view prefix(repositoryPrefix);
 		const std::string_view fileName(record.fileName);
-		if( url.size() != prefix.size() + 40 + 1 + fileName.size() ||
-			url.substr(0, prefix.size()) != prefix ||
-			url.substr(prefix.size(), 40) != record.sourceRevision ||
-			url[prefix.size() + 40] != '/' ||
-			url.substr(prefix.size() + 41) != fileName )
-			return false;
 		const std::size_t extensionAt = fileName.find_last_of('.');
 		if( extensionAt == std::string_view::npos ) return false;
 		const std::string_view extension = fileName.substr(extensionAt);
@@ -149,7 +132,7 @@ namespace WhisperDesktop::ModelCatalogue
 		return true;
 	}
 
-	inline Verification verifyDownloadedModel( const Record& record, std::uint64_t actualBytes,
+	inline Verification verifyCatalogueFile( const Record& record, std::uint64_t actualBytes,
 		std::uint32_t magic, std::string_view actualSha256 ) noexcept
 	{
 		if( !isValidRecord(record) ) return Verification::InvalidCatalogueEntry;

@@ -2364,6 +2364,48 @@ jobs:
           }
           Write-Host "Applied and verified Patch 157: $($patch157Paths.Count) paths; external-engine locator/readiness and maintenance source bytes match the branch."
 
+          # Patch 158 removes model-weight networking and keeps the Model Manager local-only.
+          $patch158Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\158-local-only-model-manager.patch'
+          if (-not (Test-Path -LiteralPath $patch158Manifest -PathType Leaf)) { throw "Missing Patch 158 manifest: $patch158Manifest" }
+          $patch158ManifestPaths = @(Get-Content -LiteralPath $patch158Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch158Paths = @($patch158ManifestPaths | Sort-Object -Unique)
+          if ($patch158ManifestPaths.Count -ne $patch158Paths.Count -or $patch158Paths.Count -eq 0) { throw 'Patch 158 manifest is empty or contains duplicate paths.' }
+          $patch158Covered = $true
+          foreach ($relative in $patch158Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            $replayedExists = Test-Path -LiteralPath $replayedPath -PathType Leaf
+            $sourceExists = Test-Path -LiteralPath $sourcePath -PathType Leaf
+            if ($replayedExists -ne $sourceExists) { $patch158Covered = $false; break }
+            if ($sourceExists -and (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { $patch158Covered = $false; break }
+          }
+          if (-not $patch158Covered) {
+            $generatedPatch158 = Join-Path $env:RUNNER_TEMP 'patch158-generated.patch'
+            $generationReport158 = Join-Path $evidenceDir 'patch158-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch158Manifest --output $generatedPatch158 --report $generationReport158
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 158 from the exact post-Patch-157 worktree.' }
+            $report158 = Get-Content -LiteralPath $generationReport158 -Raw | ConvertFrom-Json
+            if ((Get-FileHash -LiteralPath $generatedPatch158 -Algorithm SHA256).Hash.ToLowerInvariant() -cne ([string]$report158.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 158 generated patch SHA-256 differs from its report.' }
+            git apply --ignore-whitespace --check $generatedPatch158; if ($LASTEXITCODE -ne 0) { throw 'Patch 158 does not apply to the clean post-Patch-157 tree.' }
+            git apply --ignore-whitespace $generatedPatch158; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 158.' }
+          } else {
+            Write-Host 'Patch 158 already matches the exact post-Patch-157 replay tree; no duplicate patch is necessary.'
+          }
+          foreach ($relative in $patch158Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            $replayedExists = Test-Path -LiteralPath $replayedPath -PathType Leaf
+            $sourceExists = Test-Path -LiteralPath $sourcePath -PathType Leaf
+            if ($replayedExists -ne $sourceExists) { throw "Patch 158 replay existence differs from branch source: $relative" }
+            if ($sourceExists -and (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 158 replay differs from branch source: $relative" }
+          }
+          Write-Host "Applied and verified Patch 158: $($patch158Paths.Count) paths; Model Manager is local-only and local verification remains intact."
+
+
           # section's raw-data boundary into an overlay or following section.
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaNativeBundleContract.ps1')
@@ -2373,6 +2415,23 @@ jobs:
           $loadModelUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/LoadModelDlg.cpp') -Raw
           $managerUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/ModelManagerDlg.cpp') -Raw
           $catalogueUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/ModelCatalogue.h') -Raw
+
+          $managerResource = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/WhisperDesktop.rc') -Raw
+          foreach ($obsoleteHeader in @('Examples/WhisperDesktop/WindowsModelDownloader.h', 'Examples/WhisperDesktop/ModelDownloadPolicy.h')) {
+            if (Test-Path -LiteralPath (Join-Path $env:GITHUB_WORKSPACE $obsoleteHeader)) {
+              throw "The local-only Model Manager must not ship obsolete model-network code: $obsoleteHeader"
+            }
+          }
+          if ($managerUi -match '(?i)WindowsModelDownloader|downloadAndInstall|startDownload|onDownload|IDC_MM_DOWNLOAD|WinHttp') {
+            throw 'The standard Model Manager must not expose or call a model-weight download path.'
+          }
+          if ($catalogueUi -match '(?i)downloadUrl|repositoryPrefix|verifyDownloadedModel') {
+            throw 'The model catalogue must contain only local identification and verification metadata.'
+          }
+          if ($managerResource -notmatch 'Local files only - import an existing model' -or
+              $managerResource -match 'IDC_MM_DOWNLOAD|IDC_MM_CANCEL_DOWNLOAD') {
+            throw 'The Model Manager resource must expose local import/use/remove, not model downloads.'
+          }
           $advancedModelUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/ModelAdvancedDlg.cpp') -Raw
           $transcribeChoices = @([regex]::Matches($transcribeUi, 'engineSelector\.AddString\(\s*L"([^"]+)"\s*\)') | ForEach-Object { $_.Groups[1].Value })
           $expectedTranscribeChoices = @(

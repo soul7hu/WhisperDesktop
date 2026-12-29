@@ -12,7 +12,7 @@
 #include "ManagementLayer.h"
 #include "ModelCatalogue.h"
 #include "LocalModelImportPolicy.h"
-#include "WindowsModelDownloader.h"
+#include "WindowsModelStore.h"
 #include "WindowsFileHash.h"
 #pragma comment(lib,"ole32.lib")
 namespace WhisperDesktop::WindowsModelImporter {
@@ -48,7 +48,7 @@ namespace WhisperDesktop::WindowsModelImporter {
     DWORD off=0;while(off<count){DWORD written=0;if(!WriteFile(temp.value,buffer.data()+off,count-off,&written,nullptr)||!written){r.error=lastError();return r;}off+=written;}copied+=count;if(progress&&!progress(copied,r.bytes,true,context)){r.status=Status::Cancelled;r.error=HRESULT_FROM_WIN32(ERROR_CANCELLED);return r;}}
    if(copied!=r.bytes){r.error=HRESULT_FROM_WIN32(ERROR_HANDLE_EOF);return r;}if(!FlushFileBuffers(temp.value)){r.error=lastError();return r;}r.error=WindowsFileHash::sha256FileHandle(temp.value,r.sha256);if(FAILED(r.error))return r;CloseHandle(temp.value);temp.value=INVALID_HANDLE_VALUE;
    std::string leaf=LocalModelImportPolicy::managedFileName(r.sha256,r.format);std::wstring wide;
-   if(leaf.empty()||!WindowsModelDownloader::toWideUtf8(leaf,wide)){r.error=E_INVALIDARG;return r;}r.path=dir;if(!r.path.empty()&&r.path.back()!=L'\\')r.path.push_back(L'\\');r.path+=wide;
+   if(leaf.empty()||!WindowsModelStore::toWideUtf8(leaf,wide)){r.error=E_INVALIDARG;return r;}r.path=dir;if(!r.path.empty()&&r.path.back()!=L'\\')r.path.push_back(L'\\');r.path+=wide;
    DWORD attrs=GetFileAttributesW(r.path.c_str());if(attrs!=INVALID_FILE_ATTRIBUTES){std::uint64_t existing=0;r.error=verifyFile(r.path,r.sha256,r.format,existing);if(SUCCEEDED(r.error)){r.status=Status::AlreadyImported;r.bytes=existing;return r;}r.error=HRESULT_FROM_WIN32(ERROR_FILE_EXISTS);return r;}
    DWORD e=GetLastError();if(e!=ERROR_FILE_NOT_FOUND&&e!=ERROR_PATH_NOT_FOUND){r.error=HRESULT_FROM_WIN32(e);return r;}if(cancel.requested()){r.status=Status::Cancelled;r.error=HRESULT_FROM_WIN32(ERROR_CANCELLED);return r;}
    if(!MoveFileExW(temp.path.c_str(),r.path.c_str(),MOVEFILE_WRITE_THROUGH)){e=GetLastError();if(e==ERROR_FILE_EXISTS||e==ERROR_ALREADY_EXISTS){std::uint64_t existing=0;r.error=verifyFile(r.path,r.sha256,r.format,existing);if(SUCCEEDED(r.error)){r.status=Status::AlreadyImported;r.bytes=existing;return r;}}r.error=HRESULT_FROM_WIN32(e);return r;}
@@ -57,7 +57,7 @@ namespace WhisperDesktop::WindowsModelImporter {
  }
  inline Result importFile(const std::wstring&sourcePath,const CancellationToken&cancel,ProgressCallback progress=nullptr,void*context=nullptr)noexcept{
   Result result;if(cancel.requested()){result.status=Status::Cancelled;result.error=HRESULT_FROM_WIN32(ERROR_CANCELLED);return result;}
-  std::wstring dir;result.error=WindowsModelDownloader::modelDirectory(dir);if(FAILED(result.error))return result;
+  std::wstring dir;result.error=WindowsModelStore::modelDirectory(dir);if(FAILED(result.error))return result;
   return importFileToDirectory(sourcePath,dir,cancel,progress,context);
  }
 }

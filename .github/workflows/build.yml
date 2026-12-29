@@ -44,6 +44,26 @@ jobs:
           ruby -e 'require "yaml"; workflow = YAML.load_file(".github/workflows/reliability-test.yml"); abort "Reliability workflow YAML must be a mapping" unless workflow.is_a?(Hash); jobs = workflow["jobs"] || workflow[true]; abort "Reliability workflow YAML has no jobs mapping" unless jobs.is_a?(Hash); abort "Reliability Windows build job missing" unless jobs.key?("build"); abort "Reliability portable sanitizer job missing" unless jobs.key?("portable-asan"); puts "Reliability workflow YAML parsed and both required jobs are present."'
           if ($LASTEXITCODE -ne 0) { throw 'Reliability workflow YAML validation failed.' }
 
+      - name: Enforce local-only Model Manager contract
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manager = Get-Content -LiteralPath 'Examples/WhisperDesktop/ModelManagerDlg.cpp' -Raw
+          $catalogue = Get-Content -LiteralPath 'Examples/WhisperDesktop/ModelCatalogue.h' -Raw
+          $resource = Get-Content -LiteralPath 'Examples/WhisperDesktop/WhisperDesktop.rc' -Raw
+          foreach ($obsoleteHeader in @('Examples/WhisperDesktop/WindowsModelDownloader.h', 'Examples/WhisperDesktop/ModelDownloadPolicy.h')) {
+            if (Test-Path -LiteralPath $obsoleteHeader) { throw "Obsolete model-network header remains: $obsoleteHeader" }
+          }
+          if ($manager -match '(?i)WindowsModelDownloader|downloadAndInstall|startDownload|onDownload|IDC_MM_DOWNLOAD|WinHttp') {
+            throw 'Model Manager contains a forbidden model-weight download path.'
+          }
+          if ($catalogue -match '(?i)downloadUrl|repositoryPrefix|verifyDownloadedModel') {
+            throw 'Model catalogue contains a model download endpoint.'
+          }
+          if ($resource -notmatch 'Local files only - import an existing model' -or $resource -match 'IDC_MM_DOWNLOAD|IDC_MM_CANCEL_DOWNLOAD') {
+            throw 'Model Manager UI is not local-only.'
+          }
+          Write-Host 'Model Manager local-only contract verified.'
       - name: Setup .NET SDK (for CompressShaders tool)
         uses: actions/setup-dotnet@v6
         with:

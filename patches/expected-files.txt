@@ -72,7 +72,6 @@ Examples/WhisperDesktop/LoadModelDlg.h
 Examples/WhisperDesktop/LocalModelImportPolicy.h
 Examples/WhisperDesktop/ManagementLayer.h
 Examples/WhisperDesktop/ModelCatalogue.h
-Examples/WhisperDesktop/ModelDownloadPolicy.h
 Examples/WhisperDesktop/ModelManagerDlg.cpp
 Examples/WhisperDesktop/ModelManagerDlg.h
 Examples/WhisperDesktop/OutputPath.h
@@ -143,8 +142,8 @@ Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
 Examples/WhisperDesktop/WindowsEngineBinaryLocator.h
 Examples/WhisperDesktop/WindowsEngineManifest.h
 Examples/WhisperDesktop/WindowsFileHash.h
-Examples/WhisperDesktop/WindowsModelDownloader.h
 Examples/WhisperDesktop/WindowsModelImporter.h
+Examples/WhisperDesktop/WindowsModelStore.h
 Examples/WhisperDesktop/WindowsShortPath.h
 Examples/WhisperDesktop/WindowsVulkanEngineLocator.h
 scripts/analyze_srt.py
