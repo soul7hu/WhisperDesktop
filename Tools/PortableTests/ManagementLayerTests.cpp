@@ -1722,6 +1722,18 @@ static void testTranscribeCudaCliProtocol()
 		CHECK( batch.cues[0].begin == 1200000 );
 		CHECK( batch.cues[0].end == 8600000 );
 	}
+	TranscribeCudaCli::Batch maximumTimestamp;
+	CHECK( maximumTimestamp.parse( R"({"type":"batch_header","load_ms":12})" ) );
+	CHECK( maximumTimestamp.parse( R"({"file":"input.wav","text":"edge","segments":[{"t0_ms":922337203685476,"t1_ms":922337203685477,"text":" edge"}]})" ) );
+	CHECK( maximumTimestamp.complete() );
+	CHECK( maximumTimestamp.cues.size() == 1 );
+	if( maximumTimestamp.cues.size() == 1 ) {
+		CHECK( maximumTimestamp.cues[0].begin == 9223372036854760000ULL );
+		CHECK( maximumTimestamp.cues[0].end == 9223372036854770000ULL );
+	}
+	TranscribeCudaCli::Batch overflowingTimestamp;
+	CHECK( overflowingTimestamp.parse( R"({"type":"batch_header","load_ms":12})" ) );
+	CHECK( !overflowingTimestamp.parse( R"({"file":"input.wav","text":"overflow","segments":[{"t0_ms":922337203685477,"t1_ms":922337203685478,"text":" overflow"}]})" ) );
 	TranscribeCudaCli::Batch missingLoadTime;
 	CHECK( !missingLoadTime.parse( R"({"type":"batch_header"})" ) );
 	TranscribeCudaCli::Batch negativeLoadTime;

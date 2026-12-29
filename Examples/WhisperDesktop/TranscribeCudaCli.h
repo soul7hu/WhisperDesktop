@@ -155,8 +155,7 @@ namespace WhisperDesktop::TranscribeCudaCli
 						if( text.find_first_not_of( " \t\r\n" ) == std::string::npos ||
 							text.find( '\0' ) != std::string::npos ||
 							( !cues.empty() && beginMs * 10000 < static_cast<std::uint64_t>( cues.back().begin ) ) ) return false;
-						cues.push_back( { static_cast<std::int64_t>( beginMs * 10000 ),
-							static_cast<std::int64_t>( endMs * 10000 ), text } );
+						cues.push_back( { beginMs * 10000, endMs * 10000, text } );
 					}
 						if( !cues.empty() && row["text"].get<std::string>().empty() ) return false;
 					received = true;

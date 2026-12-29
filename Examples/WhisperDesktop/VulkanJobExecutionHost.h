@@ -3,6 +3,7 @@
 // WTL-free request mapping and service wiring for one Vulkan engine invocation.
 // VulkanJobExecutor and VulkanOutputCoordinator remain the execution/output authorities.
 
+#include "EngineBackendSelection.h"
 #include "EngineExecutionContext.h"
 #include "EngineOutputFormatMapping.h"
 #include "EngineAudioPreparation.h"
@@ -44,9 +45,9 @@ namespace WhisperDesktop
 			request.outputFormatValue = static_cast<int>( configuration.outputFormat );
 			request.classicThreads = configuration.vulkanOptions.classicThreads;
 			request.classicDevice = configuration.vulkanOptions.classicDevice;
-				const auto backendMapping = EngineBackendSelection::map( configuration.engineChoice );
-				if( backendMapping.status == EngineBackendSelection::MappingStatus::Mapped )
-					request.backend = backendMapping.backend;
+			const auto backendMapping = EngineBackendSelection::mapEngineChoice( configuration.engineChoice );
+			if( backendMapping.status == EngineBackendSelection::MappingStatus::Mapped )
+				request.backend = backendMapping.backend;
 			request.ggufThreads = configuration.vulkanOptions.ggufThreads;
 			request.ggufDevice = configuration.vulkanOptions.ggufDevice;
 			request.jobId = configuration.jobId;

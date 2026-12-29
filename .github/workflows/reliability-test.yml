@@ -8,16 +8,26 @@ on:
     paths-ignore:
       - '**.md'
       - 'patches/138-cuda-validation-workflow.patch'
+      - 'patches/139-cuda-msvc-compile-fixes.patch'
       - '.github/workflows/build.yml'
       - '.github/workflows/reliability-test.yml'
+      - 'Examples/WhisperDesktop/TranscribeCudaCli.h'
+      - 'Examples/WhisperDesktop/VulkanJobExecutionHost.h'
+      - 'Tools/PortableTests/ManagementLayerTests.cpp'
+      - 'Tools/AtlModuleTests/AtlModuleTests.cpp'
   pull_request:
     branches: [ test/reliability-patches ]
     types: [ opened, synchronize, reopened, ready_for_review ]
     paths-ignore:
       - '**.md'
       - 'patches/138-cuda-validation-workflow.patch'
+      - 'patches/139-cuda-msvc-compile-fixes.patch'
       - '.github/workflows/build.yml'
       - '.github/workflows/reliability-test.yml'
+      - 'Examples/WhisperDesktop/TranscribeCudaCli.h'
+      - 'Examples/WhisperDesktop/VulkanJobExecutionHost.h'
+      - 'Tools/PortableTests/ManagementLayerTests.cpp'
+      - 'Tools/AtlModuleTests/AtlModuleTests.cpp'
   workflow_dispatch:
 
 permissions:
@@ -1659,6 +1669,64 @@ jobs:
             }
           }
           Write-Host "Applied and verified Patch 138: $($patch138Paths.Count) workflow paths; no-VAD Build Examples validation and Silero-safe path filters reconciled."
+
+          # Patch 139 fixes the first native MSVC compile findings and adds
+          # regression coverage for unsigned cue ticks and the Vulkan/CUDA gate.
+          $patch139Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\139-cuda-msvc-compile-fixes.patch'
+          if (-not (Test-Path -LiteralPath $patch139Manifest -PathType Leaf)) { throw "Missing Patch 139 manifest: $patch139Manifest" }
+          $patch139ManifestPaths = @(Get-Content -LiteralPath $patch139Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch139Paths = @($patch139ManifestPaths | Sort-Object -Unique)
+          if ($patch139ManifestPaths.Count -ne $patch139Paths.Count) { throw 'Patch 139 manifest contains duplicate paths.' }
+          if ($patch139Paths.Count -eq 0) { throw 'Patch 139 manifest contains no paths.' }
+          $patch139Covered = $true
+          foreach ($relative in $patch139Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) {
+              $patch139Covered = $false
+              break
+            }
+          }
+          if (-not $patch139Covered) {
+            $generatedPatch139 = Join-Path $env:RUNNER_TEMP 'patch139-generated.patch'
+            $generationReport139 = Join-Path $evidenceDir 'patch139-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch139Manifest --output $generatedPatch139 --report $generationReport139
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 139 from the exact post-Patch-138 worktree.' }
+            if (-not (Test-Path -LiteralPath $generatedPatch139 -PathType Leaf) -or (Get-Item -LiteralPath $generatedPatch139).Length -eq 0) { throw 'Patch 139 generated empty output.' }
+            $report139 = Get-Content -LiteralPath $generationReport139 -Raw | ConvertFrom-Json
+            $reportedManifestPaths = @($report139.paths_from_manifest)
+            if ($reportedManifestPaths.Count -ne $patch139ManifestPaths.Count) { throw 'Patch 139 report path count differs from the committed manifest.' }
+            for ($i = 0; $i -lt $patch139ManifestPaths.Count; $i++) {
+              if ($reportedManifestPaths[$i] -cne $patch139ManifestPaths[$i]) { throw "Patch 139 report path differs at index $i." }
+            }
+            $reportedChangedPaths = @($report139.changed_files | ForEach-Object { $_.path })
+            $generatedPatchPaths = @(Get-Content -LiteralPath $generatedPatch139 | ForEach-Object {
+              if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+            })
+            if ($reportedChangedPaths.Count -ne $generatedPatchPaths.Count) { throw 'Patch 139 generated patch/report changed-file counts differ.' }
+            for ($i = 0; $i -lt $reportedChangedPaths.Count; $i++) {
+              if ($reportedChangedPaths[$i] -cne $generatedPatchPaths[$i]) { throw "Patch 139 generated patch/report changed path differs at index $i." }
+            }
+            $generatedPatchSha = (Get-FileHash -LiteralPath $generatedPatch139 -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($generatedPatchSha -cne ([string]$report139.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 139 generated patch SHA-256 differs from its report.' }
+            Copy-Item $generatedPatch139 (Join-Path $evidenceDir '139-generated-from-post138.patch') -Force
+            git apply --ignore-whitespace --check $generatedPatch139; if ($LASTEXITCODE -ne 0) { throw 'Patch 139 does not apply to the clean post-Patch-138 tree.' }
+            git apply --ignore-whitespace $generatedPatch139; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 139.' }
+          }
+          foreach ($relative in $patch139Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) {
+              throw "Patch 139 replay differs from branch source: $relative"
+            }
+          }
+          Write-Host "Applied and verified Patch 139: $($patch139Paths.Count) paths; native compile fixes and regression tests reconciled."
 
           # Synthetic PE fixture proves import names cannot read past the
           # section's raw-data boundary into an overlay or following section.

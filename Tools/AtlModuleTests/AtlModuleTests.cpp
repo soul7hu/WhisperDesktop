@@ -4299,6 +4299,19 @@ void testVulkanJobServices( const TempDirectory& temp )
 		ULONGLONG stagingSize = 0;
 		CHECK( SUCCEEDED( stagingFile.GetSize( stagingSize ) ) );
 		CHECK( stagingSize == 0 );
+
+		// A CUDA backend must be rejected before the Vulkan host opens/parses a
+		// model or can report Vulkan execution; CUDA has dedicated engine hosts.
+		request.backend = WhisperDesktop::EngineBackend::ComputeBackend::Cuda;
+		request.modelPath = temp.file( L"must-not-open-cuda-model.bin" );
+		result = WhisperDesktop::VulkanJobExecutor::Result{};
+		CHECK( WhisperDesktop::VulkanJobExecutor::run(
+			request, executionHost, services, WhisperDesktop::VulkanJobExecutor::Services{}, result ) == S_FALSE );
+		CHECK( result.outcome == WhisperDesktop::VulkanJobExecutor::Outcome::Unsupported );
+		CHECK( result.skipReason == L"CUDA jobs must use their dedicated CUDA execution host; Vulkan parsing and CPU fallback are prohibited." );
+		CHECK( !result.usedVulkan );
+		CHECK( SUCCEEDED( stagingFile.GetSize( stagingSize ) ) );
+		CHECK( stagingSize == 0 );
 	}
 
 	void testVulkanJobExecutorSourceReader( const TempDirectory& temp )
