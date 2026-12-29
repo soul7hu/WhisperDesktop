@@ -2,6 +2,7 @@
 #include "AppState.h"
 #include "Utils/WTL/atlddx.h"
 #include "Utils/miscUtils.h"
+#include "WindowsFileHash.h"
 
 class LoadModelDlg:
 	public CDialogImpl<LoadModelDlg>,
@@ -11,6 +12,9 @@ class LoadModelDlg:
 	AppState& appState;
 	bool crispAsrOnly = false;
 	WhisperDesktop::EngineChoice selectedEngineChoice = WhisperDesktop::EngineChoice::BuiltinWhisper;
+	HANDLE protectedModelFile = INVALID_HANDLE_VALUE;
+	CString managerSelectedPath;
+	std::string managerSelectedDigest;
 public:
 	static constexpr UINT IDD = IDD_OPEN_MODEL;
 	static constexpr UINT WM_CALLBACK_STATUS = WM_APP + 1;

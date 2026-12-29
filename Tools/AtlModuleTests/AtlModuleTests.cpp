@@ -5421,6 +5421,87 @@ void testModelManagerFileSafety( const TempDirectory& temp )
 		CHECK( linkedImport.status == WindowsModelImporter::Status::Failed );
 		DeleteFileW( linkPath.c_str() );
 	}
+
+	// Managed catalogue revisions are keyed by model ID, format and full SHA-256.
+	const std::string managedLeaf = ModelCatalogue::managedFileName(smallRecord);
+	CHECK( managedLeaf.find(handleDigest) != std::string::npos );
+	std::string parsedPrefix;
+	ModelCatalogue::FileFormat parsedFormat{};
+	CHECK( ModelCatalogue::parseManagedRevisionFileName(
+		"whisper.medium-" + handleDigest + ".bin", "whisper.medium", parsedPrefix, parsedFormat ) );
+	CHECK( parsedPrefix == handleDigest && parsedFormat == ModelCatalogue::FileFormat::ClassicGgml );
+	CHECK( ModelCatalogue::parseManagedRevisionFileName(
+		"whisper.medium-" + handleDigest.substr(0, 12) + ".bin", "whisper.medium", parsedPrefix, parsedFormat ) );
+	CHECK( parsedPrefix == handleDigest.substr(0, 12) );
+	CHECK( !ModelCatalogue::parseManagedRevisionFileName(
+		"whisper.medium-zzzzzzzzzzzz.bin", "whisper.medium", parsedPrefix, parsedFormat ) );
+
+	const auto firstRevision = WindowsModelStore::installCatalogueRevisionFromFileToDirectory(
+		smallRecord, modelPath, temp.path, CancellationToken() );
+	CHECK( firstRevision.status == WindowsModelStore::InstallStatus::Installed );
+	CHECK( firstRevision.error == S_OK && firstRevision.path.find(handleDigest) != std::wstring::npos );
+	std::string firstRevisionBytes;
+	CHECK( readFile(firstRevision.path, firstRevisionBytes) && firstRevisionBytes == bytes );
+
+	const std::wstring badUpdatePath = temp.file(L"manager-bad-update.bin");
+	const std::string badBytes = std::string("\x6c\x6d\x67\x67", 4) + "different model payload";
+	CHECK( writeFile(badUpdatePath, badBytes) );
+	const std::string badDigest(64, '0');
+	ModelCatalogue::Record badRecord = smallRecord;
+	badRecord.sha256 = badDigest.c_str();
+	const auto failedUpdate = WindowsModelStore::installCatalogueRevisionFromFileToDirectory(
+		badRecord, badUpdatePath, temp.path, CancellationToken() );
+	CHECK( failedUpdate.status == WindowsModelStore::InstallStatus::Failed );
+	CHECK( readFile(firstRevision.path, firstRevisionBytes) && firstRevisionBytes == bytes );
+
+	const auto cancelledUpdate = WindowsModelStore::installCatalogueRevisionFromFileToDirectory(
+		smallRecord, modelPath, temp.path, CancellationToken(),
+		[]( std::uint64_t, std::uint64_t, bool, void* ) noexcept { return false; } );
+	CHECK( cancelledUpdate.status == WindowsModelStore::InstallStatus::Cancelled );
+	CHECK( readFile(firstRevision.path, firstRevisionBytes) && firstRevisionBytes == bytes );
+	std::wstring updatePartPattern = temp.path + L"\\model-update-*.part";
+	WIN32_FIND_DATAW updatePartData{};
+	HANDLE updatePartSearch = FindFirstFileW(updatePartPattern.c_str(), &updatePartData);
+	CHECK( updatePartSearch == INVALID_HANDLE_VALUE );
+	if( updatePartSearch != INVALID_HANDLE_VALUE ) FindClose(updatePartSearch);
+
+	const std::wstring nextModelPath = temp.file(L"manager-next-revision.bin");
+	const std::string nextBytes = std::string("\x6c\x6d\x67\x67", 4) + "next model revision";
+	CHECK( writeFile(nextModelPath, nextBytes) );
+	std::string nextDigest;
+	CHECK( SUCCEEDED(WindowsFileHash::sha256File(nextModelPath, nextDigest)) );
+	ModelCatalogue::Record nextRecord = smallRecord;
+	nextRecord.sha256 = nextDigest.c_str();
+	const auto secondRevision = WindowsModelStore::installCatalogueRevisionFromFileToDirectory(
+		nextRecord, nextModelPath, temp.path, CancellationToken() );
+	CHECK( secondRevision.status == WindowsModelStore::InstallStatus::Installed );
+	CHECK( secondRevision.path != firstRevision.path );
+	CHECK( readFile(firstRevision.path, firstRevisionBytes) && firstRevisionBytes == bytes );
+	std::string secondRevisionBytes;
+	CHECK( readFile(secondRevision.path, secondRevisionBytes) && secondRevisionBytes == nextBytes );
+
+	std::string actualDigest;
+	CHECK( SUCCEEDED(WindowsModelImporter::verifyFile(firstRevision.path, handleDigest,
+		ModelCatalogue::FileFormat::ClassicGgml, verifiedBytes, &actualDigest)) );
+	CHECK( actualDigest == handleDigest );
+	CHECK( WindowsModelStore::removeManagedFile(firstRevision.path, temp.path, firstRevision.path) ==
+		HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED) );
+	HANDLE protectedRevision = INVALID_HANDLE_VALUE;
+	CHECK( SUCCEEDED(WindowsFileHash::openRegularFileForRead(firstRevision.path, protectedRevision)) );
+	if( protectedRevision != INVALID_HANDLE_VALUE )
+	{
+		const std::wstring replacementPath = temp.file(L"manager-replacement.bin");
+		CHECK( writeFile(replacementPath, nextBytes) );
+		CHECK( !MoveFileExW(replacementPath.c_str(), firstRevision.path.c_str(), MOVEFILE_REPLACE_EXISTING) );
+		CHECK( FAILED(WindowsModelStore::removeManagedFile(firstRevision.path, temp.path)) );
+		std::string protectedDigest;
+		CHECK( SUCCEEDED(WindowsFileHash::sha256FileHandle(protectedRevision, protectedDigest)) );
+		CHECK( protectedDigest == handleDigest );
+		CloseHandle(protectedRevision);
+	}
+	CHECK( SUCCEEDED(WindowsModelStore::removeManagedFile(firstRevision.path, temp.path)) );
+	CHECK( GetFileAttributesW(firstRevision.path.c_str()) == INVALID_FILE_ATTRIBUTES );
+	CHECK( SUCCEEDED(WindowsModelStore::removeManagedFile(secondRevision.path, temp.path)) );
 }
 
 int main( int argc, char** argv )

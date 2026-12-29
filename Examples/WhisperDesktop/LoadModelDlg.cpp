@@ -225,6 +225,8 @@ LRESULT LoadModelDlg::OnBrowse( UINT, INT, HWND, BOOL& bHandled )
 	}
 	if( !getOpenFileName( m_hWnd, title, filter, selectedPath ) )
 		return 0;
+	managerSelectedPath.Empty();
+	managerSelectedDigest.clear();
 	modelPath.SetWindowText( selectedPath );
 	return 0;
 }
@@ -277,20 +279,53 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 			return validationError( L"transcribe.cpp requires a GGUF model." );
 	}
 	{
-		CAtlFile file;
-		HRESULT hr = file.Create( path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING );
-		if( FAILED( hr ) )
-			return validationError( L"Unable to open the Whisper model file", hr );
-		ULONGLONG cb = 0;
-		file.GetSize( cb );
-		appState.source.sizeInBytes = cb;
+		if( protectedModelFile != INVALID_HANDLE_VALUE )
+		{
+			CloseHandle(protectedModelFile);
+			protectedModelFile = INVALID_HANDLE_VALUE;
+		}
+		HRESULT hr = WhisperDesktop::WindowsFileHash::openRegularFileForRead(
+			std::wstring(path.GetString()), protectedModelFile );
+		if( FAILED(hr) )
+			return validationError(L"Unable to open a regular model file without following a reparse point", hr);
+		LARGE_INTEGER size{};
+		if( !GetFileSizeEx(protectedModelFile, &size) || size.QuadPart < 4 )
+		{
+			hr = HRESULT_FROM_WIN32(GetLastError() == ERROR_SUCCESS ? ERROR_BAD_FORMAT : GetLastError());
+			CloseHandle(protectedModelFile);
+			protectedModelFile = INVALID_HANDLE_VALUE;
+			return validationError(L"Unable to read the model file size", hr);
+		}
+		appState.source.sizeInBytes = static_cast<ULONGLONG>(size.QuadPart);
+		if( !managerSelectedDigest.empty() && managerSelectedPath.CompareNoCase(path) == 0 )
+		{
+			std::string actualDigest;
+			hr = WhisperDesktop::WindowsFileHash::sha256FileHandle(protectedModelFile, actualDigest);
+			if( FAILED(hr) || !WhisperDesktop::ModelCatalogue::equalsHexNoCase(managerSelectedDigest, actualDigest) )
+			{
+				if( SUCCEEDED(hr) ) hr = HRESULT_FROM_WIN32(ERROR_CRC);
+				CloseHandle(protectedModelFile);
+				protectedModelFile = INVALID_HANDLE_VALUE;
+				return validationError(L"The selected managed model changed after verification. Verify it again before loading.", hr);
+			}
+		}
 	}
 	impl = implGetValue( cbModelType );
 	if( impl == (Whisper::eModelImplementation)0 )
 		return validationError( L"Please select a Whisper model implementation" );
 	appState.dwordStore( L"transcribeEngine", 0u );
 	setPending( true );
-	work.post();
+	const HRESULT postHr = work.post();
+	if( FAILED(postHr) )
+	{
+		setPending(false);
+		if( protectedModelFile != INVALID_HANDLE_VALUE )
+		{
+			CloseHandle(protectedModelFile);
+			protectedModelFile = INVALID_HANDLE_VALUE;
+		}
+		return validationError(L"Unable to start the model loading worker.", postHr);
+	}
 	return 0;
 }
 
@@ -332,7 +367,10 @@ void __stdcall LoadModelDlg::poolCallback() noexcept
 	setup.flags = appState.gpuFlagsLoad();
 	CString adapter = appState.stringLoad( L"gpu" );
 	setup.adapter = adapter;
+	HANDLE loadGuard = protectedModelFile;
+	protectedModelFile = INVALID_HANDLE_VALUE;
 	HRESULT hr = ::loadModel( path, setup, &lmcb, &model );
+	if( loadGuard != INVALID_HANDLE_VALUE ) CloseHandle(loadGuard);
 	if( SUCCEEDED( hr ) )
 		appState.model = model;
 	else
@@ -415,9 +453,14 @@ void LoadModelDlg::onModelAdvanced()
 void LoadModelDlg::onModelManager()
 {
 	CString selectedPath;
+	std::string selectedDigest;
 	ModelManagerDlg dlg{ appState };
-	if( dlg.show( m_hWnd, selectedPath ) && !selectedPath.IsEmpty() )
+	if( dlg.show( m_hWnd, selectedPath, selectedDigest ) && !selectedPath.IsEmpty() )
+	{
+		managerSelectedPath = selectedPath;
+		managerSelectedDigest = std::move(selectedDigest);
 		modelPath.SetWindowText( selectedPath );
+	}
 }
 
 void LoadModelDlg::updateCrispModelHint()

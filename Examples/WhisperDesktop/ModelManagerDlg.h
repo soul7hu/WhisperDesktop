@@ -13,7 +13,7 @@ class ModelManagerDlg :
 	public CWinDataExchange<ModelManagerDlg>,
 	public iThreadPoolCallback
 {
-	enum class Task : std::uint8_t { None, Import, VerifyCatalogue, VerifyLocal };
+	enum class Task : std::uint8_t { None, Import, Update, VerifyCatalogue, VerifyLocal };
 	AppState& appState;
 	ThreadPoolWork work;
 	std::atomic<bool> cancellationFlag{ false };
@@ -23,11 +23,23 @@ class ModelManagerDlg :
 	std::string taskModelId;
 	std::wstring verificationPath;
 	std::wstring importSourcePath;
+	std::wstring updateSourcePath;
 	std::string localVerificationDigest;
+	std::string localVerificationActualDigest;
+	std::string chosenDigest;
+	WhisperDesktop::WindowsModelStore::InstallResult updateResult;
 	WhisperDesktop::ModelCatalogue::FileFormat localVerificationFormat = WhisperDesktop::ModelCatalogue::FileFormat::ClassicGgml;
 	HRESULT localVerificationResult = E_PENDING;
 	WhisperDesktop::WindowsModelImporter::Result importResult;
-	struct LocalModelEntry { std::wstring path; std::wstring displayName; std::string digest; WhisperDesktop::ModelCatalogue::FileFormat format; };
+	struct LocalModelEntry
+	{
+		std::wstring path;
+		std::wstring displayName;
+		std::string digest;
+		std::string modelId;
+		WhisperDesktop::ModelCatalogue::FileFormat format = WhisperDesktop::ModelCatalogue::FileFormat::ClassicGgml;
+		bool managedRevision = false;
+	};
 	std::vector<LocalModelEntry> localModels;
 
 	HRESULT verificationResult = E_PENDING;
@@ -37,6 +49,7 @@ class ModelManagerDlg :
 	bool busy = false;
 	bool closeWhenDone = false;
 	CString chosenPath;
+	CButton updateButton;
 	CListBox modelList;
 	CStatic detailsText, statusText, progressText;
 	CProgressBarCtrl progressBar;
@@ -46,7 +59,7 @@ public:
 	static constexpr UINT WM_MODEL_PROGRESS = WM_APP + 20;
 	static constexpr UINT WM_MODEL_COMPLETE = WM_APP + 21;
 	explicit ModelManagerDlg( AppState& state ) : appState( state ) { }
-	bool show( HWND owner, CString& selectedPath );
+	bool show( HWND owner, CString& selectedPath, std::string& selectedDigest );
 
 	BEGIN_MSG_MAP( ModelManagerDlg )
 		MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
@@ -58,6 +71,7 @@ public:
 		ON_BUTTON_CLICK( IDC_MM_SOURCE, onOpenSource )
 		ON_BUTTON_CLICK( IDC_MM_LICENSE, onOpenLicense )
 		ON_BUTTON_CLICK( IDC_MM_CANCEL_OPERATION, onCancelOperation )
+		ON_BUTTON_CLICK( IDC_MM_UPDATE, onUpdate )
 		ON_BUTTON_CLICK( IDC_MM_USE, onUse )
 		ON_BUTTON_CLICK( IDC_MM_REMOVE, onRemove )
 		ON_BUTTON_CLICK( IDC_MM_IMPORT, onImport )
@@ -71,6 +85,7 @@ public:
 		DDX_CONTROL_HANDLE( IDC_MM_PROGRESS, progressBar )
 		DDX_CONTROL_HANDLE( IDC_MM_SOURCE, sourceButton )
 		DDX_CONTROL_HANDLE( IDC_MM_LICENSE, licenseButton )
+		DDX_CONTROL_HANDLE( IDC_MM_UPDATE, updateButton )
 		DDX_CONTROL_HANDLE( IDC_MM_CANCEL_OPERATION, cancelOperationButton )
 		DDX_CONTROL_HANDLE( IDC_MM_USE, useButton )
 		DDX_CONTROL_HANDLE( IDC_MM_REMOVE, removeButton )
@@ -86,6 +101,7 @@ private:
 	void onOpenSource();
 	void onOpenLicense();
 	void onCancelOperation();
+	void onUpdate();
 	void onUse();
 	void onRemove();
 	void onImport();
