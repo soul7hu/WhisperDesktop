@@ -365,7 +365,7 @@ jobs:
 
           $zip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $env:GITHUB_WORKSPACE 'WhisperDesktop.zip'))
           try {
-            $names = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\\','/') })
+            $names = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
             $required = @('WhisperDesktop.exe', 'Whisper.dll', 'Readme.txt', 'LICENSE', 'onnxruntime.dll', 'THIRD_PARTY_NOTICES.md', 'engines.manifest', 'vulkan/whisper-cli.exe', 'gguf-vulkan/transcribe-cli.exe')
             foreach ($name in $required) {
               if ($names -notcontains $name) { throw "Release ZIP is missing required file: $name" }
