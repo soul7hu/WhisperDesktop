@@ -434,6 +434,7 @@ foreach ($requiredText in @(
     'cuda: ''12.4.1''',
     'toolset: ''14.38''',
     'Microsoft.VisualStudio.Component.VC.14.38.17.8.x86.x64',
+    'Microsoft Visual Studio\Installer\setup.exe',
     "CMAKE_PIN: '3.31.6'",
     "NINJA_PIN: '1.13.2'",
     'FETCHCONTENT_FULLY_DISCONNECTED=ON',
@@ -453,6 +454,9 @@ foreach ($requiredText in @(
 }
 if ($cudaWorkflowText -match 'allow-unsupported-compiler|toolset:\s*''14\.44''') {
     throw 'The hosted CUDA workflow must use the documented CUDA-compatible MSVC toolset rather than bypassing NVCC host-compiler validation.'
+}
+if ($cudaWorkflowText -match 'vs_installer\.exe|--wait') {
+    throw 'The hosted runner must invoke setup.exe modify and wait through the process API; --wait is not supported by setup.exe.'
 }
 if ($cudaWorkflowText -match '(?i)C:\\\\Users\\\\|silero_vad\.onnx.{0,80}(Invoke-WebRequest|curl)|(?:Invoke-WebRequest|curl).{0,80}(silero_vad|\.gguf|\.bin)') {
     throw 'The remote CUDA build workflow must not access user-local paths or download model/VAD assets.'

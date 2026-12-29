@@ -65,14 +65,15 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $vsWhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-          $installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vs_installer.exe'
-          if (-not (Test-Path -LiteralPath $vsWhere -PathType Leaf) -or -not (Test-Path -LiteralPath $installer -PathType Leaf)) {
+          $setup = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\setup.exe'
+          if (-not (Test-Path -LiteralPath $vsWhere -PathType Leaf) -or -not (Test-Path -LiteralPath $setup -PathType Leaf)) {
             throw 'The hosted Windows image does not contain the Visual Studio Installer/vswhere required to add the compatible MSVC toolset.'
           }
           $vsPath = (& $vsWhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1).Trim()
           if (-not $vsPath -or -not (Test-Path -LiteralPath $vsPath -PathType Container)) { throw 'Could not locate the hosted VS 2022 installation.' }
           $component = 'Microsoft.VisualStudio.Component.VC.14.38.17.8.x86.x64'
-          $install = Start-Process -FilePath $installer -ArgumentList @('modify', '--installPath', $vsPath, '--add', $component, '--quiet', '--norestart', '--wait') -PassThru -Wait -WindowStyle Hidden
+          $arguments = 'modify --installPath "{0}" --add {1} --quiet --norestart' -f $vsPath, $component
+          $install = Start-Process -FilePath $setup -ArgumentList $arguments -PassThru -Wait -WindowStyle Hidden
           if ($install.ExitCode -notin @(0, 3010)) { throw "Installing hosted MSVC 14.38 failed with exit code $($install.ExitCode)." }
           $toolsets = @(Get-ChildItem -LiteralPath (Join-Path $vsPath 'VC\Tools\MSVC') -Directory | Where-Object Name -Like '14.38.*')
           if ($toolsets.Count -eq 0) { throw 'The Visual Studio Installer returned without installing an MSVC 14.38 toolset.' }
@@ -361,14 +362,15 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $vsWhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-          $installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vs_installer.exe'
-          if (-not (Test-Path -LiteralPath $vsWhere -PathType Leaf) -or -not (Test-Path -LiteralPath $installer -PathType Leaf)) {
+          $setup = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\setup.exe'
+          if (-not (Test-Path -LiteralPath $vsWhere -PathType Leaf) -or -not (Test-Path -LiteralPath $setup -PathType Leaf)) {
             throw 'The hosted Windows image does not contain the Visual Studio Installer/vswhere required to add the compatible MSVC toolset.'
           }
           $vsPath = (& $vsWhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1).Trim()
           if (-not $vsPath -or -not (Test-Path -LiteralPath $vsPath -PathType Container)) { throw 'Could not locate the hosted VS 2022 installation.' }
           $component = 'Microsoft.VisualStudio.Component.VC.14.38.17.8.x86.x64'
-          $install = Start-Process -FilePath $installer -ArgumentList @('modify', '--installPath', $vsPath, '--add', $component, '--quiet', '--norestart', '--wait') -PassThru -Wait -WindowStyle Hidden
+          $arguments = 'modify --installPath "{0}" --add {1} --quiet --norestart' -f $vsPath, $component
+          $install = Start-Process -FilePath $setup -ArgumentList $arguments -PassThru -Wait -WindowStyle Hidden
           if ($install.ExitCode -notin @(0, 3010)) { throw "Installing hosted MSVC 14.38 failed with exit code $($install.ExitCode)." }
           $toolsets = @(Get-ChildItem -LiteralPath (Join-Path $vsPath 'VC\Tools\MSVC') -Directory | Where-Object Name -Like '14.38.*')
           if ($toolsets.Count -eq 0) { throw 'The Visual Studio Installer returned without installing an MSVC 14.38 toolset.' }
