@@ -103,14 +103,14 @@ namespace WhisperDesktop::WindowsModelStore
 	{
 		bytes = 0;
 		verification = ModelCatalogue::Verification::InvalidCatalogueEntry;
-		HANDLE file = INVALID_HANDLE_VALUE;
-		const HRESULT openHr = WindowsFileHash::openRegularFileForRead( path, file );
-		if( FAILED( openHr ) ) return openHr;
 		const std::size_t slash = path.find_last_of(L'\\');
-		if( slash == std::wstring::npos ) { CloseHandle(file); return E_INVALIDARG; }
+		if( slash == std::wstring::npos ) return E_INVALIDARG;
 		HANDLE directoryHandle = INVALID_HANDLE_VALUE;
 		const HRESULT directoryHr = openManagedDirectory(path.substr(0, slash), directoryHandle);
-		if( FAILED(directoryHr) ) { CloseHandle(file); return directoryHr; }
+		if( FAILED(directoryHr) ) return directoryHr;
+		HANDLE file = INVALID_HANDLE_VALUE;
+		const HRESULT openHr = WindowsFileHash::openRegularFileForRead( path, file );
+		if( FAILED( openHr ) ) { CloseHandle(directoryHandle); return openHr; }
 		struct FileGuard
 		{
 			HANDLE value;
@@ -154,7 +154,7 @@ namespace WhisperDesktop::WindowsModelStore
 	{
 		handle = INVALID_HANDLE_VALUE;
 		if( directory.empty() ) return E_INVALIDARG;
-		handle = CreateFileW(directory.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_SHARE_READ, nullptr,
+		handle = CreateFileW(directory.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
 			OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
 		if( handle == INVALID_HANDLE_VALUE ) return lastError();
 		BY_HANDLE_FILE_INFORMATION info{};
