@@ -2322,6 +2322,48 @@ jobs:
           }
           Write-Host "Applied and verified Patch 156: $($patch156Paths.Count) paths; absent-from-both paths are explicitly reported and Linux manifest tests remain platform-safe."
 
+          # Patch 157 restores the original external-engine locator/readiness and maintenance sources
+          # that were not yet represented by the historical Patch 01-156 replay series.
+          $patch157Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\157-replay-missing-external-engine-and-maintenance-sources.patch'
+          if (-not (Test-Path -LiteralPath $patch157Manifest -PathType Leaf)) { throw "Missing Patch 157 manifest: $patch157Manifest" }
+          $patch157ManifestPaths = @(Get-Content -LiteralPath $patch157Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch157Paths = @($patch157ManifestPaths | Sort-Object -Unique)
+          if ($patch157ManifestPaths.Count -ne $patch157Paths.Count -or $patch157Paths.Count -eq 0) { throw 'Patch 157 manifest is empty or contains duplicate paths.' }
+          $patch157Covered = $true
+          foreach ($relative in $patch157Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            $replayedExists = Test-Path -LiteralPath $replayedPath -PathType Leaf
+            $sourceExists = Test-Path -LiteralPath $sourcePath -PathType Leaf
+            if ($replayedExists -ne $sourceExists) { $patch157Covered = $false; break }
+            if ($sourceExists -and (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { $patch157Covered = $false; break }
+          }
+          if (-not $patch157Covered) {
+            $generatedPatch157 = Join-Path $env:RUNNER_TEMP 'patch157-generated.patch'
+            $generationReport157 = Join-Path $evidenceDir 'patch157-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch157Manifest --output $generatedPatch157 --report $generationReport157
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 157 from the exact post-Patch-156 worktree.' }
+            $report157 = Get-Content -LiteralPath $generationReport157 -Raw | ConvertFrom-Json
+            if ((Get-FileHash -LiteralPath $generatedPatch157 -Algorithm SHA256).Hash.ToLowerInvariant() -cne ([string]$report157.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 157 generated patch SHA-256 differs from its report.' }
+            git apply --ignore-whitespace --check $generatedPatch157; if ($LASTEXITCODE -ne 0) { throw 'Patch 157 does not apply to the clean post-Patch-156 tree.' }
+            git apply --ignore-whitespace $generatedPatch157; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 157.' }
+          } else {
+            Write-Host 'Patch 157 already matches the exact post-Patch-156 replay tree; no duplicate patch is necessary.'
+          }
+          foreach ($relative in $patch157Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            $replayedExists = Test-Path -LiteralPath $replayedPath -PathType Leaf
+            $sourceExists = Test-Path -LiteralPath $sourcePath -PathType Leaf
+            if ($replayedExists -ne $sourceExists) { throw "Patch 157 replay existence differs from branch source: $relative" }
+            if ($sourceExists -and (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 157 replay differs from branch source: $relative" }
+          }
+          Write-Host "Applied and verified Patch 157: $($patch157Paths.Count) paths; external-engine locator/readiness and maintenance source bytes match the branch."
+
           # section's raw-data boundary into an overlay or following section.
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaNativeBundleContract.ps1')
