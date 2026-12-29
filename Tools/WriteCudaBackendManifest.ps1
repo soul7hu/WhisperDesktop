@@ -379,18 +379,21 @@ foreach ($name in $RuntimeDlls) {
     if (Test-Path -LiteralPath (Join-Path $applicationDirectory $name) -PathType Leaf) {
         throw "CUDA runtime DLL $name must not shadow the selected runtime from the engine directory."
     }
-    $matches = if ($runtimeDllIndex.ContainsKey($name)) { @($runtimeDllIndex[$name].ToArray()) } else { @() }
-    if ($matches.Count -ne 1) {
-        throw "Expected exactly one non-reparse copy of $name recursively under the selected CUDA runtime folder; found $($matches.Count)."
+    [string[]]$runtimeMatches = @()
+    if ($runtimeDllIndex.ContainsKey($name)) {
+        $runtimeMatches = [string[]]$runtimeDllIndex[$name].ToArray()
     }
-    if (-not (Test-CudaPe64File -Path $matches[0])) {
+    if ($runtimeMatches.Count -ne 1) {
+        throw "Expected exactly one non-reparse copy of $name recursively under the selected CUDA runtime folder; found $($runtimeMatches.Count)."
+    }
+    if (-not (Test-CudaPe64File -Path $runtimeMatches[0])) {
         throw "$name is not a valid x64 PE32+ image."
     }
-    $dllVersion = Get-CudaRuntimeVersionFromFile -Path $matches[0]
+    $dllVersion = Get-CudaRuntimeVersionFromFile -Path $runtimeMatches[0]
     if (-not (Test-CudaRuntimeVersionAtLeast -Actual $dllVersion -Required ([Version]::Parse($MinimumRuntimeVersion)))) {
         throw "$name CUDA version $dllVersion is older than the executable's required CUDA runtime $MinimumRuntimeVersion."
     }
-    $runtimeDllPaths[$name] = $matches[0]
+    $runtimeDllPaths[$name] = $runtimeMatches[0]
 }
 if ($runtimeNames.Count -eq 0) { throw 'At least one explicit CUDA runtime DLL must be declared.' }
 $coreRuntimeNames = @('cudart64_12.dll','cublas64_12.dll','cublasLt64_12.dll')

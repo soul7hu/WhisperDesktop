@@ -388,6 +388,10 @@ if ($builderText -notmatch '\bGet-CudaPeExportNames\b' -or
 if ($manifestWriterText -notmatch "\[ValidateSet\('whisper\.cpp','transcribe\.cpp'\)\]") {
     throw 'The shared CUDA manifest writer must continue to support both pinned engine families.'
 }
+if ($manifestWriterText -notmatch '\[string\[\]\]\$runtimeMatches' -or
+    $manifestWriterText -match '\$matches\[0\]') {
+    throw 'The CUDA manifest writer must preserve a single runtime DLL candidate as a one-element string array.'
+}
 if ($builderText -notmatch '\[string\]::IsNullOrWhiteSpace\(\$RuntimeRoot\)\s+-or\s+-not \(Test-Path -LiteralPath \$RuntimeRoot -PathType Container\)') {
     throw 'The transcribe.cpp CUDA CLI builder must reject a missing runtime folder before starting the build.'
 }
