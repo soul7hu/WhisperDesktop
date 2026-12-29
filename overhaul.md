@@ -1,3 +1,30 @@
+# Latest hosted CUDA and CI reconciliation — 2026-12-29
+
+**Verified branch HEAD:** `2aad3a99357765c113ef3c0a1685f896cb50665f` on `test/reliability-patches`. This is the current handoff/documentation head, not the CUDA source trigger SHA.
+
+## Confirmed results
+
+- **External CUDA run #11** (`52620471423`, source SHA `8d621d5402c5dc590230ec421bc29bd71c496006`):
+  - transcribe.cpp v0.6.0 job `162833400966` completed successfully. It built/authenticated `transcribe-cli.exe`, validated the CUDA package and dependency closure, and uploaded artifact `WhisperDesktop-transcribe-cuda-x64` (ID `18185639395`, 247,614,929 bytes, SHA-256 `375c5e32d5ed1017dffb11f90b10c18e0a4a278ec7d76adb043eab256b68d6da`; expires 2027-01-28).
+  - classic whisper.cpp v1.9.6 job `162833401508` is **still in progress** at the `Build and authenticate whisper-cli.exe` step. CUDA 12.4.1 setup, pinned source/compiler verification, regression checks and CUDA-only configuration passed. Package validation and artifact upload are pending.
+- **External CUDA run #12** (`52620524727`, source SHA `932ffc81fbfcb6f9e60572a656b8cbac0b0ed383`) remains **pending** behind the first run's concurrency group; no jobs or artifacts are available yet. Keep this queued latest-source rebuild in the ledger; do not treat it as a failure or success.
+- **Build Examples #666** (`52620524765`, source SHA `932ffc81fbfcb6f9e60572a656b8cbac0b0ed383`) completed successfully. Main app/examples, portable C++ tests, CUDA runtime PE/manifest PowerShell tests, patch-generator tests, ATL tests, classic Vulkan CLI, transcribe.cpp GGUF Vulkan CLI, binary collection, package verification and release ZIP uploads all passed. Push-triggered release attachment was skipped; no formal GitHub Release was published.
+  - `WhisperDesktop-release-x64`: artifact ID `18187398650`, 39,859,385 bytes, SHA-256 `75f56901baad187b86501af81956305ad6b1b1cd62a7c20dcb9ad114a2f3f5c1`.
+  - `WhisperDesktop-x64`: artifact ID `18187154227`, 39,712,778 bytes, SHA-256 `5cf1a02ab1b22c10baedec72ef8a18c45c90932b69ade0c58adfe229385a986b`.
+  - `main-x64`: artifact ID `18187177015`, 502,159 bytes, SHA-256 `645cd10fad3852ed9b51865af5eebe8372c924b31cefdaccdfd5b6b13e6124f2`.
+- **Reliability #1017** (`52620525146`, source SHA `932ffc81fbfcb6f9e60572a656b8cbac0b0ed383`) completed successfully: Windows x64 job `162833580586` and ASan/UBSan job `162833580189` both passed. Windows source replay/parity, app, managed wrappers, both Vulkan CLIs and uploads succeeded.
+  - `WhisperDesktop-test-x64`: artifact ID `18187668148`, 39,712,762 bytes, SHA-256 `cb077fed9b3e9dfd3272ce2f49d52944a47370f40137fb0edd827152a6aab004`.
+  - `WhisperDesktop-test-source`: artifact ID `18187566936`, 15,135,493 bytes, SHA-256 `d593162e2120bbb6433d99c42d576298ee134c57bb1eb1e0de74edc949be9609`.
+  - Patch 88 evidence artifact `18187486472` is separate from CUDA output; SHA-256 `f5c146387473ce31d972f6925dfcd772b6f97cb999fd9ce54e3cfecc869d98f6`.
+- **Reliability #1016, #1018, #1019 and #1020** all completed successfully with both Windows x64 and ASan/UBSan jobs passing.
+- **Reliability #1021** (`52620625046`) ran at the verified current branch HEAD `2aad3a99357765c113ef3c0a1685f896cb50665f`; both Windows x64 job `162833925772` and ASan/UBSan job `162833926304` completed successfully.
+
+## Validation boundary and next action
+
+Hosted compile, manifest/dependency-closure validation, CLI smoke checks and artifact upload do **not** prove actual CUDA inference on the user's RTX 3050 Ti. Real classic GGML `.bin` and transcribe.cpp GGUF inference on that GPU remains pending until workstation access is available. Do not download hosted artifacts to the user's PC without explicit approval.
+
+Next: continue monitoring CUDA run #11's classic job, then inspect its final logs and artifact digest; afterward monitor queued CUDA run #12 for the latest-source result. Preserve the distinction between run #11's transcribe success at `8d621d54` and run #12's pending validation at `932ffc81`.
+
 # WhisperDesktop overhaul — authoritative project index
 
 ## Live project state — 2026-12-29 (GitHub validation in progress at 329a4b4d)
