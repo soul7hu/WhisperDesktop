@@ -10,6 +10,7 @@ on:
       - 'patches/138-cuda-validation-workflow.patch'
       - 'patches/139-cuda-msvc-compile-fixes.patch'
       - 'patches/140-portable-ci-regressions.patch'
+      - 'patches/141-cuda-readiness-test-expectations.patch'
       - '.github/workflows/build.yml'
       - '.github/workflows/reliability-test.yml'
       - 'Examples/WhisperDesktop/TranscribeCudaCli.h'
@@ -24,6 +25,7 @@ on:
       - 'patches/138-cuda-validation-workflow.patch'
       - 'patches/139-cuda-msvc-compile-fixes.patch'
       - 'patches/140-portable-ci-regressions.patch'
+      - 'patches/141-cuda-readiness-test-expectations.patch'
       - '.github/workflows/build.yml'
       - '.github/workflows/reliability-test.yml'
       - 'Examples/WhisperDesktop/TranscribeCudaCli.h'
@@ -1764,6 +1766,41 @@ jobs:
                 (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 140 replay differs from branch source: $relative" }
           }
           Write-Host "Applied and verified Patch 140: $($patch140Paths.Count) paths; portable test regressions reconciled."
+
+          # Patch 141 updates the readiness assertions to the bundled CUDA identities.
+          $patch141Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\141-cuda-readiness-test-expectations.patch'
+          if (-not (Test-Path -LiteralPath $patch141Manifest -PathType Leaf)) { throw "Missing Patch 141 manifest: $patch141Manifest" }
+          $patch141ManifestPaths = @(Get-Content -LiteralPath $patch141Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch141Paths = @($patch141ManifestPaths | Sort-Object -Unique)
+          if ($patch141ManifestPaths.Count -ne $patch141Paths.Count -or $patch141Paths.Count -eq 0) { throw 'Patch 141 manifest is empty or contains duplicate paths.' }
+          $patch141Covered = $true
+          foreach ($relative in $patch141Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { $patch141Covered = $false; break }
+          }
+          if (-not $patch141Covered) {
+            $generatedPatch141 = Join-Path $env:RUNNER_TEMP 'patch141-generated.patch'
+            $generationReport141 = Join-Path $evidenceDir 'patch141-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch141Manifest --output $generatedPatch141 --report $generationReport141
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 141 from the exact post-Patch-140 worktree.' }
+            $report141 = Get-Content -LiteralPath $generationReport141 -Raw | ConvertFrom-Json
+            if ((Get-FileHash -LiteralPath $generatedPatch141 -Algorithm SHA256).Hash.ToLowerInvariant() -cne ([string]$report141.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 141 generated patch SHA-256 differs from its report.' }
+            git apply --ignore-whitespace --check $generatedPatch141; if ($LASTEXITCODE -ne 0) { throw 'Patch 141 does not apply to the clean post-Patch-140 tree.' }
+            git apply --ignore-whitespace $generatedPatch141; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 141.' }
+          }
+          foreach ($relative in $patch141Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 141 replay differs from branch source: $relative" }
+          }
+          Write-Host "Applied and verified Patch 141: $($patch141Paths.Count) paths; CUDA readiness assertions match the five-variant package matrix."
 
           # Synthetic PE fixture proves import names cannot read past the
           # section's raw-data boundary into an overlay or following section.

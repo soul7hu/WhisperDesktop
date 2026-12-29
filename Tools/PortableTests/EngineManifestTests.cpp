@@ -333,10 +333,16 @@ int main()
 			TargetPlatform::Windows, e ).status == Status::DeviceUnknown );
 
 		e.device = Evidence::Present;
-		CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cuda,
-			TargetPlatform::Windows, e ).status == Status::Planned );
-		CHECK( evaluate( EngineFamily::TranscribeCpp, ComputeBackend::Cuda,
-			TargetPlatform::Windows, e ).status == Status::Unsupported );
+			// Both CUDA variants have distinct bundled Windows executable identities.
+			// With the runtime still unverified, both must remain fail-closed as RuntimeUnknown.
+			const auto classicCuda = evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cuda,
+				TargetPlatform::Windows, e );
+			CHECK( classicCuda.status == Status::RuntimeUnknown &&
+				classicCuda.availability == EngineBinaryIdentity::Availability::Bundled && !classicCuda.ready() );
+			const auto ggufCuda = evaluate( EngineFamily::TranscribeCpp, ComputeBackend::Cuda,
+				TargetPlatform::Windows, e );
+			CHECK( ggufCuda.status == Status::RuntimeUnknown &&
+				ggufCuda.availability == EngineBinaryIdentity::Availability::Bundled && !ggufCuda.ready() );
 		CHECK( std::string( message( Status::RuntimeUnknown ) ).find( "not been checked" ) != std::string::npos );
 	}
 	{
