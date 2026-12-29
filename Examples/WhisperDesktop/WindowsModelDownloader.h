@@ -74,7 +74,9 @@ namespace WhisperDesktop::WindowsModelDownloader
 		if( code == ERROR_ALREADY_EXISTS )
 		{
 			const DWORD attributes = GetFileAttributesW( path.c_str() );
-			if( attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 )
+			if( attributes != INVALID_FILE_ATTRIBUTES &&
+				( attributes & FILE_ATTRIBUTE_DIRECTORY ) != 0 &&
+				( attributes & FILE_ATTRIBUTE_REPARSE_POINT ) == 0 )
 				return true;
 			error = HRESULT_FROM_WIN32( ERROR_DIRECTORY );
 			return false;

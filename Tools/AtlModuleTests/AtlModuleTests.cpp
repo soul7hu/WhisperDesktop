@@ -5219,6 +5219,22 @@ void testModelManagerFileSafety( const TempDirectory& temp )
 	const std::string bytes = std::string( "\x6c\x6d\x67\x67", 4 ) + "local test model payload";
 	CHECK( writeFile( modelPath, bytes ) );
 
+	const std::wstring ordinaryDirectory = temp.file( L"managed-directory" );
+	CHECK( CreateDirectoryW( ordinaryDirectory.c_str(), nullptr ) != FALSE );
+	HRESULT directoryError = S_OK;
+	CHECK( WindowsModelDownloader::createDirectory( ordinaryDirectory, directoryError ) );
+	const std::wstring junctionTarget = temp.file( L"junction-target" );
+	CHECK( CreateDirectoryW( junctionTarget.c_str(), nullptr ) != FALSE );
+	const std::wstring junctionPath = temp.file( L"managed-directory-link" );
+	const DWORD junctionFlags = SYMBOLIC_LINK_FLAG_DIRECTORY | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE;
+	if( CreateSymbolicLinkW( junctionPath.c_str(), junctionTarget.c_str(), junctionFlags ) )
+	{
+		directoryError = S_OK;
+		CHECK( !WindowsModelDownloader::createDirectory( junctionPath, directoryError ) );
+		CHECK( directoryError == HRESULT_FROM_WIN32( ERROR_DIRECTORY ) );
+		RemoveDirectoryW( junctionPath.c_str() );
+	}
+
 	HANDLE opened = INVALID_HANDLE_VALUE;
 	CHECK( SUCCEEDED( WindowsFileHash::openRegularFileForRead( modelPath, opened ) ) );
 	std::string handleDigest;
