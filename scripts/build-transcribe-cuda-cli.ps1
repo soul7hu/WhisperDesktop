@@ -54,14 +54,18 @@ function Get-ExportNames {
     if ($LASTEXITCODE -ne 0) { throw "dumpbin /exports failed for $DllPath." }
     $names = [Collections.Generic.List[string]]::new()
     foreach ($line in $lines) {
-        if ([string]$line -match '^\s*\d+\s+\d+\s+[0-9A-Fa-f]+\s+(.+?)\s*$') {
+        if ([string]$line -match '^\s*\d+\s+\d+\s+[0-9A-Fa-f]+\s+(\S+)') {
+            # dumpbin may append forwarder annotations after the export name.
+            # The .def file needs only the actual symbol token.
             $name = $Matches[1].Trim()
             if ($name.StartsWith('transcribe_', [StringComparison]::Ordinal)) { $names.Add($name) }
         }
     }
     $result = @($names | Sort-Object -Unique)
-    if ($result.Count -lt 20 -or $result -notcontains 'transcribe_version' -or $result -notcontains 'transcribe_version_commit' -or $result -notcontains 'transcribe_init_backends_default') {
-        throw "transcribe.dll export table is incomplete; found $($result.Count) transcribe_* exports."
+    $requiredExports = @('transcribe_version', 'transcribe_version_commit', 'transcribe_init_backends_default')
+    $missingExports = @($requiredExports | Where-Object { $result -notcontains $_ })
+    if ($result.Count -lt 20 -or $missingExports.Count -ne 0) {
+        throw "transcribe.dll export table is incomplete; found $($result.Count) transcribe_* exports; missing: $($missingExports -join ', ')."
     }
     return $result
 }

@@ -320,6 +320,22 @@ if ($builderText.IndexOf('WriteCudaBackendManifest.ps1', [StringComparison]::Ord
     $builderText.IndexOf('[IO.File]::Move($buildInfoPath, $nativeBuildInfoPath)', [StringComparison]::Ordinal)) {
     throw 'The CUDA manifest must be generated only after the new CLI and build-info have been published.'
 }
+if ($builderText -notmatch [regex]::Escape('(\S+)') -or
+    $builderText -notmatch '\$requiredExports\s*=') {
+    throw 'The transcribe.cpp builder must parse the export-name token independently of dumpbin forwarder annotations and require the native API exports.'
+}
+$dumpbinFixture = @(
+    'ordinal hint RVA      name',
+    '      1    0 00001000 transcribe_version',
+    '      2    1 00001010 transcribe_version_commit (forwarded to transcribe.version_commit)',
+    '      3    2 00001020 transcribe_init_backends_default'
+)
+$fixtureExports = @($dumpbinFixture | ForEach-Object {
+    if ([string]$_ -match '^\s*\d+\s+\d+\s+[0-9A-Fa-f]+\s+(\S+)') { $Matches[1] }
+})
+foreach ($required in @('transcribe_version', 'transcribe_version_commit', 'transcribe_init_backends_default')) {
+    if ($fixtureExports -notcontains $required) { throw "Dumpbin forwarder fixture failed to retain export name: $required" }
+}
 if ($manifestWriterText -notmatch "\[ValidateSet\('whisper\.cpp','transcribe\.cpp'\)\]") {
     throw 'The shared CUDA manifest writer must continue to support both pinned engine families.'
 }
@@ -416,11 +432,19 @@ foreach ($requiredText in @(
     'BuildDirectory = $buildPath',
     'RuntimeRoot = $runtimePath',
     'Get-CudaRuntimeDllInventory -Root $runtimePath',
+    "Get-CudaCMakeCacheValue 'CMAKE_CUDA_COMPILER'",
+    'CMakeCUDACompiler.cmake',
+    'CMAKE_CUDA_COMPILER_VERSION',
     'WriteCudaBackendManifest.ps1'
 )) {
     if ($classicBuilderText -notmatch [regex]::Escape($requiredText)) {
         throw "The classic whisper.cpp CUDA builder is missing its authenticated offline build contract: $requiredText"
     }
+}
+$compilerMetadataFixture = 'set(CMAKE_CUDA_COMPILER_VERSION "12.4.131")'
+if ($compilerMetadataFixture -notmatch 'CMAKE_CUDA_COMPILER_VERSION\s+"(?<major>[0-9]+)\.(?<minor>[0-9]+)' -or
+    "$($Matches.major).$($Matches.minor)" -cne '12.4') {
+    throw 'CMakeCUDACompiler.cmake metadata fixture did not resolve the CUDA 12.4 runtime floor.'
 }
 if ($classicBuilderText -match 'Invoke-WebRequest|Start-BitsTransfer|git\s+clone|cmake\s+-S') {
     throw 'The classic CUDA builder must not download or configure/fetch external dependencies.'

@@ -93,8 +93,33 @@ foreach ($requiredRuntimeDll in @('cudart64_12.dll', 'cublas64_12.dll', 'cublasL
 
 $cmakeCudaVersion = Get-CudaCMakeCacheValue 'CMAKE_CUDA_COMPILER_VERSION'
 if (-not $cmakeCudaVersion) { $cmakeCudaVersion = Get-CudaCMakeCacheValue 'CUDAToolkit_VERSION' }
+if (-not $cmakeCudaVersion) {
+    # CMake keeps CMAKE_CUDA_COMPILER_VERSION as a configure-time variable,
+    # not necessarily a CMakeCache entry. Query the exact compiler selected
+    # by the configured build tree before falling back to generated metadata.
+    $cudaCompiler = Get-CudaCMakeCacheValue 'CMAKE_CUDA_COMPILER'
+    if ($cudaCompiler) {
+        if (-not [IO.Path]::IsPathRooted($cudaCompiler)) { $cudaCompiler = Join-Path $buildPath $cudaCompiler }
+        if (Test-Path -LiteralPath $cudaCompiler -PathType Leaf) {
+            $compilerOutput = (& $cudaCompiler --version 2>&1 | Out-String)
+            if ($compilerOutput -match 'release\s+(?<major>[0-9]+)\.(?<minor>[0-9]+)') {
+                $cmakeCudaVersion = "$($Matches.major).$($Matches.minor)"
+            }
+        }
+    }
+}
+if (-not $cmakeCudaVersion) {
+    $compilerMetadata = @(Get-ChildItem -LiteralPath (Join-Path $buildPath 'CMakeFiles') -Filter 'CMakeCUDACompiler.cmake' -File -Recurse -ErrorAction SilentlyContinue)
+    foreach ($metadata in $compilerMetadata) {
+        $metadataText = Get-Content -LiteralPath $metadata.FullName -Raw
+        if ($metadataText -match 'CMAKE_CUDA_COMPILER_VERSION\s+"(?<major>[0-9]+)\.(?<minor>[0-9]+)') {
+            $cmakeCudaVersion = "$($Matches.major).$($Matches.minor)"
+            break
+        }
+    }
+}
 if (-not $cmakeCudaVersion -or $cmakeCudaVersion -notmatch '^(?<major>[0-9]+)\.(?<minor>[0-9]+)') {
-    throw 'The CMake cache must declare its CUDA compiler/toolkit version before building.'
+    throw 'The configured CMake build tree does not expose a readable CUDA compiler/toolkit version.'
 }
 $cachedRuntimeFloor = "$([int]$Matches.major).$([int]$Matches.minor)"
 if ($cachedRuntimeFloor -cne $MinimumRuntimeVersion) {
