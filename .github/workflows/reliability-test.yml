@@ -2243,7 +2243,37 @@ jobs:
           $patch155Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\155-managed-model-verification-and-gguf-cuda-dispatch.patch'
           if (-not (Test-Path -LiteralPath $patch155Manifest -PathType Leaf)) { throw "Missing Patch 155 manifest: $patch155Manifest" }
           $patch155ManifestPaths = @(Get-Content -LiteralPath $patch155Manifest | ForEach-Object {
-            if ($_ -match '^diff --git a/(.+) b/\1
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch155Paths = @($patch155ManifestPaths | Sort-Object -Unique)
+          if ($patch155ManifestPaths.Count -ne $patch155Paths.Count -or $patch155Paths.Count -eq 0) { throw 'Patch 155 manifest is empty or contains duplicate paths.' }
+          $patch155Covered = $true
+          foreach ($relative in $patch155Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { $patch155Covered = $false; break }
+          }
+          if (-not $patch155Covered) {
+            $generatedPatch155 = Join-Path $env:RUNNER_TEMP 'patch155-generated.patch'
+            $generationReport155 = Join-Path $evidenceDir 'patch155-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch155Manifest --output $generatedPatch155 --report $generationReport155
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 155 from the exact post-Patch-154 worktree.' }
+            $report155 = Get-Content -LiteralPath $generationReport155 -Raw | ConvertFrom-Json
+            if ((Get-FileHash -LiteralPath $generatedPatch155 -Algorithm SHA256).Hash.ToLowerInvariant() -cne ([string]$report155.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 155 generated patch SHA-256 differs from its report.' }
+            git apply --ignore-whitespace --check $generatedPatch155; if ($LASTEXITCODE -ne 0) { throw 'Patch 155 does not apply to the clean post-Patch-154 tree.' }
+            git apply --ignore-whitespace $generatedPatch155; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 155.' }
+          }
+          foreach ($relative in $patch155Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 155 replay differs from branch source: $relative" }
+          }
+          Write-Host "Applied and verified Patch 155: $($patch155Paths.Count) paths; Model Manager file identity and all five engine dispatch variants match branch source."
+
           # section's raw-data boundary into an overlay or following section.
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaNativeBundleContract.ps1')
