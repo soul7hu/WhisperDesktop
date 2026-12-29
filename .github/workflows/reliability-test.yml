@@ -2201,6 +2201,45 @@ jobs:
           }
           Write-Host "Applied and verified Patch 152: $($patch152Paths.Count) paths; GGML upstream SHA and six downstream patches match the pinned source metadata."
 
+          # Patch 153 adds offline official-release CUDA provenance and removes the network-fetching CLI workflow.
+          $patch153Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\153-offline-official-transcribe-cuda-provenance.patch'
+          if (-not (Test-Path -LiteralPath $patch153Manifest -PathType Leaf)) { throw "Missing Patch 153 manifest: $patch153Manifest" }
+          $patch153ManifestPaths = @(Get-Content -LiteralPath $patch153Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch153Paths = @($patch153ManifestPaths | Sort-Object -Unique)
+          if ($patch153ManifestPaths.Count -ne $patch153Paths.Count -or $patch153Paths.Count -eq 0) { throw 'Patch 153 manifest is empty or contains duplicate paths.' }
+          $patch153Covered = $true
+          foreach ($relative in $patch153Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            $replayedExists = Test-Path -LiteralPath $replayedPath -PathType Leaf
+            $sourceExists = Test-Path -LiteralPath $sourcePath -PathType Leaf
+            if ($replayedExists -ne $sourceExists) { $patch153Covered = $false; break }
+            if ($sourceExists -and (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { $patch153Covered = $false; break }
+          }
+          if (-not $patch153Covered) {
+            $generatedPatch153 = Join-Path $env:RUNNER_TEMP 'patch153-generated.patch'
+            $generationReport153 = Join-Path $evidenceDir 'patch153-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch153Manifest --output $generatedPatch153 --report $generationReport153
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 153 from the exact post-Patch-152 worktree.' }
+            $report153 = Get-Content -LiteralPath $generationReport153 -Raw | ConvertFrom-Json
+            if ((Get-FileHash -LiteralPath $generatedPatch153 -Algorithm SHA256).Hash.ToLowerInvariant() -cne ([string]$report153.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 153 generated patch SHA-256 differs from its report.' }
+            git apply --ignore-whitespace --check $generatedPatch153; if ($LASTEXITCODE -ne 0) { throw 'Patch 153 does not apply to the clean post-Patch-152 tree.' }
+            git apply --ignore-whitespace $generatedPatch153; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 153.' }
+          }
+          foreach ($relative in $patch153Paths) {
+            $replayedPath = Join-Path $buildDir $relative
+            $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
+            $replayedExists = Test-Path -LiteralPath $replayedPath -PathType Leaf
+            $sourceExists = Test-Path -LiteralPath $sourcePath -PathType Leaf
+            if ($replayedExists -ne $sourceExists) { throw "Patch 153 replay existence differs from branch source: $relative" }
+            if ($sourceExists -and (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 153 replay differs from branch source: $relative" }
+          }
+          Write-Host "Applied and verified Patch 153: $($patch153Paths.Count) paths; official bundle provenance, offline build tooling and v5 manifest validation match branch source."
+
           # Synthetic PE fixture proves import names cannot read past the
           # section's raw-data boundary into an overlay or following section.
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
@@ -2891,15 +2930,54 @@ jobs:
                 if ($fields.ContainsKey($key)) { throw "Duplicate CUDA build manifest field: $key" }
                 $fields[$key] = $line.Substring($separator + 1)
               }
-              foreach ($requiredField in @('format','engine','engine_commit','ggml_identity','mode','executable_sha256','plugin','plugin_sha256','engine_dlls','cuda_architectures','cuda_min_runtime','runtime_dlls')) {
+              foreach ($requiredField in @('format','engine','engine_commit','ggml_identity','mode','executable_sha256','plugin','plugin_sha256','engine_dlls','cuda_architectures','cuda_min_runtime','runtime_dlls','dynamic_dlls','runtime_closure')) {
                 if (-not $fields.ContainsKey($requiredField)) { throw "CUDA backend manifest is missing field '$requiredField': $sourceSidecar" }
               }
-              if ($fields['format'] -ne 'WhisperDesktop-CUDA-Backend-v4' -or
+              if ($fields['format'] -notin @('WhisperDesktop-CUDA-Backend-v4','WhisperDesktop-CUDA-Backend-v5') -or
                   $fields['engine'] -ne $cudaInput.Engine -or $fields['engine_commit'] -ne $cudaInput.Commit -or
                   $fields['ggml_identity'] -ne $cudaInput.Ggml -or $fields['mode'] -notin @('static','dynamic') -or
                   $fields['cuda_architectures'] -notmatch '(^|;)86(;|$)' -or
                   $fields['cuda_min_runtime'] -notmatch '^[0-9]+\.[0-9]+$' -or $fields['runtime_dlls'] -eq 'none') {
                 throw "CUDA artifact has an unsupported or incorrectly pinned backend manifest: $sourceSidecar"
+              }
+              if ($fields['format'] -eq 'WhisperDesktop-CUDA-Backend-v5') {
+                if ($cudaInput.Engine -ne 'transcribe.cpp' -or
+                    $fields['mode'] -ne 'dynamic' -or $fields['plugin'] -ne 'ggml-cuda.dll' -or
+                    $fields['cuda_architectures'] -ne '75;80;86;89;90' -or
+                    $fields['provenance'] -ne 'official-release' -or
+                    $fields['cuda_build_toolkit'] -ne '12.9.0' -or
+                    $fields['cuda_upstream_min_runtime'] -ne '12.1' -or
+                    $fields['bundle_sha256'] -ne '6478edc9fba3c0be3b7c8b53a657624175b61a10acbc3680ec4507f70f855246' -or
+                    $fields['bundle_size'] -ne '260549781' -or $fields['bundle_version'] -ne '0.6.0' -or
+                    $fields['bundle_header_hash'] -ne 'bbf5386cbd965136' -or
+                    $fields['bundle_asset'] -ne 'windows-x86_64-cuda' -or
+                    $fields['bundle_contract_lane'] -ne 'none') {
+                  throw 'Official transcribe.cpp CUDA release provenance is incomplete or does not match the pinned v0.6.0 bundle.'
+                }
+              } elseif (@('provenance','cuda_build_toolkit','cuda_upstream_min_runtime','bundle_sha256','bundle_size','bundle_version','bundle_header_hash','bundle_asset','bundle_contract_lane') | Where-Object { $fields.ContainsKey($_) }) {
+                throw 'Legacy CUDA manifest contains release provenance fields without the v5 format.'
+              }
+              $runtimeAllowlist = @($fields['runtime_dlls'].Split(';'))
+              if ($fields['runtime_closure'] -eq 'none' -or [string]::IsNullOrWhiteSpace($fields['runtime_closure'])) { throw 'CUDA runtime_closure must contain the generated dependency closure.' }
+              $runtimeClosure = @($fields['runtime_closure'].Split(';'))
+              foreach ($closureDll in $runtimeClosure) {
+                if ($runtimeAllowlist -notcontains $closureDll) { throw "Generated runtime closure contains a DLL outside runtime_dlls allowlist: $closureDll" }
+              }
+              if (-not (@('cudart64_12.dll','cublas64_12.dll','cublasLt64_12.dll') | Where-Object { $runtimeClosure -contains $_ })) {
+                throw 'Generated runtime closure does not reach cudart, cuBLAS or cuBLASLt.'
+              }
+              foreach ($requiredRuntimeDll in @('cudart64_12.dll','cublas64_12.dll','cublasLt64_12.dll')) {
+                if ($runtimeAllowlist -notcontains $requiredRuntimeDll) { throw "CUDA runtime allowlist must include $requiredRuntimeDll." }
+              }
+              $dynamicDependencies = if ($fields['dynamic_dlls'] -eq 'none') { @() } else { @($fields['dynamic_dlls'].Split(';')) }
+              foreach ($dynamicDll in $dynamicDependencies) {
+                if ($runtimeAllowlist -notcontains $dynamicDll) { throw "Explicit dynamic CUDA dependency is not in runtime_dlls allowlist: $dynamicDll" }
+                if ($runtimeClosure -notcontains $dynamicDll) { throw "Explicit dynamic CUDA dependency is missing from runtime_closure: $dynamicDll" }
+              }
+              $minimumRuntimeParts = $fields['cuda_min_runtime'].Split('.')
+              if ([int]$minimumRuntimeParts[0] -lt 12 -or
+                  ([int]$minimumRuntimeParts[0] -eq 12 -and [int]$minimumRuntimeParts[1] -lt 4)) {
+                throw "CUDA artifact requires an unsupported runtime version: $($fields['cuda_min_runtime'])"
               }
               if ((Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant() -ne $fields['executable_sha256']) {
                 throw "CUDA executable hash does not match its backend manifest: $candidate"
@@ -2923,6 +3001,7 @@ jobs:
                       $parts[0] -notmatch '(?i)\.dll$' -or $parts[1] -notmatch '^[0-9a-f]{64}$') { throw "Malformed CUDA engine companion entry: $entry" }
                   $companionPath = Join-Path $cudaInput.Source $parts[0]
                   if (-not (Test-Path -LiteralPath $companionPath -PathType Leaf) -or
+                      ((Get-Item -LiteralPath $companionPath -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or
                       (Get-FileHash -LiteralPath $companionPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $parts[1]) {
                     throw "CUDA engine companion is missing or does not match its build manifest: $companionPath"
                   }

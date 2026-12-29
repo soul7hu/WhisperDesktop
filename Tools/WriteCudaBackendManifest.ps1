@@ -7,8 +7,11 @@ param(
     [Parameter(Mandatory=$true)]
     [string] $SourceRoot,
 
-    [Parameter(Mandatory=$true)]
     [string] $BuildDirectory,
+
+    [string] $PrebuiltBuildInfo,
+
+    [string] $PrebuiltBundle,
 
     [Parameter(Mandatory=$true)]
     [string] $CudaArchitectures,
@@ -33,11 +36,13 @@ param(
     [string[]] $DynamicDlls = @()
 )
 
-# MinimumRuntimeVersion is build provenance: pass the CUDA major.minor used to
-# compile this executable. Do not copy the version from the machine that happens
-# to package it; the resolver uses this value to reject older runtime DLLs.
+# MinimumRuntimeVersion is the application's supported runtime floor. For a
+# locally compiled backend it must also match the CUDA build toolkit. For a
+# verified official prebuilt release, keep the build toolkit and upstream
+# runtime floor as separate provenance fields; do not pretend they are equal.
 
 $ErrorActionPreference = 'Stop'
+Import-Module Microsoft.PowerShell.Utility -Force
 Import-Module (Join-Path $PSScriptRoot 'CudaRuntimeVersion.psm1') -Force
 
 if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) {
@@ -51,7 +56,7 @@ if (((Get-Item -LiteralPath $runtimeRootPath).Attributes -band [IO.FileAttribute
     throw 'The selected CUDA runtime root must not be a reparse point.'
 }
 if ($MinimumRuntimeVersion -notmatch '^(?<major>[0-9]+)\.(?<minor>[0-9]+)$') {
-    throw 'MinimumRuntimeVersion must be a major.minor value recorded from the CUDA build toolchain (for example 12.4).'
+    throw 'MinimumRuntimeVersion must be the application runtime floor as a major.minor value (for example 12.4).'
 }
 $minimumMajor = [int]$Matches.major
 $minimumMinor = [int]$Matches.minor
@@ -83,10 +88,122 @@ if ([IO.Path]::GetFileName($manifestPath) -cne 'cuda-backend.manifest') {
     throw 'OutputPath must name cuda-backend.manifest.'
 }
 $sourceRootPath = (Resolve-Path -LiteralPath $SourceRoot).Path.TrimEnd('\')
-$buildDirectoryPath = (Resolve-Path -LiteralPath $BuildDirectory).Path.TrimEnd('\')
-if (-not (Test-Path -LiteralPath (Join-Path $buildDirectoryPath 'CMakeCache.txt') -PathType Leaf)) {
-    throw "CMakeCache.txt was not found in the declared CUDA build directory: $buildDirectoryPath"
+$engineCommit = if ($Engine -eq 'whisper.cpp') { '96ec4d9823e9d0211944172da35f9f29134af990' } else { 'fcdf11ce393741db1bf7a84c9d3b6d74c6684866' }
+$expectedGgmlTree = if ($Engine -eq 'whisper.cpp') { '95cd75075ba54801c6e80258f78719fa594fd18c' } else { 'ecd3d8ca0a60305f2be05597782071fdac5850eb' }
+$normalizeArchitectures = { param([string]$Value) @($Value -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Sort-Object -Unique) -join ';' }
+$CudaArchitectures = & $normalizeArchitectures $CudaArchitectures
+$isOfficialPrebuilt = -not [string]::IsNullOrWhiteSpace($PrebuiltBuildInfo)
+$provenanceFields = @{}
+if ($isOfficialPrebuilt) {
+    if ($Engine -ne 'transcribe.cpp') { throw 'Official prebuilt provenance is currently pinned only for transcribe.cpp v0.6.0.' }
+    if (-not [string]::IsNullOrWhiteSpace($BuildDirectory)) { throw 'Prebuilt provenance and a local CMake BuildDirectory cannot be combined.' }
+    if ([string]::IsNullOrWhiteSpace($PrebuiltBundle) -or -not (Test-Path -LiteralPath $PrebuiltBundle -PathType Leaf)) {
+        throw 'PrebuiltBundle must identify the already-present official native archive; downloads are not performed by this writer.'
+    }
+    $buildInfoPath = (Resolve-Path -LiteralPath $PrebuiltBuildInfo).Path
+    $bundlePath = (Resolve-Path -LiteralPath $PrebuiltBundle).Path
+    $buildInfo = Get-Content -LiteralPath $buildInfoPath -Raw | ConvertFrom-Json
+    $bundleItem = Get-Item -LiteralPath $bundlePath
+    $bundleHash = (Get-FileHash -LiteralPath $bundlePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $expectedBundleHash = '6478edc9fba3c0be3b7c8b53a657624175b61a10acbc3680ec4507f70f855246'
+    if ($bundleItem.Name -cne 'transcribe-native-0.6.0-windows-x86_64-cuda.tar.gz' -or
+        $bundleItem.Length -ne 260549781 -or $bundleHash -cne $expectedBundleHash) {
+        throw 'The prebuilt archive does not match the pinned official transcribe.cpp v0.6.0 Windows CUDA bundle.'
+    }
+    if ($buildInfo.engine -cne 'transcribe.cpp' -or $buildInfo.version -cne '0.6.0' -or
+        $buildInfo.source_commit -cne 'fcdf11ce393741db1bf7a84c9d3b6d74c6684866' -or
+        $buildInfo.ggml_tree -cne 'ecd3d8ca0a60305f2be05597782071fdac5850eb' -or
+        $buildInfo.ggml_upstream_commit -cne '2ca32666e16586ff4e8008b8c92f2e534b8e4f51' -or
+        $buildInfo.ggml_patch_count -ne 6 -or
+        $buildInfo.official_native_bundle -cne $bundleItem.Name -or
+        $buildInfo.official_native_bundle_sha256 -cne $expectedBundleHash -or
+        $buildInfo.official_native_bundle_size -ne 260549781 -or
+        $buildInfo.official_cuda_build_toolkit -cne '12.9.0' -or
+        $buildInfo.declared_cuda_runtime_minimum -cne '12.1' -or
+        $buildInfo.bundle_asset -cne 'windows-x86_64-cuda' -or
+        $buildInfo.official_contract.version -cne '0.6.0' -or
+        $buildInfo.official_contract.header_hash -cne 'bbf5386cbd965136' -or
+        $buildInfo.official_contract.lane -ne $null -or
+        [string]::Join(',', @($buildInfo.official_contract.backends)) -cne 'cuda,vulkan,cpu' -or
+        $buildInfo.cuda_runtime_dlls_bundled -ne $false -or
+        $buildInfo.model_weights_bundled -ne $false -or
+        $buildInfo.silero_vad_model_bundled -ne $false) {
+        throw 'The build-info provenance does not match the pinned official transcribe.cpp v0.6.0 CUDA bundle contract.'
+    }
+    $expectedArchitectures = '75;80;86;89;90'
+    $actualArchitectures = & $normalizeArchitectures ([string]::Join(';', @($buildInfo.cuda_architectures)))
+    if ($actualArchitectures -cne $expectedArchitectures -or $CudaArchitectures -cne $expectedArchitectures) {
+        throw "Official CUDA architecture provenance must be $expectedArchitectures; found build-info=$actualArchitectures requested=$CudaArchitectures."
+    }
+    if ($buildInfo.staged_backends -notcontains 'cuda' -or $buildInfo.staged_backends -notcontains 'cpu') {
+        throw 'The official native bundle build-info must identify the staged CPU and CUDA backends.'
+    }
+    $upstreamText = Get-Content -LiteralPath (Join-Path $sourceRootPath 'ggml\UPSTREAM') -Raw
+    if ($upstreamText -notmatch '(?m)^sha:\s+2ca32666e16586ff4e8008b8c92f2e534b8e4f51\s*$') {
+        throw 'The pinned transcribe.cpp source checkout has a different GGML upstream commit.'
+    }
+    $expectedGgmlPatches = @(
+        'patches/ggml/0001-fix-threadpool-oversubscription.patch',
+        'patches/ggml/0002-backend-reg-filter.patch',
+        'patches/ggml/0003-metal-mapped-buffer-null.patch',
+        'patches/ggml/0004-cpu-x86-score-os-xsave-check.patch',
+        'patches/ggml/0005-vulkan-keep-physical-devices.patch',
+        'patches/ggml/0006-dev-props-device-uuid.patch'
+    )
+    $actualGgmlPatches = @($upstreamText -split "`r?`n" | ForEach-Object {
+        if ($_ -match '^\s+(patches/.+\.patch)\s*$') { $Matches[1] }
+    })
+    if ($actualGgmlPatches.Count -ne $expectedGgmlPatches.Count -or
+        [string]::Join("`n", $actualGgmlPatches) -cne [string]::Join("`n", $expectedGgmlPatches)) {
+        throw 'The pinned transcribe.cpp GGML downstream patch list/order does not match the official bundle provenance.'
+    }
+    $expectedNativeDllHashes = @{
+        'transcribe.dll' = 'd9234957f00818c099453f0eb900de385fd12a236349ec602755703cbc82c50a'
+        'ggml.dll' = '83dd7e54f74daba793064e72e16773006fc6cdd06cdf65b722e92b5eac4b5583'
+        'ggml-base.dll' = 'd8f06a0a82bd0f899d42876c54aca52e1d794bb22bea2850e9d571c275313889'
+        'ggml-cpu.dll' = 'a0fabf134cb7d755534ae552f8cebd113c0f7a2947d8e5721e43db0b74eea09f'
+        'ggml-cuda.dll' = 'e2ec487def48f15f1993c8a562efdf588455f7f66a118538859949b5e0ef866b'
+    }
+    $expectedDlls = @('transcribe-cli.exe') + @($expectedNativeDllHashes.Keys)
+    foreach ($name in $expectedDlls) {
+        $path = Join-Path $applicationDirectory $name
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Official transcribe CUDA build is missing $name beside the executable." }
+        $expectedHash = $buildInfo.dll_sha256.PSObject.Properties[$name].Value
+        if ($expectedHash -notmatch '^[0-9a-f]{64}$' -or
+            (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expectedHash) {
+            throw "Official transcribe CUDA file does not match the exact build-info SHA-256: $name"
+        }
+        if ($expectedNativeDllHashes.ContainsKey($name) -and $expectedHash -cne $expectedNativeDllHashes[$name]) {
+            throw "Official transcribe CUDA DLL hash differs from the pinned v0.6.0 archive content: $name"
+        }
+    }
+    if ($executable -cne (Join-Path $applicationDirectory 'transcribe-cli.exe')) {
+        throw 'The official prebuilt manifest executable must be the pinned transcribe-cli.exe.'
+    }
+    $mode = 'dynamic'
+    $dynamicBackend = $true
+    $sharedBuild = $true
+    $backendDlOptionName = 'TRANSCRIBE_GGML_BACKEND_DL'
+    $Plugin = Join-Path $applicationDirectory 'ggml-cuda.dll'
+    $provenanceFields = @{
+        provenance = 'official-release'
+        cuda_build_toolkit = '12.9.0'
+        cuda_upstream_min_runtime = '12.1'
+        bundle_sha256 = $expectedBundleHash
+        bundle_size = '260549781'
+        bundle_version = '0.6.0'
+        bundle_header_hash = 'bbf5386cbd965136'
+        bundle_asset = 'windows-x86_64-cuda'
+        bundle_contract_lane = 'none'
+    }
 }
+else {
+    if (-not [string]::IsNullOrWhiteSpace($PrebuiltBundle)) { throw 'PrebuiltBundle requires PrebuiltBuildInfo and cannot be mixed with a local CMake build.' }
+    if ([string]::IsNullOrWhiteSpace($BuildDirectory)) { throw 'BuildDirectory is required for a locally compiled CUDA backend.' }
+    $buildDirectoryPath = (Resolve-Path -LiteralPath $BuildDirectory).Path.TrimEnd('\')
+    if (-not (Test-Path -LiteralPath (Join-Path $buildDirectoryPath 'CMakeCache.txt') -PathType Leaf)) {
+        throw "CMakeCache.txt was not found in the declared CUDA build directory: $buildDirectoryPath"
+    }
 if (-not $executable.StartsWith($buildDirectoryPath + '\', [StringComparison]::OrdinalIgnoreCase)) {
     throw 'The executable must be the exact build output inside the declared CMake build directory.'
 }
@@ -160,8 +277,8 @@ if ($Engine -eq 'transcribe.cpp') {
     }
 }
 $mode = if ($dynamicBackend) { 'dynamic' } else { 'static' }
-$engineCommit = if ($Engine -eq 'whisper.cpp') { '96ec4d9823e9d0211944172da35f9f29134af990' } else { 'fcdf11ce393741db1bf7a84c9d3b6d74c6684866' }
-$expectedGgmlTree = if ($Engine -eq 'whisper.cpp') { '95cd75075ba54801c6e80258f78719fa594fd18c' } else { 'ecd3d8ca0a60305f2be05597782071fdac5850eb' }
+}
+
 $actualCommit = (& git -C $sourceRootPath rev-parse HEAD 2>$null).Trim()
 if ($LASTEXITCODE -ne 0 -or $actualCommit -ne $engineCommit) { throw "Source checkout commit does not match pinned $Engine commit $engineCommit." }
 $actualGgmlTree = (& git -C $sourceRootPath rev-parse 'HEAD:ggml' 2>$null).Trim()
@@ -354,7 +471,7 @@ if ($coreClosure.Count -eq 0) { throw 'The executable/plugin import closure does
 $runtimeClosureNames = @($runtimeClosure | ForEach-Object { $_.ToLowerInvariant() } | Sort-Object -Unique)
 
 $manifest = @(
-    'format=WhisperDesktop-CUDA-Backend-v4'
+    $(if ($isOfficialPrebuilt) { 'format=WhisperDesktop-CUDA-Backend-v5' } else { 'format=WhisperDesktop-CUDA-Backend-v4' })
     "engine=$Engine"
     "engine_commit=$engineCommit"
     "ggml_identity=$ggmlIdentity"
@@ -368,18 +485,27 @@ $manifest = @(
     "runtime_dlls=$($runtimeDllNames -join ';')"
     "dynamic_dlls=$dynamicDllNames"
     "runtime_closure=$($runtimeClosureNames -join ';')"
-) -join "`n"
+)
+foreach ($key in @($provenanceFields.Keys | Sort-Object)) {
+    $manifest += "$key=$($provenanceFields[$key])"
+}
+$manifest = $manifest -join "`n"
 
 $outputDirectory = (Resolve-Path -LiteralPath (Split-Path -Parent $manifestPath)).Path.TrimEnd('\')
 if (-not $outputDirectory.Equals($applicationDirectory.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) {
     throw 'cuda-backend.manifest must be written beside the executable and its engine companion DLLs.'
 }
 
-if ((Test-Path -LiteralPath $manifestPath -PathType Leaf) -and
-    ((Get-Item -LiteralPath $manifestPath).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-    throw 'The existing CUDA backend manifest path is a reparse point.'
+if (Test-Path -LiteralPath $manifestPath) {
+    throw "Refusing to overwrite an existing CUDA backend manifest: $manifestPath"
 }
-[System.IO.File]::WriteAllText($manifestPath, $manifest + "`n", [System.Text.UTF8Encoding]::new($false))
+$manifestStream = [System.IO.File]::Open($manifestPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+try {
+    $manifestWriter = [System.IO.StreamWriter]::new($manifestStream, [System.Text.UTF8Encoding]::new($false))
+    try { $manifestWriter.Write($manifest + "`n") }
+    finally { $manifestWriter.Dispose() }
+}
+finally { if ($manifestStream) { $manifestStream.Dispose() } }
 Write-Host "Wrote pinned CUDA build identity: $manifestPath"
 Write-Host "Engine: $Engine ($engineCommit)"
 Write-Host "Backend: $mode; runtime DLL allowlist: $($runtimeNames -join ', '); dependency closure: $($runtimeClosureNames -join ', ')"

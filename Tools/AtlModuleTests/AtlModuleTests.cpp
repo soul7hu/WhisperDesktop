@@ -1015,7 +1015,6 @@ void testWavChunk( const TempDirectory& temp )
 		WhisperDesktop::JobWorkspace::cleanupCompletedWorkspace( changedDirectory );
 	}
 
-
 	void testChunkRestartLifecycle( const TempDirectory& temp )
 	{
 		using namespace WhisperDesktop;
@@ -1365,6 +1364,72 @@ void testWavChunk( const TempDirectory& temp )
 		CHECK( validateManifest( L"", CudaRuntimeResolver::transcribeCppBuildSpec() ) );
 		CHECK( buildIdentity.find( "transcribe.cpp@fcdf11ce393741db1bf7a84c9d3b6d74c6684866" ) == 0 );
 		CHECK( minimumRuntime.major == 12 && minimumRuntime.minor == 9 );
+			CHECK( writeFile( manifestPath, transcribeManifest + "bundle_version=0.6.0\n" ) );
+			CHECK( !validateManifest( L"", CudaRuntimeResolver::transcribeCppBuildSpec() ) );
+			const std::wstring officialPlugin = appDirectory + L"\\ggml-cuda.dll";
+			const std::wstring officialGgml = appDirectory + L"\\ggml.dll";
+			const std::wstring officialGgmlBase = appDirectory + L"\\ggml-base.dll";
+			const std::wstring officialGgmlCpu = appDirectory + L"\\ggml-cpu.dll";
+			const std::wstring officialTranscribe = appDirectory + L"\\transcribe.dll";
+			CHECK( writeFile( officialPlugin, "official transcribe cuda plugin fixture" ) );
+			CHECK( writeFile( officialGgml, "official transcribe ggml fixture" ) );
+			CHECK( writeFile( officialGgmlBase, "official transcribe ggml base fixture" ) );
+			CHECK( writeFile( officialGgmlCpu, "official transcribe ggml cpu fixture" ) );
+			CHECK( writeFile( officialTranscribe, "official transcribe API fixture" ) );
+			std::string officialPluginHash, officialGgmlHash, officialGgmlBaseHash, officialGgmlCpuHash, officialTranscribeHash;
+			CHECK( SUCCEEDED( WindowsFileHash::sha256File( officialPlugin, officialPluginHash ) ) );
+			CHECK( SUCCEEDED( WindowsFileHash::sha256File( officialGgml, officialGgmlHash ) ) );
+			CHECK( SUCCEEDED( WindowsFileHash::sha256File( officialGgmlBase, officialGgmlBaseHash ) ) );
+			CHECK( SUCCEEDED( WindowsFileHash::sha256File( officialGgmlCpu, officialGgmlCpuHash ) ) );
+			CHECK( SUCCEEDED( WindowsFileHash::sha256File( officialTranscribe, officialTranscribeHash ) ) );
+			const std::string officialReleaseManifest =
+				"format=WhisperDesktop-CUDA-Backend-v5\nengine=transcribe.cpp\n"
+				"engine_commit=fcdf11ce393741db1bf7a84c9d3b6d74c6684866\n"
+				"ggml_identity=tree:ecd3d8ca0a60305f2be05597782071fdac5850eb\n"
+				"cuda_min_runtime=12.4\ncuda_architectures=75;80;86;89;90\nmode=dynamic\n"
+				"executable_sha256=" + executableHash + "\nplugin=ggml-cuda.dll\nplugin_sha256=" + officialPluginHash +
+				"\nengine_dlls=ggml-base.dll:" + officialGgmlBaseHash + ";ggml-cpu.dll:" + officialGgmlCpuHash +
+					";ggml.dll:" + officialGgmlHash + ";transcribe.dll:" + officialTranscribeHash +
+				"\ndynamic_dlls=none\nruntime_closure=cudart64_12.dll;cublas64_12.dll;cublasLt64_12.dll\n"
+				"runtime_dlls=cudart64_12.dll;cublas64_12.dll;cublasLt64_12.dll\n"
+				"provenance=official-release\ncuda_build_toolkit=12.9.0\ncuda_upstream_min_runtime=12.1\n"
+				"bundle_sha256=6478edc9fba3c0be3b7c8b53a657624175b61a10acbc3680ec4507f70f855246\n"
+				"bundle_size=260549781\nbundle_version=0.6.0\nbundle_header_hash=bbf5386cbd965136\n"
+				"bundle_asset=windows-x86_64-cuda\nbundle_contract_lane=none\n";
+			CHECK( writeFile( manifestPath, officialReleaseManifest ) );
+			CHECK( validateManifest( officialPlugin, CudaRuntimeResolver::transcribeCppBuildSpec() ) );
+			CHECK( minimumRuntime.major == 12 && minimumRuntime.minor == 4 );
+			CHECK( buildIdentity.find( ";provenance=official-release;cuda-build-toolkit=12.9.0;cuda-upstream-min-runtime=12.1" ) != std::string::npos );
+			CHECK( buildIdentity.find( ";bundle-version=0.6.0;bundle-sha256=6478edc9fba3c0be3b7c8b53a657624175b61a10acbc3680ec4507f70f855246;bundle-size=260549781" ) != std::string::npos );
+			CHECK( buildIdentity.find( ";bundle-header-hash=bbf5386cbd965136;bundle-asset=windows-x86_64-cuda;bundle-contract-lane=none" ) != std::string::npos );
+			std::string staticOfficialManifest = officialReleaseManifest;
+			const std::size_t dynamicModeOffset = staticOfficialManifest.find( "mode=dynamic" );
+			CHECK( dynamicModeOffset != std::string::npos );
+			if( dynamicModeOffset != std::string::npos )
+				staticOfficialManifest.replace( dynamicModeOffset, std::strlen( "mode=dynamic" ), "mode=static" );
+			CHECK( writeFile( manifestPath, staticOfficialManifest ) );
+			CHECK( !validateManifest( officialPlugin, CudaRuntimeResolver::transcribeCppBuildSpec() ) );
+			std::string alteredArchitectureManifest = officialReleaseManifest;
+			const std::string pinnedArchitectures = "75;80;86;89;90";
+			const std::size_t architectureOffset = alteredArchitectureManifest.find( pinnedArchitectures );
+			CHECK( architectureOffset != std::string::npos );
+			if( architectureOffset != std::string::npos )
+				alteredArchitectureManifest.replace( architectureOffset, pinnedArchitectures.size(), "75;80;86;90" );
+			CHECK( writeFile( manifestPath, alteredArchitectureManifest ) );
+			CHECK( !validateManifest( officialPlugin, CudaRuntimeResolver::transcribeCppBuildSpec() ) );
+			std::string alteredOfficialManifest = officialReleaseManifest;
+			const std::string pinnedBundleHash = "6478edc9fba3c0be3b7c8b53a657624175b61a10acbc3680ec4507f70f855246";
+			const std::size_t bundleHashOffset = alteredOfficialManifest.find( pinnedBundleHash );
+			CHECK( bundleHashOffset != std::string::npos );
+			if( bundleHashOffset != std::string::npos )
+				alteredOfficialManifest.replace( bundleHashOffset, pinnedBundleHash.size(), std::string( 64, '0' ) );
+			CHECK( writeFile( manifestPath, alteredOfficialManifest ) );
+			CHECK( !validateManifest( officialPlugin, CudaRuntimeResolver::transcribeCppBuildSpec() ) );
+			DeleteFileW( officialPlugin.c_str() );
+			DeleteFileW( officialGgml.c_str() );
+			DeleteFileW( officialGgmlBase.c_str() );
+			DeleteFileW( officialGgmlCpu.c_str() );
+			DeleteFileW( officialTranscribe.c_str() );
 		CHECK( writeFile( manifestPath, dynamicManifest + "mode=static\n" ) );
 		CHECK( !validateManifest( dynamicPlugin, CudaRuntimeResolver::classicWhisperBuildSpec() ) );
 		CHECK( !CudaRuntimeResolver::parseMinimumRuntimeVersion( "12.3", minimumRuntime ) );

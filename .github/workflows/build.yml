@@ -336,7 +336,7 @@ jobs:
               foreach ($requiredField in @('format','engine','engine_commit','ggml_identity','mode','executable_sha256','plugin','plugin_sha256','engine_dlls','cuda_architectures','cuda_min_runtime','runtime_dlls','dynamic_dlls','runtime_closure')) {
                 if (-not $fields.ContainsKey($requiredField)) { throw "CUDA backend manifest is missing field '$requiredField': $sourceSidecar" }
               }
-              if ($fields['format'] -ne 'WhisperDesktop-CUDA-Backend-v4' -or
+              if ($fields['format'] -notin @('WhisperDesktop-CUDA-Backend-v4','WhisperDesktop-CUDA-Backend-v5') -or
                   $fields['engine'] -ne $cudaInput.Engine -or
                   $fields['engine_commit'] -ne $cudaInput.Commit -or
                   $fields['ggml_identity'] -ne $cudaInput.Ggml -or
@@ -345,6 +345,23 @@ jobs:
                   $fields['cuda_min_runtime'] -notmatch '^[0-9]+\.[0-9]+$' -or
                   $fields['runtime_dlls'] -eq 'none') {
                 throw "CUDA artifact has an unsupported or incorrectly pinned backend manifest: $sourceSidecar"
+              }
+              if ($fields['format'] -eq 'WhisperDesktop-CUDA-Backend-v5') {
+                if ($cudaInput.Engine -ne 'transcribe.cpp' -or
+                    $fields['mode'] -ne 'dynamic' -or $fields['plugin'] -ne 'ggml-cuda.dll' -or
+                    $fields['cuda_architectures'] -ne '75;80;86;89;90' -or
+                    $fields['provenance'] -ne 'official-release' -or
+                    $fields['cuda_build_toolkit'] -ne '12.9.0' -or
+                    $fields['cuda_upstream_min_runtime'] -ne '12.1' -or
+                    $fields['bundle_sha256'] -ne '6478edc9fba3c0be3b7c8b53a657624175b61a10acbc3680ec4507f70f855246' -or
+                    $fields['bundle_size'] -ne '260549781' -or $fields['bundle_version'] -ne '0.6.0' -or
+                    $fields['bundle_header_hash'] -ne 'bbf5386cbd965136' -or
+                    $fields['bundle_asset'] -ne 'windows-x86_64-cuda' -or
+                    $fields['bundle_contract_lane'] -ne 'none') {
+                  throw 'Official transcribe.cpp CUDA release provenance is incomplete or does not match the pinned v0.6.0 bundle.'
+                }
+              } elseif (@('provenance','cuda_build_toolkit','cuda_upstream_min_runtime','bundle_sha256','bundle_size','bundle_version','bundle_header_hash','bundle_asset','bundle_contract_lane') | Where-Object { $fields.ContainsKey($_) }) {
+                throw 'Legacy CUDA manifest contains release provenance fields without the v5 format.'
               }
               $runtimeAllowlist = @($fields['runtime_dlls'].Split(';'))
               if ($fields['runtime_closure'] -eq 'none' -or [string]::IsNullOrWhiteSpace($fields['runtime_closure'])) { throw 'CUDA runtime_closure must contain the generated dependency closure.' }
@@ -506,9 +523,26 @@ jobs:
               foreach ($requiredField in @('mode','plugin','plugin_sha256','runtime_dlls','dynamic_dlls','runtime_closure','cuda_min_runtime')) {
                 if (-not $fields.ContainsKey($requiredField)) { throw "Release ZIP CUDA manifest is missing required field: $requiredField" }
               }
-              if ($fields['format'] -ne 'WhisperDesktop-CUDA-Backend-v4' -or
+              if ($fields['format'] -notin @('WhisperDesktop-CUDA-Backend-v4','WhisperDesktop-CUDA-Backend-v5') -or
                   $fields['engine'] -ne $variant.Engine -or $fields['engine_commit'] -ne $variant.Commit -or
                   $fields['ggml_identity'] -ne $variant.Ggml -or $fields['cuda_architectures'] -notmatch '(^|;)86(;|$)') { throw "Release ZIP CUDA identity mismatch: $($variant.Manifest)" }
+              if ($fields['format'] -eq 'WhisperDesktop-CUDA-Backend-v5') {
+                if ($variant.Engine -ne 'transcribe.cpp' -or
+                    $fields['mode'] -ne 'dynamic' -or $fields['plugin'] -ne 'ggml-cuda.dll' -or
+                    $fields['cuda_architectures'] -ne '75;80;86;89;90' -or
+                    $fields['provenance'] -ne 'official-release' -or
+                    $fields['cuda_build_toolkit'] -ne '12.9.0' -or
+                    $fields['cuda_upstream_min_runtime'] -ne '12.1' -or
+                    $fields['bundle_sha256'] -ne '6478edc9fba3c0be3b7c8b53a657624175b61a10acbc3680ec4507f70f855246' -or
+                    $fields['bundle_size'] -ne '260549781' -or $fields['bundle_version'] -ne '0.6.0' -or
+                    $fields['bundle_header_hash'] -ne 'bbf5386cbd965136' -or
+                    $fields['bundle_asset'] -ne 'windows-x86_64-cuda' -or
+                    $fields['bundle_contract_lane'] -ne 'none') {
+                  throw 'Release ZIP official transcribe.cpp CUDA provenance does not match the pinned v0.6.0 bundle.'
+                }
+              } elseif (@('provenance','cuda_build_toolkit','cuda_upstream_min_runtime','bundle_sha256','bundle_size','bundle_version','bundle_header_hash','bundle_asset','bundle_contract_lane') | Where-Object { $fields.ContainsKey($_) }) {
+                throw 'Release ZIP legacy CUDA manifest contains unversioned release provenance fields.'
+              }
               if ((Get-ZipEntrySha256 $zip $variant.Executable) -ne $fields['executable_sha256']) {
                 throw "Release ZIP CUDA executable hash mismatch: $($variant.Executable)"
               }

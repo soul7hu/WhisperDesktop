@@ -644,9 +644,9 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			( attributes & FILE_ATTRIBUTE_REPARSE_POINT ) != 0;
 	}
 
-	// whisper.cpp's modern GGML builds may load ggml-cuda.dll dynamically, so
+	// Pinned GGML builds may load ggml-cuda.dll dynamically, so
 	// that DLL is not necessarily present in the executable's PE import table.
-	// Only accept the plugin beside the selected whisper.cpp executable; never
+	// Only accept the plugin beside the selected engine executable; never
 	// borrow a same-named plugin from the user's external llama.cpp runtime folder.
 	inline bool locateBundledBackendPlugin( const std::wstring& applicationDirectory,
 		std::wstring& pluginPath, std::wstring& reason )
@@ -715,9 +715,9 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		return true;
 	}
 
-	// This sidecar is generated beside the CUDA executable by the matching
-	// whisper.cpp build. Exact source-tree identity plus executable/plugin hashes
-	// prevent accidentally loading an unrelated llama.cpp GGML backend DLL.
+	// This sidecar is generated beside a pinned CUDA executable. Exact source-tree
+	// identity plus executable/plugin/companion hashes prevent accidentally loading
+	// an unrelated llama.cpp GGML backend DLL; v5 also pins official-release provenance.
 	inline bool validateBuildManifest( const std::wstring& executablePath,
 		const std::wstring& applicationDirectory, const std::wstring& pluginPath,
 		std::string& buildIdentity, std::vector<std::wstring>& runtimeAllowlist,
@@ -729,7 +729,7 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		std::string content;
 		if( !readBoundedTextFile( join( applicationDirectory, L"cuda-backend.manifest" ), content ) )
 		{
-			reason = L"The CUDA executable has no readable cuda-backend.manifest; its whisper.cpp/GGML backend ABI cannot be authenticated.";
+				reason = L"The CUDA executable has no readable cuda-backend.manifest; its pinned engine/GGML backend ABI cannot be authenticated.";
 			return false;
 		}
 		std::map<std::string, std::string> fields;
@@ -749,12 +749,12 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 				return false;
 			}
 		}
-		const auto get = [&]( const char* key ) -> const std::string*
+			const auto get = [&]( const char* key ) -> const std::string*
 		{
 			auto found = fields.find( key );
 			return found == fields.end() ? nullptr : &found->second;
 		};
-		const std::string* format = get( "format" );
+			const std::string* format = get( "format" );
 		const std::string* engine = get( "engine" );
 		const std::string* engineCommit = get( "engine_commit" );
 		const std::string* ggmlIdentity = get( "ggml_identity" );
@@ -768,7 +768,10 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			const std::string* engineDlls = get( "engine_dlls" );
 			const std::string* minimumRuntimeVersion = get( "cuda_min_runtime" );
 			const std::string* cudaArchitectureList = get( "cuda_architectures" );
-			if( format == nullptr || *format != "WhisperDesktop-CUDA-Backend-v4" ||
+			const bool officialReleaseManifest = format != nullptr &&
+				*format == "WhisperDesktop-CUDA-Backend-v5";
+			if( format == nullptr ||
+				( *format != "WhisperDesktop-CUDA-Backend-v4" && !officialReleaseManifest ) ||
 			engine == nullptr || *engine != buildSpec.engineName ||
 			engineCommit == nullptr || *engineCommit != buildSpec.engineCommit ||
 			ggmlIdentity == nullptr || *ggmlIdentity != buildSpec.ggmlIdentity ||
@@ -778,12 +781,49 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 				engineDlls == nullptr || minimumRuntimeVersion == nullptr || cudaArchitectureList == nullptr ||
 				!parseMinimumRuntimeVersion( *minimumRuntimeVersion, minimumRuntime ) )
 		{
-			reason = L"The CUDA backend manifest does not match the pinned whisper.cpp/GGML build identity.";
+				reason = L"The CUDA backend manifest does not match the pinned engine/GGML build identity.";
 			return false;
 		}
 			if( !parseCudaArchitectureList( *cudaArchitectureList, cudaArchitectures ) )
 			{
 				reason = L"The CUDA backend manifest contains an invalid CUDA architecture list.";
+				return false;
+			}
+			if( officialReleaseManifest )
+			{
+				const std::string* provenance = get( "provenance" );
+				const std::string* buildToolkit = get( "cuda_build_toolkit" );
+				const std::string* upstreamMinimum = get( "cuda_upstream_min_runtime" );
+				const std::string* bundleHash = get( "bundle_sha256" );
+				const std::string* bundleSize = get( "bundle_size" );
+				const std::string* bundleVersion = get( "bundle_version" );
+				const std::string* bundleHeaderHash = get( "bundle_header_hash" );
+				const std::string* bundleAsset = get( "bundle_asset" );
+				const std::string* bundleContractLane = get( "bundle_contract_lane" );
+				if( *engine != "transcribe.cpp" || *mode != "dynamic" || *pluginName != "ggml-cuda.dll" ||
+					*cudaArchitectureList != "75;80;86;89;90" ||
+					provenance == nullptr || *provenance != "official-release" ||
+					buildToolkit == nullptr || *buildToolkit != "12.9.0" ||
+					upstreamMinimum == nullptr || *upstreamMinimum != "12.1" ||
+					bundleHash == nullptr || *bundleHash != "6478edc9fba3c0be3b7c8b53a657624175b61a10acbc3680ec4507f70f855246" ||
+					bundleSize == nullptr || *bundleSize != "260549781" ||
+					bundleVersion == nullptr || *bundleVersion != "0.6.0" ||
+					bundleHeaderHash == nullptr || *bundleHeaderHash != "bbf5386cbd965136" ||
+					bundleAsset == nullptr || *bundleAsset != "windows-x86_64-cuda" ||
+					bundleContractLane == nullptr || *bundleContractLane != "none" ||
+					minimumRuntime.major < 12 || ( minimumRuntime.major == 12 && minimumRuntime.minor < 4 ) )
+				{
+					reason = L"The official transcribe.cpp CUDA release provenance is incomplete or does not match the pinned v0.6.0 native bundle.";
+					return false;
+				}
+			}
+			else if( get( "provenance" ) != nullptr || get( "bundle_sha256" ) != nullptr ||
+				get( "cuda_build_toolkit" ) != nullptr || get( "cuda_upstream_min_runtime" ) != nullptr ||
+				get( "bundle_size" ) != nullptr || get( "bundle_version" ) != nullptr ||
+				get( "bundle_header_hash" ) != nullptr || get( "bundle_asset" ) != nullptr ||
+				get( "bundle_contract_lane" ) != nullptr )
+			{
+				reason = L"The legacy CUDA backend manifest contains unversioned release-provenance fields.";
 				return false;
 			}
 			std::vector<std::pair<int, int>> requiredArchitectures;
@@ -1017,6 +1057,14 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 				";cuda-arch=" + *cudaArchitectureList + ";cuda-min-runtime=" + *minimumRuntimeVersion +
 				";runtime-allowlist=" + *runtimeDlls + ";dynamic-dlls=" + *dynamicDlls +
 				";runtime-closure=" + *runtimeClosureField;
+				if( officialReleaseManifest )
+				{
+					buildIdentity += ";provenance=official-release;cuda-build-toolkit=" + *get( "cuda_build_toolkit" ) +
+						";cuda-upstream-min-runtime=" + *get( "cuda_upstream_min_runtime" ) +
+						";bundle-version=" + *get( "bundle_version" ) + ";bundle-sha256=" + *get( "bundle_sha256" ) +
+						";bundle-size=" + *get( "bundle_size" ) + ";bundle-header-hash=" + *get( "bundle_header_hash" ) +
+						";bundle-asset=" + *get( "bundle_asset" ) + ";bundle-contract-lane=" + *get( "bundle_contract_lane" );
+				}
 		}
 		else
 		{
@@ -1029,6 +1077,14 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 				";mode=static;engine-dlls=" + *engineDlls + ";cuda-arch=" + *cudaArchitectureList +
 				";cuda-min-runtime=" + *minimumRuntimeVersion + ";runtime-allowlist=" + *runtimeDlls +
 				";dynamic-dlls=" + *dynamicDlls + ";runtime-closure=" + *runtimeClosureField;
+				if( officialReleaseManifest )
+				{
+					buildIdentity += ";provenance=official-release;cuda-build-toolkit=" + *get( "cuda_build_toolkit" ) +
+						";cuda-upstream-min-runtime=" + *get( "cuda_upstream_min_runtime" ) +
+						";bundle-version=" + *get( "bundle_version" ) + ";bundle-sha256=" + *get( "bundle_sha256" ) +
+						";bundle-size=" + *get( "bundle_size" ) + ";bundle-header-hash=" + *get( "bundle_header_hash" ) +
+						";bundle-asset=" + *get( "bundle_asset" ) + ";bundle-contract-lane=" + *get( "bundle_contract_lane" );
+				}
 		}
 		return true;
 	}

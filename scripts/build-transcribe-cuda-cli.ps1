@@ -2,19 +2,23 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$SourceRoot,
     [Parameter(Mandatory = $true)]
-    [string]$OutputRoot
+    [string]$OutputRoot,
+    [Parameter(Mandatory = $true)]
+    [string]$BundlePath,
+    [Parameter(Mandatory = $true)]
+    [string]$NativeRoot,
+    [string]$RuntimeRoot
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module Microsoft.PowerShell.Utility -Force
 Import-Module (Join-Path $PSScriptRoot '..\Tools\CudaRuntimeVersion.psm1') -Force
-if ($PSVersionTable.PSVersion.Major -lt 6) { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 }
 
 $expectedCommit = 'fcdf11ce393741db1bf7a84c9d3b6d74c6684866'
 $expectedGgmlTree = 'ecd3d8ca0a60305f2be05597782071fdac5850eb'
 $expectedGgmlUpstream = '2ca32666e16586ff4e8008b8c92f2e534b8e4f51'
 $expectedBundleSha256 = '6478edc9fba3c0be3b7c8b53a657624175b61a10acbc3680ec4507f70f855246'
 $expectedBundleSize = 260549781L
-$bundleUrl = 'https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe-native-0.6.0-windows-x86_64-cuda.tar.gz'
 
 function Invoke-CheckedTool {
     param([string]$FilePath, [string[]]$Arguments, [string]$Description)
@@ -87,38 +91,71 @@ if ($cudaPyproject -notmatch 'nvidia-cuda-runtime-cu12>=12\.1' -or $cudaPyprojec
 }
 if ($cudaPyproject -notmatch 'CMAKE_CUDA_ARCHITECTURES=75;80;86;89;90') { throw 'Pinned CUDA provider architecture list changed; expected SM 8.6 support.' }
 
-if (Test-Path -LiteralPath $OutputRoot) { throw "Refusing to overwrite existing output directory: $OutputRoot" }
-New-Item -ItemType Directory -Path $OutputRoot | Out-Null
-$bundlePath = Join-Path $env:RUNNER_TEMP 'transcribe-native-0.6.0-windows-x86_64-cuda.tar.gz'
-Invoke-WebRequest -Uri $bundleUrl -OutFile $bundlePath
-$bundleItem = Get-Item -LiteralPath $bundlePath
-$bundleHash = (Get-FileHash -LiteralPath $bundlePath -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($bundleItem.Length -ne $expectedBundleSize -or $bundleHash -ne $expectedBundleSha256) {
+if (-not (Test-Path -LiteralPath $BundlePath -PathType Leaf)) { throw "The already-downloaded native bundle is missing: $BundlePath" }
+$BundlePath = (Resolve-Path -LiteralPath $BundlePath).Path
+$bundleItem = Get-Item -LiteralPath $BundlePath
+if (($bundleItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+    throw 'The verified native bundle archive must be a regular file, not a reparse point.'
+}
+$bundleHash = (Get-FileHash -LiteralPath $BundlePath -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($bundleItem.Name -cne 'transcribe-native-0.6.0-windows-x86_64-cuda.tar.gz' -or
+    $bundleItem.Length -ne $expectedBundleSize -or $bundleHash -ne $expectedBundleSha256) {
     throw "Official CUDA native bundle identity mismatch (size=$($bundleItem.Length), sha256=$bundleHash)."
 }
-
-$bundleRoot = Join-Path $OutputRoot 'transcribe-cuda-cli-v0.6.0-win-x64'
-New-Item -ItemType Directory -Path $bundleRoot | Out-Null
-$members = @(
-    'transcribe-native-windows-x86_64-cuda/contract.json',
-    'transcribe-native-windows-x86_64-cuda/transcribe.dll',
-    'transcribe-native-windows-x86_64-cuda/ggml.dll',
-    'transcribe-native-windows-x86_64-cuda/ggml-base.dll',
-    'transcribe-native-windows-x86_64-cuda/ggml-cpu.dll',
-    'transcribe-native-windows-x86_64-cuda/ggml-cuda.dll',
-    'transcribe-native-windows-x86_64-cuda/licenses/LICENSE',
-    'transcribe-native-windows-x86_64-cuda/licenses/LICENSE-ggml',
-    'transcribe-native-windows-x86_64-cuda/licenses/LICENSE-miniz',
-    'transcribe-native-windows-x86_64-cuda/licenses/LICENSE-silero_vad'
-)
-Invoke-CheckedTool -FilePath 'tar.exe' -Arguments (@('-xzf', $bundlePath, '-C', $OutputRoot) + $members) -Description 'Extract official native CUDA bundle'
-$nativeRoot = Join-Path $OutputRoot 'transcribe-native-windows-x86_64-cuda'
+$NativeRoot = (Resolve-Path -LiteralPath $NativeRoot).Path
+if ((Split-Path -Leaf $NativeRoot) -cne 'transcribe-native-windows-x86_64-cuda') {
+    throw "NativeRoot must be the existing extracted transcribe-native-windows-x86_64-cuda folder: $NativeRoot"
+}
+$nativeRootItem = Get-Item -LiteralPath $NativeRoot -Force
+if (-not $nativeRootItem.PSIsContainer -or ($nativeRootItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+    throw 'NativeRoot must be an existing regular directory, not a reparse point.'
+}
+$outputPath = [IO.Path]::GetFullPath($OutputRoot)
+if (Test-Path -LiteralPath $outputPath) { throw "Refusing to overwrite existing build-intermediate directory: $outputPath" }
+$nativeRootPrefix = $NativeRoot.TrimEnd('\') + '\'
+if ($outputPath.Equals($NativeRoot, [StringComparison]::OrdinalIgnoreCase) -or
+    $outputPath.StartsWith($nativeRootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'OutputRoot must be separate from the existing native bundle directory.'
+}
+if (-not [IO.Path]::GetPathRoot($outputPath).Equals([IO.Path]::GetPathRoot($NativeRoot), [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'OutputRoot and NativeRoot must be on the same volume so new build outputs can be moved without copying.'
+}
+$nativeCliPath = Join-Path $NativeRoot 'transcribe-cli.exe'
+$nativeBuildInfoPath = Join-Path $NativeRoot 'build-info.json'
+foreach ($target in @($nativeCliPath, $nativeBuildInfoPath)) {
+    if (Test-Path -LiteralPath $target) { throw "Refusing to overwrite an existing native output: $target" }
+}
+# Never extract over the user's existing bundle. Validate the already-extracted
+# files against the pinned archive contents below; a mismatch is a hard failure.
+$nativeRoot = $NativeRoot
 foreach ($name in @('contract.json', 'transcribe.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu.dll', 'ggml-cuda.dll')) {
-    if (-not (Test-Path -LiteralPath (Join-Path $nativeRoot $name) -PathType Leaf)) { throw "Native bundle is missing $name." }
+    $nativePath = Join-Path $nativeRoot $name
+    if (-not (Test-Path -LiteralPath $nativePath -PathType Leaf)) { throw "Native bundle is missing $name." }
+    if (((Get-Item -LiteralPath $nativePath -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw "Native bundle file must not be a reparse point: $name"
+    }
+}
+$expectedNativeDllHashes = @{
+    'transcribe.dll' = 'd9234957f00818c099453f0eb900de385fd12a236349ec602755703cbc82c50a'
+    'ggml.dll' = '83dd7e54f74daba793064e72e16773006fc6cdd06cdf65b722e92b5eac4b5583'
+    'ggml-base.dll' = 'd8f06a0a82bd0f899d42876c54aca52e1d794bb22bea2850e9d571c275313889'
+    'ggml-cpu.dll' = 'a0fabf134cb7d755534ae552f8cebd113c0f7a2947d8e5721e43db0b74eea09f'
+    'ggml-cuda.dll' = 'e2ec487def48f15f1993c8a562efdf588455f7f66a118538859949b5e0ef866b'
+}
+foreach ($name in $expectedNativeDllHashes.Keys) {
+    $actualHash = (Get-FileHash -LiteralPath (Join-Path $nativeRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actualHash -cne $expectedNativeDllHashes[$name]) { throw "Extracted native DLL differs from the pinned v0.6.0 archive content: $name" }
+}
+$unexpectedBackendDlls = @(Get-ChildItem -LiteralPath $nativeRoot -Filter 'ggml-*.dll' -File | Where-Object {
+    $_.Name -notin @('ggml-base.dll', 'ggml-cpu.dll', 'ggml-cuda.dll')
+})
+if ($unexpectedBackendDlls.Count -ne 0) {
+    throw "The selected native folder contains an unapproved backend plugin: $($unexpectedBackendDlls.Name -join ', ')"
 }
 
 $contract = Get-Content -LiteralPath (Join-Path $nativeRoot 'contract.json') -Raw | ConvertFrom-Json
-if ($contract.version -ne '0.6.0' -or $contract.header_hash -ne 'bbf5386cbd965136' -or $contract.backends -notcontains 'cuda') {
+if ($contract.version -ne '0.6.0' -or $contract.header_hash -ne 'bbf5386cbd965136' -or
+    $null -ne $contract.lane -or [string]::Join(',', @($contract.backends)) -cne 'cuda,vulkan,cpu') {
     throw 'Native bundle contract does not match transcribe.cpp v0.6.0 CUDA.'
 }
 
@@ -127,14 +164,44 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class TranscribeBuildProbe {
+  [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] public static extern bool SetDllDirectoryW(string path);
   [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] public static extern IntPtr LoadLibraryW(string path);
   [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Ansi, ExactSpelling=true)] public static extern IntPtr GetProcAddress(IntPtr module, string name);
   [DllImport("kernel32.dll", SetLastError=true)] public static extern bool FreeLibrary(IntPtr module);
   [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate IntPtr GetString();
+  [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate int InitBackends();
+  [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate int DeviceCount();
 }
 '@
-$loaded = [TranscribeBuildProbe]::LoadLibraryW($module)
-if ($loaded -eq [IntPtr]::Zero) { throw "Could not load transcribe.dll: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())" }
+$oldPath = $env:PATH
+$runtimeDirectories = @()
+if (-not [string]::IsNullOrWhiteSpace($RuntimeRoot)) {
+    if (-not (Test-Path -LiteralPath $RuntimeRoot -PathType Container)) { throw "Existing CUDA runtime directory not found: $RuntimeRoot" }
+    if (((Get-Item -LiteralPath $RuntimeRoot -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw 'RuntimeRoot must be a regular directory, not a reparse point.'
+    }
+    $runtimeDlls = @{}
+    foreach ($name in @('cudart64_12.dll','cublas64_12.dll','cublasLt64_12.dll')) {
+        $matches = @(Get-ChildItem -LiteralPath $RuntimeRoot -Filter $name -File -Recurse -ErrorAction SilentlyContinue)
+        if ($matches.Count -ne 1) { throw "Expected exactly one existing $name under RuntimeRoot; found $($matches.Count)." }
+        if (($matches[0].Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw "CUDA runtime DLL must not be a reparse point: $($matches[0].FullName)"
+        }
+        $version = Get-CudaRuntimeVersionFromFile -Path $matches[0].FullName
+        if (-not (Test-CudaRuntimeVersionAtLeast -Actual $version -Required ([Version]'12.4'))) {
+            throw "Existing $name runtime $version is below the application minimum 12.4."
+        }
+        $runtimeDlls[$name] = $matches[0].FullName
+        $runtimeDirectories += $matches[0].DirectoryName
+    }
+}
+$runtimeDirectories = @($runtimeDirectories | Sort-Object -Unique)
+$loaded = [IntPtr]::Zero
+try {
+    $env:PATH = (@($nativeRoot) + $runtimeDirectories + @($oldPath)) -join ';'
+    [void][TranscribeBuildProbe]::SetDllDirectoryW($nativeRoot)
+    $loaded = [TranscribeBuildProbe]::LoadLibraryW($module)
+    if ($loaded -eq [IntPtr]::Zero) { throw "Could not load transcribe.dll: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())" }
 try {
     foreach ($entry in @(@('transcribe_version', [TranscribeBuildProbe+GetString]), @('transcribe_version_commit', [TranscribeBuildProbe+GetString]))) {
         $proc = [TranscribeBuildProbe]::GetProcAddress($loaded, $entry[0])
@@ -144,20 +211,37 @@ try {
         if ($entry[0] -eq 'transcribe_version' -and $value -ne '0.6.0') { throw "Native DLL reports unexpected version: $value" }
         if ($entry[0] -eq 'transcribe_version_commit' -and -not $expectedCommit.StartsWith($value, [StringComparison]::OrdinalIgnoreCase)) { throw "Native DLL reports unexpected source commit: $value" }
     }
+    if (-not [string]::IsNullOrWhiteSpace($RuntimeRoot)) {
+        $initProc = [TranscribeBuildProbe]::GetProcAddress($loaded, 'transcribe_init_backends_default')
+        $countProc = [TranscribeBuildProbe]::GetProcAddress($loaded, 'transcribe_device_count')
+        if ($initProc -eq [IntPtr]::Zero -or $countProc -eq [IntPtr]::Zero) { throw 'Native DLL is missing CUDA backend initialization/device-count exports.' }
+        $init = [Runtime.InteropServices.Marshal]::GetDelegateForFunctionPointer($initProc, [TranscribeBuildProbe+InitBackends])
+        $count = [Runtime.InteropServices.Marshal]::GetDelegateForFunctionPointer($countProc, [TranscribeBuildProbe+DeviceCount])
+        $initResult = $init.Invoke()
+        if ($initResult -ne 0) { throw "transcribe_init_backends_default failed: $initResult" }
+        $deviceCount = $count.Invoke()
+        if ($deviceCount -lt 2) { throw "Expected CPU plus at least one CUDA device; transcribe_device_count returned $deviceCount." }
+        Write-Host "Local CUDA runtime initialization succeeded; transcribe_device_count=$deviceCount."
+    }
 }
-finally { [void][TranscribeBuildProbe]::FreeLibrary($loaded) }
+finally { if ($loaded -ne [IntPtr]::Zero) { [void][TranscribeBuildProbe]::FreeLibrary($loaded) } }
+}
+finally {
+    [void][TranscribeBuildProbe]::SetDllDirectoryW($null)
+    $env:PATH = $oldPath
+}
 
 $cudaModule = Join-Path $nativeRoot 'ggml-cuda.dll'
-$imports = @(Get-CudaPeImports -Path $cudaModule | ForEach-Object { $_.DllName.ToLowerInvariant() })
+$imports = @(Get-CudaPeImports -Path $cudaModule | ForEach-Object { $_.Name.ToLowerInvariant() })
 foreach ($required in @('cudart64_12.dll', 'cublas64_12.dll', 'cublaslt64_12.dll', 'nvcuda.dll', 'ggml-base.dll')) {
     if ($imports -notcontains $required) { throw "CUDA plugin import closure is missing $required." }
 }
-$transcribeImports = @(Get-CudaPeImports -Path (Join-Path $nativeRoot 'transcribe.dll') | ForEach-Object { $_.DllName.ToLowerInvariant() })
+$transcribeImports = @(Get-CudaPeImports -Path (Join-Path $nativeRoot 'transcribe.dll') | ForEach-Object { $_.Name.ToLowerInvariant() })
 foreach ($required in @('ggml.dll', 'ggml-base.dll')) {
     if ($transcribeImports -notcontains $required) { throw "transcribe.dll import closure is missing $required." }
 }
 foreach ($name in @('ggml.dll', 'ggml-cpu.dll')) {
-    $companionImports = @(Get-CudaPeImports -Path (Join-Path $nativeRoot $name) | ForEach-Object { $_.DllName.ToLowerInvariant() })
+    $companionImports = @(Get-CudaPeImports -Path (Join-Path $nativeRoot $name) | ForEach-Object { $_.Name.ToLowerInvariant() })
     if ($companionImports -notcontains 'ggml-base.dll') { throw "$name import closure is missing ggml-base.dll." }
 }
 foreach ($name in @('transcribe.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu.dll', 'ggml-cuda.dll')) {
@@ -170,6 +254,8 @@ $libExe = (Get-Command lib.exe -ErrorAction Stop).Source
 $clExe = (Get-Command cl.exe -ErrorAction Stop).Source
 $linkExe = (Get-Command link.exe -ErrorAction Stop).Source
 $exports = @(Get-ExportNames -Dumpbin $dumpbin -DllPath (Join-Path $nativeRoot 'transcribe.dll'))
+New-Item -ItemType Directory -Path $outputPath | Out-Null
+$OutputRoot = $outputPath
 $defPath = Join-Path $OutputRoot 'transcribe.def'
 @('LIBRARY transcribe.dll', 'EXPORTS') + $exports | Set-Content -LiteralPath $defPath -Encoding ascii
 $importLib = Join-Path $OutputRoot 'transcribe.lib'
@@ -196,16 +282,18 @@ $compileArgs = @('/nologo', '/std:c++17', '/EHsc', '/O2', '/MD', '/W3', '/permis
 Invoke-CheckedTool -FilePath $clExe -Arguments $compileArgs -Description 'Compile pinned transcribe.cpp CLI sources'
 $objects = @(Get-ChildItem -LiteralPath $objectRoot -Filter '*.obj' -File | Sort-Object Name | ForEach-Object { $_.FullName })
 if ($objects.Count -ne $sources.Count) { throw "Expected $($sources.Count) CLI object files, found $($objects.Count)." }
-$cliPath = Join-Path $nativeRoot 'transcribe-cli.exe'
+$cliPath = Join-Path $OutputRoot 'transcribe-cli.exe'
+if (Test-Path -LiteralPath $cliPath) { throw "Refusing to overwrite an existing CLI build output: $cliPath" }
 $linkArgs = @('/nologo', '/MACHINE:X64', '/SUBSYSTEM:CONSOLE', '/INCREMENTAL:NO', '/OPT:REF', '/OPT:ICF', "/OUT:$cliPath") + $objects + @($importLib)
 Invoke-CheckedTool -FilePath $linkExe -Arguments $linkArgs -Description 'Link pinned transcribe.cpp CLI'
 if ((Get-PeMachine -Path $cliPath) -ne 0x8664) { throw 'Built transcribe-cli.exe is not x64.' }
-$cliImports = @(Get-CudaPeImports -Path $cliPath | ForEach-Object { $_.DllName.ToLowerInvariant() })
+$cliImports = @(Get-CudaPeImports -Path $cliPath | ForEach-Object { $_.Name.ToLowerInvariant() })
 if ($cliImports -notcontains 'transcribe.dll') { throw 'Built CLI does not import the exact transcribe.dll runtime.' }
 
 $smokeRoot = Join-Path $OutputRoot 'cli-smoke'
 New-Item -ItemType Directory -Path $smokeRoot | Out-Null
-foreach ($name in @('transcribe-cli.exe', 'transcribe.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu.dll')) {
+Copy-Item -LiteralPath $cliPath -Destination (Join-Path $smokeRoot 'transcribe-cli.exe')
+foreach ($name in @('transcribe.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu.dll')) {
     Copy-Item -LiteralPath (Join-Path $nativeRoot $name) -Destination (Join-Path $smokeRoot $name)
 }
 $oldPath = $env:PATH
@@ -229,7 +317,8 @@ if ($forbiddenFiles.Count -ne 0) { throw "Output unexpectedly contains prohibite
 $clVersion = (& $clExe /Bv 2>&1 | Select-String -Pattern 'Compiler Version' | Select-Object -First 1).Line
 $dllHashes = [ordered]@{}
 foreach ($name in @('transcribe.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu.dll', 'ggml-cuda.dll', 'transcribe-cli.exe')) {
-    $dllHashes[$name] = (Get-FileHash -LiteralPath (Join-Path $nativeRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant()
+    $hashPath = if ($name -ceq 'transcribe-cli.exe') { $cliPath } else { Join-Path $nativeRoot $name }
+    $dllHashes[$name] = (Get-FileHash -LiteralPath $hashPath -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 $buildInfo = [ordered]@{
     engine = 'transcribe.cpp'
@@ -240,6 +329,8 @@ $buildInfo = [ordered]@{
     ggml_patch_count = 6
     official_native_bundle = 'transcribe-native-0.6.0-windows-x86_64-cuda.tar.gz'
     official_native_bundle_sha256 = $bundleHash
+    official_native_bundle_size = $expectedBundleSize
+    bundle_asset = 'windows-x86_64-cuda'
     official_contract = $contract
     official_cuda_build_toolkit = '12.9.0'
     declared_cuda_runtime_minimum = '12.1'
@@ -252,13 +343,41 @@ $buildInfo = [ordered]@{
     model_weights_bundled = $false
     silero_vad_model_bundled = $false
 }
-$buildInfoPath = Join-Path $nativeRoot 'build-info.json'
-$buildInfo | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $buildInfoPath -Encoding utf8
+$buildInfoPath = Join-Path $OutputRoot 'build-info.json'
+$buildInfoJson = $buildInfo | ConvertTo-Json -Depth 12
+$buildInfoStream = [IO.File]::Open($buildInfoPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+try {
+    $buildInfoWriter = [IO.StreamWriter]::new($buildInfoStream, [Text.UTF8Encoding]::new($true))
+    try { $buildInfoWriter.WriteLine($buildInfoJson) }
+    finally { $buildInfoWriter.Dispose() }
+}
+finally { if ($buildInfoStream) { $buildInfoStream.Dispose() } }
 
-$zipPath = Join-Path $OutputRoot 'transcribe-cuda-cli-v0.6.0-win-x64.zip'
-Compress-Archive -Path (Join-Path $nativeRoot '*') -DestinationPath $zipPath -CompressionLevel Optimal
-$zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-Write-Host "Built exact-source transcribe.cpp CUDA CLI: $cliPath"
+# Publish only the two newly generated outputs, with create-new semantics. The
+# pre-existing archive and DLLs are never extracted, copied, moved or replaced.
+if ((Test-Path -LiteralPath $nativeCliPath) -or (Test-Path -LiteralPath $nativeBuildInfoPath)) {
+    throw 'A native CLI/build-info destination appeared during the build; refusing to overwrite it.'
+}
+[IO.File]::Move($cliPath, $nativeCliPath)
+try {
+    [IO.File]::Move($buildInfoPath, $nativeBuildInfoPath)
+}
+catch {
+    $publishError = $_.Exception.Message
+    try {
+        if ((Test-Path -LiteralPath $nativeCliPath -PathType Leaf) -and
+            (Get-FileHash -LiteralPath $nativeCliPath -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $dllHashes['transcribe-cli.exe']) {
+            [IO.File]::Delete($nativeCliPath)
+        }
+    }
+    catch {
+        throw "Could not publish build-info.json ($publishError); rollback of the newly created CLI also failed: $($_.Exception.Message)"
+    }
+    throw "Could not publish build-info.json; the newly created CLI output was rolled back: $publishError"
+}
+
+Write-Host "Built exact-source transcribe.cpp CUDA CLI: $nativeCliPath"
 Write-Host "Source=$sourceCommit GGML=$ggmlTree bundle=$bundleHash"
-Write-Host "CLI SHA256=$($dllHashes['transcribe-cli.exe']) ZIP SHA256=$zipHash"
+Write-Host "CLI SHA256=$($dllHashes['transcribe-cli.exe'])"
+Write-Host 'Used only the supplied local archive and existing extracted DLLs; no network access or archive re-extraction occurred.'
 Write-Host 'No CUDA Toolkit/runtime DLLs, model weights, or Silero VAD model were downloaded or bundled.'
