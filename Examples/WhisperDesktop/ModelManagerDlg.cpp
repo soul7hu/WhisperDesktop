@@ -440,7 +440,8 @@ void ModelManagerDlg::onRemove()
 	std::wstring directory, activePath(appState.source.path.GetString());
 	HRESULT hr = WhisperDesktop::WindowsModelStore::modelDirectory(directory);
 	if( SUCCEEDED(hr) )
-		hr = WhisperDesktop::WindowsModelStore::removeManagedFile(path, directory, activePath);
+		hr = WhisperDesktop::WindowsModelStore::removeManagedFile(path, directory, activePath,
+			local ? std::string_view(local->digest) : std::string_view(record->sha256));
 	if( FAILED(hr) )
 	{
 		reportError(m_hWnd, L"Unable to remove the exact managed model file. It may be active, replaced, or protected by another open handle.",

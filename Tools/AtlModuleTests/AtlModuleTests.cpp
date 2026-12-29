@@ -5486,8 +5486,11 @@ void testModelManagerFileSafety( const TempDirectory& temp )
 	CHECK( SUCCEEDED(WindowsModelImporter::verifyFile(firstRevision.path, handleDigest,
 		ModelCatalogue::FileFormat::ClassicGgml, verifiedBytes, &actualDigest)) );
 	CHECK( actualDigest == handleDigest );
-	CHECK( WindowsModelStore::removeManagedFile(firstRevision.path, temp.path, firstRevision.path) ==
+	CHECK( WindowsModelStore::removeManagedFile(firstRevision.path, temp.path, firstRevision.path, handleDigest) ==
 		HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED) );
+	const std::string wrongRemovalDigest(64, '0');
+	CHECK( FAILED(WindowsModelStore::removeManagedFile(secondRevision.path, temp.path, {}, wrongRemovalDigest)) );
+	CHECK( GetFileAttributesW(secondRevision.path.c_str()) != INVALID_FILE_ATTRIBUTES );
 	HANDLE protectedRevision = INVALID_HANDLE_VALUE;
 	CHECK( SUCCEEDED(WindowsFileHash::openRegularFileForRead(firstRevision.path, protectedRevision)) );
 	if( protectedRevision != INVALID_HANDLE_VALUE )
@@ -5495,15 +5498,15 @@ void testModelManagerFileSafety( const TempDirectory& temp )
 		const std::wstring replacementPath = temp.file(L"manager-replacement.bin");
 		CHECK( writeFile(replacementPath, nextBytes) );
 		CHECK( !MoveFileExW(replacementPath.c_str(), firstRevision.path.c_str(), MOVEFILE_REPLACE_EXISTING) );
-		CHECK( FAILED(WindowsModelStore::removeManagedFile(firstRevision.path, temp.path)) );
+		CHECK( FAILED(WindowsModelStore::removeManagedFile(firstRevision.path, temp.path, {}, handleDigest)) );
 		std::string protectedDigest;
 		CHECK( SUCCEEDED(WindowsFileHash::sha256FileHandle(protectedRevision, protectedDigest)) );
 		CHECK( protectedDigest == handleDigest );
 		CloseHandle(protectedRevision);
 	}
-	CHECK( SUCCEEDED(WindowsModelStore::removeManagedFile(firstRevision.path, temp.path)) );
+	CHECK( SUCCEEDED(WindowsModelStore::removeManagedFile(firstRevision.path, temp.path, {}, handleDigest)) );
 	CHECK( GetFileAttributesW(firstRevision.path.c_str()) == INVALID_FILE_ATTRIBUTES );
-	CHECK( SUCCEEDED(WindowsModelStore::removeManagedFile(secondRevision.path, temp.path)) );
+	CHECK( SUCCEEDED(WindowsModelStore::removeManagedFile(secondRevision.path, temp.path, {}, nextDigest)) );
 }
 
 int main( int argc, char** argv )

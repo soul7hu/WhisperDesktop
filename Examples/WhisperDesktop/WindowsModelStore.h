@@ -388,7 +388,7 @@ namespace WhisperDesktop::WindowsModelStore
 	}
 
 	inline HRESULT removeManagedFile( const std::wstring& path, const std::wstring& directory,
-		const std::wstring& activeModelPath = {} ) noexcept
+		const std::wstring& activeModelPath = {}, std::string_view expectedDigest = {} ) noexcept
 	{
 		if( path.empty() || directory.empty() ) return E_INVALIDARG;
 		if( !activeModelPath.empty() && samePath(path, activeModelPath) ) return HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED);
@@ -402,7 +402,10 @@ namespace WhisperDesktop::WindowsModelStore
 			full[root.size()] != L'\\' ) return HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED);
 		const std::size_t slash = full.find_last_of(L'\\');
 		if( slash == std::wstring::npos || !samePath(full.substr(0, slash), root) ) return HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED);
-		HANDLE file = CreateFileW(path.c_str(), DELETE | FILE_READ_ATTRIBUTES, FILE_SHARE_READ, nullptr,
+		if( !expectedDigest.empty() && ((expectedDigest.size() != 12 && expectedDigest.size() != 64) ||
+			!ModelCatalogue::isHex(expectedDigest, expectedDigest.size())) )
+			return E_INVALIDARG;
+		HANDLE file = CreateFileW(path.c_str(), GENERIC_READ | DELETE | FILE_READ_ATTRIBUTES, FILE_SHARE_READ, nullptr,
 			OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
 		if( file == INVALID_HANDLE_VALUE ) return lastError();
 		Guard fileGuard{file};
@@ -410,6 +413,15 @@ namespace WhisperDesktop::WindowsModelStore
 		if( !GetFileInformationByHandle(file, &info) ||
 			(info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0 )
 			return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+		if( !expectedDigest.empty() )
+		{
+			std::string actualDigest;
+			hr = WindowsFileHash::sha256FileHandle(file, actualDigest);
+			if( FAILED(hr) ) return hr;
+			if( !ModelCatalogue::equalsHexNoCase(expectedDigest,
+				std::string_view(actualDigest).substr(0, expectedDigest.size())) )
+				return HRESULT_FROM_WIN32(ERROR_CRC);
+		}
 		if( !activeModelPath.empty() && samePath(path, activeModelPath) ) return HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED);
 		FILE_DISPOSITION_INFO disposition{};
 		disposition.DeleteFile = TRUE;
