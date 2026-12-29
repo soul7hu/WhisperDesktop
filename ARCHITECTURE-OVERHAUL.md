@@ -1,3 +1,58 @@
+## Model Manager lifecycle implementation — 2026-12-29 (hosted validation in progress)
+
+**Authoritative branch:** `test/reliability-patches`
+**Code checkpoint:** `314e9743aaa797c4a6a091315c26f7eb21dffa0a` (cumulative, non-force-pushed ancestry)
+**Scope:** Model Manager version inventory, local update transaction, load-boundary integrity, active-safe removal and regression coverage. This work does not download models or CUDA artifacts and does not add an engine.
+
+### Implemented and pushed
+
+- `877e0df29c980ef89f6e6104063cb22a4b23d31f` — full-SHA catalogue filenames for new revisions; legacy 12-hex filename recognition; staged catalogue-revision installation; size/format/full-SHA validation; cancellation cleanup; previous-version preservation; managed-directory checks; handle-based deletion primitives.
+- `4aff0de464e6dbbc288ba96b3d667e2c9b3ffbcf` — WTL Model Manager integration, older-revision inventory and use/removal path; local-file Update action; LoadModelDlg digest handoff; ATL regression additions.
+- `e99a42a7e522df2047d020a064ae9119ee3d5095` — load selection validation ordering and UI/update message corrections.
+- `c6def520c91ec89b6309b06c0513733acf0f66dc` — portable catalogue filename compatibility tests and restoration of the workflow-enforced local-only UI explanation.
+- `df5dce548d17a3876e766a414f54286e46d66537` — atomic publication by renaming the verified open staging-file handle; import publication uses the same no-replace handle-based path; the model file and managed directory remain locked across the verify-to-load boundary.
+- `314e9743aaa797c4a6a091315c26f7eb21dffa0a` — managed-directory share-mode correction and verification ordering so staged child creation works while directory rename/reparse replacement remains blocked.
+
+Changed files across this slice:
+`Examples/WhisperDesktop/ModelCatalogue.h`,
+`Examples/WhisperDesktop/WindowsModelStore.h`,
+`Examples/WhisperDesktop/WindowsModelImporter.h`,
+`Examples/WhisperDesktop/ModelManagerDlg.h`,
+`Examples/WhisperDesktop/ModelManagerDlg.cpp`,
+`Examples/WhisperDesktop/LoadModelDlg.h`,
+`Examples/WhisperDesktop/LoadModelDlg.cpp`,
+`Examples/WhisperDesktop/WhisperDesktop.rc`,
+`Examples/WhisperDesktop/Resource.h`,
+`Tools/AtlModuleTests/AtlModuleTests.cpp`,
+`Tools/PortableTests/ManagementLayerTests.cpp`.
+
+### Lifecycle and compatibility rules
+
+- New catalogue-managed files use the full 64-hex SHA-256 in their leaf name. Existing 12-hex managed names remain recognized and are verified against their stored digest prefix; current catalogue use still verifies the exact pinned full digest.
+- Older managed revisions are surfaced by model ID and file format. Their actual full SHA-256 is computed when verified/selected.
+- Update is explicitly **local-file only**: the user selects a candidate file; the app stages a copy, validates size, extension/magic and the full pinned catalogue SHA-256, then publishes a distinct new file without replacement. No model download is started by this action.
+- Failed or cancelled staging removes only the temporary file. The previous working revision is never overwritten or removed. After a successful update, older revisions remain available for Verify and Use as rollback.
+- Import remains copy-based: original source is preserved; temporary cleanup, create-new semantics and duplicate recognition remain.
+- Verification and removal hold validated managed-directory handles. Publication renames the already-verified open file handle without a path-based close/rename gap. Removal applies disposition to the exact opened file handle and refuses the active model.
+- Model Manager returns the full verified digest to LoadModelDlg. LoadModelDlg re-hashes the opened file and holds the file plus managed-directory handles through `Whisper::loadModel`, blocking replacement between verification and use.
+- Settings persistence and engine selection policy are unchanged. The product remains Built-in Whisper, classic whisper.cpp Vulkan and transcribe.cpp/GGUF Vulkan; no weights or unrelated engines are bundled.
+
+### Hosted validation status at this checkpoint
+
+- Build Examples #669 (`52639924716`, SHA `877e0df`): Windows application build step passed; portable management test failed because it still asserted the old 12-hex generated filename. Fixed by updating the compatibility test to assert full-SHA naming and legacy recognition.
+- Build Examples #670 (`52640637497`, SHA `4aff0de`) and #671 (`52640761340`, SHA `e99a42a`): local-only Model Manager contract failed because the explanatory label was removed during UI layout integration. Restored the required local-only explanation and adjusted button placement.
+- Reliability #1022 (`52639924719`), #1023 (`52640637467`) and #1024 (`52640761239`) include the same early portable filename expectation failure; the expectation was corrected in `c6def520`.
+- Build Examples #672 (`52640862317`, SHA `c6def520`), Reliability #1025 (`52640862316`, SHA `c6def520`), Build Examples #673 (`52640966998`, SHA `df5dce54`), Reliability #1026 (`52640967007`, SHA `df5dce54`), Build Examples #674 (`52641048137`, SHA `314e9743`) and Reliability #1027 (`52641048142`, SHA `314e9743`) were still running at this documentation checkpoint. Reliability #1025's ASan/UBSan job `162902023709` had passed; its Windows x64 job `162902024148` was still running.
+- The Windows ATL tests for staged update success/failure/cancellation, prior-version retention, full/legacy revision recognition, active-path removal and replacement blocking are added but remain **pending hosted execution** until the Windows jobs complete.
+
+### Acceptance still pending
+
+- Hosted Windows builds and ATL tests must complete successfully on the latest cumulative branch head; inspect individual job steps/logs and rerun after any failure.
+- Local RTX 3050 Ti CUDA inference remains a separate, pending workstation acceptance test. Hosted CUDA package/dependency validation is not evidence of real GPU inference.
+- Existing CUDA artifacts from run #12 remain hosted and unchanged. No CUDA or model artifact has been downloaded to the user's PC.
+
+---
+
 ## CUDA latest-source rebuild result — 2026-12-29 (run #12 complete)
 
 - External Windows CUDA run #12: `52620524727`, exact source SHA `932ffc81fbfcb6f9e60572a656b8cbac0b0ed383`.
