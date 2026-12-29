@@ -3817,6 +3817,8 @@ void testHeadlessTranscriptionJobExecution()
 		{ ++calls; if( beforeReturn ) beforeReturn(); return result; }
 		std::int32_t runVulkan( const EngineInvocation& ) override
 		{ ++calls; if( beforeReturn ) beforeReturn(); return result; }
+		std::int32_t runCuda( const EngineInvocation& ) override
+		{ ++calls; if( beforeReturn ) beforeReturn(); return result; }
 		std::int32_t prepareBuiltinFallback() override { return S_OK; }
 		std::size_t outputUnits() const noexcept override { return 1; }
 	};
