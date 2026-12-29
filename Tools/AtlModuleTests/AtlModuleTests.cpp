@@ -5439,7 +5439,9 @@ void testModelManagerFileSafety( const TempDirectory& temp )
 	const auto firstRevision = WindowsModelStore::installCatalogueRevisionFromFileToDirectory(
 		smallRecord, modelPath, temp.path, CancellationToken() );
 	CHECK( firstRevision.status == WindowsModelStore::InstallStatus::Installed );
-	CHECK( firstRevision.error == S_OK && firstRevision.path.find(handleDigest) != std::wstring::npos );
+	std::wstring wideHandleDigest;
+	CHECK( WindowsModelStore::toWideUtf8(handleDigest, wideHandleDigest) );
+	CHECK( firstRevision.error == S_OK && firstRevision.path.find(wideHandleDigest) != std::wstring::npos );
 	std::string firstRevisionBytes;
 	CHECK( readFile(firstRevision.path, firstRevisionBytes) && firstRevisionBytes == bytes );
 
