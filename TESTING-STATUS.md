@@ -3,7 +3,7 @@
 Last reconciled: 2026-12-29 — remote HEAD `5ccc9b44d58134bcf476a06149ef67384f8ca156`; Patch 153/154 and subsequent source-only corrections are published; CUDA inference remains unaccepted.
 Repository: soul7hu/WhisperDesktop
 Branch: test/reliability-patches
-Current ancestry: Patch 152 `39348e115d75570fa09b79fb5f1b2cc1b2e60df5` → Patch 153 `b7af590463cbeb5cda5ef4e0321dbf25a4df6e67` → Patch 154 `42b3b753b46700acbc5240f8eeae5de8bb3b066d` → exact NativeRoot DLL-set validation `c43921ca15ef2af6c2f69a49d0fc8a7283797449` → external-only app package corrections `276354aed6239ad2525f25628640ed7e711c3296`, `88b23faa17b739a8d01095e3def2fa6617bb7810`, `5ccc9b44d58134bcf476a06149ef67384f8ca156`.
+Current ancestry: Patch 152 `39348e115d75570fa09b79fb5f1b2cc1b2e60df5` → Patch 153 `b7af590463cbeb5cda5ef4e0321dbf25a4df6e67` → Patch 154 `42b3b753b46700acbc5240f8eeae5de8bb3b066d` → exact NativeRoot DLL-set validation `c43921ca15ef2af6c2f69a49d0fc8a7283797449` → external-only app package corrections `276354aed6239ad2525f25628640ed7e711c3296`, `88b23faa17b739a8d01095e3def2fa6617bb7810`, `5ccc9b44d58134bcf476a06149ef67384f8ca156`, `c16f78959cf687aa5bd0934a8c68665c2aadd9ac`.
 No Actions workflow was triggered for these new commits. The new DLL-set PowerShell tests and release ZIP verifier changes are source-reviewed but not executed. No CI artifacts or binaries were downloaded.
 
 ## User-confirmed CUDA deployment rule
@@ -15,7 +15,7 @@ Do not bundle CUDA executables, `ggml-cuda.dll`, GGML/transcribe native companio
 - `c43921ca15ef2af6c2f69a49d0fc8a7283797449`: shared exact NativeRoot DLL-set validator, invoked by the offline transcribe CUDA CLI builder and official-prebuilt manifest writer. It rejects unexpected DLL basenames, nested DLLs and reparse points. Added negative tests for the expected set, unexpected helper DLL, nested Vulkan plugin and missing required DLL.
 - `276354aed6239ad2525f25628640ed7e711c3296`: removed CUDA executable/plugin/companion DLL staging into app package and removed optional CUDA ZIP payload handling.
 - `88b23faa17b739a8d01095e3def2fa6617bb7810`: corrected release ZIP entry path normalization.
-- `5ccc9b44d58134bcf476a06149ef67384f8ca156`: release ZIP now rejects all GGML/transcribe native DLLs in addition to CUDA runtime/driver DLLs and CUDA payload directories.
+- `5ccc9b44d58134bcf476a06149ef67384f8ca156`: release ZIP now rejects all GGML/transcribe native DLLs and CUDA payload directories; `c16f789` extends the denylist to cuDNN, cuFFT, cuRAND, cuSOLVER, cuSPARSE, NPP, NVRTC, NVJitLink, NVTX, NVJPEG, NVBLAS and related CUDA DLL families.
 
 ## Workflow safety
 

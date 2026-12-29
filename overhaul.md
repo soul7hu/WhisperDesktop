@@ -4,7 +4,7 @@
 
 Repository: `soul7hu/WhisperDesktop`  
 Branch: `test/reliability-patches`  
-Verified remote HEAD: `5ccc9b44d58134bcf476a06149ef67384f8ca156`.
+Source base reconciled before the four-document update: `5ccc9b44d58134bcf476a06149ef67384f8ca156`; the handoff reconciliation was published in `be1eb8a99b46ba4c80fdaa59ac64fe9df1de7ba4`. The subsequent CUDA-DLL denylist extension is `c16f78959cf687aa5bd0934a8c68665c2aadd9ac`.
 
 The published ancestry after Patch 152 is cumulative and fast-forward only:
 - Patch 153: `b7af590463cbeb5cda5ef4e0321dbf25a4df6e67`.
