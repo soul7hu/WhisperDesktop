@@ -1485,3 +1485,14 @@ Next safe refactor: extract an engine-neutral external execution result contract
 
 
 **Handoff reconciliation:** this documentation refresh is committed at `b2340cfca624e39eff4cd079cb1a6548cc7f8061`; this is the verified branch HEAD. The source implementation is in commits `29098a58` (external identity/locator and config), `bc92d9cf` (probe and execution routing), `ec8f92ef` (settings UI), `e1211b18`/`e688cada` (identity and resource-ID corrections), `78899b3b` (portable locator/readiness tests), and `de0bd4d3` (dialog layout/probe comment). These changes are source-reviewed only; no compilation or tests have run.
+
+
+## 2026-12-29 — Unintended Build Examples workflow trigger (incident record)
+
+The source commits in this continuation were pushed without the repository's required `[skip ci]` suffix. This was an operator mistake; Build Examples push workflows were unintentionally triggered. No further source pushes should be made until these runs settle, and future documentation-only commits must also use `[skip ci]`.
+
+- Runs `52480974694` (HEAD `29098a58`), `52481038061` (HEAD `bc92d9cf`), and `52481173345` (HEAD `ec8f92ef`) failed in the application compile on the two CUDA identity static assertions: the assertions had been changed to expect `External` before the identity mapping itself was corrected. The mapping was corrected in `e1211b18`.
+- Run `52481266492` (HEAD `e688cada`) compiled the app but its portable `EngineManifestTests.cpp` failed six assertions because the test still expected bundled app-relative CUDA paths and `Availability::Bundled`. Those test expectations were updated in `78899b3b`; that later run was still in progress at the last status check.
+- Runs `52481238847` (`e1211b18`), `52481371804` (`78899b3b`), and `52481456941` (`de0bd4d3`) were still in progress at the last status check. No conclusion is claimed for them.
+- The Build Examples jobs restored the WebView2 native SDK through NuGet and downloaded the ONNX Runtime SDK. The offline/private Silero VAD policy step passed; no model download was observed. The workflow had not reached package/artifact upload in the inspected jobs.
+- No cancellation action was available through the connected GitHub tools. This incident is separate from the actual CUDA engine/runtime validation, which remains untested.
