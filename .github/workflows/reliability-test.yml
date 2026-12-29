@@ -2103,8 +2103,10 @@ jobs:
           foreach ($relative in $patch151Paths) {
             $replayedPath = Join-Path $buildDir $relative
             $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
-            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
-                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+            $replayedExists = Test-Path -LiteralPath $replayedPath -PathType Leaf
+            $sourceExists = Test-Path -LiteralPath $sourcePath -PathType Leaf
+            if ($replayedExists -ne $sourceExists) { $patch151Covered = $false; break }
+            if ($sourceExists -and (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
                 (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { $patch151Covered = $false; break }
           }
           if (-not $patch151Covered) {
@@ -2120,10 +2122,12 @@ jobs:
           foreach ($relative in $patch151Paths) {
             $replayedPath = Join-Path $buildDir $relative
             $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
-            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
-                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+            $replayedExists = Test-Path -LiteralPath $replayedPath -PathType Leaf
+            $sourceExists = Test-Path -LiteralPath $sourcePath -PathType Leaf
+            if ($replayedExists -ne $sourceExists) { throw "Patch 151 replay existence differs from branch source: $relative" }
+            if ($sourceExists -and (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
                 (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 151 replay differs from branch source: $relative" }
-          }
+          }}
           Write-Host "Applied and verified Patch 151: $($patch151Paths.Count) paths; exact-source CUDA CLI build workflow is isolated from CUDA Toolkit, runtime DLL and Silero downloads."
 
           # Patch 152 corrects the exact GGML upstream/patch provenance parser for the pinned source format.
@@ -2138,10 +2142,12 @@ jobs:
           foreach ($relative in $patch152Paths) {
             $replayedPath = Join-Path $buildDir $relative
             $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
-            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
-                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+            $replayedExists = Test-Path -LiteralPath $replayedPath -PathType Leaf
+            $sourceExists = Test-Path -LiteralPath $sourcePath -PathType Leaf
+            if ($replayedExists -ne $sourceExists) { $patch152Covered = $false; break }
+            if ($sourceExists -and (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
                 (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { $patch152Covered = $false; break }
-          }
+          }}
           if (-not $patch152Covered) {
             $generatedPatch152 = Join-Path $env:RUNNER_TEMP 'patch152-generated.patch'
             $generationReport152 = Join-Path $evidenceDir 'patch152-generation-report.json'
@@ -2155,10 +2161,12 @@ jobs:
           foreach ($relative in $patch152Paths) {
             $replayedPath = Join-Path $buildDir $relative
             $sourcePath = Join-Path $env:GITHUB_WORKSPACE $relative
-            if (-not (Test-Path -LiteralPath $replayedPath -PathType Leaf) -or
-                (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
+            $replayedExists = Test-Path -LiteralPath $replayedPath -PathType Leaf
+            $sourceExists = Test-Path -LiteralPath $sourcePath -PathType Leaf
+            if ($replayedExists -ne $sourceExists) { throw "Patch 152 replay existence differs from branch source: $relative" }
+            if ($sourceExists -and (Get-FileHash -LiteralPath $replayedPath -Algorithm SHA256).Hash -ne
                 (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 152 replay differs from branch source: $relative" }
-          }
+          }}
           Write-Host "Applied and verified Patch 152: $($patch152Paths.Count) paths; GGML upstream SHA and six downstream patches match the pinned source metadata."
 
           # Patch 153 adds offline official-release CUDA provenance and removes the network-fetching CLI workflow.
