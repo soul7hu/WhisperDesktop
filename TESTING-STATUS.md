@@ -17,6 +17,10 @@ Do not bundle CUDA executables, `ggml-cuda.dll`, GGML/transcribe native companio
 - `88b23faa17b739a8d01095e3def2fa6617bb7810`: corrected release ZIP entry path normalization.
 - `5ccc9b44d58134bcf476a06149ef67384f8ca156`: release ZIP now rejects all GGML/transcribe native DLLs and CUDA payload directories; `c16f789` extends the denylist to cuDNN, cuFFT, cuRAND, cuSOLVER, cuSPARSE, NPP, NVRTC, NVJitLink, NVTX, NVJPEG, NVBLAS and related CUDA DLL families.
 
+## External CUDA engine-root integration remains pending
+
+The existing CUDA options dialog stores `cudaToolkitRoot` and uses it only for runtime DLL discovery. `TranscribeDlg::findCudaEngine` and `findTranscribeCudaEngine` still search the application directory, and `EngineBinaryIdentity` still points at packaged CUDA subdirectories. Thus the no-CUDA-payload release policy is now enforced, but external executable discovery is not yet connected. The next implementation must add an external engine-root contract and update the locator, runtime probe, UI/settings, manifest verification, builders and tests as one slice.
+
 ## Workflow safety
 
 No workflow was run for these commits; they include `[skip ci]`. Build Examples has package/dependency restoration and the Reliability workflow retains a Silero VAD download path. Do not trigger either until all download paths are reconciled with the user's no-download restriction. Historical run #628 on Patch 152 remains a successful older-SHA build, not validation of these changes. The pinned transcribe CUDA CLI run #2 failed before compile because nested PowerShell did not recognize `Get-FileHash`; do not reinterpret that as a compiler or inference failure.
