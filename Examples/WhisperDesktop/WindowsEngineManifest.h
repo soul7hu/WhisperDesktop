@@ -24,6 +24,12 @@ namespace WhisperDesktop::WindowsEngineManifest
 		reason.clear();
 		try
 		{
+			const bool cudaEngine = relativePath == "cuda/whisper-cli.exe" ||
+				relativePath == "gguf-cuda/transcribe-cli.exe";
+			const std::size_t separator = relativePath.find_last_of( '/' );
+			const std::string companionRelative = separator == std::string::npos
+				? std::string( "cuda-backend.manifest" )
+				: relativePath.substr( 0, separator + 1 ) + "cuda-backend.manifest";
 			std::wstring manifestPath = directory;
 			if( !manifestPath.empty() && manifestPath.back() != L'\\' ) manifestPath.push_back(L'\\');
 			manifestPath += L"engines.manifest";
@@ -33,7 +39,11 @@ namespace WhisperDesktop::WindowsEngineManifest
 			if( file.value == INVALID_HANDLE_VALUE )
 			{
 				const DWORD error = GetLastError();
-				if( error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ) return true;
+					if( error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND )
+					{
+						if( cudaEngine ) reason = L"CUDA executables require a packaged engines.manifest that authenticates both the executable and cuda-backend.manifest";
+						return !cudaEngine;
+					}
 				reason = L"could not open engines.manifest";
 				return false;
 			}
@@ -69,9 +79,36 @@ namespace WhisperDesktop::WindowsEngineManifest
 				reason = L"could not calculate the installed engine's SHA-256 hash";
 				return false;
 			}
-			switch( EngineManifest::verify(entries, relativePath, actualHash) )
+				switch( EngineManifest::verify(entries, relativePath, actualHash) )
 			{
-			case EngineManifest::Verification::Verified: return true;
+				case EngineManifest::Verification::Verified:
+					if( !cudaEngine ) return true;
+					{
+						std::wstring companionPath = directory;
+						if( !companionPath.empty() && companionPath.back() != L'\\' ) companionPath.push_back( L'\\' );
+						const std::string relativeDirectory = separator == std::string::npos
+							? std::string{} : relativePath.substr( 0, separator );
+						if( !relativeDirectory.empty() )
+						{
+							std::wstring wideDirectory( relativeDirectory.begin(), relativeDirectory.end() );
+							companionPath += wideDirectory + L"\\";
+						}
+						companionPath += L"cuda-backend.manifest";
+						std::string companionHash;
+						if( FAILED( WindowsFileHash::sha256File( companionPath, companionHash ) ) )
+						{
+							reason = L"the CUDA build identity manifest is missing or unreadable";
+							return false;
+						}
+						switch( EngineManifest::verify( entries, companionRelative, companionHash ) )
+						{
+						case EngineManifest::Verification::Verified: return true;
+						case EngineManifest::Verification::MissingEntry: reason = L"cuda-backend.manifest is not authenticated by engines.manifest"; break;
+						case EngineManifest::Verification::HashMismatch: reason = L"cuda-backend.manifest does not match its packaged SHA-256 hash"; break;
+						default: reason = L"cuda-backend.manifest could not be verified"; break;
+						}
+						return false;
+					}
 			case EngineManifest::Verification::MissingEntry: reason = L"the engine is not listed in engines.manifest"; break;
 			case EngineManifest::Verification::HashMismatch: reason = L"the installed engine does not match its packaged SHA-256 hash"; break;
 			default: reason = L"the engine could not be verified against its manifest"; break;

@@ -61,13 +61,14 @@ namespace WhisperDesktop
 			return inspectModelFormat( path.c_str() );
 		}
 
-		static bool requestsVulkan( const EngineExecutionConfiguration& configuration ) noexcept
+		static bool requestsExternalEngine( const EngineExecutionConfiguration& configuration ) noexcept
 		{
 			return configuration.useVulkan ||
 				configuration.engineChoice == EngineChoice::AutoVulkan ||
 				configuration.engineChoice == EngineChoice::WhisperCppVulkan ||
 				configuration.engineChoice == EngineChoice::WhisperCppCuda ||
-				configuration.engineChoice == EngineChoice::TranscribeCppVulkan;
+				configuration.engineChoice == EngineChoice::TranscribeCppVulkan ||
+				configuration.engineChoice == EngineChoice::TranscribeCppCuda;
 		}
 
 		static std::wstring currentApplicationDirectory()
@@ -91,7 +92,7 @@ namespace WhisperDesktop
 			return directory.empty() ? std::wstring{} : directory + L"silero_vad.onnx";
 		}
 
-		static Services makeWindowsServices( std::wstring cudaToolkitRoot = {} )
+	static Services makeWindowsServices( std::wstring cudaRuntimeRoot = {} )
 		{
 			const std::wstring directory = currentApplicationDirectory();
 			Services services;
@@ -99,7 +100,7 @@ namespace WhisperDesktop
 			{
 				return inspectModelFormat( path );
 			};
-			services.findEngine = [directory, cudaToolkitRoot = std::move( cudaToolkitRoot )](
+		services.findEngine = [directory, cudaRuntimeRoot = std::move( cudaRuntimeRoot )](
 				EngineBackend::EngineFamily family, EngineBackend::ComputeBackend backend,
 				std::wstring& reason )
 			{
@@ -108,12 +109,14 @@ namespace WhisperDesktop
 					directory, family, backend,
 					EngineBackend::TargetPlatform::Windows, executablePath, reason ) )
 					return false;
-				if( family == EngineBackend::EngineFamily::WhisperCpp &&
-					backend == EngineBackend::ComputeBackend::Cuda )
+					if( backend == EngineBackend::ComputeBackend::Cuda )
 				{
 					CudaRuntimeResolver::Result runtime;
-					if( !CudaRuntimeResolver::scan( executablePath, cudaToolkitRoot,
-					CudaRuntimeResolver::parentDirectory( executablePath ), true, runtime ) )
+				if( !CudaRuntimeResolver::scan( executablePath, cudaRuntimeRoot,
+						CudaRuntimeResolver::parentDirectory( executablePath ), true, runtime,
+						family == EngineBackend::EngineFamily::TranscribeCpp
+							? CudaRuntimeResolver::transcribeCppBuildSpec()
+							: CudaRuntimeResolver::classicWhisperBuildSpec() ) )
 					{
 						reason = std::move( runtime.reason );
 						return false;
@@ -135,13 +138,13 @@ namespace WhisperDesktop
 			result.facts.durationTicks = result.facts.durationKnown
 				? static_cast<std::uint64_t>( durationTicks ) : 0;
 
-			if( !requestsVulkan( configuration ) )
+			if( !requestsExternalEngine( configuration ) )
 				return result;
 
 			if( services.inspectModelFormat )
 				result.facts.modelFormat = services.inspectModelFormat( configuration.modelPath );
 
-			std::wstring classicReason, cudaReason, ggufReason;
+				std::wstring classicReason, cudaReason, ggufReason, ggufCudaReason;
 			if( services.findEngine )
 			{
 				result.facts.hasClassicVulkan = services.findEngine(
@@ -150,10 +153,14 @@ namespace WhisperDesktop
 					EngineBackend::EngineFamily::WhisperCpp, EngineBackend::ComputeBackend::Cuda, cudaReason );
 				result.facts.hasGgufVulkan = services.findEngine(
 					EngineBackend::EngineFamily::TranscribeCpp, EngineBackend::ComputeBackend::Vulkan, ggufReason );
+					result.facts.hasGgufCuda = services.findEngine(
+						EngineBackend::EngineFamily::TranscribeCpp, EngineBackend::ComputeBackend::Cuda, ggufCudaReason );
 			}
 
-			if( configuration.engineChoice == EngineChoice::WhisperCppCuda && !cudaReason.empty() )
+				if( configuration.engineChoice == EngineChoice::WhisperCppCuda && !cudaReason.empty() )
 				result.vulkanSkipReason = std::move( cudaReason );
+				else if( configuration.engineChoice == EngineChoice::TranscribeCppCuda && !ggufCudaReason.empty() )
+					result.vulkanSkipReason = std::move( ggufCudaReason );
 			else if( result.facts.modelFormat == ModelFormat::Gguf && !ggufReason.empty() )
 				result.vulkanSkipReason = std::move( ggufReason );
 			else if( result.facts.modelFormat == ModelFormat::ClassicGgml && !classicReason.empty() )

@@ -51,9 +51,9 @@ namespace WhisperDesktop { namespace EngineBackend
 		{
 			if( engine == EngineFamily::WhisperCpp )
 				return true;
-			// The pinned transcribe.cpp source documents CUDA as Linux + nvcc only.
-			return engine == EngineFamily::TranscribeCpp &&
-				platform == TargetPlatform::Linux;
+				// The pinned transcribe.cpp Windows build supports CUDA when built with
+				// its CUDA option and the matching CUDA runtime; Toolkit is build-time only.
+				return engine == EngineFamily::TranscribeCpp;
 		}
 
 		return false;

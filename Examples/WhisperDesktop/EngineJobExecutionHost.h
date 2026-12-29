@@ -96,9 +96,9 @@ namespace WhisperDesktop
 				prepared.durationTicks >= 0 ? static_cast<std::uint64_t>( prepared.durationTicks ) : 0 );
 
 			EngineJobRuntimeProbe::Services runtimeServices;
-			if( EngineJobRuntimeProbe::requestsVulkan( configuration ) )
+			if( EngineJobRuntimeProbe::requestsExternalEngine( configuration ) )
 			{
-				runtimeServices = EngineJobRuntimeProbe::makeWindowsServices( configuration.cudaToolkitRoot );
+			runtimeServices = EngineJobRuntimeProbe::makeWindowsServices( configuration.cudaRuntimeRoot );
 				if( services.runtimeProbe.inspectModelFormat )
 					runtimeServices.inspectModelFormat = services.runtimeProbe.inspectModelFormat;
 				if( services.runtimeProbe.findEngine )

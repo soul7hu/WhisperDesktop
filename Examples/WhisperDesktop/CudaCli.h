@@ -18,6 +18,18 @@ namespace WhisperDesktop { namespace CudaCli
 		r.append(n*2,L'\\');r.push_back(L'"');return r;
 	}
 	struct Options{std::wstring executable,model,input,outputPrefix;std::string language="auto";bool translate=false;int device=-1,threads=0;};
+	inline std::string languageCode( std::uint32_t key )
+	{
+		if( key == UINT32_MAX ) return "auto";
+		std::string value;
+		for( int i = 0; i < 4; ++i )
+		{
+			const char c = static_cast<char>( ( key >> ( 8 * i ) ) & 0xFF );
+			if( c == '\0' ) break;
+			value.push_back( c );
+		}
+		return value.empty() ? "auto" : value;
+	}
 	inline bool valid(const Options&o)noexcept
 	{return !o.executable.empty()&&!o.model.empty()&&!o.input.empty()&&!o.outputPrefix.empty()&&o.device>=-1&&o.device<=127&&o.threads>=0&&o.threads<=256&&!o.language.empty()&&std::all_of(o.language.begin(),o.language.end(),[](unsigned char c){return std::isalnum(c)||c=='-';});}
 	inline std::wstring buildCommandLine(const Options&o)
@@ -50,6 +62,7 @@ namespace WhisperDesktop { namespace CudaCli
 			if(a!=std::string::npos){TranscriptModel::Cue q;std::size_t l=0,r=0;if(!parseTimestamp(line.substr(0,a),l,q.begin)||!parseTimestamp(line.substr(a+5),r,q.end)||q.end<q.begin)return false;parsed.push_back(std::move(q));text=true;}
 			else if(line.empty())text=false;else if(text&&!parsed.empty()){std::size_t n=0;while(n<line.size()&&line[n]==' ')++n;if(!parsed.back().text.empty())parsed.back().text.push_back(' ');parsed.back().text.append(line,n,std::string::npos);}else if(!text&&std::all_of(line.begin(),line.end(),[](unsigned char ch){return std::isdigit(ch);})){}else return false;
 		}
+		if( content.find_first_not_of( " \t\r\n" ) == std::string::npos ) { cues.clear(); return true; }
 		if(parsed.empty())return false;for(const auto&q:parsed)if(q.text.empty())return false;cues=std::move(parsed);return true;
 	}
 	inline void remapCues(std::vector<TranscriptModel::Cue>&cues,const std::vector<VadPlan::Chunk>&plan,std::uint64_t duration)

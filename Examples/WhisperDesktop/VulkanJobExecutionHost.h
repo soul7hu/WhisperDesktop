@@ -4,6 +4,8 @@
 // VulkanJobExecutor and VulkanOutputCoordinator remain the execution/output authorities.
 
 #include "EngineExecutionContext.h"
+#include "EngineOutputFormatMapping.h"
+#include "EngineAudioPreparation.h"
 #include "VulkanJobExecutor.h"
 
 namespace WhisperDesktop
@@ -14,16 +16,7 @@ namespace WhisperDesktop
 		static VulkanOutputCoordinator::OutputFormat mapOutputFormat(
 			EngineOutputFormat format ) noexcept
 		{
-			switch( format )
-			{
-			case EngineOutputFormat::Text: return VulkanOutputCoordinator::OutputFormat::Text;
-			case EngineOutputFormat::TextTimestamps: return VulkanOutputCoordinator::OutputFormat::TextTimestamps;
-			case EngineOutputFormat::SubRip: return VulkanOutputCoordinator::OutputFormat::SubRip;
-			case EngineOutputFormat::SubRipWords: return VulkanOutputCoordinator::OutputFormat::SubRipWords;
-			case EngineOutputFormat::WebVtt: return VulkanOutputCoordinator::OutputFormat::WebVtt;
-			case EngineOutputFormat::None:
-			default: return VulkanOutputCoordinator::OutputFormat::None;
-			}
+				return EngineOutputFormatMapping::map( format );
 		}
 
 		// The reader and decoded PCM are borrowed from the job-scoped audio owner.
@@ -51,8 +44,9 @@ namespace WhisperDesktop
 			request.outputFormatValue = static_cast<int>( configuration.outputFormat );
 			request.classicThreads = configuration.vulkanOptions.classicThreads;
 			request.classicDevice = configuration.vulkanOptions.classicDevice;
-			request.classicCuda = configuration.engineChoice == EngineChoice::WhisperCppCuda;
-			request.cudaToolkitRoot = configuration.cudaToolkitRoot;
+				const auto backendMapping = EngineBackendSelection::map( configuration.engineChoice );
+				if( backendMapping.status == EngineBackendSelection::MappingStatus::Mapped )
+					request.backend = backendMapping.backend;
 			request.ggufThreads = configuration.vulkanOptions.ggufThreads;
 			request.ggufDevice = configuration.vulkanOptions.ggufDevice;
 			request.jobId = configuration.jobId;
@@ -64,14 +58,7 @@ namespace WhisperDesktop
 		static VulkanJobExecutor::Services makeServices()
 		{
 			VulkanJobExecutor::Services services;
-			services.audioPreparation.detectSpeech =
-				[]( const std::wstring& modelPath, const float* samples, std::size_t count,
-					std::vector<SpeechRegion>& regions, std::wstring& error,
-					const CancellationToken& cancellation ) -> HRESULT
-				{
-					return detectSileroSpeech(
-						modelPath.c_str(), samples, count, regions, error, cancellation.nativeFlag() );
-				};
+				services.audioPreparation = EngineAudioPreparation::makeSileroServices();
 			return services;
 		}
 

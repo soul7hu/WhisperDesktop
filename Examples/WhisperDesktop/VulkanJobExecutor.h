@@ -15,8 +15,7 @@
 #include "VulkanOutputCoordinator.h"
 #include "WindowsShortPath.h"
 #include "WindowsEngineBinaryLocator.h"
-#include "CudaRuntimeResolver.h"
-#include "WindowsFileHash.h"
+#include "EngineBackend.h"
 
 namespace WhisperDesktop { namespace VulkanJobExecutor
 {
@@ -35,8 +34,7 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 		VulkanOutputCoordinator::OutputFormat format = VulkanOutputCoordinator::OutputFormat::None;
 		int outputFormatValue = 0;
 		std::uint32_t classicThreads = 0, classicDevice = 0xFFFFFFFFu;
-		bool classicCuda = false;
-		std::wstring cudaToolkitRoot;
+			EngineBackend::ComputeBackend backend = EngineBackend::ComputeBackend::Vulkan;
 		std::uint32_t ggufThreads = 0, ggufDevice = 0xFFFFFFFFu;
 		std::uint64_t jobId = 0;
 	};
@@ -239,6 +237,11 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 		result.mediaDuration = request.durationTicks;
 		try
 		{
+			// This executor is exclusively the Vulkan compatibility host. Both
+			// CUDA families must be dispatched to their dedicated engine adapters
+			// before any Vulkan model/header/device parsing takes place.
+				if( request.backend == EngineBackend::ComputeBackend::Cuda )
+				return unsupported( result, L"CUDA jobs must use their dedicated CUDA execution host; Vulkan parsing and CPU fallback are prohibited." );
 			const CancellationToken& cancellation = jobServices.cancellationToken();
 			if( cancellation.requested() ) return cancelled( result, false );
 
@@ -261,9 +264,6 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 				return unsupported( result, requiresBuiltinOutput
 					? L"word alignment uses the built-in engine" : L"unknown model header" );
 			const bool gguf = route == VulkanCli::Route::Gguf;
-			if( request.classicCuda && gguf )
-				return unsupported( result, L"CUDA is only supported by classic whisper.cpp GGML models." );
-
 			std::wstring appDirectory = request.applicationDirectory;
 			if( appDirectory.empty() )
 			{
@@ -273,33 +273,13 @@ namespace WhisperDesktop { namespace VulkanJobExecutor
 			std::wstring executablePath, verificationReason;
 			const EngineBackend::EngineFamily family = gguf
 				? EngineBackend::EngineFamily::TranscribeCpp : EngineBackend::EngineFamily::WhisperCpp;
-			const EngineBackend::ComputeBackend backend = gguf
-				? EngineBackend::ComputeBackend::Vulkan
-				: request.classicCuda ? EngineBackend::ComputeBackend::Cuda : EngineBackend::ComputeBackend::Vulkan;
 			if( !WindowsEngineBinaryLocator::findInDirectory(
-				appDirectory, family, backend, EngineBackend::TargetPlatform::Windows,
+				appDirectory, family, EngineBackend::ComputeBackend::Vulkan, EngineBackend::TargetPlatform::Windows,
 				executablePath, verificationReason ) )
 				return unsupported( result, verificationReason.empty()
 					? ( gguf ? L"GGUF Vulkan engine is not installed." :
-						request.classicCuda ? L"classic whisper.cpp CUDA engine is not installed." :
 						L"classic Vulkan engine is not installed." )
 					: verificationReason );
-
-			CudaRuntimeResolver::Result cudaRuntime;
-			if( request.classicCuda )
-			{
-				if( !CudaRuntimeResolver::scan( executablePath, request.cudaToolkitRoot,
-					CudaRuntimeResolver::parentDirectory( executablePath ), true, cudaRuntime ) )
-					return unsupported( result, cudaRuntime.reason );
-				if( request.classicDevice != 0xFFFFFFFFu &&
-					request.classicDevice >= cudaRuntime.devices.size() )
-					return unsupported( result, L"The selected CUDA device index is not available on this computer." );
-			}
-
-			// This execution host is still the Vulkan CLI adapter. Keep CUDA fail-closed
-			// until a dedicated CUDA command/result/chunk adapter replaces VulkanCli.
-			if( request.classicCuda )
-				return unsupported( result, L"The CUDA Toolkit and device checks passed, but the dedicated CUDA CLI execution adapter is not implemented yet. No Vulkan command or CPU fallback was attempted." );
 
 			if( request.vadEnabled && ( request.originalPcm == nullptr || request.originalSampleCount == 0 ) )
 				return fail( result, E_INVALIDARG, L"VAD requires a decoded PCM audio buffer." );

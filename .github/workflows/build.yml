@@ -96,71 +96,19 @@ jobs:
 
           Write-Host "Verified ONNX Runtime $($onnxPin.version) SDK."
 
-      - name: Download and verify bundled Silero VAD model
+      - name: Enforce offline/private Silero VAD policy
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $upstream = Get-Content (Join-Path $env:GITHUB_WORKSPACE '.github/upstream-sources.json') -Raw | ConvertFrom-Json
-          $vadPin = $upstream.buildPins.sileroVad
-          $vadPath = Join-Path $env:RUNNER_TEMP 'silero_vad.onnx'
-          $vadUrl = "https://raw.githubusercontent.com/$($vadPin.repository)/$($vadPin.tag)/$($vadPin.modelPath)"
-          $downloaded = $false
-          $lastDownloadError = 'No download attempt completed.'
-          for ($attempt = 1; $attempt -le 6; $attempt++) {
-            try {
-              Remove-Item -LiteralPath $vadPath -Force -ErrorAction SilentlyContinue
-              Invoke-WebRequest -Uri $vadUrl -OutFile $vadPath -TimeoutSec 120
-              $downloaded = $true
-              break
-            }
-            catch {
-              $lastDownloadError = $_.Exception.Message
-              $statusCode = $null
-              try { $statusCode = [int]$_.Exception.Response.StatusCode } catch { }
-              $transient = ($null -eq $statusCode) -or ($statusCode -in @(408, 429, 500, 502, 503, 504))
-              if (-not $transient -or $attempt -eq 6) { break }
-              $delay = [Math]::Min(45, 3 * [Math]::Pow(2, $attempt - 1))
-              Write-Warning "Silero VAD raw download attempt $attempt failed (HTTP $statusCode). Retrying in $delay seconds."
-              Start-Sleep -Seconds $delay
+          foreach ($candidate in @(
+            (Join-Path $env:GITHUB_WORKSPACE 'silero_vad.onnx'),
+            (Join-Path $env:RUNNER_TEMP 'silero_vad.onnx')
+          )) {
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+              throw "CI must not download, stage or publish the private bundled Silero VAD model: $candidate"
             }
           }
-          if (-not $downloaded) {
-            # raw.githubusercontent.com can temporarily return CDN 503s.
-            # Fall back to the same pinned tag via GitHub's codeload endpoint.
-            $archivePath = Join-Path $env:RUNNER_TEMP 'silero-vad-v6.2.1.zip'
-            $extractRoot = Join-Path $env:RUNNER_TEMP 'silero-vad-v6.2.1-source'
-            $archiveUrl = "https://codeload.github.com/$($vadPin.repository)/zip/refs/tags/$($vadPin.tag)"
-            for ($attempt = 1; $attempt -le 3; $attempt++) {
-              try {
-                Remove-Item -LiteralPath $archivePath -Force -ErrorAction SilentlyContinue
-                Remove-Item -LiteralPath $extractRoot -Recurse -Force -ErrorAction SilentlyContinue
-                Invoke-WebRequest -Uri $archiveUrl -OutFile $archivePath -TimeoutSec 180
-                Expand-Archive -LiteralPath $archivePath -DestinationPath $extractRoot -Force
-                $expectedSuffix = '/' + ([string]$vadPin.modelPath).Replace('\', '/')
-                $modelMatches = @(Get-ChildItem -LiteralPath $extractRoot -Filter (Split-Path $vadPin.modelPath -Leaf) -Recurse -File |
-                  Where-Object { $_.FullName.Replace('\', '/').EndsWith($expectedSuffix, [System.StringComparison]::OrdinalIgnoreCase) })
-                if ($modelMatches.Count -ne 1) { throw "Expected one pinned Silero model in the tag archive, found $($modelMatches.Count)." }
-                Copy-Item -LiteralPath $modelMatches[0].FullName -Destination $vadPath -Force
-                $downloaded = $true
-                break
-              }
-              catch {
-                $lastDownloadError = $_.Exception.Message
-                if ($attempt -eq 3) { throw "Pinned Silero VAD raw and codeload downloads failed. Last error: $lastDownloadError" }
-                $delay = 5 * $attempt
-                Write-Warning "Silero VAD codeload attempt $attempt failed. Retrying in $delay seconds."
-                Start-Sleep -Seconds $delay
-              }
-            }
-          }
-          if (-not $downloaded) { throw "Could not download the pinned Silero VAD model. Last error: $lastDownloadError" }
-          if (-not (Test-Path -LiteralPath $vadPath -PathType Leaf) -or (Get-Item -LiteralPath $vadPath).Length -le 0) {
-            throw 'The pinned Silero VAD model download is missing or empty.'
-          }
-          $actualVadHash = (Get-FileHash -LiteralPath $vadPath -Algorithm SHA256).Hash.ToLowerInvariant()
-          $expectedVadHash = ([string]$vadPin.sha256).ToLowerInvariant()
-          if ($actualVadHash -ne $expectedVadHash) { throw "Silero VAD SHA-256 mismatch: $actualVadHash" }
-          Write-Host "Verified Silero VAD $($vadPin.tag), SHA-256 $actualVadHash."
+          Write-Host 'No Silero VAD model was downloaded or staged by CI. Local application builds resolve <application directory>\silero_vad.onnx automatically.'
 
       - name: Build ComputeShaders project
         shell: pwsh
@@ -289,7 +237,6 @@ jobs:
           }
           $onnxDlls | Copy-Item -Destination $app -Force
           Copy-Item 'THIRD_PARTY_NOTICES.md' $app
-          Copy-Item (Join-Path $env:RUNNER_TEMP 'silero_vad.onnx') (Join-Path $app 'silero_vad.onnx') -Force
 
           # CrispASR legacy integration is dormant and not selectable until the future Engine Manager.
           Write-Host 'CrispASR is disabled and is not bundled in the standard package.'
@@ -310,9 +257,121 @@ jobs:
           }
           Copy-Item $ggufSource (Join-Path $app 'gguf-vulkan') -Recurse -Force
 
+          # CUDA executables are optional prebuilt inputs. This workflow never
+          # downloads a CUDA Toolkit/runtime; if an approved local build artifact
+          # is supplied, require its pinned companion manifest and package it.
+          foreach ($cudaInput in @(
+            @{ Source = (Join-Path $env:RUNNER_TEMP 'cuda-engine'); Destination = 'cuda'; Executable = 'whisper-cli.exe'; Engine = 'whisper.cpp'; Commit = '96ec4d9823e9d0211944172da35f9f29134af990'; Ggml = 'tree:95cd75075ba54801c6e80258f78719fa594fd18c' },
+            @{ Source = (Join-Path $env:RUNNER_TEMP 'gguf-cuda-engine'); Destination = 'gguf-cuda'; Executable = 'transcribe-cli.exe'; Engine = 'transcribe.cpp'; Commit = 'fcdf11ce393741db1bf7a84c9d3b6d74c6684866'; Ggml = 'tree:ecd3d8ca0a60305f2be05597782071fdac5850eb' }
+          )) {
+            $candidate = Join-Path $cudaInput.Source $cudaInput.Executable
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+              $sourceSidecar = Join-Path $cudaInput.Source 'cuda-backend.manifest'
+              if (-not (Test-Path -LiteralPath $sourceSidecar -PathType Leaf)) {
+                throw "CUDA artifact is missing its pinned cuda-backend.manifest: $candidate"
+              }
+              $fields = @{}
+              foreach ($line in (Get-Content -LiteralPath $sourceSidecar)) {
+                $separator = $line.IndexOf('=')
+                if ($separator -le 0 -or $separator -eq ($line.Length - 1)) { throw "Malformed CUDA build manifest line: $line" }
+                $key = $line.Substring(0, $separator)
+                if ($fields.ContainsKey($key)) { throw "Duplicate CUDA build manifest field: $key" }
+                $fields[$key] = $line.Substring($separator + 1)
+              }
+              foreach ($requiredField in @('format','engine','engine_commit','ggml_identity','mode','executable_sha256','plugin','plugin_sha256','engine_dlls','cuda_architectures','cuda_min_runtime','runtime_dlls','dynamic_dlls','runtime_closure')) {
+                if (-not $fields.ContainsKey($requiredField)) { throw "CUDA backend manifest is missing field '$requiredField': $sourceSidecar" }
+              }
+              if ($fields['format'] -ne 'WhisperDesktop-CUDA-Backend-v4' -or
+                  $fields['engine'] -ne $cudaInput.Engine -or
+                  $fields['engine_commit'] -ne $cudaInput.Commit -or
+                  $fields['ggml_identity'] -ne $cudaInput.Ggml -or
+                  $fields['mode'] -notin @('static','dynamic') -or
+                  $fields['cuda_architectures'] -notmatch '(^|;)86(;|$)' -or
+                  $fields['cuda_min_runtime'] -notmatch '^[0-9]+\.[0-9]+$' -or
+                  $fields['runtime_dlls'] -eq 'none') {
+                throw "CUDA artifact has an unsupported or incorrectly pinned backend manifest: $sourceSidecar"
+              }
+              $runtimeAllowlist = @($fields['runtime_dlls'].Split(';'))
+              if ($fields['runtime_closure'] -eq 'none' -or [string]::IsNullOrWhiteSpace($fields['runtime_closure'])) { throw 'CUDA runtime_closure must contain the generated dependency closure.' }
+              $runtimeClosure = @($fields['runtime_closure'].Split(';'))
+              foreach ($closureDll in $runtimeClosure) {
+                if ($runtimeAllowlist -notcontains $closureDll) { throw "Generated runtime closure contains a DLL outside runtime_dlls allowlist: $closureDll" }
+              }
+              if (-not (@('cudart64_12.dll','cublas64_12.dll','cublasLt64_12.dll') | Where-Object { $runtimeClosure -contains $_ })) {
+                throw 'Generated runtime closure does not reach cudart, cuBLAS or cuBLASLt.'
+              }
+              foreach ($requiredRuntimeDll in @('cudart64_12.dll','cublas64_12.dll','cublasLt64_12.dll')) {
+                if ($runtimeAllowlist -notcontains $requiredRuntimeDll) { throw "CUDA runtime allowlist must include $requiredRuntimeDll." }
+              }
+              $dynamicDependencies = if ($fields['dynamic_dlls'] -eq 'none') { @() } else { @($fields['dynamic_dlls'].Split(';')) }
+              foreach ($dynamicDll in $dynamicDependencies) {
+                if ($runtimeAllowlist -notcontains $dynamicDll) { throw "Explicit dynamic CUDA dependency is not in runtime_dlls allowlist: $dynamicDll" }
+                if ($runtimeClosure -notcontains $dynamicDll) { throw "Explicit dynamic CUDA dependency is missing from runtime_closure: $dynamicDll" }
+              }
+              $minimumRuntimeParts = $fields['cuda_min_runtime'].Split('.')
+              if ([int]$minimumRuntimeParts[0] -lt 12 -or
+                  ([int]$minimumRuntimeParts[0] -eq 12 -and [int]$minimumRuntimeParts[1] -lt 4)) {
+                throw "CUDA artifact requires an unsupported runtime version: $($fields['cuda_min_runtime'])"
+              }
+              $actualExeHash = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($actualExeHash -ne $fields['executable_sha256']) { throw "CUDA executable hash does not match its backend manifest: $candidate" }
+              $pluginSource = $null
+              if ($fields['plugin'] -ne 'none') {
+                if ($fields['mode'] -ne 'dynamic' -or $fields['plugin'] -ne 'ggml-cuda.dll' -or $fields['plugin_sha256'] -notmatch '^[0-9a-f]{64}$') { throw 'CUDA plugin identity is malformed.' }
+                $pluginSource = Join-Path $cudaInput.Source $fields['plugin']
+                if (-not (Test-Path -LiteralPath $pluginSource -PathType Leaf) -or
+                    (Get-FileHash -LiteralPath $pluginSource -Algorithm SHA256).Hash.ToLowerInvariant() -ne $fields['plugin_sha256']) {
+                  throw "CUDA backend plugin is missing or does not match its build manifest: $pluginSource"
+                }
+              } elseif ($fields['mode'] -ne 'static' -or $fields['plugin_sha256'] -ne 'none') {
+                throw 'A static CUDA backend must not declare a separate CUDA plugin.'
+              }
+              $companionSources = @()
+              if ($fields['engine_dlls'] -ne 'none') {
+                foreach ($entry in $fields['engine_dlls'].Split(';')) {
+                  $parts = $entry.Split(':')
+                  if ($parts.Length -ne 2 -or $parts[0] -match '[\\/:]' -or $parts[0] -match '\.\.' -or
+                      $parts[0] -notmatch '(?i)\.dll$' -or $parts[1] -notmatch '^[0-9a-f]{64}$') { throw "Malformed CUDA engine companion entry: $entry" }
+                  $companionPath = Join-Path $cudaInput.Source $parts[0]
+                  if (-not (Test-Path -LiteralPath $companionPath -PathType Leaf) -or
+                      ((Get-Item -LiteralPath $companionPath).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or
+                      (Get-FileHash -LiteralPath $companionPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $parts[1]) {
+                    throw "CUDA engine companion is missing or does not match its build manifest: $companionPath"
+                  }
+                  $companionSources += $companionPath
+                }
+              }
+              # Package only the executable, authenticated engine companions and
+              # plugin. runtime_dlls is an allowlist; dynamic_dlls is the subset
+              # loaded explicitly. Both remain external and are resolved from the
+              # user's selected runtime folder. The app stages only the actual PE
+              # import/delay-import closure plus dynamic_dlls.
+              $cudaApp = Join-Path $app $cudaInput.Destination
+              if (Test-Path -LiteralPath $cudaApp) { Remove-Item -LiteralPath $cudaApp -Recurse -Force }
+              New-Item -ItemType Directory -Force -Path $cudaApp | Out-Null
+              Copy-Item -LiteralPath $candidate -Destination $cudaApp -Force
+              Copy-Item -LiteralPath $sourceSidecar -Destination $cudaApp -Force
+              if ($pluginSource) { Copy-Item -LiteralPath $pluginSource -Destination $cudaApp -Force }
+              foreach ($companionSource in $companionSources) { Copy-Item -LiteralPath $companionSource -Destination $cudaApp -Force }
+              $allowedNames = @($cudaInput.Executable, 'cuda-backend.manifest')
+              if ($fields['plugin'] -ne 'none') { $allowedNames += $fields['plugin'] }
+              $allowedNames += @($companionSources | ForEach-Object { Split-Path -Leaf $_ })
+              $unexpected = @(Get-ChildItem -LiteralPath $cudaApp -File | Where-Object { $_.Name -notin $allowedNames })
+              if ($unexpected.Count -ne 0) { throw "Unexpected CUDA runtime or unmanifested file was packaged: $($unexpected[0].FullName)" }
+            }
+          }
+
           $tab = [char]9
           $newline = [char]10
           $expectedEnginePaths = @('vulkan/whisper-cli.exe', 'gguf-vulkan/transcribe-cli.exe')
+          foreach ($optional in @(
+            @{ Executable = 'cuda/whisper-cli.exe'; Manifest = 'cuda/cuda-backend.manifest' },
+            @{ Executable = 'gguf-cuda/transcribe-cli.exe'; Manifest = 'gguf-cuda/cuda-backend.manifest' }
+          )) {
+            if (Test-Path -LiteralPath (Join-Path $app ($optional.Executable -replace '/', '\')) -PathType Leaf) {
+              $expectedEnginePaths += @($optional.Executable, $optional.Manifest)
+            }
+          }
           $manifestLines = @("WHEM" + $tab + "1")
           foreach ($relative in $expectedEnginePaths) {
             $candidate = Join-Path $app ($relative -replace '/', '\')
@@ -350,28 +409,106 @@ jobs:
           Compress-Archive -Path 'artifacts\WhisperDesktop\*' -DestinationPath 'WhisperDesktop.zip' -Force
           Compress-Archive -Path 'artifacts\main\*' -DestinationPath 'main.zip' -Force
 
+          function Get-ZipEntrySha256([System.IO.Compression.ZipArchive]$Archive, [string]$EntryName) {
+            $entry = $Archive.GetEntry($EntryName)
+            if ($null -eq $entry) { throw "Release ZIP is missing authenticated CUDA file: $EntryName" }
+            $stream = $entry.Open()
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            try { return [Convert]::ToHexString($sha.ComputeHash($stream)).ToLowerInvariant() }
+            finally { $stream.Dispose(); $sha.Dispose() }
+          }
+          function Get-ZipEntryText([System.IO.Compression.ZipArchive]$Archive, [string]$EntryName) {
+            $entry = $Archive.GetEntry($EntryName)
+            if ($null -eq $entry) { throw "Release ZIP is missing CUDA backend manifest: $EntryName" }
+            $reader = [System.IO.StreamReader]::new($entry.Open(), [Text.Encoding]::UTF8, $true)
+            try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+          }
+
           $zip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $env:GITHUB_WORKSPACE 'WhisperDesktop.zip'))
           try {
             $names = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
-            $required = @('WhisperDesktop.exe', 'Whisper.dll', 'Readme.txt', 'LICENSE', 'onnxruntime.dll', 'THIRD_PARTY_NOTICES.md', 'engines.manifest', 'silero_vad.onnx', 'vulkan/whisper-cli.exe', 'gguf-vulkan/transcribe-cli.exe')
+            $required = @('WhisperDesktop.exe', 'Whisper.dll', 'Readme.txt', 'LICENSE', 'onnxruntime.dll', 'THIRD_PARTY_NOTICES.md', 'engines.manifest', 'vulkan/whisper-cli.exe', 'gguf-vulkan/transcribe-cli.exe')
+            foreach ($optional in @('cuda/whisper-cli.exe', 'cuda/cuda-backend.manifest', 'gguf-cuda/transcribe-cli.exe', 'gguf-cuda/cuda-backend.manifest')) {
+              if (Test-Path -LiteralPath (Join-Path 'artifacts\WhisperDesktop' ($optional -replace '/', '\')) -PathType Leaf) { $required += $optional }
+            }
             foreach ($name in $required) {
               if ($names -notcontains $name) { throw "Release ZIP is missing required file: $name" }
             }
+            foreach ($variant in @(
+              @{ Executable = 'cuda/whisper-cli.exe'; Manifest = 'cuda/cuda-backend.manifest'; Directory = 'cuda'; Engine = 'whisper.cpp'; Commit = '96ec4d9823e9d0211944172da35f9f29134af990'; Ggml = 'tree:95cd75075ba54801c6e80258f78719fa594fd18c' },
+              @{ Executable = 'gguf-cuda/transcribe-cli.exe'; Manifest = 'gguf-cuda/cuda-backend.manifest'; Directory = 'gguf-cuda'; Engine = 'transcribe.cpp'; Commit = 'fcdf11ce393741db1bf7a84c9d3b6d74c6684866'; Ggml = 'tree:ecd3d8ca0a60305f2be05597782071fdac5850eb' }
+            )) {
+              if ($names -notcontains $variant.Executable) { continue }
+              $sidecarText = Get-ZipEntryText $zip $variant.Manifest
+              $fields = @{}
+              foreach ($line in ($sidecarText -split "`r?`n" | Where-Object { $_ })) {
+                $separator = $line.IndexOf('=')
+                if ($separator -le 0 -or $separator -eq ($line.Length - 1)) { throw "Malformed CUDA manifest in release ZIP: $($variant.Manifest)" }
+                $key = $line.Substring(0, $separator)
+                if ($fields.ContainsKey($key)) { throw "Duplicate CUDA manifest field in release ZIP: $key" }
+                $fields[$key] = $line.Substring($separator + 1)
+              }
+              foreach ($requiredField in @('mode','plugin','plugin_sha256','runtime_dlls','dynamic_dlls','runtime_closure','cuda_min_runtime')) {
+                if (-not $fields.ContainsKey($requiredField)) { throw "Release ZIP CUDA manifest is missing required field: $requiredField" }
+              }
+              if ($fields['format'] -ne 'WhisperDesktop-CUDA-Backend-v4' -or
+                  $fields['engine'] -ne $variant.Engine -or $fields['engine_commit'] -ne $variant.Commit -or
+                  $fields['ggml_identity'] -ne $variant.Ggml -or $fields['cuda_architectures'] -notmatch '(^|;)86(;|$)') { throw "Release ZIP CUDA identity mismatch: $($variant.Manifest)" }
+              if ((Get-ZipEntrySha256 $zip $variant.Executable) -ne $fields['executable_sha256']) {
+                throw "Release ZIP CUDA executable hash mismatch: $($variant.Executable)"
+              }
+              if ($fields['mode'] -notin @('static','dynamic')) {
+                throw "Release ZIP CUDA backend mode is invalid: $($variant.Manifest)"
+              }
+              if ($fields['mode'] -eq 'dynamic' -and $fields['plugin'] -eq 'none') {
+                throw "Release ZIP dynamic CUDA backend manifest is missing its plugin: $($variant.Manifest)"
+              }
+              if ($fields['mode'] -eq 'static' -and ($fields['plugin'] -ne 'none' -or $fields['plugin_sha256'] -ne 'none')) {
+                throw "Release ZIP static CUDA backend manifest has inconsistent plugin identity: $($variant.Manifest)"
+              }
+              if ($fields['plugin'] -ne 'none') {
+                $pluginEntry = "$($variant.Directory)/$($fields['plugin'])"
+                if ((Get-ZipEntrySha256 $zip $pluginEntry) -ne $fields['plugin_sha256']) { throw "Release ZIP CUDA plugin hash mismatch: $pluginEntry" }
+              }
+              if ($fields['engine_dlls'] -ne 'none') {
+                foreach ($entry in $fields['engine_dlls'].Split(';')) {
+                  $parts = $entry.Split(':')
+                  if ($parts.Length -ne 2) { throw "Malformed CUDA companion manifest entry: $entry" }
+                  $companionEntry = "$($variant.Directory)/$($parts[0])"
+                  if ((Get-ZipEntrySha256 $zip $companionEntry) -ne $parts[1]) { throw "Release ZIP CUDA companion hash mismatch: $companionEntry" }
+                }
+              }
+              $runtimeAllowlist = @($fields['runtime_dlls'].Split(';'))
+              if ($fields['runtime_closure'] -eq 'none' -or [string]::IsNullOrWhiteSpace($fields['runtime_closure'])) { throw 'Release ZIP runtime_closure is empty.' }
+              $runtimeClosure = @($fields['runtime_closure'].Split(';'))
+              foreach ($closureDll in $runtimeClosure) {
+                if ($runtimeAllowlist -notcontains $closureDll) { throw "Release ZIP runtime closure contains a DLL outside the allowlist: $closureDll" }
+              }
+              if (-not (@('cudart64_12.dll','cublas64_12.dll','cublasLt64_12.dll') | Where-Object { $runtimeClosure -contains $_ })) {
+                throw 'Release ZIP runtime closure does not reach cudart, cuBLAS or cuBLASLt.'
+              }
+              foreach ($requiredRuntimeDll in @('cudart64_12.dll','cublas64_12.dll','cublasLt64_12.dll')) {
+                if ($runtimeAllowlist -notcontains $requiredRuntimeDll) { throw "Release ZIP CUDA runtime allowlist is missing $requiredRuntimeDll." }
+              }
+              $dynamicDependencies = if ($fields['dynamic_dlls'] -eq 'none') { @() } else { @($fields['dynamic_dlls'].Split(';')) }
+              foreach ($dynamicDll in $dynamicDependencies) {
+                if ($runtimeAllowlist -notcontains $dynamicDll) { throw "Release ZIP explicit dynamic dependency is not allowlisted: $dynamicDll" }
+                if ($runtimeClosure -notcontains $dynamicDll) { throw "Release ZIP explicit dynamic dependency is missing from runtime_closure: $dynamicDll" }
+              }
+              foreach ($runtimeDll in $runtimeAllowlist) {
+                if ($names -contains "$($variant.Directory)/$runtimeDll") { throw "CUDA runtime DLL must remain external and must not be bundled: $runtimeDll" }
+              }
+            }
           } finally {
             $zip.Dispose()
+          }
           $modelEntries = @($names | Where-Object {
             $_.EndsWith('.bin', [System.StringComparison]::OrdinalIgnoreCase) -or
             $_.EndsWith('.gguf', [System.StringComparison]::OrdinalIgnoreCase) -or
-            ($_.EndsWith('.onnx', [System.StringComparison]::OrdinalIgnoreCase) -and $_ -ne 'silero_vad.onnx')
+            $_.EndsWith('.onnx', [System.StringComparison]::OrdinalIgnoreCase)
           })
           if ($modelEntries.Count -gt 0) {
-            throw "Unexpected model files in the standard package: $($modelEntries -join ', ')"
-          }
-          $vadPin = (Get-Content -LiteralPath '.github/upstream-sources.json' -Raw | ConvertFrom-Json).buildPins.sileroVad
-          $packagedVad = Join-Path $env:GITHUB_WORKSPACE 'artifacts\WhisperDesktop\silero_vad.onnx'
-          $packagedVadHash = (Get-FileHash -LiteralPath $packagedVad -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($packagedVadHash -ne ([string]$vadPin.sha256).ToLowerInvariant()) {
-            throw "Packaged Silero VAD SHA-256 mismatch: $packagedVadHash"
+            throw "CI packages must not include model files, including Silero VAD: $($modelEntries -join ', ')"
           }
           $crispEntries = @($names | Where-Object {
             $_.EndsWith('crispasr.exe', [System.StringComparison]::OrdinalIgnoreCase)
@@ -380,16 +517,19 @@ jobs:
             throw "CrispASR executables must not be included in the standard package: $($crispEntries -join ', ')"
           }
           $expectedExecutables = @('WhisperDesktop.exe', 'vulkan/whisper-cli.exe', 'gguf-vulkan/transcribe-cli.exe')
+          foreach ($optionalExe in @('cuda/whisper-cli.exe', 'gguf-cuda/transcribe-cli.exe')) {
+            if (Test-Path -LiteralPath (Join-Path 'artifacts\WhisperDesktop' ($optionalExe -replace '/', '\')) -PathType Leaf) {
+              $expectedExecutables += $optionalExe
+            }
+          }
           $actualExecutables = @($names | Where-Object { $_.EndsWith('.exe', [System.StringComparison]::OrdinalIgnoreCase) })
           if ($actualExecutables.Count -ne $expectedExecutables.Count) {
-            throw "Release ZIP must contain exactly the three approved engine executables; found: $($actualExecutables -join ', ')"
+            throw "Release ZIP contains an unexpected executable set; expected: $($expectedExecutables -join ', '); found: $($actualExecutables -join ', ')"
           }
           foreach ($exe in $expectedExecutables) {
             if ($actualExecutables -notcontains $exe) {
               throw "Release ZIP is missing an approved engine executable: $exe"
             }
-          }
-
           }
 
           $projectLicenseText = Get-Content -LiteralPath 'artifacts\WhisperDesktop\LICENSE' -Raw
@@ -409,12 +549,20 @@ jobs:
 
           $manifestPath = Join-Path $env:GITHUB_WORKSPACE 'artifacts\WhisperDesktop\engines.manifest'
           $manifestLines = @(Get-Content -LiteralPath $manifestPath)
-          if ($manifestLines.Count -ne 3 -or $manifestLines[0] -ne ("WHEM" + [char]9 + "1")) {
-            throw 'Engine manifest must contain its version header and exactly two approved engine entries.'
+          if ($manifestLines.Count -lt 3 -or $manifestLines[0] -ne ("WHEM" + [char]9 + "1")) {
+            throw 'Engine manifest must contain its version header and the two required Vulkan entries.'
           }
           $manifestPaths = @($manifestLines | Select-Object -Skip 1 | ForEach-Object { $_.Split([char]9)[0] })
           foreach ($requiredPath in @('vulkan/whisper-cli.exe', 'gguf-vulkan/transcribe-cli.exe')) {
             if ($manifestPaths -notcontains $requiredPath) { throw "Engine manifest is missing required entry: $requiredPath" }
+          }
+          foreach ($optional in @(
+            @{ Executable = 'cuda/whisper-cli.exe'; Manifest = 'cuda/cuda-backend.manifest' },
+            @{ Executable = 'gguf-cuda/transcribe-cli.exe'; Manifest = 'gguf-cuda/cuda-backend.manifest' }
+          )) {
+            if ($optional.Executable -in $manifestPaths -and $optional.Manifest -notin $manifestPaths) {
+              throw "CUDA executable is not accompanied by its authenticated build manifest: $($optional.Executable)"
+            }
           }
           foreach ($line in ($manifestLines | Select-Object -Skip 1)) {
             if ([string]::IsNullOrWhiteSpace($line)) { continue }
@@ -422,7 +570,7 @@ jobs:
             if ($parts.Length -ne 2 -or $parts[1].Length -ne 64 -or $parts[1] -match '[^0-9a-f]') {
               throw "Invalid engine manifest entry: $line"
             }
-            if ($parts[0] -notin @('vulkan/whisper-cli.exe', 'gguf-vulkan/transcribe-cli.exe')) {
+            if ($parts[0] -notin @('vulkan/whisper-cli.exe', 'gguf-vulkan/transcribe-cli.exe', 'cuda/whisper-cli.exe', 'cuda/cuda-backend.manifest', 'gguf-cuda/transcribe-cli.exe', 'gguf-cuda/cuda-backend.manifest')) {
               throw "Engine manifest entry is outside the bundled engine allowlist: $($parts[0])"
             }
             $enginePath = Join-Path 'artifacts\WhisperDesktop' ($parts[0] -replace '/', '\')
@@ -445,7 +593,7 @@ jobs:
           }
           $zip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $env:GITHUB_WORKSPACE 'WhisperDesktop.zip'))
           try {
-            foreach ($relative in @('vulkan/whisper-cli.exe', 'gguf-vulkan/transcribe-cli.exe')) {
+            foreach ($relative in $manifestPaths) {
               $entry = $zip.GetEntry($relative)
               if ($null -eq $entry) { throw "Release ZIP is missing engine entry: $relative" }
               $line = @($manifestLines | Select-Object -Skip 1 | Where-Object { $_.StartsWith($relative + [char]9) })[0]
@@ -454,10 +602,9 @@ jobs:
               if ($zipHash -ne $expectedHash) { throw "Release ZIP engine SHA-256 mismatch: $relative" }
             }
             $vadEntry = $zip.GetEntry('silero_vad.onnx')
-            if ($null -eq $vadEntry) { throw 'Release ZIP is missing Silero VAD.' }
-            $zipVadHash = Get-ZipEntrySha256 $vadEntry
-            if ($zipVadHash -ne ([string]$vadPin.sha256).ToLowerInvariant()) {
-              throw "Release ZIP Silero VAD SHA-256 mismatch: $zipVadHash"
+            if ($null -ne $vadEntry) { throw 'CI release ZIP must not publish Silero VAD without explicit user authorization.' }
+            if ($env:GITHUB_EVENT_NAME -eq 'release') {
+              throw 'Public release is blocked until the user explicitly authorizes and supplies the private bundled Silero VAD through an approved offline input. CI must not download it.'
             }
             $manifestEntry = $zip.GetEntry('engines.manifest')
             if ($null -eq $manifestEntry) { throw 'Release ZIP is missing engines.manifest.' }

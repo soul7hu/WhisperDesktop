@@ -154,14 +154,18 @@ private:
 	void printModelDescription();
 	static int engineChoiceSelectionIndex( WhisperDesktop::EngineChoice choice ) noexcept
 	{
-		return choice == WhisperDesktop::EngineChoice::WhisperCppCuda
-			? 4 : static_cast<int>( choice );
+			switch( choice )
+			{
+			case WhisperDesktop::EngineChoice::WhisperCppCuda: return 4;
+			case WhisperDesktop::EngineChoice::TranscribeCppCuda: return 5;
+			default: return static_cast<int>( choice );
+			}
 	}
 	WhisperDesktop::EngineChoice selectedEngineChoice() const
 	{
 		const int selection = engineSelector.GetCurSel();
-		const std::uint32_t requested = selection == 4 ? 5u :
-			selection >= 0 && selection <= 3 ? static_cast<std::uint32_t>( selection ) : 0xFFFFFFFFu;
+			const std::uint32_t requested = selection == 4 ? 5u : selection == 5 ? 6u :
+				selection >= 0 && selection <= 3 ? static_cast<std::uint32_t>( selection ) : 0xFFFFFFFFu;
 		const auto settings = appState.loadSettings();
 		return static_cast<WhisperDesktop::EngineChoice>(
 			WhisperDesktop::resolveWhisperEngineChoice( requested, 0xFFFFFFFFu, settings.vulkanEnabled ) );
@@ -257,6 +261,7 @@ private:
 		bool useVulkan = false;
 		// Set when the Vulkan engine produced the result. When it was requested but not used, this says why
 		bool vulkanUsed = false;
+		bool cudaUsed = false;
 		// The final destination may be replaced only after an explicit Yes response.
 		bool replaceOutput = false;
 		std::size_t outputUnits = 0;

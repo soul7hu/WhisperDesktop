@@ -53,7 +53,9 @@ namespace WhisperDesktop
 			}
 			executionServices_ = TranscriptionJobExecutionServicesFactory::create(
 				executionContext_.configuration(), jobContext_.jobServices().cancellationToken(),
-				jobContext_.executionHost(), jobContext_.jobServices(),
+					jobContext_.executionHost(), jobContext_.cudaExecutionSession(),
+					jobContext_.transcribeCudaExecutionSession(),
+					jobContext_.jobServices(),
 				engineObserver, executionObserver, std::move( adaptedLegacyFactory ),
 				std::move( engineServicesFactory ) );
 			if( !executionServices_ )

@@ -11,6 +11,8 @@
 #include <cctype>
 #include "VadPlan.h"
 #include "TranscriptModel.h"
+#include "TranscriptTimeline.h"
+#include "WavePcm.h"
 
 namespace WhisperDesktop { namespace VulkanCli
 {
@@ -283,45 +285,17 @@ namespace WhisperDesktop { namespace VulkanCli
 	// Move the times of the recognized cues from the packed audio to the original recording
 	inline void remapCues( std::vector<Cue>& cues, const std::vector<VadPlan::Chunk>& plan, uint64_t sourceDurationTicks )
 	{
-		for( Cue& c : cues )
-		{
-			c.begin = std::min( VadPlan::toSourceTicks( plan, c.begin, false ), sourceDurationTicks );
-			c.end = std::min( VadPlan::toSourceTicks( plan, c.end, true ), sourceDurationTicks );
-			if( c.end < c.begin )
-				c.end = c.begin;
-		}
+		TranscriptTimeline::remapCues( cues, plan, sourceDurationTicks );
 	}
 
 	// 44 bytes of the header of a 16 kHz mono 16-bit WAV file
 	inline std::vector<uint8_t> wavHeader( uint32_t dataBytes )
 	{
-		std::vector<uint8_t> h( 44 );
-		auto put32 = [ & ]( size_t at, uint32_t v ) { for( int i = 0; i < 4; i++ ) h[ at + i ] = (uint8_t)( v >> ( 8 * i ) ); };
-		auto put16 = [ & ]( size_t at, uint16_t v ) { h[ at ] = (uint8_t)v; h[ at + 1 ] = (uint8_t)( v >> 8 ); };
-		std::copy_n( "RIFF", 4, h.begin() );
-		put32( 4, 36 + dataBytes );
-		std::copy_n( "WAVEfmt ", 8, h.begin() + 8 );
-		put32( 16, 16 );
-		put16( 20, 1 );
-		put16( 22, 1 );
-		put32( 24, 16000 );
-		put32( 28, 32000 );
-		put16( 32, 2 );
-		put16( 34, 16 );
-		std::copy_n( "data", 4, h.begin() + 36 );
-		put32( 40, dataBytes );
-		return h;
+		return WavePcm::wavHeader( dataBytes );
 	}
 
 	inline void floatToPcm16( const float* in, size_t count, int16_t* out )
 	{
-		for( size_t i = 0; i < count; i++ )
-		{
-			float v = in[ i ];
-			if( !( v == v ) )
-				v = 0;
-			v = std::max( -1.0f, std::min( 1.0f, v ) );
-			out[ i ] = (int16_t)( v * 32767.0f + ( v >= 0 ? 0.5f : -0.5f ) );
-		}
+		WavePcm::floatToPcm16( in, count, out );
 	}
 } }

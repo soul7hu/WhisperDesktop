@@ -621,7 +621,7 @@ jobs:
           git apply --ignore-whitespace $generatedPatch98
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 98.' }
           Write-Host 'Applied generated Patch 98 from the exact post-Patch-97 source tree.'
-          
+
           # Patch 99 classifies chunk-runner operational failures separately from
           # genuine unsupported long-recording plans. The committed manifest names
           # the source path; the diff is regenerated from exact post-Patch-98 and
@@ -636,7 +636,7 @@ jobs:
           git apply --ignore-whitespace $generatedPatch99
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 99.' }
           Write-Host 'Applied generated Patch 99 from the exact post-Patch-98 source tree.'
-          
+
           # Patch 100 adds cancellation-aware WAV I/O/review and durable output flush.
           $generatedPatch100 = Join-Path $env:RUNNER_TEMP 'patch100-generated.patch'
           $generationReport100 = Join-Path $evidenceDir 'patch100-generation-report.json'
@@ -649,7 +649,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 100.' }
           Write-Host 'Applied generated Patch 100 from the exact post-Patch-99 source tree.'
 
-          
+
           # Patch 105 introduces job-scoped WTL-independent Vulkan service adapters.
           $generatedPatch105 = Join-Path $env:RUNNER_TEMP 'patch105-generated.patch'
           $generationReport105 = Join-Path $evidenceDir 'patch105-generation-report.json'
@@ -661,7 +661,7 @@ jobs:
           git apply --ignore-whitespace $generatedPatch105
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 105.' }
           Write-Host 'Applied generated Patch 105 from the exact post-Patch-100 source tree.'
-          
+
           # Patch 106 extracts Vulkan preparation, workspace, process and output
           # orchestration into a WTL-independent job executor.
           $generatedPatch106 = Join-Path $env:RUNNER_TEMP 'patch106-generated.patch'
@@ -726,9 +726,9 @@ jobs:
             Write-Host 'Applied generated Patch 108 from the exact post-Patch-107 source tree.'
           }
 
-          
 
-          
+
+
 
 
 
@@ -921,7 +921,7 @@ jobs:
           git apply --ignore-whitespace $generatedPatch120
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 120.' }
           Write-Host 'Applied generated Patch 120 from the exact post-Patch-119 source tree.'
-          
+
           # Patch 121 decouples the WTL event bridge and supplies a no-UI event sink.
           $patch121Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\\121-headless-engine-events.patch'
           if (-not (Test-Path -LiteralPath $patch121Manifest -PathType Leaf)) {
@@ -937,7 +937,7 @@ jobs:
           git apply --ignore-whitespace $generatedPatch121
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 121.' }
           Write-Host 'Applied generated Patch 121 from the exact post-Patch-120 source tree.'
-          
+
           # Patch 122 hardens no-overwrite audit publication and job-resource lifetimes.
           $patch122Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\\122-output-safety-lifetimes.patch'
           if (-not (Test-Path -LiteralPath $patch122Manifest -PathType Leaf)) {
@@ -1034,7 +1034,7 @@ jobs:
           git apply --ignore-whitespace $generatedPatch125
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 125.' }
           Write-Host 'Applied generated Patch 125 from the exact post-Patch-124 source tree.'
-          
+
           # Patch 126 synchronizes Ctrl+C callbacks with headless job lifetime.
           $patch126Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\\126-headless-cancellation-lifetime.patch'
           if (-not (Test-Path -LiteralPath $patch126Manifest -PathType Leaf)) {
@@ -1100,7 +1100,7 @@ jobs:
             throw 'Patch 127 policy header differs after cumulative replay.'
           }
           Write-Host 'Applied and verified Patch 127 WTL-free model-path policy header.'
-          
+
           # Patch 128 preserves redirected stdout so the real headless smoke
           # harness can capture and validate JSON Lines without opening a GUI.
           $patch128Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\\128-headless-smoke-capture.patch'
@@ -1548,7 +1548,51 @@ jobs:
           foreach ($relative in $patch136Paths) { $a=Join-Path $buildDir $relative; $b=Join-Path $env:GITHUB_WORKSPACE $relative; if (-not (Test-Path -LiteralPath $a -PathType Leaf) -or (Get-FileHash $a -Algorithm SHA256).Hash -ne (Get-FileHash $b -Algorithm SHA256).Hash) { throw "Patch 136 replay differs: $relative" } }
           Write-Host 'Applied and verified Patch 136: the bundled CUDA backend plugin is included in dependency inspection.'
 
-          # Keep the user-facing product surface aligned with the three bundled engines.
+          # Patch 137 is the first integrated CUDA/output slice: both CUDA model
+          # formats, shared output/review pipeline, chunk identity, headless and
+          # queued-job settings, plus runtime/build-manifest hardening.
+          $patch137Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\137-cuda-five-variant-integration.patch'
+          if (-not (Test-Path -LiteralPath $patch137Manifest -PathType Leaf)) { throw "Missing Patch 137 manifest: $patch137Manifest" }
+          $patch137ManifestPaths = @(Get-Content -LiteralPath $patch137Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch137Paths = @($patch137ManifestPaths | Sort-Object -Unique)
+          if ($patch137ManifestPaths.Count -ne $patch137Paths.Count) { throw 'Patch 137 manifest contains duplicate paths.' }
+          if ($patch137Paths.Count -eq 0) { throw 'Patch 137 manifest contains no source paths.' }
+          $patch137Covered = $true
+          foreach ($relative in $patch137Paths) { $a=Join-Path $buildDir $relative; $b=Join-Path $env:GITHUB_WORKSPACE $relative; if (-not (Test-Path -LiteralPath $a -PathType Leaf) -or (Get-FileHash $a -Algorithm SHA256).Hash -ne (Get-FileHash $b -Algorithm SHA256).Hash) { $patch137Covered=$false; break } }
+          if (-not $patch137Covered) {
+            $generatedPatch137=Join-Path $env:RUNNER_TEMP 'patch137-generated.patch'; $generationReport137=Join-Path $evidenceDir 'patch137-generation-report.json'
+            python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch137Manifest --output $generatedPatch137 --report $generationReport137
+            if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 137 from exact post-Patch-136 tree.' }
+            if (-not (Test-Path -LiteralPath $generatedPatch137 -PathType Leaf) -or (Get-Item $generatedPatch137).Length -eq 0) { throw 'Patch 137 generated empty output.' }
+            $report137 = Get-Content -LiteralPath $generationReport137 -Raw | ConvertFrom-Json
+            $reportedManifestPaths = @($report137.paths_from_manifest)
+            if ($reportedManifestPaths.Count -ne $patch137ManifestPaths.Count) { throw 'Patch 137 generation report path count differs from the committed manifest.' }
+            for ($i = 0; $i -lt $patch137ManifestPaths.Count; $i++) {
+              if ($reportedManifestPaths[$i] -cne $patch137ManifestPaths[$i]) { throw "Patch 137 generation report path order/content differs at index $i." }
+            }
+            $reportedChangedPaths = @($report137.changed_files | ForEach-Object { $_.path })
+            $generatedPatchPaths = @(Get-Content -LiteralPath $generatedPatch137 | ForEach-Object {
+              if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+            })
+            if ($reportedChangedPaths.Count -ne $generatedPatchPaths.Count) { throw 'Patch 137 generated patch/report changed-file counts differ.' }
+            for ($i = 0; $i -lt $reportedChangedPaths.Count; $i++) {
+              if ($reportedChangedPaths[$i] -cne $generatedPatchPaths[$i]) { throw "Patch 137 generated patch/report changed path differs at index $i." }
+            }
+            $generatedPatchSha = (Get-FileHash -LiteralPath $generatedPatch137 -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($generatedPatchSha -cne ([string]$report137.generated_patch_sha256).ToLowerInvariant()) { throw 'Patch 137 generated patch SHA-256 differs from its report.' }
+            Copy-Item $generatedPatch137 (Join-Path $evidenceDir '137-generated-from-post136.patch') -Force
+            git apply --ignore-whitespace --check $generatedPatch137; if ($LASTEXITCODE -ne 0) { throw 'Patch 137 does not apply to clean post-Patch-136 tree.' }
+            git apply --ignore-whitespace $generatedPatch137; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 137.' }
+          }
+          foreach ($relative in $patch137Paths) { $a=Join-Path $buildDir $relative; $b=Join-Path $env:GITHUB_WORKSPACE $relative; if (-not (Test-Path -LiteralPath $a -PathType Leaf) -or (Get-FileHash $a -Algorithm SHA256).Hash -ne (Get-FileHash $b -Algorithm SHA256).Hash) { throw "Patch 137 replay differs: $relative" } }
+          Write-Host "Applied and verified Patch 137: $($patch137Paths.Count) source files, five execution variants and shared CUDA/output integration."
+          # Synthetic PE fixture proves import names cannot read past the
+          # section's raw-data boundary into an overlay or following section.
+          & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
+
+          # Keep the user-facing product surface aligned with the five approved execution variants.
           $transcribeUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/TranscribeDlg.cpp') -Raw
           $loadModelUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/LoadModelDlg.cpp') -Raw
           $managerUi = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/ModelManagerDlg.cpp') -Raw
@@ -1560,10 +1604,11 @@ jobs:
             'Auto Vulkan (files over 5 minutes)',
             'whisper.cpp Vulkan (GGML)',
             'transcribe.cpp Vulkan (GGUF)',
-            'whisper.cpp CUDA (GGML)'
+            'whisper.cpp CUDA (GGML)',
+            'transcribe.cpp CUDA (GGUF)'
           )
           if ($transcribeChoices.Count -ne $expectedTranscribeChoices.Count) {
-            throw "Transcribe UI must expose the three engine families, Auto Vulkan policy and classic whisper.cpp CUDA backend variant; found: $($transcribeChoices -join ', ')"
+            throw "Transcribe UI must expose all five execution variants plus Auto Vulkan; found: $($transcribeChoices -join ', ')"
           }
           for ($i = 0; $i -lt $expectedTranscribeChoices.Count; ++$i) {
             if ($transcribeChoices[$i] -cne $expectedTranscribeChoices[$i]) {
@@ -1576,10 +1621,11 @@ jobs:
             'Auto (use Vulkan when eligible)',
             'classic whisper.cpp Vulkan (GGML)',
             'transcribe.cpp Vulkan (GGUF)',
-            'classic whisper.cpp CUDA (GGML)'
+            'classic whisper.cpp CUDA (GGML)',
+            'transcribe.cpp CUDA (GGUF)'
           )
           if ($loadModelChoices.Count -ne $expectedLoadModelChoices.Count) {
-            throw "The model-loading dialog must expose the three supported Whisper engines, Auto policy and CUDA backend variant; found: $($loadModelChoices -join ', ')"
+            throw "The model-loading dialog must expose all five execution variants plus Auto policy; found: $($loadModelChoices -join ', ')"
           }
           for ($i = 0; $i -lt $expectedLoadModelChoices.Count; ++$i) {
             if ($loadModelChoices[$i] -cne $expectedLoadModelChoices[$i]) {
@@ -1596,7 +1642,7 @@ jobs:
             }
           }
           $headlessRequest = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/HeadlessJobRequest.h') -Raw
-          foreach ($cliEngine in @('builtin', 'auto-vulkan', 'whispercpp-vulkan', 'whispercpp-cuda', 'transcribecpp-vulkan')) {
+          foreach ($cliEngine in @('builtin', 'auto-vulkan', 'whispercpp-vulkan', 'whispercpp-cuda', 'transcribecpp-vulkan', 'transcribecpp-cuda')) {
             if (-not $headlessRequest.Contains(('L"' + $cliEngine + '"'))) {
               throw "Headless CLI is missing an approved engine option: $cliEngine"
             }
@@ -1604,7 +1650,7 @@ jobs:
           if ($headlessRequest -notmatch 'L"crispasr"\s*\)\s*\{\s*error\s*=\s*ParseError::UnsupportedEngine') {
             throw 'The headless CLI must reject CrispASR as an unsupported legacy engine.'
           }
-          Write-Host 'Verified three-engine UI contract: built-in model loader, three first-class transcription engines, Auto Vulkan policy, no CrispASR model-manager entry, and CLI CrispASR rejection.'
+          Write-Host 'Verified five-variant UI contract: built-in, classic BIN and GGUF on Vulkan and CUDA, Auto Vulkan policy, no CrispASR model-manager entry, and CLI CrispASR rejection.'
 
 
 
@@ -2212,6 +2258,76 @@ jobs:
             Write-Warning 'GGUF Vulkan build failed; built-in GGUF only'
             Add-Content $env:GITHUB_STEP_SUMMARY 'GGUF CLI missing: see optional build log.'
           }
+          foreach ($cudaInput in @(
+            @{ Source = (Join-Path $env:RUNNER_TEMP 'cuda-engine'); Destination = 'cuda'; Executable = 'whisper-cli.exe'; Engine = 'whisper.cpp'; Commit = '96ec4d9823e9d0211944172da35f9f29134af990'; Ggml = 'tree:95cd75075ba54801c6e80258f78719fa594fd18c' },
+            @{ Source = (Join-Path $env:RUNNER_TEMP 'gguf-cuda-engine'); Destination = 'gguf-cuda'; Executable = 'transcribe-cli.exe'; Engine = 'transcribe.cpp'; Commit = 'fcdf11ce393741db1bf7a84c9d3b6d74c6684866'; Ggml = 'tree:ecd3d8ca0a60305f2be05597782071fdac5850eb' }
+          )) {
+            $candidate = Join-Path $cudaInput.Source $cudaInput.Executable
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+              $sourceSidecar = Join-Path $cudaInput.Source 'cuda-backend.manifest'
+              if (-not (Test-Path -LiteralPath $sourceSidecar -PathType Leaf)) {
+                throw "CUDA artifact is missing its pinned cuda-backend.manifest: $candidate"
+              }
+              $fields = @{}
+              foreach ($line in (Get-Content -LiteralPath $sourceSidecar)) {
+                $separator = $line.IndexOf('=')
+                if ($separator -le 0 -or $separator -eq ($line.Length - 1)) { throw "Malformed CUDA build manifest line: $line" }
+                $key = $line.Substring(0, $separator)
+                if ($fields.ContainsKey($key)) { throw "Duplicate CUDA build manifest field: $key" }
+                $fields[$key] = $line.Substring($separator + 1)
+              }
+              foreach ($requiredField in @('format','engine','engine_commit','ggml_identity','mode','executable_sha256','plugin','plugin_sha256','engine_dlls','cuda_architectures','cuda_min_runtime','runtime_dlls')) {
+                if (-not $fields.ContainsKey($requiredField)) { throw "CUDA backend manifest is missing field '$requiredField': $sourceSidecar" }
+              }
+              if ($fields['format'] -ne 'WhisperDesktop-CUDA-Backend-v4' -or
+                  $fields['engine'] -ne $cudaInput.Engine -or $fields['engine_commit'] -ne $cudaInput.Commit -or
+                  $fields['ggml_identity'] -ne $cudaInput.Ggml -or $fields['mode'] -notin @('static','dynamic') -or
+                  $fields['cuda_architectures'] -notmatch '(^|;)86(;|$)' -or
+                  $fields['cuda_min_runtime'] -notmatch '^[0-9]+\.[0-9]+$' -or $fields['runtime_dlls'] -eq 'none') {
+                throw "CUDA artifact has an unsupported or incorrectly pinned backend manifest: $sourceSidecar"
+              }
+              if ((Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant() -ne $fields['executable_sha256']) {
+                throw "CUDA executable hash does not match its backend manifest: $candidate"
+              }
+              $pluginSource = $null
+              if ($fields['plugin'] -ne 'none') {
+                if ($fields['mode'] -ne 'dynamic' -or $fields['plugin'] -ne 'ggml-cuda.dll' -or $fields['plugin_sha256'] -notmatch '^[0-9a-f]{64}$') { throw 'CUDA plugin identity is malformed.' }
+                $pluginSource = Join-Path $cudaInput.Source $fields['plugin']
+                if (-not (Test-Path -LiteralPath $pluginSource -PathType Leaf) -or
+                    (Get-FileHash -LiteralPath $pluginSource -Algorithm SHA256).Hash.ToLowerInvariant() -ne $fields['plugin_sha256']) {
+                  throw "CUDA plugin is missing or does not match its backend manifest: $pluginSource"
+                }
+              } elseif ($fields['mode'] -ne 'static' -or $fields['plugin_sha256'] -ne 'none') {
+                throw 'A static CUDA backend must not declare a separate CUDA plugin.'
+              }
+              $companionSources = @()
+              if ($fields['engine_dlls'] -ne 'none') {
+                foreach ($entry in $fields['engine_dlls'].Split(';')) {
+                  $parts = $entry.Split(':')
+                  if ($parts.Length -ne 2 -or $parts[0] -match '[\\/:]' -or $parts[0] -match '\.\.' -or
+                      $parts[0] -notmatch '(?i)\.dll$' -or $parts[1] -notmatch '^[0-9a-f]{64}$') { throw "Malformed CUDA engine companion entry: $entry" }
+                  $companionPath = Join-Path $cudaInput.Source $parts[0]
+                  if (-not (Test-Path -LiteralPath $companionPath -PathType Leaf) -or
+                      (Get-FileHash -LiteralPath $companionPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $parts[1]) {
+                    throw "CUDA engine companion is missing or does not match its build manifest: $companionPath"
+                  }
+                  $companionSources += $companionPath
+                }
+              }
+              $cudaApp = Join-Path "$out\WhisperDesktop" $cudaInput.Destination
+              if (Test-Path -LiteralPath $cudaApp) { Remove-Item -LiteralPath $cudaApp -Recurse -Force }
+              New-Item -ItemType Directory -Force -Path $cudaApp | Out-Null
+              Copy-Item -LiteralPath $candidate -Destination $cudaApp -Force
+              Copy-Item -LiteralPath $sourceSidecar -Destination $cudaApp -Force
+              if ($pluginSource) { Copy-Item -LiteralPath $pluginSource -Destination $cudaApp -Force }
+              foreach ($companionSource in $companionSources) { Copy-Item -LiteralPath $companionSource -Destination $cudaApp -Force }
+              $allowedNames = @($cudaInput.Executable, 'cuda-backend.manifest')
+              if ($fields['plugin'] -ne 'none') { $allowedNames += $fields['plugin'] }
+              $allowedNames += @($companionSources | ForEach-Object { Split-Path -Leaf $_ })
+              $unexpected = @(Get-ChildItem -LiteralPath $cudaApp -File | Where-Object { $_.Name -notin $allowedNames })
+              if ($unexpected.Count -ne 0) { throw "Unexpected CUDA runtime or unmanifested file was packaged: $($unexpected[0].FullName)" }
+            }
+          }
           # Record the exact optional engine binaries shipped with this build.
           $tab = [char]9
           $newline = [char]10
@@ -2221,6 +2337,19 @@ jobs:
             if (Test-Path -LiteralPath $candidate -PathType Leaf) {
               $sha = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
               $manifestLines += ($relative + $tab + $sha)
+            }
+          }
+          foreach ($optional in @(
+            @{ Executable = 'cuda/whisper-cli.exe'; Manifest = 'cuda/cuda-backend.manifest' },
+            @{ Executable = 'gguf-cuda/transcribe-cli.exe'; Manifest = 'gguf-cuda/cuda-backend.manifest' }
+          )) {
+            $candidate = Join-Path "$out\WhisperDesktop" ($optional.Executable -replace '/', '\')
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+              foreach ($relative in @($optional.Executable, $optional.Manifest)) {
+                $path = Join-Path "$out\WhisperDesktop" ($relative -replace '/', '\')
+                $sha = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+                $manifestLines += ($relative + $tab + $sha)
+              }
             }
           }
           $manifestText = ($manifestLines -join $newline) + $newline

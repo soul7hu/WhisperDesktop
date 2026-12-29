@@ -1,7 +1,7 @@
 #pragma once
 
 // WTL-free mapping from an immutable engine invocation to the existing built-in
-// and Vulkan execution hosts. All referenced job objects and the observer are
+// and external-engine execution hosts. All referenced job objects and the observer are
 // borrowed for the synchronous EngineJobHost::run() call only.
 
 #include <atlbase.h>
@@ -12,6 +12,10 @@
 #include "EngineExecutionContext.h"
 #include "EngineJobHost.h"
 #include "EngineJobObserver.h"
+#include "EngineJobRuntimeProbe.h"
+#include "EngineOutputFormatMapping.h"
+#include "EngineAudioPreparation.h"
+#include "TranscribeCudaExecutionHost.h"
 #include "VulkanExecutionHost.h"
 #include "VulkanJobExecutionHost.h"
 #include "VulkanJobExecutor.h"
@@ -27,6 +31,8 @@ namespace WhisperDesktop
 		Whisper::eResultFlags resultFlags_;
 		std::int64_t durationTicks_;
 		VulkanExecutionHost& vulkanExecutionHost_;
+		CudaExecutionHost::Session& cudaExecutionSession_;
+		TranscribeCudaExecutionHost::Session& transcribeCudaExecutionSession_;
 		VulkanJobServices& jobServices_;
 		const EngineExecutionConfiguration& configuration_;
 		IEngineJobObserver& observer_;
@@ -40,12 +46,15 @@ namespace WhisperDesktop
 			Whisper::eResultFlags resultFlags,
 			std::int64_t durationTicks,
 			VulkanExecutionHost& vulkanExecutionHost,
+				CudaExecutionHost::Session& cudaExecutionSession,
+				TranscribeCudaExecutionHost::Session& transcribeCudaExecutionSession,
 			VulkanJobServices& jobServices,
 			const EngineExecutionConfiguration& configuration,
 			IEngineJobObserver& observer ) noexcept
 			: reader_( reader ), fullBuffer_( fullBuffer ), outputFormat_( outputFormat ),
 			  resultFlags_( resultFlags ), durationTicks_( durationTicks ),
-			  vulkanExecutionHost_( vulkanExecutionHost ), jobServices_( jobServices ),
+				  vulkanExecutionHost_( vulkanExecutionHost ), cudaExecutionSession_( cudaExecutionSession ),
+				  transcribeCudaExecutionSession_( transcribeCudaExecutionSession ), jobServices_( jobServices ),
 			  configuration_( configuration ), observer_( observer )
 		{
 		}
@@ -106,17 +115,87 @@ namespace WhisperDesktop
 			if( outputFormat_ != configuration_.outputFormat )
 				return E_INVALIDARG;
 
-			// Deliberately fail closed until the dedicated CUDA process/result host is integrated.
-			// Do not construct a Vulkan request or pass CUDA output through Vulkan parsers.
-			constexpr HRESULT unavailable = E_NOTIMPL;
+				CudaExecutionHost::Request request;
+				request.modelPath = configuration_.modelPath;
+				request.sourcePath = configuration_.inputPath;
+				request.finalOutputPath = configuration_.finalOutputPath;
+				request.vadModelPath = EngineJobRuntimeProbe::bundledSileroVadPath();
+			request.cudaRuntimeRoot = configuration_.cudaRuntimeRoot;
+				request.durationTicks = durationTicks_;
+				request.originalPcm = fullBuffer_ ? fullBuffer_->getPcmMono() : nullptr;
+				request.originalSampleCount = fullBuffer_ ? fullBuffer_->countSamples() : 0;
+				request.audioReader = reader_.p;
+				request.vadEnabled = configuration_.useVad;
+				request.verifyAudio = configuration_.verifyAudio;
+				request.translate = configuration_.translate;
+				request.language = configuration_.language;
+					request.format = EngineOutputFormatMapping::map( configuration_.outputFormat );
+				request.outputFormatValue = static_cast<int>( configuration_.outputFormat );
+				request.threads = configuration_.vulkanOptions.classicCudaThreads;
+				request.device = configuration_.vulkanOptions.classicCudaDevice;
+				request.jobId = configuration_.jobId;
+				CudaExecutionHost::Services services = jobServices_.cudaExecutionServices();
+					services.audioPreparation = EngineAudioPreparation::makeSileroServices();
+				CudaExecutionHost::Result result;
+				const HRESULT hr = CudaExecutionHost::run(
+					request, jobServices_.cancellationToken(), cudaExecutionSession_, services, result );
+				outputUnits_ = result.outputUnits;
 			EngineJobUiResult update;
 			update.engine = invocation.plan.selected;
-			update.status = unavailable;
-			update.skipReason = L"The CUDA runtime preflight passed, but the dedicated CUDA execution host is not implemented yet. No Vulkan parsing or CPU fallback was attempted.";
-			update.errorMessage = update.skipReason;
+				update.status = hr;
+				update.usedCuda = result.usedCuda;
+				update.outputUnits = result.outputUnits;
+				update.mediaDuration = result.mediaDuration;
+				update.skipReason = result.skipReason;
+				update.note = result.notes;
+				update.errorMessage = result.errorMessage;
 			observer_.onEngineResult( update );
-			return unavailable;
+				return static_cast<std::int32_t>( hr );
 		}
+
+			std::int32_t runGgufCuda( const EngineInvocation& invocation ) override
+			{
+				if( invocation.jobId != configuration_.jobId ||
+					invocation.plan.selected != EngineKind::TranscribeCppCuda )
+					return E_UNEXPECTED;
+				if( outputFormat_ != configuration_.outputFormat ) return E_INVALIDARG;
+
+				TranscribeCudaExecutionHost::Request request;
+				request.modelPath = configuration_.modelPath;
+				request.sourcePath = configuration_.inputPath;
+				request.finalOutputPath = configuration_.finalOutputPath;
+				request.vadModelPath = EngineJobRuntimeProbe::bundledSileroVadPath();
+			request.cudaRuntimeRoot = configuration_.cudaRuntimeRoot;
+				request.durationTicks = durationTicks_;
+				request.originalPcm = fullBuffer_ ? fullBuffer_->getPcmMono() : nullptr;
+				request.originalSampleCount = fullBuffer_ ? fullBuffer_->countSamples() : 0;
+				request.audioReader = reader_.p;
+				request.vadEnabled = configuration_.useVad;
+				request.verifyAudio = configuration_.verifyAudio;
+				request.translate = configuration_.translate;
+				request.language = configuration_.language;
+					request.format = EngineOutputFormatMapping::map( configuration_.outputFormat );
+				request.threads = configuration_.vulkanOptions.ggufCudaThreads;
+				request.device = configuration_.vulkanOptions.ggufCudaDevice;
+				request.jobId = configuration_.jobId;
+				TranscribeCudaExecutionHost::Services services = jobServices_.transcribeCudaExecutionServices();
+					services.audioPreparation = EngineAudioPreparation::makeSileroServices();
+				TranscribeCudaExecutionHost::Result result;
+					const HRESULT hr = TranscribeCudaExecutionHost::run(
+						request, jobServices_.cancellationToken(), transcribeCudaExecutionSession_, services, result );
+				outputUnits_ = result.outputUnits;
+				EngineJobUiResult update;
+				update.engine = invocation.plan.selected;
+				update.status = hr;
+				update.usedCuda = result.usedCuda;
+				update.outputUnits = result.outputUnits;
+				update.mediaDuration = result.mediaDuration;
+				update.skipReason = result.skipReason;
+				update.note = result.notes;
+				update.errorMessage = result.errorMessage;
+				observer_.onEngineResult( update );
+				return static_cast<std::int32_t>( hr );
+			}
 
 		std::int32_t prepareBuiltinFallback() override
 		{

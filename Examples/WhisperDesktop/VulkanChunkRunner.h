@@ -23,7 +23,6 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 	struct Request
 	{
 		bool gguf = false;
-		bool classicCuda = false;
 		std::string backendFingerprint;
 		std::wstring wavPath;
 		std::wstring sourcePath;
@@ -43,8 +42,7 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 
 	inline EngineKind engineKindFor( const Request& settings ) noexcept
 	{
-		return settings.gguf ? EngineKind::TranscribeCppVulkan :
-			settings.classicCuda ? EngineKind::WhisperCppCuda : EngineKind::WhisperCppVulkan;
+		return settings.gguf ? EngineKind::TranscribeCppVulkan : EngineKind::WhisperCppVulkan;
 	}
 
 	inline HRESULT readWholeFile( const std::wstring& path, std::string& text )
@@ -138,11 +136,6 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 		stopped = false;
 		notes.clear();
 		skipReason.clear();
-		if( settings.classicCuda )
-		{
-			skipReason = L"CUDA chunk execution is not enabled until its dedicated CLI and checkpoint adapter are implemented.";
-			return E_NOTIMPL;
-		}
 		try
 		{
 			std::uint64_t totalFrames = 0, durationTicks = 0;
@@ -220,7 +213,7 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 				std::to_string( settings.overlapTicks );
 			request.profile = "chunk-policy=" + policy + ";wav=16k-pcm16-v1;format=" +
 				std::to_string( settings.outputFormat ) + ";engine-sha256=" + engineHash +
-				";backend=" + ( settings.classicCuda ? "cuda" : settings.gguf ? "gguf-vulkan" : "classic-vulkan" ) +
+				";backend=" + ( settings.gguf ? "gguf-vulkan" : "classic-vulkan" ) +
 				";backend-fingerprint=" + settings.backendFingerprint +
 				";threads=" + std::to_string( settings.baseOptions.threads ) +
 				";device=" + std::to_string( settings.baseOptions.device ) +
@@ -297,7 +290,11 @@ namespace WhisperDesktop { namespace VulkanChunkRunner
 					const std::wstring savedPath = workspacePath + L"\\" +
 						std::wstring( checkpoint.resultFile.begin(), checkpoint.resultFile.end() );
 					std::string savedData;
-					if( SUCCEEDED( readWholeFile( savedPath, savedData ) ) )
+					std::string savedHash;
+					if( !checkpoint.resultSha256.empty() &&
+						SUCCEEDED( WindowsFileHash::sha256File( savedPath, savedHash ) ) &&
+						savedHash == checkpoint.resultSha256 &&
+						SUCCEEDED( readWholeFile( savedPath, savedData ) ) )
 					{
 						if( settings.gguf )
 						{

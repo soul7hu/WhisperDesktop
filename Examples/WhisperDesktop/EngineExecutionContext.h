@@ -27,7 +27,7 @@ namespace WhisperDesktop
 		std::wstring inputPath;
 		std::wstring modelPath;
 		std::wstring vadModelPath;
-		std::wstring cudaToolkitRoot;
+		std::wstring cudaRuntimeRoot;
 		std::wstring outputPath;
 		std::wstring finalOutputPath;
 		std::uint32_t language = 0;
@@ -52,6 +52,7 @@ namespace WhisperDesktop
 		bool hasClassicVulkan = false;
 		bool hasClassicCuda = false;
 		bool hasGgufVulkan = false;
+		bool hasGgufCuda = false;
 	};
 
 	inline EngineRequest buildEngineRequest(
@@ -71,6 +72,7 @@ namespace WhisperDesktop
 		request.hasClassicVulkan = runtime.hasClassicVulkan;
 		request.hasClassicCuda = runtime.hasClassicCuda;
 		request.hasGgufVulkan = runtime.hasGgufVulkan;
+		request.hasGgufCuda = runtime.hasGgufCuda;
 		request.vulkanOptions = configuration.vulkanOptions;
 		return request;
 	}

@@ -137,6 +137,22 @@
     <ClInclude Include="CudaRuntimeResolver.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="WavePcm.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="EngineAudioInputHost.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="EngineAudioPreparation.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="EngineOutputCoordinator.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="EngineOutputFormatMapping.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="TranscriptionReviewPipeline.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="TranscriptQuality.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="TranscriptTimeline.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="CudaCli.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="CudaEngineProcess.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="CudaChunkRunner.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="CudaExecutionHost.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="TranscribeCudaCli.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="TranscribeCudaEngine.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="TranscribeCudaChunkRunner.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="TranscribeCudaExecutionHost.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="WhisperCppVulkanEngine.h">
       <Filter>Header Files</Filter>
     </ClInclude>

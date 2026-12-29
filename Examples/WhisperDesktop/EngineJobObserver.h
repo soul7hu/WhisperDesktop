@@ -17,6 +17,7 @@ namespace WhisperDesktop
 		bool shortAudio = false;
 		bool readThreadError = false;
 		bool usedVulkan = false;
+		bool usedCuda = false;
 		std::wstring note;
 		std::wstring skipReason;
 		std::wstring errorMessage;

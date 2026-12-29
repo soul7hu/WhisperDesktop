@@ -46,6 +46,8 @@ namespace WhisperDesktop
 			const EngineExecutionConfiguration& configuration,
 			CancellationToken cancellation,
 			VulkanExecutionHost& vulkanExecutionHost,
+			CudaExecutionHost::Session& cudaExecutionSession,
+			TranscribeCudaExecutionHost::Session& transcribeCudaExecutionSession,
 			VulkanJobServices& jobServices,
 			IEngineJobObserver& engineObserver,
 			ITranscriptionJobExecutionObserver& executionObserver,
@@ -54,7 +56,7 @@ namespace WhisperDesktop
 		{
 			auto preparationServices = makePreparationServices( jobServices );
 			if( !engineServicesFactory )
-				engineServicesFactory = [&vulkanExecutionHost, &jobServices, configuration](
+					engineServicesFactory = [&vulkanExecutionHost, &cudaExecutionSession, &transcribeCudaExecutionSession, &jobServices, configuration](
 					EngineJobExecutionHost::Prepared& prepared,
 					IEngineJobObserver& observer )
 				-> std::unique_ptr<IEngineJobServices>
@@ -62,7 +64,8 @@ namespace WhisperDesktop
 				return std::unique_ptr<IEngineJobServices>(
 					new EngineJobExecutionServicesAdapter(
 						prepared.reader, prepared.fullBuffer, configuration.outputFormat,
-						prepared.resultFlags, prepared.durationTicks, vulkanExecutionHost,
+							prepared.resultFlags, prepared.durationTicks, vulkanExecutionHost, cudaExecutionSession,
+							transcribeCudaExecutionSession,
 						jobServices, configuration, observer ) );
 			};
 			return std::unique_ptr<TranscriptionJobExecutionServices>(

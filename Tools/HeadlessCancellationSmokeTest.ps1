@@ -16,7 +16,7 @@ param(
     [string]$AudioPath,
     [string[]]$PrefixArguments = @(),
     [switch]$ValidateOnly,
-    [ValidateSet('builtin','auto-vulkan','whispercpp-vulkan','whispercpp-cuda','transcribecpp-vulkan')][string]$Engine='builtin',
+    [ValidateSet('builtin','auto-vulkan','whispercpp-vulkan','transcribecpp-vulkan','whispercpp-cuda','transcribecpp-cuda')][string]$Engine='builtin',
     [ValidatePattern('^[A-Za-z]{2,3}$')][string]$Language='en',
     [string]$EvidenceDirectory=(Join-Path $env:TEMP ('WhisperDesktop-cancel-'+[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))),
     [ValidateRange(30,7200)][int]$StartupTimeoutSeconds=180,

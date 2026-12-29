@@ -215,4 +215,140 @@ namespace WhisperDesktop { namespace ExternalProcess
 		GetExitCodeProcess( process.get(), &exitCode );
 		return S_OK;
 	}
+
+		// Variant for protocols whose stdout is machine-readable and whose stderr
+		// carries diagnostics. Keeping the pipes separate prevents a log line from
+		// being mistaken for a JSONL result record.
+		template<class OnStdout, class OnStderr>
+		HRESULT runHiddenProcessSeparated( const std::wstring& commandLine, const wchar_t* directory,
+			const std::atomic<bool>& cancel, DWORD& exitCode, OnStdout&& onStdout,
+			OnStderr&& onStderr, DWORD timeoutMs = INFINITE, const std::wstring& dllSearchPath = L"" )
+		{
+			exitCode = 0;
+			ScopedHandle job( CreateJobObjectW( nullptr, nullptr ) );
+			if( !job.valid() ) return HRESULT_FROM_WIN32( GetLastError() );
+			JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
+			info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+			if( !SetInformationJobObject( job.get(), JobObjectExtendedLimitInformation, &info, sizeof( info ) ) )
+				return HRESULT_FROM_WIN32( GetLastError() );
+
+			SECURITY_ATTRIBUTES sa{};
+			sa.nLength = sizeof( sa );
+			sa.bInheritHandle = TRUE;
+			HANDLE rawOutRead = nullptr, rawOutWrite = nullptr, rawErrRead = nullptr, rawErrWrite = nullptr;
+			if( !CreatePipe( &rawOutRead, &rawOutWrite, &sa, 0 ) ) return HRESULT_FROM_WIN32( GetLastError() );
+			ScopedHandle stdoutRead( rawOutRead ), stdoutWrite( rawOutWrite );
+			if( !CreatePipe( &rawErrRead, &rawErrWrite, &sa, 0 ) ) return HRESULT_FROM_WIN32( GetLastError() );
+			ScopedHandle stderrRead( rawErrRead ), stderrWrite( rawErrWrite );
+			if( !SetHandleInformation( stdoutRead.get(), HANDLE_FLAG_INHERIT, 0 ) ||
+				!SetHandleInformation( stderrRead.get(), HANDLE_FLAG_INHERIT, 0 ) )
+				return HRESULT_FROM_WIN32( GetLastError() );
+
+			ScopedHandle nullInput( CreateFileW( L"NUL", GENERIC_READ,
+				FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr ) );
+			if( !nullInput.valid() ) return HRESULT_FROM_WIN32( GetLastError() );
+			STARTUPINFOW si{};
+			si.cb = sizeof( si );
+			si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+			si.wShowWindow = SW_HIDE;
+			si.hStdInput = nullInput.get();
+			si.hStdOutput = stdoutWrite.get();
+			si.hStdError = stderrWrite.get();
+
+			PROCESS_INFORMATION pi{};
+			std::wstring command = commandLine;
+			std::vector<wchar_t> environmentBlock;
+			LPVOID environment = nullptr;
+			DWORD creationFlags = CREATE_NO_WINDOW | CREATE_SUSPENDED;
+			if( !dllSearchPath.empty() )
+			{
+				if( !buildRestrictedEnvironmentBlock( dllSearchPath, environmentBlock ) )
+					return HRESULT_FROM_WIN32( GetLastError() == ERROR_SUCCESS ? ERROR_INVALID_DATA : GetLastError() );
+				environment = environmentBlock.data();
+				creationFlags |= CREATE_UNICODE_ENVIRONMENT;
+			}
+			if( !CreateProcessW( nullptr, command.data(), nullptr, nullptr, TRUE,
+				creationFlags, environment, directory, &si, &pi ) )
+				return HRESULT_FROM_WIN32( GetLastError() );
+			ScopedHandle process( pi.hProcess ), mainThread( pi.hThread );
+			if( !AssignProcessToJobObject( job.get(), process.get() ) )
+			{
+				const HRESULT hr = HRESULT_FROM_WIN32( GetLastError() );
+				TerminateProcess( process.get(), 1 );
+				WaitForSingleObject( process.get(), 5000 );
+				return hr;
+			}
+			if( ResumeThread( mainThread.get() ) == (DWORD)-1 )
+			{
+				const HRESULT hr = HRESULT_FROM_WIN32( GetLastError() );
+				TerminateProcess( process.get(), 1 );
+				WaitForSingleObject( process.get(), 5000 );
+				return hr;
+			}
+			stdoutWrite.close();
+			stderrWrite.close();
+
+			std::string stdoutPending, stderrPending;
+			char buffer[ 4096 ];
+			bool exited = false;
+			bool stopped = false;
+			const auto drain = [&]( HANDLE pipe, std::string& pending, auto&& handler, bool& gotData )
+			{
+				DWORD available = 0;
+				if( !PeekNamedPipe( pipe, nullptr, 0, nullptr, &available, nullptr ) )
+				{
+					const DWORD error = GetLastError();
+					return error == ERROR_BROKEN_PIPE;
+				}
+				if( available == 0 ) return true;
+				DWORD got = 0;
+				if( !ReadFile( pipe, buffer, std::min<DWORD>( available, static_cast<DWORD>( sizeof( buffer ) ) ), &got, nullptr ) )
+				{
+					const DWORD error = GetLastError();
+					return error == ERROR_BROKEN_PIPE;
+				}
+				if( got == 0 ) return true;
+				gotData = true;
+				const std::size_t scanned = pending.size();
+				pending.append( buffer, got );
+				std::size_t from = 0;
+				for( std::size_t i = scanned; i < pending.size(); ++i )
+				{
+					if( pending[i] != '\n' && pending[i] != '\r' ) continue;
+					if( i > from && !handler( pending.substr( from, i - from ) ) ) return false;
+					from = i + 1;
+				}
+				pending.erase( 0, from );
+				return pending.size() <= 32u * 1024u * 1024u;
+			};
+			const ULONGLONG startedAt = GetTickCount64();
+			while( true )
+			{
+				if( timeoutMs != INFINITE && GetTickCount64() - startedAt >= timeoutMs )
+				{
+					TerminateProcess( process.get(), ERROR_TIMEOUT );
+					WaitForSingleObject( process.get(), 5000 );
+					GetExitCodeProcess( process.get(), &exitCode );
+					return HRESULT_FROM_WIN32( ERROR_TIMEOUT );
+				}
+				bool gotData = false;
+				if( !drain( stdoutRead.get(), stdoutPending, onStdout, gotData ) ||
+					!drain( stderrRead.get(), stderrPending, onStderr, gotData ) )
+					stopped = true;
+				if( stopped || cancel.load( std::memory_order_relaxed ) )
+				{
+					TerminateProcess( process.get(), 1 );
+					WaitForSingleObject( process.get(), 5000 );
+					GetExitCodeProcess( process.get(), &exitCode );
+					return S_FALSE;
+				}
+				if( gotData ) continue;
+				if( exited ) break;
+				exited = ( WaitForSingleObject( process.get(), 50 ) == WAIT_OBJECT_0 );
+			}
+			if( !stdoutPending.empty() && !onStdout( stdoutPending ) ) return S_FALSE;
+			if( !stderrPending.empty() && !onStderr( stderrPending ) ) return S_FALSE;
+			GetExitCodeProcess( process.get(), &exitCode );
+			return S_OK;
+		}
 } }

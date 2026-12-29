@@ -61,6 +61,10 @@ namespace WhisperDesktop
 				saved.vulkanOptions.classicDevice = appState.dwordLoad( L"whisperCppVulkanDevice", 0xFFFFFFFFu );
 				saved.vulkanOptions.ggufThreads = appState.dwordLoad( L"transcribeCppVulkanThreads", 0u );
 				saved.vulkanOptions.ggufDevice = appState.dwordLoad( L"transcribeCppVulkanDevice", 0xFFFFFFFFu );
+				saved.vulkanOptions.classicCudaThreads = appState.dwordLoad( L"whisperCppCudaThreads", 0u );
+				saved.vulkanOptions.classicCudaDevice = appState.dwordLoad( L"whisperCppCudaDevice", 0xFFFFFFFFu );
+				saved.vulkanOptions.ggufCudaThreads = appState.dwordLoad( L"transcribeCppCudaThreads", 0u );
+				saved.vulkanOptions.ggufCudaDevice = appState.dwordLoad( L"transcribeCppCudaDevice", 0xFFFFFFFFu );
 
 				// An explicit --model path is authoritative for every engine. If a saved
 				// source exists, retain its GPU/Hybrid implementation preference; an
@@ -122,7 +126,9 @@ namespace WhisperDesktop
 				configuration.modelPath = paths.modelPath;
 				configuration.outputPath = paths.outputPath;
 				configuration.finalOutputPath = paths.outputPath;
-				configuration.cudaToolkitRoot = asWide( appState.stringLoad( L"cudaToolkitRoot" ) );
+		// Preserve the historical settings key; its value is a CUDA runtime DLL
+		// folder, not a requirement for a full Toolkit installation.
+		configuration.cudaRuntimeRoot = asWide( appState.stringLoad( L"cudaToolkitRoot" ) );
 				// The Vulkan model session restores through AppState::reloadModel().
 				// Keep that source synchronized with the exact canonical path that
 				// passed validation, not the stale registry path.

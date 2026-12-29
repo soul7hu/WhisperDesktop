@@ -13,6 +13,7 @@
 #include "VulkanChunkRunner.h"
 #include "VulkanAudioInputHost.h"
 #include "VulkanEngineProcess.h"
+#include "EngineOutputCoordinator.h"
 #include "WhisperCppVulkanEngine.h"
 #include "TranscribeCppVulkanEngine.h"
 #include "WavChunk.h"
@@ -22,7 +23,6 @@ namespace WhisperDesktop
 	struct VulkanExecutionRequest
 	{
 		bool gguf = false;
-		bool classicCuda = false;
 		std::string backendFingerprint;
 		bool vadEnabled = false;
 		std::wstring wavPath, sourcePath, modelPath, finalOutputPath, vadModelPath;
@@ -45,19 +45,7 @@ namespace WhisperDesktop
 		std::function<void( double )> onProgress;
 	};
 
-	struct VulkanExecutionResult
-	{
-		std::int32_t modelReleaseCode = 0;
-		std::int32_t processCode = 0;
-		std::int32_t outputCode = -1;
-		std::int32_t chunkCode = 0;
-		std::int32_t restoreCode = 0;
-		std::uint32_t exitCode = 0;
-		bool chunkedInput = false, chunkStopped = false, stopped = false;
-		std::deque<std::string> diagnosticTail;
-		std::vector<VulkanCli::Cue> cues;
-		std::wstring notes, skipReason;
-	};
+	using VulkanExecutionResult = EngineOutputCoordinator::ExecutionResult;
 
 	// Job-scoped WTL-free owner for Vulkan process/chunk execution and the
 	// resumable workspace that must survive until the job runner releases it.
@@ -147,7 +135,6 @@ namespace WhisperDesktop
 					{
 						VulkanChunkRunner::Request chunkRequest;
 						chunkRequest.gguf = request.gguf;
-						chunkRequest.classicCuda = request.classicCuda;
 						chunkRequest.backendFingerprint = request.backendFingerprint;
 						chunkRequest.wavPath = request.wavPath;
 						chunkRequest.sourcePath = request.sourcePath;

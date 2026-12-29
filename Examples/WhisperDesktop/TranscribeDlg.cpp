@@ -39,6 +39,7 @@
 #include "VulkanOutputCoordinator.h"
 #include "WhisperCppVulkanEngine.h"
 #include "TranscribeCppVulkanEngine.h"
+#include "TranscribeCudaExecutionHost.h"
 #include "EngineDispatcher.h"
 #include "EngineExecutionCoordinator.h"
 #include "EngineJobHost.h"
@@ -132,7 +133,9 @@ enum : WPARAM
 	transcribeStageRunningCrispAsr,
 	transcribeStageVerifyingAudio,
 	transcribeStageCommitting,
-	transcribeStageEnginePlanned
+	transcribeStageEnginePlanned,
+	transcribeStageLoadingCuda,
+	transcribeStageCudaRunning
 };
 
 // WTL event bridge. EngineExecutionContext owns job state/cancellation; this adapter
@@ -155,10 +158,22 @@ public:
 		WPARAM uiStage = transcribeStageStarting;
 		switch( stage )
 		{
-		case WhisperDesktop::EngineExecutionStage::Starting: uiStage = transcribeStageLoadingVulkan; break;
+			case WhisperDesktop::EngineExecutionStage::Starting:
+				uiStage = ( dialog_.transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
+					dialog_.transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppCuda )
+					? transcribeStageLoadingCuda : transcribeStageLoadingVulkan;
+				break;
 		case WhisperDesktop::EngineExecutionStage::PreparingAudio: uiStage = transcribeStagePreparingAudio; break;
-		case WhisperDesktop::EngineExecutionStage::LoadingEngine: uiStage = transcribeStageLoadingVulkan; break;
-		case WhisperDesktop::EngineExecutionStage::RunningEngine: uiStage = transcribeStageVulkanRunning; break;
+			case WhisperDesktop::EngineExecutionStage::LoadingEngine:
+				uiStage = ( dialog_.transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
+					dialog_.transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppCuda )
+					? transcribeStageLoadingCuda : transcribeStageLoadingVulkan;
+				break;
+			case WhisperDesktop::EngineExecutionStage::RunningEngine:
+				uiStage = ( dialog_.transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
+					dialog_.transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppCuda )
+					? transcribeStageCudaRunning : transcribeStageVulkanRunning;
+				break;
 		case WhisperDesktop::EngineExecutionStage::RestoringModel: uiStage = transcribeStageRestoringModel; break;
 		case WhisperDesktop::EngineExecutionStage::VerifyingAudio: uiStage = transcribeStageVerifyingAudio; break;
 		case WhisperDesktop::EngineExecutionStage::Committing: uiStage = transcribeStageCommitting; break;
@@ -190,27 +205,34 @@ static WhisperDesktop::ModelFormat inspectWhisperModelFormat( const CString& pat
 
 namespace
 {
-	class VulkanEngineOptionsDlg : public CDialogImpl<VulkanEngineOptionsDlg>
+	class EngineBackendOptionsDlg : public CDialogImpl<EngineBackendOptionsDlg>
 	{
 		AppState& appState;
-		bool gguf = false;
+		bool gguf = false, cuda = false;
 		CString cudaRoot;
 		LPCTSTR threadsKey() const noexcept
 		{
+			if( cuda ) return WhisperDesktop::cudaThreadsSettingKey( gguf
+				? WhisperDesktop::EngineChoice::TranscribeCppCuda
+				: WhisperDesktop::EngineChoice::WhisperCppCuda );
 			return WhisperDesktop::vulkanThreadsSettingKey( gguf
 				? WhisperDesktop::VulkanOptionsProfile::TranscribeCpp
 				: WhisperDesktop::VulkanOptionsProfile::WhisperCpp );
 		}
 		LPCTSTR deviceKey() const noexcept
 		{
+			if( cuda ) return WhisperDesktop::cudaDeviceSettingKey( gguf
+				? WhisperDesktop::EngineChoice::TranscribeCppCuda
+				: WhisperDesktop::EngineChoice::WhisperCppCuda );
 			return WhisperDesktop::vulkanDeviceSettingKey( gguf
 				? WhisperDesktop::VulkanOptionsProfile::TranscribeCpp
 				: WhisperDesktop::VulkanOptionsProfile::WhisperCpp );
 		}
 	public:
 		static constexpr UINT IDD = IDD_VULKAN_OPTIONS;
-		VulkanEngineOptionsDlg( AppState& state, bool isGguf ) : appState( state ), gguf( isGguf ) { }
-		BEGIN_MSG_MAP( VulkanEngineOptionsDlg )
+		EngineBackendOptionsDlg( AppState& state, bool isGguf, bool isCuda )
+			: appState( state ), gguf( isGguf ), cuda( isCuda ) { }
+		BEGIN_MSG_MAP( EngineBackendOptionsDlg )
 			MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
 			COMMAND_ID_HANDLER( IDOK, OnOk )
 			COMMAND_ID_HANDLER( IDCANCEL, OnCancel )
@@ -218,17 +240,19 @@ namespace
 		END_MSG_MAP()
 		LRESULT OnInitDialog( UINT, WPARAM, LPARAM, BOOL& )
 		{
-			::SetWindowTextW( m_hWnd, gguf ? L"transcribe.cpp Vulkan Options" : L"whisper.cpp GPU Options" );
+			::SetWindowTextW( m_hWnd, cuda
+				? ( gguf ? L"transcribe.cpp CUDA Options" : L"classic whisper.cpp CUDA Options" )
+				: ( gguf ? L"transcribe.cpp Vulkan Options" : L"whisper.cpp Vulkan Options" ) );
 			for( const int control : { IDC_CUDA_TOOLKIT_LABEL, IDC_CUDA_TOOLKIT_PATH, IDC_CUDA_TOOLKIT_BROWSE, IDC_CUDA_TOOLKIT_STATUS } )
-				::ShowWindow( GetDlgItem( control ), gguf ? SW_HIDE : SW_SHOW );
-			cudaRoot = appState.stringLoad( L"cudaToolkitRoot" );
-			if( cudaRoot.IsEmpty() )
+				::ShowWindow( GetDlgItem( control ), cuda ? SW_SHOW : SW_HIDE );
+			cudaRoot = cuda ? appState.stringLoad( L"cudaToolkitRoot" ) : CString{};
+			if( cuda && cudaRoot.IsEmpty() )
 			{
 				wchar_t environmentRoot[ 32768 ]{};
 				const DWORD length = GetEnvironmentVariableW( L"CUDA_PATH", environmentRoot, static_cast<DWORD>( sizeof( environmentRoot ) / sizeof( environmentRoot[0] ) ) );
 				if( length > 0 && length < sizeof( environmentRoot ) / sizeof( environmentRoot[0] ) ) cudaRoot = environmentRoot;
 			}
-			::SetDlgItemTextW( m_hWnd, IDC_CUDA_TOOLKIT_LABEL, L"CUDA runtime folder (12.4+):" );
+			::SetDlgItemTextW( m_hWnd, IDC_CUDA_TOOLKIT_LABEL, L"CUDA runtime folder:" );
 			::SetDlgItemTextW( m_hWnd, IDC_CUDA_TOOLKIT_PATH, cudaRoot );
 			::SetDlgItemTextW( m_hWnd, IDC_CUDA_TOOLKIT_STATUS,
 				L"Only x64 DLLs actually imported by the CUDA engine are exposed to the child process." );
@@ -257,7 +281,7 @@ namespace
 			appState.dwordStore( threadsKey(), threads );
 			appState.dwordStore( deviceKey(),
 				device < 0 ? 0xFFFFFFFFu : static_cast<uint32_t>( device ) );
-			if( !gguf )
+				if( cuda )
 			{
 				::GetDlgItemTextW( m_hWnd, IDC_CUDA_TOOLKIT_PATH, cudaRoot.GetBuffer( 32768 ), 32768 );
 				cudaRoot.ReleaseBuffer();
@@ -268,7 +292,7 @@ namespace
 					if( attributes == INVALID_FILE_ATTRIBUTES || ( attributes & FILE_ATTRIBUTE_DIRECTORY ) == 0 )
 					{
 						::MessageBoxW( m_hWnd, L"Choose an existing folder containing CUDA runtime DLLs or a CUDA Toolkit root.",
-							L"Invalid CUDA Toolkit folder", MB_OK | MB_ICONWARNING );
+							L"Invalid CUDA runtime folder", MB_OK | MB_ICONWARNING );
 						return 0;
 					}
 				}
@@ -281,7 +305,7 @@ namespace
 		{
 			BROWSEINFOW browse{};
 			browse.hwndOwner = m_hWnd;
-			browse.lpszTitle = L"Select your local CUDA runtime DLL folder or CUDA Toolkit root (12.4+)";
+			browse.lpszTitle = L"Select your local CUDA runtime DLL folder or CUDA Toolkit root. The executable's manifest determines the minimum compatible version.";
 			browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
 			PIDLIST_ABSOLUTE selected = SHBrowseForFolderW( &browse );
 			if( selected != nullptr )
@@ -355,6 +379,7 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 	engineSelector.AddString( L"whisper.cpp Vulkan (GGML)" );
 	engineSelector.AddString( L"transcribe.cpp Vulkan (GGUF)" );
 	engineSelector.AddString( L"whisper.cpp CUDA (GGML)" );
+	engineSelector.AddString( L"transcribe.cpp CUDA (GGUF)" );
 	uint32_t savedEngineChoice = appState.dwordLoad( regValEngineChoice, 0xFFFFFFFFu );
 	if( !WhisperDesktop::isWhisperEngineChoiceValue( savedEngineChoice ) )
 	{
@@ -733,9 +758,39 @@ static bool findCudaEngine( CString& exePath, CString* verificationReason, AppSt
 	}
 	WhisperDesktop::CudaRuntimeResolver::Result runtime;
 	const CString configuredRoot = state.stringLoad( L"cudaToolkitRoot" );
-	const std::wstring toolkitRoot( configuredRoot.GetString(), static_cast<std::size_t>( configuredRoot.GetLength() ) );
-	if( !WhisperDesktop::CudaRuntimeResolver::scan( resolvedPath, toolkitRoot,
+	const std::wstring runtimeRoot( configuredRoot.GetString(), static_cast<std::size_t>( configuredRoot.GetLength() ) );
+	if( !WhisperDesktop::CudaRuntimeResolver::scan( resolvedPath, runtimeRoot,
 		WhisperDesktop::CudaRuntimeResolver::parentDirectory( resolvedPath ), true, runtime ) )
+	{
+		if( verificationReason != nullptr ) *verificationReason = runtime.reason.c_str();
+		return false;
+	}
+	exePath = resolvedPath.c_str();
+	if( verificationReason != nullptr ) *verificationReason = runtime.reason.c_str();
+	return true;
+}
+
+static bool findTranscribeCudaEngine( CString& exePath, CString* verificationReason, AppState& state )
+{
+	CString directory;
+	if( !getApplicationDirectory( directory ) ) return false;
+	std::wstring resolvedPath;
+	std::wstring locatorReason;
+	if( !WhisperDesktop::WindowsEngineBinaryLocator::findInDirectory(
+		std::wstring( (LPCWSTR)directory, static_cast<std::size_t>( directory.GetLength() ) ),
+		WhisperDesktop::EngineBackend::EngineFamily::TranscribeCpp,
+		WhisperDesktop::EngineBackend::ComputeBackend::Cuda,
+		WhisperDesktop::EngineBackend::TargetPlatform::Windows, resolvedPath, locatorReason ) )
+	{
+		if( verificationReason != nullptr ) *verificationReason = locatorReason.c_str();
+		return false;
+	}
+	CString configuredRoot = state.stringLoad( L"cudaToolkitRoot" );
+	std::wstring runtimeRoot( configuredRoot.GetString(), static_cast<std::size_t>( configuredRoot.GetLength() ) );
+	WhisperDesktop::CudaRuntimeResolver::Result runtime;
+	if( !WhisperDesktop::CudaRuntimeResolver::scan( resolvedPath, runtimeRoot,
+		WhisperDesktop::CudaRuntimeResolver::parentDirectory( resolvedPath ), true, runtime,
+		WhisperDesktop::CudaRuntimeResolver::transcribeCppBuildSpec() ) )
 	{
 		if( verificationReason != nullptr ) *verificationReason = runtime.reason.c_str();
 		return false;
@@ -1317,6 +1372,7 @@ static const wchar_t* engineReadinessName( WhisperDesktop::EngineKind engine ) n
 	case WhisperDesktop::EngineKind::WhisperCppVulkan: return L"whisper.cpp Vulkan";
 	case WhisperDesktop::EngineKind::WhisperCppCuda: return L"whisper.cpp CUDA";
 	case WhisperDesktop::EngineKind::TranscribeCppVulkan: return L"transcribe.cpp GGUF/Vulkan";
+	case WhisperDesktop::EngineKind::TranscribeCppCuda: return L"transcribe.cpp GGUF/CUDA";
 	case WhisperDesktop::EngineKind::CrispAsr: return L"CrispASR";
 	default: return L"unknown engine";
 	}
@@ -1350,7 +1406,7 @@ static WhisperDesktop::EngineReadiness::Assessment assessEngineReadiness(
 	// The bounded transcribe.cpp --list-devices probe proves Vulkan runtime,
 	// driver and GPU enumeration together. Other backends remain Unknown.
 	if( ( engine == EngineKind::TranscribeCppVulkan && transcribeVulkanProbePassed ) ||
-		( engine == EngineKind::WhisperCppCuda && cudaRuntimeProbePassed ) )
+		( ( engine == EngineKind::WhisperCppCuda || engine == EngineKind::TranscribeCppCuda ) && cudaRuntimeProbePassed ) )
 	{
 		evidence.runtime = EngineReadiness::Evidence::Present;
 		evidence.driver = EngineReadiness::Evidence::Present;
@@ -1409,6 +1465,10 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, 
 			case WhisperDesktop::EngineChoice::WhisperCppCuda:
 				probeCuda = true;
 				break;
+				case WhisperDesktop::EngineChoice::TranscribeCppCuda:
+					probeCuda = true;
+					gguf = true;
+					break;
 			case WhisperDesktop::EngineChoice::AutoVulkan:
 				probeVulkan = modelFormat == WhisperDesktop::ModelFormat::ClassicGgml ||
 					modelFormat == WhisperDesktop::ModelFormat::Gguf;
@@ -1420,10 +1480,13 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, 
 			if( probeCuda )
 			{
 				CString executable, verificationReason;
-				engineReadinessProbeAvailable = findCudaEngine( executable, &verificationReason, appState );
+					engineReadinessProbeAvailable = gguf
+						? findTranscribeCudaEngine( executable, &verificationReason, appState )
+						: findCudaEngine( executable, &verificationReason, appState );
 				if( !engineReadinessProbeAvailable )
 					engineReadinessProbeReason = verificationReason.IsEmpty()
-						? L"Expected cuda\\whisper-cli.exe beside WhisperDesktop.exe; CUDA runtime readiness is not yet verified."
+						? ( gguf ? L"Expected gguf-cuda\\transcribe-cli.exe beside WhisperDesktop.exe; CUDA runtime readiness is not yet verified."
+							: L"Expected cuda\\whisper-cli.exe beside WhisperDesktop.exe; CUDA runtime readiness is not yet verified." )
 						: (LPCTSTR)verificationReason;
 				invalidateTranscribeDeviceProbe();
 			}
@@ -1463,6 +1526,8 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, 
 		request.hasClassicVulkan = engineReadinessProbeAvailable;
 	if( choice == WhisperDesktop::EngineChoice::WhisperCppCuda )
 		request.hasClassicCuda = engineReadinessProbeAvailable;
+		if( choice == WhisperDesktop::EngineChoice::TranscribeCppCuda )
+			request.hasGgufCuda = engineReadinessProbeAvailable;
 	if( choice == WhisperDesktop::EngineChoice::TranscribeCppVulkan ||
 		( choice == WhisperDesktop::EngineChoice::AutoVulkan &&
 			modelFormat == WhisperDesktop::ModelFormat::Gguf ) )
@@ -1554,7 +1619,8 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 			const auto readiness = assessEngineReadiness(
 				plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
 				transcribeProbePassed, builtinDirectComputeConfirmed,
-				choice == WhisperDesktop::EngineChoice::WhisperCppCuda && engineReadinessProbeAvailable );
+					( choice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
+						choice == WhisperDesktop::EngineChoice::TranscribeCppCuda ) && engineReadinessProbeAvailable );
 			if( plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
 				!transcribeDeviceProbeComplete )
 				status = L"Auto: checking transcribe.cpp Vulkan runtime, driver and GPU device asynchronously...";
@@ -1600,7 +1666,8 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 		const auto readiness = assessEngineReadiness(
 			plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
 			transcribeProbePassed, builtinDirectComputeConfirmed,
-			choice == WhisperDesktop::EngineChoice::WhisperCppCuda && engineReadinessProbeAvailable );
+				( choice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
+					choice == WhisperDesktop::EngineChoice::TranscribeCppCuda ) && engineReadinessProbeAvailable );
 		if( plan.selected == WhisperDesktop::EngineKind::TranscribeCppVulkan &&
 			!transcribeDeviceProbeComplete )
 			status = L"Checking transcribe.cpp Vulkan runtime, driver and GPU device asynchronously...";
@@ -1627,13 +1694,13 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 	{
 		status = L"Not ready: ";
 		status += detail.IsEmpty()
-			? choice == WhisperDesktop::EngineChoice::WhisperCppCuda
-				? L"The classic whisper.cpp CUDA executable is missing or failed integrity verification."
-				: L"The matching Vulkan executable is missing or failed integrity verification."
+				? ( choice == WhisperDesktop::EngineChoice::WhisperCppCuda || choice == WhisperDesktop::EngineChoice::TranscribeCppCuda )
+					? L"The matching CUDA executable is missing or failed integrity verification."
+					: L"The matching Vulkan executable is missing or failed integrity verification."
 			: (LPCTSTR)detail;
 	}
 	else if( plan.fallback == WhisperDesktop::EngineFallback::OutputRequired )
-		status = L"Not ready: Vulkan requires a transcript output file. Choose a file output format.";
+			status = L"Not ready: the selected external engine requires a transcript output file. Choose a file output format.";
 	else if( plan.fallback == WhisperDesktop::EngineFallback::WordTimestampsRequireBuiltin )
 		status = L"Not ready: word-level SubRip timestamps are supported only by built-in Whisper.";
 	else
@@ -1766,13 +1833,16 @@ void TranscribeDlg::updateEngineSelectionControls()
 	const auto choice = selectedEngineChoice();
 	const auto modelFormat = inspectWhisperModelFormat( appState.source.path );
 	const auto optionsProfile = WhisperDesktop::resolveVulkanOptionsProfile( choice, modelFormat );
-	const bool ggufVulkanAvailable =
+	const bool ggufBackendAvailable =
 		optionsProfile == WhisperDesktop::VulkanOptionsProfile::TranscribeCpp;
 	const bool showVulkanOptions =
 		optionsProfile != WhisperDesktop::VulkanOptionsProfile::None;
 	HWND vulkanOptions = GetDlgItem( IDC_VULKAN_OPTIONS );
-	::SetWindowTextW( vulkanOptions,
-		ggufVulkanAvailable ? L"transcribe.cpp options..." : L"Engine options..." );
+	LPCTSTR optionsLabel = L"Engine options...";
+	if( choice == WhisperDesktop::EngineChoice::WhisperCppCuda ) optionsLabel = L"classic whisper.cpp CUDA options...";
+	else if( choice == WhisperDesktop::EngineChoice::TranscribeCppCuda ) optionsLabel = L"transcribe.cpp CUDA options...";
+	else if( ggufBackendAvailable ) optionsLabel = L"transcribe.cpp Vulkan options...";
+	::SetWindowTextW( vulkanOptions, optionsLabel );
 	::ShowWindow( vulkanOptions, showVulkanOptions ? SW_SHOW : SW_HIDE );
 	::EnableWindow( vulkanOptions, showVulkanOptions ? TRUE : FALSE );
 	HWND crispOptions = GetDlgItem( IDC_CRISP_OPTIONS );
@@ -1810,7 +1880,10 @@ LRESULT TranscribeDlg::onEngineSelectionChange( UINT, INT, HWND, BOOL& bHandled 
 
 void TranscribeDlg::onVulkanOptions()
 {
-	VulkanEngineOptionsDlg dialog{ appState, selectedVulkanUsesGguf() };
+	const auto choice = selectedEngineChoice();
+	const bool cuda = choice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
+		choice == WhisperDesktop::EngineChoice::TranscribeCppCuda;
+	EngineBackendOptionsDlg dialog{ appState, selectedVulkanUsesGguf(), cuda };
 	dialog.DoModal( m_hWnd );
 }
 
@@ -1859,7 +1932,7 @@ void TranscribeDlg::onAddToQueue()
 	const auto choice = selectedEngineChoice();
 	if( choice == WhisperDesktop::EngineChoice::CrispAsr )
 	{
-		transcribeError( L"CrispASR is disabled until the future Engine Manager is available. Choose one of the three Whisper engines." );
+		transcribeError( L"CrispASR is disabled until the future Engine Manager is available. Choose one of the five execution variants." );
 		return;
 	}
 	if( appState.model == nullptr )
@@ -1932,12 +2005,26 @@ void TranscribeDlg::onAddToQueue()
 		CharLowerBuffW( request.outputPathKey.data(), static_cast<DWORD>( request.outputPathKey.size() ) );
 	}
 	const auto profile = WhisperDesktop::resolveVulkanOptionsProfile( choice, inspectWhisperModelFormat( appState.source.path ) );
-	if( const wchar_t* key = WhisperDesktop::vulkanThreadsSettingKey( profile ) )
-		request.vulkanThreads = appState.dwordLoad( key, 0u );
-	if( const wchar_t* key = WhisperDesktop::vulkanDeviceSettingKey( profile ) )
+	if( choice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
+		choice == WhisperDesktop::EngineChoice::TranscribeCppCuda )
 	{
-		const uint32_t device = appState.dwordLoad( key, 0xFFFFFFFFu );
-		request.vulkanDevice = device == 0xFFFFFFFFu ? -1 : static_cast<int32_t>( device );
+		if( const wchar_t* key = WhisperDesktop::cudaThreadsSettingKey( choice ) )
+			request.cudaThreads = appState.dwordLoad( key, 0u );
+		if( const wchar_t* key = WhisperDesktop::cudaDeviceSettingKey( choice ) )
+		{
+			const uint32_t device = appState.dwordLoad( key, 0xFFFFFFFFu );
+			request.cudaDevice = device == 0xFFFFFFFFu ? -1 : static_cast<int32_t>( device );
+		}
+	}
+	else
+	{
+		if( const wchar_t* key = WhisperDesktop::vulkanThreadsSettingKey( profile ) )
+			request.vulkanThreads = appState.dwordLoad( key, 0u );
+		if( const wchar_t* key = WhisperDesktop::vulkanDeviceSettingKey( profile ) )
+		{
+			const uint32_t device = appState.dwordLoad( key, 0xFFFFFFFFu );
+			request.vulkanDevice = device == 0xFFFFFFFFu ? -1 : static_cast<int32_t>( device );
+		}
 	}
 	std::uint64_t id = 0;
 	if( !jobQueue.enqueue( request, id ) )
@@ -1983,7 +2070,7 @@ LRESULT TranscribeDlg::onDropFiles( UINT, WPARAM wParam, LPARAM, BOOL& handled )
 	const auto choice = selectedEngineChoice();
 	if( choice == WhisperDesktop::EngineChoice::CrispAsr )
 	{
-		transcribeError( L"CrispASR is disabled until the future Engine Manager is available. Choose one of the three Whisper engines." );
+			transcribeError( L"CrispASR is disabled until the future Engine Manager is available. Choose one of the five execution variants." );
 		return 0;
 	}
 	if( appState.model == nullptr )
@@ -2197,12 +2284,24 @@ void TranscribeDlg::startNextQueuedJob()
 		vadModelPath.SetWindowText( item.request.vadModelPath.c_str() );
 		queuedReplaceOutput = item.request.replaceOutput;
 		appState.dwordStore( L"audioVerify", item.request.verifyAudio ? 1u : 0u );
-		const auto profile = WhisperDesktop::resolveVulkanOptionsProfile(
-			item.request.engineChoice, inspectWhisperModelFormat( appState.source.path ) );
-		if( const wchar_t* key = WhisperDesktop::vulkanThreadsSettingKey( profile ) )
-			appState.dwordStore( key, item.request.vulkanThreads );
-		if( const wchar_t* key = WhisperDesktop::vulkanDeviceSettingKey( profile ) )
-			appState.dwordStore( key, item.request.vulkanDevice < 0 ? 0xFFFFFFFFu : static_cast<uint32_t>( item.request.vulkanDevice ) );
+		const auto choice = item.request.engineChoice;
+		if( choice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
+			choice == WhisperDesktop::EngineChoice::TranscribeCppCuda )
+		{
+			if( const wchar_t* key = WhisperDesktop::cudaThreadsSettingKey( choice ) )
+				appState.dwordStore( key, item.request.cudaThreads );
+			if( const wchar_t* key = WhisperDesktop::cudaDeviceSettingKey( choice ) )
+				appState.dwordStore( key, item.request.cudaDevice < 0 ? 0xFFFFFFFFu : static_cast<uint32_t>( item.request.cudaDevice ) );
+		}
+		else
+		{
+			const auto profile = WhisperDesktop::resolveVulkanOptionsProfile(
+				choice, inspectWhisperModelFormat( appState.source.path ) );
+			if( const wchar_t* key = WhisperDesktop::vulkanThreadsSettingKey( profile ) )
+				appState.dwordStore( key, item.request.vulkanThreads );
+			if( const wchar_t* key = WhisperDesktop::vulkanDeviceSettingKey( profile ) )
+				appState.dwordStore( key, item.request.vulkanDevice < 0 ? 0xFFFFFFFFu : static_cast<uint32_t>( item.request.vulkanDevice ) );
+		}
 		updateEngineSelectionControls();
 		refreshQueueList();
 		queueDispatching = true;
@@ -2509,7 +2608,7 @@ void TranscribeDlg::onTranscribe()
 	transcribeArgs.engineChoice = selectedEngineChoice();
 	if( !WhisperDesktop::isWhisperEngineChoiceValue( static_cast<std::uint32_t>( transcribeArgs.engineChoice ) ) )
 	{
-		transcribeError( L"CrispASR is disabled until the future Engine Manager is available. Choose one of the three Whisper engines." );
+		transcribeError( L"CrispASR is disabled until the future Engine Manager is available. Choose one of the five execution variants." );
 		return;
 	}
 	transcribeArgs.useCrispAsr = false;
@@ -2517,8 +2616,7 @@ void TranscribeDlg::onTranscribe()
 	appState.dwordStore( L"transcribeEngine", transcribeArgs.useCrispAsr ? 1u : 0u );
 	const bool selectedVulkan = transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::AutoVulkan ||
 		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
-		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppVulkan ||
-		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::WhisperCppCuda;
+		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppVulkan;
 	if( !transcribeArgs.useCrispAsr )
 		appState.dwordStore( regValVulkanEnabled, selectedVulkan ? 1u : 0u );
 	if( !transcribeArgs.useCrispAsr && appState.model == nullptr )
@@ -2542,7 +2640,9 @@ void TranscribeDlg::onTranscribe()
 
 	transcribeArgs.format = (eOutputFormat)(uint8_t)transcribeOutFormat.GetCurSel();
 	if( transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
-		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppVulkan )
+		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppVulkan ||
+		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
+		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppCuda )
 	{
 		CString preflightDetail;
 		const auto preflight = engineReadinessPlan( preflightDetail, true );
@@ -2664,7 +2764,7 @@ void TranscribeDlg::onTranscribe()
 	executionConfiguration.verifyAudio = appState.dwordLoad( L"audioVerify", 1u ) != 0;
 	executionConfiguration.replaceExistingOutput = transcribeArgs.replaceOutput;
 	executionConfiguration.engineChoice = transcribeArgs.engineChoice;
-	executionConfiguration.cudaToolkitRoot = std::wstring(
+					executionConfiguration.cudaRuntimeRoot = std::wstring(
 		(LPCWSTR)appState.stringLoad( L"cudaToolkitRoot" ) );
 	executionConfiguration.useCrispAsr = transcribeArgs.useCrispAsr;
 	executionConfiguration.useVulkan = transcribeArgs.useVulkan;
@@ -2676,6 +2776,10 @@ void TranscribeDlg::onTranscribe()
 	executionConfiguration.vulkanOptions.classicDevice = appState.dwordLoad( L"whisperCppVulkanDevice", 0xFFFFFFFFu );
 	executionConfiguration.vulkanOptions.ggufThreads = appState.dwordLoad( L"transcribeCppVulkanThreads", 0u );
 	executionConfiguration.vulkanOptions.ggufDevice = appState.dwordLoad( L"transcribeCppVulkanDevice", 0xFFFFFFFFu );
+	executionConfiguration.vulkanOptions.classicCudaThreads = appState.dwordLoad( L"whisperCppCudaThreads", 0u );
+	executionConfiguration.vulkanOptions.classicCudaDevice = appState.dwordLoad( L"whisperCppCudaDevice", 0xFFFFFFFFu );
+	executionConfiguration.vulkanOptions.ggufCudaThreads = appState.dwordLoad( L"transcribeCppCudaThreads", 0u );
+	executionConfiguration.vulkanOptions.ggufCudaDevice = appState.dwordLoad( L"transcribeCppCudaDevice", 0xFFFFFFFFu );
 	// EngineOutputFormat intentionally mirrors the stable zero-based UI format values.
 	executionConfiguration.outputFormat = static_cast<WhisperDesktop::EngineOutputFormat>( transcribeArgs.format );
 	activeExecutionContext.reset();
@@ -2713,15 +2817,21 @@ public:
 			else if( result.readThreadError ) dialog_.getThreadError();
 			return;
 		}
-		if( WhisperDesktop::EngineDispatch::isVulkanEngine( result.engine ) )
+			if( WhisperDesktop::EngineDispatch::isVulkanEngine( result.engine ) ||
+				result.engine == WhisperDesktop::EngineKind::WhisperCppCuda ||
+				result.engine == WhisperDesktop::EngineKind::TranscribeCppCuda )
 		{
 			dialog_.transcribeArgs.vulkanSkipReason = result.skipReason.c_str();
 			if( !result.note.empty() ) dialog_.transcribeArgs.vadNote = result.note.c_str();
 			dialog_.transcribeArgs.vulkanUsed = result.usedVulkan;
+				dialog_.transcribeArgs.cudaUsed = result.usedCuda;
 			dialog_.transcribeArgs.outputUnits = result.outputUnits;
 			dialog_.transcribeArgs.mediaDuration = result.mediaDuration;
-			if( FAILED( static_cast<HRESULT>( result.status ) ) && dialog_.transcribeArgs.errorMessage.IsEmpty() )
-				dialog_.transcribeArgs.errorMessage = result.errorMessage.empty() ? L"Vulkan transcription failed." : result.errorMessage.c_str();
+				if( FAILED( static_cast<HRESULT>( result.status ) ) && dialog_.transcribeArgs.errorMessage.IsEmpty() )
+					dialog_.transcribeArgs.errorMessage = result.errorMessage.empty()
+						? ( result.usedCuda || result.engine == WhisperDesktop::EngineKind::WhisperCppCuda ||
+							result.engine == WhisperDesktop::EngineKind::TranscribeCppCuda ? L"CUDA transcription failed." : L"Vulkan transcription failed." )
+						: result.errorMessage.c_str();
 		}
 	}
 	void onPrepared( const WhisperDesktop::EngineJobExecutionHost::Prepared& prepared ) override
@@ -2876,6 +2986,7 @@ void __stdcall TranscribeDlg::poolCallback() noexcept
 		transcribeArgs.mediaDuration = 0;
 		transcribeArgs.vadNote = L"";
 		transcribeArgs.vulkanUsed = false;
+			transcribeArgs.cudaUsed = false;
 		transcribeArgs.crispAsrUsed = false;
 		transcribeArgs.vulkanSkipReason = L"";
 		transcribeArgs.plannedEngine = L"";
@@ -3093,13 +3204,17 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL
 	{
 		message += L"\n\nEngine: ";
 		message += transcribeArgs.plannedEngine;
-		if( !transcribeArgs.vulkanUsed && !transcribeArgs.vulkanSkipReason.IsEmpty() )
+			if( !transcribeArgs.vulkanUsed && !transcribeArgs.cudaUsed && !transcribeArgs.vulkanSkipReason.IsEmpty() )
 		{
-			message += L"\nVulkan fallback: ";
+				message += ( transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
+					transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppCuda )
+					? L"\nCUDA unavailable: " : L"\nVulkan fallback: ";
 			message += transcribeArgs.vulkanSkipReason;
 		}
 	}
-	else if( transcribeArgs.vulkanUsed )
+		else if( transcribeArgs.cudaUsed )
+			message += L"\n\nEngine: CUDA";
+		else if( transcribeArgs.vulkanUsed )
 		message += L"\n\nEngine: Vulkan";
 	else
 		message += L"\n\nEngine: built-in WhisperDesktop";
@@ -3142,6 +3257,8 @@ LRESULT TranscribeDlg::onCallbackStage( UINT, WPARAM stage, LPARAM jobId, BOOL& 
 	case transcribeStagePreparingAudio: text = L"Preparing audio for Vulkan..."; break;
 	case transcribeStageLoadingVulkan: text = L"Loading the Vulkan model onto the GPU..."; break;
 	case transcribeStageVulkanRunning: text = L"Transcribing with Vulkan..."; break;
+	case transcribeStageLoadingCuda: text = L"Loading the CUDA backend onto the GPU..."; break;
+	case transcribeStageCudaRunning: text = L"Transcribing with CUDA..."; break;
 	case transcribeStageRestoringModel: text = L"Finishing transcription and restoring the built-in model..."; break;
 	case transcribeStageReleasingModelForCrispAsr: text = L"Freeing Whisper model memory for CrispASR..."; break;
 	case transcribeStageBuiltin: text = L"Transcribing with the built-in Whisper engine..."; break;
@@ -3164,7 +3281,7 @@ LRESULT TranscribeDlg::onCallbackStage( UINT, WPARAM stage, LPARAM jobId, BOOL& 
 		break;
 	}
 	::SetWindowText( GetDlgItem( IDC_PENDING_TEXT ), text );
-	if( stage == transcribeStageLoadingVulkan )
+	if( stage == transcribeStageLoadingVulkan || stage == transcribeStageLoadingCuda )
 		progressBar.PostMessage( PBM_SETPOS, progressMaxInteger / 10, 0 );
 	return 0;
 }

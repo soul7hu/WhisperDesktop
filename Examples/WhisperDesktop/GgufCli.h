@@ -1,6 +1,9 @@
 #pragma once
 #include "VulkanCli.h"
+#include "TranscriptQuality.h"
 #include "vendor/json.h"
+#include <cmath>
+#include <limits>
 
 namespace WhisperDesktop::VulkanCli
 {
@@ -43,24 +46,49 @@ namespace WhisperDesktop::VulkanCli
 			if( !header )
 			{
 				if( !row.contains( "type" ) || row["type"] != "batch_header" ) return false;
+					auto loadMs = row.find( "load_ms" );
+					if( loadMs == row.end() || !loadMs->is_number() ||
+						!std::isfinite( loadMs->get<double>() ) || loadMs->get<double>() < 0.0 ) return false;
 				header = true;
 			}
 			else
 			{
-				if( !row.contains( "file" ) || row["file"] != expectedFile ||
-					!row.contains( "segments" ) || !row["segments"].is_array() ||
-					( !allowEmptySegments && row["segments"].empty() ) ) return false;
+					if( !row.contains( "file" ) || !row["file"].is_string() ||
+						row["file"].get<std::string>() != expectedFile ||
+						!row.contains( "text" ) || !row["text"].is_string() ) return false;
+					if( !row.contains( "segments" ) )
+					{
+						if( !allowEmptySegments || !row["text"].get<std::string>().empty() ) return false;
+						received = true;
+						failed = false;
+						return true;
+					}
+					if( !row["segments"].is_array() ||
+						( !allowEmptySegments && row["segments"].empty() ) ||
+						( row["segments"].empty() && !row["text"].get<std::string>().empty() ) ) return false;
 				for( const auto& seg : row["segments"] )
 				{
-					if( !seg.contains( "t0_ms" ) || !seg["t0_ms"].is_number_unsigned() ||
-						!seg.contains( "t1_ms" ) || !seg["t1_ms"].is_number_unsigned() ||
+						if( !seg.contains( "t0_ms" ) || !seg.contains( "t1_ms" ) ||
 						!seg.contains( "text" ) || !seg["text"].is_string() ) return false;
-					const auto a = seg["t0_ms"].get<uint64_t>(), b = seg["t1_ms"].get<uint64_t>();
+						const auto unsignedTime = []( const nlohmann::json& value, std::uint64_t& result )
+						{
+							if( value.is_number_unsigned() ) { result = value.get<std::uint64_t>(); return true; }
+							if( value.is_number_integer() )
+							{
+								const auto signedValue = value.get<std::int64_t>();
+								if( signedValue < 0 ) return false;
+								result = static_cast<std::uint64_t>( signedValue ); return true;
+							}
+							return false;
+						};
+						std::uint64_t a = 0, b = 0;
+						if( !unsignedTime( seg["t0_ms"], a ) || !unsignedTime( seg["t1_ms"], b ) ) return false;
 					const auto text = seg["text"].get<std::string>();
-					if( b <= a || b > INT64_MAX / 10000 || text.find_first_not_of( " \t\r\n" ) == std::string::npos ||
+						if( b <= a || b > static_cast<std::uint64_t>( (std::numeric_limits<std::int64_t>::max)() / 10000 ) || text.find_first_not_of( " \t\r\n" ) == std::string::npos ||
 						text.find( '\0' ) != std::string::npos || ( !cues.empty() && a * 10000 < cues.back().begin ) ) return false;
 					cues.push_back( { a * 10000, b * 10000, text } );
 				}
+					if( !cues.empty() && row["text"].get<std::string>().empty() ) return false;
 				received = true;
 			}
 			failed = false;
@@ -71,26 +99,6 @@ namespace WhisperDesktop::VulkanCli
 	// With no token probabilities, prefer a new built-in pass to deleting any subtitles.
 	inline bool repeating( const std::vector<Cue>& cues )
 	{
-		size_t run = 1;
-		for( size_t i = 1; i < cues.size(); ++i )
-		{
-			const auto& a = cues[i-1].text;
-			const auto& b = cues[i].text;
-			size_t diff = 0;
-			if( a.size() == b.size() && a.size() >= 12 )
-			{
-				for( size_t j = 0; j < a.size(); ++j ) if( a[j] != b[j] ) ++diff;
-			}
-			else diff = b.size() + 1;
-			run = diff <= b.size() / 16 ? run + 1 : 1;
-			if( run >= 4 ) return true;
-			for( size_t period = 1; period <= 6 && period * 5 <= i + 1; ++period )
-			{
-				size_t j = 0;
-				while( j < period * 4 && cues[i-j].text == cues[i-j-period].text ) ++j;
-				if( j == period * 4 ) return true;
-			}
-		}
-		return false;
+		return TranscriptQuality::hasRepeatingSubtitles( cues );
 	}
 }

@@ -43,8 +43,8 @@ namespace WhisperDesktop { namespace EngineBinaryIdentity
 			backend == EngineBackend::ComputeBackend::Cuda;
 	}
 
-	// Paths are package-relative. The CUDA path is reserved for the separate
-	// classic whisper.cpp CUDA build; it is not present in current packages.
+	// Paths are package-relative and backend-specific. CUDA binaries remain
+	// separate from Vulkan binaries even when they share the same engine family.
 	constexpr Identity resolve(
 		EngineBackend::EngineFamily engine,
 		EngineBackend::ComputeBackend backend,
@@ -71,8 +71,12 @@ namespace WhisperDesktop { namespace EngineBinaryIdentity
 				L"gguf-vulkan\\transcribe-cli.exe", "gguf-vulkan/transcribe-cli.exe" };
 
 		if( engine == EngineFamily::WhisperCpp && backend == ComputeBackend::Cuda )
-			return { Availability::Planned, engine, backend,
+			return { Availability::Bundled, engine, backend,
 				L"cuda\\whisper-cli.exe", "cuda/whisper-cli.exe" };
+
+		if( engine == EngineFamily::TranscribeCpp && backend == ComputeBackend::Cuda )
+			return { Availability::Bundled, engine, backend,
+				L"gguf-cuda\\transcribe-cli.exe", "gguf-cuda/transcribe-cli.exe" };
 
 		return { Availability::SupportedNotBundled, engine, backend, nullptr, nullptr };
 	}
@@ -103,15 +107,15 @@ static_assert(
 		WhisperDesktop::EngineBackend::EngineFamily::WhisperCpp,
 		WhisperDesktop::EngineBackend::ComputeBackend::Cuda,
 		WhisperDesktop::EngineBackend::TargetPlatform::Windows ).availability ==
-			WhisperDesktop::EngineBinaryIdentity::Availability::Planned,
-	"classic whisper.cpp CUDA is planned, not currently bundled" );
+				WhisperDesktop::EngineBinaryIdentity::Availability::Bundled,
+	"classic whisper.cpp CUDA has a distinct executable/package identity" );
 static_assert(
 	WhisperDesktop::EngineBinaryIdentity::resolve(
 		WhisperDesktop::EngineBackend::EngineFamily::TranscribeCpp,
 		WhisperDesktop::EngineBackend::ComputeBackend::Cuda,
 		WhisperDesktop::EngineBackend::TargetPlatform::Windows ).availability ==
-			WhisperDesktop::EngineBinaryIdentity::Availability::Unsupported,
-	"Windows transcribe.cpp CUDA must remain unsupported" );
+				WhisperDesktop::EngineBinaryIdentity::Availability::Bundled,
+	"Windows transcribe.cpp CUDA has a distinct executable/package identity" );
 static_assert(
 	WhisperDesktop::EngineBinaryIdentity::resolve(
 		WhisperDesktop::EngineBackend::EngineFamily::WhisperCpp,

@@ -56,6 +56,7 @@ namespace WhisperDesktop
 			case HeadlessJob::Engine::WhisperCppVulkan: selectedEngine = static_cast<std::uint32_t>( EngineChoice::WhisperCppVulkan ); break;
 			case HeadlessJob::Engine::TranscribeCppVulkan: selectedEngine = static_cast<std::uint32_t>( EngineChoice::TranscribeCppVulkan ); break;
 			case HeadlessJob::Engine::WhisperCppCuda: selectedEngine = static_cast<std::uint32_t>( EngineChoice::WhisperCppCuda ); break;
+				case HeadlessJob::Engine::TranscribeCppCuda: selectedEngine = static_cast<std::uint32_t>( EngineChoice::TranscribeCppCuda ); break;
 			default: return { HeadlessConfigurationError::UnsupportedEngine };
 			}
 		}
@@ -88,7 +89,9 @@ namespace WhisperDesktop
 		configuration.outputFormat = selectedFormat;
 		configuration.vulkanOptions = saved.vulkanOptions;
 		configuration.useCrispAsr = false;
-		configuration.useVulkan = configuration.engineChoice != EngineChoice::BuiltinWhisper;
+			configuration.useVulkan = configuration.engineChoice == EngineChoice::AutoVulkan ||
+				configuration.engineChoice == EngineChoice::WhisperCppVulkan ||
+				configuration.engineChoice == EngineChoice::TranscribeCppVulkan;
 		configuration.useVad = request.vadMode == HeadlessJob::VadMode::Disabled
 			? false : request.vadMode == HeadlessJob::VadMode::ExplicitModel ? true : saved.vadEnabled;
 		configuration.vadModelPath = request.vadMode == HeadlessJob::VadMode::ExplicitModel

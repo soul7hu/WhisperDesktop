@@ -1,7 +1,8 @@
 #pragma once
-// WTL-free owner for the model session, Vulkan execution host and per-job services.
+// WTL-free owner for the model session, external execution hosts and per-job services.
 #include "VulkanExecutionHost.h"
 #include "VulkanJobServices.h"
+#include "TranscribeCudaExecutionHost.h"
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -24,6 +25,8 @@ namespace WhisperDesktop
 		std::unique_ptr<IVulkanModelSession> modelSession_;
 		VulkanExecutionHost executionHost_;
 		std::unique_ptr<VulkanJobServices> jobServices_;
+		CudaExecutionHost::Session cudaExecutionSession_;
+		TranscribeCudaExecutionHost::Session transcribeCudaExecutionSession_;
 		bool resourcesReleased_ = false;
 
 	public:
@@ -58,12 +61,16 @@ namespace WhisperDesktop
 			if( resourcesReleased_ ) return;
 			resourcesReleased_ = true;
 			clearTranscriptFile();
+				cudaExecutionSession_.releaseResources( transcriptPublished );
+				transcribeCudaExecutionSession_.releaseResources( transcriptPublished );
 			executionHost_.releaseResources( transcriptPublished );
 		}
 
 		~VulkanJobContext() { releaseResources( false ); }
 
 		VulkanExecutionHost& executionHost() noexcept { return executionHost_; }
+			CudaExecutionHost::Session& cudaExecutionSession() noexcept { return cudaExecutionSession_; }
+			TranscribeCudaExecutionHost::Session& transcribeCudaExecutionSession() noexcept { return transcribeCudaExecutionSession_; }
 		VulkanJobServices& jobServices() noexcept { return *jobServices_; }
 	};
 }

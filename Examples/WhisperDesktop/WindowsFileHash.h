@@ -4,6 +4,7 @@
 #endif
 #include <windows.h>
 #include <bcrypt.h>
+#include <algorithm>
 #include <string>
 #include <vector>
 #include <cstdint>
@@ -93,6 +94,76 @@ namespace WhisperDesktop::WindowsFileHash
 		}
 		catch( ... )
 		{
+			result.clear();
+			return E_OUTOFMEMORY;
+		}
+	}
+
+	// Hash a deterministic UTF-8 identity record without creating a temporary file.
+	// Used to bind a resolved runtime/plugin closure to chunk-resume identity.
+	inline HRESULT sha256Text( const std::string& value, std::string& result ) noexcept
+	{
+		result.clear();
+		BCRYPT_ALG_HANDLE algorithm = nullptr;
+		BCRYPT_HASH_HANDLE hash = nullptr;
+		try
+		{
+			NTSTATUS status = BCryptOpenAlgorithmProvider( &algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0 );
+			if( status < 0 ) return HRESULT_FROM_WIN32( ERROR_FUNCTION_FAILED );
+			DWORD objectLength = 0, hashLength = 0, bytes = 0;
+			status = BCryptGetProperty( algorithm, BCRYPT_OBJECT_LENGTH,
+				reinterpret_cast<PUCHAR>( &objectLength ), sizeof( objectLength ), &bytes, 0 );
+			if( status < 0 || bytes != sizeof( objectLength ) )
+			{
+				BCryptCloseAlgorithmProvider( algorithm, 0 );
+				return HRESULT_FROM_WIN32( ERROR_FUNCTION_FAILED );
+			}
+			status = BCryptGetProperty( algorithm, BCRYPT_HASH_LENGTH,
+				reinterpret_cast<PUCHAR>( &hashLength ), sizeof( hashLength ), &bytes, 0 );
+			if( status < 0 || bytes != sizeof( hashLength ) || hashLength != 32 )
+			{
+				BCryptCloseAlgorithmProvider( algorithm, 0 );
+				return HRESULT_FROM_WIN32( ERROR_FUNCTION_FAILED );
+			}
+			std::vector<UCHAR> object( objectLength ), digest( hashLength );
+			status = BCryptCreateHash( algorithm, &hash, object.data(), objectLength, nullptr, 0, 0 );
+			if( status < 0 )
+			{
+				BCryptCloseAlgorithmProvider( algorithm, 0 );
+				return HRESULT_FROM_WIN32( ERROR_FUNCTION_FAILED );
+			}
+			std::size_t offset = 0;
+			while( offset < value.size() )
+			{
+				const ULONG count = static_cast<ULONG>( ( std::min )( value.size() - offset,
+					static_cast<std::size_t>( ( std::numeric_limits<ULONG>::max )() ) ) );
+				status = BCryptHashData( hash,
+					reinterpret_cast<PUCHAR>( const_cast<char*>( value.data() + offset ) ), count, 0 );
+				if( status < 0 )
+				{
+					BCryptDestroyHash( hash );
+					BCryptCloseAlgorithmProvider( algorithm, 0 );
+					return HRESULT_FROM_WIN32( ERROR_FUNCTION_FAILED );
+				}
+				offset += count;
+			}
+			status = BCryptFinishHash( hash, digest.data(), hashLength, 0 );
+			BCryptDestroyHash( hash );
+			BCryptCloseAlgorithmProvider( algorithm, 0 );
+			if( status < 0 ) return HRESULT_FROM_WIN32( ERROR_FUNCTION_FAILED );
+			static constexpr char hex[] = "0123456789abcdef";
+			result.reserve( hashLength * 2 );
+			for( UCHAR byte : digest )
+			{
+				result.push_back( hex[ byte >> 4 ] );
+				result.push_back( hex[ byte & 15 ] );
+			}
+			return S_OK;
+		}
+		catch( ... )
+		{
+			if( hash ) BCryptDestroyHash( hash );
+			if( algorithm ) BCryptCloseAlgorithmProvider( algorithm, 0 );
 			result.clear();
 			return E_OUTOFMEMORY;
 		}

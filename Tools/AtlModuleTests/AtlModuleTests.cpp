@@ -51,8 +51,11 @@
 #include "../../Examples/WhisperDesktop/TranscriptionReviewHost.h"
 #include "../../Examples/WhisperDesktop/VulkanOutputCoordinator.h"
 #include "../../Examples/WhisperDesktop/GgufCli.h"
+#include "../../Examples/WhisperDesktop/WindowsEngineManifest.h"
+#include "../../Examples/WhisperDesktop/CudaRuntimeResolver.h"
 #include <mfapi.h>
 #include <mfreadwrite.h>
+#include <winioctl.h>
 #include "../../Examples/WhisperDesktop/BuiltinWhisperAudioBuffer.h"
 	struct TestWhisperAudioReader : public CComObjectRootEx<CComMultiThreadModel>, public Whisper::iAudioReader
 	{
@@ -1183,6 +1186,14 @@ void testWavChunk( const TempDirectory& temp )
 	void testCudaRuntimeDirectorySelection( const TempDirectory& temp )
 	{
 		using namespace WhisperDesktop;
+		IMAGE_IMPORT_DESCRIPTOR nullImport{};
+		CHECK( CudaRuntimeResolver::isNullImportDescriptor( nullImport ) );
+		nullImport.FirstThunk = 1;
+		CHECK( !CudaRuntimeResolver::isNullImportDescriptor( nullImport ) );
+		CudaRuntimeResolver::DelayImportDescriptor nullDelay{};
+		CHECK( CudaRuntimeResolver::isNullDelayImportDescriptor( nullDelay ) );
+		nullDelay.iat = 1;
+		CHECK( !CudaRuntimeResolver::isNullDelayImportDescriptor( nullDelay ) );
 		const std::wstring toolkitRoot = temp.file( L"cuda-toolkit-root" );
 		const std::wstring toolkitBin = toolkitRoot + L"\\bin";
 		CHECK( CreateDirectoryW( toolkitRoot.c_str(), nullptr ) != FALSE );
@@ -1207,18 +1218,581 @@ void testWavChunk( const TempDirectory& temp )
 		CHECK( CudaRuntimeResolver::locateBundledBackendPlugin( appDirectory, pluginPath, pluginReason ) );
 		CHECK( pluginPath == appDirectory + L"\\ggml-cuda.dll" );
 		DeleteFileW( pluginPath.c_str() );
-		RemoveDirectoryW( appDirectory.c_str() );
 
 		const std::wstring recursiveRoot = temp.file( L"cuda-runtime-recursive" );
 		CHECK( CreateDirectoryW( recursiveRoot.c_str(), nullptr ) != FALSE );
 		CHECK( CudaRuntimeResolver::selectRuntimeDirectory( recursiveRoot, selected, reason ) );
 		CHECK( selected == recursiveRoot );
 
+		// Only resolved DLLs are exposed to the child. The 1.4 GB source folder
+		// itself is never added to PATH; staging uses same-volume hard links.
+		const std::wstring stageSourceRoot = temp.file( L"cuda-stage-source" );
+		CHECK( CreateDirectoryW( stageSourceRoot.c_str(), nullptr ) != FALSE );
+		const std::wstring stageSource = stageSourceRoot + L"\\cudart64_12.dll";
+		CHECK( writeFile( stageSource, "runtime fixture" ) );
+		CudaRuntimeResolver::Result stageRuntime;
+		stageRuntime.runtimeFiles.push_back( stageSource );
+		std::wstring stagedPath;
+		std::vector<std::wstring> stagedDirectories;
+		CHECK( SUCCEEDED( CudaRuntimeResolver::stageSelectiveDependencies(
+			stageRuntime, stagedPath, stagedDirectories ) ) );
+		CHECK( !stagedPath.empty() && stagedPath.find( L".whisperdesktop-runtime-stage" ) != std::wstring::npos );
+		CHECK( stagedPath.find( stageSourceRoot ) == std::wstring::npos );
+		CHECK( stagedDirectories.size() == 1 );
+		CHECK( PathFileExistsW( ( stagedDirectories[0] + L"\\cudart64_12.dll" ).c_str() ) );
+		CudaRuntimeResolver::cleanupSelectiveDependencies( stagedDirectories );
+		CHECK( PathFileExistsW( stageSource.c_str() ) );
+		DeleteFileW( stageSource.c_str() );
+		RemoveDirectoryW( stageSourceRoot.c_str() );
+
+		// Manifest hashes bind the executable and plugin to the exact pinned
+		// whisper.cpp/GGML source identity; unrelated llama.cpp plugins cannot pass.
+		const std::wstring manifestExe = appDirectory + L"\\whisper-cli.exe";
+		const std::wstring manifestPath = appDirectory + L"\\cuda-backend.manifest";
+		CHECK( writeFile( manifestExe, "pinned whisper cuda executable fixture" ) );
+		std::string executableHash;
+		CHECK( SUCCEEDED( WindowsFileHash::sha256File( manifestExe, executableHash ) ) );
+		const std::string manifestPrefix =
+			"format=WhisperDesktop-CUDA-Backend-v4\n"
+			"engine=whisper.cpp\n"
+			"engine_commit=96ec4d9823e9d0211944172da35f9f29134af990\n"
+			"ggml_identity=tree:95cd75075ba54801c6e80258f78719fa594fd18c\n"
+			"cuda_min_runtime=12.4\n"
+			"cuda_architectures=86\n"
+			"mode=static\n";
+		const std::string manifestSuffix =
+			"plugin=none\nplugin_sha256=none\n"
+				"engine_dlls=none\n"
+			"runtime_dlls=cudart64_12.dll;cublas64_12.dll;cublasLt64_12.dll\n";
+		CHECK( writeFile( manifestPath, manifestPrefix + "executable_sha256=" + executableHash + "\n" + manifestSuffix ) );
+		std::string buildIdentity;
+		std::vector<std::wstring> dynamicDependencies;
+			std::vector<std::wstring> engineDependencies;
+			std::vector<std::pair<int, int>> cudaArchitectures;
+		CudaRuntimeResolver::FileVersion minimumRuntime;
+		CHECK( CudaRuntimeResolver::validateBuildManifest(
+				manifestExe, appDirectory, L"", buildIdentity, dynamicDependencies, engineDependencies, cudaArchitectures, minimumRuntime, reason ) );
+		CHECK( buildIdentity.find( "whisper.cpp@96ec4d9823e9d0211944172da35f9f29134af990" ) == 0 );
+		CHECK( minimumRuntime.major == 12 && minimumRuntime.minor == 4 );
+			CHECK( cudaArchitectures.size() == 1 && cudaArchitectures[0].first == 8 && cudaArchitectures[0].second == 6 );
+		std::vector<std::pair<int, int>> parsedArchitectures;
+		CHECK( CudaRuntimeResolver::parseCudaArchitectureList( "86;89", parsedArchitectures ) );
+		CHECK( parsedArchitectures.size() == 2 && parsedArchitectures[0] == std::make_pair( 8, 6 ) &&
+			parsedArchitectures[1] == std::make_pair( 8, 9 ) );
+		CHECK( !CudaRuntimeResolver::parseCudaArchitectureList( "86;86", parsedArchitectures ) );
+		CHECK( !CudaRuntimeResolver::parseCudaArchitectureList( "86;", parsedArchitectures ) );
+		CudaRuntimeResolver::Device capabilityDevice;
+		capabilityDevice.computeMajor = 8;
+		capabilityDevice.computeMinor = 6;
+		CHECK( CudaRuntimeResolver::supportsDevice( capabilityDevice, parsedArchitectures ) == false ); // duplicate-list parse failed and cleared output
+		CHECK( CudaRuntimeResolver::parseCudaArchitectureList( "86", parsedArchitectures ) );
+		CHECK( CudaRuntimeResolver::supportsDevice( capabilityDevice, parsedArchitectures ) );
+		capabilityDevice.computeMinor = 5;
+		CHECK( !CudaRuntimeResolver::supportsDevice( capabilityDevice, parsedArchitectures ) );
+		capabilityDevice.computeMinor = 9;
+		CHECK( CudaRuntimeResolver::supportsDevice( capabilityDevice, parsedArchitectures ) );
+		capabilityDevice.computeMajor = 9;
+		capabilityDevice.computeMinor = 0;
+		CHECK( !CudaRuntimeResolver::supportsDevice( capabilityDevice, parsedArchitectures ) );
+		CHECK( CudaRuntimeResolver::normalizeDeviceUuid( "GPU-01234567-89AB-CDEF-0123-456789ABCDEF" ) ==
+			"0123456789abcdef0123456789abcdef" );
+		std::string unsupportedArchitecturePrefix = manifestPrefix;
+		const std::size_t architectureField = unsupportedArchitecturePrefix.find( "cuda_architectures=86" );
+		CHECK( architectureField != std::string::npos );
+		unsupportedArchitecturePrefix.replace( architectureField, std::strlen( "cuda_architectures=86" ), "cuda_architectures=89" );
+		CHECK( writeFile( manifestPath, unsupportedArchitecturePrefix +
+			"executable_sha256=" + executableHash + "\n" + manifestSuffix ) );
+		CHECK( !CudaRuntimeResolver::validateBuildManifest( manifestExe, appDirectory, L"",
+			buildIdentity, dynamicDependencies, engineDependencies, cudaArchitectures, minimumRuntime, reason ) );
+		CHECK( dynamicDependencies.size() == 3 );
+		CHECK( dynamicDependencies[0] == L"cudart64_12.dll" );
+		CHECK( dynamicDependencies[1] == L"cublas64_12.dll" );
+		CHECK( dynamicDependencies[2] == L"cublasLt64_12.dll" );
+		const std::wstring companionPath = appDirectory + L"\\ggml-base.dll";
+		CHECK( writeFile( companionPath, "pinned engine companion fixture" ) );
+		std::string companionHash;
+		CHECK( SUCCEEDED( WindowsFileHash::sha256File( companionPath, companionHash ) ) );
+		const std::string companionManifest = manifestPrefix + "executable_sha256=" + executableHash +
+			"\nplugin=none\nplugin_sha256=none\nengine_dlls=ggml-base.dll:" + companionHash +
+			"\nruntime_dlls=cudart64_12.dll;cublas64_12.dll;cublasLt64_12.dll\n";
+		CHECK( writeFile( manifestPath, companionManifest ) );
+		CHECK( CudaRuntimeResolver::validateBuildManifest( manifestExe, appDirectory, L"",
+			buildIdentity, dynamicDependencies, engineDependencies, cudaArchitectures, minimumRuntime, reason ) );
+		CHECK( engineDependencies.size() == 1 && engineDependencies[0] == companionPath );
+		CHECK( writeFile( companionPath, "modified unrelated ggml companion" ) );
+		CHECK( !CudaRuntimeResolver::validateBuildManifest( manifestExe, appDirectory, L"",
+			buildIdentity, dynamicDependencies, engineDependencies, cudaArchitectures, minimumRuntime, reason ) );
+		DeleteFileW( companionPath.c_str() );
+		const std::wstring dynamicPlugin = appDirectory + L"\\ggml-cuda.dll";
+		CHECK( writeFile( dynamicPlugin, "same-build plugin fixture" ) );
+		std::string pluginHash;
+		CHECK( SUCCEEDED( WindowsFileHash::sha256File( dynamicPlugin, pluginHash ) ) );
+		CHECK( writeFile( manifestPath, manifestPrefix + "mode=dynamic\n" ) );
+		CHECK( !CudaRuntimeResolver::validateBuildManifest(
+			manifestExe, appDirectory, dynamicPlugin, buildIdentity, dynamicDependencies, engineDependencies, cudaArchitectures, minimumRuntime, reason ) ); // duplicate mode is rejected
+		const std::string dynamicManifest =
+			"format=WhisperDesktop-CUDA-Backend-v4\nengine=whisper.cpp\n"
+			"engine_commit=96ec4d9823e9d0211944172da35f9f29134af990\n"
+			"ggml_identity=tree:95cd75075ba54801c6e80258f78719fa594fd18c\n"
+			"cuda_min_runtime=12.4\n"
+			"cuda_architectures=86\n"
+				"mode=dynamic\nexecutable_sha256=" + executableHash +
+			"\nplugin=ggml-cuda.dll\nplugin_sha256=" + pluginHash +
+				"\nengine_dlls=none"
+			"\nruntime_dlls=cudart64_12.dll;cublas64_12.dll;cublasLt64_12.dll\n";
+		CHECK( writeFile( manifestPath, dynamicManifest ) );
+		CHECK( CudaRuntimeResolver::validateBuildManifest(
+			manifestExe, appDirectory, dynamicPlugin, buildIdentity, dynamicDependencies, engineDependencies, cudaArchitectures, minimumRuntime, reason ) );
+		CHECK( buildIdentity.find( ";mode=dynamic;plugin=" ) != std::string::npos );
+		DeleteFileW( dynamicPlugin.c_str() );
+		const std::string transcribeManifest =
+			"format=WhisperDesktop-CUDA-Backend-v4\nengine=transcribe.cpp\n"
+			"engine_commit=fcdf11ce393741db1bf7a84c9d3b6d74c6684866\n"
+			"ggml_identity=tree:ecd3d8ca0a60305f2be05597782071fdac5850eb\n"
+			"cuda_min_runtime=12.9\n"
+			"cuda_architectures=86\n"
+				"mode=static\nexecutable_sha256=" + executableHash +
+				"\nplugin=none\nplugin_sha256=none\nengine_dlls=none\n"
+				"runtime_dlls=cudart64_12.dll;cublas64_12.dll;cublasLt64_12.dll\n";
+		CHECK( writeFile( manifestPath, transcribeManifest ) );
+		CHECK( CudaRuntimeResolver::validateBuildManifest( manifestExe, appDirectory, L"",
+			buildIdentity, dynamicDependencies, engineDependencies, cudaArchitectures, minimumRuntime, reason, CudaRuntimeResolver::transcribeCppBuildSpec() ) );
+		CHECK( buildIdentity.find( "transcribe.cpp@fcdf11ce393741db1bf7a84c9d3b6d74c6684866" ) == 0 );
+		CHECK( minimumRuntime.major == 12 && minimumRuntime.minor == 9 );
+		CHECK( writeFile( manifestPath, dynamicManifest + "mode=static\n" ) );
+		CHECK( !CudaRuntimeResolver::validateBuildManifest(
+			manifestExe, appDirectory, dynamicPlugin, buildIdentity, dynamicDependencies, engineDependencies, cudaArchitectures, minimumRuntime, reason ) );
+		CHECK( !CudaRuntimeResolver::parseMinimumRuntimeVersion( "12.3", minimumRuntime ) );
+		CHECK( CudaRuntimeResolver::parseMinimumRuntimeVersion( "12.9", minimumRuntime ) );
+		DeleteFileW( manifestPath.c_str() );
+		DeleteFileW( manifestExe.c_str() );
+		RemoveDirectoryW( appDirectory.c_str() );
+
 		DeleteFileW( ( runtimeRoot + L"\\cudart64_12.dll" ).c_str() );
 		RemoveDirectoryW( runtimeRoot.c_str() );
 		RemoveDirectoryW( toolkitBin.c_str() );
 		RemoveDirectoryW( toolkitRoot.c_str() );
 		RemoveDirectoryW( recursiveRoot.c_str() );
+	}
+
+	void testCudaLargePeMemoryMapping( const TempDirectory& temp )
+	{
+		using namespace WhisperDesktop;
+		const std::wstring path = temp.file( L"cuda-large-pe-fixture.dll" );
+		HANDLE file = CreateFileW( path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+			CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, nullptr );
+		CHECK( file != INVALID_HANDLE_VALUE );
+		DWORD returned = 0;
+		CHECK( DeviceIoControl( file, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &returned, nullptr ) != FALSE );
+		constexpr std::uint64_t largeSize = 600ULL * 1024ULL * 1024ULL;
+		LARGE_INTEGER end{}; end.QuadPart = static_cast<LONGLONG>( largeSize - 1 );
+		CHECK( SetFilePointerEx( file, end, nullptr, FILE_BEGIN ) != FALSE );
+		CHECK( SetEndOfFile( file ) != FALSE );
+		std::vector<unsigned char> headers( 0x600, 0 );
+		IMAGE_DOS_HEADER dos{}; dos.e_magic = IMAGE_DOS_SIGNATURE; dos.e_lfanew = 0x80;
+		std::memcpy( headers.data(), &dos, sizeof( dos ) );
+		const DWORD signature = IMAGE_NT_SIGNATURE;
+		std::memcpy( headers.data() + 0x80, &signature, sizeof( signature ) );
+		IMAGE_FILE_HEADER fileHeader{};
+		fileHeader.Machine = IMAGE_FILE_MACHINE_AMD64;
+		fileHeader.NumberOfSections = 1;
+		fileHeader.SizeOfOptionalHeader = sizeof( IMAGE_OPTIONAL_HEADER64 );
+		std::memcpy( headers.data() + 0x84, &fileHeader, sizeof( fileHeader ) );
+		IMAGE_OPTIONAL_HEADER64 optional{};
+		optional.Magic = IMAGE_NT_OPTIONAL_HDR64_MAGIC;
+		optional.SizeOfImage = 0x2000;
+		optional.SizeOfHeaders = 0x400;
+		optional.NumberOfRvaAndSizes = IMAGE_NUMBEROF_DIRECTORY_ENTRIES;
+		const std::size_t optionalOffset = 0x84 + sizeof( fileHeader );
+		std::memcpy( headers.data() + optionalOffset, &optional, sizeof( optional ) );
+		IMAGE_SECTION_HEADER section{};
+		std::memcpy( section.Name, ".text", 5 );
+		section.Misc.VirtualSize = 0x200;
+		section.VirtualAddress = 0x1000;
+		section.SizeOfRawData = 0x200;
+		section.PointerToRawData = 0x400;
+		const std::size_t sectionOffset = optionalOffset + sizeof( optional );
+		std::memcpy( headers.data() + sectionOffset, &section, sizeof( section ) );
+		LARGE_INTEGER zero{};
+		CHECK( SetFilePointerEx( file, zero, nullptr, FILE_BEGIN ) != FALSE );
+		DWORD written = 0;
+		CHECK( WriteFile( file, headers.data(), static_cast<DWORD>( headers.size() ), &written, nullptr ) != FALSE );
+		CHECK( written == headers.size() );
+		CloseHandle( file );
+		CudaRuntimeResolver::PeImage image;
+		std::wstring reason;
+		CHECK( CudaRuntimeResolver::inspectPe( path, image, reason ) );
+		CHECK( image.length == largeSize );
+		CHECK( image.machine == IMAGE_FILE_MACHINE_AMD64 );
+		CHECK( image.bytes != nullptr ); // no 600 MB std::vector allocation is made
+		image.reset();
+		DeleteFileW( path.c_str() );
+	}
+
+		void testCudaPeImportStringSectionBoundary( const TempDirectory& temp )
+		{
+			using namespace WhisperDesktop;
+			const auto writeFixture = []( const std::wstring& path, bool crossSection ) -> bool
+			{
+				HANDLE file = CreateFileW( path.c_str(), GENERIC_WRITE, 0, nullptr,
+					CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, nullptr );
+				if( file == INVALID_HANDLE_VALUE ) return false;
+				std::vector<unsigned char> headers( 0x400, 0 );
+				IMAGE_DOS_HEADER dos{}; dos.e_magic = IMAGE_DOS_SIGNATURE; dos.e_lfanew = 0x80;
+				std::memcpy( headers.data(), &dos, sizeof( dos ) );
+				const DWORD signature = IMAGE_NT_SIGNATURE;
+				std::memcpy( headers.data() + 0x80, &signature, sizeof( signature ) );
+				IMAGE_FILE_HEADER fileHeader{};
+				fileHeader.Machine = IMAGE_FILE_MACHINE_AMD64;
+				fileHeader.NumberOfSections = 1;
+				fileHeader.SizeOfOptionalHeader = sizeof( IMAGE_OPTIONAL_HEADER64 );
+				fileHeader.Characteristics = IMAGE_FILE_EXECUTABLE_IMAGE | IMAGE_FILE_DLL;
+				std::memcpy( headers.data() + 0x84, &fileHeader, sizeof( fileHeader ) );
+				IMAGE_OPTIONAL_HEADER64 optional{};
+				optional.Magic = IMAGE_NT_OPTIONAL_HDR64_MAGIC;
+				optional.ImageBase = 0x140000000ULL;
+				optional.SectionAlignment = 0x1000;
+				optional.FileAlignment = 0x200;
+				optional.SizeOfImage = 0x2000;
+				optional.SizeOfHeaders = 0x400;
+				optional.NumberOfRvaAndSizes = IMAGE_NUMBEROF_DIRECTORY_ENTRIES;
+				optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress = 0x1000;
+				optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].Size =
+					2 * sizeof( IMAGE_IMPORT_DESCRIPTOR );
+				const std::size_t optionalOffset = 0x84 + sizeof( fileHeader );
+				std::memcpy( headers.data() + optionalOffset, &optional, sizeof( optional ) );
+				IMAGE_SECTION_HEADER section{};
+				std::memcpy( section.Name, ".rdata", 6 );
+				section.Misc.VirtualSize = 0x200;
+				section.VirtualAddress = 0x1000;
+				section.SizeOfRawData = 0x200;
+				section.PointerToRawData = 0x400;
+				section.Characteristics = IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ;
+				const std::size_t sectionOffset = optionalOffset + sizeof( optional );
+				std::memcpy( headers.data() + sectionOffset, &section, sizeof( section ) );
+
+				std::vector<unsigned char> sectionBytes( 0x210, 0 ); // last 16 bytes are an overlay
+				IMAGE_IMPORT_DESCRIPTOR descriptor{};
+				descriptor.Name = crossSection ? 0x11fe : 0x1040;
+				std::memcpy( sectionBytes.data(), &descriptor, sizeof( descriptor ) );
+				// The second descriptor is the required all-zero terminator.
+				if( crossSection )
+				{
+					sectionBytes[0x1fe] = 'X';
+					sectionBytes[0x1ff] = 'Y';
+					sectionBytes[0x200] = 0; // NUL is outside the section's 0x200 raw bytes.
+				}
+				else
+				{
+					constexpr char importName[] = "cudart64_12.dll";
+					std::memcpy( sectionBytes.data() + 0x40, importName, sizeof( importName ) );
+				}
+
+				DWORD written = 0;
+				const BOOL headersWritten = WriteFile( file, headers.data(),
+					static_cast<DWORD>( headers.size() ), &written, nullptr );
+				const bool headersOk = headersWritten != FALSE && written == headers.size();
+				written = 0;
+				const BOOL sectionWritten = WriteFile( file, sectionBytes.data(),
+					static_cast<DWORD>( sectionBytes.size() ), &written, nullptr );
+				const bool sectionOk = sectionWritten != FALSE && written == sectionBytes.size();
+				CloseHandle( file );
+				return headersOk && sectionOk;
+			};
+
+			const std::wstring validPath = temp.file( L"cuda-import-name-valid.dll" );
+			const std::wstring crossSectionPath = temp.file( L"cuda-import-name-cross-section.dll" );
+			CHECK( writeFixture( validPath, false ) );
+			CHECK( writeFixture( crossSectionPath, true ) );
+
+			CudaRuntimeResolver::PeImage validImage;
+			std::wstring reason;
+			CHECK( CudaRuntimeResolver::inspectPe( validPath, validImage, reason ) );
+			CHECK( validImage.imports.size() == 1 && validImage.imports[0] == L"cudart64_12.dll" );
+			validImage.reset();
+
+			CudaRuntimeResolver::PeImage malformedImage;
+			reason.clear();
+			CHECK( !CudaRuntimeResolver::inspectPe( crossSectionPath, malformedImage, reason ) );
+			malformedImage.reset();
+		}
+
+	void testCudaJournalIdentity()
+	{
+		using namespace WhisperDesktop;
+		Journal::Record base;
+		base.jobId = 1;
+		base.input.path = "C:/Audio/source.wav";
+		base.input.sizeBytes = 1024;
+		base.input.lastWriteTicks = 77;
+		base.model.path = "C:/Models/medium.bin";
+		base.model.sizeBytes = 2048;
+		base.model.lastWriteTicks = 88;
+		base.outputPath = "C:/Audio/source.srt";
+		base.language = "en";
+		base.profile = "format=ggml-bin;backend=cuda;backend-fingerprint=abc;device=0;threads=4";
+		base.chunks.push_back( { { 0, 100, 0, 100 }, false, {}, {} } );
+		base.engine = EngineKind::WhisperCppCuda;
+		const auto classicCudaKey = JobWorkspace::stableKey( base );
+		base.engine = EngineKind::WhisperCppVulkan;
+		CHECK( JobWorkspace::stableKey( base ) != classicCudaKey );
+		base.engine = EngineKind::WhisperCppCuda;
+		base.profile += ";device=1";
+		CHECK( JobWorkspace::stableKey( base ) != classicCudaKey );
+		base.profile = "format=gguf;backend=cuda;backend-fingerprint=abc;device=0;threads=4";
+		base.engine = EngineKind::TranscribeCppCuda;
+		const auto ggufCudaKey = JobWorkspace::stableKey( base );
+		base.engine = EngineKind::TranscribeCppVulkan;
+		CHECK( JobWorkspace::stableKey( base ) != ggufCudaKey );
+	}
+
+	void testCudaCompanionManifestAuthentication( const TempDirectory& temp )
+	{
+		using namespace WhisperDesktop;
+		const std::wstring root = temp.file( L"cuda-auth-package" );
+		const std::wstring cudaDirectory = root + L"\\cuda";
+		CHECK( CreateDirectoryW( root.c_str(), nullptr ) != FALSE );
+		CHECK( CreateDirectoryW( cudaDirectory.c_str(), nullptr ) != FALSE );
+		const std::wstring executable = cudaDirectory + L"\\whisper-cli.exe";
+		const std::wstring sidecar = cudaDirectory + L"\\cuda-backend.manifest";
+		const std::wstring outer = root + L"\\engines.manifest";
+		CHECK( writeFile( executable, "pinned cuda executable" ) );
+		CHECK( writeFile( sidecar, "engine=whisper.cpp\nmode=static\n" ) );
+		std::string exeHash, sidecarHash;
+		CHECK( SUCCEEDED( WindowsFileHash::sha256File( executable, exeHash ) ) );
+		CHECK( SUCCEEDED( WindowsFileHash::sha256File( sidecar, sidecarHash ) ) );
+		const std::string manifest = "WHEM\t1\n" +
+			std::string( "cuda/cuda-backend.manifest\t" ) + sidecarHash + "\n" +
+			"cuda/whisper-cli.exe\t" + exeHash + "\n";
+		CHECK( writeFile( outer, manifest ) );
+		std::wstring reason;
+		CHECK( WindowsEngineManifest::verifyOptionalEngine( root, executable,
+			"cuda/whisper-cli.exe", reason ) );
+		CHECK( writeFile( sidecar, "engine=whisper.cpp\nmode=dynamic\n" ) );
+		CHECK( !WindowsEngineManifest::verifyOptionalEngine( root, executable,
+			"cuda/whisper-cli.exe", reason ) );
+		DeleteFileW( outer.c_str() );
+		CHECK( !WindowsEngineManifest::verifyOptionalEngine( root, executable,
+			"cuda/whisper-cli.exe", reason ) );
+		DeleteFileW( sidecar.c_str() );
+		DeleteFileW( executable.c_str() );
+		RemoveDirectoryW( cudaDirectory.c_str() );
+		RemoveDirectoryW( root.c_str() );
+	}
+
+	void testTranscribeCudaProcessAndDeviceRegistry()
+	{
+		using namespace WhisperDesktop;
+			std::wstring combinedNotes;
+			TranscribeCudaExecutionHost::appendNote( combinedNotes, L"device registry" );
+			TranscribeCudaExecutionHost::appendNote( combinedNotes, L"audio preparation" );
+			CHECK( combinedNotes == L"device registry\naudio preparation" );
+			CHECK( TranscribeCudaEngine::validUuid( "GPU-1234567890abcdef1234567890abcdef" ) );
+			CHECK( TranscribeCudaEngine::validUuid( "1234567890abcdef1234567890abcdef" ) );
+			CHECK( !TranscribeCudaEngine::validUuid( "GPU-abc" ) );
+			CHECK( !TranscribeCudaEngine::validUuid( "GPU-1234567890abcdef1234567890abcg" ) );
+		std::atomic<bool> cancelled{ false };
+		TranscribeCudaEngine::Services services;
+		services.runProcess = []( const std::wstring& command, const std::wstring& directory,
+			const std::wstring& dllPath, const CancellationToken& token, std::uint32_t& exitCode,
+			const TranscribeCudaEngine::LineHandler& stdoutLine,
+			const TranscribeCudaEngine::LineHandler& stderrLine )
+		{
+			CHECK( command.find( L"--list-devices" ) != std::wstring::npos );
+			CHECK( directory == L"C:\\App" && dllPath == L"C:\\Stage" && !token.requested() );
+			CHECK( stdoutLine( "2 compute device(s):" ) );
+			CHECK( stdoutLine( "  [0] CPU" ) );
+			CHECK( stdoutLine( "      name=CPU kind=cpu type=cpu id=(none) uuid=(none)" ) );
+			CHECK( stdoutLine( "  [1] NVIDIA GeForce RTX 3050 Ti Laptop GPU" ) );
+			CHECK( stdoutLine( "      name=CUDA0 kind=cuda type=gpu id=0 uuid=GPU-1234567890abcdef1234567890abcdef" ) );
+			CHECK( stderrLine( "transcribe-cli: CUDA registry probe complete" ) );
+			exitCode = 0;
+			return static_cast<std::int32_t>( S_OK );
+		};
+		int running = 0;
+		services.onRunning = [&] { ++running; };
+		std::vector<TranscribeCudaEngine::Device> devices;
+		std::string deviceDiagnostics;
+		CHECK( SUCCEEDED( TranscribeCudaEngine::listCudaDevices( L"C:\\App\\transcribe-cli.exe",
+			L"C:\\App", L"C:\\Stage", CancellationToken( cancelled ), services, devices, &deviceDiagnostics ) ) );
+		CHECK( devices.size() == 1 );
+		CHECK( deviceDiagnostics.find( "CUDA registry probe complete" ) != std::string::npos );
+		if( devices.size() == 1 )
+		{
+			CHECK( devices[0].index == 1 );
+			CHECK( devices[0].name == "CUDA0" );
+			CHECK( devices[0].uuid == "GPU-1234567890abcdef1234567890abcdef" );
+		}
+		// The UI's CUDA ordinal 0 must map to transcribe.cpp's global registry
+		// index 1 because CPU occupies registry index 0.
+		CudaRuntimeResolver::Device driverDevice;
+		driverDevice.index = 0;
+		driverDevice.name = L"NVIDIA GeForce RTX 3050 Ti Laptop GPU";
+		driverDevice.computeMajor = 8;
+		driverDevice.computeMinor = 6;
+		driverDevice.uuid = "1234567890abcdef1234567890abcdef";
+		driverDevice.pciBusId = "00000000:01:00.0";
+		std::vector<CudaRuntimeResolver::Device> driverDevices{ driverDevice };
+		std::vector<std::pair<int, int>> supportedArchitectures{ { 8, 6 } };
+		TranscribeCudaExecutionHost::DeviceSelection selectedDevice;
+		CHECK( TranscribeCudaExecutionHost::selectCudaDevice( devices, driverDevices,
+			supportedArchitectures, 0, selectedDevice ) );
+		CHECK( selectedDevice.cudaOrdinal == 0 && selectedDevice.registryIndex == 1 );
+		CHECK( TranscribeCudaExecutionHost::selectCudaDevice( devices, driverDevices,
+			supportedArchitectures, UINT32_MAX, selectedDevice ) );
+		CHECK( selectedDevice.cudaOrdinal == 0 && selectedDevice.registryIndex == 1 );
+		CHECK( !TranscribeCudaExecutionHost::selectCudaDevice( devices, driverDevices,
+			supportedArchitectures, 1, selectedDevice ) );
+
+		TranscribeCudaEngine::Request request;
+		request.options.executable = L"C:\\App\\transcribe-cli.exe";
+		request.options.model = L"C:\\Models\\whisper.gguf";
+		request.options.batchList = L"C:\\Temp\\batch.txt";
+		request.options.device = 1;
+		request.workingDirectory = L"C:\\Temp";
+		request.dllSearchPath = L"C:\\Stage";
+		request.expectedFile = "input.wav";
+		request.allowEmptySegments = true;
+		double progress = 0;
+		services.runProcess = [&]( const std::wstring& command, const std::wstring&, const std::wstring&,
+			const CancellationToken&, std::uint32_t& exitCode,
+			const TranscribeCudaEngine::LineHandler& stdoutLine,
+			const TranscribeCudaEngine::LineHandler& stderrLine )
+		{
+			CHECK( command.find( L"--backend cuda" ) != std::wstring::npos );
+			CHECK( command.find( L"--device 1" ) != std::wstring::npos );
+			CHECK( command.find( L" -q " ) != std::wstring::npos );
+			CHECK( stdoutLine( R"({"type":"batch_header","load_ms":12.0})" ) );
+			CHECK( stderrLine( "transcribe-cli: CUDA backend ready" ) );
+			CHECK( stdoutLine( R"({"file":"input.wav","text":"CUDA result","segments":[{"t0_ms":120,"t1_ms":860,"text":" CUDA result"}]})" ) );
+			exitCode = 0;
+			return static_cast<std::int32_t>( S_OK );
+		};
+		services.onRunning = [&] { ++running; };
+		services.onProgress = [&]( double value ) { progress = value; };
+		const auto result = TranscribeCudaEngine::run( request, CancellationToken( cancelled ), services );
+		CHECK( result.processCode == S_OK && result.outputCode == S_OK && result.exitCode == 0 );
+		CHECK( result.cues.size() == 1 && !result.partial && result.statusMessage.empty() );
+		CHECK( running == 2 && progress == 0.99 );
+		CHECK( result.diagnosticTail.find( "CUDA backend ready" ) != std::string::npos );
+
+			TranscribeCudaCli::Batch malformedUntimed;
+				CHECK( malformedUntimed.parse( R"({"type":"batch_header","load_ms":12.0})" ) );
+			CHECK( !malformedUntimed.parse(
+				R"({"file":"input.wav","text":"untimed transcript","segments":[]})",
+				"input.wav", true ) );
+
+		services.runProcess = [&]( const std::wstring&, const std::wstring&, const std::wstring&,
+			const CancellationToken&, std::uint32_t& exitCode,
+			const TranscribeCudaEngine::LineHandler& stdoutLine,
+			const TranscribeCudaEngine::LineHandler& )
+		{
+			CHECK( stdoutLine( R"({"type":"batch_header","load_ms":12.0})" ) );
+			CHECK( stdoutLine( R"({"file":"input.wav","text":"partial","segments":[{"t0_ms":120,"t1_ms":860,"text":" partial"}],"error":"output repetition: decode stopped when the output began repeating itself"})" ) );
+			exitCode = 0;
+			return static_cast<std::int32_t>( S_OK );
+		};
+		const auto partial = TranscribeCudaEngine::run( request, CancellationToken( cancelled ), services );
+		CHECK( partial.processCode == S_OK && partial.outputCode == S_FALSE && partial.exitCode == 0 );
+		CHECK( partial.partial && partial.cues.size() == 1 );
+		CHECK( partial.statusMessage.find( "output repetition:" ) == 0 );
+	}
+
+	void testEngineOutputPartialCudaPolicy()
+	{
+		using namespace WhisperDesktop;
+		EngineOutputCoordinator::ExecutionResult execution;
+			EngineOutputCoordinator::appendDiagnostic( execution, "CUDA process diagnostic" );
+			EngineOutputCoordinator::appendDiagnostic( execution, {} );
+			std::deque<std::string> processDiagnostics{ "CUDA process stderr 1", "CUDA process stderr 2" };
+			EngineOutputCoordinator::appendDiagnostics( execution, std::move( processDiagnostics ) );
+			CHECK( execution.diagnosticTail.size() == 3 && execution.diagnosticTail[0] == "CUDA process diagnostic" &&
+				execution.diagnosticTail[1] == "CUDA process stderr 1" && execution.diagnosticTail[2] == "CUDA process stderr 2" );
+		execution.processCode = S_OK;
+		execution.outputCode = S_FALSE;
+		execution.exitCode = 0;
+		execution.skipReason = L"transcribe.cpp returned a partial CUDA transcript: output repetition";
+		execution.cues.push_back( { 1000000, 2000000, "partial" } );
+		EngineOutputCoordinator::Request request;
+		request.format = EngineOutputCoordinator::OutputFormat::SubRip;
+		request.verifyAudio = false;
+		EngineOutputCoordinator::Services services;
+		services.hasRepeatingSubtitles = []( const std::vector<TranscriptModel::Cue>& ) { return false; };
+		int writes = 0;
+		services.writeTranscript = [&]( const std::vector<TranscriptModel::Cue>&, EngineOutputCoordinator::OutputFormat )
+			{ ++writes; return static_cast<HRESULT>( S_OK ); };
+		EngineOutputCoordinator::Result cudaResult;
+		CHECK( EngineOutputCoordinator::run( execution, request, services, cudaResult,
+			EngineOutputCoordinator::Backend::Cuda ) == S_FALSE );
+		CHECK( cudaResult.disposition == EngineOutputCoordinator::Disposition::UseBuiltin );
+		CHECK( cudaResult.skipReason.find( L"partial CUDA transcript" ) != std::wstring::npos );
+		CHECK( writes == 0 );
+
+		EngineOutputCoordinator::Result vulkanResult;
+		CHECK( EngineOutputCoordinator::run( execution, request, services, vulkanResult,
+			EngineOutputCoordinator::Backend::Vulkan ) == S_OK );
+		CHECK( vulkanResult.disposition == EngineOutputCoordinator::Disposition::Written );
+		CHECK( writes == 1 );
+
+			// A built-in-only output format must not hide an external engine failure.
+			EngineOutputCoordinator::Request wordRequest = request;
+			wordRequest.format = EngineOutputCoordinator::OutputFormat::SubRipWords;
+			EngineOutputCoordinator::ExecutionResult failedProcess = execution;
+			failedProcess.outputCode = S_OK;
+			failedProcess.processCode = E_ACCESSDENIED;
+			EngineOutputCoordinator::Result failedWordResult;
+			CHECK( EngineOutputCoordinator::run( failedProcess, wordRequest, services, failedWordResult,
+				EngineOutputCoordinator::Backend::Cuda ) == E_ACCESSDENIED );
+			CHECK( failedWordResult.disposition == EngineOutputCoordinator::Disposition::Failed );
+			EngineOutputCoordinator::ExecutionResult stoppedWordExecution = execution;
+			stoppedWordExecution.stopped = true;
+			stoppedWordExecution.processCode = E_ACCESSDENIED;
+			EngineOutputCoordinator::Result stoppedWordResult;
+			CHECK( EngineOutputCoordinator::run( stoppedWordExecution, wordRequest, services, stoppedWordResult,
+				EngineOutputCoordinator::Backend::Cuda ) == S_OK );
+			CHECK( stoppedWordResult.disposition == EngineOutputCoordinator::Disposition::Cancelled );
+			EngineOutputCoordinator::Services cancelledWordServices = services;
+			cancelledWordServices.cancellationRequested = [] { return true; };
+			EngineOutputCoordinator::ExecutionResult callbackCancelledWord = execution;
+			callbackCancelledWord.processCode = E_ACCESSDENIED;
+			EngineOutputCoordinator::Result callbackCancelledWordResult;
+			CHECK( EngineOutputCoordinator::run( callbackCancelledWord, wordRequest, cancelledWordServices,
+				callbackCancelledWordResult, EngineOutputCoordinator::Backend::Cuda ) == S_OK );
+			CHECK( callbackCancelledWordResult.disposition == EngineOutputCoordinator::Disposition::Cancelled );
+			EngineOutputCoordinator::ExecutionResult falseWordProcess = execution;
+			falseWordProcess.outputCode = S_OK;
+			falseWordProcess.processCode = S_FALSE;
+			EngineOutputCoordinator::Result falseWordResult;
+			CHECK( EngineOutputCoordinator::run( falseWordProcess, wordRequest, services, falseWordResult,
+				EngineOutputCoordinator::Backend::Cuda ) == E_ABORT );
+			CHECK( falseWordResult.disposition == EngineOutputCoordinator::Disposition::Failed );
+			EngineOutputCoordinator::ExecutionResult nonzeroWordExit = execution;
+			nonzeroWordExit.outputCode = S_OK;
+			nonzeroWordExit.exitCode = 7;
+			EngineOutputCoordinator::Result nonzeroWordResult;
+			CHECK( EngineOutputCoordinator::run( nonzeroWordExit, wordRequest, services, nonzeroWordResult,
+				EngineOutputCoordinator::Backend::Cuda ) == E_FAIL );
+			CHECK( nonzeroWordResult.disposition == EngineOutputCoordinator::Disposition::Failed );
+			EngineOutputCoordinator::ExecutionResult failedChunk = execution;
+			failedChunk.outputCode = S_OK;
+			failedChunk.chunkedInput = true;
+			failedChunk.chunkCode = E_ACCESSDENIED;
+			EngineOutputCoordinator::Result failedChunkResult;
+			CHECK( EngineOutputCoordinator::run( failedChunk, wordRequest, services, failedChunkResult,
+				EngineOutputCoordinator::Backend::Cuda ) == E_ACCESSDENIED );
+			CHECK( failedChunkResult.disposition == EngineOutputCoordinator::Disposition::Failed );
+			EngineOutputCoordinator::ExecutionResult failedRead = execution;
+			failedRead.outputCode = E_ACCESSDENIED;
+			EngineOutputCoordinator::Result failedReadResult;
+			CHECK( EngineOutputCoordinator::run( failedRead, wordRequest, services, failedReadResult,
+				EngineOutputCoordinator::Backend::Cuda ) == E_ACCESSDENIED );
+			CHECK( failedReadResult.disposition == EngineOutputCoordinator::Disposition::Failed );
+			EngineOutputCoordinator::ExecutionResult validWordExecution = execution;
+			validWordExecution.outputCode = S_OK;
+			EngineOutputCoordinator::Result validWordResult;
+			CHECK( EngineOutputCoordinator::run( validWordExecution, wordRequest, services, validWordResult,
+				EngineOutputCoordinator::Backend::Cuda ) == S_FALSE );
+			CHECK( validWordResult.disposition == EngineOutputCoordinator::Disposition::UseBuiltin );
 	}
 
 	void testVulkanChunkRunnerLifecycle( const TempDirectory& temp )
@@ -4454,6 +5028,12 @@ int main( int argc, char** argv )
 		testJobWorkspace( temp );
 		testChunkRestartLifecycle( temp );
 		testCudaRuntimeDirectorySelection( temp );
+			testCudaLargePeMemoryMapping( temp );
+			testCudaPeImportStringSectionBoundary( temp );
+		testCudaJournalIdentity();
+		testCudaCompanionManifestAuthentication( temp );
+		testTranscribeCudaProcessAndDeviceRegistry();
+		testEngineOutputPartialCudaPolicy();
 		testCudaChunkEngineIdentity();
 		testVulkanChunkRunnerLifecycle( temp );
 		testTranscriptionAudioInputHost();

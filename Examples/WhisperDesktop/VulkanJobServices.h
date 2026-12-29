@@ -6,11 +6,14 @@
 #include "EngineExecutionEvents.h"
 #include "ExternalProcessRunner.h"
 #include "CudaEngineProcess.h"
+#include "CudaExecutionHost.h"
+#include "TranscribeCudaExecutionHost.h"
 #include "ManagementLayer.h"
 #include "TranscriptionReviewHost.h"
-#include "VulkanAudioInputHost.h"
+#include "EngineAudioInputHost.h"
 #include "VulkanExecutionHost.h"
 #include "VulkanOutputCoordinator.h"
+#include "GgufCli.h"
 #include "TranscriptFileWriter.h"
 #include "TranscriptionAudioInputHost.h"
 #include <atlbase.h>
@@ -26,6 +29,7 @@
 #include <vector>
 namespace WhisperDesktop
 {
+	using ExternalProcessLineHandler = std::function<bool( const std::string& )>;
 	class IVulkanModelSession
 	{
 	public:
@@ -52,7 +56,7 @@ namespace WhisperDesktop
 		static std::int32_t runProcess(
 			const std::wstring& command, const std::wstring& directory,
 			const std::wstring& dllSearchPath, const CancellationToken& cancellation, std::uint32_t& childExitCode,
-			const VulkanEngineProcess::LineHandler& onLine ) noexcept
+			const ExternalProcessLineHandler& onLine ) noexcept
 		{
 			const std::atomic<bool>* cancelFlag = cancellation.nativeFlag();
 			if( cancelFlag == nullptr ) return static_cast<std::int32_t>( E_POINTER );
@@ -61,6 +65,24 @@ namespace WhisperDesktop
 				DWORD nativeExitCode = 0;
 				const HRESULT hr = ExternalProcess::runHiddenProcess(
 					command, directory.c_str(), *cancelFlag, nativeExitCode, onLine, INFINITE, dllSearchPath );
+				childExitCode = static_cast<std::uint32_t>( nativeExitCode );
+				return static_cast<std::int32_t>( hr );
+			}
+			catch( ... ) { return static_cast<std::int32_t>( E_FAIL ); }
+		}
+		static std::int32_t runProcessSeparated(
+			const std::wstring& command, const std::wstring& directory,
+			const std::wstring& dllSearchPath, const CancellationToken& cancellation, std::uint32_t& childExitCode,
+			const ExternalProcessLineHandler& onStdout, const ExternalProcessLineHandler& onStderr ) noexcept
+		{
+			const std::atomic<bool>* cancelFlag = cancellation.nativeFlag();
+			if( cancelFlag == nullptr ) return static_cast<std::int32_t>( E_POINTER );
+			try
+			{
+				DWORD nativeExitCode = 0;
+				const HRESULT hr = ExternalProcess::runHiddenProcessSeparated(
+					command, directory.c_str(), *cancelFlag, nativeExitCode,
+					onStdout, onStderr, INFINITE, dllSearchPath );
 				childExitCode = static_cast<std::uint32_t>( nativeExitCode );
 				return static_cast<std::int32_t>( hr );
 			}
@@ -99,14 +121,14 @@ namespace WhisperDesktop
 			return events != nullptr ? static_cast<HRESULT>( events->onProgress( fraction ) ) : S_OK;
 		}
 	public:
-		static TranscriptSerializer::Format transcriptFormat( VulkanOutputCoordinator::OutputFormat format ) noexcept
+		static TranscriptSerializer::Format transcriptFormat( EngineOutputCoordinator::OutputFormat format ) noexcept
 		{
 			switch( format )
 			{
-			case VulkanOutputCoordinator::OutputFormat::Text: return TranscriptSerializer::Format::Text;
-			case VulkanOutputCoordinator::OutputFormat::TextTimestamps: return TranscriptSerializer::Format::TextTimestamps;
-			case VulkanOutputCoordinator::OutputFormat::SubRip: return TranscriptSerializer::Format::SubRip;
-			case VulkanOutputCoordinator::OutputFormat::WebVtt: return TranscriptSerializer::Format::WebVtt;
+			case EngineOutputCoordinator::OutputFormat::Text: return TranscriptSerializer::Format::Text;
+			case EngineOutputCoordinator::OutputFormat::TextTimestamps: return TranscriptSerializer::Format::TextTimestamps;
+			case EngineOutputCoordinator::OutputFormat::SubRip: return TranscriptSerializer::Format::SubRip;
+			case EngineOutputCoordinator::OutputFormat::WebVtt: return TranscriptSerializer::Format::WebVtt;
 			default: return static_cast<TranscriptSerializer::Format>( 0xFF );
 			}
 		}
@@ -183,16 +205,52 @@ namespace WhisperDesktop
 			services.onProgress = [this]( double fraction ) { (void)reportProgress( fraction ); };
 			return services;
 		}
-
-		VulkanOutputCoordinator::Services outputServices()
+		CudaExecutionHost::Services cudaExecutionServices()
 		{
-			VulkanOutputCoordinator::Services services;
+			CudaExecutionHost::Services services;
+			services.releaseWhisperModel = [this]() -> std::int32_t
+			{ modelSession_.releaseModel(); return static_cast<std::int32_t>( S_OK ); };
+			services.restoreWhisperModel = [this]() -> std::int32_t
+			{ CComPtr<Whisper::iModel> restored; return static_cast<std::int32_t>( modelSession_.reloadModel( &restored ) ); };
+			services.process = cudaProcessServices();
+			services.output = outputServices();
+			services.onLoading = [this] { reportEngineStage( EngineExecutionStage::LoadingEngine ); };
+			services.onRestoring = [this] { reportEngineStage( EngineExecutionStage::RestoringModel ); };
+			return services;
+		}
+			TranscribeCudaEngine::Services transcribeCudaProcessServices()
+			{
+				TranscribeCudaEngine::Services services;
+				services.runProcess = &runProcessSeparated;
+				services.onRunning = [this] { reportEngineStage( EngineExecutionStage::RunningEngine ); };
+				services.onProgress = [this]( double fraction ) { (void)reportProgress( fraction ); };
+				return services;
+			}
+			TranscribeCudaExecutionHost::Services transcribeCudaExecutionServices()
+			{
+				TranscribeCudaExecutionHost::Services services;
+				services.releaseWhisperModel = [this]() -> std::int32_t
+				{ modelSession_.releaseModel(); return static_cast<std::int32_t>( S_OK ); };
+				services.restoreWhisperModel = [this]() -> std::int32_t
+				{ CComPtr<Whisper::iModel> restored; return static_cast<std::int32_t>( modelSession_.reloadModel( &restored ) ); };
+				services.process = transcribeCudaProcessServices();
+				services.output = outputServices();
+				services.onLoading = [this] { reportEngineStage( EngineExecutionStage::LoadingEngine ); };
+				services.onRestoring = [this] { reportEngineStage( EngineExecutionStage::RestoringModel ); };
+				return services;
+			}
+
+			EngineOutputCoordinator::Services outputServices()
+		{
+				EngineOutputCoordinator::Services services;
 			services.cancellation = cancellation_;
+				services.hasRepeatingSubtitles = []( const std::vector<TranscriptModel::Cue>& cues )
+					{ return VulkanCli::repeating( cues ); };
 			services.loadWavSamplesWithCancellation =
 				[]( const std::wstring& path, std::vector<float>& samples, const CancellationToken& token )
-				{ return VulkanAudioInput::Host::readWavSamples( path, samples, token ); };
+					{ return EngineAudioInput::Host::readWavSamples( path, samples, token ); };
 			services.verifyWithBuiltinWhisper =
-				[this]( std::vector<VulkanOutputReview::Cue>& cues, const float* pcm,
+					[this]( std::vector<TranscriptModel::Cue>& cues, const float* pcm,
 					std::size_t sampleCount, const std::vector<SpeechRegion>* speech )
 				{
 					return BuiltinWhisperAudioVerifier::verifyWithBuiltinWhisper(
@@ -202,8 +260,8 @@ namespace WhisperDesktop
 			services.reviewServices = reviewHost_.get();
 			CAtlFile* const transcriptFile = transcriptFile_;
 			services.writeTranscript = [transcriptFile](
-				const std::vector<VulkanOutputReview::Cue>& cues,
-				VulkanOutputCoordinator::OutputFormat format ) -> HRESULT
+					const std::vector<TranscriptModel::Cue>& cues,
+					EngineOutputCoordinator::OutputFormat format ) -> HRESULT
 			{
 				return transcriptFile != nullptr
 					? TranscriptFileWriter::writeModelCues( cues.data(), cues.size(), *transcriptFile, transcriptFormat( format ) )

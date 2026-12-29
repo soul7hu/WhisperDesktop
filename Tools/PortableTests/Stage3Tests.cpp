@@ -133,23 +133,25 @@ int main()
 
 
 	WhisperDesktop::VulkanCli::Batch strictEmptyBatch;
-	CHECK( strictEmptyBatch.parse( R"({"type":"batch_header"})" ) );
-	CHECK( !strictEmptyBatch.parse( R"({"file":"chunk-0001.wav","segments":[]})", "chunk-0001.wav" ) );
+	CHECK( strictEmptyBatch.parse( R"({"type":"batch_header","load_ms":12})" ) );
+	CHECK( !strictEmptyBatch.parse( R"({"file":"chunk-0001.wav","text":"","segments":[]})", "chunk-0001.wav" ) );
 	CHECK( !strictEmptyBatch.complete() );
+	WhisperDesktop::VulkanCli::Batch missingLoadHeader;
+	CHECK( !missingLoadHeader.parse( R"({"type":"batch_header"})" ) );
 
 	WhisperDesktop::VulkanCli::Batch silentBatch;
-	CHECK( silentBatch.parse( R"({"type":"batch_header"})" ) );
-	CHECK( silentBatch.parse( R"({"file":"chunk-0001.wav","segments":[]})", "chunk-0001.wav", true ) );
+	CHECK( silentBatch.parse( R"({"type":"batch_header","load_ms":12})" ) );
+	CHECK( silentBatch.parse( R"({"file":"chunk-0001.wav","text":"","segments":[]})", "chunk-0001.wav", true ) );
 	CHECK( silentBatch.complete( true ) );
 	CHECK( !silentBatch.complete() );
 
 	WhisperDesktop::VulkanCli::Batch wrongFileBatch;
-	CHECK( wrongFileBatch.parse( R"({"type":"batch_header"})" ) );
-	CHECK( !wrongFileBatch.parse( R"({"file":"input.wav","segments":[]})", "chunk-0002.wav" ) );
+	CHECK( wrongFileBatch.parse( R"({"type":"batch_header","load_ms":12})" ) );
+	CHECK( !wrongFileBatch.parse( R"({"file":"input.wav","text":"","segments":[]})", "chunk-0002.wav" ) );
 
 	WhisperDesktop::VulkanCli::Batch populatedBatch;
-	CHECK( populatedBatch.parse( R"({"type":"batch_header"})" ) );
-	CHECK( populatedBatch.parse( R"({"file":"chunk-0003.wav","segments":[{"t0_ms":10,"t1_ms":900,"text":"hello"}]})", "chunk-0003.wav" ) );
+	CHECK( populatedBatch.parse( R"({"type":"batch_header","load_ms":12})" ) );
+	CHECK( populatedBatch.parse( R"({"file":"chunk-0003.wav","text":"hello","segments":[{"t0_ms":10,"t1_ms":900,"text":"hello"}]})", "chunk-0003.wav" ) );
 	CHECK( populatedBatch.complete() && populatedBatch.cues.size() == 1 );
 
 	Journal::Record record;

@@ -30,6 +30,7 @@ namespace WhisperDesktop { namespace EngineBackendSelection
 		case EngineKind::WhisperCppVulkan: return { MappingStatus::Mapped, EngineFamily::WhisperCpp, ComputeBackend::Vulkan };
 		case EngineKind::WhisperCppCuda: return { MappingStatus::Mapped, EngineFamily::WhisperCpp, ComputeBackend::Cuda };
 		case EngineKind::TranscribeCppVulkan: return { MappingStatus::Mapped, EngineFamily::TranscribeCpp, ComputeBackend::Vulkan };
+			case EngineKind::TranscribeCppCuda: return { MappingStatus::Mapped, EngineFamily::TranscribeCpp, ComputeBackend::Cuda };
 		case EngineKind::CrispAsr: return { MappingStatus::ExternalEngine, EngineFamily::BuiltinWhisper, ComputeBackend::DirectCompute };
 		case EngineKind::Count:
 		default: return { MappingStatus::InvalidEngine, EngineFamily::BuiltinWhisper, ComputeBackend::DirectCompute };
@@ -48,6 +49,7 @@ namespace WhisperDesktop { namespace EngineBackendSelection
 		case EngineChoice::WhisperCppVulkan: return { MappingStatus::Mapped, EngineFamily::WhisperCpp, ComputeBackend::Vulkan };
 		case EngineChoice::WhisperCppCuda: return { MappingStatus::Mapped, EngineFamily::WhisperCpp, ComputeBackend::Cuda };
 		case EngineChoice::TranscribeCppVulkan: return { MappingStatus::Mapped, EngineFamily::TranscribeCpp, ComputeBackend::Vulkan };
+			case EngineChoice::TranscribeCppCuda: return { MappingStatus::Mapped, EngineFamily::TranscribeCpp, ComputeBackend::Cuda };
 		case EngineChoice::AutoVulkan: return { MappingStatus::EnginePolicyRequiresPlanning, EngineFamily::BuiltinWhisper, ComputeBackend::DirectCompute };
 		case EngineChoice::CrispAsr: return { MappingStatus::ExternalEngine, EngineFamily::BuiltinWhisper, ComputeBackend::DirectCompute };
 		case EngineChoice::Legacy:

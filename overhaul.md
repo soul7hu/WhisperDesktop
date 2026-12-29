@@ -2,6 +2,22 @@
 
 This file is the required starting point for every WhisperDesktop overhaul session. Read it, then reconcile the live branch with the detailed architecture history, operational handoff and testing ledger before changing code.
 
+## Current authoritative decision — 2026-12-28
+
+The approved product has **three engine families and five execution variants**. This supersedes older wording in the historical record that limited the product to three variants:
+
+1. Built-in Whisper — DirectCompute.
+2. Classic whisper.cpp — Vulkan with GGML `.bin`.
+3. Classic whisper.cpp — CUDA with GGML `.bin`.
+4. transcribe.cpp — Vulkan with GGUF.
+5. transcribe.cpp — CUDA with GGUF.
+
+Auto Vulkan is a selection policy, not a sixth engine variant. Vulkan remains fully supported. Explicit CUDA must fail closed if its CUDA backend/runtime/device is unavailable; it must never silently use Vulkan or CPU. Both CUDA model formats are mandatory product targets.
+
+CUDA runtime execution does **not** require the full CUDA Toolkit when a compatible prebuilt executable and its exact runtime DLL dependency closure already exist. Compiling a CUDA backend does require development components. Use the user's existing local runtime folder only; do not download Whisper weights, CUDA DLLs, Toolkit components or replacement installations. Never assume the llama.cpp `ggml-cuda.dll` is ABI-compatible with the pinned whisper.cpp or transcribe.cpp build.
+
+The app must always resolve its bundled `silero_vad.onnx` from the application directory. No manual VAD-folder selection is required. CI still downloads the VAD asset; do not trigger workflows until that separate no-download constraint is resolved. The user's local VAD file has not been authorized for public-repository upload.
+
 ## Canonical records
 
 - `ARCHITECTURE-OVERHAUL.md` — decisions, design constraints and chronological implementation history.
@@ -14,13 +30,17 @@ A paired pass means Reliability and Build Examples both complete successfully on
 
 Repository: `soul7hu/WhisperDesktop`
 Branch: `test/reliability-patches`
-**Branch tip at reconciliation:** `14d2f2ff01beaa3a8465c56ea885de8d07de51c7` (docs-only descendant of source checkpoint `a758b45adc027fca5a7f2212a6db9db2cf9107cd`). Latest implementation slices: Patch 135 CUDA CLI/process protocol and Patch 136 dynamic backend plugin discovery. Fetch the live branch ref before every work session.
+**Implementation base at this continuation:** `c98f7bb57052909731fea1da85a5006120d5fcb2` on `test/reliability-patches`. Patch 137 is being integrated on top of Patches 134–136; refresh the remote branch and record the resulting commit after integration. Preserve all ancestry; do not force-push or replace the branch with a snapshot.
 
 **Last paired-CI source checkpoint:** `125e5a30a25bf1a23cba8d277af4b922049b51ad`. Reliability #992 (run `52375440122`) + Build Examples #612 (run `52375440252`) both passed on that exact source SHA. Patches 134–136 are newer and remain unvalidated. No CI was triggered because packaging still downloads the pinned Silero VAD asset.
 
 **Core 92C real-world acceptance:** The #608 package on source SHA `3100d2ce07d6e5d47479f45cc80cc55f342c8c76` demonstrated Built-in and classic Vulkan inference, bundled Silero VAD, JSONL, output safety, actual CTRL+BREAK/exit 130 for both execution paths, and discrete NVIDIA GPU use. The exact human-downloaded #547 package predates the Media Foundation path fix and failed before inference with 0x80070035; it is not counted as a pass.
 
-**CUDA status:** Classic whisper.cpp CUDA (GGML) remains fail-closed in the production adapter. Patch 135 supplies a distinct CUDA command/process/result layer; Patch 136 discovers a matching `ggml-cuda.dll` only from the Whisper app bundle and inspects its PE dependency closure. The dedicated job host, runtime/plugin fingerprint, chunk/resume and end-to-end inference remain pending. GGUF CUDA is an approved target but Windows feasibility/port remains open.
+**CUDA status:** Patch 137 integrates dedicated classic `.bin` and transcribe.cpp GGUF CUDA execution hosts, shared output/review handling, chunk/resume identity and headless/queue dispatch. Runtime manifest v4 authenticates executable, plugin and engine companion DLL identities, exact source/GGML build identity, minimum CUDA runtime and compute architecture 8.6; the resolver inspects large PE files by memory mapping and stages only explicitly declared runtime dependencies. Both CUDA hosts remain fail-closed until matching prebuilt executables are available and genuine inference is verified. The user's local 12.4 runtime can run only binaries built for a compatible runtime level; the pinned transcribe.cpp Windows CUDA workflow currently uses 12.9. No matching CUDA Whisper/transcribe CLI is present in the supplied llama.cpp folder.
+
+**Patch 137 continuation validation — 2026-12-29:** Local generator and Patch 88 guard regressions pass; PowerShell parser checks and CUDA runtime version tests pass. The PowerShell PE scanner successfully inspected the user's existing 12.4 `cudart`, `cublas` and `cublasLt` DLLs, and read the 798,257,152-byte llama.cpp `ggml-cuda.dll` as an x64 PE without loading it or treating it as a Whisper-compatible plugin. Patch 137 was regenerated from the exact base and replayed with byte parity across all 76 manifest paths in both the current Windows checkout and a CI-style LF checkout matching the Reliability workflow's `core.autocrlf=false` configuration. The review found and corrected malformed PE import-table terminator acceptance, incomplete PowerShell import-directory/import-name bounds and safe-name policy, SubRipWords fallback masking external execution failures, CUDA UUID parsing for the upstream `GPU-` prefix, and shared diagnostic string/deque adaptation; GGUF CUDA ordinal-to-registry mapping remains UUID-based and device/preparation diagnostics are preserved. Synthetic PowerShell and ATL PE fixtures verify DLL names cannot terminate outside their section; the PowerShell suite also rejects control/semicolon names and oversized static/delay directories. Portable regression assertions enforce that neither CUDA variant falls back to built-in execution. No C++ compiler/build tools are available in this workspace, so native compilation/ATL execution remains pending. No CI was triggered; Reliability still downloads Silero VAD, and the local VAD asset remains private.
+
+**Official CUDA artifact audit — 2026-12-29 (metadata only; nothing downloaded):** The pinned whisper.cpp v1.9.6 commit is `96ec4d9823e9d0211944172da35f9f29134af990` (tree `bf31a3c3535eea85fef3bb7e5b4fee55132dc1c3`); that release has no assets. The next nightly `b5907` does publish a CUDA 12.4 x64 ZIP (735,571,214 bytes, SHA-256 `34f872ce724ca1ff0a4afca481853e5ee74250f8cb22153e499f953562846039`), but it was built from parent commit `5eaee0cc9024eb9e9a99469199920c8b7f5cb9ec` (tree `335c169e80e1ba676d7c804f76af64137f9049e7`), not the pinned commit/tree; reject it under the exact build-identity policy. The pinned transcribe.cpp v0.6.0 tag does have a Windows CUDA native bundle (260,549,781 bytes, SHA-256 `6478edc9fba3c0be3b7c8b53a657624175b61a10acbc3680ec4507f70f855246`), but its release workflow installs CUDA Toolkit 12.9.0, does not vendor `cudart`/cuBLAS, and publishes a native bundle/wheel rather than the required `transcribe-cli.exe`; reject it against the user's CUDA 12.4 runtime and CLI contract. Do not fetch either asset.
 
 ## Historical source checkpoint — December 26, 2026 (superseded)
 
@@ -57,11 +77,11 @@ Do not mark Patch 94/95, SubRipWords or the new packaging gate accepted until a 
 
 ## Non-negotiable product constraints
 
-- Exactly three bundled first-class transcription engines: built-in Whisper, classic whisper.cpp Vulkan and transcribe.cpp/GGUF Vulkan.
+- Three engine families and five execution variants: Built-in Whisper/DirectCompute; classic whisper.cpp `.bin` on Vulkan and CUDA; transcribe.cpp GGUF on Vulkan and CUDA.
 - Bundle the required Silero VAD ONNX model.
 - Do not bundle Whisper model weights, CrispASR or other third-party transcription engines.
 - Preserve modular/on-demand engine management and GPU execution paths; never silently fall back to CPU.
-- Future local CUDA support must recursively inspect folders, DLL versions, architectures and dependencies, then load only the required dependency closure. A folder alone is not proof of CUDA capability.
+- Local CUDA support must verify the exact executable/plugin/companion build identity, DLL architecture and version, driver/device capability, and complete static/dynamic dependency closure. Expose only authenticated required runtime DLLs; never add the entire user folder to the loader path. A folder alone is not proof of CUDA capability.
 - Keep product version 1.0.0 on master.
 - Preserve the English UI and Persian RTL corrections.
 - Rust migration remains out of scope.
@@ -71,11 +91,11 @@ Do not mark Patch 94/95, SubRipWords or the new packaging gate accepted until a 
 92C engineering preparation is implemented and CI-validated; real-world acceptance is not complete.
 
 - Confirmed: headless command-line entry bypasses the GUI dialog path; the host synchronizes the validated model path into AppState before reload; cancellation registration maps a stopped job to exit 130; OutputTransaction preserves no-overwrite semantics and cleans uncommitted transcript/audit staging; CLI and saved-settings tests cover the supported engines.
-- Confirmed: the user-facing transcription selector exposes Built-in Whisper, classic whisper.cpp Vulkan (GGML) and transcribe.cpp Vulkan (GGUF), plus Auto Vulkan as a policy choice. The model-loading dialog is the built-in Whisper loader. Model Manager/catalogue/advanced screens have no CrispASR entry. The CLI rejects CrispASR. The legacy enum/adapter remains dormant for compatibility and is not a first-class engine or bundled executable.
+- Confirmed: the user-facing transcription and model-loading selectors expose all five execution variants plus Auto Vulkan policy. The headless CLI accepts `builtin`, `auto-vulkan`, `whispercpp-vulkan`, `whispercpp-cuda`, `transcribecpp-vulkan` and `transcribecpp-cuda`; it rejects CrispASR. Model Manager/catalogue/advanced screens have no CrispASR entry. The legacy CrispASR enum/adapter remains dormant for compatibility and is not a first-class engine or bundled executable.
 - Confirmed: current exact-SHA pair #937/#557 passed. Previous #934/#554 and #935/#555 pairs also passed. Non-fatal MSVC C4003 warnings were observed in upstream ggml-vulkan.cpp macro invocations; they did not fail either Vulkan CLI build or package verification.
 - Confirmed locally with synthetic fixtures only: normal JSONL event capture, SRT publication, explicit replacement, no-overwrite transcript preservation, audit-sidecar preservation, hard-link rejection and input preservation, no leftover staging files, CTRL+BREAK delivery, exit 130, cancellation cleanup, and rejection of a deliberately leaked transcript/audit staging set. These are harness/fixture checks, not real application inference.
-- Human action still required: download the exact Build Examples #547 artifact from the authenticated Actions run. Its ID/digest are recorded above. The expected local ZIP is not present; newer CI artifacts must not be substituted.
-- Model/audio availability correction: the repository's SampleClips contains the English JFK and Columbia inputs/reference text, but the model weights were not found in the standard local directories searched. No Persian recording is in SampleClips. Locate existing weights or use Model Manager after artifact download.
+- The #547 artifact remains historical; the later #608 package is the accepted 92C real-world checkpoint. Do not require #547 as a current acceptance prerequisite.
+- The user confirms all Whisper models are already available locally. Never download or replace model weights. Existing audio/model paths must be checked before proposing any test; do not infer that a model is absent from an old standard-path search.
 
 Next executable sequence:
 1. User downloads Build Examples #547's WhisperDesktop-release-x64 artifact to C:\Users\HU\Documents\ChatGpt\WhisperDesktop-release-x64.zip.
@@ -581,21 +601,21 @@ The canonical full plan remains in `ARCHITECTURE-OVERHAUL.md`; this ledger is th
 **Implemented foundations (retain and regression-test):**
 - Stage 0 output transaction/staging, Completed/Stopped/Failed classification, cancellation-versus-commit serialization, safe replacement and audit-sidecar publication; saved preferences and CrispASR opt-in download policy.
 - Stage 1 text pre-scan, near-repeat safeguards, retry-exhaustion/uncertain-interval reporting, audio verification and review statuses. Recheck the strict digital-silence map's coverage in both streamed and full-file paths before declaring that sub-requirement closed.
-- Stage 2 JobCoordinator/cancellation tokens, job-ID progress events, EnginePlanner/dispatcher, typed versioned settings/migration and three first-class engine adapters; legacy CrispASR is compatibility-only.
+- Stage 2 JobCoordinator/cancellation tokens, job-ID progress events, EnginePlanner/dispatcher, typed versioned settings/migration and five first-class execution variants across three engine families; legacy CrispASR is compatibility-only.
 - Stage 3 chunk/resume/journal/checkpoint/hash foundations and runtime engine-manifest integrity checks. Real long-recording/restart behavior with installed engines remains a manual acceptance test.
-- Stage 4 engine selection/readiness UI, independent per-engine settings, result/review A/B and uncertain-span surfaces, RTL-aware editor, output conflict choices and three-engine package gate.
+- Stage 4 engine selection/readiness UI, independent per-engine/backend settings, result/review A/B and uncertain-span surfaces, RTL-aware editor, output conflict choices and five-variant package gate (CUDA artifacts are optional until matching prebuilt builds are available).
 - Patches 90A/90B sequential multi-job queue and Patch 91 multi-file Explorer intake are implemented; manual Explorer multi-file/drop/duplicate/unsupported-file smoke validation remains pending.
 - Patches 92A/92B and 92B2 prerequisites are implemented incrementally: immutable CLI request/parser, shared runner/OutputTransaction host, callback router, built-in session/VAD/full-file/audio-verification/review boundaries, serializer/writer, coordinator, Vulkan execution/audio input hosts, Patch 110 job-context composition, Patch 111 built-in Whisper execution host, Patch 112 Vulkan request/execution host, Patch 121 WTL event-adapter separation and headless notification sink (CI-validated).
 
 **Still open — implementation or explicit acceptance required:**
 1. Complete the remaining WTL-independent execution graph: Patches 111–120 extracted built-in orchestration, Vulkan request/execution mapping, runtime probing, engine-service mapping, transaction observer, engine-job preparation, optional Crisp compatibility boundary, concrete transcription-job preparation/dispatch, and WTL-free job composition; Patch 121 removed the dialog's direct `IEngineExecutionEvents` implementation and added dedicated WTL/headless event sinks. Patch 122 candidate moves resource release/borrowed transcript-file cleanup into the job context and hardens audit-sidecar no-overwrite behavior (exact-SHA CI pending). Still open: complete the headless configuration/startup path from `wWinMain` without `TranscribeDlg`. Preserve `EngineExecutionCoordinator`, `EngineJobHost`, `TranscriptionJobHost`, `VulkanJobExecutor`, `VulkanOutputCoordinator`, `VulkanJobServices` and `OutputTransaction`; do not create a duplicate result host.
 2. **92C headless startup and 92D integration validation:** branch from `wWinMain` before dialogs; initialize only required runtime services; load the saved/explicit model without silent download; run one immutable request through the same shared runner; emit machine-readable progress/result/error and deterministic exit codes; no hidden dialog, MessageBox, silent engine substitution or second transcription path. Add injected/fake-adapter tests for progress, cancellation, failure, empty output and publication.
-3. **Model Manager UI/lifecycle:** catalogue and secure download/integrity foundation exists (Patches 76–77); still build installed inventory, explicit Download/Cancel/Use flows, managed-only safe removal/update, local-file import/verification, and licence/source presentation. Never silently download and preserve arbitrary manually selected model paths.
-4. **CUDA/local GPU integration:** recursively inspect the user's CUDA Toolkit 12.4 folder for DLL versions, architecture, exports and dependency closure; load only the required DLL set for a CUDA-capable engine. Folder presence alone is not capability. Preserve Vulkan/GPU paths and never silently fall back to CPU.
-5. **Product/release acceptance:** exactly three bundled engines (built-in Whisper, classic whisper.cpp Vulkan/GGML, transcribe.cpp/GGUF Vulkan); bundle Silero VAD ONNX only; no bundled Whisper model weights, CrispASR, Parakeet or other third-party transcription engines; product version 1.0.0 on master; English UI and Persian RTL fixes; verify release ZIP contents, manifest hashes and checksums, then install/smoke-test the exact newest package on Windows.
-6. **Hardware/audio/manual acceptance:** physical RTX 3050 Ti Vulkan and GGUF runs with explicit proof of selected GPU backend/no CPU fallback; real English and Persian audio transcription and repeat/missing-segment verification; Explorer multi-file drag/drop queue behavior; long-recording/chunk-resume restart. CI is not evidence for these.
+3. **Model Manager UI/lifecycle:** keep installed inventory, local-file import/verification, licence/source presentation and safe local removal/update. Whisper weights are already present locally and must never be downloaded by this project; do not implement or trigger model-download flows.
+4. **CUDA/local GPU integration:** dedicated `.bin` and GGUF CUDA hosts, shared output/review path, chunk identity and runtime manifest v4 are implemented in Patch 137. Remaining acceptance is a compatible prebuilt CLI for each engine, built from the pinned source/GGML tree with CUDA 12.4-compatible runtime and compute capability 8.6; run real `.bin` and GGUF inference on the RTX 3050 Ti. The user's runtime-only folder is valid for execution, not compilation. Do not require a complete Toolkit to run a compatible prebuilt binary, download components, or expose the whole runtime folder. Preserve Vulkan and never silently fall back to CPU/Vulkan.
+5. **Product/release acceptance:** three engine families and five execution variants (Built-in Whisper/DirectCompute; classic whisper.cpp `.bin` on Vulkan/CUDA; transcribe.cpp GGUF on Vulkan/CUDA). Bundle Silero VAD ONNX only; no bundled or downloaded Whisper weights, CUDA runtime DLLs, CrispASR, Parakeet or other third-party transcription engines; product version 1.0.0 on master; English UI and Persian RTL fixes; verify release ZIP contents, v4 backend manifests, engine/companion hashes and checksums, then install/smoke-test the exact newest package on Windows. CUDA artifacts may be omitted when no compatible prebuilt binary exists.
+6. **Hardware/audio/manual acceptance:** physical RTX 3050 Ti Vulkan and CUDA runs for both `.bin` and GGUF with explicit proof of selected GPU backend/no CPU fallback; real English and Persian audio transcription and repeat/missing-segment verification; Explorer multi-file drag/drop queue behavior; long-recording/chunk-resume restart. CI is not evidence for these.
 7. **Performance follow-up, evidence-gated:** measure Vulkan per-chunk process/model startup overhead and built-in long-audio/chunking needs; optimize only with output-parity and cancellation/resume tests. Do not trade correctness for speed.
-8. **Future modular engine manager:** preserve the approved three-engine bundle now; the later on-demand core/engine update manager is a separate product stage, not permission to bundle extra engines or weights in this overhaul.
+8. **Future modular engine manager:** preserve the three engine families/five approved variants now; the later on-demand core/engine update manager is a separate product stage, not permission to bundle extra engines or weights in this overhaul.
 9. Keep Rust migration out of scope. Preserve all historical failed-run records, patch manifests, source-parity evidence and exact-SHA workflow policy.
 
 
@@ -1580,7 +1600,7 @@ The user ran `llama-cli.exe --version` and `llama-cli.exe --list-devices` from `
 
 
 
-## 2026-12-28 — Patch 134: separate classic CUDA dispatch from Vulkan
+## Historical Patch 134 — separate classic CUDA dispatch from Vulkan (superseded by Patch 137)
 
 Current branch tip after this slice: `4a05b4514da331f770db986b1b0136a06d6870ad`.
 
@@ -1596,7 +1616,7 @@ This is an architectural isolation step, **not CUDA inference support**. The ded
 
 
 
-## 2026-12-28 — CUDA CLI/process slice and dynamic backend discovery (Patches 135–136)
+## Historical Patches 135–136 — CUDA CLI/process slice and dynamic backend discovery (superseded by Patch 137)
 
 Latest live branch HEAD at this reconciliation: `a6d18dfa04879927dc33e5684d5c09965c1dcb6a`. Latest code-bearing commits in this slice include `50c68a3f0dbf7bf71df6266422b842214d364be7` (CUDA process-service wiring), `9e557055e03b1bfea5b7261a4b1ddc82822e4430` (dynamic plugin root inspection), and `a758b45adc027fca5a7f2212a6db9db2cf9107cd` (ATL discovery test).
 
@@ -1621,7 +1641,7 @@ Latest live branch HEAD at this reconciliation: `a6d18dfa04879927dc33e5684d5c099
 
 
 
-## Additional safety note — dynamic plugin size and ABI
+## Historical Patch 136 safety note — dynamic plugin size and ABI (superseded by Patch 137)
 
 Patch 136 discovers a matching `ggml-cuda.dll` only beside the selected Whisper executable and makes it a second PE dependency-closure root. It does not yet solve two remaining deployment constraints:
 
@@ -1629,7 +1649,7 @@ Patch 136 discovers a matching `ggml-cuda.dll` only beside the selected Whisper 
 - The complete resolved closure is not yet cryptographically fingerprinted and bound to the CUDA chunk journal. Do not enable CUDA chunk/resume until each resolved DLL (including the bundled plugin) and the driver/device identity participate in the backend fingerprint.
 
 
-## Next integration boundary — engine-neutral transcript/output pipeline
+## Historical output-boundary proposal — engine-neutral transcript/output pipeline (implemented by Patch 137)
 
 Read-only inspection of `VulkanOutputCoordinator.h` shows why the new CUDA process result must not yet be wired directly into it:
 - It consumes `VulkanExecutionResult`, reports `usedVulkan`, and emits Vulkan-specific diagnostics/reasons.

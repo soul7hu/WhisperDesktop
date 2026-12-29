@@ -5,6 +5,7 @@
 #include "../../Examples/WhisperDesktop/EngineReadiness.h"
 #include "../../Examples/WhisperDesktop/BuiltinDirectComputeEvidence.h"
 #include "../../Examples/WhisperDesktop/TranscribeDeviceProbe.h"
+#include "../../Examples/WhisperDesktop/CudaRuntimeResolver.h"
 #include "../../Examples/WhisperDesktop/VulkanEngineLocator.h"
 #include "../../Examples/WhisperDesktop/VulkanProcessOutput.h"
 #include <cstdio>
@@ -15,6 +16,28 @@ static int failures = 0;
 int main()
 {
 	using namespace WhisperDesktop::EngineManifest;
+	{
+		using namespace WhisperDesktop::CudaRuntimeResolver;
+		FileVersion cudart124, cublas124, cuda129, cmake124;
+		CHECK( decodeCudaDllVersion( 6, 14, 11, 12040, cudart124 ) );
+		CHECK( cudart124.major == 12 && cudart124.minor == 4 && cudart124.build == 0 );
+		CHECK( decodeCudaDllVersion( 6, 14, 11, 1245, cublas124 ) );
+		CHECK( cublas124.major == 12 && cublas124.minor == 4 && cublas124.build == 5 );
+		CHECK( decodeCudaDllVersion( 6, 14, 11, 12090, cuda129 ) );
+		CHECK( cuda129.major == 12 && cuda129.minor == 9 );
+		CHECK( decodeCudaDllVersion( 12, 4, 131, 0, cmake124 ) );
+		CHECK( cmake124.major == 12 && cmake124.minor == 4 && cmake124.build == 131 );
+		CHECK( !decodeCudaDllVersion( 6, 14, 11, 999, cmake124 ) );
+		FileVersion minimum124, minimum129;
+		CHECK( parseMinimumRuntimeVersion( "12.4", minimum124 ) );
+		CHECK( parseMinimumRuntimeVersion( "12.9", minimum129 ) );
+		CHECK( versionAtLeast( cudart124, minimum124 ) );
+		CHECK( !versionAtLeast( cudart124, minimum129 ) );
+		CHECK( isCudaRuntimeDllName( L"cublas64_12.dll" ) );
+		CHECK( isCudaRuntimeDllName( L"nvrtc64_12.dll" ) );
+		CHECK( !isCudaRuntimeDllName( L"nvcuda.dll" ) );
+		CHECK( !isCudaRuntimeDllName( L"vcruntime140.dll" ) );
+	}
 	const std::string a(64, 'a'), b(64, 'b');
 	const std::string good = std::string("WHEM\t1\n") + "vulkan/whisper-cli.exe\t" + a + "\n" +
 		"gguf-vulkan/transcribe-cli.exe\t" + b + "\n";
@@ -56,16 +79,22 @@ int main()
 		const bool cuda=EngineBinaryLocator::findInDirectoryWithProbe(L"C:\\Apps\\WhisperDesktop",
 			EngineBackend::EngineFamily::WhisperCpp,EngineBackend::ComputeBackend::Cuda,
 			EngineBackend::TargetPlatform::Windows,path,reason,
-			[&](const std::wstring&){probes.emplace_back(L"unexpected");return true;},
-			[&](const std::wstring&,const std::wstring&,const std::string&,std::wstring&){verified=true;return true;});
-		CHECK(!cuda&&!verified&&probes.empty()&&path.empty());
-		CHECK(reason.find(L"planned")!=std::wstring::npos);
-		const bool unsupported=EngineBinaryLocator::findInDirectoryWithProbe(L"C:\\Apps\\WhisperDesktop",
+				[&](const std::wstring& p){probes.push_back(p);return true;},
+				[&](const std::wstring&,const std::wstring& p,const std::string& rel,std::wstring& why){
+					verified=true;CHECK(p==L"C:\\Apps\\WhisperDesktop\\cuda\\whisper-cli.exe");
+					CHECK(rel=="cuda/whisper-cli.exe");why.clear();return true;});
+			CHECK(cuda&&verified&&probes.size()==1);
+			CHECK(path==L"C:\\Apps\\WhisperDesktop\\cuda\\whisper-cli.exe");
+			probes.clear();verified=false;
+			const bool ggufCuda=EngineBinaryLocator::findInDirectoryWithProbe(L"C:\\Apps\\WhisperDesktop",
 			EngineBackend::EngineFamily::TranscribeCpp,EngineBackend::ComputeBackend::Cuda,
 			EngineBackend::TargetPlatform::Windows,path,reason,
-			[](const std::wstring&){return true;},
-			[](const std::wstring&,const std::wstring&,const std::string&,std::wstring&){return true;});
-		CHECK(!unsupported&&path.empty()&&reason.find(L"unsupported")!=std::wstring::npos);
+				[&](const std::wstring& p){probes.push_back(p);return true;},
+				[&](const std::wstring&,const std::wstring& p,const std::string& rel,std::wstring& why){
+					verified=true;CHECK(p==L"C:\\Apps\\WhisperDesktop\\gguf-cuda\\transcribe-cli.exe");
+					CHECK(rel=="gguf-cuda/transcribe-cli.exe");why.clear();return true;});
+			CHECK(ggufCuda&&verified&&probes.size()==1);
+			CHECK(path==L"C:\\Apps\\WhisperDesktop\\gguf-cuda\\transcribe-cli.exe");
 		const auto cudaChoice = EngineBackendSelection::mapEngineChoice( EngineChoice::WhisperCppCuda );
 		CHECK( cudaChoice.mapped() && cudaChoice.engine == EngineBackend::EngineFamily::WhisperCpp &&
 			cudaChoice.backend == EngineBackend::ComputeBackend::Cuda );
@@ -204,10 +233,10 @@ int main()
 		auto ggufOnRunning = [&] { ++ggufRunningCalls; };
 		auto ggufOnProgress = [&]( double value ) { ggufProgress.push_back( value ); };
 		CHECK( gguf.consumeLine(
-			"{\"type\":\"batch_header\"}", true, "chunk.wav", 0, 2, 0, -1,
+				"{\"type\":\"batch_header\",\"load_ms\":12}", true, "chunk.wav", 0, 2, 0, -1,
 			ggufOnRunning, ggufOnProgress ) );
 		CHECK( gguf.consumeLine(
-			"{\"file\":\"chunk.wav\",\"segments\":[{\"t0_ms\":0,\"t1_ms\":1000,\"text\":\"Hello\"}]}",
+				"{\"file\":\"chunk.wav\",\"text\":\"Hello\",\"segments\":[{\"t0_ms\":0,\"t1_ms\":1000,\"text\":\"Hello\"}]}",
 			true, "chunk.wav", 0, 2, 0, -1, ggufOnRunning, ggufOnProgress ) );
 		CHECK( gguf.batch.complete( true ) );
 		CHECK( gguf.batch.cues().size() == 1 );
@@ -220,14 +249,14 @@ int main()
 		CHECK( ggufRunningCalls == 2 );
 		CHECK( ggufProgress.size() == 2 );
 		CHECK( gguf.resultData ==
-			"{\"type\":\"batch_header\"}\n"
-			"{\"file\":\"chunk.wav\",\"segments\":[{\"t0_ms\":0,\"t1_ms\":1000,\"text\":\"Hello\"}]}\n" );
+				"{\"type\":\"batch_header\",\"load_ms\":12}\n"
+				"{\"file\":\"chunk.wav\",\"text\":\"Hello\",\"segments\":[{\"t0_ms\":0,\"t1_ms\":1000,\"text\":\"Hello\"}]}\n" );
 
 		ProcessOutput invalidGguf;
 		CHECK( invalidGguf.consumeLine(
-			"{\"type\":\"batch_header\"}", true, "chunk.wav", 0, 1, 0, -1, [] {}, []( double ) {} ) );
+				"{\"type\":\"batch_header\",\"load_ms\":12}", true, "chunk.wav", 0, 1, 0, -1, [] {}, []( double ) {} ) );
 		CHECK( !invalidGguf.consumeLine(
-			"{\"file\":\"wrong.wav\",\"segments\":[]}", true, "chunk.wav", 0, 1, 0, -1,
+				"{\"file\":\"wrong.wav\",\"text\":\"\",\"segments\":[]}", true, "chunk.wav", 0, 1, 0, -1,
 			[] {}, []( double ) {} ) );
 		CHECK( !invalidGguf.batch.complete( true ) );
 		using namespace WhisperDesktop::VulkanChunkResult;
@@ -241,14 +270,14 @@ int main()
 		GgufJsonlBatch wrongFile;
 		CHECK( !wrongFile.parseData( gguf.resultData, "other.wav" ) );
 		GgufJsonlBatch headerOnly;
-		CHECK( !headerOnly.parseData( "{\"type\":\"batch_header\"}\n", "chunk.wav" ) );
+			CHECK( !headerOnly.parseData( "{\"type\":\"batch_header\",\"load_ms\":12}\n", "chunk.wav" ) );
 		GgufJsonlBatch duplicateRows;
 		CHECK( !duplicateRows.parseData( gguf.resultData + "{\"file\":\"chunk.wav\",\"segments\":[]}\n", "chunk.wav" ) );
 
 		GgufJsonlBatch emptySegments;
 		CHECK( emptySegments.parseData(
-			"{\"type\":\"batch_header\"}\n"
-			"{\"file\":\"chunk.wav\",\"segments\":[]}\n", "chunk.wav" ) );
+				"{\"type\":\"batch_header\",\"load_ms\":12}\n"
+				"{\"file\":\"chunk.wav\",\"text\":\"\",\"segments\":[]}\n", "chunk.wav" ) );
 		CHECK( emptySegments.cues().empty() );
 
 		std::vector<WhisperDesktop::VulkanCli::Cue> srtCues;

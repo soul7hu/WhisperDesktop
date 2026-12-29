@@ -1,5 +1,5 @@
 #pragma once
-// Small, WTL-free review service contract shared by built-in and Vulkan execution.
+// Small, WTL-free review service contract shared by built-in, Vulkan and CUDA execution.
 // Keep this separate from BuiltinWhisperHostServices: review does not need iContext COM declarations.
 #include "AudioVerify.h"
 #include "../../Whisper/API/TranscribeStructs.h"

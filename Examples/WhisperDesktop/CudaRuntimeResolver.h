@@ -10,30 +10,75 @@
 #include <cstddef>
 #include <cwctype>
 #include <iterator>
+#include <limits>
 #include <utility>
 #include <cstring>
-#include <fstream>
 #include <map>
 #include <set>
 #include <string>
 #include <vector>
+#include "WindowsFileHash.h"
 #pragma comment(lib, "Version.lib")
 
-// WTL-free CUDA runtime discovery for the classic whisper.cpp CUDA backend.
+// WTL-free CUDA runtime discovery for pinned whisper.cpp and transcribe.cpp builds.
 // It inspects only the executable's recursive PE import closure. It never
 // copies Toolkit DLLs and never loads Toolkit DLLs into the desktop process.
-// The returned child PATH contains only directories holding resolved imports.
-// This narrows PATH but is not a complete Windows DLL allowlist: the loader also
-// considers the application directory, System32, KnownDLLs and dynamic loads.
+// scan() returns a hashed closure but deliberately leaves PATH empty. The host
+// creates same-volume hard links for only the resolved runtime DLLs and exposes
+// those private staging directories; it never exposes the 1.4 GB source folder.
+// A build manifest explicitly lists LoadLibrary-only dependencies.
 namespace WhisperDesktop { namespace CudaRuntimeResolver
 {
+	struct BuildSpec
+	{
+		const char* engineName;
+		const char* engineCommit;
+		const char* ggmlIdentity;
+		const char* requiredCudaArchitecture;
+	};
+	constexpr BuildSpec classicWhisperBuildSpec() noexcept
+	{
+		return { "whisper.cpp", "96ec4d9823e9d0211944172da35f9f29134af990",
+				"tree:95cd75075ba54801c6e80258f78719fa594fd18c", "86" };
+	}
+	constexpr BuildSpec transcribeCppBuildSpec() noexcept
+	{
+		return { "transcribe.cpp", "fcdf11ce393741db1bf7a84c9d3b6d74c6684866",
+				"tree:ecd3d8ca0a60305f2be05597782071fdac5850eb", "86" };
+	}
 	struct Device
 	{
-		int index = -1;
+		int index = -1; // CUDA Driver API ordinal, not a transcribe.cpp registry index
 		std::wstring name;
 		int computeMajor = 0;
 		int computeMinor = 0;
+		std::string uuid;
+		std::string pciBusId;
 	};
+
+	inline std::string normalizeDeviceUuid( const std::string& value )
+	{
+		std::string normalized;
+		normalized.reserve( 32 );
+		for( const unsigned char c : value )
+		{
+			if( c >= '0' && c <= '9' ) normalized.push_back( static_cast<char>( c ) );
+			else if( c >= 'a' && c <= 'f' ) normalized.push_back( static_cast<char>( c ) );
+			else if( c >= 'A' && c <= 'F' ) normalized.push_back( static_cast<char>( c - 'A' + 'a' ) );
+		}
+		return normalized;
+	}
+
+	inline bool supportsDevice( const Device& device,
+		const std::vector<std::pair<int, int>>& architectures ) noexcept
+	{
+		return std::any_of( architectures.begin(), architectures.end(),
+			[&]( const std::pair<int, int>& architecture )
+			{
+				return device.computeMajor == architecture.first &&
+					device.computeMinor >= architecture.second;
+			} );
+	}
 
 	struct Result
 	{
@@ -41,25 +86,155 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		std::wstring reason;
 		std::wstring searchPath;
 		std::vector<std::wstring> resolvedFiles;
+		std::vector<std::wstring> runtimeFiles;
+		std::vector<std::string> resolvedFileHashes;
 		// The dynamically loaded ggml CUDA backend must come from the same app bundle as the executable.
 		std::wstring backendPluginPath;
 		std::vector<Device> devices;
 		int driverVersion = 0;
+		std::string fingerprint;
+		std::string pluginBuildIdentity;
+		std::string minimumRuntimeVersion;
+		std::vector<std::pair<int, int>> supportedComputeArchitectures;
+		std::wstring runtimeDirectory;
 	};
 
 	struct PeImage
 	{
-		std::vector<unsigned char> bytes;
+		HANDLE file = INVALID_HANDLE_VALUE;
+		HANDLE mapping = nullptr;
+		const unsigned char* bytes = nullptr;
+		std::size_t length = 0;
 		std::vector<std::wstring> imports;
 		std::vector<IMAGE_SECTION_HEADER> sections;
 		IMAGE_NT_HEADERS64 nt{};
 		WORD machine = 0;
+
+		PeImage() = default;
+		PeImage( const PeImage& ) = delete;
+		PeImage& operator=( const PeImage& ) = delete;
+		~PeImage() { reset(); }
+		void reset() noexcept
+		{
+			if( bytes != nullptr ) UnmapViewOfFile( bytes );
+			if( mapping != nullptr ) CloseHandle( mapping );
+			if( file != INVALID_HANDLE_VALUE ) CloseHandle( file );
+			bytes = nullptr; length = 0; mapping = nullptr; file = INVALID_HANDLE_VALUE;
+			imports.clear(); sections.clear(); nt = {}; machine = 0;
+		}
 	};
 
 	struct FileVersion
 	{
 		unsigned major = 0, minor = 0, build = 0, revision = 0;
 	};
+
+	inline bool isNullImportDescriptor( const IMAGE_IMPORT_DESCRIPTOR& descriptor ) noexcept
+	{
+		return descriptor.Characteristics == 0 && descriptor.TimeDateStamp == 0 &&
+			descriptor.ForwarderChain == 0 && descriptor.Name == 0 && descriptor.FirstThunk == 0;
+	}
+
+	struct DelayImportDescriptor
+	{
+		DWORD attributes, name, module, iat, names, boundIat, unloadIat, timestamp;
+	};
+	static_assert( sizeof( DelayImportDescriptor ) == 8 * sizeof( DWORD ),
+		"PE delay-import descriptor layout must be eight DWORDs" );
+
+	inline bool isNullDelayImportDescriptor( const DelayImportDescriptor& descriptor ) noexcept
+	{
+		return descriptor.attributes == 0 && descriptor.name == 0 && descriptor.module == 0 &&
+			descriptor.iat == 0 && descriptor.names == 0 && descriptor.boundIat == 0 &&
+			descriptor.unloadIat == 0 && descriptor.timestamp == 0;
+	}
+
+	// NVIDIA's Windows CUDA DLL VERSIONINFO commonly uses 6.14.11.12040 for
+	// CUDA 12.4.0 (cudart) or 6.14.11.1245 for CUDA 12.4.5 (cuBLAS). The CUDA
+	// release is encoded in the product-private/revision word, not the leading
+	// 6.14 resource-version components.
+	inline bool decodeCudaDllVersion( unsigned productMajor, unsigned productMinor,
+		unsigned productBuild, unsigned productRevision, FileVersion& version ) noexcept
+	{
+		version = {};
+		if( productMajor >= 10 )
+		{
+			version = { productMajor, productMinor, productBuild, productRevision };
+			return true;
+		}
+		if( productRevision >= 10000 )
+		{
+			version.major = productRevision / 1000;
+			version.minor = ( productRevision % 1000 ) / 10;
+			version.build = productRevision % 10;
+		}
+		else if( productRevision >= 1000 )
+		{
+			version.major = productRevision / 100;
+			version.minor = ( productRevision / 10 ) % 10;
+			version.build = productRevision % 10;
+		}
+		return version.major >= 10;
+	}
+
+	inline bool parseMinimumRuntimeVersion( const std::string& value, FileVersion& version ) noexcept
+	{
+		version = {};
+		const std::size_t dot = value.find( '.' );
+		if( dot == std::string::npos || dot == 0 || dot + 1 == value.size() ||
+			value.find( '.', dot + 1 ) != std::string::npos ) return false;
+		const auto parsePart = [&]( std::size_t first, std::size_t last, unsigned& output ) noexcept
+		{
+			output = 0;
+			for( std::size_t i = first; i < last; ++i )
+			{
+				const char c = value[i];
+				if( c < '0' || c > '9' ) return false;
+				const unsigned digit = static_cast<unsigned>( c - '0' );
+				if( output > ( (std::numeric_limits<unsigned>::max)() - digit ) / 10u ) return false;
+				output = output * 10u + digit;
+			}
+			return true;
+		};
+		if( !parsePart( 0, dot, version.major ) ||
+			!parsePart( dot + 1, value.size(), version.minor ) ) return false;
+		return version.major > 12 || ( version.major == 12 && version.minor >= 4 );
+	}
+
+	inline bool versionAtLeast( const FileVersion& actual, const FileVersion& required ) noexcept
+	{
+		return actual.major > required.major ||
+			( actual.major == required.major && actual.minor >= required.minor );
+	}
+
+	inline bool parseCudaArchitectureList( const std::string& value,
+		std::vector<std::pair<int, int>>& architectures )
+	{
+		architectures.clear();
+		if( value.empty() || value.back() == ';' ) return false;
+		std::set<unsigned> seen;
+		std::size_t offset = 0;
+		while( offset < value.size() )
+		{
+			const std::size_t end = value.find( ';', offset );
+			const std::string token = value.substr( offset,
+				end == std::string::npos ? std::string::npos : end - offset );
+			if( token.size() < 2 || token.size() > 3 ) return false;
+			unsigned architecture = 0;
+			for( const char c : token )
+			{
+				if( c < '0' || c > '9' ) return false;
+				architecture = architecture * 10u + static_cast<unsigned>( c - '0' );
+			}
+			if( architecture < 50 || architecture > 999 || !seen.insert( architecture ).second ) return false;
+			architectures.emplace_back( static_cast<int>( architecture / 10u ),
+				static_cast<int>( architecture % 10u ) );
+			if( end == std::string::npos ) break;
+			offset = end + 1;
+		}
+		std::sort( architectures.begin(), architectures.end() );
+		return !architectures.empty();
+	}
 
 	struct CaseInsensitiveLess
 	{
@@ -70,12 +245,11 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 	};
 
 	template<class T>
-	inline bool readStruct( const std::vector<unsigned char>& bytes,
-		std::size_t offset, T& value ) noexcept
+	inline bool readStruct( const PeImage& image, std::size_t offset, T& value ) noexcept
 	{
-		if( offset > bytes.size() || sizeof( T ) > bytes.size() - offset )
+		if( image.bytes == nullptr || offset > image.length || sizeof( T ) > image.length - offset )
 			return false;
-		std::memcpy( &value, bytes.data() + offset, sizeof( T ) );
+		std::memcpy( &value, image.bytes + offset, sizeof( T ) );
 		return true;
 	}
 
@@ -113,16 +287,16 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			( attributes & FILE_ATTRIBUTE_DIRECTORY ) != 0;
 	}
 
-	inline bool readCString( const std::vector<unsigned char>& bytes,
+	inline bool readCString( const PeImage& image,
 		std::size_t offset, std::size_t available, std::wstring& value )
 	{
-		if( offset >= bytes.size() || available == 0 ) return false;
+		if( image.bytes == nullptr || offset >= image.length || available == 0 ) return false;
 		const std::size_t limit = (std::min)( available,
-			(std::min)( bytes.size() - offset, static_cast<std::size_t>( 260 ) ) );
+			(std::min)( image.length - offset, static_cast<std::size_t>( 260 ) ) );
 		std::string narrow;
 		for( std::size_t i = 0; i < limit; ++i )
 		{
-			const unsigned char c = bytes[offset + i];
+			const unsigned char c = image.bytes[offset + i];
 			if( c == 0 )
 			{
 				if( narrow.empty() ) return false;
@@ -157,9 +331,9 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		const std::uint64_t address = rva;
 		if( address < image.nt.OptionalHeader.SizeOfHeaders )
 		{
-			if( address >= image.bytes.size() ) return false;
+			if( address >= image.length ) return false;
 			const std::uint64_t headerAvailable = image.nt.OptionalHeader.SizeOfHeaders - address;
-			const std::uint64_t fileAvailable = image.bytes.size() - static_cast<std::size_t>( address );
+			const std::uint64_t fileAvailable = image.length - static_cast<std::size_t>( address );
 			const std::uint64_t available = (std::min)( headerAvailable, fileAvailable );
 			if( requiredBytes > available ) return false;
 			offset = static_cast<std::size_t>( address );
@@ -174,9 +348,9 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			// the section's virtual size (which may describe zero-filled memory).
 			if( delta >= section.SizeOfRawData ) continue;
 			const std::uint64_t raw = static_cast<std::uint64_t>( section.PointerToRawData ) + delta;
-			if( raw >= image.bytes.size() ) return false;
+			if( raw >= image.length ) return false;
 			const std::uint64_t sectionAvailable = section.SizeOfRawData - delta;
-			const std::uint64_t fileAvailable = image.bytes.size() - static_cast<std::size_t>( raw );
+			const std::uint64_t fileAvailable = image.length - static_cast<std::size_t>( raw );
 			const std::uint64_t available = (std::min)( sectionAvailable, fileAvailable );
 			if( requiredBytes > available ) return false;
 			offset = static_cast<std::size_t>( raw );
@@ -201,12 +375,13 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			p += sizeof( IMAGE_IMPORT_DESCRIPTOR ), ++count )
 		{
 			IMAGE_IMPORT_DESCRIPTOR descriptor{};
-			if( !readStruct( image.bytes, p, descriptor ) ) return false;
-			if( descriptor.Name == 0 ) return true;
+			if( !readStruct( image, p, descriptor ) ) return false;
+				if( descriptor.Name == 0 )
+					return isNullImportDescriptor( descriptor );
 			std::size_t nameOffset = 0, nameAvailable = 0;
 			std::wstring name;
 			if( !rvaToOffset( image, descriptor.Name, 1, nameOffset, nameAvailable ) ||
-				!readCString( image.bytes, nameOffset, nameAvailable, name ) ||
+				!readCString( image, nameOffset, nameAvailable, name ) ||
 				!isSafeDllName( name ) )
 				return false;
 			image.imports.push_back( std::move( name ) );
@@ -218,24 +393,21 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 	inline bool appendDelayImportNames( PeImage& image,
 		const IMAGE_DATA_DIRECTORY& directory )
 	{
-		struct DelayDescriptor
-		{
-			DWORD attributes, name, module, iat, names, boundIat, unloadIat, timestamp;
-		};
 		if( directory.VirtualAddress == 0 && directory.Size == 0 ) return true;
-		if( directory.VirtualAddress == 0 || directory.Size < sizeof( DelayDescriptor ) ||
+		if( directory.VirtualAddress == 0 || directory.Size < sizeof( DelayImportDescriptor ) ||
 			directory.Size > 16u * 1024u * 1024u ) return false;
 		std::size_t offset = 0, available = 0;
 		if( !rvaToOffset( image, directory.VirtualAddress, directory.Size, offset, available ) )
 			return false;
 		const std::size_t limit = offset + directory.Size;
 		for( std::size_t p = offset, count = 0;
-			p <= limit - sizeof( DelayDescriptor ) && count < 4096;
-			p += sizeof( DelayDescriptor ), ++count )
+			p <= limit - sizeof( DelayImportDescriptor ) && count < 4096;
+			p += sizeof( DelayImportDescriptor ), ++count )
 		{
-			DelayDescriptor descriptor{};
-			if( !readStruct( image.bytes, p, descriptor ) ) return false;
-			if( descriptor.name == 0 ) return true;
+			DelayImportDescriptor descriptor{};
+			if( !readStruct( image, p, descriptor ) ) return false;
+			if( descriptor.name == 0 )
+				return isNullDelayImportDescriptor( descriptor );
 			DWORD nameRva = descriptor.name;
 			if( ( descriptor.attributes & 1u ) == 0 )
 			{
@@ -248,7 +420,7 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			std::size_t nameOffset = 0, nameAvailable = 0;
 			std::wstring name;
 			if( !rvaToOffset( image, nameRva, 1, nameOffset, nameAvailable ) ||
-				!readCString( image.bytes, nameOffset, nameAvailable, name ) ||
+				!readCString( image, nameOffset, nameAvailable, name ) ||
 				!isSafeDllName( name ) )
 				return false;
 			image.imports.push_back( std::move( name ) );
@@ -258,30 +430,45 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 
 	inline bool inspectPe( const std::wstring& path, PeImage& image, std::wstring& reason )
 	{
-		std::ifstream stream( path, std::ios::binary | std::ios::ate );
-		if( !stream )
+		image.reset();
+		const DWORD attributes = GetFileAttributesW( path.c_str() );
+		if( attributes == INVALID_FILE_ATTRIBUTES ||
+			( attributes & ( FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT ) ) != 0 )
+		{
+			reason = L"Dependency is missing, a directory, or a reparse point: " + path;
+			return false;
+		}
+		image.file = CreateFileW( path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+			OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_RANDOM_ACCESS, nullptr );
+		if( image.file == INVALID_HANDLE_VALUE )
 		{
 			reason = L"Cannot open dependency: " + path;
 			return false;
 		}
-		const std::streamoff length = stream.tellg();
-		if( length < static_cast<std::streamoff>( sizeof( IMAGE_DOS_HEADER ) ) ||
-			length > 512ll * 1024 * 1024 )
+		LARGE_INTEGER fileSize{};
+		if( !GetFileSizeEx( image.file, &fileSize ) || fileSize.QuadPart <
+			static_cast<LONGLONG>( sizeof( IMAGE_DOS_HEADER ) ) ||
+			static_cast<unsigned long long>( fileSize.QuadPart ) > 16ULL * 1024ULL * 1024ULL * 1024ULL ||
+			static_cast<unsigned long long>( fileSize.QuadPart ) > (std::numeric_limits<std::size_t>::max)() )
 		{
-			reason = L"Invalid or oversized PE image: " + path;
+			reason = L"Invalid or excessively large PE image: " + path;
 			return false;
 		}
-		image = {};
-		image.bytes.resize( static_cast<std::size_t>( length ) );
-		stream.seekg( 0 );
-		stream.read( reinterpret_cast<char*>( image.bytes.data() ), length );
-		if( !stream )
+		image.length = static_cast<std::size_t>( fileSize.QuadPart );
+		image.mapping = CreateFileMappingW( image.file, nullptr, PAGE_READONLY, 0, 0, nullptr );
+		if( image.mapping == nullptr )
 		{
-			reason = L"Could not read PE image: " + path;
+			reason = L"Could not create a read-only PE mapping: " + path;
+			return false;
+		}
+		image.bytes = static_cast<const unsigned char*>( MapViewOfFile( image.mapping, FILE_MAP_READ, 0, 0, 0 ) );
+		if( image.bytes == nullptr )
+		{
+			reason = L"Could not map PE headers without allocating a whole-file buffer: " + path;
 			return false;
 		}
 		IMAGE_DOS_HEADER dos{};
-		if( !readStruct( image.bytes, 0, dos ) ||
+		if( !readStruct( image, 0, dos ) ||
 			dos.e_magic != IMAGE_DOS_SIGNATURE || dos.e_lfanew < 0 )
 		{
 			reason = L"File is not a valid Windows PE image: " + path;
@@ -290,9 +477,9 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		const std::size_t ntOffset = static_cast<std::size_t>( dos.e_lfanew );
 		DWORD signature = 0;
 		IMAGE_FILE_HEADER fileHeader{};
-		if( !readStruct( image.bytes, ntOffset, signature ) ||
+		if( !readStruct( image, ntOffset, signature ) ||
 			signature != IMAGE_NT_SIGNATURE ||
-			!readStruct( image.bytes, ntOffset + sizeof( DWORD ), fileHeader ) )
+			!readStruct( image, ntOffset + sizeof( DWORD ), fileHeader ) )
 		{
 			reason = L"Truncated PE file header: " + path;
 			return false;
@@ -306,14 +493,14 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			return false;
 		}
 		const std::size_t optionalOffset = ntOffset + sizeof( DWORD ) + sizeof( IMAGE_FILE_HEADER );
-		if( optionalOffset > image.bytes.size() ||
-			fileHeader.SizeOfOptionalHeader > image.bytes.size() - optionalOffset )
+		if( optionalOffset > image.length ||
+			fileHeader.SizeOfOptionalHeader > image.length - optionalOffset )
 		{
 			reason = L"Truncated PE optional header: " + path;
 			return false;
 		}
 		IMAGE_OPTIONAL_HEADER64 optional{};
-		std::memcpy( &optional, image.bytes.data() + optionalOffset, sizeof( optional ) );
+		std::memcpy( &optional, image.bytes + optionalOffset, sizeof( optional ) );
 		if( optional.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC )
 		{
 			reason = L"CUDA runtime dependency is not a 64-bit PE image: " + path;
@@ -336,8 +523,8 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		const std::size_t sectionOffset = optionalOffset + fileHeader.SizeOfOptionalHeader;
 		const std::size_t sectionBytes =
 			static_cast<std::size_t>( fileHeader.NumberOfSections ) * sizeof( IMAGE_SECTION_HEADER );
-		if( sectionOffset > image.bytes.size() ||
-			sectionBytes > image.bytes.size() - sectionOffset )
+		if( sectionOffset > image.length ||
+			sectionBytes > image.length - sectionOffset )
 		{
 			reason = L"Truncated PE section table: " + path;
 			return false;
@@ -349,7 +536,7 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		image.sections.resize( fileHeader.NumberOfSections );
 		for( std::size_t i = 0; i < image.sections.size(); ++i )
 		{
-			if( !readStruct( image.bytes, sectionOffset + i * sizeof( IMAGE_SECTION_HEADER ),
+			if( !readStruct( image, sectionOffset + i * sizeof( IMAGE_SECTION_HEADER ),
 				image.sections[i] ) )
 			{
 				reason = L"Could not read PE section table: " + path;
@@ -357,8 +544,8 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			}
 			const auto& section = image.sections[i];
 			if( section.SizeOfRawData != 0 &&
-				( section.PointerToRawData > image.bytes.size() ||
-					section.SizeOfRawData > image.bytes.size() - section.PointerToRawData ) )
+				( section.PointerToRawData > image.length ||
+					section.SizeOfRawData > image.length - section.PointerToRawData ) )
 			{
 				reason = L"PE section raw data extends beyond the file: " + path;
 				return false;
@@ -378,6 +565,18 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		return true;
 	}
 
+		inline bool inspectDllImage( const std::wstring& path, std::wstring& reason )
+		{
+			PeImage image;
+			if( !inspectPe( path, image, reason ) ) return false;
+			if( ( image.nt.FileHeader.Characteristics & IMAGE_FILE_DLL ) == 0 )
+			{
+				reason = L"A dependency named as a DLL is not marked as a Windows DLL: " + path;
+				return false;
+			}
+			return true;
+		}
+
 	inline bool getFileVersion( const std::wstring& path, FileVersion& version )
 	{
 		DWORD ignored = 0;
@@ -390,11 +589,13 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		if( !VerQueryValueW( data.data(), L"\\", reinterpret_cast<void**>( &fixed ), &fixedSize ) ||
 			fixed == nullptr || fixedSize < sizeof( VS_FIXEDFILEINFO ) )
 			return false;
-		version.major = HIWORD( fixed->dwFileVersionMS );
-		version.minor = LOWORD( fixed->dwFileVersionMS );
-		version.build = HIWORD( fixed->dwFileVersionLS );
-		version.revision = LOWORD( fixed->dwFileVersionLS );
-		return true;
+			if( decodeCudaDllVersion( HIWORD( fixed->dwProductVersionMS ),
+				LOWORD( fixed->dwProductVersionMS ), HIWORD( fixed->dwProductVersionLS ),
+				LOWORD( fixed->dwProductVersionLS ), version ) )
+				return true;
+			return decodeCudaDllVersion( HIWORD( fixed->dwFileVersionMS ),
+				LOWORD( fixed->dwFileVersionMS ), HIWORD( fixed->dwFileVersionLS ),
+				LOWORD( fixed->dwFileVersionLS ), version );
 	}
 
 	inline bool isApiSet( const std::wstring& name ) noexcept
@@ -409,6 +610,19 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		const std::wstring value = lower( name );
 		return value == L"cudart64_12.dll" ||
 			value == L"cublas64_12.dll" || value == L"cublaslt64_12.dll";
+	}
+
+	inline bool isCudaRuntimeDllName( const std::wstring& name )
+	{
+		const std::wstring value = lower( name );
+		if( value == L"nvcuda.dll" ) return false; // Driver-owned; resolved only from System32.
+		static const wchar_t* const prefixes[] = {
+			L"cudart", L"cublas", L"nvrtc", L"nvjitlink", L"nvtoolsext", L"nvtx",
+			L"cufft", L"curand", L"cusolver", L"cusparse", L"npp", L"nvjpeg", L"nvblas"
+		};
+		for( const wchar_t* prefix : prefixes )
+			if( value.rfind( prefix, 0 ) == 0 ) return true;
+		return false;
 	}
 
 	inline bool canonicalPath( const std::wstring& path, std::wstring& canonical )
@@ -462,6 +676,363 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		return true;
 	}
 
+	inline bool readBoundedTextFile( const std::wstring& path, std::string& content )
+	{
+		content.clear();
+		HANDLE file = CreateFileW( path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+			OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr );
+		if( file == INVALID_HANDLE_VALUE ) return false;
+		LARGE_INTEGER size{};
+		const bool sized = GetFileSizeEx( file, &size ) != FALSE;
+		if( !sized || size.QuadPart <= 0 || size.QuadPart > 16 * 1024 )
+		{
+			CloseHandle( file );
+			return false;
+		}
+		try { content.resize( static_cast<std::size_t>( size.QuadPart ) ); }
+		catch( ... ) { CloseHandle( file ); return false; }
+		std::size_t offset = 0;
+		while( offset < content.size() )
+		{
+			DWORD read = 0;
+			const DWORD requested = static_cast<DWORD>( (std::min)( content.size() - offset,
+				static_cast<std::size_t>( MAXDWORD ) ) );
+			if( !ReadFile( file, content.data() + offset, requested, &read, nullptr ) || read == 0 )
+			{
+				CloseHandle( file ); content.clear(); return false;
+			}
+			offset += read;
+		}
+		CloseHandle( file );
+		return true;
+	}
+
+	inline bool validSha256Text( const std::string& value ) noexcept
+	{
+		if( value.size() != 64 ) return false;
+		for( char c : value )
+			if( !( ( c >= '0' && c <= '9' ) || ( c >= 'a' && c <= 'f' ) ) ) return false;
+		return true;
+	}
+
+	// This sidecar is generated beside the CUDA executable by the matching
+	// whisper.cpp build. Exact source-tree identity plus executable/plugin hashes
+	// prevent accidentally loading an unrelated llama.cpp GGML backend DLL.
+	inline bool validateBuildManifest( const std::wstring& executablePath,
+		const std::wstring& applicationDirectory, const std::wstring& pluginPath,
+		std::string& buildIdentity, std::vector<std::wstring>& runtimeAllowlist,
+		std::vector<std::wstring>& dynamicDependencies, std::vector<std::wstring>& runtimeClosure,
+		std::vector<std::wstring>& engineDependencies,
+		std::vector<std::pair<int, int>>& cudaArchitectures, FileVersion& minimumRuntime, std::wstring& reason,
+		const BuildSpec& buildSpec = classicWhisperBuildSpec() )
+	{
+		std::string content;
+		if( !readBoundedTextFile( join( applicationDirectory, L"cuda-backend.manifest" ), content ) )
+		{
+			reason = L"The CUDA executable has no readable cuda-backend.manifest; its whisper.cpp/GGML backend ABI cannot be authenticated.";
+			return false;
+		}
+		std::map<std::string, std::string> fields;
+		std::size_t begin = 0;
+		while( begin < content.size() )
+		{
+			const std::size_t end = content.find( '\n', begin );
+			std::string line = content.substr( begin, end == std::string::npos ? std::string::npos : end - begin );
+			if( !line.empty() && line.back() == '\r' ) line.pop_back();
+			begin = end == std::string::npos ? content.size() : end + 1;
+			if( line.empty() ) continue;
+			const std::size_t equal = line.find( '=' );
+			if( equal == std::string::npos || equal == 0 || equal + 1 == line.size() ||
+				!fields.emplace( line.substr( 0, equal ), line.substr( equal + 1 ) ).second )
+			{
+				reason = L"The CUDA backend manifest is malformed or contains duplicate fields.";
+				return false;
+			}
+		}
+		const auto get = [&]( const char* key ) -> const std::string*
+		{
+			auto found = fields.find( key );
+			return found == fields.end() ? nullptr : &found->second;
+		};
+		const std::string* format = get( "format" );
+		const std::string* engine = get( "engine" );
+		const std::string* engineCommit = get( "engine_commit" );
+		const std::string* ggmlIdentity = get( "ggml_identity" );
+		const std::string* mode = get( "mode" );
+		const std::string* executableHash = get( "executable_sha256" );
+		const std::string* pluginName = get( "plugin" );
+		const std::string* pluginHash = get( "plugin_sha256" );
+		const std::string* runtimeDlls = get( "runtime_dlls" );
+		const std::string* dynamicDlls = get( "dynamic_dlls" );
+		const std::string* runtimeClosureField = get( "runtime_closure" );
+			const std::string* engineDlls = get( "engine_dlls" );
+			const std::string* minimumRuntimeVersion = get( "cuda_min_runtime" );
+			const std::string* cudaArchitectureList = get( "cuda_architectures" );
+			if( format == nullptr || *format != "WhisperDesktop-CUDA-Backend-v4" ||
+			engine == nullptr || *engine != buildSpec.engineName ||
+			engineCommit == nullptr || *engineCommit != buildSpec.engineCommit ||
+			ggmlIdentity == nullptr || *ggmlIdentity != buildSpec.ggmlIdentity ||
+			mode == nullptr || ( *mode != "static" && *mode != "dynamic" ) ||
+			executableHash == nullptr || !validSha256Text( *executableHash ) ||
+				pluginName == nullptr || pluginHash == nullptr || runtimeDlls == nullptr || dynamicDlls == nullptr || runtimeClosureField == nullptr ||
+				engineDlls == nullptr || minimumRuntimeVersion == nullptr || cudaArchitectureList == nullptr ||
+				!parseMinimumRuntimeVersion( *minimumRuntimeVersion, minimumRuntime ) )
+		{
+			reason = L"The CUDA backend manifest does not match the pinned whisper.cpp/GGML build identity.";
+			return false;
+		}
+			if( !parseCudaArchitectureList( *cudaArchitectureList, cudaArchitectures ) )
+			{
+				reason = L"The CUDA backend manifest contains an invalid CUDA architecture list.";
+				return false;
+			}
+			std::vector<std::pair<int, int>> requiredArchitectures;
+			if( buildSpec.requiredCudaArchitecture == nullptr ||
+				!parseCudaArchitectureList( buildSpec.requiredCudaArchitecture, requiredArchitectures ) ||
+				std::find( cudaArchitectures.begin(), cudaArchitectures.end(), requiredArchitectures.front() ) == cudaArchitectures.end() )
+			{
+				reason = L"The CUDA backend was not built for the required RTX 3050 Ti compute capability (8.6).";
+				return false;
+			}
+		runtimeAllowlist.clear();
+		if( *runtimeDlls == "none" || runtimeDlls->empty() || runtimeDlls->back() == ';' )
+		{
+			reason = L"The CUDA backend manifest must declare a non-empty CUDA runtime DLL allowlist.";
+			return false;
+		}
+			std::size_t offset = 0;
+			std::set<std::wstring, CaseInsensitiveLess> uniqueNames;
+			while( offset < runtimeDlls->size() )
+			{
+				const std::size_t end = runtimeDlls->find( ';', offset );
+				const std::string token = runtimeDlls->substr(
+					offset, end == std::string::npos ? std::string::npos : end - offset );
+					if( token.empty() || token.find_first_of( "\\/:" ) != std::string::npos ||
+						token.find( ".." ) != std::string::npos || token.size() < 5 ||
+						_stricmp( token.c_str() + token.size() - 4, ".dll" ) != 0 )
+				{
+					reason = L"The CUDA backend manifest contains an unsafe CUDA runtime allowlist DLL name.";
+					return false;
+				}
+				const std::wstring name( token.begin(), token.end() );
+				if( _wcsicmp( name.c_str(), L"nvcuda.dll" ) == 0 || !isCudaRuntimeDllName( name ) )
+				{
+					reason = L"The CUDA runtime allowlist contains a driver-owned or non-CUDA DLL name: " + name;
+					return false;
+				}
+				if( !uniqueNames.insert( lower( name ) ).second )
+				{
+					reason = L"The CUDA backend manifest repeats a CUDA runtime allowlist DLL name.";
+					return false;
+				}
+				runtimeAllowlist.push_back( name );
+				if( end == std::string::npos ) break;
+				offset = end + 1;
+			}
+		const auto allowlisted = [&]( const wchar_t* name )
+		{
+			return std::any_of( runtimeAllowlist.begin(), runtimeAllowlist.end(),
+				[&]( const std::wstring& value ) { return _wcsicmp( value.c_str(), name ) == 0; } );
+		};
+		if( !allowlisted( L"cudart64_12.dll" ) || !allowlisted( L"cublas64_12.dll" ) ||
+			!allowlisted( L"cublasLt64_12.dll" ) )
+		{
+			reason = L"The Windows CUDA runtime allowlist must explicitly include cudart64_12.dll, cublas64_12.dll and cublasLt64_12.dll.";
+			return false;
+		}
+		dynamicDependencies.clear();
+		if( *dynamicDlls != "none" )
+		{
+			if( dynamicDlls->empty() || dynamicDlls->back() == ';' )
+			{
+				reason = L"The CUDA backend manifest explicit dynamic DLL list has an empty entry.";
+				return false;
+			}
+			offset = 0;
+			std::set<std::wstring, CaseInsensitiveLess> uniqueDynamicNames;
+			while( offset < dynamicDlls->size() )
+			{
+				const std::size_t end = dynamicDlls->find( ';', offset );
+				const std::string token = dynamicDlls->substr(
+					offset, end == std::string::npos ? std::string::npos : end - offset );
+				if( token.empty() || token.find_first_of( "\\/:" ) != std::string::npos ||
+					token.find( ".." ) != std::string::npos || token.size() < 5 ||
+					_stricmp( token.c_str() + token.size() - 4, ".dll" ) != 0 )
+				{
+					reason = L"The CUDA backend manifest contains an unsafe explicitly dynamic DLL name.";
+					return false;
+				}
+				const std::wstring name( token.begin(), token.end() );
+				if( !isCudaRuntimeDllName( name ) || !uniqueDynamicNames.insert( lower( name ) ).second ||
+					std::none_of( runtimeAllowlist.begin(), runtimeAllowlist.end(),
+						[&]( const std::wstring& allowed ) { return _wcsicmp( allowed.c_str(), name.c_str() ) == 0; } ) )
+				{
+					reason = L"Every explicitly dynamic CUDA DLL must be unique and included in the runtime DLL allowlist.";
+					return false;
+				}
+				dynamicDependencies.push_back( name );
+				if( end == std::string::npos ) break;
+				offset = end + 1;
+			}
+		}
+		runtimeClosure.clear();
+		if( *runtimeClosureField == "none" || runtimeClosureField->empty() || runtimeClosureField->back() == ';' )
+		{
+			reason = L"The CUDA backend manifest must declare the generated runtime dependency closure.";
+			return false;
+		}
+		offset = 0;
+		std::set<std::wstring, CaseInsensitiveLess> uniqueRuntimeClosure;
+		while( offset < runtimeClosureField->size() )
+		{
+			const std::size_t end = runtimeClosureField->find( ';', offset );
+			const std::string token = runtimeClosureField->substr(
+				offset, end == std::string::npos ? std::string::npos : end - offset );
+			if( token.empty() || token.find_first_of( "\\/:" ) != std::string::npos ||
+				token.find( ".." ) != std::string::npos || token.size() < 5 ||
+				_stricmp( token.c_str() + token.size() - 4, ".dll" ) != 0 )
+			{
+				reason = L"The CUDA backend manifest contains an unsafe runtime closure DLL name.";
+				return false;
+			}
+			const std::wstring name( token.begin(), token.end() );
+			if( !isCudaRuntimeDllName( name ) || !uniqueRuntimeClosure.insert( lower( name ) ).second ||
+				std::none_of( runtimeAllowlist.begin(), runtimeAllowlist.end(),
+					[&]( const std::wstring& allowed ) { return _wcsicmp( allowed.c_str(), name.c_str() ) == 0; } ) )
+			{
+				reason = L"The generated runtime closure must contain unique CUDA DLLs from the runtime allowlist.";
+				return false;
+			}
+			runtimeClosure.push_back( name );
+			if( end == std::string::npos ) break;
+			offset = end + 1;
+		}
+		const auto coreInClosure = [&]( const wchar_t* name )
+		{
+			return std::any_of( runtimeClosure.begin(), runtimeClosure.end(),
+				[&]( const std::wstring& value ) { return _wcsicmp( value.c_str(), name ) == 0; } );
+		};
+		if( !coreInClosure( L"cudart64_12.dll" ) && !coreInClosure( L"cublas64_12.dll" ) &&
+			!coreInClosure( L"cublasLt64_12.dll" ) )
+		{
+			reason = L"The generated runtime dependency closure does not reach cudart, cuBLAS or cuBLASLt.";
+			return false;
+		}
+		for( const auto& dynamicName : dynamicDependencies )
+		{
+			if( std::none_of( runtimeClosure.begin(), runtimeClosure.end(),
+					[&]( const std::wstring& value ) { return _wcsicmp( value.c_str(), dynamicName.c_str() ) == 0; } ) )
+			{
+				reason = L"Every explicit dynamic CUDA dependency must be present in the generated runtime closure.";
+				return false;
+			}
+		}
+			engineDependencies.clear();
+			if( *engineDlls != "none" )
+			{
+				if( engineDlls->back() == ';' )
+				{
+					reason = L"The CUDA backend manifest engine DLL list has an empty trailing entry.";
+					return false;
+				}
+				std::size_t offset = 0;
+				std::set<std::wstring, CaseInsensitiveLess> uniqueNames;
+				while( offset < engineDlls->size() )
+				{
+					const std::size_t end = engineDlls->find( ';', offset );
+					const std::string token = engineDlls->substr(
+						offset, end == std::string::npos ? std::string::npos : end - offset );
+					const std::size_t separator = token.find( ':' );
+					if( token.empty() || separator == std::string::npos || separator == 0 ||
+						token.find( ':', separator + 1 ) != std::string::npos ||
+						!validSha256Text( token.substr( separator + 1 ) ) )
+					{
+						reason = L"The CUDA backend manifest contains a malformed engine companion DLL entry.";
+						return false;
+					}
+					const std::string dllName = token.substr( 0, separator );
+					if( dllName.find_first_of( "\\/:" ) != std::string::npos ||
+						dllName.find( ".." ) != std::string::npos || dllName.size() < 5 ||
+						_stricmp( dllName.c_str() + dllName.size() - 4, ".dll" ) != 0 )
+					{
+						reason = L"The CUDA backend manifest contains an unsafe engine companion DLL name.";
+						return false;
+					}
+					const std::wstring wideName( dllName.begin(), dllName.end() );
+					if( !uniqueNames.insert( wideName ).second ||
+						( *mode == "dynamic" && _stricmp( dllName.c_str(), pluginName->c_str() ) == 0 ) )
+					{
+						reason = L"The CUDA backend manifest repeats a plugin or engine companion DLL name.";
+						return false;
+					}
+					for( const auto& runtimeName : runtimeAllowlist )
+					{
+						if( _wcsicmp( runtimeName.c_str(), wideName.c_str() ) == 0 )
+						{
+							reason = L"A DLL cannot be declared as both an engine companion and a CUDA runtime dependency.";
+							return false;
+						}
+					}
+					const std::wstring path = join( applicationDirectory, wideName );
+					if( !fileExists( path ) || isReparsePoint( path ) )
+					{
+						reason = L"A declared CUDA engine companion DLL is missing or is a reparse point: " + wideName;
+						return false;
+					}
+					std::string actualHash;
+					if( FAILED( WindowsFileHash::sha256File( path, actualHash ) ) ||
+						actualHash != token.substr( separator + 1 ) )
+					{
+						reason = L"A CUDA engine companion DLL SHA-256 does not match its backend manifest: " + wideName;
+						return false;
+					}
+					engineDependencies.push_back( path );
+					if( end == std::string::npos ) break;
+					offset = end + 1;
+				}
+			}
+		std::string actualExecutableHash;
+		if( FAILED( WindowsFileHash::sha256File( executablePath, actualExecutableHash ) ) ||
+			actualExecutableHash != *executableHash )
+		{
+			reason = L"The CUDA executable SHA-256 does not match its backend build manifest.";
+			return false;
+		}
+		if( *mode == "dynamic" )
+		{
+			if( pluginPath.empty() || *pluginName != "ggml-cuda.dll" || !validSha256Text( *pluginHash ) )
+			{
+				reason = L"The dynamic CUDA backend manifest does not identify the bundled ggml-cuda.dll.";
+				return false;
+			}
+			std::string actualPluginHash;
+			if( FAILED( WindowsFileHash::sha256File( pluginPath, actualPluginHash ) ) ||
+				actualPluginHash != *pluginHash )
+			{
+				reason = L"The bundled ggml-cuda.dll SHA-256 does not match the CUDA backend build manifest.";
+				return false;
+			}
+			buildIdentity = std::string( buildSpec.engineName ) + "@" + *engineCommit + ";ggml=" + *ggmlIdentity +
+				";mode=dynamic;plugin=" + actualPluginHash + ";engine-dlls=" + *engineDlls +
+				";cuda-arch=" + *cudaArchitectureList + ";cuda-min-runtime=" + *minimumRuntimeVersion +
+				";runtime-allowlist=" + *runtimeDlls + ";dynamic-dlls=" + *dynamicDlls +
+				";runtime-closure=" + *runtimeClosureField;
+		}
+		else
+		{
+			if( !pluginPath.empty() || *pluginName != "none" || *pluginHash != "none" )
+			{
+				reason = L"The static CUDA backend manifest conflicts with a dynamically bundled ggml-cuda.dll.";
+				return false;
+			}
+			buildIdentity = std::string( buildSpec.engineName ) + "@" + *engineCommit + ";ggml=" + *ggmlIdentity +
+				";mode=static;engine-dlls=" + *engineDlls + ";cuda-arch=" + *cudaArchitectureList +
+				";cuda-min-runtime=" + *minimumRuntimeVersion + ";runtime-allowlist=" + *runtimeDlls +
+				";dynamic-dlls=" + *dynamicDlls + ";runtime-closure=" + *runtimeClosureField;
+		}
+		return true;
+	}
+
 	// A selected folder may be either a normal Toolkit root or a runtime bundle
 	// containing the CUDA DLLs directly. Prefer direct DLLs when present; otherwise
 	// use the conventional Toolkit bin directory, or recursively scan the root.
@@ -506,7 +1077,7 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		{
 			if( isReparsePoint( toolkitBin ) )
 			{
-				reason = L"The selected CUDA Toolkit bin directory is a reparse point and cannot be scanned safely.";
+				reason = L"The selected CUDA runtime directory is a reparse point and cannot be scanned safely.";
 				return false;
 			}
 			runtimeDirectory = toolkitBin;
@@ -533,6 +1104,8 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			const std::wstring full = join( directory, data.cFileName );
 			if( ( data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) != 0 )
 			{
+				if( _wcsicmp( data.cFileName, L".whisperdesktop-runtime-stage" ) == 0 )
+					continue;
 				if( !collectDlls( full, files, depth + 1, count ) )
 				{
 					FindClose( find );
@@ -554,7 +1127,8 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		return error == ERROR_NO_MORE_FILES;
 	}
 
-	inline bool probeDriver( Result& result )
+	inline bool probeDriver( Result& result, const FileVersion& minimumRuntime,
+		const std::vector<std::pair<int, int>>& cudaArchitectures )
 	{
 		struct DriverModule
 		{
@@ -572,15 +1146,27 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		using CuVersion = int ( __stdcall* )( int* );
 		using CuName = int ( __stdcall* )( char*, int, int );
 		using CuCapability = int ( __stdcall* )( int*, int*, int );
+		struct DriverUuid { unsigned char bytes[16]{}; };
+		using CuGetUuid = int ( __stdcall* )( DriverUuid*, int );
+		using CuGetPciBusId = int ( __stdcall* )( char*, int, int );
 		const auto init = reinterpret_cast<CuInit>( GetProcAddress( driver.value, "cuInit" ) );
 		const auto count = reinterpret_cast<CuCount>( GetProcAddress( driver.value, "cuDeviceGetCount" ) );
 		const auto version = reinterpret_cast<CuVersion>( GetProcAddress( driver.value, "cuDriverGetVersion" ) );
 		const auto name = reinterpret_cast<CuName>( GetProcAddress( driver.value, "cuDeviceGetName" ) );
 		const auto capability = reinterpret_cast<CuCapability>( GetProcAddress( driver.value, "cuDeviceComputeCapability" ) );
+		auto getUuid = reinterpret_cast<CuGetUuid>( GetProcAddress( driver.value, "cuDeviceGetUuid_v2" ) );
+		if( getUuid == nullptr )
+			getUuid = reinterpret_cast<CuGetUuid>( GetProcAddress( driver.value, "cuDeviceGetUuid" ) );
+		const auto getPciBusId = reinterpret_cast<CuGetPciBusId>( GetProcAddress( driver.value, "cuDeviceGetPCIBusId" ) );
 		if( init == nullptr || count == nullptr || version == nullptr ||
 			name == nullptr || capability == nullptr )
 		{
 			result.reason = L"The NVIDIA driver does not expose the complete CUDA Driver API required for device verification.";
+			return false;
+		}
+		if( getUuid == nullptr )
+		{
+			result.reason = L"The NVIDIA driver does not expose cuDeviceGetUuid; CUDA device identity cannot be matched safely.";
 			return false;
 		}
 		int driverVersion = 0, deviceCount = 0;
@@ -591,13 +1177,15 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			return false;
 		}
 		result.driverVersion = driverVersion;
-		// Require the CUDA 12.4 Driver API level for the full 12.4 runtime feature set.
-		// This is cuDriverGetVersion's API capability value, not the display-driver package version.
-		if( driverVersion < 12040 )
+			// cuDriverGetVersion reports CUDA API capability as e.g. 12040 for 12.4.
+			// Match the minimum runtime declared by this exact executable build.
+			const int minimumDriverVersion = static_cast<int>( minimumRuntime.major * 1000u + minimumRuntime.minor * 10u );
+			if( driverVersion < minimumDriverVersion )
 		{
-			result.reason = L"The NVIDIA driver exposes an older CUDA Driver API; full CUDA 12.4 runtime compatibility requires API level 12.4 or newer.";
+				result.reason = L"The NVIDIA driver exposes an older CUDA Driver API than this executable requires.";
 			return false;
 		}
+		std::set<std::string> seenDeviceUuids;
 		for( int i = 0; i < deviceCount; ++i )
 		{
 			Device device;
@@ -613,29 +1201,67 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 				return false;
 			}
 			device.name.assign( deviceName, deviceName + strlen( deviceName ) );
+			{
+				DriverUuid uuid{};
+				if( getUuid( &uuid, i ) != 0 )
+			{
+					result.devices.clear();
+					result.reason = L"The NVIDIA driver failed to return a stable UUID for every CUDA device.";
+					return false;
+				}
+				static constexpr char hex[] = "0123456789abcdef";
+				bool nonZeroUuid = false;
+				device.uuid.reserve( 32 );
+				for( unsigned char byte : uuid.bytes )
+				{
+					nonZeroUuid = nonZeroUuid || byte != 0;
+					device.uuid.push_back( hex[byte >> 4] );
+					device.uuid.push_back( hex[byte & 0x0F] );
+				}
+				if( !nonZeroUuid || !seenDeviceUuids.insert( device.uuid ).second )
+				{
+					result.devices.clear();
+					result.reason = L"The NVIDIA driver returned an empty or duplicate CUDA device UUID.";
+					return false;
+				}
+			}
+			if( getPciBusId != nullptr )
+			{
+				char pciBusId[64]{};
+				if( getPciBusId( pciBusId, static_cast<int>( sizeof( pciBusId ) ), i ) == 0 )
+					device.pciBusId = pciBusId;
+			}
 			result.devices.push_back( std::move( device ) );
 		}
-		return true;
+			if( std::none_of( result.devices.begin(), result.devices.end(),
+				[&]( const Device& device ) { return supportsDevice( device, cudaArchitectures ); } ) )
+			{
+				result.reason = L"No detected CUDA device supports the executable's declared compute architecture (RTX 3050 Ti requires 8.6).";
+				return false;
+			}
+			return true;
 	}
 
-	inline bool scan( const std::wstring& executablePath, std::wstring toolkitRoot,
-		const std::wstring& applicationDirectory, bool requireDevice, Result& result )
+	inline bool scan( const std::wstring& executablePath, std::wstring runtimeRoot,
+		const std::wstring& applicationDirectory, bool requireDevice, Result& result,
+		const BuildSpec& buildSpec = classicWhisperBuildSpec() )
 	{
 		result = {};
-		if( toolkitRoot.empty() )
+		if( runtimeRoot.empty() )
 		{
 			std::vector<wchar_t> env( 32768 );
 			const DWORD length = GetEnvironmentVariableW( L"CUDA_PATH", env.data(),
 				static_cast<DWORD>( env.size() ) );
 			if( length > 0 && length < env.size() )
-				toolkitRoot.assign( env.data(), length );
+			runtimeRoot.assign( env.data(), length );
 		}
 		std::wstring runtimeDirectory;
-		if( !selectRuntimeDirectory( toolkitRoot, runtimeDirectory, result.reason ) )
+		if( !selectRuntimeDirectory( runtimeRoot, runtimeDirectory, result.reason ) )
 			return false;
+		result.runtimeDirectory = runtimeDirectory;
 		if( !fileExists( executablePath ) )
 		{
-			result.reason = L"The bundled classic whisper.cpp CUDA executable is missing.";
+				result.reason = L"The selected pinned CUDA executable is missing.";
 			return false;
 		}
 		std::wstring canonicalExecutable, canonicalAppDir;
@@ -667,22 +1293,94 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		std::wstring backendPluginPath;
 		if( !locateBundledBackendPlugin( appDir, backendPluginPath, result.reason ) )
 			return false;
+		std::vector<std::wstring> runtimeAllowlist;
+		std::vector<std::wstring> dynamicDependencies;
+		std::vector<std::wstring> expectedRuntimeClosure;
+		std::vector<std::wstring> engineDependencies;
+			std::vector<std::pair<int, int>> cudaArchitectures;
+		FileVersion minimumRuntime;
+		if( !validateBuildManifest( canonicalExecutable, appDir, backendPluginPath,
+				result.pluginBuildIdentity, runtimeAllowlist, dynamicDependencies, expectedRuntimeClosure,
+				engineDependencies, cudaArchitectures, minimumRuntime,
+			result.reason, buildSpec ) )
+			return false;
+		result.minimumRuntimeVersion = std::to_string( minimumRuntime.major ) + "." +
+			std::to_string( minimumRuntime.minor );
+			result.supportedComputeArchitectures = cudaArchitectures;
 		if( !backendPluginPath.empty() )
 		{
 			PeImage pluginImage;
 			if( !inspectPe( backendPluginPath, pluginImage, result.reason ) )
 				return false;
+			if( ( pluginImage.nt.FileHeader.Characteristics & IMAGE_FILE_DLL ) == 0 )
+			{
+				result.reason = L"The bundled ggml-cuda backend plugin is not marked as a Windows DLL.";
+				return false;
+			}
 			result.backendPluginPath = backendPluginPath;
 			result.resolvedFiles.push_back( backendPluginPath );
 		}
+		result.resolvedFiles.push_back( canonicalExecutable );
 		std::vector<std::wstring> pending{ canonicalExecutable };
 		if( !backendPluginPath.empty() )
 			pending.push_back( backendPluginPath );
-		std::set<std::wstring, CaseInsensitiveLess> visited;
-		std::set<std::wstring, CaseInsensitiveLess> searchDirectories;
-		if( !backendPluginPath.empty() )
-			searchDirectories.insert( appDir );
+		for( const auto& engineDependency : engineDependencies )
+		{
+			result.resolvedFiles.push_back( engineDependency );
+			pending.push_back( engineDependency );
+		}
+		auto isDeclaredEngineDependency = [&]( const std::wstring& path )
+		{
+			return std::any_of( engineDependencies.begin(), engineDependencies.end(),
+				[&]( const std::wstring& declared ) { return _wcsicmp( declared.c_str(), path.c_str() ) == 0; } );
+		};
+		auto isDeclaredRuntimeDependency = [&]( const std::wstring& name )
+		{
+			return std::any_of( runtimeAllowlist.begin(), runtimeAllowlist.end(),
+				[&]( const std::wstring& declared ) { return _wcsicmp( declared.c_str(), name.c_str() ) == 0; } );
+		};
+			auto validateRuntimeDependencyVersion = [&]( const std::wstring& path,
+				const std::wstring& imported )
+			{
+				FileVersion version;
+				if( getFileVersion( path, version ) && versionAtLeast( version, minimumRuntime ) )
+					return true;
+				result.reason = L"CUDA runtime dependency version mismatch for " + imported +
+					L"; the executable requires a newer CUDA runtime.";
+				return false;
+			};
 		bool sawCudaRuntime = false;
+		for( const auto& imported : dynamicDependencies )
+		{
+			const std::wstring name = lower( imported );
+			if( isApiSet( name ) ) continue;
+			if( !isDeclaredRuntimeDependency( imported ) )
+			{
+				result.reason = L"An explicitly dynamic CUDA dependency is not present in the runtime DLL allowlist: " + imported;
+				return false;
+			}
+			auto found = candidates.find( name );
+			if( found == candidates.end() || found->second.empty() )
+			{
+				result.reason = L"An explicitly dynamic CUDA dependency is missing from the selected runtime folder: " + imported;
+				return false;
+			}
+			if( found->second.size() != 1 )
+			{
+				result.reason = L"Multiple copies of dynamically loaded CUDA dependency " + imported +
+					L" exist under the selected folder; choose the exact runtime/version folder.";
+				return false;
+			}
+			const std::wstring dependencyPath = found->second.front();
+			PeImage dependency;
+			if( !inspectPe( dependencyPath, dependency, result.reason ) ) return false;
+			if( !validateRuntimeDependencyVersion( dependencyPath, imported ) ) return false;
+				if( isCudaCoreDll( name ) ) sawCudaRuntime = true;
+			result.runtimeFiles.push_back( dependencyPath );
+			result.resolvedFiles.push_back( dependencyPath );
+			pending.push_back( dependencyPath );
+		}
+		std::set<std::wstring, CaseInsensitiveLess> visited;
 		for( std::size_t cursor = 0; cursor < pending.size(); ++cursor )
 		{
 			const std::wstring current = pending[cursor];
@@ -694,6 +1392,12 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			}
 			PeImage image;
 			if( !inspectPe( current, image, result.reason ) ) return false;
+				if( _wcsicmp( current.c_str(), canonicalExecutable.c_str() ) != 0 &&
+					( image.nt.FileHeader.Characteristics & IMAGE_FILE_DLL ) == 0 )
+				{
+					result.reason = L"A dependency named as a DLL is not marked as a Windows DLL: " + current;
+					return false;
+				}
 			for( const std::wstring& imported : image.imports )
 			{
 				const std::wstring name = lower( imported );
@@ -706,16 +1410,47 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 						result.reason = L"The NVIDIA driver-owned nvcuda.dll is missing from System32; it must not be copied from the Toolkit.";
 						return false;
 					}
+					const std::wstring driverPath = join( systemDirectory, name );
+						if( fileExists( driverPath ) )
+						{
+							if( !inspectDllImage( driverPath, result.reason ) ) return false;
+							result.resolvedFiles.push_back( driverPath );
+						}
 					continue;
 				}
 				const std::wstring appCandidate = join( appDir, imported );
 				if( fileExists( appCandidate ) )
 				{
+					if( isDeclaredRuntimeDependency( imported ) || isCudaRuntimeDllName( name ) )
+					{
+						result.reason = L"A CUDA runtime DLL is shadowed by the engine directory; runtime DLLs must come from the selected allowlisted folder: " + imported;
+						return false;
+					}
+						const bool declaredPlugin = !backendPluginPath.empty() &&
+							_wcsicmp( backendPluginPath.c_str(), appCandidate.c_str() ) == 0;
+						if( !declaredPlugin && !isDeclaredEngineDependency( appCandidate ) &&
+							!isDeclaredRuntimeDependency( imported ) )
+						{
+							result.reason = L"An application-directory DLL dependency is not authenticated by the CUDA backend manifest: " + imported;
+							return false;
+						}
+						if( isCudaCoreDll( name ) ) sawCudaRuntime = true;
+					result.resolvedFiles.push_back( appCandidate );
 					pending.push_back( appCandidate );
 					continue;
 				}
 				const std::wstring systemCandidate = join( systemDirectory, imported );
-				if( fileExists( systemCandidate ) ) continue;
+					if( fileExists( systemCandidate ) )
+					{
+						if( isDeclaredRuntimeDependency( imported ) || isCudaRuntimeDllName( name ) )
+						{
+							result.reason = L"A CUDA runtime DLL cannot be satisfied by System32; only the NVIDIA driver DLL may come from System32: " + imported;
+							return false;
+						}
+						if( !inspectDllImage( systemCandidate, result.reason ) ) return false;
+						result.resolvedFiles.push_back( systemCandidate );
+						continue;
+					}
 
 				auto found = candidates.find( name );
 				if( found == candidates.end() || found->second.empty() )
@@ -723,6 +1458,11 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 					result.reason = L"Missing CUDA dependency in the selected runtime folder: " + imported;
 					return false;
 				}
+					if( !isDeclaredRuntimeDependency( imported ) || !isCudaRuntimeDllName( name ) )
+					{
+						result.reason = L"A dependency resolved from the selected CUDA runtime folder is not a declared CUDA runtime DLL: " + imported;
+						return false;
+					}
 				if( found->second.size() != 1 )
 				{
 					result.reason = L"Multiple copies of " + imported +
@@ -732,49 +1472,204 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 				const std::wstring dependencyPath = found->second.front();
 				PeImage dependency;
 				if( !inspectPe( dependencyPath, dependency, result.reason ) ) return false;
-				if( isCudaCoreDll( name ) )
-				{
-					FileVersion version;
-					if( !getFileVersion( dependencyPath, version ) ||
-						version.major != 12 || version.minor < 4 )
-					{
-						result.reason = L"CUDA runtime version mismatch for " + imported +
-							L"; CUDA 12.4 or newer within major version 12 is required.";
-						return false;
-					}
-					sawCudaRuntime = true;
-				}
-				searchDirectories.insert( parentDirectory( dependencyPath ) );
+				if( !validateRuntimeDependencyVersion( dependencyPath, imported ) ) return false;
+					if( isCudaCoreDll( name ) ) sawCudaRuntime = true;
+				result.runtimeFiles.push_back( dependencyPath );
 				result.resolvedFiles.push_back( dependencyPath );
 				pending.push_back( dependencyPath );
 			}
 		}
-		if( !sawCudaRuntime )
-		{
-			result.reason = L"The CUDA executable dependency closure does not contain a CUDA 12.4 runtime library (cudart or cuBLAS).";
-			return false;
-		}
-		if( requireDevice && !probeDriver( result ) ) return false;
-
-		for( const auto& directory : searchDirectories )
-		{
-			std::wstring canonicalDirectory;
-			if( !canonicalPath( directory, canonicalDirectory ) ||
-				canonicalDirectory.find( L';' ) != std::wstring::npos )
+			// The manifest's generated runtime closure must exactly match the PE
+			// static/delay imports plus explicit dynamic dependencies we resolved.
+			std::map<std::wstring, std::wstring, CaseInsensitiveLess> actualRuntimePaths;
+			for( const auto& path : result.runtimeFiles )
 			{
-				result.reason = L"A resolved CUDA DLL directory cannot be represented safely in the child PATH.";
+				const std::size_t slash = path.find_last_of( L"\\/" );
+				const std::wstring name = lower( slash == std::wstring::npos ? path : path.substr( slash + 1 ) );
+				actualRuntimePaths[name] = path;
+			}
+			std::set<std::wstring, CaseInsensitiveLess> expectedRuntimeNames(
+				expectedRuntimeClosure.begin(), expectedRuntimeClosure.end() );
+			if( actualRuntimePaths.size() != expectedRuntimeNames.size() )
+			{
+				result.reason = L"The runtime DLL closure generated at build time does not match the runtime dependency closure found by the resolver.";
 				return false;
 			}
-			if( !result.searchPath.empty() ) result.searchPath.push_back( L';' );
-			result.searchPath += canonicalDirectory;
+			result.runtimeFiles.clear();
+			for( const auto& name : expectedRuntimeNames )
+			{
+				auto found = actualRuntimePaths.find( name );
+				if( found == actualRuntimePaths.end() )
+				{
+					result.reason = L"The generated runtime closure contains a DLL not reached by the executable/plugin dependency scan: " + name;
+					return false;
+				}
+				result.runtimeFiles.push_back( found->second );
+			}
+
+			if( !sawCudaRuntime )
+		{
+			result.reason = L"The CUDA executable dependency closure does not contain a declared CUDA runtime library (cudart or cuBLAS).";
+			return false;
 		}
+		if( requireDevice && !probeDriver( result, minimumRuntime, cudaArchitectures ) ) return false;
+
+		// Hash every concrete file in the executable/plugin/runtime closure. Sort
+		// by canonical case-insensitive path so the identity is deterministic even
+		// when PE import traversal order changes between builds.
+		std::map<std::wstring, std::wstring, CaseInsensitiveLess> orderedFiles;
+		for( const auto& file : result.resolvedFiles )
+		{
+			std::wstring canonical;
+			if( !canonicalPath( file, canonical ) )
+			{
+				result.reason = L"A resolved CUDA dependency path could not be canonicalized for identity.";
+				return false;
+			}
+			orderedFiles.emplace( canonical, canonical );
+		}
+		result.resolvedFiles.clear();
+		result.resolvedFileHashes.clear();
+		std::string identity = "cuda-runtime-v4\n" + result.pluginBuildIdentity + "\n";
+		for( const auto& entry : orderedFiles )
+		{
+			const std::wstring& file = entry.second;
+			std::string digest, utf8Path;
+			if( FAILED( WindowsFileHash::sha256File( file, digest ) ) ||
+				FAILED( WindowsFileHash::toUtf8( lower( file ), utf8Path ) ) )
+			{
+				result.reason = L"A resolved CUDA executable, plugin or runtime DLL could not be hashed.";
+				return false;
+			}
+			FileVersion version{};
+			const bool hasVersion = getFileVersion( file, version );
+			identity += utf8Path + "\t" + digest + "\t" +
+				( hasVersion ? std::to_string( version.major ) + "." +
+					std::to_string( version.minor ) + "." + std::to_string( version.build ) + "." +
+					std::to_string( version.revision ) : "no-version-resource" ) + "\n";
+			result.resolvedFiles.push_back( file );
+			result.resolvedFileHashes.push_back( std::move( digest ) );
+		}
+		identity += "driver-api=" + std::to_string( result.driverVersion ) + "\n";
+		for( const Device& device : result.devices )
+		{
+			std::string nameUtf8;
+			if( FAILED( WindowsFileHash::toUtf8( device.name, nameUtf8 ) ) )
+			{
+				result.reason = L"The CUDA device identity could not be encoded safely.";
+				return false;
+			}
+			identity += "device=" + std::to_string( device.index ) + "," + nameUtf8 + "," +
+				std::to_string( device.computeMajor ) + "." +
+				std::to_string( device.computeMinor ) + ",uuid=" + device.uuid +
+				",pci=" + device.pciBusId + "\n";
+		}
+		if( FAILED( WindowsFileHash::sha256Text( identity, result.fingerprint ) ) )
+		{
+			result.reason = L"The CUDA runtime/plugin fingerprint could not be computed.";
+			return false;
+		}
+
+		// Do not add the selected runtime root to PATH. The execution host stages
+		// hard links for only the resolved DLL files immediately before launch.
+		result.searchPath.clear();
 		result.ready = true;
-		result.reason = L"CUDA 12.4+ dependency closure and x64 architecture verified";
+		result.reason = L"Pinned CUDA build identity, x64 dependency closure and required CUDA runtime " +
+			std::wstring( result.minimumRuntimeVersion.begin(), result.minimumRuntimeVersion.end() ) + L"+ verified";
 		if( requireDevice )
 		{
 			result.reason += L"; NVIDIA driver ready; devices: ";
 			result.reason += std::to_wstring( result.devices.size() );
 		}
 		return true;
+	}
+
+	inline void cleanupSelectiveDependencies( std::vector<std::wstring>& stagedDirectories ) noexcept;
+
+	inline HRESULT stageSelectiveDependencies( const Result& runtime,
+		std::wstring& searchPath, std::vector<std::wstring>& stagedDirectories ) noexcept
+	{
+		searchPath.clear();
+		stagedDirectories.clear();
+		struct Rollback
+		{
+			std::vector<std::wstring>& directories;
+			bool committed = false;
+			~Rollback() { if( !committed ) cleanupSelectiveDependencies( directories ); }
+		} rollback{ stagedDirectories };
+		try
+		{
+			std::map<std::wstring, std::wstring, CaseInsensitiveLess> stageBySourceDirectory;
+			std::set<std::wstring, CaseInsensitiveLess> stagedSources;
+			const std::wstring nonce = std::to_wstring( GetCurrentProcessId() ) + L"-" +
+				std::to_wstring( GetTickCount64() );
+			for( const auto& source : runtime.runtimeFiles )
+			{
+				std::wstring canonicalSource;
+				if( !canonicalPath( source, canonicalSource ) || isReparsePoint( canonicalSource ) )
+					return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
+				if( !stagedSources.insert( canonicalSource ).second ) continue;
+				const std::wstring sourceDirectory = parentDirectory( canonicalSource );
+				auto found = stageBySourceDirectory.find( sourceDirectory );
+				if( found == stageBySourceDirectory.end() )
+				{
+					const std::wstring stageRoot = join( sourceDirectory, L".whisperdesktop-runtime-stage" );
+					DWORD attributes = GetFileAttributesW( stageRoot.c_str() );
+					if( attributes == INVALID_FILE_ATTRIBUTES )
+					{
+						if( !CreateDirectoryW( stageRoot.c_str(), nullptr ) )
+							return HRESULT_FROM_WIN32( GetLastError() );
+						SetFileAttributesW( stageRoot.c_str(), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_DIRECTORY );
+					}
+					else if( ( attributes & FILE_ATTRIBUTE_DIRECTORY ) == 0 ||
+						( attributes & FILE_ATTRIBUTE_REPARSE_POINT ) != 0 )
+						return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
+					const std::wstring stageDirectory = join( stageRoot, nonce );
+					if( !CreateDirectoryW( stageDirectory.c_str(), nullptr ) )
+						return HRESULT_FROM_WIN32( GetLastError() );
+					SetFileAttributesW( stageDirectory.c_str(), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_DIRECTORY );
+					stageBySourceDirectory.emplace( sourceDirectory, stageDirectory );
+					stagedDirectories.push_back( stageDirectory );
+					found = stageBySourceDirectory.find( sourceDirectory );
+				}
+				const std::wstring stagedFile = join( found->second,
+					canonicalSource.substr( canonicalSource.find_last_of( L"\\/" ) + 1 ) );
+				if( !CreateHardLinkW( stagedFile.c_str(), canonicalSource.c_str(), nullptr ) )
+					return HRESULT_FROM_WIN32( GetLastError() );
+			}
+			for( const auto& entry : stageBySourceDirectory )
+			{
+				if( entry.second.find( L';' ) != std::wstring::npos )
+					return E_INVALIDARG;
+				if( !searchPath.empty() ) searchPath.push_back( L';' );
+				searchPath += entry.second;
+			}
+			rollback.committed = true;
+			return S_OK;
+		}
+		catch( ... ) { return E_OUTOFMEMORY; }
+	}
+
+	inline void cleanupSelectiveDependencies( std::vector<std::wstring>& stagedDirectories ) noexcept
+	{
+		for( const auto& directory : stagedDirectories )
+		{
+			WIN32_FIND_DATAW entry{};
+			const std::wstring pattern = join( directory, L"*" );
+			HANDLE find = FindFirstFileW( pattern.c_str(), &entry );
+			if( find != INVALID_HANDLE_VALUE )
+			{
+				do
+				{
+					if( wcscmp( entry.cFileName, L"." ) == 0 || wcscmp( entry.cFileName, L".." ) == 0 ) continue;
+					DeleteFileW( join( directory, entry.cFileName ).c_str() );
+				} while( FindNextFileW( find, &entry ) );
+				FindClose( find );
+			}
+			RemoveDirectoryW( directory.c_str() );
+			const std::wstring root = parentDirectory( directory );
+			RemoveDirectoryW( root.c_str() ); // succeeds only when no other job is using the root
+		}
+		stagedDirectories.clear();
 	}
 } }

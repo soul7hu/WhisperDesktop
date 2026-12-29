@@ -10,6 +10,8 @@
   .\Tools\HeadlessSmokeTest.ps1 -ExePath .\release\WhisperDesktop.exe -ModelPath "$env:APPDATA\com.pais.handy\models\ggml-medium.bin" -Engine whispercpp-vulkan
 .EXAMPLE
   .\Tools\HeadlessSmokeTest.ps1 -ExePath .\release\WhisperDesktop.exe -ModelPath "D:\Models\whisper-large-v3-turbo-persian-Q8_0.gguf" -AudioPath "D:\Audio\persian.mp4" -Engine transcribecpp-vulkan -Language fa
+.EXAMPLE
+  .\Tools\HeadlessSmokeTest.ps1 -ExePath .\release\WhisperDesktop.exe -ModelPath "D:\Models\whisper-large-v3-turbo-persian-Q8_0.gguf" -AudioPath "D:\Audio\persian.mp4" -Engine transcribecpp-cuda -Language fa
 #>
 [CmdletBinding()]
 param(
@@ -21,7 +23,7 @@ param(
 
     [string] $AudioPath = (Join-Path (Split-Path $PSScriptRoot -Parent) 'SampleClips\jfk.wav'),
 
-    [ValidateSet('builtin', 'auto-vulkan', 'whispercpp-vulkan', 'whispercpp-cuda', 'transcribecpp-vulkan')]
+    [ValidateSet('builtin', 'auto-vulkan', 'whispercpp-vulkan', 'transcribecpp-vulkan', 'whispercpp-cuda', 'transcribecpp-cuda')]
     [string] $Engine = 'builtin',
 
     [ValidatePattern('^[A-Za-z]{2,3}$')]
@@ -169,8 +171,8 @@ $modelExtension = [System.IO.Path]::GetExtension($script:ResolvedModel).ToLowerI
 if ($Engine -in @('whispercpp-vulkan', 'whispercpp-cuda') -and $modelExtension -ne '.bin') {
     throw 'classic whisper.cpp Vulkan/CUDA requires a classic GGML .bin model.'
 }
-if ($Engine -eq 'transcribecpp-vulkan' -and $modelExtension -ne '.gguf') {
-    throw 'transcribecpp-vulkan requires a GGUF model.'
+if ($Engine -in @('transcribecpp-vulkan', 'transcribecpp-cuda') -and $modelExtension -ne '.gguf') {
+    throw 'transcribe.cpp Vulkan/CUDA requires a GGUF model.'
 }
 
 $outputPath = Join-Path $script:EvidenceDirectory 'headless-smoke.srt'

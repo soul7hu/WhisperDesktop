@@ -46,11 +46,11 @@ def main() -> int:
             continue
         old_name, new_name = match.groups()
         if old_name != new_name or old_name.startswith("/") or ".." in Path(old_name).parts:
-            raise SystemExit(f"Unsafe or renamed Patch 88 path: {line}")
+            raise SystemExit(f"Unsafe or renamed patch manifest path: {line}")
         if old_name not in paths:
             paths.append(old_name)
     if not paths:
-        raise SystemExit("Patch 88 manifest contains no diff --git paths")
+        raise SystemExit("Patch manifest contains no diff --git paths")
 
     chunks: list[str] = []
     report_files: list[dict[str, object]] = []
@@ -61,7 +61,7 @@ def main() -> int:
         old_exists = old_path.is_file()
         new_exists = new_path.is_file()
         if not old_exists and not new_exists:
-            raise SystemExit(f"Patch 88 path is missing from both trees: {relative}")
+            raise SystemExit(f"Manifest path is missing from both trees: {relative}")
         old_bytes = old_path.read_bytes() if old_exists else b""
         new_bytes = new_path.read_bytes() if new_exists else b""
         if b"\0" in old_bytes or b"\0" in new_bytes:
@@ -105,14 +105,14 @@ def main() -> int:
         })
 
     if not chunks:
-        raise SystemExit("Patch 88 generated no changes; refusing an empty candidate")
+        raise SystemExit("Patch manifest generated no changes; refusing an empty candidate")
 
     output_bytes = "".join(chunks).encode("utf-8", errors="surrogateescape")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(output_bytes)
     report = {
-        "method": "diff exact post-Patch-87 worktree against checked-out branch source",
-        "paths_from_committed_patch88": paths,
+        "method": "diff exact base worktree against target worktree using the committed patch manifest",
+        "paths_from_manifest": paths,
         "changed_files": report_files,
         "no_newline_markers": no_newline_markers,
         "generated_patch_bytes": len(output_bytes),

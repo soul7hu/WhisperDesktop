@@ -152,6 +152,7 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 	engineSelector.AddString( L"classic whisper.cpp Vulkan (GGML)" );
 	engineSelector.AddString( L"transcribe.cpp Vulkan (GGUF)" );
 	engineSelector.AddString( L"classic whisper.cpp CUDA (GGML)" );
+	engineSelector.AddString( L"transcribe.cpp CUDA (GGUF)" );
 	// Legacy CrispASR settings must never restore a selectable first-class engine.
 	const std::uint32_t savedEngineChoice = appState.dwordLoad( L"transcriptionEngineChoice", 0xFFFFFFFFu );
 	if( !WhisperDesktop::isWhisperEngineChoiceValue( savedEngineChoice ) )
@@ -270,7 +271,8 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 			selectedEngineChoice == WhisperDesktop::EngineChoice::WhisperCppCuda ) &&
 			extension.CompareNoCase( L".bin" ) != 0 )
 			return validationError( L"classic whisper.cpp requires a GGML .bin model." );
-		if( selectedEngineChoice == WhisperDesktop::EngineChoice::TranscribeCppVulkan &&
+		if( ( selectedEngineChoice == WhisperDesktop::EngineChoice::TranscribeCppVulkan ||
+			selectedEngineChoice == WhisperDesktop::EngineChoice::TranscribeCppCuda ) &&
 			extension.CompareNoCase( L".gguf" ) != 0 )
 			return validationError( L"transcribe.cpp requires a GGUF model." );
 	}
@@ -453,7 +455,7 @@ void LoadModelDlg::updateEngineControls()
 	::ShowWindow( GetDlgItem( IDC_HYPERLINKS ), SW_SHOW );
 	::SetWindowTextW( m_hWnd, L"Choose Engine and Model" );
 	::SetDlgItemTextW( m_hWnd, IDC_MODEL_PATH_LABEL, L"Whisper model:" );
-	LPCTSTR hint = L"Choose a model and one of the three supported Whisper engines.";
+	LPCTSTR hint = L"Choose a model and one of the five supported execution variants, or Auto to select Vulkan when eligible.";
 	switch( WhisperDesktop::modelScreenEngineChoiceFromIndex( engineSelector.GetCurSel() ) )
 	{
 	case WhisperDesktop::EngineChoice::AutoVulkan:
@@ -468,6 +470,9 @@ void LoadModelDlg::updateEngineControls()
 	case WhisperDesktop::EngineChoice::WhisperCppCuda:
 		hint = L"classic whisper.cpp CUDA uses a GGML .bin model. CUDA execution requires its separate CUDA CLI/runtime.";
 		break;
+		case WhisperDesktop::EngineChoice::TranscribeCppCuda:
+			hint = L"transcribe.cpp CUDA uses a GGUF model and its own CUDA executable, device registry and runtime identity.";
+			break;
 	default:
 		break;
 	}

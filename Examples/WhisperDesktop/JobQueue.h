@@ -7,9 +7,9 @@ inline bool isQueueTerminal(QueueItemState s) noexcept { return s==QueueItemStat
 struct QueueJobSpec {
  std::wstring inputPath, outputPath, outputPathKey, vadModelPath;
  // Per-job backend settings are captured with the request; queue dispatch must not
- // inherit mutable global Vulkan options from whichever job was added last.
- std::uint32_t language=0, outputFormat=0, vulkanThreads=0;
- std::int32_t vulkanDevice=-1;
+ // inherit mutable global backend options from whichever job was added last.
+ std::uint32_t language=0, outputFormat=0, vulkanThreads=0, cudaThreads=0;
+ std::int32_t vulkanDevice=-1, cudaDevice=-1;
  EngineChoice engineChoice=EngineChoice::BuiltinWhisper;
  bool translate=false, useVad=false, replaceOutput=false, verifyAudio=true;
 };
@@ -20,7 +20,7 @@ class SequentialJobQueue {
 public:
  SequentialJobQueue()=default; SequentialJobQueue(const SequentialJobQueue&)=delete; SequentialJobQueue& operator=(const SequentialJobQueue&)=delete;
  bool enqueue(const QueueJobSpec& r,std::uint64_t& id) {
-  id=0; if(r.inputPath.empty()||r.language==UINT32_MAX||static_cast<std::uint32_t>(r.engineChoice)>static_cast<std::uint32_t>(EngineChoice::CrispAsr)||r.engineChoice==EngineChoice::CrispAsr||(r.useVad&&r.vadModelPath.empty())||r.vulkanThreads>256u||r.vulkanDevice < -1||r.vulkanDevice>127||(r.outputFormat!=0&&(r.outputPath.empty()||r.outputPathKey.empty()))) return false;
+  id=0; if(r.inputPath.empty()||r.language==UINT32_MAX||!isWhisperEngineChoiceValue(static_cast<std::uint32_t>(r.engineChoice))||(r.useVad&&r.vadModelPath.empty())||r.vulkanThreads>256u||r.vulkanDevice < -1||r.vulkanDevice>127||r.cudaThreads>256u||r.cudaDevice < -1||r.cudaDevice>127||(r.outputFormat!=0&&(r.outputPath.empty()||r.outputPathKey.empty()))) return false;
   std::lock_guard<std::mutex> lock(mutex_); if(nextId_==0) return false;
   if(r.outputFormat!=0) for(const auto& x:items_) if((x.state==QueueItemState::Pending||x.state==QueueItemState::Running)&&x.request.outputFormat!=0&&x.request.outputPathKey==r.outputPathKey) return false;
   QueueItem x; x.id=nextId_++; x.request=r; items_.push_back(std::move(x)); id=items_.back().id; return true;

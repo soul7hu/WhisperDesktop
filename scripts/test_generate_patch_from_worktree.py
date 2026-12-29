@@ -38,6 +38,9 @@ def main() -> int:
         output = root / "generated.patch"
         report = root / "report.json"
         generator = Path(__file__).with_name("generate_patch_from_worktree.py")
+        generator_source = generator.read_text(encoding="utf-8")
+        if "Patch 88" in generator_source:
+            raise AssertionError("generic patch generator still contains Patch 88-specific wording")
         run([sys.executable, str(generator), "--base-root", str(base), "--target-root", str(target),
              "--manifest-patch", str(manifest), "--output", str(output), "--report", str(report)], root)
 
@@ -53,6 +56,8 @@ def main() -> int:
         report_data = json.loads(report.read_text(encoding="utf-8"))
         if report_data.get("no_newline_markers") != 2:
             raise AssertionError(f"expected 2 EOF markers, got {report_data.get('no_newline_markers')}")
+        if report_data.get("paths_from_manifest") != ["mixed.txt", "deleted.txt", "added.txt"]:
+            raise AssertionError("generator report did not preserve the manifest path list")
 
         # Verify the generated patch is accepted and reproduces the exact target
         # bytes, including CRLF/LF distinctions and files without final newline.

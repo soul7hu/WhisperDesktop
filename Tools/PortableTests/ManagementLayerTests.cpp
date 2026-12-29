@@ -21,6 +21,11 @@
 #include "../../Examples/WhisperDesktop/ModelDownloadPolicy.h"
 #include "../../Examples/WhisperDesktop/LocalModelImportPolicy.h"
 #include "../../Examples/WhisperDesktop/CudaEngineProcess.h"
+#include "../../Examples/WhisperDesktop/TranscribeCudaCli.h"
+#ifdef _WIN32
+#include "../../Examples/WhisperDesktop/TranscribeCudaEngine.h"
+#include "../../Examples/WhisperDesktop/ExternalProcessRunner.h"
+#endif
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -371,7 +376,7 @@ static void testVulkanEngineProcessAdapters()
 		CHECK( command.find( L"fa" ) != std::wstring::npos );
 		CHECK( !token.requested() );
 		CHECK( onLine( R"({"type":"batch_header","load_ms":12})" ) );
-		CHECK( onLine( R"({"file":"input.wav","segments":[{"t0_ms":125,"t1_ms":1500,"text":"hello"}]})" ) );
+		CHECK( onLine( R"({"file":"input.wav","text":"hello","segments":[{"t0_ms":125,"t1_ms":1500,"text":"hello"}]})" ) );
 		exitCode = 0;
 		return 0;
 	};
@@ -404,7 +409,7 @@ static void testVulkanEngineProcessAdapters()
 		CHECK( command.find( L" --threads 8" ) != std::wstring::npos );
 		CHECK( command.find( L" --device 2" ) != std::wstring::npos );
 		CHECK( onLine( R"({"type":"batch_header","load_ms":12})" ) );
-		CHECK( onLine( R"({"file":"input.wav","segments":[{"t0_ms":125,"t1_ms":1500,"text":"configured"}]})" ) );
+		CHECK( onLine( R"({"file":"input.wav","text":"configured","segments":[{"t0_ms":125,"t1_ms":1500,"text":"configured"}]})" ) );
 		exitCode = 0;
 		return 0;
 	};
@@ -419,7 +424,7 @@ static void testVulkanEngineProcessAdapters()
 		const std::wstring&,
 		const CancellationToken&, std::uint32_t& exitCode, const LineHandler& onLine ) -> std::int32_t
 	{
-		CHECK( onLine( R"({"type":"batch_header"})" ) );
+		CHECK( onLine( R"({"type":"batch_header","load_ms":12})" ) );
 		exitCode = 0;
 		return 0;
 	};
@@ -529,7 +534,7 @@ static void testEngineBackendCapabilityContract()
 	CHECK( supports( EngineFamily::WhisperCpp, ComputeBackend::Cuda, windows ) );
 	CHECK( supports( EngineFamily::TranscribeCpp, ComputeBackend::Cpu, windows ) );
 	CHECK( supports( EngineFamily::TranscribeCpp, ComputeBackend::Vulkan, windows ) );
-	CHECK( !supports( EngineFamily::TranscribeCpp, ComputeBackend::Cuda, windows ) );
+		CHECK( supports( EngineFamily::TranscribeCpp, ComputeBackend::Cuda, windows ) );
 	CHECK( supports( EngineFamily::TranscribeCpp, ComputeBackend::Cuda, linux ) );
 
 	CHECK( isGpuBackend( ComputeBackend::DirectCompute ) );
@@ -556,7 +561,7 @@ static void testEngineBackendCapabilityContract()
 	CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cuda, windows, missing ) == Readiness::DriverMissing );
 	missing = ready; missing.devicePresent = false;
 	CHECK( evaluate( EngineFamily::WhisperCpp, ComputeBackend::Cuda, windows, missing ) == Readiness::DeviceMissing );
-	CHECK( evaluate( EngineFamily::TranscribeCpp, ComputeBackend::Cuda, windows, ready ) == Readiness::Unsupported );
+		CHECK( evaluate( EngineFamily::TranscribeCpp, ComputeBackend::Cuda, windows, ready ) == Readiness::Ready );
 
 	// CPU needs neither a GPU driver nor a GPU runtime/device.
 	Probe cpu; cpu.binaryBuilt = true; cpu.modelCompatible = true;
@@ -1668,6 +1673,214 @@ static void testHeadlessJobConfigurationMapping()
 }
 
 
+static void testCudaCliAndProcessAdapter()
+{
+	using namespace WhisperDesktop;
+	CudaCli::Options o;o.executable=L"C:\\Program Files\\Whisper\\whisper-cli.exe";o.model=L"D:\\Models\\medium.bin";o.input=L"C:\\Temp\\input.wav";o.outputPrefix=L"C:\\Temp\\out";o.language="fa";o.translate=true;o.device=1;o.threads=6;
+	auto cmd=CudaCli::buildCommandLine(o);CHECK(!cmd.empty()&&cmd.find(L"-dev 1")!=std::wstring::npos);CHECK(cmd.find(L"-ng")==std::wstring::npos&&cmd.find(L"-tr")!=std::wstring::npos&&cmd.find(L"-t 6")!=std::wstring::npos);
+	o.device=128;CHECK(CudaCli::buildCommandLine(o).empty());int p=-1;CHECK(CudaCli::parseProgress("whisper_print_progress_callback: progress =  42%",p)&&p==42);CHECK(!CudaCli::parseProgress("ggml_vulkan: 0 = NVIDIA GPU",p));
+	const std::string srt="1\r\n00:00:01,000 --> 00:00:02,500\r\nHello CUDA\r\n\r\n";std::vector<TranscriptModel::Cue> cues;CHECK(CudaCli::parseSrt(srt,cues)&&cues.size()==1);
+	if(cues.size()==1){CHECK(cues[0].begin==10000000ULL&&cues[0].end==25000000ULL);CHECK(cues[0].text=="Hello CUDA");}
+	CudaEngineProcess::Request r;r.options=o;r.options.device=0;r.outputPath=L"C:\\Temp\\out.srt";r.workingDirectory=L"C:\\Temp";r.dllSearchPath=L"C:\\CUDA\\bin";
+	std::atomic<bool> cancel{false};int runs=0,reads=0,stages=0;double progress=0;CudaEngineProcess::Services s;
+	s.runProcess=[&](const std::wstring&c,const std::wstring&d,const std::wstring&dll,const CancellationToken&t,std::uint32_t&exit,const CudaEngineProcess::LineHandler&line){++runs;CHECK(c.find(L"-dev 0")!=std::wstring::npos);CHECK(d==r.workingDirectory&&dll==r.dllSearchPath&&!t.requested());CHECK(line("whisper_print_progress_callback: progress =  75%"));exit=0;return std::int32_t(0);};
+	s.readOutput=[&](const std::wstring&path,std::string&out){++reads;CHECK(path==r.outputPath);out=srt;return std::int32_t(0);};s.onRunning=[&]{++stages;};s.onProgress=[&](double v){progress=v;};
+	auto result=CudaEngineProcess::run(r,CancellationToken(cancel),s);CHECK(result.processCode==0&&result.exitCode==0&&result.outputCode==0&&!result.cancelled&&result.cues.size()==1);CHECK(runs==1&&reads==1&&stages==1&&progress==0.775);
+	std::atomic<bool> pre{true};runs=reads=0;auto stopped=CudaEngineProcess::run(r,CancellationToken(pre),s);CHECK(stopped.cancelled&&stopped.processCode==1&&runs==0&&reads==0);
+}
+
+static void testTranscribeCudaCliProtocol()
+{
+	using namespace WhisperDesktop;
+	TranscribeCudaCli::Options options;
+	options.executable = L"C:\\App\\gguf-cuda\\transcribe-cli.exe";
+	options.model = L"C:\\Models\\whisper.gguf";
+	options.batchList = L"C:\\Temp\\batch.txt";
+	options.device = 3;
+	options.threads = 4;
+	options.language = "fa";
+	options.translate = true;
+	const auto command = TranscribeCudaCli::buildCommandLine( options );
+	CHECK( !command.empty() );
+	CHECK( command.find( L"--backend cuda" ) != std::wstring::npos );
+	CHECK( command.find( L"--device 3" ) != std::wstring::npos );
+	CHECK( command.find( L"--batch-jsonl" ) != std::wstring::npos );
+	CHECK( command.find( L"--backend vulkan" ) == std::wstring::npos );
+	CHECK( command.find( L"-ng" ) == std::wstring::npos );
+	CHECK( command.find( L" -q " ) != std::wstring::npos );
+	options.device = -1;
+	CHECK( !TranscribeCudaCli::valid( options ) );
+	options.device = 128;
+	CHECK( !TranscribeCudaCli::valid( options ) );
+
+	TranscribeCudaCli::Batch batch;
+	CHECK( batch.parse( R"({"type":"batch_header","load_ms":12})" ) );
+	CHECK( batch.parse( R"({"file":"input.wav","text":"hello","segments":[{"t0_ms":120,"t1_ms":860,"text":" hello"}]})" ) );
+	CHECK( batch.complete() );
+	CHECK( batch.cues.size() == 1 );
+	if( batch.cues.size() == 1 ) {
+		CHECK( batch.cues[0].begin == 1200000 );
+		CHECK( batch.cues[0].end == 8600000 );
+	}
+	TranscribeCudaCli::Batch missingLoadTime;
+	CHECK( !missingLoadTime.parse( R"({"type":"batch_header"})" ) );
+	TranscribeCudaCli::Batch negativeLoadTime;
+	CHECK( !negativeLoadTime.parse( R"({"type":"batch_header","load_ms":-1})" ) );
+	TranscribeCudaCli::Batch inconsistentText;
+	CHECK( inconsistentText.parse( R"({"type":"batch_header","load_ms":12})" ) );
+	CHECK( !inconsistentText.parse( R"({"file":"input.wav","text":"","segments":[{"t0_ms":0,"t1_ms":10,"text":"hello"}]})" ) );
+
+	TranscribeCudaCli::Batch emptyBatch;
+	CHECK( emptyBatch.parse( R"({"type":"batch_header","load_ms":12})" ) );
+	CHECK( emptyBatch.parse( R"({"file":"input.wav","text":"","segments":[]})", "input.wav", true ) );
+	CHECK( emptyBatch.complete( true ) );
+	CHECK( emptyBatch.cues.empty() );
+	TranscribeCudaCli::Batch noSpeech;
+	CHECK( noSpeech.parse( R"({"type":"batch_header","load_ms":12})" ) );
+	CHECK( noSpeech.parse( R"({"file":"input.wav","text":""})", "input.wav", true ) );
+	CHECK( noSpeech.complete( true ) );
+	TranscribeCudaCli::Batch missingTimestamps;
+	CHECK( missingTimestamps.parse( R"({"type":"batch_header","load_ms":12})" ) );
+	CHECK( !missingTimestamps.parse( R"({"file":"input.wav","text":"un-timed output"})", "input.wav", true ) );
+
+	TranscribeCudaCli::Batch wrongFile;
+	CHECK( wrongFile.parse( R"({"type":"batch_header","load_ms":12})" ) );
+	CHECK( !wrongFile.parse( R"({"file":"other.wav","text":"","segments":[]})", "input.wav", true ) );
+	TranscribeCudaCli::Batch truncated;
+	CHECK( truncated.parse( R"({"type":"batch_header","load_ms":12.0})" ) );
+	CHECK( truncated.parse( R"({"file":"input.wav","text":"partial result","segments":[{"t0_ms":120,"t1_ms":860,"text":" partial result"}],"error":"output truncated: decode hit the context/generation cap before end-of-stream"})" ) );
+	CHECK( truncated.complete() && truncated.partial );
+	CHECK( truncated.statusMessage.find( "output truncated:" ) == 0 );
+	TranscribeCudaCli::Batch repeated;
+	CHECK( repeated.parse( R"({"type":"batch_header","load_ms":12})" ) );
+	CHECK( repeated.parse( R"({"file":"input.wav","text":"partial result","segments":[{"t0_ms":120,"t1_ms":860,"text":" partial result"}],"error":"output repetition: decode stopped when the output began repeating itself"})" ) );
+	CHECK( repeated.complete() && repeated.partial );
+	TranscribeCudaCli::Batch failedRow;
+	CHECK( failedRow.parse( R"({"type":"batch_header","load_ms":12})" ) );
+	CHECK( !failedRow.parse( R"({"file":"input.wav","text":"","error":"wav: failed to load"})", "input.wav", true ) );
+}
+
+#ifdef _WIN32
+static void testTranscribeCudaEngineProtocol()
+{
+	using namespace WhisperDesktop::TranscribeCudaEngine;
+	std::atomic<bool> cancel{ false };
+	Request request;
+	request.options.executable = L"transcribe-cli.exe";
+	request.options.model = L"model.gguf";
+	request.options.batchList = L"input.list";
+	request.workingDirectory = L"C:\\temp\\gguf";
+	request.expectedFile = "input.wav";
+	std::size_t running = 0;
+	std::vector<double> progress;
+	Services services;
+	services.runProcess = [&]( const std::wstring& command, const std::wstring& directory,
+		const std::wstring&, const CancellationToken& token, std::uint32_t& exitCode,
+		const LineHandler& stdoutLine, const LineHandler& stderrLine ) -> std::int32_t
+	{
+		CHECK( command.find( L"--backend cuda" ) != std::wstring::npos );
+		CHECK( command.find( L"--batch-jsonl" ) != std::wstring::npos );
+		CHECK( directory == request.workingDirectory );
+		CHECK( !token.requested() );
+		CHECK( stdoutLine( R"({"type":"batch_header","load_ms":12})" ) );
+		CHECK( stderrLine( "CUDA context initialized" ) );
+		CHECK( stdoutLine( R"({"file":"input.wav","text":"hello","segments":[{"t0_ms":125,"t1_ms":1500,"text":"hello"}]})" ) );
+		exitCode = 0;
+		return S_OK;
+	};
+	services.onRunning = [&] { ++running; };
+	services.onProgress = [&]( double value ) { progress.push_back( value ); };
+	const auto result = run( request, CancellationToken( cancel ), services );
+	CHECK( result.processCode == S_OK && result.exitCode == 0 && result.outputCode == S_OK );
+	CHECK( result.cues.size() == 1 && result.jsonlOutput.find( "batch_header" ) != std::string::npos );
+	CHECK( result.diagnosticTail.find( "CUDA context initialized" ) != std::string::npos );
+	CHECK( running == 1 && progress.size() == 3 );
+	if( result.cues.size() == 1 )
+	{
+		CHECK( result.cues[0].begin == 1250000 );
+		CHECK( result.cues[0].end == 15000000 );
+	}
+
+	Services contaminated;
+	contaminated.runProcess = []( const std::wstring&, const std::wstring&, const std::wstring&,
+		const CancellationToken&, std::uint32_t& exitCode, const LineHandler& stdoutLine,
+		const LineHandler& ) -> std::int32_t
+	{
+		const bool accepted = stdoutLine( "progress 20%" );
+		exitCode = 1;
+		return accepted ? S_OK : S_FALSE;
+	};
+	const auto badProtocol = run( request, CancellationToken( cancel ), contaminated );
+	CHECK( badProtocol.outputCode < 0 );
+	CHECK( badProtocol.statusMessage.find( "JSONL protocol" ) != std::string::npos );
+
+	Services listing;
+	listing.runProcess = []( const std::wstring& command, const std::wstring&, const std::wstring&,
+		const CancellationToken&, std::uint32_t& exitCode, const LineHandler& stdoutLine,
+		const LineHandler& stderrLine ) -> std::int32_t
+	{
+		CHECK( command.find( L"--list-devices" ) != std::wstring::npos );
+		CHECK( stdoutLine( "2 compute device(s):" ) );
+		CHECK( stdoutLine( "[0] Intel integrated graphics" ) );
+		CHECK( stdoutLine( "name=Vulkan0 kind=vulkan type=igpu id=0 uuid=00000000000000000000000000000001" ) );
+		CHECK( stdoutLine( "[1] NVIDIA CUDA GPU" ) );
+		CHECK( stdoutLine( "name=CUDA0 kind=cuda type=gpu id=1 uuid=00112233445566778899aabbccddeeff" ) );
+		CHECK( stderrLine( "device registry initialized" ) );
+		exitCode = 0;
+		return S_OK;
+	};
+	std::vector<Device> devices;
+	std::string diagnostics;
+	const HRESULT listHr = listCudaDevices( L"transcribe-cli.exe", L"C:\\temp", L"",
+		CancellationToken( cancel ), listing, devices, &diagnostics );
+	CHECK( SUCCEEDED( listHr ) && devices.size() == 1 );
+	if( devices.size() == 1 )
+	{
+		CHECK( devices[0].index == 1 );
+		CHECK( devices[0].uuid == "00112233445566778899aabbccddeeff" );
+	}
+	CHECK( diagnostics.find( "device registry initialized" ) != std::string::npos );
+
+	Services duplicateUuid;
+	duplicateUuid.runProcess = []( const std::wstring&, const std::wstring&, const std::wstring&,
+		const CancellationToken&, std::uint32_t& exitCode, const LineHandler& stdoutLine,
+		const LineHandler& ) -> std::int32_t
+	{
+		CHECK( stdoutLine( "[0] NVIDIA GPU 0" ) );
+		CHECK( stdoutLine( "name=CUDA0 kind=cuda type=gpu id=0 uuid=00112233445566778899aabbccddeeff" ) );
+		CHECK( stdoutLine( "[1] NVIDIA GPU 1" ) );
+		const bool accepted = stdoutLine( "name=CUDA1 kind=cuda type=gpu id=1 uuid=00112233445566778899aabbccddeeff" );
+		exitCode = 1;
+		return accepted ? S_OK : S_FALSE;
+	};
+	devices.clear();
+	CHECK( FAILED( listCudaDevices( L"transcribe-cli.exe", L"C:\\temp", L"",
+		CancellationToken( cancel ), duplicateUuid, devices ) ) );
+}
+
+static void testSeparatedExternalProcessPipes()
+{
+	std::atomic<bool> cancel{ false };
+	DWORD exitCode = 0;
+	std::vector<std::string> stdoutLines, stderrLines;
+	wchar_t systemDirectory[MAX_PATH]{};
+	const UINT length = GetSystemDirectoryW( systemDirectory, MAX_PATH );
+	CHECK( length > 0 && length < MAX_PATH );
+	if( length == 0 || length >= MAX_PATH ) return;
+	const std::wstring command = L"\"" + std::wstring( systemDirectory ) +
+		L"\\cmd.exe\" /c \"echo stdout-line& echo stderr-line 1>&2\"";
+	const HRESULT hr = WhisperDesktop::ExternalProcess::runHiddenProcessSeparated(
+		command, systemDirectory, cancel, exitCode,
+		[&]( const std::string& line ) { stdoutLines.push_back( line ); return true; },
+		[&]( const std::string& line ) { stderrLines.push_back( line ); return true; }, 10000 );
+	CHECK( hr == S_OK && exitCode == 0 );
+	CHECK( std::find( stdoutLines.begin(), stdoutLines.end(), "stdout-line" ) != stdoutLines.end() );
+	CHECK( std::find( stderrLines.begin(), stderrLines.end(), "stderr-line" ) != stderrLines.end() );
+	CHECK( std::find( stdoutLines.begin(), stdoutLines.end(), "stderr-line" ) == stdoutLines.end() );
+	CHECK( std::find( stderrLines.begin(), stderrLines.end(), "stdout-line" ) == stderrLines.end() );
+}
+#endif
+
 int main()
 {
 	testEngineExecutionCoordinator();
@@ -1686,6 +1899,11 @@ int main()
 	testCrispAsrProcessAdapter();
 	testVulkanEngineProcessAdapters();
 	testCudaCliAndProcessAdapter();
+	testTranscribeCudaCliProtocol();
+#ifdef _WIN32
+	testTranscribeCudaEngineProtocol();
+	testSeparatedExternalProcessPipes();
+#endif
 	int scopeExitCalls = 0;
 	{
 		auto cleanup = makeScopeExit( [&] { ++scopeExitCalls; } );
@@ -1826,6 +2044,36 @@ int main()
 	crispQueue.engineChoice = EngineChoice::CrispAsr;
 	std::uint64_t rejectedCrispId = 0;
 	CHECK( !settingsQueue.enqueue( crispQueue, rejectedCrispId ) && rejectedCrispId == 0 );
+	QueueJobSpec classicCudaQueue = queuedA;
+	classicCudaQueue.engineChoice = EngineChoice::WhisperCppCuda;
+	classicCudaQueue.cudaThreads = 12;
+	classicCudaQueue.cudaDevice = 0;
+	std::uint64_t classicCudaId = 0;
+	SequentialJobQueue cudaQueue;
+	CHECK( cudaQueue.enqueue( classicCudaQueue, classicCudaId ) && classicCudaId != 0 );
+	QueueItem classicCudaItem;
+	CHECK( cudaQueue.start() && cudaQueue.beginNext( classicCudaItem ) );
+	CHECK( classicCudaItem.request.engineChoice == EngineChoice::WhisperCppCuda );
+	CHECK( classicCudaItem.request.cudaThreads == 12 && classicCudaItem.request.cudaDevice == 0 );
+	QueueJobSpec ggufCudaQueue = queuedA;
+	ggufCudaQueue.engineChoice = EngineChoice::TranscribeCppCuda;
+	ggufCudaQueue.cudaThreads = 6;
+	ggufCudaQueue.cudaDevice = 1;
+	std::uint64_t ggufCudaId = 0;
+	SequentialJobQueue ggufCudaQueueHost;
+	CHECK( ggufCudaQueueHost.enqueue( ggufCudaQueue, ggufCudaId ) && ggufCudaId != 0 );
+	QueueItem ggufCudaItem;
+	CHECK( ggufCudaQueueHost.start() && ggufCudaQueueHost.beginNext( ggufCudaItem ) );
+	CHECK( ggufCudaItem.request.engineChoice == EngineChoice::TranscribeCppCuda );
+	CHECK( ggufCudaItem.request.cudaThreads == 6 && ggufCudaItem.request.cudaDevice == 1 );
+	QueueJobSpec invalidCudaThreads = ggufCudaQueue;
+	invalidCudaThreads.cudaThreads = 257;
+	std::uint64_t rejectedCudaThreadsId = 0;
+	CHECK( !cudaQueue.enqueue( invalidCudaThreads, rejectedCudaThreadsId ) && rejectedCudaThreadsId == 0 );
+	QueueJobSpec invalidCudaDevice = ggufCudaQueue;
+	invalidCudaDevice.cudaDevice = 128;
+	std::uint64_t rejectedCudaDeviceId = 0;
+	CHECK( !cudaQueue.enqueue( invalidCudaDevice, rejectedCudaDeviceId ) && rejectedCudaDeviceId == 0 );
 	CHECK( settingsQueue.finish( settingsId, QueueItemState::Completed, L"Saved" ) );
 	CHECK( !queue.beginNext( activeQueueItem ) ); // single active item
 	CHECK( queue.updateProgress( queueA, 0.42, 3, L"Transcribing" ) );
@@ -2101,12 +2349,16 @@ int main()
 	{
 		ScriptedAdapter builtin( EngineKind::BuiltinWhisper );
 		ScriptedAdapter classic( EngineKind::WhisperCppVulkan );
+			ScriptedAdapter classicCuda( EngineKind::WhisperCppCuda );
 		ScriptedAdapter gguf( EngineKind::TranscribeCppVulkan );
+			ScriptedAdapter ggufCuda( EngineKind::TranscribeCppCuda );
 		ScriptedAdapter crisp( EngineKind::CrispAsr );
 		EngineAdapterRegistry dispatchRegistry;
 		CHECK( dispatchRegistry.add( builtin ) );
 		CHECK( dispatchRegistry.add( classic ) );
+			CHECK( dispatchRegistry.add( classicCuda ) );
 		CHECK( dispatchRegistry.add( gguf ) );
+			CHECK( dispatchRegistry.add( ggufCuda ) );
 		CHECK( dispatchRegistry.add( crisp ) );
 
 		int reopenCalls = 0;
@@ -2141,6 +2393,25 @@ int main()
 			[&] { ++reopenCalls; return 0; } );
 		CHECK( result.status == EngineRunStatus::Unsupported && result.engine == EngineKind::CrispAsr );
 		CHECK( crisp.calls == 1 && builtin.calls == 2 && reopenCalls == 1 );
+
+			// CUDA variants are fail-closed even when allowBuiltinFallback is true.
+			classicCuda.status = EngineRunStatus::Unsupported;
+			classicCuda.nativeCode = 1;
+			const EngineInvocation classicCudaRun{ second.id, second.cancellation,
+				{ EngineKind::WhisperCppCuda, EngineFallback::EngineUnavailable, true } };
+			result = EngineDispatch::dispatch( dispatchRegistry, classicCudaRun, false,
+				[&] { ++reopenCalls; return 0; } );
+			CHECK( result.status == EngineRunStatus::Unsupported && result.engine == EngineKind::WhisperCppCuda );
+			CHECK( classicCuda.calls == 1 && builtin.calls == 2 && reopenCalls == 1 );
+
+			ggufCuda.status = EngineRunStatus::Unsupported;
+			ggufCuda.nativeCode = 1;
+			const EngineInvocation ggufCudaRun{ second.id, second.cancellation,
+				{ EngineKind::TranscribeCppCuda, EngineFallback::UnknownModelFormat, true } };
+			result = EngineDispatch::dispatch( dispatchRegistry, ggufCudaRun, false,
+				[&] { ++reopenCalls; return 0; } );
+			CHECK( result.status == EngineRunStatus::Unsupported && result.engine == EngineKind::TranscribeCppCuda );
+			CHECK( ggufCuda.calls == 1 && builtin.calls == 2 && reopenCalls == 1 );
 
 		classic.status = EngineRunStatus::Failed;
 		classic.nativeCode = -7;
@@ -2290,7 +2561,11 @@ int main()
 	const auto returnToCuda = planEngineChoiceTransition(
 		4u, 3u, EngineChoice::WhisperCppCuda, false );
 	CHECK( returnToCuda.lastWhisperChoice == 5u );
-	CHECK( returnToCuda.updateLegacyVulkanEnabled && returnToCuda.legacyVulkanEnabled );
+	CHECK( returnToCuda.updateLegacyVulkanEnabled && !returnToCuda.legacyVulkanEnabled );
+	const auto returnToGgufCuda = planEngineChoiceTransition(
+		4u, 3u, EngineChoice::TranscribeCppCuda, true );
+	CHECK( returnToGgufCuda.lastWhisperChoice == 6u );
+	CHECK( returnToGgufCuda.updateLegacyVulkanEnabled && !returnToGgufCuda.legacyVulkanEnabled );
 
 	CHECK( resolveVulkanOptionsProfile( EngineChoice::BuiltinWhisper, ModelFormat::Gguf ) ==
 		VulkanOptionsProfile::None );
@@ -2443,6 +2718,15 @@ int main()
 		static_cast<std::uint32_t>( EngineChoice::AutoVulkan ) );
 	CHECK( transitionState.transcribeEngine == 0u && transitionState.legacyVulkan );
 
+		selectEngine( EngineChoice::WhisperCppCuda );
+		CHECK( transitionState.lastWhisper == static_cast<std::uint32_t>( EngineChoice::WhisperCppCuda ) );
+		CHECK( !transitionState.legacyVulkan );
+		selectEngine( EngineChoice::TranscribeCppCuda );
+		CHECK( transitionState.lastWhisper == static_cast<std::uint32_t>( EngineChoice::TranscribeCppCuda ) );
+		CHECK( !transitionState.legacyVulkan );
+		selectEngine( EngineChoice::TranscribeCppVulkan );
+		CHECK( transitionState.legacyVulkan );
+
 	// Old or missing persisted choices still migrate through the legacy flag.
 	transitionState.selected = 0xFFFFFFFFu;
 	transitionState.lastWhisper = 0xFFFFFFFFu;
@@ -2550,6 +2834,21 @@ int main()
 		CHECK( result.status == ParseStatus::Success && request.engine == Engine::AutoVulkan );
 		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--engine", L"whispercpp-cuda" }, request );
 		CHECK( result.status == ParseStatus::Success && request.engine == Engine::WhisperCppCuda && request.engineSpecified );
+			result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--engine", L"transcribecpp-cuda" }, request );
+			CHECK( result.status == ParseStatus::Success && request.engine == Engine::TranscribeCppCuda && request.engineSpecified );
+			HeadlessSavedPreferences saved;
+			saved.engineChoice = static_cast<std::uint32_t>( EngineChoice::BuiltinWhisper );
+			saved.outputFormat = EngineOutputFormat::SubRip;
+			saved.vulkanOptions.ggufCudaThreads = 8;
+			saved.vulkanOptions.ggufCudaDevice = 1;
+			EngineExecutionConfiguration configuration;
+			const auto configurationResult = buildHeadlessExecutionConfiguration(
+				request, saved, UINT32_MAX, 42, L"D:\\Models\\large-v3-turbo.gguf", configuration );
+			CHECK( static_cast<bool>( configurationResult ) );
+			CHECK( configuration.engineChoice == EngineChoice::TranscribeCppCuda );
+			CHECK( !configuration.useVulkan );
+			CHECK( configuration.vulkanOptions.ggufCudaThreads == 8 &&
+				configuration.vulkanOptions.ggufCudaDevice == 1 );
 
 		result = parse( { L"--help" }, request );
 		CHECK( result.status == ParseStatus::HelpRequested );
@@ -2602,21 +2901,6 @@ int main()
 	}
 
 
-static void testCudaCliAndProcessAdapter()
-{
-	using namespace WhisperDesktop;
-	CudaCli::Options o;o.executable=L"C:\\Program Files\\Whisper\\whisper-cli.exe";o.model=L"D:\\Models\\medium.bin";o.input=L"C:\\Temp\\input.wav";o.outputPrefix=L"C:\\Temp\\out";o.language="fa";o.translate=true;o.device=1;o.threads=6;
-	auto cmd=CudaCli::buildCommandLine(o);CHECK(!cmd.empty()&&cmd.find(L"-dev 1")!=std::wstring::npos);CHECK(cmd.find(L"-ng")==std::wstring::npos&&cmd.find(L"-tr")!=std::wstring::npos&&cmd.find(L"-t 6")!=std::wstring::npos);
-	o.device=128;CHECK(CudaCli::buildCommandLine(o).empty());int p=-1;CHECK(CudaCli::parseProgress("whisper_print_progress_callback: progress =  42%",p)&&p==42);CHECK(!CudaCli::parseProgress("ggml_vulkan: 0 = NVIDIA GPU",p));
-	const std::string srt="1\r\n00:00:01,000 --> 00:00:02,500\r\nHello CUDA\r\n\r\n";std::vector<TranscriptModel::Cue> cues;CHECK(CudaCli::parseSrt(srt,cues)&&cues.size()==1);
-	if(cues.size()==1){CHECK(cues[0].begin==10000000ULL&&cues[0].end==25000000ULL);CHECK(cues[0].text=="Hello CUDA");}
-	CudaEngineProcess::Request r;r.options=o;r.options.device=0;r.outputPath=L"C:\\Temp\\out.srt";r.workingDirectory=L"C:\\Temp";r.dllSearchPath=L"C:\\CUDA\\bin";
-	std::atomic<bool> cancel{false};int runs=0,reads=0,stages=0;double progress=0;CudaEngineProcess::Services s;
-	s.runProcess=[&](const std::wstring&c,const std::wstring&d,const std::wstring&dll,const CancellationToken&t,std::uint32_t&exit,const CudaEngineProcess::LineHandler&line){++runs;CHECK(c.find(L"-dev 0")!=std::wstring::npos);CHECK(d==r.workingDirectory&&dll==r.dllSearchPath&&!t.requested());CHECK(line("whisper_print_progress_callback: progress =  75%"));exit=0;return std::int32_t(0);};
-	s.readOutput=[&](const std::wstring&path,std::string&out){++reads;CHECK(path==r.outputPath);out=srt;return std::int32_t(0);};s.onRunning=[&]{++stages;};s.onProgress=[&](double v){progress=v;};
-	auto result=CudaEngineProcess::run(r,CancellationToken(cancel),s);CHECK(result.processCode==0&&result.exitCode==0&&result.outputCode==0&&!result.cancelled&&result.cues.size()==1);CHECK(runs==1&&reads==1&&stages==1&&progress==0.775);
-	std::atomic<bool> pre{true};runs=reads=0;auto stopped=CudaEngineProcess::run(r,CancellationToken(pre),s);CHECK(stopped.cancelled&&stopped.processCode==1&&runs==0&&reads==0);
-}
 
 	std::printf( failures ? "%d management tests failed\n" : "All management-layer tests passed\n", failures );
 	return failures ? 1 : 0;
