@@ -39,6 +39,20 @@ Version-aware inventory, staged local-file updates, immutable revisions and roll
 Commit `d820d10ed3fa19764cac69d2ed7e4c075167151e` recorded the hosted-evidence reconciliation and was followed by pushed documentation commit `d54c9284073bf8962d8979aa7d286c396fb74ecd`. Both are documentation-only `[skip ci]` on the fixed session branch. Do not push to `test/reliability-patches` directly and do not force-push. Do not repeat CI solely for this docs update. The checkout does not contain older upstream commit objects, so ancestry of implementation SHA `983532d` was not independently re-proven; the inherited base and all implementation files were checked at their current contents instead. Any subsequent source change must run Build Examples and Reliability on its exact new revision and refresh this handoff after each completed step. Keep local RTX 3050 Ti CUDA inference with real user models as the separate pending acceptance gate; no downloads are authorized by this handoff.
 
 ---
+
+## 92D integration checkpoint — 2026-12-30
+
+**Current branch/source:** `arena/fd66756b-whisperdesktop`; the five-engine integration lifecycle harness is implemented in `Tools/PortableTests/IntegrationContractTests.{h,cpp}` and exercises the real `EngineJobHost`, planner, coordinator and `TranscriptionJobRunner` with injected engine outcomes. It covers all five engine variants, output publication/audit, release ordering, cancellation, malformed/empty output, nonzero exits, publication collision and commit/cancel races. It does not execute inference, Windows filesystem operations or a GPU.
+
+**Implemented boundary:** callback observations are copied before the borrowed execution context is released. `TranscribeCppCuda` dispatch is covered by the existing `runGgufCuda` service method. Terminal state is taken from the coordinator snapshot, with runner status used only when the coordinator no longer retains the completed job record.
+
+**Validation status:** local optimized and ASan/UBSan builds passed for the harness at source `f0599d7e90080f62a16b2bff96e2c92353646c41`. Hosted runs on that SHA did not validate the harness: Build Examples `52684463796` failed its portable regression gate, Reliability `52684467477` failed patch-set reproduction, while the separate Reliability sanitizer job passed. Those failures are not evidence of a green integrated acceptance gate.
+
+**Remaining work:** retain or adjust the harness in workflow gates, resolve the hosted portable/patch-manifest issues, rerun exact-revision Build Examples and Reliability, and add or connect Windows ATL application-to-engine/output coverage where appropriate. Physical RTX 3050 Ti inference, real model/audio acceptance and interactive Windows acceptance remain pending. No model weights or CUDA artifacts were downloaded.
+
+**Historical validation:** Build Examples `52652305782` and Reliability `52652305772` passed on earlier source `983532d9a9038d14375aa85c586f26a91f149e7c`; that evidence does not validate this new harness.
+
+
 ## Model Manager Windows validation status — 2026-12-30
 
 **Branch/HEAD:** \`test/reliability-patches\` / \`983532d9a9038d14375aa85c586f26a91f149e7c\`.
