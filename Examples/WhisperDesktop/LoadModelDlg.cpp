@@ -284,45 +284,51 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 	{
 		if( protectedModelFile != INVALID_HANDLE_VALUE ) { CloseHandle(protectedModelFile); protectedModelFile = INVALID_HANDLE_VALUE; }
 		if( protectedModelDirectory != INVALID_HANDLE_VALUE ) { CloseHandle(protectedModelDirectory); protectedModelDirectory = INVALID_HANDLE_VALUE; }
-		HRESULT hr = S_OK;
-		if( !managerSelectedDigest.empty() && managerSelectedPath.CompareNoCase(path) == 0 )
+		const bool selectedByManager = !managerSelectedDigest.empty() && managerSelectedPath.CompareNoCase(path) == 0;
+		if( selectedByManager )
 		{
 			const std::wstring selectedPath(path.GetString());
 			const std::size_t slash = selectedPath.find_last_of(L'\\');
 			if( slash == std::wstring::npos ) return validationError(L"Invalid managed model path.");
-			hr = WhisperDesktop::WindowsModelStore::openManagedDirectory(
+			HRESULT hr = WhisperDesktop::WindowsModelStore::openManagedDirectory(
 				selectedPath.substr(0, slash), protectedModelDirectory );
 			if( FAILED(hr) ) return validationError(L"Unable to lock the managed model directory.", hr);
-		}
-		hr = WhisperDesktop::WindowsFileHash::openRegularFileForRead(
-			std::wstring(path.GetString()), protectedModelFile );
-		if( FAILED(hr) )
-		{
-			if( protectedModelDirectory != INVALID_HANDLE_VALUE ) { CloseHandle(protectedModelDirectory); protectedModelDirectory = INVALID_HANDLE_VALUE; }
-			return validationError(L"Unable to open a regular model file without following a reparse point", hr);
-		}
-		LARGE_INTEGER size{};
-		if( !GetFileSizeEx(protectedModelFile, &size) || size.QuadPart < 4 )
-		{
-			hr = HRESULT_FROM_WIN32(GetLastError() == ERROR_SUCCESS ? ERROR_BAD_FORMAT : GetLastError());
-			CloseHandle(protectedModelFile);
-			protectedModelFile = INVALID_HANDLE_VALUE;
-			if( protectedModelDirectory != INVALID_HANDLE_VALUE ) { CloseHandle(protectedModelDirectory); protectedModelDirectory = INVALID_HANDLE_VALUE; }
-			return validationError(L"Unable to read the model file size", hr);
-		}
-		appState.source.sizeInBytes = static_cast<ULONGLONG>(size.QuadPart);
-		if( !managerSelectedDigest.empty() && managerSelectedPath.CompareNoCase(path) == 0 )
-		{
+			hr = WhisperDesktop::WindowsFileHash::openRegularFileForRead(
+				selectedPath, protectedModelFile );
+			if( FAILED(hr) )
+			{
+				CloseHandle(protectedModelDirectory);
+				protectedModelDirectory = INVALID_HANDLE_VALUE;
+				return validationError(L"Unable to open the verified managed model without following a reparse point", hr);
+			}
+			LARGE_INTEGER size{};
+			if( !GetFileSizeEx(protectedModelFile, &size) || size.QuadPart < 4 )
+			{
+				hr = HRESULT_FROM_WIN32(GetLastError() == ERROR_SUCCESS ? ERROR_BAD_FORMAT : GetLastError());
+				CloseHandle(protectedModelFile); protectedModelFile = INVALID_HANDLE_VALUE;
+				CloseHandle(protectedModelDirectory); protectedModelDirectory = INVALID_HANDLE_VALUE;
+				return validationError(L"Unable to read the model file size", hr);
+			}
+			appState.source.sizeInBytes = static_cast<ULONGLONG>(size.QuadPart);
 			std::string actualDigest;
 			hr = WhisperDesktop::WindowsFileHash::sha256FileHandle(protectedModelFile, actualDigest);
 			if( FAILED(hr) || !WhisperDesktop::ModelCatalogue::equalsHexNoCase(managerSelectedDigest, actualDigest) )
 			{
 				if( SUCCEEDED(hr) ) hr = HRESULT_FROM_WIN32(ERROR_CRC);
-				CloseHandle(protectedModelFile);
-				protectedModelFile = INVALID_HANDLE_VALUE;
-				if( protectedModelDirectory != INVALID_HANDLE_VALUE ) { CloseHandle(protectedModelDirectory); protectedModelDirectory = INVALID_HANDLE_VALUE; }
+				CloseHandle(protectedModelFile); protectedModelFile = INVALID_HANDLE_VALUE;
+				CloseHandle(protectedModelDirectory); protectedModelDirectory = INVALID_HANDLE_VALUE;
 				return validationError(L"The selected managed model changed after verification. Verify it again before loading.", hr);
 			}
+		}
+		else
+		{
+			// Preserve the existing manual-browse behavior, including normal Windows path resolution.
+			CAtlFile file;
+			HRESULT hr = file.Create(path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING);
+			if( FAILED(hr) ) return validationError(L"Unable to open the Whisper model file", hr);
+			ULONGLONG cb = 0;
+			file.GetSize(cb);
+			appState.source.sizeInBytes = cb;
 		}
 	}
 	appState.dwordStore( L"transcribeEngine", 0u );
