@@ -1,3 +1,38 @@
+## Model Manager handoff — 2026-12-30
+
+**Authoritative branch/HEAD:** \`test/reliability-patches\` / \`983532d9a9038d14375aa85c586f26a91f149e7c\`.
+
+### Completed on GitHub
+
+- Integrated Model Manager UI actions for version-aware inventory, import, verify/use, update, cancel and remove.
+- Managed catalogue revisions are keyed by model ID, format and full SHA-256. Legacy 12-character filenames remain discoverable and are rehashed to recover the complete digest before use.
+- Update stages into a unique create-new temporary file, checks regular-file identity, extension, model magic/format, size and full hash, flushes, then publishes without overwrite. Failure/cancellation cleans staging and leaves the previous revision untouched; older versions remain selectable for rollback.
+- Import still copies, never moves, the original file; duplicate recognition, temp cleanup and create-new publication are retained.
+- LoadModelDlg now uses \`openVerifiedModelForLoad\` and holds validated directory/file handles through \`Whisper::loadModel\`. Active-model removal, digest mismatch, reparse points and replacement races are protected.
+- Engine selection, model path persistence, manual Browse and the three-engine product policy remain unchanged.
+
+### Code and tests
+
+Key commits: \`fe68d518ad8d1c942d86a1a3ad0b0b7e9cc1e496\`, \`0db3f7afc20f6bbd72640370471b30e19a7d966c\`, \`28b352c29865b35809c137d99e3359df2518c7f9\`, \`436690b4e7347d0c5577facf187c237032cc28e9\`, \`983532d9a9038d14375aa85c586f26a91f149e7c\`. Main changed files: \`WindowsModelStore.h\`, \`WindowsModelImporter.h\`, \`ModelCatalogue.h\`, \`ModelManagerDlg.cpp/.h\`, \`LoadModelDlg.cpp/.h\`, \`WhisperDesktop.rc\`, \`Resource.h\`, \`AtlModuleTests.cpp\`, \`ManagementLayerTests.cpp\`.
+
+ATL coverage now checks multiple changed full-SHA revisions, legacy filename discovery and full-digest recovery, update success, hash-failure rollback, cancellation and temp cleanup, duplicate import, active-model protection, wrong-digest removal rejection, reparse rejection, and the actual shared load-protection helper's replacement lock.
+
+### CI evidence
+
+- Build Examples #695: run \`52651716729\`, source \`436690b4e7347d0c5577facf187c237032cc28e9\`, job \`162938328793\` completed successfully; both Vulkan engine builds and release ZIP verification passed. Artifacts: release \`18199657701\`, x64 \`18200042019\`, main \`18200506187\`.
+- Reliability #1049: run \`52651716696\`; ASan/UBSan job \`162938328778\` passed. Windows job \`162938329599\` passed ATL and app build, with optional engine stages running at last inspection.
+- Build Examples #696: run \`52652305782\`, exact source HEAD \`983532d9a9038d14375aa85c586f26a91f149e7c\`, job \`162940278952\`: main build, portable, CUDA manifest, patch generator and ATL passed; classic Vulkan passed; transcribe.cpp Vulkan stage running.
+- Reliability #1050: run \`52652305772\`, exact source HEAD above; ASan/UBSan job \`162940279248\` passed. Windows job \`162940279678\` passed ATL, shaders and main app; optional Vulkan stages running.
+- Earlier failures and causes: Win32 rename buffer sizing/root-directory/NUL termination were corrected; the one cancellation assertion failure was caused by a double-escaped GGML test fixture, corrected in commit \`3025e7bbc3902bb61cfbf9b0c9e8ddeca18a2094\`. Subsequent ATL runs passed.
+
+### Do not lose this distinction
+
+External CUDA run #12 and its artifacts remain hosted and untouched: run \`52620524727\`; transcribe artifact \`18190250392\` SHA-256 \`92ca3165257d62d2ff352c3ec57973b2e4d41cd4580fe55a292409a64f746f16\`; classic artifact \`18189033563\` SHA-256 \`9c75ce6c2fcac51bb43606f107c91fba5324b8aa8fe1c9be1790baa78f9bd51f\`. No assets were downloaded. Physical RTX 3050 Ti CUDA inference remains pending for when the user can test; do not block GitHub work on it.
+
+**Next:** inspect final completion of Build Examples #696 and Reliability #1050, record exact final outcomes/artifact metadata, and then leave local GPU acceptance as the only user-dependent gate.
+
+---
+
 ## Model Manager publication diagnosis — 2026-12-30
 
 **Code checkpoint:** `345b80c5f3ad208428d67ea26d5bf84f3d1dddfe`

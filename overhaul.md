@@ -1,3 +1,66 @@
+## Model Manager lifecycle implementation checkpoint — 2026-12-30
+
+**Primary roadmap:** this file remains the source of truth.  
+**Authoritative branch:** \`test/reliability-patches\`  
+**Code HEAD at this checkpoint:** \`983532d9a9038d14375aa85c586f26a91f149e7c\`  
+**Milestone state:** Model Manager lifecycle implementation is integrated. Exact-HEAD Windows ATL tests, portable tests, and sanitizer tests have passed. The latest Build Examples and Reliability workflows are still completing optional Vulkan CLI/package stages; see the exact run/job status below. The user's local RTX 3050 Ti CUDA inference test remains a separate pending acceptance gate and does not block the GitHub-side Model Manager milestone.
+
+### Delivered implementation
+
+1. **Version-aware inventory.** Managed catalogue files use \`<model-id>-<full-sha256>.<bin|gguf>\`. Earlier 12-character filenames remain recognized for compatibility. A WTL-free \`WindowsModelStore::enumerateManagedRevisions\` routine now performs managed-directory validation and revision discovery; the Model Manager UI consumes that routine rather than owning the catalogue-revision scan. Inventory retains model ID, format, filename digest identity and path. Full-digest revisions expose all 64 SHA-256 characters; legacy entries are rehashed and checked against the complete digest before use.
+2. **Safe update lifecycle.** The UI's Update action selects a local candidate matching the pinned catalogue record. The store opens the source as a regular file, checks extension, model magic/format and catalogue size bounds, copies to a unique create-new temporary file, checks the full SHA-256, flushes it, then publishes with no-overwrite rename. Cancellation, verification failure or publication failure removes the staged file. Existing hash-named revisions are never overwritten or deleted by update; the prior working version remains available for rollback. An already-installed exact revision is recognized without duplication.
+3. **Verify-to-load integrity.** \`WindowsModelStore::openVerifiedModelForLoad\` opens and pins the managed directory and exact regular model file, rejects reparse points, verifies the expected full SHA-256 from the open file handle, and returns both handles. \`LoadModelDlg\` uses this shared helper and retains the handles until \`Whisper::loadModel\` returns, preventing write/delete/replacement of the verified path during the verification-to-use window. Failure and allocation-exception paths release both handles.
+4. **Removal and filesystem hardening.** Removal is constrained to the validated managed directory, opens the exact non-reparse regular file, verifies the expected digest (full digest or legacy prefix), rechecks the active path and deletes by handle. The active model cannot be removed; an open engine/model file handle also blocks deletion. Directory handles omit delete sharing so the validated directory cannot be renamed/replaced while operations are in flight.
+5. **Compatibility and integration.** Import still copies rather than moves the user's source, uses temporary-file cleanup and create-new publication, recognizes duplicate imports and preserves original files. Manual Browse remains available. Selection is returned to the model chooser only after successful verification; engine-specific \`.bin\`/\`.gguf\` validation remains in place. Model path and engine settings are persisted only after a successful model load. The three-engine product policy is unchanged: Built-in Whisper, classic whisper.cpp Vulkan and transcribe.cpp/GGUF Vulkan. No model weights or unrelated engines were added.
+
+### Key implementation commits
+
+- \`df5dce548d17a3876e766a414f54286e46d66537\` — publish verified model files by protected handle.
+- \`45d695cac31203ed9ec80cb6d4604e16b2c595ba\` — verify managed file identity before removal.
+- \`5d757381b5ba4d08d05b20978fedaa0f315b056f\` — preserve manual model-path loading behavior.
+- \`345b80c5f3ad208428d67ea26d5bf84f3d1dddfe\` — size variable rename buffer from the filename offset.
+- \`3824bbd3e5d07111e6bb3c1775b79ac66b22b91f\` — anchor absolute rename to the pinned directory handle.
+- \`4668a237e317a3dc1bcf56be67e00c9ed72b692c\` — terminate the absolute rename path buffer.
+- \`fe68d518ad8d1c942d86a1a3ad0b0b7e9cc1e496\` — exercise the shared verified-load protection helper in ATL.
+- \`0db3f7afc20f6bbd72640370471b30e19a7d966c\` — release protected handles on allocation failure.
+- \`28b352c29865b35809c137d99e3359df2518c7f9\` — extract and test version-aware managed revision inventory.
+- \`436690b4e7347d0c5577facf187c237032cc28e9\` — verify and load legacy managed revisions using the recovered full digest.
+- \`983532d9a9038d14375aa85c586f26a91f149e7c\` — clarify full-digest versus legacy-prefix identification in the UI.
+
+### Changed source and test files
+
+- \`Examples/WhisperDesktop/ModelCatalogue.h\`
+- \`Examples/WhisperDesktop/ModelManagerDlg.cpp\`, \`ModelManagerDlg.h\`
+- \`Examples/WhisperDesktop/WindowsModelStore.h\`, \`WindowsModelImporter.h\`
+- \`Examples/WhisperDesktop/LoadModelDlg.cpp\`, \`LoadModelDlg.h\`
+- \`Examples/WhisperDesktop/Resource.h\`, \`WhisperDesktop.rc\`
+- \`Tools/AtlModuleTests/AtlModuleTests.cpp\`
+- \`Tools/PortableTests/ManagementLayerTests.cpp\`
+
+### Validation evidence and current status
+
+- **Build Examples #695** — run \`52651716729\`, source \`436690b4e7347d0c5577facf187c237032cc28e9\`, Windows job \`162938328793\`: completed successfully. Main application, portable tests, CUDA runtime PE/manifest checks, patch-generator checks, ATL tests, classic whisper.cpp Vulkan build, transcribe.cpp GGUF Vulkan build, binary collection and release ZIP verification/upload all passed. Hosted artifacts (metadata only; none downloaded): \`WhisperDesktop-release-x64\` ID \`18199657701\` (39,870,915 bytes), \`WhisperDesktop-x64\` ID \`18200042019\` (39,724,632 bytes), \`main-x64\` ID \`18200506187\` (502,157 bytes).
+- **Reliability #1049** — run \`52651716696\`, source \`436690b4e7347d0c5577facf187c237032cc28e9\`: ASan/UBSan job \`162938328778\` completed successfully. Windows job \`162938329599\` passed exact-SHA checkout, patch reproduction, portable tests, ATL Model Manager tests, VAD/shader preparation, main application build and managed interop build; optional Vulkan CLI/package stages were still running at the last inspection.
+- **Build Examples #696** — run \`52652305782\`, source \`983532d9a9038d14375aa85c586f26a91f149e7c\`, Windows job \`162940278952\`: exact-SHA checkout, local-only Model Manager contract, main application build, portable tests, CUDA runtime PE/manifest tests, patch-generator tests and ATL Model Manager tests all passed. Classic whisper.cpp Vulkan build passed; transcribe.cpp GGUF Vulkan CLI build was still in progress at the last inspection.
+- **Reliability #1050** — run \`52652305772\`, source \`983532d9a9038d14375aa85c586f26a91f149e7c\`: ASan/UBSan job \`162940279248\` completed successfully. Windows job \`162940279678\` passed exact-SHA checkout, patch guard, portable tests, patch reproduction, serializer benchmark, DTW regressions, ATL Model Manager tests, VAD/shader preparation and main application build; optional Vulkan CLI stages were still in progress at the last inspection.
+- Earlier exact-revision ATL runs also passed on Build Examples #690/#691 and Reliability #1044/#1045/#1046/#1048. No Model Manager-specific ATL assertion remains failing.
+
+### Failures and root causes retained for the record
+
+- The first publication ATL runs exposed \`0x80070057\` from an incorrectly sized variable-tail \`FILE_RENAME_INFO\` buffer and unsupported non-null \`RootDirectory\` use in the Win32 rename call. The final implementation uses \`offsetof(FILE_RENAME_INFO, FileName) + pathBytes + sizeof(wchar_t)\`, \`RootDirectory = NULL\`, and an absolute destination obtained from the pinned managed-directory handle.
+- A later \`ERROR_INVALID_NAME\` publication failure was caused by the absolute UTF-16 destination buffer lacking backing space for a terminating NUL; the buffer now includes it while \`FileNameLength\` still excludes the terminator.
+- Reliability #1040 / Build Examples #686 failed only the newly added update-cancellation assertion. The test fixture had double-escaped its C++ hexadecimal magic bytes, so it wrote literal backslash characters rather than GGML magic. Commit \`3025e7bbc3902bb61cfbf9b0c9e8ddeca18a2094\` corrected the fixture to the same valid little-endian GGML bytes used by the existing passing fixture. Subsequent ATL runs passed. These were test-fixture failures, not a regression in the update cancellation path.
+
+### CUDA evidence preserved; local acceptance still pending
+
+External CUDA run #12 remains untouched: run \`52620524727\`, source \`932ffc81fbfcb6f9e60572a656b8cbac0b0ed383\`. transcribe.cpp CUDA job \`162850470355\` uploaded artifact ID \`18190250392\` (247,614,929 bytes, SHA-256 \`92ca3165257d62d2ff352c3ec57973b2e4d41cd4580fe55a292409a64f746f16\`). classic whisper.cpp CUDA job \`162850470778\` uploaded artifact ID \`18189033563\` (87,338,839 bytes, SHA-256 \`9c75ce6c2fcac51bb43606f107c91fba5324b8aa8fe1c9be1790baa78f9bd51f\`). No CUDA artifacts, model weights or other assets were downloaded to the user's machine. Hosted package validation does not prove physical RTX 3050 Ti inference; that local CUDA acceptance test remains pending until the user is ready.
+
+### Next checkpoint
+
+Finish inspecting Build Examples #696 and Reliability #1050 optional Vulkan CLI/package steps at the exact HEAD above. Record their final run/job conclusions and any artifact metadata without downloading artifacts. Then keep this section authoritative and leave the local RTX 3050 Ti inference gate open.
+
+---
+
 ## Model Manager publication diagnosis — 2026-12-30
 
 **Code checkpoint:** `345b80c5f3ad208428d67ea26d5bf84f3d1dddfe`

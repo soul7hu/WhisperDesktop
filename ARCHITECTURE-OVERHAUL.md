@@ -1,3 +1,25 @@
+## Model Manager architecture checkpoint — 2026-12-30
+
+**Branch/HEAD:** \`test/reliability-patches\` / \`983532d9a9038d14375aa85c586f26a91f149e7c\`
+
+The Model Manager is now integrated across catalogue policy, managed filesystem operations, WTL dialog lifecycle and model loading. Revision enumeration is implemented in the WTL-free \`WindowsModelStore::enumerateManagedRevisions\` helper and consumed by \`ModelManagerDlg::refreshInventory\`. Catalogue revisions are immutable full-SHA paths; legacy 12-character names remain recognized. The helper returns model ID, format, digest identity and path, and ATL tests cover two changed full-SHA revisions plus a legacy filename. Legacy files are rehashed to recover the full digest before loading.
+
+Update uses a unique create-new staging file, validates source regular-file identity, extension, GGML/GGUF magic, size bounds and full catalogue SHA-256, flushes, then publishes with a no-overwrite rename. Previous versions are not overwritten. Cancellation and failure clean the staging file and preserve prior versions. Duplicate current revisions are recognized. Import continues to copy the original, preserve duplicate recognition, use temporary-file cleanup and create-new publication.
+
+The load boundary now shares \`WindowsModelStore::openVerifiedModelForLoad\`: it pins the validated managed directory and exact non-reparse file, verifies the expected full SHA-256 from the file handle, and returns handles retained by \`LoadModelDlg\` until \`Whisper::loadModel\` returns. ATL verifies wrong-digest rejection, legacy-prefix-to-full-digest recovery, and replacement/removal blocking while the protected handles are open. Removal remains constrained to the managed directory and expected digest, and checks the active model path. Model chooser engine compatibility, successful-load-only settings persistence and manual Browse remain unchanged.
+
+**Architecture constraints preserved:** C++/WTL; exactly Built-in Whisper, classic whisper.cpp Vulkan and transcribe.cpp/GGUF Vulkan as first-class engines; no model weights bundled; no unrelated engine or manager added. Existing CUDA artifacts and their hosted validation evidence are preserved. Local RTX 3050 Ti inference remains a separate pending acceptance test.
+
+**Exact commits:** \`df5dce548d17a3876e766a414f54286e46d66537\` (publish by protected handle), \`45d695cac31203ed9ec80cb6d4604e16b2c595ba\` (digest-checked removal), \`5d757381b5ba4d08d05b20978fedaa0f315b056f\` (manual-path compatibility), \`345b80c5f3ad208428d67ea26d5bf84f3d1dddfe\` (rename buffer size), \`3824bbd3e5d07111e6bb3c1775b79ac66b22b91f\` (pinned directory rename), \`4668a237e317a3dc1bcf56be67e00c9ed72b692c\` (NUL-terminated rename path), \`fe68d518ad8d1c942d86a1a3ad0b0b7e9cc1e496\` (shared load-helper ATL test), \`0db3f7afc20f6bbd72640370471b30e19a7d966c\` (handle cleanup), \`28b352c29865b35809c137d99e3359df2518c7f9\` (tested revision inventory), \`436690b4e7347d0c5577facf187c237032cc28e9\` (legacy full-digest load test), \`983532d9a9038d14375aa85c586f26a91f149e7c\` (UI digest description).
+
+**Validation:** Build Examples #695 run \`52651716729\` / job \`162938328793\` completed successfully, including app, portable, CUDA manifest, ATL, both Vulkan engine builds and release ZIP verification. Reliability #1049 run \`52651716696\` ASan job \`162938328778\` passed; Windows job \`162938329599\` passed Model Manager ATL and app build, with optional engine packaging still running at last inspection. On exact HEAD \`983532d\`, Build Examples #696 run \`52652305782\` / job \`162940278952\` passed app, portable, CUDA manifest, patch-generator and ATL steps; classic Vulkan passed and transcribe.cpp Vulkan was running. Reliability #1050 run \`52652305772\` ASan job \`162940279248\` passed; Windows job \`162940279678\` passed ATL, shader and app build steps, with optional Vulkan builds running. Check live job status before closing this checkpoint.
+
+**Recorded failures:** early publication errors were traced to variable-tail rename-buffer sizing, unsupported non-null \`RootDirectory\`, and missing NUL backing space; these were corrected. One cancellation ATL assertion was a double-escaped C++ GGML test fixture, corrected in \`3025e7bbc3902bb61cfbf9b0c9e8ddeca18a2094\`; subsequent ATL runs passed.
+
+CUDA run #12 remains preserved: run \`52620524727\`; transcribe artifact \`18190250392\`, SHA-256 \`92ca3165257d62d2ff352c3ec57973b2e4d41cd4580fe55a292409a64f746f16\`; classic artifact \`18189033563\`, SHA-256 \`9c75ce6c2fcac51bb43606f107c91fba5324b8aa8fe1c9be1790baa78f9bd51f\`. No local downloads were made.
+
+---
+
 ## Model Manager publication diagnosis — 2026-12-30
 
 **Code checkpoint:** `345b80c5f3ad208428d67ea26d5bf84f3d1dddfe`

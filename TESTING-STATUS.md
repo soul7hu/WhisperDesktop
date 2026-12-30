@@ -1,3 +1,43 @@
+## Model Manager Windows validation status — 2026-12-30
+
+**Branch/HEAD:** \`test/reliability-patches\` / \`983532d9a9038d14375aa85c586f26a91f149e7c\`.
+
+| Validation | Exact evidence | Status at checkpoint |
+|---|---|---|
+| Model Manager ATL lifecycle suite | Build Examples #696 run \`52652305782\`, job \`162940278952\`, step 18 | Passed |
+| Main Windows application build | Build Examples #696, same job, step 14 | Passed |
+| Portable C++ regressions | Build Examples #696, step 15 | Passed |
+| CUDA runtime PE/manifest checks | Build Examples #696, step 16 | Passed |
+| Patch-generator regressions | Build Examples #696, step 17 | Passed |
+| Classic whisper.cpp Vulkan build | Build Examples #696, step 19 | Passed |
+| transcribe.cpp GGUF Vulkan build | Build Examples #696, step 20 | In progress at last inspection |
+| Reliability ASan/UBSan suite | Reliability #1050 run \`52652305772\`, job \`162940279248\` | Passed |
+| Reliability Windows ATL suite | Reliability #1050, job \`162940279678\`, step 15 | Passed |
+| Reliability Windows app build | Reliability #1050, same job, step 24 | Passed |
+| Reliability optional Vulkan CLI builds/package | Reliability #1050, steps 27–31 | In progress at last inspection |
+
+The ATL suite includes version-aware inventory for two full-SHA revisions and a legacy 12-character revision, legacy full-digest recovery and load, update success, invalid-hash failure with old-version retention, cancellation with temporary-file cleanup, duplicate import, active-model removal denial, wrong-digest removal denial, reparse-point rejection, and the shared verified-load helper's file replacement lock.
+
+### Earlier full successful package baseline
+
+Build Examples #695 run \`52651716729\`, source \`436690b4e7347d0c5577facf187c237032cc28e9\`, job \`162938328793\` completed successfully, including both Vulkan engine builds, binary collection and release ZIP verification. Hosted artifacts: \`WhisperDesktop-release-x64\` ID \`18199657701\` (39,870,915 bytes), \`WhisperDesktop-x64\` ID \`18200042019\` (39,724,632 bytes), \`main-x64\` ID \`18200506187\` (502,157 bytes). No artifact was downloaded.
+
+Reliability #1049 run \`52651716696\` had ASan/UBSan job \`162938328778\` pass; its Windows job \`162938329599\` passed ATL and app build, with optional transcribe.cpp CLI packaging still running at last inspection.
+
+### Failure history / root causes
+
+- Early ATL publication failures with \`0x80070057\` were traced to the variable-tail \`FILE_RENAME_INFO\` buffer sizing and use of a non-null \`RootDirectory\`. The helper now uses offset-based allocation, a null root directory and the pinned directory's absolute final path.
+- \`ERROR_INVALID_NAME\` was traced to missing NUL backing storage for the UTF-16 rename destination; the buffer now includes the terminator while the recorded filename byte length excludes it.
+- Reliability #1040 / Build Examples #686 failed the cancellation assertion because the test fixture double-escaped C++ hexadecimal bytes. Commit \`3025e7bbc3902bb61cfbf9b0c9e8ddeca18a2094\` corrected the fixture to valid GGML magic; subsequent ATL runs passed. No production cancellation defect remained.
+
+### CUDA and local testing separation
+
+External CUDA run #12 is preserved: run \`52620524727\`; transcribe job \`162850470355\`, artifact \`18190250392\`, 247,614,929 bytes, SHA-256 \`92ca3165257d62d2ff352c3ec57973b2e4d41cd4580fe55a292409a64f746f16\`; classic job \`162850470778\`, artifact \`18189033563\`, 87,338,839 bytes, SHA-256 \`9c75ce6c2fcac51bb43606f107c91fba5324b8aa8fe1c9be1790baa78f9bd51f\`. Hosted build/package success does not prove real RTX 3050 Ti CUDA inference. The user will perform that local test later; no downloads were made.
+
+**Next:** refresh Build Examples #696 and Reliability #1050 until their remaining optional engine/package steps finish, capture final job conclusions and artifact metadata, then update this status without closing the pending local GPU acceptance gate.
+
+---
+
 ## Model Manager publication diagnosis — 2026-12-30
 
 **Code checkpoint:** `345b80c5f3ad208428d67ea26d5bf84f3d1dddfe`
