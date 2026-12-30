@@ -191,7 +191,6 @@ const Call call = record( invocation );
 		EngineJobResult engine{};
 		IntegrationEngineServices::Events engineObserver;
 		IntegrationExecutionEvents events;
-		IntegrationExecutionEvents finalEvents;
 		JobCoordinator* coordinator = nullptr;
 		std::uint64_t jobId = 0;
 		std::unique_ptr<EngineExecutionContext> context;
@@ -279,7 +278,8 @@ const Call call = record( invocation );
 		result.runner.transcriptPublished = runnerResult.transcriptPublished;
 		result.runner.auditWarning = runnerResult.auditWarning;
 		result.releaseBeforeReturn = result.releaseCalls == 1;
-		result.finalEvents = result.events;
+		// Capture callback observations before release destroys the borrowed
+		// context. This result owns an independent copy for post-run checks.
 		if( !isTerminal( result.state ) )
 		{
 			const auto terminal = result.coordinator->snapshot( result.jobId );

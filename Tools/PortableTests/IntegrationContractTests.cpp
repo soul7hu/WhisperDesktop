@@ -50,9 +50,9 @@ static void testEngineIntegrationMatrix()
 		CHECK( result.publishCalls == 1 && result.auditCalls == 1 && result.commitCalls == 1 );
 		CHECK( result.releaseCalls == 1 && result.releaseBeforeReturn && result.releasedAsPublished );
 		CHECK( !result.replaceRequested && result.state == JobState::Completed );
-		CHECK( result.finalEvents.segments == 1 && result.finalEvents.lastSegments == 2 );
-		CHECK( result.finalEvents.progressNotifications == 2 && result.finalEvents.lastProgress == 0.75 );
-		CHECK( result.finalEvents.stageJobId == job.id );
+		CHECK( result.events.segments == 1 && result.events.lastSegments == 2 );
+		CHECK( result.events.progressNotifications == 2 && result.events.lastProgress == 0.75 );
+		CHECK( result.events.stageJobId == job.id );
 
 		// Malformed or empty engine output never becomes a published transcript.
 		for( const IntegrationOutcome outcome : { IntegrationOutcome::MalformedOutput,
@@ -93,7 +93,7 @@ static void testEngineIntegrationMatrix()
 		CHECK( stopped.engine.cancelled && stopped.state == JobState::Stopped );
 		CHECK( stopped.commitCalls == 0 && stopped.publishCalls == 0 && stopped.auditCalls == 0 );
 		CHECK( stopped.releaseCalls == 1 && !stopped.releasedAsPublished );
-		CHECK( stopped.finalEvents.segments == 1 && stopped.finalEvents.progressNotifications == 1 );
+		CHECK( stopped.events.segments == 1 && stopped.events.progressNotifications == 1 );
 
 		// Publication failure never turns into success or publishes the audit.
 		JobCoordinator collisionCoordinator;
