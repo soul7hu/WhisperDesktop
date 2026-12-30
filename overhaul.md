@@ -1,3 +1,32 @@
+## Model Manager validation checkpoint — 2026-12-30
+
+**Authoritative branch:** `test/reliability-patches`
+**Current code checkpoint:** `dcaca452d6c911157cf94391a5e5f1596843f7b2`
+**Current milestone state:** integrated implementation is pushed; Windows ATL runtime validation is still failing and remains open. Do not mark this milestone complete yet.
+
+### Additional implementation refinements since the previous checkpoint
+
+- `45d695cac31203ed9ec80cb6d4604e16b2c595ba` — managed removal now hashes the exact opened file handle against the expected catalogue/import digest (full SHA-256, or the legacy stored 12-hex prefix) before deletion; a mismatched replacement is refused. Added the wrong-digest removal regression.
+- `5d757381b5ba4d08d05b20978fedaa0f315b056f` — preserved the original manual model-browse path behavior. Strict no-reparse, digest-checked file and directory handle retention applies to Model Manager selections; manually browsed paths continue through the established CAtlFile path-resolution flow.
+- `9f2ad9b0a835f44574ec2a4368358cee21bf0305` — granted `FILE_ADD_FILE` access to the protected managed-directory handle for handle-based atomic publication.
+- `dcaca452d6c911157cf94391a5e5f1596843f7b2` — added temporary ATL diagnostic output for the importer and first catalogue-install HRESULTs so the remaining publication failure can be identified from hosted logs.
+
+### Hosted validation evidence and failures
+
+- Build Examples #674 (`52641048137`, source `314e9743`) completed the Windows application build, portable C++ regression tests, CUDA runtime PE/manifest tests and patch-generator regression tests, then failed the ATL module test. The ATL test reported 17 assertions across importer and catalogue update publication.
+- Reliability #1027 (`52641048142`, source `314e9743`) also failed at the ATL module test.
+- Build Examples #675 (`52641402805`, source `161e8a11`) and #676 (`52641629972`, source `45d695ca`) reached the ATL module tests and failed the same handle-publication assertions. Build Examples #676's main app and portable test stages passed.
+- Reliability #1029 (`52641402753`), #1030 (`52641629960`) and #1031 (`52641778685`) failed at the Windows ATL test. Their corresponding sanitizer jobs passed.
+- Build Examples #678 (`52641876346`, source `9f2ad9b0`) passed the Windows app build, portable C++ tests, CUDA runtime PE/manifest tests and patch-generator regression tests, but the ATL module test still reported 18 assertions. Reliability #1032 (`52641876337`) passed its ASan/UBSan job and failed its Windows ATL job with the same 18 assertions.
+- The failures are localized to `WindowsModelImporter::importFileToDirectory` and `WindowsModelStore::installCatalogueRevisionFromFileToDirectory` publication. The attempted `FILE_ADD_FILE` access correction did not resolve them. The precise HRESULT was not yet emitted by the earlier test runs.
+- Current diagnostic runs: Build Examples #679 (`52642531598`) and Reliability #1033 (`52642531599`), source `dcaca452`. The ATL test now prints the import and first-install HRESULTs on failure. These runs were in progress at this checkpoint.
+
+### Next action
+
+Read the HRESULT diagnostics from #679/#1033, correct the handle-based rename/publication implementation (do not weaken create-new/no-overwrite semantics or revert to an unprotected path race), then rerun Build Examples and Reliability on the new cumulative head. Inspect the Windows ATL job and logs, and keep the local RTX 3050 Ti CUDA inference acceptance explicitly pending. No model or CUDA artifacts have been downloaded to the user's PC; the existing CUDA artifacts and run #12 evidence remain untouched.
+
+---
+
 ## Model Manager lifecycle implementation — 2026-12-29 (hosted validation in progress)
 
 **Authoritative branch:** `test/reliability-patches`
