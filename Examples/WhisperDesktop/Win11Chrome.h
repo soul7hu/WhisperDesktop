@@ -40,7 +40,7 @@ namespace WhisperDesktop
 			if( uxtheme )
 			{
 				using AllowDarkModeForWindowFn = BOOL( WINAPI* )( HWND );
-				auto allowDarkModeForWindow = reinterpret_cast<AllowDarkModeForWindowFn>( GetProcAddress( uxtheme, MAKEINTRESOURCEW( 135 ) ) );
+				auto allowDarkModeForWindow = reinterpret_cast<AllowDarkModeForWindowFn>( GetProcAddress( uxtheme, MAKEINTRESOURCEA( 135 ) ) );
 				if( allowDarkModeForWindow )
 					allowDarkModeForWindow( hWnd );
 				FreeLibrary( uxtheme );
