@@ -5438,6 +5438,10 @@ void testModelManagerFileSafety( const TempDirectory& temp )
 
 	const auto firstRevision = WindowsModelStore::installCatalogueRevisionFromFileToDirectory(
 		smallRecord, modelPath, temp.path, CancellationToken() );
+	if( FAILED(imported.error) || FAILED(firstRevision.error) )
+		std::printf("Model Manager diagnostics: import status=%u hr=0x%08lX; first revision status=%u hr=0x%08lX\\n",
+			static_cast<unsigned>(imported.status), static_cast<unsigned long>(imported.error),
+			static_cast<unsigned>(firstRevision.status), static_cast<unsigned long>(firstRevision.error));
 	CHECK( firstRevision.status == WindowsModelStore::InstallStatus::Installed );
 	std::wstring wideHandleDigest;
 	CHECK( WindowsModelStore::toWideUtf8(handleDigest, wideHandleDigest) );
