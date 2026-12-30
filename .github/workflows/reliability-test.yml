@@ -66,6 +66,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Integration contract tests did not compile' }
           ./integration-tests.exe
           if ($LASTEXITCODE -ne 0) { throw 'Integration contract tests failed' }
+          g++ -std=c++17 -O2 Tools/PortableTests/IntegrationContractTests.cpp -o integration-tests.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Integration contract tests did not compile' }
+          ./integration-tests.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Integration contract tests failed' }
       - name: Set up .NET SDK
         uses: actions/setup-dotnet@v4
         with:
@@ -2422,6 +2426,46 @@ jobs:
                 (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash) { throw "Patch 158 replay differs from branch source: $relative" }
           }
           Write-Host "Applied and verified Patch 158: $($patch158Paths.Count) paths; Model Manager is local-only and local verification remains intact."
+          # Patch 159 adds the portable cross-engine integration contract harness.
+          $patch159Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\159-integration-lifecycle-contracts.patch'
+          if (-not (Test-Path -LiteralPath $patch159Manifest -PathType Leaf)) { throw "Missing Patch 159 manifest: $patch159Manifest" }
+          $patch159ManifestPaths = @(Get-Content -LiteralPath $patch159Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch159Paths = @($patch159ManifestPaths | Sort-Object -Unique)
+          if ($patch159ManifestPaths.Count -ne $patch159Paths.Count -or $patch159Paths.Count -eq 0) { throw 'Patch 159 manifest is empty or contains duplicate paths.' }
+          $generatedPatch159 = Join-Path $env:RUNNER_TEMP 'patch159-generated.patch'
+          $generationReport159 = Join-Path $evidenceDir 'patch159-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch159Manifest --output $generatedPatch159 --report $generationReport159
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 159 from the exact post-Patch-158 worktree.' }
+          git apply --ignore-whitespace --check $generatedPatch159; if ($LASTEXITCODE -ne 0) { throw 'Patch 159 does not apply to the clean post-Patch-158 tree.' }
+          git apply --ignore-whitespace $generatedPatch159; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 159.' }
+          foreach ($relative in $patch159Paths) {
+            if ((Get-FileHash -LiteralPath (Join-Path $buildDir $relative) -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath (Join-Path $env:GITHUB_WORKSPACE $relative) -Algorithm SHA256).Hash) { throw "Patch 159 replay differs from branch source: $relative" }
+          }
+          Write-Host "Applied and verified Patch 159: $($patch159Paths.Count) paths; portable integration harness is present in the replayed source."
+
+          # Patch 159 adds the portable cross-engine integration contract harness.
+          $patch159Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\159-integration-lifecycle-contracts.patch'
+          if (-not (Test-Path -LiteralPath $patch159Manifest -PathType Leaf)) { throw "Missing Patch 159 manifest: $patch159Manifest" }
+          $patch159ManifestPaths = @(Get-Content -LiteralPath $patch159Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch159Paths = @($patch159ManifestPaths | Sort-Object -Unique)
+          if ($patch159ManifestPaths.Count -ne $patch159Paths.Count -or $patch159Paths.Count -eq 0) { throw 'Patch 159 manifest is empty or contains duplicate paths.' }
+          $generatedPatch159 = Join-Path $env:RUNNER_TEMP 'patch159-generated.patch'
+          $generationReport159 = Join-Path $evidenceDir 'patch159-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch159Manifest --output $generatedPatch159 --report $generationReport159
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 159 from the exact post-Patch-158 worktree.' }
+          git apply --ignore-whitespace --check $generatedPatch159; if ($LASTEXITCODE -ne 0) { throw 'Patch 159 does not apply to the clean post-Patch-158 tree.' }
+          git apply --ignore-whitespace $generatedPatch159; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 159.' }
+          foreach ($relative in $patch159Paths) {
+            if ((Get-FileHash -LiteralPath (Join-Path $buildDir $relative) -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath (Join-Path $env:GITHUB_WORKSPACE $relative) -Algorithm SHA256).Hash) { throw "Patch 159 replay differs from branch source: $relative" }
+          }
+          Write-Host "Applied and verified Patch 159: $($patch159Paths.Count) paths; portable integration harness is present in the replayed source."
+
 
 
           # section's raw-data boundary into an overlay or following section.
