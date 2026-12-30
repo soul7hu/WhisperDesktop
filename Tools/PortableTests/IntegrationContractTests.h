@@ -15,12 +15,12 @@
 #ifdef _WIN32
 #include <winerror.h>
 #else
-constexpr std::int32_t E_NOTIMPL = -2147467263;
-constexpr std::int32_t E_ABORT = -2147467259;
-constexpr std::int32_t E_UNEXPECTED = -2147418113;
-constexpr std::int32_t E_ACCESSDENIED = -2147024891;
-constexpr std::int32_t E_INVALIDARG = -2147024809;
-constexpr std::int32_t E_FAIL = -2147467259;
+constexpr std::int32_t E_NOTIMPL = static_cast<std::int32_t>( 0x80004001u );
+constexpr std::int32_t E_ABORT = static_cast<std::int32_t>( 0x80004004u );
+constexpr std::int32_t E_UNEXPECTED = static_cast<std::int32_t>( 0x8000FFFFu );
+constexpr std::int32_t E_ACCESSDENIED = static_cast<std::int32_t>( 0x80070005u );
+constexpr std::int32_t E_INVALIDARG = static_cast<std::int32_t>( 0x80070057u );
+constexpr std::int32_t E_FAIL = static_cast<std::int32_t>( 0x80004005u );
 #endif
 
 namespace WhisperDesktop
