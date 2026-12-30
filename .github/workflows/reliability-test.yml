@@ -66,6 +66,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Integration contract tests did not compile' }
           ./integration-tests.exe
           if ($LASTEXITCODE -ne 0) { throw 'Integration contract tests failed' }
+          g++ -std=c++17 -O2 -ITools/PortableTests/GgmlStub Tools/PortableTests/GgmlDequantTests.cpp -o ggml-dequant-tests.exe
+          if ($LASTEXITCODE -ne 0) { throw 'GGML dequant tests did not compile' }
+          ./ggml-dequant-tests.exe
+          if ($LASTEXITCODE -ne 0) { throw 'GGML dequant tests failed' }
       - name: Set up .NET SDK
         uses: actions/setup-dotnet@v4
         with:
@@ -2445,6 +2449,27 @@ jobs:
           }
           Write-Host "Applied and verified Patch 159: $($patch159Paths.Count) paths; portable integration harness is present in the replayed source."
 
+          # Patch 160 adds the ggml dequant known-answer tests and their PCH stub.
+          # (Exactly one copy of this block must remain.)
+          $patch160Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\160-ggml-dequant-known-answers.patch'
+          if (-not (Test-Path -LiteralPath $patch160Manifest -PathType Leaf)) { throw "Missing Patch 160 manifest: $patch160Manifest" }
+          $patch160ManifestPaths = @(Get-Content -LiteralPath $patch160Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch160Paths = @($patch160ManifestPaths | Sort-Object -Unique)
+          if ($patch160ManifestPaths.Count -ne $patch160Paths.Count -or $patch160Paths.Count -eq 0) { throw 'Patch 160 manifest is empty or contains duplicate paths.' }
+          $generatedPatch160 = Join-Path $env:RUNNER_TEMP 'patch160-generated.patch'
+          $generationReport160 = Join-Path $evidenceDir 'patch160-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch160Manifest --output $generatedPatch160 --report $generationReport160
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 160 from the exact post-Patch-159 worktree.' }
+          git apply --ignore-whitespace --check $generatedPatch160; if ($LASTEXITCODE -ne 0) { throw 'Patch 160 does not apply to the clean post-Patch-159 tree.' }
+          git apply --ignore-whitespace $generatedPatch160; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 160.' }
+          foreach ($relative in $patch160Paths) {
+            if ((Get-FileHash -LiteralPath (Join-Path $buildDir $relative) -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath (Join-Path $env:GITHUB_WORKSPACE $relative) -Algorithm SHA256).Hash) { throw "Patch 160 replay differs from branch source: $relative" }
+          }
+          Write-Host "Applied and verified Patch 160: $($patch160Paths.Count) paths; ggml dequant tests are present in the replayed source."
+
           # section's raw-data boundary into an overlay or following section.
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaNativeBundleContract.ps1')
@@ -3371,6 +3396,15 @@ jobs:
           ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: ./integration-tests
+
+      - name: Compile ggml dequant tests with sanitizers
+        run: g++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -ITools/PortableTests/GgmlStub Tools/PortableTests/GgmlDequantTests.cpp -o ggml-dequant-tests
+
+      - name: Run sanitized ggml dequant tests
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ./ggml-dequant-tests
 
       - name: Run sanitized engine manifest tests
         env:

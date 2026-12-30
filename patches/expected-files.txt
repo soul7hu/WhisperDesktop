@@ -158,6 +158,8 @@ Tools/HeadlessCancellationSmokeTest.ps1
 Tools/HeadlessSmokeTest.ps1
 Tools/PortableTests/AudioVerifyTests.h
 Tools/PortableTests/EngineManifestTests.cpp
+Tools/PortableTests/GgmlDequantTests.cpp
+Tools/PortableTests/GgmlStub/stdafx.h
 Tools/PortableTests/IntegrationContractTests.cpp
 Tools/PortableTests/IntegrationContractTests.h
 Tools/PortableTests/ManagementLayerTests.cpp
