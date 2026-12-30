@@ -259,7 +259,7 @@ void ModelManagerDlg::updateDetails()
 		makeUtf16(modelId, local->modelId.c_str());
 		const wchar_t* format = local->format == WhisperDesktop::ModelCatalogue::FileFormat::Gguf ? L"GGUF" : L"GGML";
 		if( local->managedRevision )
-			details.Format(L"Previous managed catalogue revision\nModel ID: %s\nFormat: %s\nStored SHA-256 prefix: %s\n\nThe complete file hash and format are checked before use. The previous version is retained for rollback; publisher authenticity is not inferred from its filename.",
+			details.Format(L"Previous managed catalogue revision\nModel ID: %s\nFormat: %s\nSHA-256 in managed filename: %s\n\nFull-digest revisions are identified by their complete SHA-256. Legacy 12-character names are rehashed and checked against the full digest before use. The previous version is retained for rollback; publisher authenticity is not inferred from its filename.",
 				modelId.GetString(), format, digest.GetString());
 		else
 			details.Format(L"%s\nFormat: %s\nSHA-256: %s\n\nImported local copy. Digest is rechecked before use; publisher identity and engine compatibility are not authenticated.",
