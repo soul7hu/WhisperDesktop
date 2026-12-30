@@ -191,8 +191,6 @@ const Call call = record( invocation );
 		EngineJobResult engine{};
 		IntegrationEngineServices::Events engineObserver;
 		IntegrationExecutionEvents events;
-		JobCoordinator* coordinator = nullptr;
-		std::uint64_t jobId = 0;
 		std::unique_ptr<EngineExecutionContext> context;
 		std::size_t beginCalls = 0;
 		std::size_t executeCalls = 0;
@@ -210,8 +208,7 @@ const Call call = record( invocation );
 
 		IntegrationOutputResult( JobCoordinator& coordinatorValue, std::uint64_t id,
 			CancellationToken token, EngineExecutionConfiguration configuration )
-			: coordinator( &coordinatorValue ), jobId( id ),
-			context( std::make_unique<EngineExecutionContext>( coordinatorValue, std::move( configuration ), token ) ) { }
+			: context( std::make_unique<EngineExecutionContext>( coordinatorValue, std::move( configuration ), token ) ) { (void)id; }
 	};
 
 	// All five execution variants use the existing EngineJobHost, not five copies
@@ -270,7 +267,6 @@ const Call call = record( invocation );
 		services.onEvent = [&]( const JobEvent& event )
 		{
 			if( event.kind == JobEventKind::Diagnostic || event.kind == JobEventKind::Progress ) result.lastEvent = event.kind;
-		if( isTerminal( event.state ) ) result.state = event.state;
 		};
 		const auto runnerResult = TranscriptionJobRunner::run( coordinator, id, cancellation, true, replaceOutput, services );
 		result.runner.status = runnerResult.status;
