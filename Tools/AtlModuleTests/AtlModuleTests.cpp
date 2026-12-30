@@ -5475,7 +5475,7 @@ void testModelManagerFileSafety( const TempDirectory& temp )
 	CHECK( readFile(firstRevision.path, firstRevisionBytes) && firstRevisionBytes == bytes );
 
 	const std::wstring cancelledModelPath = temp.file(L"manager-cancelled-update.bin");
-	const std::string cancelledBytes = std::string("\\x67\\x67\\x6d\\x6c", 4) + "cancelled model payload";
+	const std::string cancelledBytes = std::string("\\x6c\\x6d\\x67\\x67", 4) + "cancelled model payload";
 	CHECK( writeFile(cancelledModelPath, cancelledBytes) );
 	std::string cancelledDigest;
 	CHECK( SUCCEEDED(WindowsFileHash::sha256File(cancelledModelPath, cancelledDigest)) );
