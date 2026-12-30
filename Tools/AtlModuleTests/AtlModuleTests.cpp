@@ -5474,10 +5474,21 @@ void testModelManagerFileSafety( const TempDirectory& temp )
 	CHECK( failedUpdate.status == WindowsModelStore::InstallStatus::Failed );
 	CHECK( readFile(firstRevision.path, firstRevisionBytes) && firstRevisionBytes == bytes );
 
+	const std::wstring cancelledModelPath = temp.file(L"manager-cancelled-update.bin");
+	const std::string cancelledBytes = std::string("\\x6c\\x6d\\x67\\x67", 4) + "cancelled model payload";
+	CHECK( writeFile(cancelledModelPath, cancelledBytes) );
+	std::string cancelledDigest;
+	CHECK( SUCCEEDED(WindowsFileHash::sha256File(cancelledModelPath, cancelledDigest)) );
+	ModelCatalogue::Record cancelledRecord = smallRecord;
+	cancelledRecord.sha256 = cancelledDigest.c_str();
 	const auto cancelledUpdate = WindowsModelStore::installCatalogueRevisionFromFileToDirectory(
-		smallRecord, modelPath, temp.path, CancellationToken(),
+		cancelledRecord, cancelledModelPath, temp.path, CancellationToken(),
 		[]( std::uint64_t, std::uint64_t, bool, void* ) noexcept { return false; } );
 	CHECK( cancelledUpdate.status == WindowsModelStore::InstallStatus::Cancelled );
+	std::wstring cancelledLeaf;
+	CHECK( WindowsModelStore::toWideUtf8(ModelCatalogue::managedFileName(cancelledRecord), cancelledLeaf) );
+	const std::wstring cancelledTarget = temp.path + L"\\" + cancelledLeaf;
+	CHECK( GetFileAttributesW(cancelledTarget.c_str()) == INVALID_FILE_ATTRIBUTES );
 	CHECK( readFile(firstRevision.path, firstRevisionBytes) && firstRevisionBytes == bytes );
 	std::wstring updatePartPattern = temp.path + L"\\model-update-*.part";
 	WIN32_FIND_DATAW updatePartData{};
