@@ -172,8 +172,10 @@ namespace WhisperDesktop::WindowsModelStore
 			return hr;
 		}
 		LARGE_INTEGER size{};
-		if( !GetFileSizeEx(fileHandle, &size) || size.QuadPart < 4 )
-			hr = HRESULT_FROM_WIN32(GetLastError() == ERROR_SUCCESS ? ERROR_BAD_FORMAT : GetLastError());
+		if( !GetFileSizeEx(fileHandle, &size) )
+			hr = lastError();
+		else if( size.QuadPart < 4 )
+			hr = HRESULT_FROM_WIN32(ERROR_BAD_FORMAT);
 		else
 		{
 			bytes = static_cast<std::uint64_t>(size.QuadPart);
