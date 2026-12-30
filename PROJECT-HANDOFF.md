@@ -28,6 +28,7 @@ Artifact digests below are GitHub's reported artifact digests, not a locally rec
 ### Reconciliation progress and limits
 
 - Read the roadmap and current implementation/tests; checked the live upstream and working branch, their ancestry, and the latest Windows/ASan results.
+- Follow-up closure commit `964dee3` replaced the stale live roadmap state, completed the Model Manager architecture note, and made the first handoff explicitly mandatory. All four handoffs were checked and the documentation commit was pushed normally; the final documentation follow-up records this evidence. No source, artifact or local GPU acceptance state changed.
 - Verified the completed final job steps and artifact metadata above. Log-content endpoints returned an `EOF` error during this continuation. Therefore successful test/build steps are confirmed by the GitHub job API, but fresh log-text extraction was not possible. No new assertion count is claimed. Earlier ATL log diagnostics and root causes remain recorded below.
 - No new CI failure was found in the latest source's Build Examples #696 or Reliability #1050. No new source fix, build or test rerun was required for this documentation-only reconciliation.
 - Previous failures and their corrections (rename-buffer sizing/root-directory use/NUL termination, and the double-escaped GGML cancellation fixture) remain preserved in the historical sections below.

@@ -36,7 +36,7 @@
 
 **Still pending:** user-controlled interactive Windows acceptance, broader original-overhaul gates, and real classic `.bin` / transcribe.cpp GGUF inference on the RTX 3050 Ti, including output correctness, cancellation/errors and no silent fallback. Keep these open without blocking later authorized GitHub-side work.
 
-**Next step for this increment:** documentation reconciliation, commit and normal push on `arena/fd66756b-whisperdesktop` with `[skip ci]`. Later source changes must validate their exact new revision before claiming completion. Never force-push, directly update the upstream branch or wait for local GPU testing to continue useful hosted work.
+**Completion of this documentation increment:** commit `964dee3e3f15bf676bdfb2b34ac8983f46176fb7` is the roadmap and architecture closure commit, marked `[skip ci]`, committed and normally pushed on `arena/fd66756b-whisperdesktop` in this turn. The final handoff commit records that push; no new source or workflow run is implied. Later source changes must validate their exact new revision before claiming completion. Never force-push, directly update the upstream branch or wait for local GPU testing to continue useful hosted work.
 
 ---
 ## Latest handoff reconciliation — 2026-12-30 (Model Manager hosted validation complete)
