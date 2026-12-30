@@ -2636,8 +2636,14 @@ jobs:
             $unexpectedInManifest | ForEach-Object { Write-Host "  unexpected: $_" }
           }
           if ($missingFromPatches.Count -gt 0) {
-            Write-Host 'Manifest entries not changed by the applied patch set:'
-            $missingFromPatches | ForEach-Object { Write-Host "  missing: $_" }
+            # Informational only. The patch set applies with --ignore-whitespace,
+            # so a manifest entry whose only difference from the base is line
+            # endings (e.g. WhisperNet/API/eLanguage.cs) is a no-op during replay
+            # and never appears in $touched. The normalized content comparison
+            # below already proves such entries are reproduced, so a missing blob
+            # touch is not by itself a reproduction failure.
+            Write-Host 'Manifest entries not blob-changed by the applied patch set (informational):'
+            $missingFromPatches | ForEach-Object { Write-Host "  unchanged: $_" }
           }
           if ($unexpectedPatchFiles.Count -gt 0) {
             Write-Host 'Applied source changes missing from the manifest:'
@@ -2667,9 +2673,11 @@ jobs:
               }
             }
           }
+          # $missingFromPatches is intentionally not a failure condition: see the
+          # informational note above. Reproduction is enforced by $contentMismatches
+          # (normalized content + existence) for every manifest entry.
           if ($missingFromManifest.Count -gt 0 -or $unexpectedInManifest.Count -gt 0 -or
-              $missingFromPatches.Count -gt 0 -or $unexpectedPatchFiles.Count -gt 0 -or
-              $contentMismatches.Count -gt 0) {
+              $unexpectedPatchFiles.Count -gt 0 -or $contentMismatches.Count -gt 0) {
             throw 'The patch set does not reproduce the PR source tree.'
           }
           Write-Host "Verified normalized source contents for all $($manifest.Count) patched files."
