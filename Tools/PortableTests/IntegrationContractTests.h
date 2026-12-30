@@ -12,12 +12,15 @@
 #include <new>
 #include <string>
 #include <utility>
+namespace WhisperDesktop
+{
 constexpr std::int32_t IntegrationNotImplemented = static_cast<std::int32_t>( 0x80004001u );
 constexpr std::int32_t IntegrationAborted = static_cast<std::int32_t>( 0x80004004u );
 constexpr std::int32_t IntegrationUnexpected = static_cast<std::int32_t>( 0x8000FFFFu );
 constexpr std::int32_t IntegrationAccessDenied = static_cast<std::int32_t>( 0x80070005u );
 constexpr std::int32_t IntegrationInvalidArgument = static_cast<std::int32_t>( 0x80070057u );
 constexpr std::int32_t IntegrationFailure = static_cast<std::int32_t>( 0x80004005u );
+}
 
 
 namespace WhisperDesktop
