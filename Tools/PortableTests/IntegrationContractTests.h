@@ -15,12 +15,12 @@
 #ifdef _WIN32
 #include <winerror.h>
 #else
-constexpr std::int32_t E_NOTIMPL = static_cast<std::int32_t>( 0x80004001u );
-constexpr std::int32_t E_ABORT = static_cast<std::int32_t>( 0x80004004u );
-constexpr std::int32_t E_UNEXPECTED = static_cast<std::int32_t>( 0x8000FFFFu );
-constexpr std::int32_t E_ACCESSDENIED = static_cast<std::int32_t>( 0x80070005u );
-constexpr std::int32_t E_INVALIDARG = static_cast<std::int32_t>( 0x80070057u );
-constexpr std::int32_t E_FAIL = static_cast<std::int32_t>( 0x80004005u );
+constexpr std::int32_t IntegrationNotImplemented = static_cast<std::int32_t>( 0x80004001u );
+constexpr std::int32_t IntegrationAborted = static_cast<std::int32_t>( 0x80004004u );
+constexpr std::int32_t IntegrationUnexpected = static_cast<std::int32_t>( 0x8000FFFFu );
+constexpr std::int32_t IntegrationAccessDenied = static_cast<std::int32_t>( 0x80070005u );
+constexpr std::int32_t IntegrationInvalidArgument = static_cast<std::int32_t>( 0x80070057u );
+constexpr std::int32_t IntegrationFailure = static_cast<std::int32_t>( 0x80004005u );
 #endif
 
 namespace WhisperDesktop
@@ -140,7 +140,7 @@ namespace WhisperDesktop
 		}
 		std::int32_t run( const EngineInvocation& invocation ) noexcept
 		{
-			if( invocation.plan.selected != contract.kind ) return E_NOTIMPL;
+			if( invocation.plan.selected != contract.kind ) return IntegrationNotImplemented;
 const Call call = record( invocation );
 			if( contract.kind == EngineKind::BuiltinWhisper ) builtin = call;
 			else if( contract.kind == EngineKind::WhisperCppVulkan || contract.kind == EngineKind::TranscribeCppVulkan ) vulkan = call;
@@ -160,12 +160,12 @@ const Call call = record( invocation );
 			if( outcome == IntegrationOutcome::NonzeroExit )
 			{
 				failureDiagnostic = "injected engine process failure";
-				return static_cast<std::int32_t>( E_ABORT );
+				return static_cast<std::int32_t>( IntegrationAborted );
 			}
 			if( outcome == IntegrationOutcome::MalformedOutput || outcome == IntegrationOutcome::EmptyOutput )
 			{
 				failureDiagnostic = "injected unusable engine output";
-				return static_cast<std::int32_t>( E_UNEXPECTED );
+				return static_cast<std::int32_t>( IntegrationUnexpected );
 			}
 			if( outcome == IntegrationOutcome::Unsupported ) return 1;
 			eventSink->onProgress( 0.75 );
@@ -243,13 +243,13 @@ const Call call = record( invocation );
 		{
 			// The engine host is a borrowed service inside this commit boundary;
 			// its execution context must not be closed independently by the host.
-			if( !result.context->mayPublishOutput() || replace != replaceOutput ) return E_UNEXPECTED;
+			if( !result.context->mayPublishOutput() || replace != replaceOutput ) return IntegrationUnexpected;
 			++result.publishCalls; result.replaceRequested = replace; return publicationCode;
 		};
 		services.publishAudit = [&]
 		{
 			if( !result.context->mayPublishOutput() || result.publishCalls != 1 || publicationCode < 0 )
-				return E_UNEXPECTED;
+				return IntegrationUnexpected;
 			++result.auditCalls; return result.auditCode;
 		};
 		services.onCommitBoundary = [&]

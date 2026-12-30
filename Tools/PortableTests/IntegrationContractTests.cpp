@@ -85,7 +85,7 @@ static void testEngineIntegrationMatrix()
 		configuration.jobId = failedJob.id;
 		auto failed = runIntegrationJob( failedCoordinator, failedJob.id, failedJob.cancellation,
 			configuration, contract, runtime, IntegrationOutcome::NonzeroExit, false, 0, 0 );
-		CHECK( failed.runner.status == RunnerStatus::Failed && failed.runner.code == E_ABORT );
+		CHECK( failed.runner.status == RunnerStatus::Failed && failed.runner.code == IntegrationAborted );
 		CHECK( failed.commitCalls == 0 && failed.outputQueries == 0 );
 		CHECK( failed.publishCalls == 0 && failed.auditCalls == 0 );
 		CHECK( failed.releaseCalls == 1 && failed.state == JobState::Failed );
@@ -123,7 +123,7 @@ static void testEngineIntegrationMatrix()
 		CHECK( auditJob && auditCoordinator.transition( auditJob.id, JobState::Running ) );
 		configuration.jobId = auditJob.id;
 		auto audit = runIntegrationJob( auditCoordinator, auditJob.id, auditJob.cancellation,
-			configuration, contract, runtime, IntegrationOutcome::Succeeded, true, 0, E_ACCESSDENIED );
+			configuration, contract, runtime, IntegrationOutcome::Succeeded, true, 0, IntegrationAccessDenied );
 		CHECK( audit.runner.status == RunnerStatus::Completed && audit.runner.transcriptPublished );
 		CHECK( audit.runner.auditWarning && audit.replaceRequested );
 		CHECK( audit.publishCalls == 1 && audit.auditCalls == 1 );
