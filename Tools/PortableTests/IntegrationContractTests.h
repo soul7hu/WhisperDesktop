@@ -117,6 +117,7 @@ namespace WhisperDesktop
 		std::size_t outputUnitQueries = 0;
 		IntegrationExecutionEvents* eventSink;
 		std::string failureDiagnostic;
+		bool fallbackCompleted = false;
 
 		IntegrationEngineServices( const IntegrationEngineContract& value, IntegrationOutcome result,
 			CancellationToken& token, IEngineExecutionEvents& sink ) noexcept
@@ -140,7 +141,22 @@ namespace WhisperDesktop
 		}
 		std::int32_t run( const EngineInvocation& invocation ) noexcept
 		{
-			if( invocation.plan.selected != contract.kind ) return IntegrationNotImplemented;
+			if( invocation.plan.selected != contract.kind )
+			{
+				// Builtin fallback dispatch: after the selected external engine
+				// declined the input, EngineDispatch re-invokes the builtin
+				// adapter, which runs to completion in this fake.
+				if( outcome == IntegrationOutcome::Unsupported &&
+					contract.kind != EngineKind::BuiltinWhisper &&
+					invocation.plan.selected == EngineKind::BuiltinWhisper )
+				{
+					builtin = record( invocation );
+					fallbackCompleted = true;
+					if( eventSink != nullptr ) eventSink->onProgress( 0.75 );
+					return 0;
+				}
+				return IntegrationNotImplemented;
+			}
 const Call call = record( invocation );
 			if( contract.kind == EngineKind::BuiltinWhisper ) builtin = call;
 			else if( contract.kind == EngineKind::WhisperCppVulkan || contract.kind == EngineKind::TranscribeCppVulkan ) vulkan = call;
@@ -181,7 +197,7 @@ const Call call = record( invocation );
 		std::size_t outputUnits() const noexcept override
 		{
 			++const_cast<std::size_t&>( outputUnitQueries );
-			return outcome == IntegrationOutcome::Succeeded ? reportedUnits : 0;
+			return outcome == IntegrationOutcome::Succeeded || fallbackCompleted ? reportedUnits : 0;
 		}
 	};
 
@@ -199,6 +215,9 @@ const Call call = record( invocation );
 		std::size_t auditCalls = 0;
 		std::size_t commitCalls = 0;
 		std::size_t releaseCalls = 0;
+		std::size_t engineCalls = 0;
+		std::size_t fallbackPrepares = 0;
+		EngineKind lastDispatched = EngineKind::BuiltinWhisper;
 		bool replaceRequested = false;
 		bool releasedAsPublished = false;
 		bool releaseBeforeReturn = false;
@@ -217,7 +236,8 @@ const Call call = record( invocation );
 		JobCoordinator& coordinator, std::uint64_t id, CancellationToken cancellation,
 		EngineExecutionConfiguration configuration, const IntegrationEngineContract& contract,
 		const EngineExecutionRuntimeFacts& runtime, IntegrationOutcome outcome,
-		bool replaceOutput, std::int32_t publicationCode, std::int32_t auditCode )
+		bool replaceOutput, std::int32_t publicationCode, std::int32_t auditCode,
+		bool hasReusableAudioBuffer = true )
 	{
 		IntegrationOutputResult result( coordinator, id, cancellation, std::move( configuration ) );
 		result.auditCode = auditCode;
@@ -228,7 +248,7 @@ const Call call = record( invocation );
 		{
 			++result.executeCalls;
 			const auto engineResult = EngineJobHost::run(
-				result.context->configuration(), runtime, cancellation, true, engine, engine.observer );
+				result.context->configuration(), runtime, cancellation, hasReusableAudioBuffer, engine, engine.observer );
 			result.engine = engineResult;
 			engine.observer.result = EngineJobUiResult{
 				result.engine.execution.engine.engine,
@@ -236,6 +256,9 @@ const Call call = record( invocation );
 				result.engine.outputUnits, false, false, contract.vulkanRoute, contract.cudaRoute,
 				{}, {}, {} };
 			result.engineObserver = engine.observer;
+			result.engineCalls = engine.calls;
+			result.fallbackPrepares = engine.fallbackCalls;
+			result.lastDispatched = engine.lastCall.selected;
 			return engineResult.code;
 		};
 		services.outputUnits = [&] { ++result.outputQueries; return result.engine.outputUnits; };

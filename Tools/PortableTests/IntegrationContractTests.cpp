@@ -218,11 +218,119 @@ static void testCommitRaceAcrossVariants()
 	}
 }
 
+static EngineExecutionConfiguration integrationConfiguration(
+	const JobHandle& job, const IntegrationEngineContract& contract )
+{
+	EngineExecutionConfiguration configuration;
+	configuration.jobId = job.id;
+	configuration.engineChoice = contract.choice;
+	configuration.useVulkan = contract.vulkanRoute;
+	configuration.outputFormat = EngineOutputFormat::SubRip;
+	configuration.inputPath = L"local-input.wav";
+	configuration.modelPath = L"local-model.bin";
+	return configuration;
+}
+
+static EngineExecutionRuntimeFacts integrationRuntime( const IntegrationEngineContract& contract )
+{
+	EngineExecutionRuntimeFacts runtime;
+	runtime.durationKnown = true;
+	runtime.durationTicks = 600'000'000;
+	runtime.modelFormat = contract.kind == EngineKind::TranscribeCppVulkan ||
+		contract.kind == EngineKind::TranscribeCppCuda ? ModelFormat::Gguf : ModelFormat::ClassicGgml;
+	runtime.hasClassicVulkan = contract.kind == EngineKind::WhisperCppVulkan;
+	runtime.hasGgufVulkan = contract.kind == EngineKind::TranscribeCppVulkan;
+	runtime.hasClassicCuda = contract.kind == EngineKind::WhisperCppCuda || contract.kind == EngineKind::TranscribeCppCuda;
+	runtime.hasGgufCuda = contract.kind == EngineKind::TranscribeCppCuda;
+	if( contract.kind == EngineKind::BuiltinWhisper ) runtime.modelFormat = ModelFormat::Unknown;
+	return runtime;
+}
+
+// An explicit engine choice never falls back at runtime: an Unsupported result
+// fails closed before publication for every external engine, and the builtin
+// engine itself surfaces the runner's no-output failure after the commit gate.
+static void testExplicitUnsupportedFailsClosed()
+{
+	for( const auto& contract : integrationEngineContracts )
+	{
+		JobCoordinator coordinator;
+		const JobHandle job = coordinator.beginJob();
+		CHECK( job && coordinator.transition( job.id, JobState::Running ) );
+		auto result = runIntegrationJob( coordinator, job.id, job.cancellation,
+			integrationConfiguration( job, contract ), contract, integrationRuntime( contract ),
+			IntegrationOutcome::Unsupported, false, 0, 0 );
+		CHECK( result.runner.status == RunnerStatus::Failed && !result.runner.transcriptPublished );
+		CHECK( result.state == JobState::Failed );
+		CHECK( result.engine.execution.engine.status == EngineRunStatus::Unsupported );
+		CHECK( !result.engine.execution.runtimeBuiltinFallback );
+		CHECK( result.engineCalls == 1 && result.fallbackPrepares == 0 );
+		CHECK( result.publishCalls == 0 && result.auditCalls == 0 );
+		CHECK( result.releaseCalls == 1 && !result.releasedAsPublished );
+		if( contract.kind == EngineKind::BuiltinWhisper )
+		{
+			// The host passes the builtin decline (native code 1) through, so the
+			// runner crosses the commit boundary and then finds no output units.
+			CHECK( result.runner.code == static_cast<std::int32_t>( 0x800700E8u ) );
+			CHECK( result.commitCalls == 1 && result.outputQueries == 1 );
+		}
+		else
+		{
+			CHECK( result.runner.code == EngineExecutionCoordinator::unsupportedPlanCode );
+			CHECK( result.commitCalls == 0 && result.outputQueries == 0 );
+		}
+	}
+}
+
+// AutoVulkan plans allow the runtime builtin fallback: when the selected Vulkan
+// engine declines the input, the builtin engine runs and its output is still
+// published through the shared commit boundary. Without a reusable PCM buffer
+// the fallback first re-prepares the audio input exactly once.
+static void testAutoVulkanUnsupportedFallsBackToBuiltin()
+{
+	struct FallbackCase
+	{
+		std::size_t contractIndex;
+		bool hasReusableAudioBuffer;
+		std::size_t expectedPrepares;
+	};
+	for( const FallbackCase fallbackCase : { FallbackCase{ 1, true, 0 },
+		FallbackCase{ 2, true, 0 }, FallbackCase{ 1, false, 1 } } )
+	{
+		const auto& contract = integrationEngineContracts[ fallbackCase.contractIndex ];
+		CHECK( contract.vulkanRoute );
+		JobCoordinator coordinator;
+		const JobHandle job = coordinator.beginJob();
+		CHECK( job && coordinator.transition( job.id, JobState::Running ) );
+		EngineExecutionConfiguration configuration = integrationConfiguration( job, contract );
+		configuration.engineChoice = EngineChoice::AutoVulkan;
+		configuration.useVulkan = true;
+		EngineExecutionRuntimeFacts runtime = integrationRuntime( contract );
+		runtime.durationTicks = 3'600'000'000ULL;
+		auto result = runIntegrationJob( coordinator, job.id, job.cancellation,
+			configuration, contract, runtime, IntegrationOutcome::Unsupported, false, 0, 0,
+			fallbackCase.hasReusableAudioBuffer );
+		CHECK( result.engineObserver.plan.selected == contract.kind );
+		CHECK( result.engine.execution.runtimeBuiltinFallback );
+		CHECK( result.engine.execution.engine.engine == EngineKind::BuiltinWhisper );
+		CHECK( result.engine.execution.engine.status == EngineRunStatus::Completed );
+		CHECK( result.engineCalls == 2 && result.lastDispatched == EngineKind::BuiltinWhisper );
+		CHECK( result.fallbackPrepares == fallbackCase.expectedPrepares );
+		CHECK( result.runner.status == RunnerStatus::Completed && result.runner.code == 0 );
+		CHECK( result.runner.transcriptPublished && !result.runner.auditWarning );
+		CHECK( result.publishCalls == 1 && result.auditCalls == 1 && result.commitCalls == 1 );
+		CHECK( result.outputQueries == 1 );
+		CHECK( result.releaseCalls == 1 && result.releasedAsPublished && result.state == JobState::Completed );
+		CHECK( result.events.segments == 2 );
+	}
+}
+
 int main()
 {
 	testEngineIntegrationMatrix();
 	testCancellationBeforeAndAfterBoundary();
 	testCommitRaceAcrossVariants();
+	testExplicitUnsupportedFailsClosed();
+	testAutoVulkanUnsupportedFallsBackToBuiltin();
 	if( failures == 0 ) std::puts( "Cross-engine integration lifecycle contracts passed." );
 	else std::printf( "%d integration lifecycle assertion(s) failed.\n", failures );
 	return failures == 0 ? 0 : 1;
