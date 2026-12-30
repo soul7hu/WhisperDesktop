@@ -1,3 +1,44 @@
+## Latest handoff reconciliation — 2026-12-30 (Model Manager hosted validation complete)
+
+**Live upstream branch checked:** `test/reliability-patches` at `5e3848383ba8358d6092174b79eea3f025a05b15` (GitHub remote-tracking query).
+
+**Working/testing branch:** `arena/fd66756b-whisperdesktop`, branched from that exact commit. The base is the current implementation and previous documentation HEAD; it is not an earlier audit-only revision.
+
+**Milestone:** Model Manager implementation, UI integration, Windows ATL regression coverage and hosted validation are complete on source `983532d9a9038d14375aa85c586f26a91f149e7c`. Local RTX 3050 Ti CUDA inference acceptance remains pending and is separate from this milestone.
+
+**Code change in this reconciliation:** none. Existing implementation is preserved; this update records the completed CI evidence and branch handoff. It must not imply that the documentation commit itself was rebuilt or tested.
+
+### Confirmed hosted results
+
+| Exact run / source | Individual jobs | Final result |
+|---|---|---|
+| Build Examples #696, run `52652305782`, source `983532d9a9038d14375aa85c586f26a91f149e7c` | `162940278952` | Completed successfully. Main app, portable tests, CUDA PE/manifest tests, patch-generator tests, ATL tests, both Vulkan engines, binary collection and release ZIP verification/upload all passed. 28 successful steps, zero failed steps. Release attachment was skipped because this was not a release event. |
+| Reliability #1050, run `52652305772`, same source | `162940279248`, `162940279678` | Both completed successfully. ASan/UBSan job passed all 15 successful steps with zero failures. Windows job passed all 34 successful steps with zero failures, including exact-SHA checkout, patch guard, portable tests, patch reproduction/parity, benchmarks, DTW, ATL, shaders, main app, managed wrappers, both Vulkan CLI builds, source/binary uploads and final parity. |
+
+For #696, ATL is job `162940278952` step 18; main app is step 14; classic Vulkan is step 19; transcribe.cpp GGUF Vulkan is step 20; ZIP verification is step 24. For #1050, ATL is Windows job `162940279678` step 15; main app is step 24; Vulkan builds are steps 27–28; uploads are steps 30–31. The complete final job-step API results were inspected for all four jobs, not inferred from run-level conclusions.
+
+### Hosted artifact metadata (no downloads)
+
+Artifact digests below are GitHub's reported artifact digests, not a locally recomputed digest of the compressed artifact contents. No artifact was retrieved to the user's PC or downloaded here.
+
+- Build Examples #696: `WhisperDesktop-release-x64` ID `18199078887`, 39,870,778 bytes, digest `sha256:4f924b37066e2251474649b917ceff4b253283d9930af373362449aba4e74d4c`; `WhisperDesktop-x64` ID `18198714693`, 39,724,688 bytes, digest `sha256:180d9079277ce00798bebc00a0a0aa8f2a9709ffeffe75d535701a855e43aa58`; `main-x64` ID `18198934224`, 502,158 bytes, digest `sha256:3b5529ee81078ab9fc1e72f801d5657355247e68e8cb16e16eafcbc2436a4db3`.
+- Reliability #1050: `WhisperDesktop-test-x64` ID `18199768485`, 39,724,667 bytes, digest `sha256:387407aa5c74ebd0aae6b2b55ad4339101a3b8c7dc058d3a5d71f24c15b06c59`; `WhisperDesktop-test-source` ID `18198964835`, 15,172,308 bytes, digest `sha256:222b652595cdf12b22912302fe52e34d94610261512db01449de352c237e6762`; `patch88-preparation-evidence-1050` ID `18198554279`, 1,500,215 bytes, digest `sha256:837a2040aa33b3339964458eb5625cd5e23db41620a1091a677d72afdcd52f3b`.
+- Reliability #1049 run `52651716696`, source `436690b4e7347d0c5577facf187c237032cc28e9`, also completed successfully: ASan/UBSan job `162938328778` and Windows job `162938329599` each had zero failed steps. Its `WhisperDesktop-test-x64` ID is `18199847738`, 39,724,606 bytes, digest `sha256:178e9c08fda4853ec67cc576f26a4f1d88f9759e90b77ede849578293038b588`; `WhisperDesktop-test-source` ID `18200207076`, 15,172,032 bytes, digest `sha256:6a771e999ed3ddad274b6368ac59479d5eb94b66d26e5a9b88a0ad43095b63f3`; `patch88-preparation-evidence-1049` ID `18199274240`, 1,500,158 bytes, digest `sha256:d4070b4d5dc226118254ad8a425f739a7f4d2115f56c2a33a94acdadd9462243`. This earlier source remains a separate evidence baseline.
+
+### Reconciliation progress and limits
+
+- Read the roadmap and current implementation/tests; checked the live upstream and working branch, their ancestry, and the latest Windows/ASan results.
+- Verified the completed final job steps and artifact metadata above. Log-content endpoints returned an `EOF` error during this continuation. Therefore successful test/build steps are confirmed by the GitHub job API, but fresh log-text extraction was not possible. No new assertion count is claimed. Earlier ATL log diagnostics and root causes remain recorded below.
+- No new CI failure was found in the latest source's Build Examples #696 or Reliability #1050. No new source fix, build or test rerun was required for this documentation-only reconciliation.
+- Previous failures and their corrections (rename-buffer sizing/root-directory use/NUL termination, and the double-escaped GGML cancellation fixture) remain preserved in the historical sections below.
+
+### Preserved implementation and next steps
+
+Version-aware inventory, staged local-file updates, immutable revisions and rollback, verified-load handles, digest/reparse/active-model removal protection, import-copy and duplicate handling, manual Browse, engine compatibility and successful-load-only settings persistence are retained from the inherited implementation. No engine policy, model catalogue semantics, CUDA workflow or artifact was changed.
+
+For the next work increment: branch identity and ancestry have been checked and this reconciliation is being committed as documentation-only `[skip ci]` on the fixed session branch, then pushed normally to that same branch. Do not push to `test/reliability-patches` directly and do not force-push. Do not repeat CI solely for this docs update. Any subsequent source change must run Build Examples and Reliability on its exact new revision and refresh this handoff after each completed step. Keep local RTX 3050 Ti CUDA inference with real user models as the separate pending acceptance gate; no downloads are authorized by this handoff.
+
+---
 ## Model Manager lifecycle implementation checkpoint — 2026-12-30
 
 **Primary roadmap:** this file remains the source of truth.  
