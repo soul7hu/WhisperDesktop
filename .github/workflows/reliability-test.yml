@@ -2566,7 +2566,10 @@ jobs:
             Sort-Object -Unique)
 
           # Confirm that the manifest covers every changed source file in this PR.
-          $branchChanged = @(git -C $env:GITHUB_WORKSPACE diff --name-only 080e7e1037a3e5d322adf462a57e1cfe57c4da1f...HEAD)
+          # The v1.0.0 tag (080e7e1) and the reliability branch live in unrelated
+          # root histories, so a three-dot (merge-base) diff has no merge base and
+          # fails with "no merge base". Compare the two trees directly instead.
+          $branchChanged = @(git -C $env:GITHUB_WORKSPACE diff --name-only 080e7e1037a3e5d322adf462a57e1cfe57c4da1f HEAD)
           if ($LASTEXITCODE -ne 0) { throw 'Unable to list source changes in the PR checkout.' }
           $branchSource = @($branchChanged | Where-Object { Test-BuildSourcePath $_ } | Sort-Object -Unique)
           $missingFromManifest = @($branchSource | Where-Object { $manifest -notcontains $_ })
