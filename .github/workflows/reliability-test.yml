@@ -2619,7 +2619,7 @@ jobs:
           # and normalized source contents. Filename-only checks are not sufficient.
           # Include maintenance/test scripts that are intentionally tracked in
           # patches/expected-files.txt and copied into the complete source ZIP.
-          $sourceExtensions = @('.c', '.cpp', '.h', '.hlsl', '.hlsli', '.vcxproj', '.filters', '.rc', '.sln', '.props', '.cs', '.py', '.ps1', '.psm1')
+          $sourceExtensions = @('.c', '.cpp', '.h', '.hlsl', '.hlsli', '.vcxproj', '.filters', '.rc', '.sln', '.props', '.cs', '.py', '.ps1', '.psm1', '.manifest')
           $generatedPaths = @('Whisper/D3D/shaderNames.cpp', 'Whisper/D3D/shaderNames.h')
           function Test-BuildSourcePath([string] $path) {
             if ($path.StartsWith('.scratch/', [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
