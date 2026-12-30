@@ -1,5 +1,6 @@
 ﻿#include "stdafx.h"
 #include "ModelAdvancedDlg.h"
+#include "Win11Chrome.h"
 using Whisper::eGpuModelFlags;
 
 static void __stdcall addGpu( const wchar_t* name, void* pv )
@@ -10,6 +11,7 @@ static void __stdcall addGpu( const wchar_t* name, void* pv )
 
 LRESULT ModelAdvancedDlg::onInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	WhisperDesktop::ApplyWindows11Chrome( m_hWnd );
 	cbWave = GetDlgItem( IDC_WAVE );
 	cbReshapedMatMul = GetDlgItem( IDC_RESHAPED_MAT_MUL );
 	cbAdapter = GetDlgItem( IDC_GPU );

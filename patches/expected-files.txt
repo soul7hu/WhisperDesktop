@@ -71,6 +71,7 @@ Examples/WhisperDesktop/LoadModelDlg.cpp
 Examples/WhisperDesktop/LoadModelDlg.h
 Examples/WhisperDesktop/LocalModelImportPolicy.h
 Examples/WhisperDesktop/ManagementLayer.h
+Examples/WhisperDesktop/ModelAdvancedDlg.cpp
 Examples/WhisperDesktop/ModelCatalogue.h
 Examples/WhisperDesktop/ModelManagerDlg.cpp
 Examples/WhisperDesktop/ModelManagerDlg.h
@@ -135,9 +136,11 @@ Examples/WhisperDesktop/WavChunk.h
 Examples/WhisperDesktop/WavePcm.h
 Examples/WhisperDesktop/WhisperCppVulkanEngine.h
 Examples/WhisperDesktop/WhisperDesktop.cpp
+Examples/WhisperDesktop/WhisperDesktop.manifest
 Examples/WhisperDesktop/WhisperDesktop.rc
 Examples/WhisperDesktop/WhisperDesktop.vcxproj
 Examples/WhisperDesktop/WhisperDesktop.vcxproj.filters
+Examples/WhisperDesktop/Win11Chrome.h
 Examples/WhisperDesktop/WindowsEngineBinaryLocator.h
 Examples/WhisperDesktop/WindowsEngineManifest.h
 Examples/WhisperDesktop/WindowsFileHash.h

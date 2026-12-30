@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "TranscriptEditor.h"
+#include "Win11Chrome.h"
 #include <WebView2.h>
 #include <wrl.h>
 #include <ShlObj.h>
@@ -252,6 +253,7 @@ namespace
 
         LRESULT OnInitDialog(UINT, WPARAM, LPARAM, BOOL& handled)
         {
+            WhisperDesktop::ApplyWindows11Chrome( m_hWnd );
             handled = TRUE; SetWindowTextW(L"Review and edit transcript");
             CenterWindow();
             StartWebView(); return TRUE;

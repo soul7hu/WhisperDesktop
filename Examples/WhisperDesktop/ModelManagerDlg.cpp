@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "ModelManagerDlg.h"
+#include "Win11Chrome.h"
 #include <shellapi.h>
 #include <algorithm>
 #include <vector>
@@ -86,6 +87,7 @@ bool ModelManagerDlg::show( HWND owner, CString& selectedPath, std::string& sele
 
 LRESULT ModelManagerDlg::OnInitDialog( UINT, WPARAM, LPARAM, BOOL& )
 {
+	WhisperDesktop::ApplyWindows11Chrome( m_hWnd );
 	DoDataExchange( false );
 	progressBar.SetRange32( 0, 100 );
 	progressBar.SetPos( 0 );

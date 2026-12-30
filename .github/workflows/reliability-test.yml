@@ -2470,6 +2470,28 @@ jobs:
           }
           Write-Host "Applied and verified Patch 160: $($patch160Paths.Count) paths; ggml dequant tests are present in the replayed source."
 
+          # Patch 161 adds the Windows 11 chrome header, manifest supportedOS entries,
+          # dialog wiring, and the manifest entries for previously unlisted files.
+          # (Exactly one copy of this block must remain.)
+          $patch161Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\161-win11-window-chrome.patch'
+          if (-not (Test-Path -LiteralPath $patch161Manifest -PathType Leaf)) { throw "Missing Patch 161 manifest: $patch161Manifest" }
+          $patch161ManifestPaths = @(Get-Content -LiteralPath $patch161Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch161Paths = @($patch161ManifestPaths | Sort-Object -Unique)
+          if ($patch161ManifestPaths.Count -ne $patch161Paths.Count -or $patch161Paths.Count -eq 0) { throw 'Patch 161 manifest is empty or contains duplicate paths.' }
+          $generatedPatch161 = Join-Path $env:RUNNER_TEMP 'patch161-generated.patch'
+          $generationReport161 = Join-Path $evidenceDir 'patch161-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch161Manifest --output $generatedPatch161 --report $generationReport161
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 161 from the exact post-Patch-160 worktree.' }
+          git apply --ignore-whitespace --check $generatedPatch161; if ($LASTEXITCODE -ne 0) { throw 'Patch 161 does not apply to the clean post-Patch-160 tree.' }
+          git apply --ignore-whitespace $generatedPatch161; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 161.' }
+          foreach ($relative in $patch161Paths) {
+            if ((Get-FileHash -LiteralPath (Join-Path $buildDir $relative) -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath (Join-Path $env:GITHUB_WORKSPACE $relative) -Algorithm SHA256).Hash) { throw "Patch 161 replay differs from branch source: $relative" }
+          }
+          Write-Host "Applied and verified Patch 161: $($patch161Paths.Count) paths; Win11 chrome header and dialog wiring are present in the replayed source."
+
           # section's raw-data boundary into an overlay or following section.
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaNativeBundleContract.ps1')

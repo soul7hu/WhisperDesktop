@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "TranscribeDlg.h"
+#include "Win11Chrome.h"
 #include "QueueDropPolicy.h"
 #include "CrispAsrOptions.h"
 #include "Utils/logger.h"
@@ -245,6 +246,7 @@ namespace
 		END_MSG_MAP()
 		LRESULT OnInitDialog( UINT, WPARAM, LPARAM, BOOL& )
 		{
+			WhisperDesktop::ApplyWindows11Chrome( m_hWnd );
 			::SetWindowTextW( m_hWnd, cuda
 				? ( gguf ? L"transcribe.cpp CUDA Options" : L"classic whisper.cpp CUDA Options" )
 				: ( gguf ? L"transcribe.cpp Vulkan Options" : L"whisper.cpp Vulkan Options" ) );
@@ -410,6 +412,7 @@ static HMODULE loadOnnxRuntimeFromApplicationFolder() noexcept
 
 LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	WhisperDesktop::ApplyWindows11Chrome( m_hWnd );
 	// First DDX call, hooks up variables to controls.
 	DoDataExchange( false );
 	DragAcceptFiles( m_hWnd, TRUE );
@@ -933,6 +936,7 @@ namespace
 
 		LRESULT OnInitDialog( UINT, WPARAM, LPARAM, BOOL& bHandled )
 		{
+			WhisperDesktop::ApplyWindows11Chrome( m_hWnd );
 			bHandled = TRUE;
 			list = GetDlgItem( IDC_REFINEMENT_LIST );
 			if( !::IsWindow( list ) )
@@ -2511,6 +2515,7 @@ namespace
 
 		LRESULT OnInitDialog( UINT, WPARAM, LPARAM, BOOL& handled )
 		{
+			WhisperDesktop::ApplyWindows11Chrome( m_hWnd );
 			handled = TRUE;
 			::SetWindowTextW( m_hWnd, L"Review audio verification" );
 			CenterWindow();

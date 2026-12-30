@@ -4,6 +4,7 @@
 #include "Utils/miscUtils.h"
 #include "Utils/logger.h"
 #include "ModelAdvancedDlg.h"
+#include "Win11Chrome.h"
 #include "ModelManagerDlg.h"
 
 namespace
@@ -44,6 +45,7 @@ namespace
 		END_MSG_MAP()
 		LRESULT OnInitDialog( UINT, WPARAM, LPARAM, BOOL& )
 		{
+			WhisperDesktop::ApplyWindows11Chrome( m_hWnd );
 			static const wchar_t* quants[] = { L"default", L"q4_k", L"q8_0", L"f16" };
 			static const wchar_t* gpuBackends[] = { L"auto", L"vulkan", L"cpu" };
 			CString quant=appState.stringLoad(L"crispAsrQuant"); if(quant.IsEmpty()) quant=L"default";
@@ -144,6 +146,7 @@ HRESULT LoadModelDlg::show()
 
 LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	WhisperDesktop::ApplyWindows11Chrome( m_hWnd );
 	DoDataExchange( false );
 	cbConsole.initialize( m_hWnd, IDC_CONSOLE, appState );
 	implPopulateCombobox( cbModelType, appState.source.impl );

@@ -1,5 +1,6 @@
 ﻿#include "stdafx.h"
 #include "CaptureDlg.h"
+#include "Win11Chrome.h"
 
 HRESULT CaptureDlg::show()
 {
@@ -29,6 +30,7 @@ enum struct CaptureDlg::eTextFlags : uint32_t
 
 LRESULT CaptureDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	WhisperDesktop::ApplyWindows11Chrome( m_hWnd );
 	// First DDX call, hooks up variables to controls.
 	DoDataExchange( false );
 
