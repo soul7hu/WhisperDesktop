@@ -210,7 +210,9 @@ namespace WhisperDesktop::WindowsModelStore
 
 			const std::size_t nameBytes = destination.size() * sizeof(wchar_t);
 			const std::size_t fixedSize = offsetof(FILE_RENAME_INFO, FileName);
-			std::vector<BYTE> storage(fixedSize + nameBytes);
+			// Keep a terminating UTF-16 NUL in the backing buffer while
+			// FileNameLength continues to describe only the path bytes.
+			std::vector<BYTE> storage(fixedSize + nameBytes + sizeof(wchar_t));
 			auto* rename = reinterpret_cast<FILE_RENAME_INFO*>(storage.data());
 			std::memset(rename, 0, storage.size());
 			rename->ReplaceIfExists = FALSE;
