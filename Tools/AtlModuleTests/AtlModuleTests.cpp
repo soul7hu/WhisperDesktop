@@ -873,6 +873,337 @@ static void testTranscriptionJobHost( TempDirectory& temp )
 
 
 
+// End-to-end Windows composition: TranscriptionJobHost (real OutputTransaction
+// on disk) -> TranscriptionJobExecutionServices (production ITranscriptionJobServices:
+// prepare -> engine factory -> EngineJobExecutionHost -> EngineJobHost dispatch)
+// with an injected engine-service double. Host-level and service-level contracts
+// are covered separately (testTranscriptionJobHost,
+// testTranscriptionJobExecutionServices); this test proves the composed chain
+// publishes, preserves, or stops exactly as the shared runner contract requires.
+static void testTranscriptionJobHostEngineComposition( TempDirectory& temp )
+{
+	using namespace WhisperDesktop;
+
+	struct EngineState
+	{
+		CAtlFile* transcriptFile = nullptr;
+		std::wstring stagingPath;
+		std::string transcript = "atl-composition-transcript";
+		std::string audit = "atl-composition-audit";
+		bool writeAudit = true;
+		std::int32_t code = 0;
+		std::size_t units = 3;
+		JobCoordinator* coordinator = nullptr;
+		std::uint64_t jobId = 0;
+		bool cancelDuringRun = false;
+		bool cancelRequestSucceeded = false;
+		bool transcriptFileSeen = false;
+		int builtinCalls = 0, vulkanCalls = 0, cudaCalls = 0, ggufCudaCalls = 0, fallbackPrepares = 0;
+		EngineKind lastSelected = EngineKind::BuiltinWhisper;
+	};
+
+	// Mirrors EngineJobExecutionServicesAdapter's contract: preparation stores the
+	// staging transcript file, the engine run writes transcript/audit content into
+	// it, and output units are reported only for a completed run.
+	struct EngineServices final : IEngineJobServices
+	{
+		EngineState* state;
+		explicit EngineServices( EngineState* value ) noexcept : state( value ) { }
+
+		std::int32_t run( const EngineInvocation& invocation )
+		{
+			if( state == nullptr ) return E_POINTER;
+			state->lastSelected = invocation.plan.selected;
+			state->transcriptFileSeen = state->transcriptFile != nullptr;
+			if( state->transcriptFile != nullptr )
+			{
+				const HRESULT hr = state->transcriptFile->Write(
+					state->transcript.c_str(), static_cast<DWORD>( state->transcript.size() ) );
+				if( FAILED( hr ) ) return static_cast<std::int32_t>( hr );
+			}
+			if( state->writeAudit && !state->stagingPath.empty() )
+				writeFile( state->stagingPath + L".audit.txt", state->audit );
+			if( state->cancelDuringRun && state->coordinator != nullptr )
+				state->cancelRequestSucceeded = state->coordinator->requestCancel( state->jobId );
+			return state->code;
+		}
+		std::int32_t runBuiltinWhisper( const EngineInvocation& invocation ) override
+		{ ++state->builtinCalls; return run( invocation ); }
+		std::int32_t runVulkan( const EngineInvocation& invocation ) override
+		{ ++state->vulkanCalls; return run( invocation ); }
+		std::int32_t runCuda( const EngineInvocation& invocation ) override
+		{ ++state->cudaCalls; return run( invocation ); }
+		std::int32_t runGgufCuda( const EngineInvocation& invocation ) override
+		{ ++state->ggufCudaCalls; return run( invocation ); }
+		std::int32_t prepareBuiltinFallback() override { ++state->fallbackPrepares; return S_OK; }
+		std::size_t outputUnits() const noexcept override { return state != nullptr ? state->units : 0; }
+	};
+
+	struct Observer final : IEngineJobObserver, ITranscriptionJobExecutionObserver, ITranscriptionJobObserver
+	{
+		EngineState* engineState = nullptr;
+		int planned = 0, prepared = 0, prepFailed = 0, results = 0, exceptions = 0;
+		EnginePlan lastPlan{};
+		EngineJobExecutionHost::Result lastExecution{};
+		std::size_t executionUnits = 0;
+		HRESULT prepStatus = S_OK;
+		std::wstring stagingPath;
+		std::wstring finalPathSnapshot;
+		int commitCalls = 0, releaseCalls = 0;
+		bool releasePublished = false;
+		std::string diagnostic;
+
+		void onPlanned( const EnginePlan& plan ) override { ++planned; lastPlan = plan; }
+		void onEngineResult( const EngineJobUiResult& ) override { }
+		void onPrepared( const EngineJobExecutionHost::Prepared& ) override { ++prepared; }
+		void onPreparationFailed( HRESULT hr ) override { ++prepFailed; prepStatus = hr; }
+		void onExecutionResult( const EngineJobExecutionHost::Result& result, std::size_t units ) override
+		{ ++results; lastExecution = result; executionUnits = units; }
+		void onExecutionException( HRESULT, const wchar_t* ) override { ++exceptions; }
+		void onFinalPathSnapshot( const std::wstring& path ) override { finalPathSnapshot = path; }
+		void onStagingPath( const std::wstring& path ) override
+		{
+			stagingPath = path;
+			if( engineState != nullptr ) engineState->stagingPath = path;
+		}
+		void onBeginOutputFailed( std::int32_t ) override { }
+		void onPublishOutputFailed( std::int32_t ) override { }
+		void onAuditWarning( std::int32_t ) override { }
+		void onCommitBoundary() override { ++commitCalls; }
+		void onResourcesReleased( bool published, const std::wstring& ) override
+		{ ++releaseCalls; releasePublished = published; }
+		void onEvent( const JobEvent& event ) override
+		{ if( event.kind == JobEventKind::Diagnostic ) diagnostic = event.message; }
+	};
+
+	struct Scenario
+	{
+		JobCoordinator coordinator;
+		JobHandle job;
+		EngineState engine;
+		Observer observer;
+		CComPtr<Whisper::iAudioReader> reader;
+		int readerDestroyed = 0;
+		int opens = 0, transcriptSets = 0, progressTicks = 0, factoryCalls = 0;
+		HRESULT openResult = S_OK;
+		ModelFormat probeFormat = ModelFormat::Unknown;
+		bool probeAvailable = false;
+
+		bool start()
+		{
+			job = startTranscriptionHostTestJob( coordinator );
+			CComObject<TestWhisperAudioReader>* raw = nullptr;
+			CHECK( SUCCEEDED( CComObject<TestWhisperAudioReader>::CreateInstance( &raw ) ) );
+			if( raw == nullptr ) return false;
+			raw->destroyed = &readerDestroyed;
+			raw->AddRef();
+			reader.Attach( raw );
+			engine.coordinator = &coordinator;
+			engine.jobId = job.id;
+			observer.engineState = &engine;
+			return true;
+		}
+
+		EngineExecutionConfiguration configuration(
+			EngineChoice choice, EngineOutputFormat format, bool useVulkan )
+		{
+			EngineExecutionConfiguration value;
+			value.jobId = job.id;
+			value.engineChoice = choice;
+			value.outputFormat = format;
+			value.useVulkan = useVulkan;
+			value.useVad = false;
+			value.inputPath = L"composition-input.wav";
+			value.modelPath = L"composition-model.bin";
+			return value;
+		}
+
+		EngineJobExecutionHost::Services preparation()
+		{
+			EngineJobExecutionHost::Services services;
+			services.openAudioFile = [this]( const std::wstring&, CComPtr<Whisper::iAudioReader>& out )
+			{
+				++opens;
+				if( FAILED( openResult ) ) return openResult;
+				out = reader;
+				return static_cast<HRESULT>( S_OK );
+			};
+			services.loadAudioFile = []( const std::wstring&, CComPtr<Whisper::iAudioBuffer>& )
+			{ return static_cast<HRESULT>( E_NOTIMPL ); };
+			services.cancellationRequested = [this]() { return job.cancellation.requested(); };
+			services.setTranscriptFile = [this]( CAtlFile& file )
+			{
+				++transcriptSets;
+				engine.transcriptFile = &file;
+			};
+			services.setProgressTicks = [this]( std::uint64_t ) { ++progressTicks; };
+			if( probeFormat != ModelFormat::Unknown )
+			{
+				services.runtimeProbe.inspectModelFormat = [this]( const std::wstring& )
+				{ return probeFormat; };
+				services.runtimeProbe.findEngine = [this](
+					EngineBackend::EngineFamily, EngineBackend::ComputeBackend, std::wstring& reason )
+				{
+					reason.clear();
+					return probeAvailable;
+				};
+			}
+			return services;
+		}
+
+		RunnerResult execute(
+			const EngineExecutionConfiguration& configuration, bool replaceExisting, const std::wstring& finalPath )
+		{
+			TranscriptionJobExecutionServices services(
+				configuration, job.cancellation, preparation(),
+				[this]( EngineJobExecutionHost::Prepared&, IEngineJobObserver& )
+				{
+					++factoryCalls;
+					return std::unique_ptr<IEngineJobServices>( new EngineServices( &engine ) );
+				},
+				TranscriptionJobExecutionServices::LegacyServicesFactory(), observer, observer );
+			TranscriptionJobHost host(
+				coordinator, job.id, job.cancellation, true, replaceExisting, finalPath, services, observer );
+			return host.run();
+		}
+	};
+
+	// Built-in engine success publishes the real transcript and audit sidecar.
+	{
+		Scenario scenario;
+		if( scenario.start() )
+		{
+			const std::wstring finalPath = temp.file( L"composition-builtin.srt" );
+			const RunnerResult result = scenario.execute(
+				scenario.configuration( EngineChoice::BuiltinWhisper, EngineOutputFormat::Text, false ),
+				false, finalPath );
+			CHECK( result.status == RunnerStatus::Completed && result.code == 0 );
+			CHECK( result.transcriptPublished && !result.auditWarning );
+			CHECK( scenario.observer.planned == 1 && scenario.observer.lastPlan.selected == EngineKind::BuiltinWhisper );
+			CHECK( scenario.observer.prepared == 1 && scenario.observer.results == 1 && scenario.observer.exceptions == 0 );
+			CHECK( scenario.observer.executionUnits == 3 );
+			CHECK( scenario.factoryCalls == 1 && scenario.engine.builtinCalls == 1 );
+			CHECK( scenario.engine.vulkanCalls == 0 && scenario.engine.cudaCalls == 0 && scenario.engine.ggufCudaCalls == 0 );
+			CHECK( scenario.engine.fallbackPrepares == 0 );
+			CHECK( scenario.engine.transcriptFileSeen && scenario.transcriptSets == 1 && scenario.opens == 1 );
+			CHECK( scenario.progressTicks == 1 );
+			CHECK( scenario.observer.commitCalls == 1 && scenario.observer.releaseCalls == 1 && scenario.observer.releasePublished );
+			CHECK( !scenario.observer.stagingPath.empty() );
+			std::string transcript, audit;
+			CHECK( readFile( finalPath, transcript ) && transcript == "atl-composition-transcript" );
+			CHECK( readFile( finalPath + L".audit.txt", audit ) && audit == "atl-composition-audit" );
+			CHECK( GetFileAttributesW( scenario.observer.stagingPath.c_str() ) == INVALID_FILE_ATTRIBUTES );
+		}
+	}
+
+	// Engine failure preserves the previous transcript and publishes no audit.
+	{
+		Scenario scenario;
+		if( scenario.start() )
+		{
+			const std::wstring finalPath = temp.file( L"composition-failure.srt" );
+			CHECK( writeFile( finalPath, "previous transcript" ) );
+			scenario.engine.code = E_FAIL;
+			const RunnerResult result = scenario.execute(
+				scenario.configuration( EngineChoice::BuiltinWhisper, EngineOutputFormat::Text, false ),
+				false, finalPath );
+			CHECK( result.status == RunnerStatus::Failed && result.code == static_cast<std::int32_t>( E_FAIL ) );
+			CHECK( !result.transcriptPublished );
+			CHECK( scenario.engine.builtinCalls == 1 && scenario.observer.results == 1 );
+			CHECK( scenario.observer.commitCalls == 0 && scenario.observer.releaseCalls == 1 && !scenario.observer.releasePublished );
+			CHECK( GetFileAttributesW( scenario.observer.stagingPath.c_str() ) == INVALID_FILE_ATTRIBUTES );
+			CHECK( GetFileAttributesW( ( scenario.observer.stagingPath + L".audit.txt" ).c_str() ) == INVALID_FILE_ATTRIBUTES );
+			CHECK( GetFileAttributesW( ( finalPath + L".audit.txt" ).c_str() ) == INVALID_FILE_ATTRIBUTES );
+			std::string previous;
+			CHECK( readFile( finalPath, previous ) && previous == "previous transcript" );
+		}
+	}
+
+	// Cancellation accepted during the engine run stops before the commit boundary.
+	{
+		Scenario scenario;
+		if( scenario.start() )
+		{
+			const std::wstring finalPath = temp.file( L"composition-cancelled.srt" );
+			CHECK( writeFile( finalPath, "previous transcript" ) );
+			scenario.engine.cancelDuringRun = true;
+			const RunnerResult result = scenario.execute(
+				scenario.configuration( EngineChoice::BuiltinWhisper, EngineOutputFormat::Text, false ),
+				false, finalPath );
+			CHECK( result.status == RunnerStatus::Stopped && result.code == 0 );
+			CHECK( !result.transcriptPublished );
+			CHECK( scenario.engine.cancelRequestSucceeded );
+			CHECK( scenario.observer.lastExecution.job.cancelled );
+			CHECK( scenario.observer.commitCalls == 0 && scenario.observer.releaseCalls == 1 && !scenario.observer.releasePublished );
+			CHECK( GetFileAttributesW( scenario.observer.stagingPath.c_str() ) == INVALID_FILE_ATTRIBUTES );
+			std::string previous;
+			CHECK( readFile( finalPath, previous ) && previous == "previous transcript" );
+		}
+	}
+
+	// Explicit classic Vulkan dispatch publishes through the same transaction.
+	{
+		Scenario scenario;
+		if( scenario.start() )
+		{
+			scenario.probeFormat = ModelFormat::ClassicGgml;
+			scenario.probeAvailable = true;
+			const std::wstring finalPath = temp.file( L"composition-classic-vulkan.srt" );
+			const RunnerResult result = scenario.execute(
+				scenario.configuration( EngineChoice::WhisperCppVulkan, EngineOutputFormat::SubRip, true ),
+				false, finalPath );
+			CHECK( result.status == RunnerStatus::Completed && result.transcriptPublished );
+			CHECK( scenario.observer.lastPlan.selected == EngineKind::WhisperCppVulkan );
+			CHECK( scenario.engine.vulkanCalls == 1 && scenario.engine.builtinCalls == 0 );
+			CHECK( scenario.engine.lastSelected == EngineKind::WhisperCppVulkan );
+			std::string transcript;
+			CHECK( readFile( finalPath, transcript ) && transcript == "atl-composition-transcript" );
+		}
+	}
+
+	// Explicit transcribe.cpp GGUF Vulkan dispatch publishes through the same transaction.
+	{
+		Scenario scenario;
+		if( scenario.start() )
+		{
+			scenario.probeFormat = ModelFormat::Gguf;
+			scenario.probeAvailable = true;
+			const std::wstring finalPath = temp.file( L"composition-gguf-vulkan.srt" );
+			const RunnerResult result = scenario.execute(
+				scenario.configuration( EngineChoice::TranscribeCppVulkan, EngineOutputFormat::SubRip, true ),
+				false, finalPath );
+			CHECK( result.status == RunnerStatus::Completed && result.transcriptPublished );
+			CHECK( scenario.observer.lastPlan.selected == EngineKind::TranscribeCppVulkan );
+			CHECK( scenario.engine.vulkanCalls == 1 && scenario.engine.builtinCalls == 0 );
+			CHECK( scenario.engine.lastSelected == EngineKind::TranscribeCppVulkan );
+			std::string transcript;
+			CHECK( readFile( finalPath, transcript ) && transcript == "atl-composition-transcript" );
+		}
+	}
+
+	// Audio preparation failure never creates engine services or touches the destination.
+	{
+		Scenario scenario;
+		if( scenario.start() )
+		{
+			const std::wstring finalPath = temp.file( L"composition-prepare-failure.srt" );
+			CHECK( writeFile( finalPath, "previous transcript" ) );
+			scenario.openResult = E_ACCESSDENIED;
+			const RunnerResult result = scenario.execute(
+				scenario.configuration( EngineChoice::BuiltinWhisper, EngineOutputFormat::Text, false ),
+				false, finalPath );
+			CHECK( result.status == RunnerStatus::Failed && result.code == static_cast<std::int32_t>( E_ACCESSDENIED ) );
+			CHECK( !result.transcriptPublished );
+			CHECK( scenario.factoryCalls == 0 && scenario.engine.builtinCalls == 0 );
+			CHECK( scenario.observer.prepFailed == 1 && scenario.observer.prepStatus == E_ACCESSDENIED );
+			CHECK( scenario.observer.releaseCalls == 1 && !scenario.observer.releasePublished );
+			CHECK( GetFileAttributesW( scenario.observer.stagingPath.c_str() ) == INVALID_FILE_ATTRIBUTES );
+			std::string previous;
+			CHECK( readFile( finalPath, previous ) && previous == "previous transcript" );
+		}
+	}
+}
+
 void testWavChunk( const TempDirectory& temp )
 	{
 		const std::wstring source = temp.file( L"source.wav" );
@@ -5656,6 +5987,7 @@ int main( int argc, char** argv )
 		testBuiltinWhisperAudioBuffer();
 		testOutputTransaction( temp );
 		testTranscriptionJobHost( temp );
+		testTranscriptionJobHostEngineComposition( temp );
 		testWavChunk( temp );
 		testJobWorkspace( temp );
 		testCudaChunkSessionPublicationCleanup( temp );
