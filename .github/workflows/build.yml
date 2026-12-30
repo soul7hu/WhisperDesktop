@@ -208,10 +208,11 @@ jobs:
             @{ Source = 'Tools/PortableTests/ManagementLayerTests.cpp'; Name = 'management-tests.exe' },
             @{ Source = 'Tools/PortableTests/EngineManifestTests.cpp'; Name = 'engine-manifest-tests.exe' },
             @{ Source = 'Tools/PortableTests/Stage3Tests.cpp'; Name = 'stage3-tests.exe' }
+            @{ Source = 'Tools/PortableTests/IntegrationContractTests.cpp'; Name = 'integration-contract-tests.exe' }
           )
           foreach ($test in $tests) {
             $testExe = Join-Path $testRoot $test.Name
-            g++ -std=c++17 -O2 $test.Source -o $testExe
+            g++ -std=c++17 -Wall -Wextra -Werror -O2 $test.Source -o $testExe
             if ($LASTEXITCODE -ne 0) { throw "Portable C++ test did not compile: $($test.Source)" }
             & $testExe
             if ($LASTEXITCODE -ne 0) { throw "Portable C++ test failed: $($test.Source)" }
