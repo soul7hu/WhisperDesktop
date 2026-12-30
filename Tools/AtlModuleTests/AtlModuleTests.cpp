@@ -5520,9 +5520,18 @@ void testModelManagerFileSafety( const TempDirectory& temp )
 	const std::string wrongRemovalDigest(64, '0');
 	CHECK( FAILED(WindowsModelStore::removeManagedFile(secondRevision.path, temp.path, {}, wrongRemovalDigest)) );
 	CHECK( GetFileAttributesW(secondRevision.path.c_str()) != INVALID_FILE_ATTRIBUTES );
-	HANDLE protectedRevision = INVALID_HANDLE_VALUE;
-	CHECK( SUCCEEDED(WindowsFileHash::openRegularFileForRead(firstRevision.path, protectedRevision)) );
-	if( protectedRevision != INVALID_HANDLE_VALUE )
+	HANDLE protectedDirectory = INVALID_HANDLE_VALUE, protectedRevision = INVALID_HANDLE_VALUE;
+	std::uint64_t protectedBytes = 0;
+	CHECK( SUCCEEDED(WindowsModelStore::openVerifiedModelForLoad(
+		firstRevision.path, handleDigest, protectedDirectory, protectedRevision, protectedBytes)) );
+	CHECK( protectedBytes == bytes.size() );
+	std::string wrongLoadDigest(64, '0');
+	HANDLE rejectedDirectory = INVALID_HANDLE_VALUE, rejectedFile = INVALID_HANDLE_VALUE;
+	std::uint64_t rejectedBytes = 0;
+	CHECK( FAILED(WindowsModelStore::openVerifiedModelForLoad(
+		firstRevision.path, wrongLoadDigest, rejectedDirectory, rejectedFile, rejectedBytes)) );
+	CHECK( rejectedDirectory == INVALID_HANDLE_VALUE && rejectedFile == INVALID_HANDLE_VALUE && rejectedBytes == 0 );
+	if( protectedRevision != INVALID_HANDLE_VALUE && protectedDirectory != INVALID_HANDLE_VALUE )
 	{
 		const std::wstring replacementPath = temp.file(L"manager-replacement.bin");
 		CHECK( writeFile(replacementPath, nextBytes) );
@@ -5532,6 +5541,7 @@ void testModelManagerFileSafety( const TempDirectory& temp )
 		CHECK( SUCCEEDED(WindowsFileHash::sha256FileHandle(protectedRevision, protectedDigest)) );
 		CHECK( protectedDigest == handleDigest );
 		CloseHandle(protectedRevision);
+		CloseHandle(protectedDirectory);
 	}
 	CHECK( SUCCEEDED(WindowsModelStore::removeManagedFile(firstRevision.path, temp.path, {}, handleDigest)) );
 	CHECK( GetFileAttributesW(firstRevision.path.c_str()) == INVALID_FILE_ATTRIBUTES );

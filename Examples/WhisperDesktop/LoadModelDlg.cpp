@@ -288,37 +288,12 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 		if( selectedByManager )
 		{
 			const std::wstring selectedPath(path.GetString());
-			const std::size_t slash = selectedPath.find_last_of(L'\\');
-			if( slash == std::wstring::npos ) return validationError(L"Invalid managed model path.");
-			HRESULT hr = WhisperDesktop::WindowsModelStore::openManagedDirectory(
-				selectedPath.substr(0, slash), protectedModelDirectory );
-			if( FAILED(hr) ) return validationError(L"Unable to lock the managed model directory.", hr);
-			hr = WhisperDesktop::WindowsFileHash::openRegularFileForRead(
-				selectedPath, protectedModelFile );
+			std::uint64_t protectedBytes = 0;
+			const HRESULT hr = WhisperDesktop::WindowsModelStore::openVerifiedModelForLoad(
+				selectedPath, managerSelectedDigest, protectedModelDirectory, protectedModelFile, protectedBytes );
 			if( FAILED(hr) )
-			{
-				CloseHandle(protectedModelDirectory);
-				protectedModelDirectory = INVALID_HANDLE_VALUE;
-				return validationError(L"Unable to open the verified managed model without following a reparse point", hr);
-			}
-			LARGE_INTEGER size{};
-			if( !GetFileSizeEx(protectedModelFile, &size) || size.QuadPart < 4 )
-			{
-				hr = HRESULT_FROM_WIN32(GetLastError() == ERROR_SUCCESS ? ERROR_BAD_FORMAT : GetLastError());
-				CloseHandle(protectedModelFile); protectedModelFile = INVALID_HANDLE_VALUE;
-				CloseHandle(protectedModelDirectory); protectedModelDirectory = INVALID_HANDLE_VALUE;
-				return validationError(L"Unable to read the model file size", hr);
-			}
-			appState.source.sizeInBytes = static_cast<ULONGLONG>(size.QuadPart);
-			std::string actualDigest;
-			hr = WhisperDesktop::WindowsFileHash::sha256FileHandle(protectedModelFile, actualDigest);
-			if( FAILED(hr) || !WhisperDesktop::ModelCatalogue::equalsHexNoCase(managerSelectedDigest, actualDigest) )
-			{
-				if( SUCCEEDED(hr) ) hr = HRESULT_FROM_WIN32(ERROR_CRC);
-				CloseHandle(protectedModelFile); protectedModelFile = INVALID_HANDLE_VALUE;
-				CloseHandle(protectedModelDirectory); protectedModelDirectory = INVALID_HANDLE_VALUE;
-				return validationError(L"The selected managed model changed after verification. Verify it again before loading.", hr);
-			}
+				return validationError(L"The selected managed model changed after verification or could not be protected against replacement. Verify it again before loading.", hr);
+			appState.source.sizeInBytes = static_cast<ULONGLONG>(protectedBytes);
 		}
 		else
 		{
