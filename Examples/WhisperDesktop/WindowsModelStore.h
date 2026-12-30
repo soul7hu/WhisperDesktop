@@ -157,42 +157,55 @@ namespace WhisperDesktop::WindowsModelStore
 		directoryHandle = INVALID_HANDLE_VALUE;
 		fileHandle = INVALID_HANDLE_VALUE;
 		bytes = 0;
-		if( path.empty() || expectedSha256.size() != 64 ||
-			!ModelCatalogue::isHex(expectedSha256, expectedSha256.size()) )
-			return E_INVALIDARG;
-		const std::size_t slash = path.find_last_of(L'\\');
-		if( slash == std::wstring::npos || slash == 0 ) return E_INVALIDARG;
-		HRESULT hr = openManagedDirectory(path.substr(0, slash), directoryHandle);
-		if( FAILED(hr) ) return hr;
-		hr = WindowsFileHash::openRegularFileForRead(path, fileHandle);
-		if( FAILED(hr) )
+		auto releaseHandles = [&]() noexcept
 		{
-			CloseHandle(directoryHandle);
-			directoryHandle = INVALID_HANDLE_VALUE;
-			return hr;
-		}
-		LARGE_INTEGER size{};
-		if( !GetFileSizeEx(fileHandle, &size) )
-			hr = lastError();
-		else if( size.QuadPart < 4 )
-			hr = HRESULT_FROM_WIN32(ERROR_BAD_FORMAT);
-		else
-		{
-			bytes = static_cast<std::uint64_t>(size.QuadPart);
-			std::string actualDigest;
-			hr = WindowsFileHash::sha256FileHandle(fileHandle, actualDigest);
-			if( SUCCEEDED(hr) && !ModelCatalogue::equalsHexNoCase(expectedSha256, actualDigest) )
-				hr = HRESULT_FROM_WIN32(ERROR_CRC);
-		}
-		if( FAILED(hr) )
-		{
-			CloseHandle(fileHandle);
+			if( fileHandle != INVALID_HANDLE_VALUE ) CloseHandle(fileHandle);
+			if( directoryHandle != INVALID_HANDLE_VALUE ) CloseHandle(directoryHandle);
 			fileHandle = INVALID_HANDLE_VALUE;
-			CloseHandle(directoryHandle);
 			directoryHandle = INVALID_HANDLE_VALUE;
 			bytes = 0;
+		};
+		try
+		{
+			if( path.empty() || expectedSha256.size() != 64 ||
+				!ModelCatalogue::isHex(expectedSha256, expectedSha256.size()) )
+				return E_INVALIDARG;
+			const std::size_t slash = path.find_last_of(L'\\');
+			if( slash == std::wstring::npos || slash == 0 ) return E_INVALIDARG;
+			HRESULT hr = openManagedDirectory(path.substr(0, slash), directoryHandle);
+			if( FAILED(hr) ) return hr;
+			hr = WindowsFileHash::openRegularFileForRead(path, fileHandle);
+			if( FAILED(hr) )
+			{
+				releaseHandles();
+				return hr;
+			}
+			LARGE_INTEGER size{};
+			if( !GetFileSizeEx(fileHandle, &size) )
+				hr = lastError();
+			else if( size.QuadPart < 4 )
+				hr = HRESULT_FROM_WIN32(ERROR_BAD_FORMAT);
+			else
+			{
+				bytes = static_cast<std::uint64_t>(size.QuadPart);
+				std::string actualDigest;
+				hr = WindowsFileHash::sha256FileHandle(fileHandle, actualDigest);
+				if( SUCCEEDED(hr) && !ModelCatalogue::equalsHexNoCase(expectedSha256, actualDigest) )
+					hr = HRESULT_FROM_WIN32(ERROR_CRC);
+			}
+			if( FAILED(hr) ) releaseHandles();
+			return hr;
 		}
-		return hr;
+		catch( const std::bad_alloc& )
+		{
+			releaseHandles();
+			return E_OUTOFMEMORY;
+		}
+		catch( ... )
+		{
+			releaseHandles();
+			return E_UNEXPECTED;
+		}
 	}
 
 	inline HRESULT openManagedDirectory( const std::wstring& directory, HANDLE& handle ) noexcept
