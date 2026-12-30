@@ -231,6 +231,71 @@ namespace WhisperDesktop::WindowsModelStore
 	}
 
 
+		struct ManagedRevision
+	{
+		std::wstring path;
+		std::string modelId;
+		std::string digest;
+		ModelCatalogue::FileFormat format = ModelCatalogue::FileFormat::ClassicGgml;
+	};
+
+	inline HRESULT enumerateManagedRevisions( const std::wstring& directory,
+		std::vector<ManagedRevision>& revisions ) noexcept
+	{
+		revisions.clear();
+		try
+		{
+			HANDLE directoryHandle = INVALID_HANDLE_VALUE;
+			HRESULT hr = openManagedDirectory(directory, directoryHandle);
+			if( FAILED(hr) ) return hr;
+			struct DirectoryGuard { HANDLE value; ~DirectoryGuard(){ if(value != INVALID_HANDLE_VALUE) CloseHandle(value); } } guard{directoryHandle};
+			std::wstring pattern = directory;
+			if( !pattern.empty() && pattern.back() != L'\\' ) pattern.push_back(L'\\');
+			pattern += L"*.*";
+			WIN32_FIND_DATAW data{};
+			HANDLE search = FindFirstFileW(pattern.c_str(), &data);
+			if( search == INVALID_HANDLE_VALUE )
+			{
+				const DWORD error = GetLastError();
+				return error == ERROR_FILE_NOT_FOUND ? S_OK : HRESULT_FROM_WIN32(error);
+			}
+			struct SearchGuard { HANDLE value; ~SearchGuard(){ if(value != INVALID_HANDLE_VALUE) FindClose(value); } } searchGuard{search};
+			do
+			{
+				if( (data.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0 )
+					continue;
+				const std::wstring leaf(data.cFileName);
+				std::string utf8;
+				if( FAILED(WindowsFileHash::toUtf8(leaf, utf8)) ) continue;
+				for( const ModelCatalogue::Record& record : ModelCatalogue::records )
+				{
+					std::string digest;
+					ModelCatalogue::FileFormat format{};
+					if( !ModelCatalogue::parseManagedRevisionFileName(utf8, record.id, digest, format) )
+						continue;
+					const std::string currentDigest(record.sha256);
+					if( format == record.format && digest.size() <= currentDigest.size() &&
+						ModelCatalogue::equalsHexNoCase(digest,
+							std::string_view(currentDigest).substr(0, digest.size())) )
+						break;
+					ManagedRevision entry;
+					entry.path = directory;
+					if( !entry.path.empty() && entry.path.back() != L'\\' ) entry.path.push_back(L'\\');
+					entry.path += leaf;
+					entry.modelId = record.id;
+					entry.digest = std::move(digest);
+					entry.format = format;
+					revisions.push_back(std::move(entry));
+					break;
+				}
+			} while( FindNextFileW(search, &data) );
+			const DWORD enumerationError = GetLastError();
+			return enumerationError == ERROR_NO_MORE_FILES ? S_OK : HRESULT_FROM_WIN32(enumerationError);
+		}
+		catch( const std::bad_alloc& ) { revisions.clear(); return E_OUTOFMEMORY; }
+		catch( ... ) { revisions.clear(); return E_UNEXPECTED; }
+	}
+
 	inline HRESULT renameOpenFileNoReplace( HANDLE file, HANDLE directory, const std::wstring& leaf ) noexcept
 	{
 		if( file == INVALID_HANDLE_VALUE || directory == INVALID_HANDLE_VALUE )

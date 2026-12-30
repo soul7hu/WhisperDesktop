@@ -5511,6 +5511,22 @@ void testModelManagerFileSafety( const TempDirectory& temp )
 	std::string secondRevisionBytes;
 	CHECK( readFile(secondRevision.path, secondRevisionBytes) && secondRevisionBytes == nextBytes );
 
+	const std::wstring legacyRevisionPath = temp.path + L"\\whisper.medium-" +
+		std::wstring(wideHandleDigest.begin(), wideHandleDigest.begin() + 12) + L".bin";
+	CHECK( CopyFileW(firstRevision.path.c_str(), legacyRevisionPath.c_str(), TRUE) != FALSE );
+	std::vector<WindowsModelStore::ManagedRevision> inventory;
+	CHECK( SUCCEEDED(WindowsModelStore::enumerateManagedRevisions(temp.path, inventory)) );
+	bool foundFirst = false, foundSecond = false, foundLegacy = false;
+	for( const auto& revision : inventory )
+	{
+		CHECK( revision.modelId == "whisper.medium" );
+		CHECK( revision.format == ModelCatalogue::FileFormat::ClassicGgml );
+		if( revision.digest == handleDigest ) foundFirst = true;
+		if( revision.digest == nextDigest ) foundSecond = true;
+		if( revision.digest == handleDigest.substr(0, 12) ) foundLegacy = true;
+	}
+	CHECK( foundFirst && foundSecond && foundLegacy );
+
 	std::string actualDigest;
 	CHECK( SUCCEEDED(WindowsModelImporter::verifyFile(firstRevision.path, handleDigest,
 		ModelCatalogue::FileFormat::ClassicGgml, verifiedBytes, &actualDigest)) );

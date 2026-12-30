@@ -169,6 +169,24 @@ void ModelManagerDlg::refreshInventory()
 	std::wstring directory;
 	if( SUCCEEDED(WhisperDesktop::WindowsModelStore::modelDirectory(directory)) )
 	{
+		std::vector<WhisperDesktop::WindowsModelStore::ManagedRevision> revisions;
+		const HRESULT inventoryHr = WhisperDesktop::WindowsModelStore::enumerateManagedRevisions(directory, revisions);
+		if( FAILED(inventoryHr) )
+			setStatus(L"Unable to safely enumerate managed model revisions.");
+		else
+		{
+			for( const auto& revision : revisions )
+			{
+				LocalModelEntry entry;
+				entry.path = revision.path;
+				entry.displayName = L"Previous managed revision";
+				entry.digest = revision.digest;
+				entry.modelId = revision.modelId;
+				entry.format = revision.format;
+				entry.managedRevision = true;
+				localModels.push_back(std::move(entry));
+			}
+		}
 		HANDLE inventoryDirectory = INVALID_HANDLE_VALUE;
 		if( FAILED(WhisperDesktop::WindowsModelStore::openManagedDirectory(directory, inventoryDirectory)) ) return;
 		struct InventoryDirectoryGuard { HANDLE value; ~InventoryDirectoryGuard(){ if(value!=INVALID_HANDLE_VALUE) CloseHandle(value); } } inventoryGuard{inventoryDirectory};
@@ -185,34 +203,6 @@ void ModelManagerDlg::refreshInventory()
 				const std::wstring leaf(data.cFileName);
 				std::string utf8;
 				if( FAILED(WhisperDesktop::WindowsFileHash::toUtf8(leaf, utf8)) ) continue;
-				bool recognized = false;
-				for( const Record& record : records )
-				{
-					std::string prefix;
-					WhisperDesktop::ModelCatalogue::FileFormat format{};
-					if( !WhisperDesktop::ModelCatalogue::parseManagedRevisionFileName(utf8, record.id, prefix, format) ) continue;
-					const std::string currentDigest(record.sha256);
-					if( format == record.format && prefix.size() <= currentDigest.size() &&
-						WhisperDesktop::ModelCatalogue::equalsHexNoCase(prefix,
-							std::string_view(currentDigest).substr(0, prefix.size())) )
-					{
-						recognized = true;
-						break;
-					}
-					LocalModelEntry entry;
-					entry.path = directory;
-					if( !entry.path.empty() && entry.path.back() != L'\\' ) entry.path.push_back(L'\\');
-					entry.path += leaf;
-					entry.displayName = L"Previous managed revision";
-					entry.digest = prefix;
-					entry.modelId = record.id;
-					entry.format = format;
-					entry.managedRevision = true;
-					localModels.push_back(std::move(entry));
-					recognized = true;
-					break;
-				}
-				if( recognized ) continue;
 				std::string digest;
 				WhisperDesktop::ModelCatalogue::FileFormat format{};
 				if( !WhisperDesktop::LocalModelImportPolicy::parseManagedFileName(utf8, digest, format) ) continue;
