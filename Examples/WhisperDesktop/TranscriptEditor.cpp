@@ -16,6 +16,7 @@ namespace
     constexpr UINT WM_TRANSCRIPT_SAVE = WM_APP + 0x51;
     constexpr UINT WM_TRANSCRIPT_CANCEL = WM_APP + 0x52;
     constexpr UINT WM_TRANSCRIPT_ERROR = WM_APP + 0x53;
+    constexpr UINT WM_TRANSCRIPT_SAVE_STRUCTURE = WM_APP + 0x54;
 
     struct WebViewSession
     {
@@ -91,6 +92,50 @@ namespace
         if (rc != ERROR_SUCCESS && rc != ERROR_ALREADY_EXISTS && rc != ERROR_FILE_EXISTS)
             return {};
         return folder;
+    }
+
+    std::wstring GlossaryPath()
+    {
+        PWSTR local = nullptr;
+        if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &local)) || !local)
+            return {};
+        std::wstring folder(local);
+        CoTaskMemFree(local);
+        folder += L"\\WhisperDesktop";
+        SHCreateDirectoryExW(nullptr, folder.c_str(), nullptr);
+        return folder + L"\\TranscriptEditorGlossary.txt";
+    }
+
+    std::wstring ReadGlossaryText()
+    {
+        const std::wstring path = GlossaryPath();
+        if (path.empty()) return {};
+        HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE) return {};
+        std::string bytes;
+        char buffer[4096];
+        DWORD read = 0;
+        while (ReadFile(file, buffer, sizeof(buffer), &read, nullptr) && read > 0)
+        {
+            bytes.append(buffer, read);
+            if (bytes.size() > 1024 * 1024) break;
+        }
+        CloseHandle(file);
+        if (bytes.size() >= 3 && (unsigned char)bytes[0] == 0xEF && (unsigned char)bytes[1] == 0xBB && (unsigned char)bytes[2] == 0xBF)
+            bytes.erase(0, 3);
+        return ToWide(bytes);
+    }
+
+    void WriteGlossaryText(const std::wstring& text)
+    {
+        const std::wstring path = GlossaryPath();
+        if (path.empty()) return;
+        HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE) return;
+        const std::string bytes = ToUtf8(text);
+        DWORD written = 0;
+        if (!bytes.empty()) WriteFile(file, bytes.data(), (DWORD)bytes.size(), &written, nullptr);
+        CloseHandle(file);
     }
 
     void PostText(const std::shared_ptr<WebViewSession>& s, UINT msg, std::wstring value)
@@ -178,7 +223,13 @@ namespace
                                                 LPWSTR raw = nullptr;
                                                 if (FAILED(args->TryGetWebMessageAsString(&raw)) || !raw) return S_OK;
                                                 std::wstring msg(raw); CoTaskMemFree(raw);
-                                                if (msg.rfind(L"SAVE\n",0)==0) PostText(cur,WM_TRANSCRIPT_SAVE,msg.substr(5));
+                                                if (msg.rfind(L"SAVE_STRUCTURE\n",0)==0) PostText(cur,WM_TRANSCRIPT_SAVE_STRUCTURE,msg.substr(15));
+                                                else if (msg.rfind(L"SAVE\n",0)==0) PostText(cur,WM_TRANSCRIPT_SAVE,msg.substr(5));
+                                                else if (msg.rfind(L"GLOSSARY_SAVE\n",0)==0) WriteGlossaryText(msg.substr(14));
+                                                else if (msg==L"GLOSSARY_REQUEST")
+                                                {
+                                                    if (cur->webView) cur->webView->PostWebMessageAsString((L"GLOSSARY\n" + ReadGlossaryText()).c_str());
+                                                }
                                                 else if (msg==L"CANCEL") PostSimple(cur,WM_TRANSCRIPT_CANCEL);
                                                 return S_OK;
                                             }).Get(), &st->messageToken);
@@ -245,6 +296,7 @@ namespace
             MESSAGE_HANDLER(WM_INITDIALOG, OnInitDialog)
             MESSAGE_HANDLER(WM_SIZE, OnSize)
             MESSAGE_HANDLER(WM_TRANSCRIPT_SAVE, OnSave)
+            MESSAGE_HANDLER(WM_TRANSCRIPT_SAVE_STRUCTURE, OnSaveStructure)
             MESSAGE_HANDLER(WM_TRANSCRIPT_CANCEL, OnCancelHost)
             MESSAGE_HANDLER(WM_TRANSCRIPT_ERROR, OnError)
             MESSAGE_HANDLER(WM_CLOSE, OnClose)
@@ -261,6 +313,14 @@ namespace
         LRESULT OnSize(UINT, WPARAM, LPARAM, BOOL&) { ResizeWebView(); return 0; }
         LRESULT OnSave(UINT, WPARAM, LPARAM payload, BOOL&)
         {
+            return HandleSave(payload, false);
+        }
+        LRESULT OnSaveStructure(UINT, WPARAM, LPARAM payload, BOOL&)
+        {
+            return HandleSave(payload, true);
+        }
+        LRESULT HandleSave(LPARAM payload, bool regenerated)
+        {
             std::unique_ptr<std::wstring> message(reinterpret_cast<std::wstring*>(payload));
             if (!message) return 0;
             output = ToUtf8(*message);
@@ -269,10 +329,16 @@ namespace
                 MessageBoxW(L"The edited transcript is empty or exceeds the 4 MiB safety limit.", L"Transcript editor", MB_OK | MB_ICONWARNING);
                 return 0;
             }
-            if (!WhisperDesktop::Refinement::sameSubtitleTiming(baseline, output, format))
+            const bool valid = regenerated
+                ? WhisperDesktop::Refinement::validRegeneratedTiming(output, format)
+                : WhisperDesktop::Refinement::sameSubtitleTiming(baseline, output, format);
+            if (!valid)
             {
                 output.clear();
-                MessageBoxW(L"Cue numbering or timestamps differ from the loaded file. Reset edits and try again.", L"Subtitle structure changed", MB_OK | MB_ICONWARNING);
+                MessageBoxW(regenerated
+                    ? L"The regenerated cue timings are invalid. Reset edits and try again."
+                    : L"Cue numbering or timestamps differ from the loaded file. Reset edits and try again.",
+                    L"Subtitle structure changed", MB_OK | MB_ICONWARNING);
                 return 0;
             }
             EndDialog(IDOK); return 0;

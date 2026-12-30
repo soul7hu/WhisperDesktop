@@ -2492,6 +2492,30 @@ jobs:
           }
           Write-Host "Applied and verified Patch 161: $($patch161Paths.Count) paths; Win11 chrome header and dialog wiring are present in the replayed source."
 
+          # Patch 162 upgrades the transcript editor: Toolbox with Quick fix, offline
+          # glossary polish, AI polish prompts/direct translate, find repeats, cue
+          # selection scoping and undo; C++ glossary persistence plus a validated
+          # regenerated-timing save path for deliberate structure operations.
+          # (Exactly one copy of this block must remain.)
+          $patch162Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\162-transcript-editor-toolbox.patch'
+          if (-not (Test-Path -LiteralPath $patch162Manifest -PathType Leaf)) { throw "Missing Patch 162 manifest: $patch162Manifest" }
+          $patch162ManifestPaths = @(Get-Content -LiteralPath $patch162Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch162Paths = @($patch162ManifestPaths | Sort-Object -Unique)
+          if ($patch162ManifestPaths.Count -ne $patch162Paths.Count -or $patch162Paths.Count -eq 0) { throw 'Patch 162 manifest is empty or contains duplicate paths.' }
+          $generatedPatch162 = Join-Path $env:RUNNER_TEMP 'patch162-generated.patch'
+          $generationReport162 = Join-Path $evidenceDir 'patch162-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch162Manifest --output $generatedPatch162 --report $generationReport162
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 162 from the exact post-Patch-161 worktree.' }
+          git apply --ignore-whitespace --check $generatedPatch162; if ($LASTEXITCODE -ne 0) { throw 'Patch 162 does not apply to the clean post-Patch-161 tree.' }
+          git apply --ignore-whitespace $generatedPatch162; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 162.' }
+          foreach ($relative in $patch162Paths) {
+            if ((Get-FileHash -LiteralPath (Join-Path $buildDir $relative) -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath (Join-Path $env:GITHUB_WORKSPACE $relative) -Algorithm SHA256).Hash) { throw "Patch 162 replay differs from branch source: $relative" }
+          }
+          Write-Host "Applied and verified Patch 162: $($patch162Paths.Count) paths; transcript editor Toolbox is present in the replayed source."
+
           # section's raw-data boundary into an overlay or following section.
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaNativeBundleContract.ps1')
@@ -2619,10 +2643,14 @@ jobs:
           # and normalized source contents. Filename-only checks are not sufficient.
           # Include maintenance/test scripts that are intentionally tracked in
           # patches/expected-files.txt and copied into the complete source ZIP.
-          $sourceExtensions = @('.c', '.cpp', '.h', '.hlsl', '.hlsli', '.vcxproj', '.filters', '.rc', '.sln', '.props', '.cs', '.py', '.ps1', '.psm1', '.manifest')
+          $sourceExtensions = @('.c', '.cpp', '.h', '.hlsl', '.hlsli', '.vcxproj', '.filters', '.rc', '.sln', '.props', '.cs', '.py', '.ps1', '.psm1', '.manifest', '.html')
           $generatedPaths = @('Whisper/D3D/shaderNames.cpp', 'Whisper/D3D/shaderNames.h')
+          # Standalone reference page kept at the repo root; not a build input, so the
+          # source-manifest comparison must ignore it.
+          $excludedPaths = @('WhisperDesktop-fixer.html')
           function Test-BuildSourcePath([string] $path) {
             if ($path.StartsWith('.scratch/', [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+            if ($excludedPaths -contains $path) { return $false }
             $extension = [IO.Path]::GetExtension($path).ToLowerInvariant()
             return ($sourceExtensions -contains $extension) -and ($generatedPaths -notcontains $path)
           }

@@ -466,6 +466,56 @@ namespace WhisperDesktop::Refinement
 		return subtitleTimingStructure( before, format ) == subtitleTimingStructure( after, format );
 	}
 
+	// A deliberate Toolbox structure operation (auto-split, timing repair,
+	// merge/split, added segment) rewrites numbering/timings on purpose, so the
+	// strict equality above does not apply. Validate the regenerated file
+	// structurally instead: at least one cue, every timing line parses (which
+	// already requires end after begin), cue begins are non-decreasing, and SRT
+	// cue numbers run sequentially from 1.
+	inline bool validRegeneratedTiming( const string& after, Format format )
+	{
+		if( format == Format::Text )
+			return after.find_first_not_of( " \t\r\n" ) != string::npos;
+		bool any = false;
+		bool havePrevious = false;
+		uint64_t previousBegin = 0;
+		uint64_t expectIndex = 1;
+		string previousNonEmpty;
+		size_t at = 0;
+		while( at < after.size() )
+		{
+			const size_t nl = after.find( '\n', at );
+			string line = after.substr( at, nl == string::npos ? string::npos : nl - at );
+			at = nl == string::npos ? after.size() : nl + 1;
+			if( !line.empty() && line.back() == '\r' ) line.pop_back();
+
+			if( line.find( "-->" ) != string::npos )
+			{
+				uint64_t begin = 0, end = 0;
+				if( !parseTimeRange( line, begin, end ) ) return false;
+				if( havePrevious && begin < previousBegin ) return false;
+				if( format == Format::Srt )
+				{
+					if( previousNonEmpty.empty() ||
+						previousNonEmpty.find_first_not_of( "0123456789" ) != string::npos )
+						return false;
+					uint64_t index = 0;
+					for( char ch : previousNonEmpty ) index = index * 10 + (uint64_t)( ch - '0' );
+					if( index != expectIndex ) return false;
+					++expectIndex;
+				}
+				previousBegin = begin;
+				havePrevious = true;
+				any = true;
+			}
+			if( line.find_first_not_of( " \t" ) != string::npos )
+				previousNonEmpty = line;
+			else
+				previousNonEmpty.clear();
+		}
+		return any;
+	}
+
 	// RLM is a zero-width strong RTL character. SRT/VTT do not carry a paragraph
 	// direction field, so add one at both ends of each RTL subtitle text line.
 	// Timing lines and cue numbers are never altered.
