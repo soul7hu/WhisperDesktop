@@ -182,7 +182,8 @@ namespace WhisperDesktop::WindowsModelStore
 		try
 		{
 			const std::size_t nameBytes = leaf.size() * sizeof(wchar_t);
-			std::vector<BYTE> storage(sizeof(FILE_RENAME_INFO) + nameBytes);
+			const std::size_t fixedSize = offsetof(FILE_RENAME_INFO, FileName);
+			std::vector<BYTE> storage(fixedSize + nameBytes);
 			auto* rename = reinterpret_cast<FILE_RENAME_INFO*>(storage.data());
 			std::memset(rename, 0, storage.size());
 			rename->ReplaceIfExists = FALSE;
