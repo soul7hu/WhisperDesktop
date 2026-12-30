@@ -6,6 +6,7 @@
 - **92D portable matrix:** five-engine lifecycle harness green since `97ea18a`; `4a62323` drives the previously undriven `Unsupported` outcome (explicit choices fail closed; AutoVulkan→Built-in fallback publishes).
 - **92D Windows composition:** `testTranscriptionJobHostEngineComposition` (`2ca24b4`) drives `TranscriptionJobHost` + real `OutputTransaction` through production `TranscriptionJobExecutionServices`/`EngineJobExecutionHost`/`EngineJobHost` in the ATL suite. No new composition/host classes were introduced — the existing coordinator/host/runner pipeline remains the single path.
 - **Evidence:** Build Examples `52829919586` and Reliability `52829914566` fully green on `2ca24b4` (incl. ASan/UBSan portable tests, ATL smoke test, patch replay + exact reproduction, app and isolated CLI builds).
+- **WhisperDesktopNG evaluation — no architecture change (2026-12-30):** the other repo (`LINSUISHENG034/WhisperDesktopNG`) was inventoried at the user's direction. Adopted: CPU dequant known-answer tests (`551b845`, patch 160; see `TESTING-STATUS.md`). Not adopted: its GPU/WARP test harness, standalone dequant shaders (subset of ours), and vendored whisper.cpp ggml (the three-engine-family architecture stands). Engine/shader/host architecture unchanged.
 - **Still pending (local only):** RTX 3050 Ti CUDA inference, Persian GGUF real-audio test, interactive Windows acceptance. The Model Manager hosted milestone remains closed (evidence below, source `983532d`); its architecture notes follow unchanged.
 
 ---
