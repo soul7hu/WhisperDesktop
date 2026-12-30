@@ -1,3 +1,19 @@
+## Model Manager publication diagnosis — 2026-12-30
+
+**Code checkpoint:** `345b80c5f3ad208428d67ea26d5bf84f3d1dddfe`
+**Branch:** `test/reliability-patches`
+
+The diagnostic ATL run #1033 (`52642531599`, Windows job `162907615852`) printed the same HRESULT for both the import publication and catalogue update publication: `0x80070057` (`ERROR_INVALID_PARAMETER`). The failing operations share `WindowsModelStore::renameOpenFileNoReplace`; earlier tests established that staging, copying and hashing complete before publication is attempted.
+
+The helper originally allocated `sizeof(FILE_RENAME_INFO) + FileNameLength`. Because `FILE_RENAME_INFO::FileName` is a variable-length tail and the structure has alignment padding after its fixed fields, the correct buffer size is `offsetof(FILE_RENAME_INFO, FileName) + FileNameLength`. The helper now uses that exact offset-based size. The managed directory handle also includes `FILE_TRAVERSE` alongside list/add-file rights. This is the current fix hypothesis; it is **not confirmed until the next ATL run passes**.
+
+- Build Examples #679 (`52642531598`, source `dcaca452`) and Reliability #1033 (`52642531599`, source `dcaca452`) failed at the ATL test with 18 assertions; diagnostics isolated the shared publication HRESULT. Reliability #1033's ASan/UBSan job passed.
+- Build Examples #681 (`52643303023`, source `345b80c5`) and Reliability #1035 (`52643302894`, source `345b80c5`) are the validation runs for the offset-based buffer-size correction and were in progress at this checkpoint.
+
+Next: inspect the ATL job and logs for #681/#1035. If publication succeeds, verify update success/failure/cancellation, rollback retention, import duplicate recognition, expected-digest removal and load-handle replacement protection all pass. Then run/inspect remaining package and engine steps, update this handoff with final outcomes, and keep local RTX 3050 Ti CUDA inference pending. No CUDA/model artifacts were downloaded to the user's PC.
+
+---
+
 ## Model Manager validation checkpoint — 2026-12-30
 
 **Authoritative branch:** `test/reliability-patches`
