@@ -37,6 +37,14 @@ static void testEngineIntegrationMatrix()
 		auto result = runIntegrationJob( coordinator, job.id, job.cancellation,
 			configuration, contract, runtime, IntegrationOutcome::Succeeded, false, 0, 0 );
 		CHECK( result.beginCalls == 1 && result.executeCalls == 1 );
+		CHECK( result.engine.execution.disposition == EngineExecutionDisposition::Dispatched );
+		CHECK( result.engineObserver.plan.selected == contract.kind );
+		CHECK( result.engineObserver.result.engine == contract.kind );
+		CHECK( result.engineObserver.result.usedVulkan == contract.vulkanRoute );
+		CHECK( result.engineObserver.result.usedCuda == contract.cudaRoute );
+		CHECK( !result.engine.execution.runtimeBuiltinFallback );
+		CHECK( result.runner.status == RunnerStatus::Completed && result.runner.code == 0 );
+		CHECK( result.runner.transcriptPublished && !result.runner.auditWarning );
 		CHECK( result.publishCalls == 1 && result.auditCalls == 1 && result.releaseCalls == 1 );
 		CHECK( result.engine.execution.disposition == EngineExecutionDisposition::Dispatched );
 		CHECK( result.engineObserver.plan.selected == contract.kind );
