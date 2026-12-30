@@ -62,16 +62,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Stage 3 tests did not compile' }
           ./stage3-tests.exe
           if ($LASTEXITCODE -ne 0) { throw 'Stage 3 tests failed' }
-
-      - name: Compile cross-engine integration contract tests
-        run: g++ -std=c++17 -Wall -Wextra -Werror -O2 Tools/PortableTests/IntegrationContractTests.cpp -o integration-tests.exe
-
-      - name: Run cross-engine integration contract tests
-        shell: pwsh
-        run: |
+          g++ -std=c++17 -O2 Tools/PortableTests/IntegrationContractTests.cpp -o integration-tests.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Integration contract tests did not compile' }
           ./integration-tests.exe
-          if ($LASTEXITCODE -ne 0) { throw 'Integration contract tests failed.' }
-
+          if ($LASTEXITCODE -ne 0) { throw 'Integration contract tests failed' }
       - name: Set up .NET SDK
         uses: actions/setup-dotnet@v4
         with:

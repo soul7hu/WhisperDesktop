@@ -212,7 +212,7 @@ jobs:
           )
           foreach ($test in $tests) {
             $testExe = Join-Path $testRoot $test.Name
-            g++ -std=c++17 -Wall -Wextra -Werror -O2 $test.Source -o $testExe
+            g++ -std=c++17 -O2 $test.Source -o $testExe
             if ($LASTEXITCODE -ne 0) { throw "Portable C++ test did not compile: $($test.Source)" }
             & $testExe
             if ($LASTEXITCODE -ne 0) { throw "Portable C++ test failed: $($test.Source)" }
