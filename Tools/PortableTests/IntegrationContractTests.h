@@ -280,13 +280,9 @@ const Call call = record( invocation );
 		result.releaseBeforeReturn = result.releaseCalls == 1;
 		// Capture callback observations before release destroys the borrowed
 		// context. This result owns an independent copy for post-run checks.
-		if( !isTerminal( result.state ) )
-		{
-			const auto terminal = result.coordinator->snapshot( result.jobId );
-			result.state = terminal.id == result.jobId ? terminal.state :
-				( result.runner.status == RunnerStatus::Completed ? JobState::Completed :
-				( result.runner.status == RunnerStatus::Stopped ? JobState::Stopped : JobState::Failed ) );
-		}
+		const auto terminal = coordinator.snapshot( id );
+		result.state = terminal.id == id ? terminal.state : result.runner.status == RunnerStatus::Completed ? JobState::Completed :
+			( result.runner.status == RunnerStatus::Stopped ? JobState::Stopped : JobState::Failed );
 		return result;
 	}
 }
