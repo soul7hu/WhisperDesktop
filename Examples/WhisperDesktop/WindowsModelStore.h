@@ -155,7 +155,7 @@ namespace WhisperDesktop::WindowsModelStore
 	{
 		handle = INVALID_HANDLE_VALUE;
 		if( directory.empty() ) return E_INVALIDARG;
-		handle = CreateFileW(directory.c_str(), FILE_LIST_DIRECTORY | FILE_ADD_FILE | FILE_DELETE_CHILD | FILE_TRAVERSE | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+		handle = CreateFileW(directory.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
 			OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
 		if( handle == INVALID_HANDLE_VALUE ) return lastError();
 		BY_HANDLE_FILE_INFORMATION info{};
@@ -180,19 +180,43 @@ namespace WhisperDesktop::WindowsModelStore
 			return HRESULT_FROM_WIN32(ERROR_INVALID_HANDLE);
 		if( leaf.empty() || leaf.find_first_of(L"\\/") != std::wstring::npos )
 			return HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME);
-		if( leaf.size() > (std::numeric_limits<DWORD>::max)() / sizeof(wchar_t) )
-			return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE);
 		try
 		{
-			const std::size_t nameBytes = leaf.size() * sizeof(wchar_t);
+			// Win32 SetFileInformationByHandle(FileRenameInfo) rejects a non-null
+			// FILE_RENAME_INFO::RootDirectory. Pin the validated destination directory
+			// (opened without FILE_SHARE_DELETE) and use its final absolute path instead.
+			const DWORD pathFlags = FILE_NAME_NORMALIZED | VOLUME_NAME_DOS;
+			DWORD required = GetFinalPathNameByHandleW(directory, nullptr, 0, pathFlags);
+			if( required == 0 ) return lastError();
+			std::vector<wchar_t> pathBuffer(static_cast<std::size_t>(required) + 1);
+			DWORD written = GetFinalPathNameByHandleW(directory, pathBuffer.data(),
+				static_cast<DWORD>(pathBuffer.size()), pathFlags);
+			if( written == 0 ) return lastError();
+			if( written >= pathBuffer.size() )
+			{
+				pathBuffer.resize(static_cast<std::size_t>(written) + 1);
+				written = GetFinalPathNameByHandleW(directory, pathBuffer.data(),
+					static_cast<DWORD>(pathBuffer.size()), pathFlags);
+				if( written == 0 || written >= pathBuffer.size() ) return lastError();
+			}
+			std::wstring destination(pathBuffer.data(), written);
+			while( destination.size() > 4 &&
+				(destination.back() == L'\\' || destination.back() == L'/') )
+				destination.pop_back();
+			destination.push_back(L'\\');
+			destination += leaf;
+			if( destination.size() > (std::numeric_limits<DWORD>::max)() / sizeof(wchar_t) )
+				return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE);
+
+			const std::size_t nameBytes = destination.size() * sizeof(wchar_t);
 			const std::size_t fixedSize = offsetof(FILE_RENAME_INFO, FileName);
 			std::vector<BYTE> storage(fixedSize + nameBytes);
 			auto* rename = reinterpret_cast<FILE_RENAME_INFO*>(storage.data());
 			std::memset(rename, 0, storage.size());
 			rename->ReplaceIfExists = FALSE;
-			rename->RootDirectory = directory;
+			rename->RootDirectory = nullptr;
 			rename->FileNameLength = static_cast<DWORD>(nameBytes);
-			std::memcpy(rename->FileName, leaf.data(), nameBytes);
+			std::memcpy(rename->FileName, destination.data(), nameBytes);
 			if( !SetFileInformationByHandle(file, FileRenameInfo, rename, static_cast<DWORD>(storage.size())) )
 				return lastError();
 			return S_OK;
