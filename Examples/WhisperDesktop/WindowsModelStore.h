@@ -6,6 +6,7 @@
 #include <shlobj.h>
 #include <objbase.h>
 #include <cstdint>
+#include <cstddef>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -154,7 +155,7 @@ namespace WhisperDesktop::WindowsModelStore
 	{
 		handle = INVALID_HANDLE_VALUE;
 		if( directory.empty() ) return E_INVALIDARG;
-		handle = CreateFileW(directory.c_str(), FILE_LIST_DIRECTORY | FILE_ADD_FILE | FILE_TRAVERSE | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+		handle = CreateFileW(directory.c_str(), FILE_LIST_DIRECTORY | FILE_ADD_FILE | FILE_DELETE_CHILD | FILE_TRAVERSE | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
 			OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
 		if( handle == INVALID_HANDLE_VALUE ) return lastError();
 		BY_HANDLE_FILE_INFORMATION info{};
@@ -175,10 +176,12 @@ namespace WhisperDesktop::WindowsModelStore
 
 	inline HRESULT renameOpenFileNoReplace( HANDLE file, HANDLE directory, const std::wstring& leaf ) noexcept
 	{
-		if( file == INVALID_HANDLE_VALUE || directory == INVALID_HANDLE_VALUE || leaf.empty() ||
-			leaf.find_first_of(L"\\/") != std::wstring::npos ||
-			leaf.size() > (std::numeric_limits<DWORD>::max)() / sizeof(wchar_t) )
-			return E_INVALIDARG;
+		if( file == INVALID_HANDLE_VALUE || directory == INVALID_HANDLE_VALUE )
+			return HRESULT_FROM_WIN32(ERROR_INVALID_HANDLE);
+		if( leaf.empty() || leaf.find_first_of(L"\\/") != std::wstring::npos )
+			return HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME);
+		if( leaf.size() > (std::numeric_limits<DWORD>::max)() / sizeof(wchar_t) )
+			return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE);
 		try
 		{
 			const std::size_t nameBytes = leaf.size() * sizeof(wchar_t);
