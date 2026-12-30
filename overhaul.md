@@ -1,3 +1,37 @@
+## Latest handoff reconciliation — 2026-12-30 (patch replay restored; 92D GitHub-side closure)
+
+**Branch/source:** `arena/fd66756b-whisperdesktop` (from `5e38483` on `test/reliability-patches`). Validated source HEAD: `2ca24b4`; this reconciliation is a documentation-only `[skip ci]` commit on top of it and is not itself CI evidence. This section supersedes the Model Manager section below for *current* status; that section's evidence on source `983532d` is preserved unchanged.
+
+**Milestone:** the Reliability exact patch-reproduction gate is green again, and the 92D integration matrix is closed on hosted CI (portable lifecycle harness + Windows ATL application-to-engine/output composition). What remains of the overhaul is local/physical acceptance only.
+
+### Patch-replay restoration (three defects, in order)
+
+- `7afede4` — step 11 used a three-dot diff across unrelated root histories (no merge base, git exit 128); now a two-dot tree comparison.
+- `b24c178` — blob-based `missingFromPatches` failed on `WhisperNet/API/eLanguage.cs` (line-ending-only delta; a no-op under `--ignore-whitespace` apply); now informational only, with the normalized content comparison authoritative for all 232 manifest files.
+- `97ea18a` — `d1d1164` deleted *both* copies of the Patch 159 replay block, so `IntegrationContractTests.{cpp,h}` never entered the replayed tree; one block restored with a guard comment. Exact-worktree exclusion replay proved this was the only delta and that patches `00-*` and `92b2b2a-*` are redundant.
+
+### 92D closure evidence
+
+- Portable five-engine lifecycle harness (`IntegrationContractTests`, patch 159): green in CI since `97ea18a`; `4a62323` added the previously defined-but-undriven `Unsupported` outcome — explicit choices fail closed for all five engines, and AutoVulkan Vulkan declines fall back to Built-in and publish through the shared commit boundary.
+- Windows ATL composition (`2ca24b4`): new `testTranscriptionJobHostEngineComposition` in `Tools/AtlModuleTests/AtlModuleTests.cpp` drives `TranscriptionJobHost` (real `OutputTransaction` on disk) through production `TranscriptionJobExecutionServices` → `EngineJobExecutionHost` → `EngineJobHost` with an injected engine-service double — Built-in publish+audit, engine-failure preservation, cancellation-before-commit, explicit classic/GGUF Vulkan publish, preparation-failure isolation. The file's last replay touch is manifest patch 158, so no patch-file change was needed.
+- Exact-SHA runs on `2ca24b4`: Build Examples `52829919586` success (ATL step included); Reliability `52829914566` success — ASan/UBSan job and all 33 Windows steps including patch replay, exact reproduction, ATL smoke test, app and isolated CLI builds.
+
+### Closed versus still pending
+
+| Gate | Status |
+|---|---|
+| Patch-set replay + exact reproduction (Reliability step 11) | Closed (`97ea18a`); re-validated on `2ca24b4`. |
+| 92D portable integration matrix | Closed on hosted CI (`97ea18a` → `4a62323`). |
+| 92D Windows ATL application-to-engine/output composition | Closed (`2ca24b4`). |
+| Model Manager lifecycle (hosted) | Closed on `983532d` (section below); re-validated by every green gate since. |
+| 92C headless core acceptance | Closed on the device 2026-12-28 (#608), except Persian GGUF (needs a Persian recording) and a real CUDA headless run. |
+| Physical RTX 3050 Ti CUDA inference (GGML `.bin` + GGUF, no silent fallback) | **Pending — workstation.** |
+| Interactive Windows acceptance (Model Manager flows, drag/drop order, portable startup, long-recording resume, Persian real audio) | **Pending — workstation.** |
+
+**Next action:** no further GitHub-side implementation is outstanding from the original overhaul gates (92C/92D/Model Manager/packaging); remaining Stage-4 polish verification belongs to interactive acceptance. When the workstation is available: run both already-built external CUDA engine packages on the RTX 3050 Ti with local models, supply a Persian recording for the GGUF test, and perform interactive acceptance. Keep CUDA fail-closed; do not download assets to the user's PC without explicit approval. All four handoff docs are reconciled to this state (see also `AUDIT-FINDINGS.md` §11 and the 2026-12-30 sections of `PROJECT-HANDOFF.md` / `TESTING-STATUS.md`).
+
+---
+
 ## Latest handoff reconciliation — 2026-12-30 (Model Manager hosted validation complete)
 
 **Live upstream branch checked:** `test/reliability-patches` at `5e3848383ba8358d6092174b79eea3f025a05b15` (GitHub remote-tracking query).
@@ -51,6 +85,8 @@ Commit `d820d10ed3fa19764cac69d2ed7e4c075167151e` recorded the hosted-evidence r
 **Remaining work:** retain or adjust the harness in workflow gates, resolve the hosted portable/patch-manifest issues, rerun exact-revision Build Examples and Reliability, and add or connect Windows ATL application-to-engine/output coverage where appropriate. Physical RTX 3050 Ti inference, real model/audio acceptance and interactive Windows acceptance remain pending. No model weights or CUDA artifacts were downloaded.
 
 **Historical validation:** Build Examples `52652305782` and Reliability `52652305772` passed on earlier source `983532d9a9038d14375aa85c586f26a91f149e7c`; that evidence does not validate this new harness.
+
+**Closure addendum — later on 2026-12-30:** the hosted failures cited above are resolved on this branch. Patch-replay defects were fixed (`7afede4`, `b24c178`, `97ea18a`; see the top reconciliation), the harness is retained in the workflow gates and green on exact source `2ca24b4` (Build Examples `52829919586`; Reliability `52829914566`, both jobs). `4a62323` completed the harness outcomes (`Unsupported` fail-closed for explicit choices; AutoVulkan→Built-in fallback publication). Windows ATL application-to-engine/output composition coverage was added in `2ca24b4` (`testTranscriptionJobHostEngineComposition`). Remaining 92D work is physical/interactive acceptance only.
 
 
 ## Model Manager lifecycle implementation checkpoint — 2026-12-30
@@ -273,11 +309,11 @@ Next: monitor CUDA run #12 (`52620524727`, source SHA `932ffc81fbfcb6f9e60572a65
 
 **Testing branch:** `arena/fd66756b-whisperdesktop`; no direct push to `test/reliability-patches`.
 
-**Validated implementation source:** `983532d9a9038d14375aa85c586f26a91f149e7c`.
+**Validated implementation source:** `2ca24b4` (patch-replay restoration + 92D closure; exact-SHA Build Examples `52829919586` and Reliability `52829914566` both fully green). The Model Manager evidence baseline `983532d9a9038d14375aa85c586f26a91f149e7c` recorded below remains valid and was re-validated by every gate since.
 
 **Inherited base:** `5e3848383ba8358d6092174b79eea3f025a05b15` on `test/reliability-patches`. Its exact remote value was rechecked during this reconciliation. The testing branch starts from this complete implementation, not from an earlier audit-only state.
 
-**Current documentation base:** `d54c9284073bf8962d8979aa7d286c396fb74ecd`. This note closes the **Model Manager lifecycle roadmap increment**, not the entire product overhaul. Hosted implementation and regression gates are complete; interactive and physical-GPU acceptance remain separate pending work. Documentation commits do not replace the tested source SHA.
+**Current documentation base:** the `[skip ci]` reconciliation commit carrying the 2026-12-30 top section (source HEAD `2ca24b4`). That reconciliation closes the **92D GitHub-side increment** and restores the patch-replay gate; it does not close the entire product overhaul. Interactive and physical-GPU acceptance remain separate pending work. Documentation commits do not replace the tested source SHA.
 
 ### First handoff: mandatory working rules
 
@@ -312,7 +348,9 @@ The latest top sections are the operational source of truth. The detailed first 
 | Safe local update, verification failure, cancellation and previous-version retention | Closed; staged create-new publication and ATL coverage, hosted suite passed. |
 | Verified-load handle retention and active/reparse/path replacement protections | Closed for the managed lifecycle; shared loader integration and ATL coverage passed. |
 | Import-copy, duplicate recognition, engine compatibility and settings persistence compatibility | Preserved by the implementation and regression suite. No new engine or model-catalogue policy was introduced. |
-| Exact-source Windows build, ATL, portable/sanitizer and Vulkan/package CI | Closed on source `983532d9a9038d14375aa85c586f26a91f149e7c`; see #696/#1050 above. |
+| Exact-source Windows build, ATL, portable/sanitizer and Vulkan/package CI | Closed on source `983532d9a9038d14375aa85c586f26a91f149e7c`; see #696/#1050 above. Re-validated on `2ca24b4` (runs `52829919586` / `52829914566`). |
+| Patch-set replay and exact reproduction gate | Closed (`97ea18a`); re-validated on `2ca24b4`. Three defects fixed — see top reconciliation. |
+| 92D portable integration matrix + Windows ATL engine/output composition | Closed on hosted CI (`4a62323`, `2ca24b4`); run IDs above. |
 | Interactive Windows manager acceptance and broader product gates | Pending user/local testing; hosted CI does not claim these. Do not recreate earlier completed implementation items. |
 | Real RTX 3050 Ti CUDA inference | Pending separately: compatible classic GGML `.bin` and transcribe.cpp GGUF, selected CUDA backend, correct output, cancellation/error behavior and explicit no-fallback. Hosted builds are not hardware inference evidence. |
 
@@ -321,6 +359,8 @@ The latest top sections are the operational source of truth. The detailed first 
 **This Model Manager GitHub-side milestone is finished.** The current task is documentation closure only: reconcile the roadmap and architecture note, preserve the historical evidence, check the diff, commit with `[skip ci]`, and push normally to the fixed testing branch. No new CI run is required solely for this documentation update.
 
 For a later implementation increment, read the latest source and tests first, make a concrete change, validate its exact revision on Build Examples and Reliability, inspect failures/root causes, and update all four handoffs at each completed step. Do not wait for local testing to make useful GitHub-side progress. For local acceptance, the next user-dependent step is to test both already-built CUDA engine packages on the RTX 3050 Ti with suitable local models; that remains explicitly pending and requires no download from this documentation task.
+
+**Update (2026-12-30):** the GitHub-side implementation increments from the original gates are complete (see the top reconciliation: patch replay restored, 92D portable + ATL composition closed on `2ca24b4`). The local acceptance steps above are now the only remaining work.
 
 Historical sections below are evidence for earlier revisions. Their “in progress” statements, proposed next steps and obsolete implementation descriptions are superseded by the current section and the top evidence record, not instructions to revert or repeat completed work.
 

@@ -1,3 +1,15 @@
+## 92D GitHub-side closure and patch-replay restoration — 2026-12-30
+
+**Current status (supersedes the 2026-12-29 live-state section below):** on `arena/fd66756b-whisperdesktop`, validated source `2ca24b4`, the Reliability patch-replay/exact-reproduction gate is green again and the 92D integration matrix is closed on hosted CI. Details and run evidence: the top reconciliation in `overhaul.md`, `TESTING-STATUS.md` (2026-12-30 sections), and `AUDIT-FINDINGS.md` §11.
+
+- **Patch replay:** three defects fixed (`7afede4` two-dot tree diff across unrelated roots; `b24c178` line-ending-only manifest entry made informational; `97ea18a` Patch 159 replay block restored after `d1d1164` deleted both copies). Patches `00-*` and `92b2b2a-*` proven redundant by exact-worktree exclusion replay.
+- **92D portable matrix:** five-engine lifecycle harness green since `97ea18a`; `4a62323` drives the previously undriven `Unsupported` outcome (explicit choices fail closed; AutoVulkan→Built-in fallback publishes).
+- **92D Windows composition:** `testTranscriptionJobHostEngineComposition` (`2ca24b4`) drives `TranscriptionJobHost` + real `OutputTransaction` through production `TranscriptionJobExecutionServices`/`EngineJobExecutionHost`/`EngineJobHost` in the ATL suite. No new composition/host classes were introduced — the existing coordinator/host/runner pipeline remains the single path.
+- **Evidence:** Build Examples `52829919586` and Reliability `52829914566` fully green on `2ca24b4` (incl. ASan/UBSan portable tests, ATL smoke test, patch replay + exact reproduction, app and isolated CLI builds).
+- **Still pending (local only):** RTX 3050 Ti CUDA inference, Persian GGUF real-audio test, interactive Windows acceptance. The Model Manager hosted milestone remains closed (evidence below, source `983532d`); its architecture notes follow unchanged.
+
+---
+
 ## Model Manager overhaul architecture — closed hosted milestone
 
 **Status:** the Model Manager lifecycle architecture and integration are complete for GitHub-hosted acceptance on source `983532d9a9038d14375aa85c586f26a91f149e7c`. This does not close interactive Windows acceptance or physical RTX 3050 Ti CUDA inference. Current testing branch: `arena/fd66756b-whisperdesktop`; inherited upstream base: `5e3848383ba8358d6092174b79eea3f025a05b15`.
@@ -338,7 +350,7 @@ The original #665/#1014 hosted build did fetch VAD from upstream before this reu
 ### 92C, 92D and remaining acceptance
 
 - **Core 92C headless acceptance is complete** on the user's Windows machine using current-source Build Examples #608: real Built-in and classic Vulkan transcription, bundled Silero VAD, JSONL/result handling, output no-overwrite/replace/hard-link protections, cleanup, real CTRL+BREAK cancellation/exit 130 for both paths, and discrete NVIDIA GPU execution. Persian GGUF real-audio testing remains input-dependent and open.
-- **92D remains open.** Existing portable/ATL tests cover progress and cancellation, process/restore failures, stop-versus-commit arbitration, empty/no-output handling, transcript publication, audit warnings/failures, review/audit persistence and transaction cleanup. The complete cross-engine integrated matrix for progress, cancellation, nonzero process exits, malformed/empty output, review/audit publication and cancellation ordering still needs reconciliation; unit/adapter tests do not close it.
+- **92D remains open.** Existing portable/ATL tests cover progress and cancellation, process/restore failures, stop-versus-commit arbitration, empty/no-output handling, transcript publication, audit warnings/failures, review/audit persistence and transaction cleanup. The complete cross-engine integrated matrix for progress, cancellation, nonzero process exits, malformed/empty output, review/audit publication and cancellation ordering still needs reconciliation; unit/adapter tests do not close it. **Closure addendum (2026-12-30):** that matrix is now closed on hosted CI — the portable cross-engine harness (`4a62323` completes the `Unsupported`/fallback outcomes) and the Windows ATL application-to-engine/output composition test (`2ca24b4`) are green on exact source `2ca24b4` (Build Examples `52829919586`; Reliability `52829914566`). Remaining 92D items are physical/interactive acceptance only.
 - Manual Windows acceptance remains: Model Manager inventory/import/use/remove and active-model protection; installer/portable startup and version \`1.0.0.0\`; Explorer multi-file drag/drop and queue order; duplicate/unsupported file handling; long-recording chunk/resume/restart; Persian real-audio/repeat/missing-segment verification.
 - CUDA remains separate and fail-closed until exact-compatible Windows x64 CUDA executables, runtime/plugin dependency closure and real .bin and GGUF inference are proven on the RTX 3050 Ti. A Vulkan build or the user's llama.cpp GPU enumeration is not Whisper CUDA inference evidence.
 
