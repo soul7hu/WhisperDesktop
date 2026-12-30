@@ -36,7 +36,7 @@ Artifact digests below are GitHub's reported artifact digests, not a locally rec
 
 Version-aware inventory, staged local-file updates, immutable revisions and rollback, verified-load handles, digest/reparse/active-model removal protection, import-copy and duplicate handling, manual Browse, engine compatibility and successful-load-only settings persistence are retained from the inherited implementation. No engine policy, model catalogue semantics, CUDA workflow or artifact was changed.
 
-Commit `d820d10ed3fa19764cac69d2ed7e4c075167151e` records this reconciliation as documentation-only `[skip ci]` on the fixed session branch and was pushed normally to that same branch. Do not push to `test/reliability-patches` directly and do not force-push. Do not repeat CI solely for this docs update. The checkout does not contain older upstream commit objects, so ancestry of implementation SHA `983532d` was not independently re-proven; the inherited base and all implementation files were checked at their current contents instead. Any subsequent source change must run Build Examples and Reliability on its exact new revision and refresh this handoff after each completed step. Keep local RTX 3050 Ti CUDA inference with real user models as the separate pending acceptance gate; no downloads are authorized by this handoff.
+Commit `d820d10ed3fa19764cac69d2ed7e4c075167151e` recorded the hosted-evidence reconciliation and was followed by pushed documentation commit `d54c9284073bf8962d8979aa7d286c396fb74ecd`. Both are documentation-only `[skip ci]` on the fixed session branch. Do not push to `test/reliability-patches` directly and do not force-push. Do not repeat CI solely for this docs update. The checkout does not contain older upstream commit objects, so ancestry of implementation SHA `983532d` was not independently re-proven; the inherited base and all implementation files were checked at their current contents instead. Any subsequent source change must run Build Examples and Reliability on its exact new revision and refresh this handoff after each completed step. Keep local RTX 3050 Ti CUDA inference with real user models as the separate pending acceptance gate; no downloads are authorized by this handoff.
 
 ---
 ## Model Manager lifecycle implementation checkpoint — 2026-12-30
@@ -253,87 +253,64 @@ Next: monitor CUDA run #12 (`52620524727`, source SHA `932ffc81fbfcb6f9e60572a65
 
 # WhisperDesktop overhaul — authoritative project index
 
-## Live project state — 2026-12-29 (GitHub validation in progress at 329a4b4d)
+## Live project state — Model Manager lifecycle closed for hosted acceptance
 
-**Repository:** \`soul7hu/WhisperDesktop\`  
-**Branch:** \`test/reliability-patches\`  
-**Code/source commit under validation:** \`329a4b4d0463db18436296ad845609eb0420c76f\`  
-**Current handoff base:** \`a87a1c02d547248e718b8c882ebd81ebf5baaa2c\` (documentation-only, \`[skip ci]\`). The completion update is documentation-only and does not schedule another build.
+**Repository:** `soul7hu/WhisperDesktop`
 
-### Current build status
+**Testing branch:** `arena/fd66756b-whisperdesktop`; no direct push to `test/reliability-patches`.
 
-Builds are running on GitHub commit `329a4b4d0463db18436296ad845609eb0420c76f`. See the exact run/job evidence and current no-new-download VAD input policy below.
+**Validated implementation source:** `983532d9a9038d14375aa85c586f26a91f149e7c`.
 
-### Local-only Model Manager — implementation and tests
+**Inherited base:** `5e3848383ba8358d6092174b79eea3f025a05b15` on `test/reliability-patches`. Its exact remote value was rechecked during this reconciliation. The testing branch starts from this complete implementation, not from an earlier audit-only state.
 
-The remote model-download capability is removed; it is not an outstanding implementation task.
+**Current documentation base:** `d54c9284073bf8962d8979aa7d286c396fb74ecd`. This note closes the **Model Manager lifecycle roadmap increment**, not the entire product overhaul. Hosted implementation and regression gates are complete; interactive and physical-GPU acceptance remain separate pending work. Documentation commits do not replace the tested source SHA.
 
-- \`132eb54f\` removes \`WindowsModelDownloader.h\`, \`ModelDownloadPolicy.h\`, the Model Manager download button/worker and related project/resource wiring.
-- \`6c063b8d\` removes the final stale \`AppState.cpp\` include, extends the local-only static guards and adds \`AppState.cpp\` to Patch 158's replay-owned paths.
-- \`9500221a\` fixes cumulative replay ownership: Patch 155 defers its five paths superseded by Patch 158 until Patch 158 is applied. The two Patch 155 intermediate checks use the filtered manifest; the full final branch/source parity check remains active and passed on Reliability #1014.
-- The manager retains seven local catalogue records, installed inventory, local GGML/GGUF import, pre-use format/SHA-256 verification and managed-copy removal. Imported files are content-addressed copies under the managed Models folder; cancellation cleans the temporary copy and leaves the original source intact. Removal is restricted to managed regular files and blocked for the active/selected model. Manual model paths are not removed.
-- ATL \`testModelManagerFileSafety\` is invoked by the test executable and covers file/hash/format checks, directory/junction/symlink rejection, duplicate import, source preservation and cancellation cleanup. Build Examples #665 passed the full ATL module test step.
+### First handoff: mandatory working rules
 
-### Exact-SHA CI results — source 9500221a
+The latest top sections are the operational source of truth. The detailed first handoff immediately below remains a **must-follow rule**, not a discarded draft. It preserves the user's requirements, architecture constraints, failure history and evidence. Read the latest sections before the earlier checkpoints: use their final outcomes to resolve stale in-progress statements rather than repeating work.
 
-**Build Examples #665** — run \`52595778374\`, exact SHA \`9500221a01a2c90a488e395025c615021e253d2a\`, completed successfully.
-- App/examples and ComputeShaders built; classic whisper.cpp Vulkan and transcribe.cpp GGUF Vulkan CLIs built and their smoke steps passed.
-- Portable C++ regressions, CUDA runtime/manifest PowerShell tests, patch-generator regression tests and ATL module tests passed.
-- The package validator passed: required app/runtime/VAD/manifest/notices present; exactly the three approved executables; executable and engine hashes verified; no CUDA binaries/plugins/runtime files, Whisper .bin/.gguf model weights or extra ONNX models.
-- GitHub Release attachment was skipped because this was a push-triggered run. No formal GitHub Release was published.
+- Always read and maintain `overhaul.md` as the primary roadmap. Keep `ARCHITECTURE-OVERHAUL.md`, `PROJECT-HANDOFF.md` and `TESTING-STATUS.md` aligned with actual evidence.
+- Continue useful GitHub-side implementation and validation without waiting for local GPU access. Inspect the live code and tests before changing anything; do not regress completed work.
+- Keep this fixed testing branch. Commit and push coherent changes normally; never force-push or discard ancestry. Do not push directly to the upstream branch.
+- Record the exact source revision, changed files, run/job IDs, test results, failures and root causes after each completed step. Use `[skip ci]` for documentation-only commits; run workflows for source changes.
+- Never download model weights, CUDA packages/artifacts, toolchains, SDKs, runtimes or other assets for the user without explicit approval. Hosted artifact metadata may be inspected. Preserve existing hosted CUDA artifacts and their successful evidence.
+- Preserve native C++/WTL, English UI and Persian RTL correction. The first-class bundled engines remain Built-in Whisper, classic whisper.cpp Vulkan (GGML `.bin`), and transcribe.cpp Vulkan (GGUF). Do not bundle Whisper weights; Silero VAD `.onnx` is the existing exception. External CUDA backends remain distinct; no silent CPU/Vulkan fallback.
+- Preserve manual Browse, catalogue compatibility, engine selection, active-session protection, successful-load-only settings persistence, cancellation, output protections, import-copy semantics, duplicate recognition, managed-directory protection and hash/format/size validation. Do not introduce CrispASR or an unrelated engine/manager.
 
-Artifacts (expire 2027-01-28):
-- \`WhisperDesktop-release-x64\`: ID \`18175504246\`, 39,859,460 bytes, SHA-256 \`82773af7def660f1399a44cd256306933eec1c9db021a7a344c41523b5328cf2\`. [Artifact](https://github.com/soul7hu/WhisperDesktop/actions/runs/52595778374/artifacts/18175504246)
-- \`WhisperDesktop-x64\`: ID \`18176887029\`, 39,712,779 bytes, SHA-256 \`d8931309c3a4a15054ee545f3753885c0c0c5a8da80264acecd444ce5dcfbc03\`.
-- \`main-x64\`: ID \`18175034968\`, 502,156 bytes, SHA-256 \`f638d98dd1c96f99ba8c094e0b319d1a845d61d53096e0638aa0c75e4ed4f8a1\`.
+### Current Model Manager outcome
 
-**Reliability #1014** — run \`52595778592\`, exact SHA \`9500221a01a2c90a488e395025c615021e253d2a\`, completed successfully. Both jobs passed with zero failed steps:
-- Linux AddressSanitizer/UBSan job \`162748604588\`: 15 successful steps, including serializer benchmark, management-layer, engine-manifest, Stage 3 and portable sanitizer suites.
-- Windows job \`162748604925\`: 33 successful steps. Exact SHA checkout, Patch 88 safety guard, clean-source reconstruction, cumulative patch replay and final source parity, serializer/DTW/ATL regressions, shader and editor checks, app and managed wrappers, classic whisper.cpp Vulkan CLI, isolated transcribe.cpp GGUF Vulkan CLI and CLI smoke test all passed.
+- Version-aware inventory discovers older full-SHA revisions and compatible legacy 12-character filenames by model ID and format. Full-digest load identity is recovered and verified from the actual file.
+- Update is **local-file only**. It stages a copy, validates regular-file identity, extension, GGML/GGUF magic, size and full SHA-256, flushes and publishes by protected handle without overwriting an existing revision.
+- Update failure or cancellation removes its temporary staging file and preserves the previous working revision. Older revisions remain available for Verify/Use rollback. There is no automatic replacement or destructive deletion of the working model.
+- The shared verified-load helper pins the managed directory and exact non-reparse model file, checks the expected digest from the handle, and keeps both handles open through `Whisper::loadModel`. This closes the verification-to-use replacement window in the managed load path.
+- Removal rejects the active model, wrong digests, reparse points and unmanaged paths; protected handles prevent replacement while verification/deletion is in flight.
+- Import remains copy-based, with temporary cleanup, create-new publication, duplicate recognition and original-file preservation. Manual Browse remains available.
+- ATL regression coverage exercises older revisions, changed hashes, update success/failure/cancellation and retention, duplicate import, active-model protection, wrong-digest removal, reparse rejection and protected-load replacement locking. Windows builds and the ATL suite passed on the exact validated source.
 
-Artifacts (expire 2027-01-28):
-- \`WhisperDesktop-test-x64\`: ID \`18177632854\`, 39,712,760 bytes, SHA-256 \`06c323741001d210c2c05c59c49742efd50456dac5a0abc1e1e54de1c46a61a2\`.
-- \`WhisperDesktop-test-source\`: ID \`18177592869\`, 15,129,046 bytes, SHA-256 \`56f5e14e15d9002c4402d9dbb44d97e6bcd90b929bdcd3a02515c45bc1f29dd5\`.
-- \`patch88-preparation-evidence-1014\`: ID \`18176218914\`, 1,458,041 bytes, SHA-256 \`165ce1ee678ab70cbb6e911cc1caf796e448851428b4b7c09edce7b3037d055f\`.
+**Exact evidence:** Build Examples #696, run `52652305782`, job `162940278952`; Reliability #1050, run `52652305772`, jobs `162940279248` and `162940279678`. All final jobs completed successfully. Build, tests, Vulkan CLI builds and release/package verification passed on source `983532d9a9038d14375aa85c586f26a91f149e7c`. The complete job-step evidence and hosted artifact metadata are recorded at the top of this file and in `TESTING-STATUS.md`. No fresh artifact contents were downloaded.
 
-Upstream update watch #246 (\`52595778404\`) succeeded; it is maintenance-only. A non-fatal compiler warning \`C4013: 'logError' undefined; assuming extern returning int\` was emitted from \`Whisper/source/ggml.c\`; the app, tests and both workflows still passed. Keep this warning visible for future review rather than silently treating it as resolved.
+### Closed versus pending
 
-### Current GitHub validation — source 329a4b4d
+| Roadmap gate | Status and evidence |
+|---|---|
+| Local-only manager and removal of legacy download capability | Closed by the inherited implementation; no remote model-weight action is added by lifecycle work. |
+| Version-aware inventory and compatible legacy revisions | Closed; integrated inventory helper and ATL coverage, hosted suite passed. |
+| Safe local update, verification failure, cancellation and previous-version retention | Closed; staged create-new publication and ATL coverage, hosted suite passed. |
+| Verified-load handle retention and active/reparse/path replacement protections | Closed for the managed lifecycle; shared loader integration and ATL coverage passed. |
+| Import-copy, duplicate recognition, engine compatibility and settings persistence compatibility | Preserved by the implementation and regression suite. No new engine or model-catalogue policy was introduced. |
+| Exact-source Windows build, ATL, portable/sanitizer and Vulkan/package CI | Closed on source `983532d9a9038d14375aa85c586f26a91f149e7c`; see #696/#1050 above. |
+| Interactive Windows manager acceptance and broader product gates | Pending user/local testing; hosted CI does not claim these. Do not recreate earlier completed implementation items. |
+| Real RTX 3050 Ti CUDA inference | Pending separately: compatible classic GGML `.bin` and transcribe.cpp GGUF, selected CUDA backend, correct output, cancellation/error behavior and explicit no-fallback. Hosted builds are not hardware inference evidence. |
 
-**Build Examples #666** — run `52610049350`, exact SHA `329a4b4d0463db18436296ad845609eb0420c76f` — **in progress**. Exact checkout, workflow YAML validation, local-only Model Manager static guard, .NET/MSBuild setup, WebView2 and ONNX Runtime setup, VAD artifact reuse/hash verification, ComputeShaders, shader compression, main app build, portable C++ regressions, CUDA PE/manifest PowerShell tests, patch-generator tests and ATL tests have passed. Classic whisper.cpp Vulkan CLI is building; transcribe.cpp GGUF Vulkan, ZIP validation and uploads remain queued.
+### Remaining work and exact next action
 
-**Reliability #1015** — run `52610049397`, exact SHA `329a4b4d0463db18436296ad845609eb0420c76f` — **in progress**. Exact checkout, Patch 88 safety guard, portable logic tests, clean-source patch generation/replay and final source parity, serializer benchmark, both DTW suites, ATL/CComObject lifetime tests, VAD artifact reuse/hash verification, DirectCompute shader generation, source ZIP, transcript editor JavaScript, app build, managed wrappers and source staging have passed. Classic whisper.cpp Vulkan is building; transcribe.cpp GGUF Vulkan, binary uploads and completion remain queued. Linux ASan/UBSan job `162797643144` completed successfully across serializer, management-layer, engine-manifest, Stage 3 and portable sanitizer tests.
+**This Model Manager GitHub-side milestone is finished.** The current task is documentation closure only: reconcile the roadmap and architecture note, preserve the historical evidence, check the diff, commit with `[skip ci]`, and push normally to the fixed testing branch. No new CI run is required solely for this documentation update.
 
-### No-new-download Silero VAD build input
+For a later implementation increment, read the latest source and tests first, make a concrete change, validate its exact revision on Build Examples and Reliability, inspect failures/root causes, and update all four handoffs at each completed step. Do not wait for local testing to make useful GitHub-side progress. For local acceptance, the next user-dependent step is to test both already-built CUDA engine packages on the RTX 3050 Ti with suitable local models; that remains explicitly pending and requires no download from this documentation task.
 
-The user supplied PowerShell evidence for two already-existing local copies:
-- `C:\Users\HU\Documents\ChatGpt\WhisperDesktop-cuda-work\Examples\WhisperDesktop\silero_vad.onnx`
-- `C:\Users\HU\Documents\ChatGpt\WhisperDesktop-release-x64\WhisperDesktop\silero_vad.onnx`
+Historical sections below are evidence for earlier revisions. Their “in progress” statements, proposed next steps and obsolete implementation descriptions are superseded by the current section and the top evidence record, not instructions to revert or repeat completed work.
 
-Each is 2,327,524 bytes and has the pinned SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`.
-
-To avoid depending on the disconnected workstation and avoid another upstream model fetch, both GitHub workflows now reuse the existing successful GitHub Actions artifact from Build Examples #665:
-- Source run: `52595778374`, artifact ID `18175504246`, name `WhisperDesktop-release-x64`, retained through 2027-01-28.
-- The artifact's `WhisperDesktop.zip` is independently pinned by its artifact `SHA256SUMS.txt`: SHA-256 `ed93268721af893d586896880779bb23d3adbb85b106e4977192ce29c4ac2dc3`.
-- The inner `silero_vad.onnx` was extracted and independently verified as 2,327,524 bytes, SHA-256 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`.
-- Commit `329a4b4d` changes both workflows to use `actions/download-artifact@v4` with `actions: read`, verify the retained package checksum, extract only the VAD file, and verify its exact size and pinned SHA before packaging. The direct raw-GitHub and codeload VAD download/retry code has been removed.
-- Both #666 and #1015 have passed the artifact-reuse and VAD verification steps. No VAD model was downloaded to the user's PC or fetched anew from its upstream model repository by these runs. Hosted jobs do still retrieve the retained artifact from GitHub.
-
-The original #665/#1014 hosted build did fetch VAD from upstream before this reuse mechanism was added; this historical policy deviation remains recorded. The workstation tunnel was unavailable during this continuation, and no workstation files were changed. The user will advise when workstation access is available.
-
-### 92C, 92D and remaining acceptance
-
-- **Core 92C headless acceptance is complete** on the user's Windows machine using current-source Build Examples #608: real Built-in and classic Vulkan transcription, bundled Silero VAD, JSONL/result handling, output no-overwrite/replace/hard-link protections, cleanup, real CTRL+BREAK cancellation/exit 130 for both paths, and discrete NVIDIA GPU execution. Persian GGUF real-audio testing remains input-dependent and open.
-- **92D remains open.** Existing portable/ATL tests cover progress and cancellation, process/restore failures, stop-versus-commit arbitration, empty/no-output handling, transcript publication, audit warnings/failures, review/audit persistence and transaction cleanup. The complete cross-engine integrated matrix for progress, cancellation, nonzero process exits, malformed/empty output, review/audit publication and cancellation ordering still needs reconciliation; unit/adapter tests do not close it.
-- Manual Windows acceptance remains: Model Manager inventory/import/use/remove and active-model protection; installer/portable startup and version \`1.0.0.0\`; Explorer multi-file drag/drop and queue order; duplicate/unsupported file handling; long-recording chunk/resume/restart; Persian real-audio/repeat/missing-segment verification.
-- CUDA remains separate and fail-closed until exact-compatible Windows x64 CUDA executables, runtime/plugin dependency closure and real .bin and GGUF inference are proven on the RTX 3050 Ti. A Vulkan build or the user's llama.cpp GPU enumeration is not Whisper CUDA inference evidence.
-
-### Product and machine constraints
-
-Keep C++/WTL, English UI, Persian RTL correction and product version 1.0.0/1.0.0.0. Bundle exactly three first-class engine families: Built-in Whisper, classic whisper.cpp Vulkan (GGML .bin), and transcribe.cpp Vulkan (GGUF). Do not bundle Whisper model weights; the required \`silero_vad.onnx\` is the only model-file exception, subject to the no-download rule above. CUDA variants are separate external execution backends, not extra bundled engine families. CrispASR and the future modular Engine Manager remain deferred. No C# or Rust migration.
-
-Preserve the user's metered-connection rule: do not download Whisper weights, VAD assets, CUDA Toolkit/runtime components, toolchains or other packages to the local PC without explicit approval. Do not fetch a VAD asset on hosted CI until the policy prerequisite above is resolved. Preserve existing local assets; do not delete or overwrite them. Never silently fall back from a requested GPU path to CPU or another engine.
-
+---
 
 ## Historical handoff checkpoint — source HEAD ffb6e8aa (superseded by the live state above)
 

@@ -1,3 +1,44 @@
+## Model Manager overhaul architecture — closed hosted milestone
+
+**Status:** the Model Manager lifecycle architecture and integration are complete for GitHub-hosted acceptance on source `983532d9a9038d14375aa85c586f26a91f149e7c`. This does not close interactive Windows acceptance or physical RTX 3050 Ti CUDA inference. Current testing branch: `arena/fd66756b-whisperdesktop`; inherited upstream base: `5e3848383ba8358d6092174b79eea3f025a05b15`.
+
+**First handoff remains a must-follow rule:** preserve the user's architecture constraints, no-download boundary, evidence requirements, branch protection and failure history. The detailed earlier handoff notes below remain reference, while the latest sections supersede stale in-progress wording. Do not restore removed capabilities or redo completed implementation because an old proposal mentions them.
+
+### Architecture and integration map
+
+| Responsibility | Current integration boundary | Evidence |
+|---|---|---|
+| Catalogue revision naming and compatibility | `ModelCatalogue.h` generates immutable full-SHA revision names; compatible legacy 12-character names remain discoverable. | Portable catalogue tests and ATL inventory coverage. |
+| Managed inventory | `WindowsModelStore::enumerateManagedRevisions` discovers revisions in a validated managed directory and supplies model ID, format, digest identity and path to the UI. | `ModelManagerDlg.cpp` calls the helper in `refreshInventory`; ATL tests changed revisions and legacy discovery. |
+| Local update transaction | `WindowsModelStore::installCatalogueRevisionFromFileToDirectory` opens the regular source, validates extension/magic/size/hash, stages a create-new copy, flushes and publishes without replacement. | Update success, wrong hash, cancellation and old-version retention ATL coverage. |
+| Handle-based publication | `WindowsModelStore::renameOpenFileNoReplace` uses the pinned directory, verified staging-file handle, offset-based `FILE_RENAME_INFO` sizing and a NUL-terminated absolute destination. | Earlier publication failures corrected; final Build Examples #696 and Reliability #1050 ATL/build steps passed. |
+| Protected load boundary | `openVerifiedModelForLoad` pins the validated directory and exact non-reparse file, verifies the digest from the file handle and returns both handles. | `LoadModelDlg.cpp` retains the handles until `Whisper::loadModel` returns; ATL exercises the shared helper and replacement lock. |
+| Safe removal | Managed-path/directory checks, exact digest verification, active-model protection and deletion by opened file handle prevent mismatched/reparse-path removal. | ATL wrong-digest, reparse and active-model coverage; successful hosted execution. |
+| Import and UI selection | `WindowsModelImporter` preserves copy semantics, duplicate recognition, temporary cleanup and create-new publication. Manager selection reaches the model chooser only after verification; manual Browse remains supported. | ATL import/file-safety regressions and main Windows build; no new engine/model-download path. |
+
+### Lifecycle invariants
+
+1. **No destructive update replacement.** Existing catalogue revisions are immutable. A successful update publishes a distinct hash-named file; a previous working version is not removed as part of update or rollback.
+2. **Failure and cancellation preserve the working state.** Staged temporary files are cleaned on failed/cancelled publication. The exact pinned candidate digest is required; format, magic and catalogue size checks cannot be bypassed by filename.
+3. **Verify the same object that is loaded.** Managed loading hashes and retains the opened file and validated directory through the loader call, closing the path re-check/use gap. This protection applies to the managed lifecycle, not a claim to rewrite the existing manual Browse architecture.
+4. **Fail closed on identity changes.** Active model, wrong digest, reparse point, mismatched managed identity and unsupported filesystem operations cannot be silently accepted.
+5. **Compatibility stays intact.** Legacy filenames remain usable after full-digest recovery; import copies rather than moves originals; engine chooser compatibility and successful-load-only settings persistence remain unchanged.
+6. **Three-engine product policy is unchanged.** Built-in Whisper, classic whisper.cpp Vulkan (GGML `.bin`) and transcribe.cpp Vulkan (GGUF) remain first-class. No weights are bundled; Silero VAD `.onnx` remains the existing exception. External CUDA support is separate and fail-closed. Native C++/WTL, English UI and Persian RTL correction remain intact.
+
+### Hosted validation record and closure limits
+
+- **Build Examples #696:** run `52652305782`, job `162940278952`, source `983532d9a9038d14375aa85c586f26a91f149e7c`; completed successfully, including app, portable tests, CUDA PE/manifest checks, patch-generator tests, ATL, both Vulkan engine builds and package/release ZIP validation.
+- **Reliability #1050:** run `52652305772`, jobs `162940279248` (ASan/UBSan) and `162940279678` (Windows); both completed successfully with zero failed steps. Exact-SHA checkout, patch reproduction/parity, ATL, shaders, app, managed wrappers, Vulkan CLI builds and uploads passed.
+- These are results for the validated source above, not proof that subsequent documentation-only commits were rebuilt. No fresh log-content retrieval succeeded in the last reconciliation; the final successful job-step APIs were inspected, and the earlier log-derived failure causes remain documented rather than erased.
+- No CUDA artifact, model or other asset was downloaded for this work. The existing run #12 evidence remains preserved: run `52620524727`, transcribe artifact `18190250392` and classic artifact `18189033563`; hosted package validation is not real GPU inference.
+
+**Closed:** version-aware inventory, safe local update/cancellation/failure handling, previous-version rollback retention, protected managed loading, active/reparse/path removal protections, integrated ATL coverage and exact-source Windows CI.
+
+**Still pending:** user-controlled interactive Windows acceptance, broader original-overhaul gates, and real classic `.bin` / transcribe.cpp GGUF inference on the RTX 3050 Ti, including output correctness, cancellation/errors and no silent fallback. Keep these open without blocking later authorized GitHub-side work.
+
+**Next step for this increment:** documentation reconciliation, commit and normal push on `arena/fd66756b-whisperdesktop` with `[skip ci]`. Later source changes must validate their exact new revision before claiming completion. Never force-push, directly update the upstream branch or wait for local GPU testing to continue useful hosted work.
+
+---
 ## Latest handoff reconciliation — 2026-12-30 (Model Manager hosted validation complete)
 
 **Live upstream branch checked:** `test/reliability-patches` at `5e3848383ba8358d6092174b79eea3f025a05b15` (GitHub remote-tracking query).
@@ -36,7 +77,7 @@ Artifact digests below are GitHub's reported artifact digests, not a locally rec
 
 Version-aware inventory, staged local-file updates, immutable revisions and rollback, verified-load handles, digest/reparse/active-model removal protection, import-copy and duplicate handling, manual Browse, engine compatibility and successful-load-only settings persistence are retained from the inherited implementation. No engine policy, model catalogue semantics, CUDA workflow or artifact was changed.
 
-Commit `d820d10ed3fa19764cac69d2ed7e4c075167151e` records this reconciliation as documentation-only `[skip ci]` on the fixed session branch and was pushed normally to that same branch. Do not push to `test/reliability-patches` directly and do not force-push. Do not repeat CI solely for this docs update. The checkout does not contain older upstream commit objects, so ancestry of implementation SHA `983532d` was not independently re-proven; the inherited base and all implementation files were checked at their current contents instead. Any subsequent source change must run Build Examples and Reliability on its exact new revision and refresh this handoff after each completed step. Keep local RTX 3050 Ti CUDA inference with real user models as the separate pending acceptance gate; no downloads are authorized by this handoff.
+Commit `d820d10ed3fa19764cac69d2ed7e4c075167151e` recorded the hosted-evidence reconciliation and was followed by pushed documentation commit `d54c9284073bf8962d8979aa7d286c396fb74ecd`. Both are documentation-only `[skip ci]` on the fixed session branch. Do not push to `test/reliability-patches` directly and do not force-push. Do not repeat CI solely for this docs update. The checkout does not contain older upstream commit objects, so ancestry of implementation SHA `983532d` was not independently re-proven; the inherited base and all implementation files were checked at their current contents instead. Any subsequent source change must run Build Examples and Reliability on its exact new revision and refresh this handoff after each completed step. Keep local RTX 3050 Ti CUDA inference with real user models as the separate pending acceptance gate; no downloads are authorized by this handoff.
 
 ---
 ## Model Manager architecture checkpoint — 2026-12-30
