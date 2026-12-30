@@ -154,7 +154,7 @@ namespace WhisperDesktop::WindowsModelStore
 	{
 		handle = INVALID_HANDLE_VALUE;
 		if( directory.empty() ) return E_INVALIDARG;
-		handle = CreateFileW(directory.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+		handle = CreateFileW(directory.c_str(), FILE_LIST_DIRECTORY | FILE_ADD_FILE | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
 			OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
 		if( handle == INVALID_HANDLE_VALUE ) return lastError();
 		BY_HANDLE_FILE_INFORMATION info{};
