@@ -532,3 +532,23 @@ Do not reintroduce them as current defects without new evidence.
 
 The dedicated [REVIEWS-AND-AUDITS.md](REVIEWS-AND-AUDITS.md) index maps the senior review,
 reliability notes and Stage 0–4 patch history to this current status.
+
+## 11. Reconciliation — 2026-12-30 (arena branch `arena/fd66756b-whisperdesktop`)
+
+Supersedes the open-items list in §9.7 for the items below. F1, F2, F4 were already fixed in §9.
+
+| Finding | Status | Evidence |
+|---|---|---|
+| F3 — CI executes no tests | **CLOSED** | Reliability runs portable tests under ASan/UBSan (Linux job) and on Windows, replays the patch set from `080e7e1` with an exact normalized reproduction check, and builds the isolated CLIs/app. Runs `52819899538` (97ea18a) and `52823292803` (4a62323) succeeded with all jobs green; Build Examples `52819904524` / `52823296840` succeeded. |
+| F5 — MelStreamer zero-tail memset under-fill | **FIXED** | `Whisper/Whisper/MelStreamer.cpp:662` now reads `memset( rdi, 0, ( length - lengthToCopy ) * FFT_STEP * sizeof( StereoSample ) )`, matching the `* 8` element size used by the non-streamed path. |
+| F6 — BOM/CRLF churn | **MITIGATED** | The workflow normalizes the four EOF-sensitive base files before applying patches, and step 11 compares content after BOM/line-ending normalization. The underlying mixed-ending sources remain; treat as standing friction, not a defect to fix opportunistically. |
+
+### Process findings from re-enabling the F3 gate (all fixed)
+
+- **P-1 (7afede4):** step 11 compared trees with a three-dot diff (`080e7e1...HEAD`); the tag and branch share no merge base (unrelated roots), so git exited 128. Now two-dot. Lesson: for cross-history reproduction checks, compare trees, not ranges.
+- **P-2 (b24c178):** the blob-touch set check (`missingFromPatches`) failed on `WhisperNet/API/eLanguage.cs`, whose only delta from base is line endings — a no-op under the workflow's `--ignore-whitespace` apply. The check is now informational; the normalized content comparison is the authoritative reproduction proof. Lesson: whitespace-insensitive apply makes blob-touch accounting unsound for line-ending-only entries.
+- **P-3 (97ea18a):** `d1d1164` removed a *duplicated* Patch 159 replay block by deleting both copies, silently dropping `IntegrationContractTests.{cpp,h}` from the replayed tree. Caught because step 11's existence check is exact. The restored block carries a comment that one copy must remain. Relatedly, an exact-worktree exclusion replay proved patches `00-*` and `92b2b2a-*` redundant (no workflow reference needed): 0 mismatches without them.
+
+### Coverage note
+
+`IntegrationOutcome::Unsupported` was defined in the patch-159 harness but never driven; host-level fallback policy was covered in `ManagementLayerTests.cpp`, but the planner→dispatch→host→runner→commit→publish composition was not. `4a62323` adds explicit-choice fail-closed coverage for all five engines and AutoVulkan→builtin fallback publication (both Vulkan engines, reusable-buffer and re-prepare variants). Verified locally (`-O2`, ASan/UBSan, `-Werror`) and by CI runs above.

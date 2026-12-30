@@ -2003,3 +2003,19 @@ The workstation is currently unavailable. Continue preparation and validation en
 - No CUDA artifact was downloaded to the user's PC. Existing GitHub artifacts remain hosted; do not retrieve them locally without explicit approval.
 - Next: monitor both CUDA runs and the Build Examples/Reliability runs; inspect each individual job's steps and logs, record artifact IDs and SHA-256 digests, then reconcile this section with the final outcomes. Preserve fail-closed CUDA runtime selection and do not silently fall back to CPU/Vulkan.
 
+
+## 2026-12-30 — Patch replay verification restored; Unsupported/fallback integration coverage
+
+**Current branch:** `arena/fd66756b-whisperdesktop` (branched from `5e38483` of `test/reliability-patches`). Source HEAD before this docs update: `4a62323`. Replay base remains `080e7e1` (v1.0.0), 232 manifest files in `patches/expected-files.txt`.
+
+**Patch-set replay is green again.** The Reliability exact-reproduction step failed on three defects, fixed in sequence and each proven by an exact-worktree local replay before dispatch:
+
+1. `7afede4` — three-dot diff failed (unrelated root histories, no merge base); now a two-dot tree comparison.
+2. `b24c178` — blob-based `missingFromPatches` falsely failed on `WhisperNet/API/eLanguage.cs`, whose only base→branch change is line endings (a no-op under `--ignore-whitespace` apply). It is informational now; the normalized content check remains authoritative.
+3. `97ea18a` — `d1d1164` deleted *both* copies of the Patch 159 replay block while removing one duplicate, so `IntegrationContractTests.{cpp,h}` never entered the replayed tree. One block restored after the Patch 158 verification, with a guard comment. Local exclusion replay confirmed this was the only content/existence delta (92b2b2a and patch 00 are redundant and need no workflow reference).
+
+**CI evidence (exact-SHA):** Reliability `52819899538` and Build Examples `52819904524` succeeded on `97ea18a`; Reliability `52823292803` and Build Examples `52823296840` succeeded on `4a62323` (both jobs of Reliability, including ASan/UBSan portable tests and the Windows replay + builds).
+
+**Integration coverage completed (`4a62323`):** `IntegrationOutcome::Unsupported` is now exercised end to end in `Tools/PortableTests/IntegrationContractTests.{h,cpp}` — explicit choices fail closed on all five engines (builtin crosses the commit gate and fails no-output; externals stop at `unsupportedPlanCode`), and AutoVulkan Vulkan declines fall back to the builtin engine and publish through the shared commit boundary (with the single audio re-prepare when no reusable PCM buffer exists). Host-level fallback policy was already covered in `ManagementLayerTests.cpp`; this closes the composition-level gap. Details in TESTING-STATUS.md (2026-12-30 section) and AUDIT-FINDINGS.md §11, which also closes F3 and records F5 as fixed in-tree.
+
+**Next:** when the workstation is available — RTX 3050 Ti CUDA inference with real models/audio, interactive Windows acceptance, and the external CUDA engine workflows above. Do not download CUDA artifacts to the user's PC without explicit approval; keep CUDA fail-closed (no silent CPU/Vulkan fallback).

@@ -4122,3 +4122,25 @@ The workstation is currently unavailable. Continue preparation and validation en
 - No CUDA artifact was downloaded to the user's PC. Existing GitHub artifacts remain hosted; do not retrieve them locally without explicit approval.
 - Next: monitor both CUDA runs and the Build Examples/Reliability runs; inspect each individual job's steps and logs, record artifact IDs and SHA-256 digests, then reconcile this section with the final outcomes. Preserve fail-closed CUDA runtime selection and do not silently fall back to CPU/Vulkan.
 
+
+## 2026-12-30 — Patch-set replay verification green; Unsupported/fallback integration coverage
+
+**Branch context:** `arena/fd66756b-whisperdesktop`, branched from `5e38483` of `test/reliability-patches`. Patch replay base remains `080e7e1` (v1.0.0). The Reliability "Verify the patch set reproduces the branch" step failed on three successive defects, all now fixed and proven locally before dispatch:
+
+- `7afede4` — step 11 used a three-dot diff (`080e7e1...HEAD`), but the v1.0.0 tag and the reliability branch are in unrelated root histories, so git exited 128 ("no merge base"). Switched to a two-dot tree comparison.
+- `b24c178` — `missingFromPatches` was blob-based and over-strict: `WhisperNet/API/eLanguage.cs` differs from the base only by line endings, and patch 02's change to it is line-ending-only, so applying with `--ignore-whitespace` is a no-op and the file never enters the replay `touched` set. The normalized content comparison (line endings/BOM-insensitive) already proves reproduction for all 232 manifest files, so `missingFromPatches` is now informational only and reproduction stays enforced by the normalized content + existence check.
+- `97ea18a` — commit `d1d1164` ("remove duplicate patch 159 replay block") deleted **both** copies of the Patch 159 replay block (42 lines = two identical 21-line blocks), so `Tools/PortableTests/IntegrationContractTests.{cpp,h}` (in `patches/expected-files.txt`) were never created in the replayed tree and step 11 failed on exactly those two missing files. One block was restored at its original location (after the Patch 158 verification), with a comment recording why a single copy must remain.
+
+**Local evidence (exact-worktree replay):** replaying patches 01-87 plus generated manifests 88-159 from `080e7e1`, *excluding* 159 and 92b2b2a, reproduced the CI failure precisely: `contentMismatches: 0`, `existenceDiffers: 2` (only the two IntegrationContractTests files). Adding 159 back gave 0/0. Conclusions: patch `92b2b2a-context-callback-router.patch` is fully redundant (later manifests/planner sync its four files), and patch `00-reviewed-performance-and-loader-base.patch` is not required; neither needs a workflow reference.
+
+**CI results (exact-SHA gates):**
+- `97ea18a`: Reliability run `52819899538` **success** (patch preparation, exact reproduction step, serializer benchmark, isolated CLI/app builds; ASan/UBSan job also success); Build Examples run `52819904524` **success**.
+- `4a62323`: Reliability run `52823292803` **success**; Build Examples run `52823296840` **success**.
+
+**New integration coverage (`4a62323`):** the cross-engine harness defined `IntegrationOutcome::Unsupported` but never exercised it. Two tests now close that gap end to end (planner → dispatch → host → runner → commit boundary → publication), locally verified at `-O2` and under ASan/UBSan with `-Wall -Wextra -Werror`:
+- `testExplicitUnsupportedFailsClosed` — all five engines with an explicit choice fail closed: external engines stop at `unsupportedPlanCode` before the commit gate (commitCalls/outputQueries 0, single dispatch, no publication); the builtin engine crosses the gate and fails with the runner no-output code (`0x800700E8`).
+- `testAutoVulkanUnsupportedFallsBackToBuiltin` — AutoVulkan plans for both Vulkan engines (classic GGML and GGUF) fall back to the builtin engine on Unsupported, which completes and publishes through the shared commit boundary (`runtimeBuiltinFallback`, two dispatches); without a reusable PCM buffer the fallback prepares audio input exactly once. The harness fake now completes genuine fallback dispatches and reports output units for them; `runIntegrationJob` gained a `hasReusableAudioBuffer` parameter (default true). The edited files ride patch 159's manifest, so no patch-file edit was needed.
+
+**Audit reconciliation (see AUDIT-FINDINGS.md §11):** F3 (no tests executed) is closed — portable tests, the integration harness, and the exact patch-replay verification run in CI on the gates above. F5 is fixed in the current tree (`Whisper/Whisper/MelStreamer.cpp:662` now multiplies by `sizeof( StereoSample )`). F6 (BOM/CRLF churn) is mitigated by the workflow's four-file normalization plus the normalized step-11 comparison, but remains a known wart.
+
+**Still pending (unchanged):** physical RTX 3050 Ti CUDA inference, real model/audio acceptance, and interactive Windows acceptance require the workstation; hosted compilation/package validation does not prove GPU inference. The external CUDA engine workflows from the section above remain the path for that evidence.
