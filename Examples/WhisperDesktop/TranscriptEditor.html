@@ -113,18 +113,7 @@ function serializeModel(model){
  else out=model.cues.map((c,i)=>(c.prefix||"")+body[i]).join("\n")+"\n";
  out=out.replace(/\n/g,model.eol);if(model.bom)out="\ufeff"+out;return out;
 }
-function normalizePersianText(text){
- let value=text.replace(/[\u200b\ufeff\u0640\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,"");
- value=value.replace(/\u064a/g,"ی").replace(/\u0643/g,"ک").replace(/\u0649/g,"ی").replace(/\u0629/g,"ه").replace(/\u06d5/g,"ه");
- // Persian letters/suffixes stuck to an English word (configش، agentش، tunnelو): keep the English part exactly.
- value=value.replace(/([A-Za-z][A-Za-z0-9'’._\-]*)([\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC\u06FF]{1,})/g,"$1");
- value=value.replace(/[\u0660-\u0669]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-1632+1776));
- // Half-space fixes: می/نمی followed by a space, stray spaces around ZWNJ, doubled ZWNJ.
- value=value.replace(/نمی[ \t]+(?=\S)/g,"نمی"+ZWNJ).replace(/می[ \t]+(?=\S)/g,"می"+ZWNJ);
- value=value.replace(/[ \t]+‎/g,ZWNJ).replace(/‎[ \t]+/g,ZWNJ);
- value=value.replace(/\u200c{2,}/g,ZWNJ);
- return value.split("\n").map(line=>line.split(/(\s+)/).map(token=>RTL.test(token)?token.replace(/\?/g,"؟").replace(/;/g,"؛").replace(/,(?=(\s|$))/g,"،"):token).join("").replace(/[ \t\u00a0]+/g," ").replace(/ +([؟؛،])/g,"$1").trim().replace(/^\u200c+|\u200c+$/g,"")).join("\n");
-}
+function normalizePersianText(text){let value=text.replace(/[\u200b\ufeff\u0640\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,"");value=value.replace(/\u064a/g,"ی").replace(/\u0643/g,"ک").replace(/\u0649/g,"ی").replace(/\u0629/g,"ه").replace(/\u06d5/g,"ه");value=value.replace(/([A-Za-z][A-Za-z0-9'’._\-]*)([\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC\u06FF]+)/g,"$1");value=value.replace(/[\u0660-\u0669]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-1632+1776));value=value.replace(/نمی[ \t]+(?=\S)/g,"نمی\u200c").replace(/می[ \t]+(?=\S)/g,"می\u200c");value=value.replace(/[ \t]+\u200c/g,"\u200c").replace(/\u200c[ \t]+/g,"\u200c");value=value.replace(/\u200c{2,}/g,"\u200c");return value.split("\n").map(line=>line.split(/(\s+)/).map(token=>RTL.test(token)?token.replace(/\?/g,"؟").replace(/;/g,"؛").replace(/,(?=(\s|$))/g,"،"):token).join("").replace(/[ \t\u00a0]+/g," ").replace(/ +([؟؛،])/g,"$1").trim()).join("\n")}
 function cleanPunctuationText(text){
  return text.split("\n").map(line=>{
   let v=line.replace(/[ \t]+([,.;:!?%])/g,"$1");
