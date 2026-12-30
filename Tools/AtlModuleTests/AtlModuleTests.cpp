@@ -5527,6 +5527,19 @@ void testModelManagerFileSafety( const TempDirectory& temp )
 	}
 	CHECK( foundFirst && foundSecond && foundLegacy );
 
+	std::string legacyActualDigest;
+	CHECK( SUCCEEDED(WindowsModelImporter::verifyFile(legacyRevisionPath,
+		handleDigest.substr(0, 12), ModelCatalogue::FileFormat::ClassicGgml,
+		verifiedBytes, &legacyActualDigest)) );
+	CHECK( legacyActualDigest == handleDigest );
+	HANDLE legacyDirectory = INVALID_HANDLE_VALUE, legacyFile = INVALID_HANDLE_VALUE;
+	std::uint64_t legacyBytes = 0;
+	CHECK( SUCCEEDED(WindowsModelStore::openVerifiedModelForLoad(
+		legacyRevisionPath, legacyActualDigest, legacyDirectory, legacyFile, legacyBytes)) );
+	CHECK( legacyBytes == bytes.size() );
+	if( legacyFile != INVALID_HANDLE_VALUE ) CloseHandle(legacyFile);
+	if( legacyDirectory != INVALID_HANDLE_VALUE ) CloseHandle(legacyDirectory);
+
 	std::string actualDigest;
 	CHECK( SUCCEEDED(WindowsModelImporter::verifyFile(firstRevision.path, handleDigest,
 		ModelCatalogue::FileFormat::ClassicGgml, verifiedBytes, &actualDigest)) );
