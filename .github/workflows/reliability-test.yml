@@ -2572,6 +2572,39 @@ jobs:
           }
           Write-Host "Applied and verified Patch 164: $($patch164Paths.Count) paths; audit fixes are present in the replayed source."
 
+          # Patch 165 is the second audit round: the editor asks before discarding
+          # unsaved edits (Cancel button and window X both check a dirty flag
+          # against the last saved content), Reset confirms and stays undoable,
+          # pasted AI replies resolve to cue IDs and are rejected when their
+          # target segments changed meanwhile, Ctrl+Z works with the caret in a
+          # cue (typing bursts join the undo history, undo keeps caret focus,
+          # stale previews skip moved text), the light-mode title is readable,
+          # Google Translate asks once, is labelled online and translates line
+          # by line, the glossary flushes on close and writes atomically, a
+          # structural save may keep pre-existing timing violations (but not add
+          # new ones), stopping a queued file asks file-vs-queue, microphone
+          # capture offers replace/numbered/cancel for an existing output, and
+          # the editor window is clamped to the monitor work area.
+          # (Exactly one copy of this block must remain.)
+          $patch165Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\165-audit-round2.patch'
+          if (-not (Test-Path -LiteralPath $patch165Manifest -PathType Leaf)) { throw "Missing Patch 165 manifest: $patch165Manifest" }
+          $patch165ManifestPaths = @(Get-Content -LiteralPath $patch165Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch165Paths = @($patch165ManifestPaths | Sort-Object -Unique)
+          if ($patch165ManifestPaths.Count -ne $patch165Paths.Count -or $patch165Paths.Count -eq 0) { throw 'Patch 165 manifest is empty or contains duplicate paths.' }
+          $generatedPatch165 = Join-Path $env:RUNNER_TEMP 'patch165-generated.patch'
+          $generationReport165 = Join-Path $evidenceDir 'patch165-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch165Manifest --output $generatedPatch165 --report $generationReport165
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 165 from the exact post-Patch-164 worktree.' }
+          git apply --ignore-whitespace --check $generatedPatch165; if ($LASTEXITCODE -ne 0) { throw 'Patch 165 does not apply to the clean post-Patch-164 tree.' }
+          git apply --ignore-whitespace $generatedPatch165; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 165.' }
+          foreach ($relative in $patch165Paths) {
+            if ((Get-FileHash -LiteralPath (Join-Path $buildDir $relative) -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath (Join-Path $env:GITHUB_WORKSPACE $relative) -Algorithm SHA256).Hash) { throw "Patch 165 replay differs from branch source: $relative" }
+          }
+          Write-Host "Applied and verified Patch 165: $($patch165Paths.Count) paths; second audit round is present in the replayed source."
+
           # section's raw-data boundary into an overlay or following section.
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaNativeBundleContract.ps1')

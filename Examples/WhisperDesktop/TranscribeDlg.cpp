@@ -2594,12 +2594,23 @@ void TranscribeDlg::onTranscribe()
 	{
 	case eVisualState::Running:
 	{
+		bool stopWholeQueue = activeQueueItemId == 0;
+		if( activeQueueItemId != 0 )
+		{
+			// Stopping one file must not silently discard the rest of the queue (audit F26).
+			const int answer = MessageBox( m_hWnd,
+				L"Stop transcription?\n\nYes - stop this file and the whole queue\nNo - stop this file only (keep the queue)\nCancel - keep transcribing",
+				L"Transcription running", MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2 );
+			if( answer == IDCANCEL )
+				return;
+			stopWholeQueue = answer == IDYES;
+		}
 		const bool cancellationAccepted = activeExecutionContext
 			? activeExecutionContext->requestCancellation()
 			: jobCoordinator.requestCancel( transcribeArgs.jobId );
 		if( cancellationAccepted )
 		{
-			if( activeQueueItemId != 0 )
+			if( stopWholeQueue && activeQueueItemId != 0 )
 			{
 				jobQueue.cancelPending();
 				refreshQueueList();

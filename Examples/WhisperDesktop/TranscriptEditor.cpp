@@ -16,6 +16,7 @@ namespace
 {
     constexpr UINT WM_TRANSCRIPT_SAVE = WM_APP + 0x51;
     constexpr UINT WM_TRANSCRIPT_CANCEL = WM_APP + 0x52;
+    constexpr UINT WM_TRANSCRIPT_CLOSE_REPLY = WM_APP + 0x55;
     constexpr UINT WM_TRANSCRIPT_ERROR = WM_APP + 0x53;
     constexpr UINT WM_TRANSCRIPT_SAVE_STRUCTURE = WM_APP + 0x54;
 
@@ -130,16 +131,14 @@ namespace
         return ToWide(bytes);
     }
 
+    bool WriteAtomicReplace(const std::wstring& destination, const std::string& bytes); // defined below
+
     void WriteGlossaryText(const std::wstring& text)
     {
         const std::wstring path = GlossaryPath();
         if (path.empty()) return;
-        HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file == INVALID_HANDLE_VALUE) return;
-        const std::string bytes = ToUtf8(text);
-        DWORD written = 0;
-        if (!bytes.empty()) WriteFile(file, bytes.data(), (DWORD)bytes.size(), &written, nullptr);
-        CloseHandle(file);
+        // Atomic temp-sibling replace: a crash mid-write must not empty the glossary (audit F31).
+        WriteAtomicReplace(path, ToUtf8(text));
     }
 
     bool WriteTempSibling(const std::wstring& destination, const std::string& bytes, std::wstring& tempPath)
@@ -221,6 +220,8 @@ namespace
         std::string output;
         std::wstring savedTo;
         bool savedOnce = false;
+        int closeReply_ = -1;
+        bool queryingClose_ = false;
         bool replaced = false;
         std::wstring flagsMessage;
         std::wstring terminologyMessage;
@@ -304,7 +305,9 @@ namespace
                                                 {
                                                     if (cur->webView) cur->webView->PostWebMessageAsString((L"GLOSSARY\n" + ReadGlossaryText()).c_str());
                                                 }
-                                                else if (msg==L"CANCEL") PostSimple(cur,WM_TRANSCRIPT_CANCEL);
+                                                else if (msg==L"CANCEL") PostText(cur,WM_TRANSCRIPT_CANCEL,L"1");
+                                                else if (msg.rfind(L"CANCEL_WHEN_CLEAN\n",0)==0) PostText(cur,WM_TRANSCRIPT_CANCEL,msg.substr(18));
+                                                else if (msg.rfind(L"CLOSE_OK\n",0)==0) PostText(cur,WM_TRANSCRIPT_CLOSE_REPLY,msg.substr(9));
                                                 return S_OK;
                                             }).Get(), &st->messageToken);
                                     if (FAILED(hr))
@@ -391,6 +394,7 @@ namespace
             MESSAGE_HANDLER(WM_TRANSCRIPT_SAVE, OnSave)
             MESSAGE_HANDLER(WM_TRANSCRIPT_SAVE_STRUCTURE, OnSaveStructure)
             MESSAGE_HANDLER(WM_TRANSCRIPT_CANCEL, OnCancelHost)
+            MESSAGE_HANDLER(WM_TRANSCRIPT_CLOSE_REPLY, OnCloseReply)
             MESSAGE_HANDLER(WM_TRANSCRIPT_ERROR, OnError)
             MESSAGE_HANDLER(WM_CLOSE, OnClose)
             COMMAND_ID_HANDLER(IDCANCEL, OnCancel)
@@ -410,6 +414,26 @@ namespace
             WhisperDesktop::ApplyWindows11Chrome( m_hWnd );
             handled = TRUE; SetWindowTextW(L"Review and edit transcript");
             CenterWindow();
+            // Keep the editor within the monitor work area on small displays (audit F12).
+            {
+                RECT work = {};
+                if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0))
+                {
+                    RECT rect = {};
+                    GetWindowRect(&rect);
+                    const int width = rect.right - rect.left, height = rect.bottom - rect.top;
+                    const int maxWidth = work.right - work.left, maxHeight = work.bottom - work.top;
+                    if (width > maxWidth || height > maxHeight)
+                    {
+                        const int newWidth = width < maxWidth ? width : maxWidth;
+                        const int newHeight = height < maxHeight ? height : maxHeight;
+                        int x = rect.left, y = rect.top;
+                        if (x < work.left || x + newWidth > work.right) x = work.left + (maxWidth - newWidth) / 2;
+                        if (y < work.top || y + newHeight > work.bottom) y = work.top + (maxHeight - newHeight) / 2;
+                        SetWindowPos(m_hWnd, nullptr, x, y, newWidth, newHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+                    }
+                }
+            }
             StartWebView(); return TRUE;
         }
         LRESULT OnSize(UINT, WPARAM, LPARAM, BOOL&) { ResizeWebView(); return 0; }
@@ -444,15 +468,20 @@ namespace
                 MessageBoxW(L"The edited transcript is empty or exceeds the 4 MiB safety limit.", L"Transcript editor", MB_OK | MB_ICONWARNING);
                 return 0;
             }
+            uint64_t firstBadCue = 0;
             const bool valid = regenerated
-                ? WhisperDesktop::Refinement::validRegeneratedTiming(candidate, format)
+                ? WhisperDesktop::Refinement::validRegeneratedTiming(candidate, format,
+                    WhisperDesktop::Refinement::countTimingViolations(baseline, format), &firstBadCue)
                 : WhisperDesktop::Refinement::sameSubtitleTiming(baseline, candidate, format);
             if (!valid)
             {
-                MessageBoxW(regenerated
-                    ? L"The regenerated cue timings are invalid. Reset edits and try again."
-                    : L"Cue numbering or timestamps differ from the loaded file. Reset edits and try again.",
-                    L"Subtitle structure changed", MB_OK | MB_ICONWARNING);
+                std::wstring message = regenerated
+                    ? L"The regenerated cue timings are invalid"
+                    : L"Cue numbering or timestamps differ from the loaded file";
+                if (regenerated && firstBadCue > 0)
+                    message += L" (first problem at cue " + std::to_wstring(firstBadCue) + L")";
+                message += L". Reset edits and try again.";
+                MessageBoxW(message.c_str(), L"Subtitle structure changed", MB_OK | MB_ICONWARNING);
                 return 0;
             }
             const std::wstring& destination = replace ? replaceDest : copyDest;
@@ -489,15 +518,66 @@ namespace
             }
             return 0; // stay open: the status line confirms the save
         }
-        LRESULT OnClose(UINT, WPARAM, LPARAM, BOOL&) { EndDialog(savedOnce ? IDOK : IDCANCEL); return 0; }
-        LRESULT OnCancelHost(UINT, WPARAM, LPARAM, BOOL&) { EndDialog(savedOnce ? IDOK : IDCANCEL); return 0; }
+        bool ConfirmDiscard()
+        {
+            return MessageBoxW(m_hWnd, L"Discard unsaved edits made since the last save?", L"Transcript editor", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+        }
+        // Ask the page whether it holds unsaved edits, pumping messages until it
+        // answers (or a short timeout treats it as dirty - the safe default).
+        bool QueryPageDirty()
+        {
+            if (queryingClose_ || !session || !session->webView || session->closing) return true;
+            queryingClose_ = true;
+            closeReply_ = -1;
+            session->webView->PostWebMessageAsString(L"QUERY_CLOSE");
+            const DWORD started = GetTickCount();
+            MSG message;
+            while (closeReply_ < 0 && GetTickCount() - started < 1500)
+            {
+                while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+                {
+                    if (message.message == WM_QUIT) { closeReply_ = 1; break; }
+                    TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
+                if (closeReply_ < 0) Sleep(5);
+            }
+            queryingClose_ = false;
+            return closeReply_ != 0;
+        }
+        LRESULT OnCloseReply(UINT, WPARAM, LPARAM payload, BOOL&)
+        {
+            std::unique_ptr<std::wstring> message(reinterpret_cast<std::wstring*>(payload));
+            if (message) closeReply_ = (*message == L"1") ? 1 : 0;
+            return 0;
+        }
+        LRESULT OnClose(UINT, WPARAM, LPARAM, BOOL&)
+        {
+            if (queryingClose_) return 0;
+            if (QueryPageDirty() && !ConfirmDiscard()) return 0;
+            EndDialog(savedOnce ? IDOK : IDCANCEL);
+            return 0;
+        }
+        LRESULT OnCancelHost(UINT, WPARAM, LPARAM payload, BOOL&)
+        {
+            std::unique_ptr<std::wstring> message(reinterpret_cast<std::wstring*>(payload));
+            const bool dirty = !message || *message != L"0";
+            if (!dirty || ConfirmDiscard()) EndDialog(savedOnce ? IDOK : IDCANCEL);
+            return 0;
+        }
         LRESULT OnError(UINT, WPARAM, LPARAM payload, BOOL&)
         {
             std::unique_ptr<std::wstring> message(reinterpret_cast<std::wstring*>(payload));
             if (message) MessageBoxW(message->c_str(), L"Transcript editor", MB_OK | MB_ICONERROR);
             EndDialog(IDCANCEL); return 0;
         }
-        LRESULT OnCancel(UINT, INT, HWND, BOOL&) { EndDialog(savedOnce ? IDOK : IDCANCEL); return 0; }
+        LRESULT OnCancel(UINT, INT, HWND, BOOL&)
+        {
+            if (queryingClose_) return 0;
+            if (QueryPageDirty() && !ConfirmDiscard()) return 0;
+            EndDialog(savedOnce ? IDOK : IDCANCEL);
+            return 0;
+        }
     };
 }
 

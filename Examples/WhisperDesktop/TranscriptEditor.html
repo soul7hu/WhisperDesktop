@@ -23,6 +23,7 @@ body.reduce-motion *,body.reduce-motion *:before,body.reduce-motion *:after{anim
 @media(min-width:561px) and (max-width:820px){.cue-head .timing{white-space:normal}}
 @media(prefers-color-scheme:light){
 :root{--edge:#c3ccd8;--muted:#5a6572;--accent:#0b7a5c}
+:root,body{color:#16202e}
 body{background:#f2f4f8}
 header{background:#ffffff;box-shadow:0 3px 14px #16202e14}
 #tools{background:#edf0f5}
@@ -53,7 +54,7 @@ footer{background:#ffffff;border-top-color:var(--edge)}
 </style></head>
 <body>
 <header><div class="heading"><h1>Subtitle and transcript editor</h1><p id="info">Edit each segment directly. Cue numbers and timestamps are protected.</p></div>
-<div class="actions"><button id="reset" type="button" title="Restore the original transcript text">Reset edits</button><button id="normalize-persian" type="button" class="normalize" title="Normalize Persian letters, digits, punctuation, spacing, half-spaces and hidden marks, and remove Persian letters stuck to English words">Persian normalizer</button><button id="save-replace" type="button" title="Overwrite the original transcript file with your edits">Replace original</button><button id="cancel" type="button">Cancel</button><button id="save" class="primary" type="button" title="Save a separate refined copy (Ctrl+S)">Save refined copy</button></div></header>
+<div class="actions"><button id="undo-top" type="button" title="Undo the last edit (Ctrl+Z)">Undo</button><button id="redo-top" type="button" title="Redo (Ctrl+Shift+Z)">Redo</button><button id="reset" type="button" title="Restore the original transcript text">Reset edits</button><button id="normalize-persian" type="button" class="normalize" title="Normalize Persian letters, digits, punctuation, spacing, half-spaces and hidden marks, and remove Persian letters stuck to English words">Persian normalizer</button><button id="save-replace" type="button" title="Overwrite the original transcript file with your edits">Replace original</button><button id="cancel" type="button">Cancel</button><button id="save" class="primary" type="button" title="Save a separate refined copy (Ctrl+S)">Save refined copy</button></div></header>
 <details id="tools">
 <summary>Toolbox <span>Quick fix · Offline polish · AI polish · Find &amp; replace · Find repeats · Terminology · Display</span></summary>
 <div class="tools-grid">
@@ -89,7 +90,7 @@ footer{background:#ffffff;border-top-color:var(--edge)}
 </select>
 <input id="ai-custom" type="text" placeholder="Your own prompt (for the custom preset)" aria-label="Custom AI prompt" style="display:none">
 </div>
-<div class="toolrow"><button id="ai-copy" type="button">Copy prompt for AI</button><button id="ai-terms" type="button" title="Copy a prompt that lists mis-transcribed technical terms as glossary rules">Copy term-finder prompt</button><button id="ai-translate-now" type="button" style="display:none">Translate now (Google)</button><span id="ai-scope" class="toolhint">Scope: all segments</span></div>
+<div class="toolrow"><button id="ai-copy" type="button">Copy prompt for AI</button><button id="ai-terms" type="button" title="Copy a prompt that lists mis-transcribed technical terms as glossary rules">Copy term-finder prompt</button><button id="ai-translate-now" type="button" style="display:none">Translate now (online)</button><span id="ai-scope" class="toolhint">Scope: all segments</span></div>
 <textarea id="ai-result" class="bigtext" rows="4" placeholder="Paste the AI reply here (numbered lines), then press Apply pasted result." aria-label="Pasted AI result"></textarea>
 <div class="toolrow"><button id="ai-apply-result" type="button">Apply pasted result</button><small id="ai-pending-hint">First copy a prompt above, run it through your AI tool, then paste the reply.</small></div>
 </section>
@@ -444,6 +445,7 @@ const termSection=document.getElementById("term-section"),termList=document.getE
 let model=null,fields=[],notice="",initialSource=null,initialFormat=null;
 let selectedIds=new Set();
 let undoStack=[],redoStack=[];
+let lastSavedSerialized=null,lastTypeSnapAt=0,lastTypeField=-1,gtConsentOnline=false;
 let aiPending=null; // {mode:'polish'|'terms', indexes:[...]}
 let glossaryDirty=false,glossarySaveTimer=null;
 let gtStop=false;
@@ -459,7 +461,7 @@ function updateStatus(){if(model){const n=model.cues.filter(c=>c.text!==c.origin
 function updateAiScope(){if(!model)return;aiScope.textContent=selectedIds.size?("Scope: selected "+selectedIds.size+" segment(s)") : ("Scope: all "+model.cues.length+" segments")}
 function scopedIndexes(){if(!model)return[];if(!selectedIds.size)return model.cues.map((c,i)=>i);const out=[];model.cues.forEach((c,i)=>{if(selectedIds.has(c.id))out.push(i)});return out.length?out:model.cues.map((c,i)=>i)}
 function snapshot(){return{structureDirty:model.structureDirty,headerText:model.headerText||null,trailingBlocks:(model.trailingBlocks||[]).slice(),cues:model.cues.map(c=>({id:c.id,start:c.start,end:c.end,label:c.label,original:c.original,text:c.text,t0:c.t0,t1:c.t1,prefix:c.prefix,cueId:c.cueId||"",settings:c.settings||"",leadBlocks:(c.leadBlocks||[]).slice()}))}}
-function restore(snap){model.cues=snap.cues.map(c=>Object.assign({},c));model.structureDirty=snap.structureDirty;model.headerText=snap.headerText||null;model.trailingBlocks=snap.trailingBlocks||[];const alive=new Set(model.cues.map(c=>c.id));selectedIds=new Set([...selectedIds].filter(id=>alive.has(id)));clearFindings();render();updateAiScope()}
+function restore(snap){const ae=document.activeElement;let fi=null,fp=null;if(ae&&ae.dataset&&ae.dataset.idx!=null){fi=+ae.dataset.idx;try{fp=ae.selectionStart}catch(e){}}model.cues=snap.cues.map(c=>Object.assign({},c));model.structureDirty=snap.structureDirty;model.headerText=snap.headerText||null;model.trailingBlocks=snap.trailingBlocks||[];const alive=new Set(model.cues.map(c=>c.id));selectedIds=new Set([...selectedIds].filter(id=>alive.has(id)));clearFindings();render(fi,fp);updateAiScope()}
 function withUndo(fn){if(!model)return 0;const before=snapshot();const n=fn()||0;if(n>0){undoStack.push(before);if(undoStack.length>40)undoStack.shift();redoStack.length=0}return n}
 function doUndo(){if(!model||!undoStack.length){announce("Nothing to undo");return}redoStack.push(snapshot());restore(undoStack.pop());announce("Undone")}
 function doRedo(){if(!model||!redoStack.length){announce("Nothing to redo");return}undoStack.push(snapshot());restore(redoStack.pop());announce("Redone")}
@@ -472,7 +474,7 @@ function changeLabel(index,oldText,newText,extra){
 }
 function textChanges(transform,indexes,extraFn){
  const out=[];
- for(const i of indexes){const c=model.cues[i];if(!c)continue;const nx=transform(c.text);if(nx!==c.text)out.push({index:i,label:changeLabel(i,c.text,nx,extraFn?extraFn(i,c,nx):""),detail:nx,apply:()=>{const cc=model.cues[i];if(cc)cc.text=nx}})}
+ for(const i of indexes){const c=model.cues[i];if(!c)continue;const nx=transform(c.text);if(nx!==c.text)out.push({index:i,label:changeLabel(i,c.text,nx,extraFn?extraFn(i,c,nx):""),detail:nx,from:c.text,apply:()=>{const cc=model.cues[i];if(cc)cc.text=nx}})}
  return out;
 }
 function timingChanges(findings){
@@ -521,11 +523,14 @@ function applyPreview(){
  const onApplied=pendingPreview.onApplied;
  clearPreview();
  if(!selected.length){announce("Nothing selected — nothing was applied");return}
- const withIndex=selected.filter(c=>c.index!=null).sort((a,b)=>b.index-a.index);
- const rest=selected.filter(c=>c.index==null);
+ let skipped=0;
+ const fresh=selected.filter(ch=>{if(ch.from!=null&&model.cues[ch.index]&&model.cues[ch.index].text!==ch.from){skipped++;return false}return true});
+ const withIndex=fresh.filter(c=>c.index!=null).sort((a,b)=>b.index-a.index);
+ const rest=fresh.filter(c=>c.index==null);
  const n=withUndo(()=>{let c=0;for(const ch of withIndex){ch.apply();c++}for(const ch of rest){ch.apply();c++}return c});
  if(onApplied)onApplied(n);
  else if(n>0){syncFields();announce("Applied "+n+" change"+(n===1?"":"s")+" — Ctrl+Z undoes")}
+ if(skipped)announce("Skipped "+skipped+" change"+(skipped===1?"":"s")+" whose text changed while the preview was open — nothing of yours was overwritten");
  updateMatchCount();
 }
 function syncFields(){fields.forEach((field,index)=>{const value=model.cues[index].text;field.value=value;field.dir=dir(value);field.rows=Math.max(2,value.split("\n").length)})}
@@ -548,6 +553,7 @@ function render(focusIndex,focusPos){
   const bMerge=mkBtn("Merge ↓","merge","Merge with the next segment");
   const bSplit=mkBtn("Split at caret","split","Split this segment at the text caret");
   const area=document.createElement("textarea");area.rows=Math.max(2,cue.text.split("\n").length);area.value=cue.text;area.dir=dir(cue.text);area.spellcheck=false;area.setAttribute("aria-label","Edit subtitle text "+(index+1));area.dataset.idx=String(index);
+  area.addEventListener("beforeinput",()=>{if(!model)return;const now=Date.now();if(lastTypeField!==index||now-lastTypeSnapAt>1000){undoStack.push(snapshot());if(undoStack.length>40)undoStack.shift();redoStack.length=0;lastTypeSnapAt=now;lastTypeField=index}});
   area.addEventListener("input",()=>{cue.text=area.value;if(cue.text!==cue.original)model._touched=true;area.dir=dir(area.value);area.rows=Math.max(2,area.value.split("\n").length);notice="";updateStatus();scheduleMatchCount()});
   check.addEventListener("change",()=>{if(check.checked)selectedIds.add(cue.id);else selectedIds.delete(cue.id);card.classList.toggle("sel",check.checked);updateStatus();updateAiScope()});
   head.append(check,badge,label,spacer,bEmpty,bMerge,bSplit);card.append(head,area);frag.append(card);fields.push(area);
@@ -612,9 +618,14 @@ function clearGlossary(){
  if(!confirm("Delete every glossary rule?"))return;
  glossaryField.value="";glossaryDirty=true;scheduleGlossarySave();announce("Glossary cleared");
 }
+function flushGlossarySave(){
+ if(glossarySaveTimer){clearTimeout(glossarySaveTimer);glossarySaveTimer=0}
+ if(!bridgePost("GLOSSARY_SAVE\n"+glossaryField.value)){glossaryHint.textContent="Glossary kept for this session only (native connection unavailable).";return}
+ glossaryDirty=false;glossaryHint.textContent="Glossary saved on this PC.";
+}
 function scheduleGlossarySave(){
  if(glossarySaveTimer)clearTimeout(glossarySaveTimer);
- glossarySaveTimer=setTimeout(()=>{if(bridgePost("GLOSSARY_SAVE\n"+glossaryField.value))glossaryHint.textContent="Glossary saved on this PC.";else glossaryHint.textContent="Glossary kept for this session only (native connection unavailable)."},700);
+ glossarySaveTimer=setTimeout(flushGlossarySave,700);
 }
 function renderQuickFindings(findings){
  quickResults.replaceChildren();
@@ -694,11 +705,16 @@ function findRepeats(){
 }
 function reset(){
  if(!model||initialSource==null)return;
- model=parse(initialSource,initialFormat);notice="";undoStack=[];redoStack=[];selectedIds.clear();aiPending=null;
+ if(model.cues.some(c=>c.text!==c.original)&&!confirm("Reset all edits back to the loaded transcript? The current state stays available via Undo (Ctrl+Z)."))return;
+ undoStack.push(snapshot());if(undoStack.length>40)undoStack.shift();redoStack.length=0;
+ lastTypeSnapAt=0;lastTypeField=-1;
+ model=parse(initialSource,initialFormat);notice="";selectedIds.clear();aiPending=null;
+ lastSavedSerialized=serializeModel(model);
  aiPendingHint.textContent="First copy a prompt above, run it through your AI tool, then paste the reply.";
- clearFindings();render();announce("Edits reset");updateMatchCount();
+ clearFindings();render();announce("Edits reset — Ctrl+Z undoes");updateMatchCount();
 }
 function serialize(){return serializeModel(model)}
+function editorIsDirty(){return model!=null&&lastSavedSerialized!=null&&serialize()!==lastSavedSerialized}
 function segmentOp(op,index){
  if(!model)return;const cue=model.cues[index];if(!cue)return;
  if(op==="empty"){
@@ -770,6 +786,11 @@ function currentAiInstruction(){
  return AI_PRESETS[preset].instruction;
 }
 function pendingScopeIndexes(){
+ if(aiPending&&aiPending.ids&&aiPending.ids.length){
+  const out=[];
+  for(const id of aiPending.ids){const i=model.cues.findIndex(c=>c.id===id);if(i<0)return null;out.push(i)}
+  return out;
+ }
  return aiPending&&aiPending.indexes.length&&aiPending.indexes.length<=model.cues.length?aiPending.indexes:scopedIndexes();
 }
 async function copyAiPrompt(mode){
@@ -784,7 +805,7 @@ async function copyAiPrompt(mode){
   const target=AI_PRESETS[aiPreset.value]&&AI_PRESETS[aiPreset.value].needsTarget?TARGET_NAMES[aiTarget.value]:null;
   prompt=buildAiPrompt(instruction,target,model.cues,indexes);
  }
- aiPending={mode,indexes};
+ aiPending={mode,indexes,ids:indexes.map(i=>model.cues[i]?model.cues[i].id:null),texts:indexes.map(i=>model.cues[i]?model.cues[i].text:"")};
  try{
   await navigator.clipboard.writeText(prompt);
   aiPendingHint.textContent="Prompt copied ("+indexes.length+" segment(s)). Paste it into your AI tool, then paste the reply below and press Apply.";
@@ -799,6 +820,10 @@ function applyPastedResult(){
  if(!model)return;
  if(!aiPending){announce("Copy a prompt first so the editor knows what the reply belongs to");return}
  const indexes=pendingScopeIndexes();
+ if(aiPending.mode!=="terms"){
+  if(!indexes||!indexes.length){announce("Those segments changed since you copied the prompt (edited, split or added) — copy a fresh prompt and paste the reply again. Nothing was applied.");return}
+  if(aiPending.texts&&aiPending.texts.some((t,k)=>model.cues[indexes[k]]&&model.cues[indexes[k]].text!==t)){announce("Some of those segments were edited after you copied the prompt — copy a fresh prompt and paste the reply again. Nothing was applied.");return}
+ }
  if(aiPending.mode==="terms"){
   const terms=textLinesToTerms(aiResult.value);
   if(!terms.length){announce("No “form = correct” lines found in the pasted text");return}
@@ -812,7 +837,7 @@ function applyPastedResult(){
  const parsed=parseNumberedResult(aiResult.value,indexes.length);
  if(parsed.error){showError(parsed.error);announce("AI result not applied");return}
  const changes=[];
- indexes.forEach((ci,k)=>{const c=model.cues[ci];if(c&&c.text!==parsed.lines[k])changes.push({index:ci,label:changeLabel(ci,c.text,parsed.lines[k],"AI result"),apply:()=>{const cc=model.cues[ci];if(cc)cc.text=parsed.lines[k]}})});
+ indexes.forEach((ci,k)=>{const c=model.cues[ci];if(c&&c.text!==parsed.lines[k])changes.push({index:ci,label:changeLabel(ci,c.text,parsed.lines[k],"AI result"),from:c.text,detail:parsed.lines[k],apply:()=>{const cc=model.cues[ci];if(cc)cc.text=parsed.lines[k]}})});
  if(showPreview("AI result",changes,()=>{
   syncFields();clearFindings();aiResult.value="";
   aiPending=null;aiPendingHint.textContent="First copy a prompt above, run it through your AI tool, then paste the reply.";
@@ -826,42 +851,36 @@ async function translateNow(){
  if(!model)return;
  const preset=AI_PRESETS[aiPreset.value];
  if(!preset||!preset.needsTarget){announce("Pick a translation preset (professional or plain) for direct translate");return}
+ if(!gtConsentOnline){if(!confirm("“Translate now” sends the selected transcript text to Google Translate (translate.googleapis.com) over the internet. Everything else in the editor works offline. Continue?"))return;gtConsentOnline=true}
  const tl=aiTarget.value,name=TARGET_NAMES[tl];
  const indexes=scopedIndexes();
  const btn=document.getElementById("ai-translate-now");
  gtStop=false;btn.textContent="Translating… (press again to stop)";
  const collected=new Map();let failed=0;
+ const fetchLine=async q=>{
+  const resp=await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl="+encodeURIComponent(tl)+"&dt=t&q="+encodeURIComponent(q));
+  if(!resp.ok)throw new Error("HTTP "+resp.status);
+  return parseGoogleTranslate(await resp.json());
+ };
  try{
-  for(let s=0;s<indexes.length&&!gtStop;s+=20){
-   const batch=indexes.slice(s,s+20);
-   const joined=batch.map(ci=>model.cues[ci].text.replace(/\n/g," ")).join("\n");
-   let lines=null;
-   try{
-    const resp=await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl="+encodeURIComponent(tl)+"&dt=t&q="+encodeURIComponent(joined));
-    if(!resp.ok)throw new Error("HTTP "+resp.status);
-    const text=parseGoogleTranslate(await resp.json());
-    if(text){const parts=text.split("\n");if(parts.length===batch.length)lines=parts}
-   }catch(e){/* per-line fallback below */}
-   if(!lines){
-    lines=[];
-    for(const ci of batch){
-     if(gtStop)break;
-     try{
-      const resp=await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl="+encodeURIComponent(tl)+"&dt=t&q="+encodeURIComponent(model.cues[ci].text.replace(/\n/g," ")));
-      if(!resp.ok)throw new Error("HTTP "+resp.status);
-      lines.push(parseGoogleTranslate(await resp.json())||model.cues[ci].text);
-     }catch(e){lines.push(null)}
-    }
+  for(const ci of indexes){
+   if(gtStop){failed++;continue}
+   const srcLines=model.cues[ci].text.split("\n"),outLines=[];
+   let ok=true;
+   for(const line of srcLines){
+    if(gtStop){ok=false;break}
+    if(!line.trim()){outLines.push("");continue}
+    try{const t=await fetchLine(line);if(t&&t.trim())outLines.push(t.trim());else{outLines.push(line);ok=false}}catch(e){outLines.push(line);ok=false}
    }
-   batch.forEach((ci,k)=>{const t=lines?lines[k]:null;if(t&&t.trim())collected.set(ci,t.trim());else failed++});
+   if(ok)collected.set(ci,outLines.join("\n"));else failed++;
    announce("Translating to "+name+"… "+collected.size+" ready for review");
   }
  }finally{
-  btn.textContent="Translate now (Google)";
+  btn.textContent="Translate now (online)";
  }
  if(!collected.size){announce("Translation failed — network error, offline, or the service blocked the request (CORS). Nothing was changed.");return}
  const changes=[];
- collected.forEach((text,ci)=>{const c=model.cues[ci];if(c&&c.text!==text)changes.push({index:ci,label:changeLabel(ci,c.text,text,name+" translation"),apply:()=>{const cc=model.cues[ci];if(cc)cc.text=text}})});
+ collected.forEach((text,ci)=>{const c=model.cues[ci];if(c&&c.text!==text)changes.push({index:ci,label:changeLabel(ci,c.text,text,name+" translation"),from:c.text,detail:text,apply:()=>{const cc=model.cues[ci];if(cc)cc.text=text}})});
  if(showPreview("Google Translate ("+name+")",changes,()=>{syncFields();clearFindings();announce("Translation applied"+(failed?" · "+failed+" segment(s) failed":"")+(gtStop?" · stopped early":"")+" — Ctrl+Z undoes")}))return;
  announce("Translation matches the current text — nothing changed");
 }
@@ -871,7 +890,8 @@ function receive(m){
   if(!glossaryDirty){const incoming=m.slice(9);if(incoming&&incoming!==glossaryField.value){glossaryField.value=incoming;glossaryHint.textContent="Glossary loaded from the saved file."}}
   return;
  }
- if(m.startsWith("STATUS\n")){notice=m.slice(7);savedOnce=true;document.getElementById("cancel").textContent="Close";updateStatus();return}
+ if(m.startsWith("STATUS\n")){notice=m.slice(7);savedOnce=true;document.getElementById("cancel").textContent="Close";lastSavedSerialized=serialize();updateStatus();return}
+ if(m==="QUERY_CLOSE"){post("CLOSE_OK\n"+((model&&editorIsDirty())?1:0));return}
  if(m.startsWith("FLAGS\n")){const p=m.slice(6).split(",");const saveBtn=document.getElementById("save"),repBtn=document.getElementById("save-replace");if(p[0]==="0"){saveBtn.disabled=true;saveBtn.title="No refined-copy destination was provided"}if(p[1]==="0"){repBtn.disabled=true;repBtn.title="No original file is available to replace"}return}
  if(m.startsWith("TERMINOLOGY\n")){terminologyRows=m.slice(12).split("\n").filter(Boolean).map(line=>{const f=line.split("\t");return{current:f[0]||"",replacement:f[1]||"",occurrences:f[2]||"1",matchType:f[3]||"",audioStatus:f[4]||"Not checked"}}).filter(r=>r.current&&r.replacement);renderTerminology();return}
  if(m.startsWith("SILENCE_POINTS\n")){silentPoints=m.slice(15).split(",").map(v=>parseInt(v,10)).filter(v=>Number.isFinite(v));return}
@@ -881,6 +901,7 @@ function receive(m){
   const f=m.slice(5,p).toLowerCase();if(!["srt","vtt","txt"].includes(f))throw Error("Unsupported subtitle format.");
   initialSource=m.slice(p+1);initialFormat=f;
   model=parse(initialSource,f);notice="";selectedIds.clear();undoStack=[];redoStack=[];aiPending=null;nextCueId=model.cues.reduce((mx,c)=>Math.max(mx,c.id),0)+1;
+  lastSavedSerialized=serializeModel(model);lastTypeSnapAt=0;lastTypeField=-1;
   terminologyRows=[];silentPoints=[];savedOnce=false;document.getElementById("cancel").textContent="Cancel";renderTerminology();
   findField.value="";replaceField.value="";tools.open=false;glossaryDirty=false;
   info.textContent="Editing "+f.toUpperCase()+" · “Save refined copy” writes a .refined sibling file; “Replace original” overwrites the source. Cue numbers and timings are protected unless a Toolbox structure operation rewrites them.";
@@ -902,7 +923,7 @@ document.getElementById("save-replace").addEventListener("click",()=>{
  saveWithMode("replace");
 });
 document.getElementById("reset").addEventListener("click",reset);
-document.getElementById("cancel").addEventListener("click",()=>post("CANCEL"));
+document.getElementById("cancel").addEventListener("click",()=>{flushGlossarySave();post("CANCEL_WHEN_CLEAN\n"+(editorIsDirty()?1:0))});
 document.getElementById("normalize-persian").addEventListener("click",normalizePersian);
 document.getElementById("replace-all").addEventListener("click",replaceAll);
 document.getElementById("find-repeats").addEventListener("click",findRepeats);
@@ -922,8 +943,12 @@ document.getElementById("ai-translate-now").addEventListener("click",()=>{
 });
 document.getElementById("ai-apply-result").addEventListener("click",applyPastedResult);
 document.getElementById("undo").addEventListener("click",doUndo);
+document.getElementById("undo-top").addEventListener("click",doUndo);
+document.getElementById("redo-top").addEventListener("click",doRedo);
 document.getElementById("redo").addEventListener("click",doRedo);
 glossaryField.addEventListener("input",()=>{glossaryDirty=true;scheduleGlossarySave()});
+window.addEventListener("pagehide",flushGlossarySave);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")flushGlossarySave()});
 aiPreset.addEventListener("change",()=>{
  const needsTarget=(AI_PRESETS[aiPreset.value]||{}).needsTarget;
  aiTarget.style.display=needsTarget?"":"none";
@@ -942,7 +967,7 @@ document.addEventListener("keydown",event=>{
  if(!model)return;
  const inField=event.target&&event.target.closest&&event.target.closest("input,textarea,select");
  const key=event.key.toLowerCase();
- if((event.ctrlKey||event.metaKey)&&!inField){
+ if((event.ctrlKey||event.metaKey)&&!event.isComposing){
   if(key==="z"&&!event.shiftKey){event.preventDefault();doUndo();return}
   if((key==="z"&&event.shiftKey)||key==="y"){event.preventDefault();doRedo();return}
  }
@@ -953,6 +978,6 @@ document.addEventListener("keydown",event=>{
 });
 aiPreset.dispatchEvent(new Event("change"));
 if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("message",e=>receive(e.data));
-if(typeof window!=="undefined")window.TranscriptEditorCore={parse,serializeModel,normalizePersianText,cleanPunctuationText,parseGlossary,applyGlossaryToText,tidyGlossaryText,replaceTokenWise,findRepeatsInCues,cleanRepeatsInText,analyzeTimings,applyTimingFindings,autoSplitCues,needsSplit,findBreakInLine,chooseSilentBreak,buildAiPrompt,buildTermFinderPrompt,parseNumberedResult,textLinesToTerms,parseGoogleTranslate,fmtSrt,fmtVtt,parseTimingMs};
+if(typeof window!=="undefined")window.TranscriptEditorCore={parse,serializeModel,normalizePersianText,cleanPunctuationText,parseGlossary,applyGlossaryToText,tidyGlossaryText,replaceTokenWise,findRepeatsInCues,cleanRepeatsInText,analyzeTimings,applyTimingFindings,autoSplitCues,needsSplit,findBreakInLine,chooseSilentBreak,buildAiPrompt,buildTermFinderPrompt,parseNumberedResult,textLinesToTerms,parseGoogleTranslate,fmtSrt,fmtVtt,parseTimingMs,editorIsDirty,reset,getModel:()=>model,copyAiPrompt,applyPastedResult,doUndo,doRedo};
 })();
 </script></body></html>

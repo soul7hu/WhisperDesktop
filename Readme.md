@@ -38,7 +38,7 @@ the site operator may substitute these links with malware at any time and withou
 
 Download WhisperDesktop.zip from the “Releases” section of this repository, unpack the ZIP, and run WhisperDesktop.exe.
 
-On the first screen it will ask you to download a model.<br/>
+On the first screen it will ask you to import a model file from this PC (WhisperDesktop never downloads models).<br/>
 I recommend `ggml-medium.bin` (1.42GB in size), because I’ve mostly tested the software with that model.<br/>
 ![Load Model Screen](gui-load-model.png)
 

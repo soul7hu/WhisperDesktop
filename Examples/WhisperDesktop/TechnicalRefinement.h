@@ -472,16 +472,29 @@ namespace WhisperDesktop::Refinement
 	// structurally instead: at least one cue, every timing line parses (which
 	// already requires end after begin), cue begins are non-decreasing, and SRT
 	// cue numbers run sequentially from 1.
-	inline bool validRegeneratedTiming( const string& after, Format format )
+	inline bool validRegeneratedTiming( const string& after, Format format, uint64_t maxViolations = 0, uint64_t* firstBadCue = nullptr, uint64_t* violationsFound = nullptr )
 	{
 		if( format == Format::Text )
+		{
+			if( violationsFound ) *violationsFound = 0;
 			return after.find_first_not_of( " \t\r\n" ) != string::npos;
-		bool any = false;
+		}
+		// Zero-length or out-of-order cues are violations, not automatic failures:
+		// a structural save may keep problems the loaded file already had (audit
+		// F20) but must not introduce new ones beyond maxViolations.
+		uint64_t violations = 0;
 		bool havePrevious = false;
 		uint64_t previousBegin = 0;
 		uint64_t expectIndex = 1;
+		uint64_t cueOrdinal = 0;
 		string previousNonEmpty;
 		size_t at = 0;
+		auto noteViolation = [&]()
+		{
+			if( violations == 0 && firstBadCue )
+				*firstBadCue = cueOrdinal;
+			++violations;
+		};
 		while( at < after.size() )
 		{
 			const size_t nl = after.find( '\n', at );
@@ -491,29 +504,57 @@ namespace WhisperDesktop::Refinement
 
 			if( line.find( "-->" ) != string::npos )
 			{
+				++cueOrdinal;
 				uint64_t begin = 0, end = 0;
-				if( !parseTimeRange( line, begin, end ) ) return false;
-				if( havePrevious && begin < previousBegin ) return false;
+				if( !parseTimeRange( line, begin, end ) )
+					noteViolation();
+				else
+				{
+					if( havePrevious && begin < previousBegin )
+						noteViolation();
+					previousBegin = begin;
+					havePrevious = true;
+				}
 				if( format == Format::Srt )
 				{
 					if( previousNonEmpty.empty() ||
 						previousNonEmpty.find_first_not_of( "0123456789" ) != string::npos )
+					{
+						if( violationsFound ) *violationsFound = violations;
 						return false;
+					}
 					uint64_t index = 0;
 					for( char ch : previousNonEmpty ) index = index * 10 + (uint64_t)( ch - '0' );
-					if( index != expectIndex ) return false;
+					if( index != expectIndex )
+					{
+						if( violationsFound ) *violationsFound = violations;
+						return false;
+					}
 					++expectIndex;
 				}
-				previousBegin = begin;
-				havePrevious = true;
-				any = true;
+				if( violations > maxViolations )
+				{
+					if( violationsFound ) *violationsFound = violations;
+					return false;
+				}
 			}
 			if( line.find_first_not_of( " \t" ) != string::npos )
 				previousNonEmpty = line;
 			else
 				previousNonEmpty.clear();
 		}
-		return any;
+		if( violationsFound ) *violationsFound = violations;
+		return cueOrdinal > 0 && violations <= maxViolations;
+	}
+
+	// How many cues in a file already break the regenerated-timing rules
+	// (audit F20). A structural save may keep pre-existing problems; it may
+	// not introduce new ones.
+	inline uint64_t countTimingViolations( const string& text, Format format, uint64_t* firstBadCue = nullptr )
+	{
+		uint64_t violations = 0;
+		validRegeneratedTiming( text, format, (uint64_t)-1, firstBadCue, &violations );
+		return violations;
 	}
 
 	// RLM is a zero-width strong RTL character. SRT/VTT do not carry a paragraph

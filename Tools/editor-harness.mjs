@@ -17,7 +17,7 @@ function makeEl(tag = 'div') {
     setAttribute() {}, getAttribute() { return null; },
     addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; },
     focus() {}, scrollIntoView() {}, select() {}, remove() {}, closest() { return null; },
-    setSelectionRange() {},
+    setSelectionRange() {}, querySelectorAll() { return []; }, querySelector() { return null; },
   };
   return el;
 }
@@ -25,7 +25,7 @@ const byId = new Map();
 const webviewHandlers = [];
 const sandboxWindow = {
   chrome: { webview: { addEventListener: (t, f) => webviewHandlers.push(f), postMessage: () => {} } },
-  addEventListener() {},
+  addEventListener() {}, scrollTo() {},
 };
 const sandbox = {
   window: sandboxWindow,
@@ -38,7 +38,7 @@ const sandbox = {
     activeElement: null,
   },
   navigator: {},
-  confirm: () => false,
+  confirm: () => sandbox.__confirm === true,
   fetch: async () => { throw new Error('offline in tests'); },
   Event, console, setTimeout, clearTimeout,
 };
@@ -239,6 +239,54 @@ check('F16: dot-terms not glued', C.cleanPunctuationText('use the .env file and 
 check('F17: decimal is not a break point', (() => { const s2 = 'We released version 1.29 last week and improved the synchronisation of the subtitles greatly'; const b = C.findBreakInLine(s2); return s2.slice(0, b).trimEnd().endsWith('1.29 last week and'); })());
 check('F24: AI chatter after blank line dropped', C.parseNumberedResult('1. Salut\n\nHope this helps!', 1).lines.join('') === 'Salut');
 check('F27: glossary neither chains nor crosses digit boundary', (() => { const g2 = C.parseGlossary('cat = dog\ndog = wolf\nGPT = GPT-5'); const r = C.applyGlossaryToText('The cat and GPT4 sat', g2.rules); return r.text === 'The dog and GPT4 sat' && r.count === 1; })());
+
+
+/* ---------- audit round 2 (Patch 165: F08 close guard, F09 reset, F10 AI paste, F18 undo) ---------- */
+function loadViaBridge(fmt, body) { for (const h of webviewHandlers) h({ data: 'LOAD\n' + fmt + '\n' + body }); }
+loadViaBridge('srt', '1\n00:00:01,000 --> 00:00:03,000\nHello brave world\n\n2\n00:00:04,000 --> 00:00:06,000\nSecond cue here\n\n3\n00:00:07,000 --> 00:00:09,000\nThird cue here\n');
+check('F08: freshly loaded editor is clean', C.editorIsDirty() === false);
+C.getModel().cues[0].text = 'Hello brave world edited';
+check('F08: an edit makes the editor dirty', C.editorIsDirty() === true);
+C.getModel().cues[0].text = C.getModel().cues[0].original;
+check('F08: reverting the edit cleans the editor', C.editorIsDirty() === false);
+
+C.getModel().cues[0].text = 'changed text';
+sandbox.__confirm = false;
+C.reset();
+check('F09: declined reset leaves edits intact', C.getModel().cues[0].text === 'changed text');
+sandbox.__confirm = true;
+C.reset();
+check('F09: confirmed reset restores the loaded text', C.getModel().cues[0].text === 'Hello brave world');
+C.doUndo();
+check('F09: reset is undoable', C.getModel().cues[0].text === 'changed text');
+C.doRedo();
+check('F09: redo reapplies the reset', C.getModel().cues[0].text === 'Hello brave world');
+sandbox.__confirm = false;
+
+byId.get('ai-preset').value = 'clean';
+await C.copyAiPrompt('polish');
+C.getModel().cues.splice(0, 0, { id: 999001, start: 0, end: 0, label: '', original: '', text: 'INSERTED', t0: 0, t1: 1000, prefix: '' });
+byId.get('ai-result').value = '1. Uno\n2. Dos\n3. Tres';
+byId.get('preview').children.length = 0;
+C.applyPastedResult();
+check('F10: reply still resolves to the same cues after an insert (preview opened)', byId.get('preview').children.length > 0 && C.getModel().cues[1].text === 'Hello brave world' && C.getModel().cues[0].text === 'INSERTED');
+C.getModel().cues.splice(0, 1);
+previewBoxReset();
+function previewBoxReset() { byId.get('preview').replaceChildren(); }
+await C.copyAiPrompt('polish');
+C.getModel().cues[0].text = 'typed over meanwhile';
+byId.get('ai-result').value = '1. Uno\n2. Dos\n3. Tres';
+const f10snap = C.getModel().cues.map(c => c.text).join('|');
+C.applyPastedResult();
+check('F10: reply rejected when a target cue changed meanwhile', C.getModel().cues.map(c => c.text).join('|') === f10snap && byId.get('preview').children.length === 0);
+
+check('F18: repeated undo stays safe', (() => { try { C.doUndo(); C.doUndo(); return Array.isArray(C.getModel().cues); } catch (e) { return false; } })());
+check('F22: light-mode root text colour present', html.includes(':root,body{color:#16202e}'));
+check('F23: translate button labelled online', html.includes('Translate now (online)'));
+check('F23: translate consent text present', html.includes('sends the selected transcript text to Google Translate'));
+check('F31: glossary flush wiring present', html.includes('pagehide') && html.includes('flushGlossarySave'));
+check('F08: QUERY_CLOSE handshake present', html.includes('QUERY_CLOSE') && html.includes('CLOSE_OK'));
+check('F18: header undo/redo buttons present', html.includes('id="undo-top"') && html.includes('id="redo-top"'));
 
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

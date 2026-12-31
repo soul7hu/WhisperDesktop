@@ -1,6 +1,7 @@
 ﻿#include "stdafx.h"
 #include "CaptureDlg.h"
 #include "Win11Chrome.h"
+#include "OutputPath.h"
 
 HRESULT CaptureDlg::show()
 {
@@ -241,6 +242,30 @@ void CaptureDlg::onRunCapture()
 		{
 			showError( L"Please specify the output text file", S_FALSE );
 			return;
+		}
+		if( !( (uint32_t)threadState.flags & (uint32_t)eTextFlags::Append ) &&
+			GetFileAttributesW( threadState.textOutputPath ) != INVALID_FILE_ATTRIBUTES )
+		{
+			// A remembered output path must not be silently truncated by the next capture (audit F25).
+			const int answer = MessageBox( m_hWnd,
+				L"The capture text file already exists.\n\nYes - replace it\nNo - save a numbered copy instead\nCancel - do not start capture",
+				L"Output file exists", MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON3 );
+			if( answer == IDCANCEL )
+			{
+				showError( L"Capture cancelled - the existing file was left unchanged", S_FALSE );
+				return;
+			}
+			if( answer == IDNO )
+			{
+				std::wstring numbered;
+				const auto exists = []( const std::wstring& candidate ){ return GetFileAttributesW( candidate.c_str() ) != INVALID_FILE_ATTRIBUTES; };
+				if( !WhisperDesktop::chooseUnusedOutputPath( threadState.textOutputPath.GetString(), exists, numbered ) )
+				{
+					showError( L"Could not find a free numbered copy name for the capture file", S_FALSE );
+					return;
+				}
+				threadState.textOutputPath = numbered.c_str();
+			}
 		}
 		appState.stringStore( regValOutPath, threadState.textOutputPath );
 	}
