@@ -2572,6 +2572,7 @@ jobs:
           }
           Write-Host "Applied and verified Patch 164: $($patch164Paths.Count) paths; audit fixes are present in the replayed source."
 
+          Write-Host "##[error]STAGE165-A-BEFORE-BLOCK"
           # Patch 165 is the second audit round: the editor asks before discarding
           # unsaved edits (Cancel button and window X both check a dirty flag
           # against the last saved content), Reset confirms and stays undoable,
@@ -2597,14 +2598,18 @@ jobs:
           $generationReport165 = Join-Path $evidenceDir 'patch165-generation-report.json'
           python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch165Manifest --output $generatedPatch165 --report $generationReport165
           if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 165 from the exact post-Patch-164 worktree.' }
+          Write-Host "##[error]STAGE165-B-GENOK"
           git apply --ignore-whitespace --check $generatedPatch165; if ($LASTEXITCODE -ne 0) { throw 'Patch 165 does not apply to the clean post-Patch-164 tree.' }
           git apply --ignore-whitespace $generatedPatch165; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 165.' }
+          Write-Host "##[error]STAGE165-C-APPLYOK"
           foreach ($relative in $patch165Paths) {
             if ((Get-FileHash -LiteralPath (Join-Path $buildDir $relative) -Algorithm SHA256).Hash -ne
                 (Get-FileHash -LiteralPath (Join-Path $env:GITHUB_WORKSPACE $relative) -Algorithm SHA256).Hash) { throw "Patch 165 replay differs from branch source: $relative" }
           }
           Write-Host "Applied and verified Patch 165: $($patch165Paths.Count) paths; second audit round is present in the replayed source."
+          Write-Host "##[error]STAGE165-D-BLOCKDONE"
 
+          Write-Host "##[error]STAGE165-E-AFTERPS1"
           # section's raw-data boundary into an overlay or following section.
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaNativeBundleContract.ps1')
@@ -2714,6 +2719,7 @@ jobs:
           if ($versionResource.Contains('1,11,0,0') -or $versionResource.Contains('1.11.0.0')) {
             throw 'Legacy 1.11.0 version metadata remains in WhisperDesktop.rc.'
           }
+          Write-Host "##[error]STAGE165-F-STEPEND"
 
       - name: Upload Patch 88 preparation evidence
         if: always()
