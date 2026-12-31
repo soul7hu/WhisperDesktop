@@ -2175,6 +2175,20 @@ int main()
 	std::uint64_t stoppedRerunId = 0;
 	CHECK( stoppedQueue.enqueue( queuedA, stoppedRerunId ) );
 
+	// Audit2 M9: retry must not resurrect a job whose output now collides
+	// with a pending rerun of the same output.
+	SequentialJobQueue retryQueue;
+	std::uint64_t retryFirstId = 0, retrySecondId = 0;
+	CHECK( retryQueue.enqueue( queuedA, retryFirstId ) );
+	CHECK( retryQueue.start() );
+	QueueItem retryActive;
+	CHECK( retryQueue.beginNext( retryActive ) );
+	CHECK( retryQueue.finish( retryFirstId, QueueItemState::Failed, L"Failed" ) );
+	CHECK( retryQueue.enqueue( queuedA, retrySecondId ) );
+	CHECK( !retryQueue.retry( retryFirstId ) );
+	CHECK( retryQueue.cancelPending( retrySecondId ) );
+	CHECK( retryQueue.retry( retryFirstId ) );
+
 
 	EngineRequest request;
 	request.useVulkan = true;

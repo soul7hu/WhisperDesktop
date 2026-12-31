@@ -31,7 +31,8 @@ namespace
 	using namespace Whisper;
 
 	// Upper bounds to reject corrupt / hostile files before allocating.
-	constexpr uint64_t maxCount = 1u << 28;		// array / kv / tensor counts
+	constexpr uint64_t maxCount = 1u << 24;		// array element counts (each element is read from the stream)
+	constexpr uint64_t maxMetaCount = 1u << 20;	// tensor/KV entry counts (containers are preallocated from these)
 	constexpr uint64_t maxStringLen = 1u << 26;	// 64 MiB
 
 	HRESULT readGgufString( iReadStream* stm, std::string& s )
@@ -94,7 +95,7 @@ namespace Whisper
 		int64_t nTensors = 0, nKv = 0;
 		CHECK( readStruct( stm, nTensors ) );
 		CHECK( readStruct( stm, nKv ) );
-		if( nTensors < 0 || nKv < 0 || (uint64_t)nTensors > maxCount || (uint64_t)nKv > maxCount )
+		if( nTensors < 0 || nKv < 0 || (uint64_t)nTensors > maxMetaCount || (uint64_t)nKv > maxMetaCount )
 			return E_INVALIDARG;
 
 		// ---- metadata KV ----
@@ -146,7 +147,11 @@ namespace Whisper
 			if( ti.nDims > 4 )
 				return E_INVALIDARG;
 			for( uint32_t d = 0; d < ti.nDims; d++ )
+			{
 				CHECK( readStruct( stm, ti.ne[ d ] ) );
+				if( ti.ne[ d ] < 0 )
+					return E_INVALIDARG;
+			}
 			for( uint32_t d = ti.nDims; d < 4; d++ )
 				ti.ne[ d ] = 1;
 			int32_t tc = 0;
@@ -159,8 +164,14 @@ namespace Whisper
 		alignment = 32;
 		const GgufValue* pa = find( "general.alignment" );
 		if( nullptr != pa && pa->isInt() && pa->i > 0 )
+		{
+			// Reject implausible alignments before narrowing: 2^32 would
+			// truncate to 0 and divide by zero when rounding dataOffset (M1).
+			if( pa->i > 4096 )
+				return E_INVALIDARG;
 			alignment = (uint32_t)pa->i;
-		if( 0 != ( alignment & ( alignment - 1 ) ) )	// must be power of two
+		}
+		if( 0 == alignment || 0 != ( alignment & ( alignment - 1 ) ) )	// must be a nonzero power of two
 			return E_INVALIDARG;
 
 		int64_t pos = 0;

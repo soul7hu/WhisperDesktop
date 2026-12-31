@@ -249,12 +249,14 @@ private:
 		bool anchorRight = false;
 		bool growBottom = false;
 		bool anchorBottom = false;
+		int minHeight = 0;	// floor height for growBottom elements (0 = half the captured height)
 	};
 	std::vector<ResizeAnchor> resizeAnchors_;
 	int resizeBaseClientWidth_ = 0;
 	int resizeBaseClientHeight_ = 0;
 	int resizeMinWindowWidth_ = 0;
 	int resizeMinWindowHeight_ = 0;
+	int resizeShrinkCapacity_ = 0;	// audit2 H5: max vertical shrink before anchored bottom controls collide
 	void captureResizeLayout();
 	LRESULT onSize( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	LRESULT onGetMinMaxInfo( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );

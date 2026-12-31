@@ -9,11 +9,11 @@ button{border:1px solid #444d58;border-radius:7px;background:#252c35;color:#eef1
 button.danger{border-color:#8a5a44;color:#f0c4a8}button:disabled{opacity:.45;cursor:not-allowed}
 button.mini{padding:2px 8px;font-size:11px;border-radius:5px;background:#1b222c}
 #tools{flex:0 0 auto;background:#151a21;border-bottom:1px solid var(--edge);max-height:44vh;overflow:auto}
-#tools[open]{position:fixed;top:0;right:0;bottom:0;width:min(400px,94vw);max-height:none;z-index:40;border-left:1px solid var(--edge);border-bottom:0;box-shadow:-8px 0 24px rgba(0,0,0,.45)}
-body:has(#tools[open]) #content{margin-right:min(400px,94vw)}
+#tools[open]{position:fixed;top:0;right:0;bottom:0;width:min(560px,94vw);max-height:none;z-index:40;border-left:1px solid var(--edge);border-bottom:0;box-shadow:-8px 0 24px rgba(0,0,0,.45)}
+@media(min-width:721px){body:has(#tools[open]) #content{margin-right:min(560px,94vw)}}
 #audio-bar{display:flex;align-items:center;gap:10px;padding:6px 18px;background:#151a21;border-bottom:1px solid var(--edge);font-size:12px;color:var(--muted)}
 #audio-bar[hidden]{display:none}#cue-audio{height:32px;flex:1;min-width:0}#tools>summary{cursor:pointer;list-style:none;padding:8px 18px;color:#d9e1e9;font-weight:600;user-select:none}#tools>summary::-webkit-details-marker{display:none}#tools>summary:before{content:"＋";display:inline-block;width:22px;color:var(--accent)}#tools[open]>summary:before{content:"−"}#tools>summary span{font-weight:400;color:var(--muted);margin-left:8px}
-.tools-grid{display:grid;grid-template-columns:minmax(240px,1fr) minmax(280px,1fr);gap:18px;padding:4px 18px 14px}.toolgroup{min-width:0}.toolgroup.wide{grid-column:1/-1}.toolgroup h2{font-size:13px;margin:4px 0 8px;color:#d8e0e9}.toolrow{display:flex;align-items:center;gap:8px;margin:6px 0;flex-wrap:wrap}.toolrow input[type=text]{min-width:0;flex:1;background:#0e1319;border:1px solid #39424e;border-radius:6px;color:#f5f6f7;padding:8px 9px;font:13px "Segoe UI",Arial,sans-serif}.toolrow select{background:#202832;color:#eef1f5;border:1px solid #444d58;border-radius:5px;padding:6px 7px;font:13px "Segoe UI",Arial,sans-serif}.toolrow button{white-space:nowrap}.toolrow small,.toolhint{color:var(--muted);font-size:11px}.checklist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 12px}.checklist label,.accessibility-row label{display:flex;align-items:center;gap:7px;color:#d4dce5;font-size:12px}.checklist input,.accessibility-row input{accent-color:var(--accent)}.accessibility-row{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:10px;padding-top:9px;border-top:1px solid #303844}.accessibility-row select{background:#202832;color:#eef1f5;border:1px solid #444d58;border-radius:5px;padding:4px 7px}
+.tools-grid{display:grid;grid-template-columns:minmax(220px,1fr) minmax(260px,1fr);gap:18px;padding:4px 18px 14px}.toolgroup{min-width:0}.toolgroup.wide{grid-column:1/-1}.toolgroup h2{font-size:13px;margin:4px 0 8px;color:#d8e0e9}.toolrow{display:flex;align-items:center;gap:8px;margin:6px 0;flex-wrap:wrap}.toolrow input[type=text]{min-width:0;flex:1;background:#0e1319;border:1px solid #39424e;border-radius:6px;color:#f5f6f7;padding:8px 9px;font:13px "Segoe UI",Arial,sans-serif}.toolrow select{background:#202832;color:#eef1f5;border:1px solid #444d58;border-radius:5px;padding:6px 7px;font:13px "Segoe UI",Arial,sans-serif}.toolrow button{white-space:nowrap}.toolrow small,.toolhint{color:var(--muted);font-size:11px}.checklist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 12px}.checklist label,.accessibility-row label{display:flex;align-items:center;gap:7px;color:#d4dce5;font-size:12px}.checklist input,.accessibility-row input{accent-color:var(--accent)}.accessibility-row{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:10px;padding-top:9px;border-top:1px solid #303844}.accessibility-row select{background:#202832;color:#eef1f5;border:1px solid #444d58;border-radius:5px;padding:4px 7px}
 .bigtext{width:100%;background:#0e1319;border:1px solid #39424e;border-radius:6px;color:#f5f6f7;padding:8px 9px;font:13px/1.55 "Segoe UI",Tahoma,Arial,sans-serif;resize:vertical}
 .findings{display:none;margin:8px 0 4px;border:1px solid #303844;border-radius:8px;background:#11161e;padding:8px 10px;max-height:170px;overflow:auto}.findings.show{display:block}.findings .fhead{display:flex;align-items:center;gap:8px;margin-bottom:6px}.findings .fhead b{font-size:12px}.findings .frow{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12px;color:#c6d0dc}.findings .frow .ftext{flex:1;min-width:0;overflow-wrap:anywhere;cursor:pointer}.findings .frow .pdetail{white-space:pre-wrap;color:#9fb0c3;font-size:11px}.findings .frow .ftext:hover{color:#fff}.prow input{accent-color:var(--accent);flex-shrink:0}.trow{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12px;color:#c6d0dc}.trow .ttext{flex:1;min-width:0;overflow-wrap:anywhere}.trow input{accent-color:var(--accent);flex-shrink:0}
 .prow{cursor:pointer;border-radius:6px}.prow:hover{background:#1c2534}.ftext:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.flash{animation:cueflash 1.4s ease-out}@keyframes cueflash{0%{box-shadow:0 0 0 3px var(--accent)}100%{box-shadow:0 0 0 0 rgba(0,0,0,0)}}@media (prefers-reduced-motion:reduce){.flash{animation:none;box-shadow:0 0 0 3px var(--accent)}}
@@ -119,7 +119,7 @@ footer{background:#ffffff;border-top-color:var(--edge)}
 </div>
 </details><div id="preview" class="findings" aria-live="polite" style="margin:10px 18px 0"></div>
 <div id="content" aria-label="Transcript segments"><div id="error"></div><p id="loading">Loading transcript…</p></div>
-<footer><span>Save refined copy writes a sibling .refined file; Replace original overwrites the source.</span><span id="status" role="status" aria-live="polite">Waiting for transcript…</span></footer>
+<footer><span>“Save a copy” writes a sibling .refined file; “Overwrite original” overwrites the source.</span><span class="toolhint">Orange cue header = timing/readability warning</span><span id="status" role="status" aria-live="polite">Waiting for transcript…</span></footer>
 <script>
 (()=>{"use strict";
 const RTL=/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/,TIMING=/^\s*(?:\d{1,2}:)?\d{2}:\d{2}[,.]\d{1,3}\s+-->\s+(?:\d{1,2}:)?\d{2}:\d{2}[,.]\d{1,3}(?:\s+.*)?$/;
@@ -137,11 +137,11 @@ function fmtClock(ms,sep){if(ms==null||!(ms>=0))ms=0;const h=Math.floor(ms/36000
 function fmtSrt(ms){return fmtClock(ms,",")}
 function fmtVtt(ms){return fmtClock(ms,".")}
 function parseTimingMs(line){
-  let m=line.match(/(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s+-->\s+(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})/);
-  if(m){const g=i=>+m[i];const f=i=>+(m[i].padEnd(3,"0"));return{t0:g(1)*3600000+g(2)*60000+g(3)*1000+f(4),t1:g(5)*3600000+g(6)*60000+g(7)*1000+f(8)}}
-  m=line.match(/(\d{2}):(\d{2})[,.](\d{1,3})\s+-->\s+(\d{2}):(\d{2})[,.](\d{1,3})/);
-  if(m){const g=i=>+m[i];const f=i=>+(m[i].padEnd(3,"0"));return{t0:g(1)*60000+g(2)*1000+f(3),t1:g(4)*60000+g(5)*1000+f(6)}}
-  return null;
+  const sideMs=s=>{const m=s.match(/^(?:(\d{1,2}):)?(\d{2}):(\d{2})[,.](\d{1,3})$/);return m?(+(m[1]||0))*3600000+(+m[2])*60000+(+m[3])*1000+(+(m[4].padEnd(3,"0"))):null};
+  const m=String(line).match(/((?:\d{1,2}:)?\d{2}:\d{2}[,.]\d{1,3})\s+-->\s+((?:\d{1,2}:)?\d{2}:\d{2}[,.]\d{1,3})/);
+  if(!m)return null;
+  const t0=sideMs(m[1]),t1=sideMs(m[2]);
+  return (t0==null||t1==null)?null:{t0,t1};
 }
 function parse(source,format){
  const bom=source.charCodeAt(0)===0xfeff;if(bom)source=source.slice(1);
@@ -171,18 +171,19 @@ function parse(source,format){
  return{raw,format,bom,eol,cues,structureDirty:false,headerText,trailingBlocks};
 }
 function serializeModel(model){
- if(!model.structureDirty){let out="",p=0;for(const c of model.cues){out+=model.raw.slice(p,c.start);out+=c.text.split("\n").map(wrapLine).join("\n");p=c.end}out+=model.raw.slice(p);out=out.replace(/\n/g,model.eol);if(model.bom)out="\ufeff"+out;return out}
- const body=model.cues.map(c=>c.text.split("\n").map(wrapLine).join("\n"));
+ const bodyOf=text=>text.split("\n").filter(l=>l.trim()).map(wrapLine).join("\n");
+ if(!model.structureDirty){let out="",p=0;for(const c of model.cues){out+=model.raw.slice(p,c.start);out+=bodyOf(c.text);p=c.end}out+=model.raw.slice(p);out=out.replace(/\n/g,model.eol);if(model.bom)out="\ufeff"+out;return out}
+ const body=model.cues.map(c=>bodyOf(c.text));
  let out;
- if(model.format==="srt")out=model.cues.map((c,i)=>(i+1)+"\n"+fmtSrt(c.t0)+" --> "+fmtSrt(c.t1)+"\n"+body[i]).join("\n\n")+"\n";
+ if(model.format==="srt")out=model.cues.map((c,i)=>(i+1)+"\n"+fmtSrt(c.t0)+" --> "+fmtSrt(c.t1)+(c.settings?" "+c.settings:"")+"\n"+body[i]).join("\n\n")+"\n";
  else if(model.format==="vtt"){const parts=[model.headerText||"WEBVTT"];model.cues.forEach((c,i)=>{for(const b of (c.leadBlocks||[]))parts.push(b);parts.push((c.cueId?c.cueId+"\n":"")+fmtVtt(c.t0)+" --> "+fmtVtt(c.t1)+(c.settings?" "+c.settings:"")+"\n"+body[i])});for(const b of (model.trailingBlocks||[]))parts.push(b);out=parts.join("\n\n")+"\n"}
  else out=model.cues.map((c,i)=>{let pfx=c.prefix||"";if(c.t0!=null&&c.t1!=null&&pfx.includes("[")){const oi=pfx.indexOf("["),ci=pfx.indexOf("]");if(ci>oi)pfx=pfx.slice(0,oi)+"["+fmtClock(c.t0,".")+" --> "+fmtClock(c.t1,".")+"]"+pfx.slice(ci+1)}return pfx+body[i]}).join("\n")+"\n";
  out=out.replace(/\n/g,model.eol);if(model.bom)out="\ufeff"+out;return out;
 }
-function normalizePersianText(text){const clitics=new Set(["ها","های","هایی","را","اش","ات","ام","مان","تان","شان","و","یا","ای","ان"]);let value=text.replace(/[\u200b\ufeff\u0640\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,"");value=value.replace(/\u064a/g,"ی").replace(/\u0643/g,"ک").replace(/\u0649/g,"ی").replace(/\u0629/g,"ه").replace(/\u06d5/g,"ه");value=value.replace(/([A-Za-z][A-Za-z0-9'’._\-]*)([\u0621-\u064A\u066E-\u06D3\u06FA-\u06FF]+)/g,(m,en,fa)=>clitics.has(fa)?en+"\u200c"+fa:en+" "+fa);value=value.replace(/[\u0660-\u0669]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-1632+1776));value=value.replace(/(^|[^\p{L}\u200c])(نمی|می)[ \t]+(?=\S)/gu,"$1$2\u200c");value=value.replace(/[ \t]+\u200c/g,"\u200c").replace(/\u200c[ \t]+/g,"\u200c");value=value.replace(/\u200c{2,}/g,"\u200c");return value.split("\n").map(line=>line.split(/(\s+)/).map(token=>RTL.test(token)?token.replace(/\?/g,"؟").replace(/;/g,"؛").replace(/,(?=(\s|$))/g,"،"):token).join("").replace(/[ \t\u00a0]+/g," ").replace(/ +([؟؛،])/g,"$1").trim()).join("\n")}
+function normalizePersianText(text){const persianLike=/[\u067e\u0686\u0698\u06af\u06cc\u06a9]/.test(text);const clitics=new Set(["ها","های","هایی","را","اش","ات","ام","مان","تان","شان","ای","ان"]);let value=text.replace(/[\u200b\ufeff\u0640\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,"");value=value.replace(/\u064a/g,"ی").replace(/\u0643/g,"ک").replace(/\u0649/g,(persianLike?"ی":"\u0649")).replace(/\u0629/g,(persianLike?"ه":"\u0629")).replace(/\u06d5/g,"ه");value=value.replace(/([A-Za-z][A-Za-z0-9'’._\-]*)([\u0621-\u064A\u066E-\u06D3\u06FA-\u06FF]+)/g,(m,en,fa)=>clitics.has(fa)?en+"\u200c"+fa:en+" "+fa);value=value.replace(/[\u0660-\u0669]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-1632+1776));value=value.replace(/(^|[^\p{L}\u200c])(نمی|می)[ \t]+(?=\S)/gu,"$1$2\u200c");value=value.replace(/[ \t]+\u200c/g,"\u200c").replace(/\u200c[ \t]+/g,"\u200c");value=value.replace(/\u200c{2,}/g,"\u200c");return value.split("\n").map(line=>line.split(/(\s+)/).map(token=>RTL.test(token)?token.replace(/\?/g,"؟").replace(/;/g,"؛").replace(/,(?=(\s|$))/g,"،"):token).join("").replace(/[ \t\u00a0]+/g," ").replace(/ +([؟؛،])/g,"$1").trim()).join("\n")}
 function cleanPunctuationText(text){
  return text.split("\n").map(line=>{
-  let v=line.replace(/[ \t]+([,.;:!?%])(?=[^\p{L}\p{N}\p{M}]|$)/gu,"$1");
+  let v=line.replace(/[ \t]+([,.;:!?%])(?=[^\p{L}\p{N}\p{M}]|$)(?![)\]}>(-])/gu,"$1");
   v=v.replace(/([!؟?])\1+/g,"$1");
   v=v.replace(/\.{4,}/g,"...");
   v=v.replace(/[ \t\u00a0]{2,}/g," ");
@@ -424,19 +425,26 @@ function buildTermFinderPrompt(cues,indexes){
  return lines.join("\n");
 }
 function parseNumberedResult(text,expected){
- const entries=new Map();let started=false,lastNum=0;
- let finished=false;
+ const entries=new Map();let started=false,lastNum=0,expectedNext=1,trailing=false,finished=false;
  for(const rawLine of String(text).split(/\r?\n/)){
   const line=rawLine.trim();if(!line){if(entries.size===expected)finished=true;continue}
   if(finished)continue;
-  const m=line.match(/^(?:[#*•\-–]\s*)?(\d{1,4})\s*[.)：:\-]\s*(.*)$/);
-  if(m){const n=+m[1];if(n>=1&&n<=expected){entries.set(n,entries.get(n)?entries.get(n)+" "+m[2].trim():m[2].trim());started=true;lastNum=n;continue}}
-  if(started&&lastNum)entries.set(lastNum,(entries.get(lastNum)?entries.get(lastNum)+" ":"")+line);
+  if(/^```/.test(line))continue;
+  const m=line.match(/^(?:[#*•\-–]\s*)?(\d{1,4})(?:\s*[.)：:](?:[ \t]+(.*)|[ \t]*$)|\s+-\s+(.*))$/);
+  if(m){
+   const n=+m[1],rest=String(m[2]!==undefined?m[2]:(m[3]||"")).trim();
+   if(started&&n===lastNum){entries.set(n,(entries.get(n)?entries.get(n)+" ":"")+rest);continue}
+   if(n!==expectedNext||n>expected)return{error:"Numbered lines arrived out of order (expected "+expectedNext+", found "+n+"). Nothing was applied."};
+   entries.set(n,rest);started=true;lastNum=n;expectedNext=n+1;continue;
+  }
+  if(!started)continue;
+  if(entries.size===expected){trailing=true;continue}
+  entries.set(lastNum,(entries.get(lastNum)?entries.get(lastNum)+" ":"")+line);
  }
  if(entries.size!==expected)return{error:"Expected "+expected+" numbered lines but found "+entries.size+". Nothing was applied."};
  const arr=[];
  for(let i=1;i<=expected;i++){const v=entries.get(i);if(v==null||!String(v).trim())return{error:"Line "+i+" is missing or empty. Nothing was applied."};arr.push(String(v).trim())}
- return{lines:arr};
+ return{lines:arr,trailing};
 }
 function textLinesToTerms(text){
  const out=[];
@@ -469,7 +477,7 @@ let lastSavedSerialized=null,lastTypeSnapAt=0,lastTypeField=-1,gtConsentOnline=f
 let lastCopyPath=null,cueAudio=null,cueAudioSrc="",cueStopAt=0;
 let aiPending=null; // {mode:'polish'|'terms', indexes:[...]}
 let glossaryDirty=false,glossarySaveTimer=null;
-let gtStop=false;
+let gtStop=false,gtRunning=false;
 let silentPoints=[]; // ms timestamps of quiet moments in the source audio (optional, from the host)
 let terminologyRows=[]; // {current,replacement,occurrences,matchType,audioStatus}
 let pendingPreview=null; // {changes:[{index,label,apply}],onApplied}
@@ -478,7 +486,7 @@ function bridgePost(m){if(window.chrome&&window.chrome.webview){window.chrome.we
 function post(m){if(!bridgePost(m))showError("The native editor connection is unavailable.")}
 function showError(m){errorBox.textContent=m;errorBox.style.display="block"}
 function announce(message){notice=message;updateStatus()}
-function updateStatus(){if(model){const n=model.cues.filter(c=>c.text!==c.original).length;status.textContent=model.cues.length+" segments · "+n+" edited"+(selectedIds.size?" · "+selectedIds.size+" selected":"")+(notice?" · "+notice:"")}}
+function updateStatus(){if(model){const n=model.cues.filter(c=>c.text!==c.original).length;const unsaved=editorIsDirty();status.textContent=model.cues.length+" segments · "+n+" edited"+(unsaved?" · unsaved changes":"")+(selectedIds.size?" · "+selectedIds.size+" selected":"")+(notice?" · "+notice:"")}}
 function updateAiScope(){if(!model)return;aiScope.textContent=selectedIds.size?("Scope: selected "+selectedIds.size+" segment(s)") : ("Scope: all "+model.cues.length+" segments")}
 function scopedIndexes(){if(!model)return[];if(!selectedIds.size)return model.cues.map((c,i)=>i);const out=[];model.cues.forEach((c,i)=>{if(selectedIds.has(c.id))out.push(i)});return out.length?out:model.cues.map((c,i)=>i)}
 function snapshot(){return{structureDirty:model.structureDirty,headerText:model.headerText||null,trailingBlocks:(model.trailingBlocks||[]).slice(),cues:model.cues.map(c=>({id:c.id,start:c.start,end:c.end,label:c.label,original:c.original,text:c.text,t0:c.t0,t1:c.t1,prefix:c.prefix,cueId:c.cueId||"",settings:c.settings||"",leadBlocks:(c.leadBlocks||[]).slice()}))}}
@@ -495,11 +503,11 @@ function changeLabel(index,oldText,newText,extra){
 }
 function textChanges(transform,indexes,extraFn){
  const out=[];
- for(const i of indexes){const c=model.cues[i];if(!c)continue;const nx=transform(c.text);if(nx!==c.text)out.push({index:i,label:changeLabel(i,c.text,nx,extraFn?extraFn(i,c,nx):""),detail:nx,from:c.text,apply:()=>{const cc=model.cues[i];if(cc)cc.text=nx}})}
+ for(const i of indexes){const c=model.cues[i];if(!c)continue;const nx=transform(c.text);if(nx!==c.text){const cid=c.id;out.push({index:i,id:cid,label:changeLabel(i,c.text,nx,extraFn?extraFn(i,c,nx):""),detail:nx,from:c.text,apply:()=>{const cc=model.cues.find(x=>x.id===cid);if(cc)cc.text=nx}})}}
  return out;
 }
 function timingChanges(findings){
- return findings.filter(f=>f.kind!=="short-stuck"&&f.kind!=="long").map(f=>({index:f.index,label:f.label,apply:()=>{model.structureDirty=true;applyTimingFindings(model.cues,[f])}}));
+ return findings.filter(f=>f.kind!=="short-stuck"&&f.kind!=="long").map(f=>{const cue=model.cues[f.index];const cid=cue?cue.id:null;return{index:f.index,id:cid,label:f.label,apply:()=>{const idx=cid!=null?model.cues.findIndex(x=>x.id===cid):f.index;if(idx<0)return;model.structureDirty=true;applyTimingFindings(model.cues,[Object.assign({},f,{index:idx})])}}});
 }
 function clearPreview(){pendingPreview=null;previewBox.replaceChildren();previewBox.classList.remove("show")}
 function showPreview(title,changes,onApplied){
@@ -545,16 +553,17 @@ function applyPreview(){
  clearPreview();
  if(!selected.length){announce("Nothing selected — nothing was applied");return}
  let skipped=0;
- const fresh=selected.filter(ch=>{if(ch.from!=null&&model.cues[ch.index]&&model.cues[ch.index].text!==ch.from){skipped++;return false}return true});
+ const fresh=selected.filter(ch=>{if(ch.from!=null){const idx=ch.id!=null?model.cues.findIndex(c=>c.id===ch.id):ch.index;const cur=idx>=0?model.cues[idx]:null;if(!cur||cur.text!==ch.from){skipped++;return false}}return true});
  const withIndex=fresh.filter(c=>c.index!=null).sort((a,b)=>b.index-a.index);
  const rest=fresh.filter(c=>c.index==null);
  const n=withUndo(()=>{let c=0;for(const ch of withIndex){ch.apply();c++}for(const ch of rest){ch.apply();c++}return c});
  if(onApplied)onApplied(n);
  else if(n>0){syncFields();announce("Applied "+n+" change"+(n===1?"":"s")+" — Ctrl+Z undoes")}
- if(skipped)announce("Skipped "+skipped+" change"+(skipped===1?"":"s")+" whose text changed while the preview was open — nothing of yours was overwritten");
+ if(skipped)announce("Skipped "+skipped+" change"+(skipped===1?"":"s")+" whose segment changed or moved while the preview was open — nothing of yours was overwritten");
  updateMatchCount();
 }
-function syncFields(){fields.forEach((field,index)=>{const value=model.cues[index].text;field.value=value;field.dir=dir(value);field.rows=Math.max(2,value.split("\n").length)})}
+function estimateRows(text){let rows=0;for(const line of String(text).split("\n"))rows+=Math.max(1,Math.ceil(line.length/84));return Math.max(2,rows)}
+function syncFields(){fields.forEach((field,index)=>{const value=model.cues[index].text;field.value=value;field.dir=dir(value);field.rows=estimateRows(value)})}
 function cueLabel(cue,index){
  if(model.format==="txt")return cue.label||("Text line "+(index+1));
  return "Cue "+String(index+1).padStart(3,"0");
@@ -576,9 +585,9 @@ function render(focusIndex,focusPos){
   const bMerge=mkBtn("Merge ↓","merge","Merge with the next segment");
   const bSplit=mkBtn("Split at caret","split","Split this segment at the text caret");
   const bPlay=(cueAudioSrc&&cue.t0!=null)?mkBtn("▶ Play","play","Play this segment's audio"):null;
-  const area=document.createElement("textarea");area.rows=Math.max(2,cue.text.split("\n").length);area.value=cue.text;area.dir=dir(cue.text);area.spellcheck=false;area.setAttribute("aria-label","Edit subtitle text "+(index+1));area.dataset.idx=String(index);
+  const area=document.createElement("textarea");area.rows=estimateRows(cue.text);area.value=cue.text;area.dir=dir(cue.text);area.spellcheck=false;area.setAttribute("aria-label","Edit subtitle text "+(index+1));area.dataset.idx=String(index);
   area.addEventListener("beforeinput",()=>{if(!model)return;const now=Date.now();if(lastTypeField!==index||now-lastTypeSnapAt>1000){undoStack.push(snapshot());if(undoStack.length>40)undoStack.shift();redoStack.length=0;lastTypeSnapAt=now;lastTypeField=index}});
-  area.addEventListener("input",()=>{cue.text=area.value;if(cue.text!==cue.original)model._touched=true;area.dir=dir(area.value);area.rows=Math.max(2,area.value.split("\n").length);notice="";updateStatus();scheduleMatchCount()});
+  area.addEventListener("input",()=>{cue.text=area.value;if(cue.text!==cue.original)model._touched=true;area.dir=dir(area.value);area.rows=estimateRows(area.value);notice="";updateStatus();scheduleMatchCount()});
   check.addEventListener("change",()=>{if(check.checked)selectedIds.add(cue.id);else selectedIds.delete(cue.id);card.classList.toggle("sel",check.checked);updateStatus();updateAiScope()});
   const headParts=[check,badge,label,spacer];if(bPlay)headParts.push(bPlay);headParts.push(bEmpty,bMerge,bSplit);head.append(...headParts);card.append(head,area);frag.append(card);fields.push(area);
  });
@@ -605,7 +614,7 @@ function replaceAll(){
  if(!model)return;const re=makeFindRegExp();if(!re){announce("Enter text to find");return}
  const replacement=replaceField.value;let total=0;
  const changes=[];
- model.cues.forEach((c,i)=>{const hits=c.text.match(re);if(!hits)return;const nx=c.text.replace(re,()=>replacement);if(nx!==c.text){total+=hits.length;changes.push({index:i,label:changeLabel(i,c.text,nx,hits.length+" occurrence"+(hits.length===1?"":"s")),apply:()=>{const cc=model.cues[i];if(cc)cc.text=nx}})}});
+ model.cues.forEach((c,i)=>{const hits=c.text.match(re);if(!hits)return;const nx=c.text.replace(re,()=>replacement);if(nx!==c.text){const cid=c.id;total+=hits.length;changes.push({index:i,id:cid,label:changeLabel(i,c.text,nx,hits.length+" occurrence"+(hits.length===1?"":"s")),from:c.text,detail:nx,apply:()=>{const cc=model.cues.find(x=>x.id===cid);if(cc)cc.text=nx}})}});
  if(showPreview("Replace all",changes,()=>{syncFields();clearFindings();announce("Replaced "+total+" occurrence"+(total===1?"":"s")+" — Ctrl+Z undoes");updateMatchCount()}))return;
  announce("No matches found");
  updateMatchCount();
@@ -629,7 +638,7 @@ function applyGlossary(){
  const parsed=parseGlossary(glossaryField.value);
  if(!parsed.rules.length){announce("Glossary is empty — add rules like: کت = Cat");return}
  const changes=[];
- for(const i of scopedIndexes()){const c=model.cues[i];const r=applyGlossaryToText(c.text,parsed.rules);if(r.count&&r.text!==c.text)changes.push({index:i,label:changeLabel(i,c.text,r.text,r.count+" replacement"+(r.count===1?"":"s")),apply:()=>{const cc=model.cues[i];if(cc)cc.text=r.text}})}
+ for(const i of scopedIndexes()){const c=model.cues[i];const r=applyGlossaryToText(c.text,parsed.rules);if(r.count&&r.text!==c.text){const cid=c.id;changes.push({index:i,id:cid,label:changeLabel(i,c.text,r.text,r.count+" replacement"+(r.count===1?"":"s")),from:c.text,detail:r.text,apply:()=>{const cc=model.cues.find(x=>x.id===cid);if(cc)cc.text=r.text}})}}
  if(showPreview("Glossary",changes,()=>{syncFields();clearFindings();announce("Glossary applied — Ctrl+Z undoes"+(parsed.conflicts?" · "+parsed.conflicts+" conflict(s) ignored (first meaning kept)":""))}))return;
  announce(selectedIds.size?"No glossary words found in the selected segments.":"No glossary words found.");
  updateMatchCount();
@@ -819,7 +828,7 @@ function applyTerminology(){
  model.cues.forEach((c,i)=>{
   let text=c.text;const hits=[];
   for(const r of checked){const res=replaceTokenWise(text,r.current,r.replacement);if(res.count){text=res.text;hits.push("“"+r.current+"” → “"+r.replacement+"” ×"+res.count)}}
-  if(text!==c.text)changes.push({index:i,label:changeLabel(i,c.text,text,hits.join(" · ")),apply:()=>{const cc=model.cues[i];if(cc)cc.text=text}});
+  if(text!==c.text){const cid=c.id;changes.push({index:i,id:cid,label:changeLabel(i,c.text,text,hits.join(" · ")),from:c.text,detail:text,apply:()=>{const cc=model.cues.find(x=>x.id===cid);if(cc)cc.text=text}})};
  });
  if(showPreview("Terminology",changes,()=>{syncFields();announce("Terminology applied — Ctrl+Z undoes")}))return;
  announce("None of the ticked suggestions occur in the transcript text as loaded.");
@@ -881,7 +890,7 @@ function applyPastedResult(){
  const parsed=parseNumberedResult(aiResult.value,indexes.length);
  if(parsed.error){showError(parsed.error);announce("AI result not applied");return}
  const changes=[];
- indexes.forEach((ci,k)=>{const c=model.cues[ci];if(c&&c.text!==parsed.lines[k])changes.push({index:ci,label:changeLabel(ci,c.text,parsed.lines[k],"AI result"),from:c.text,detail:parsed.lines[k],apply:()=>{const cc=model.cues[ci];if(cc)cc.text=parsed.lines[k]}})});
+ indexes.forEach((ci,k)=>{const c=model.cues[ci];if(c&&c.text!==parsed.lines[k]){const cid=c.id;changes.push({index:ci,id:cid,label:changeLabel(ci,c.text,parsed.lines[k],"AI result"),from:c.text,detail:parsed.lines[k],apply:()=>{const cc=model.cues.find(x=>x.id===cid);if(cc)cc.text=parsed.lines[k]}})}});
  if(showPreview("AI result",changes,()=>{
   syncFields();clearFindings();aiResult.value="";
   aiPending=null;aiPendingHint.textContent="First copy a prompt above, run it through your AI tool, then paste the reply.";
@@ -892,14 +901,18 @@ function applyPastedResult(){
  updateMatchCount();
 }
 async function translateNow(){
- if(!model)return;
+ if(!model||gtRunning)return;
  const preset=AI_PRESETS[aiPreset.value];
  if(!preset||!preset.needsTarget){announce("Pick a translation preset (professional or plain) for direct translate");return}
  if(!gtConsentOnline){if(!confirm("“Translate now” sends the selected transcript text to Google Translate (translate.googleapis.com) over the internet. Everything else in the editor works offline. Continue?"))return;gtConsentOnline=true}
  const tl=aiTarget.value,name=TARGET_NAMES[tl];
- const indexes=scopedIndexes();
  const btn=document.getElementById("ai-translate-now");
- gtStop=false;btn.textContent="Translating… (press again to stop)";
+ // Snapshot segment ids and texts up front: fetching is slow, and the user may
+ // edit, split or reorder segments meanwhile. Results are matched back by id
+ // (never by position); the preview from-check skips segments whose text
+ // changed during the fetch, so nothing of the user's is overwritten (H1).
+ const targets=scopedIndexes().map(ci=>({id:model.cues[ci].id,from:model.cues[ci].text}));
+ gtStop=false;gtRunning=true;btn.textContent="Translating… (press again to stop)";
  const collected=new Map();let failed=0;
  const fetchLine=async q=>{
   const resp=await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl="+encodeURIComponent(tl)+"&dt=t&q="+encodeURIComponent(q));
@@ -907,26 +920,35 @@ async function translateNow(){
   return parseGoogleTranslate(await resp.json());
  };
  try{
-  for(const ci of indexes){
+  for(const tgt of targets){
    if(gtStop){failed++;continue}
-   const srcLines=model.cues[ci].text.split("\n"),outLines=[];
+   const srcLines=tgt.from.split("\n"),outLines=[];
    let ok=true;
    for(const line of srcLines){
     if(gtStop){ok=false;break}
     if(!line.trim()){outLines.push("");continue}
     try{const t=await fetchLine(line);if(t&&t.trim())outLines.push(t.trim());else{outLines.push(line);ok=false}}catch(e){outLines.push(line);ok=false}
    }
-   if(ok)collected.set(ci,outLines.join("\n"));else failed++;
+   if(ok)collected.set(tgt.id,outLines.join("\n"));else failed++;
    announce("Translating to "+name+"… "+collected.size+" ready for review");
   }
  }finally{
+  gtRunning=false;
   btn.textContent="Translate now (online)";
  }
- if(!collected.size){announce("Translation failed — network error, offline, or the service blocked the request (CORS). Nothing was changed.");return}
+ if(!collected.size){announce("Translation failed \u2014 network error, offline, or the service blocked the request (CORS). Nothing was changed.");return}
  const changes=[];
- collected.forEach((text,ci)=>{const c=model.cues[ci];if(c&&c.text!==text)changes.push({index:ci,label:changeLabel(ci,c.text,text,name+" translation"),from:c.text,detail:text,apply:()=>{const cc=model.cues[ci];if(cc)cc.text=text}})});
- if(showPreview("Google Translate ("+name+")",changes,()=>{syncFields();clearFindings();announce("Translation applied"+(failed?" · "+failed+" segment(s) failed":"")+(gtStop?" · stopped early":"")+" — Ctrl+Z undoes")}))return;
- announce("Translation matches the current text — nothing changed");
+ collected.forEach((text,id)=>{
+  const ci=model.cues.findIndex(c=>c.id===id);
+  if(ci<0)return;
+  const c=model.cues[ci];
+  if(c.text===text)return;
+  const snap=targets.find(t=>t.id===id);
+  const from=snap?snap.from:c.text;
+  changes.push({index:ci,id,label:changeLabel(ci,c.text,text,name+" translation"),from,detail:text,apply:()=>{const cc=model.cues.find(x=>x.id===id);if(cc)cc.text=text}});
+ });
+ if(showPreview("Google Translate ("+name+")",changes,()=>{syncFields();clearFindings();announce("Translation applied"+(failed?" \u00b7 "+failed+" segment(s) failed":"")+(gtStop?" \u00b7 stopped early":"")+" \u2014 Ctrl+Z undoes")}))return;
+ announce("Translation matches the current text \u2014 nothing changed");
 }
 function receive(m){
  if(typeof m!=="string")return;
@@ -935,7 +957,7 @@ function receive(m){
   return;
  }
  if(m.startsWith("STATUS\n")){notice=m.slice(7);savedOnce=true;document.getElementById("cancel").textContent="Close";lastSavedSerialized=serialize();if(notice.startsWith("Saved copy: "))lastCopyPath=notice.slice(12);else if(notice.startsWith("Saved refined copy: "))lastCopyPath=notice.slice(20);updateStatus();return}
- if(m==="QUERY_CLOSE"){post("CLOSE_OK\n"+((model&&editorIsDirty())?1:0));return}
+ if(m==="QUERY_CLOSE"){flushGlossarySave();post("CLOSE_OK\n"+((model&&editorIsDirty())?1:0));return}
  if(m.startsWith("FLAGS\n")){const p=m.slice(6).split(",");const saveBtn=document.getElementById("save"),repBtn=document.getElementById("save-replace");if(p[0]==="0"){saveBtn.disabled=true;saveBtn.title="No copy destination was provided"}if(p[1]==="0"){repBtn.disabled=true;repBtn.title="No original file is available to replace"}return}
  if(m.startsWith("TERMINOLOGY\n")){terminologyRows=m.slice(12).split("\n").filter(Boolean).map(line=>{const f=line.split("\t");return{current:f[0]||"",replacement:f[1]||"",occurrences:f[2]||"1",matchType:f[3]||"",audioStatus:f[4]||"Not checked"}}).filter(r=>r.current&&r.replacement);renderTerminology();return}
  if(m.startsWith("AUDIO\n")){setupAudio(m.slice(6));return}
@@ -983,8 +1005,7 @@ document.getElementById("offline-clean").addEventListener("click",cleanOffline);
 document.getElementById("ai-copy").addEventListener("click",()=>copyAiPrompt("polish"));
 document.getElementById("ai-terms").addEventListener("click",()=>copyAiPrompt("terms"));
 document.getElementById("ai-translate-now").addEventListener("click",()=>{
- if(gtStop){gtStop=true;return}
- if(document.getElementById("ai-translate-now").textContent.startsWith("Translating")){gtStop=true;return}
+ if(gtRunning){gtStop=true;return}
  translateNow();
 });
 document.getElementById("ai-apply-result").addEventListener("click",applyPastedResult);
@@ -1014,8 +1035,11 @@ document.addEventListener("keydown",event=>{
  const inField=event.target&&event.target.closest&&event.target.closest("input,textarea,select");
  const key=event.key.toLowerCase();
  if((event.ctrlKey||event.metaKey)&&!event.isComposing){
-  if(key==="z"&&!event.shiftKey){event.preventDefault();doUndo();return}
-  if((key==="z"&&event.shiftKey)||key==="y"){event.preventDefault();doRedo();return}
+  const inCueField=!!(event.target&&event.target.dataset&&event.target.dataset.idx!=null);
+  if(!inField||inCueField){
+   if(key==="z"&&!event.shiftKey){event.preventDefault();doUndo();return}
+   if((key==="z"&&event.shiftKey)||key==="y"){event.preventDefault();doRedo();return}
+  }
  }
  if(!(event.ctrlKey||event.metaKey))return;
  if(key==="f"){event.preventDefault();tools.open=true;findField.focus();findField.select()}
@@ -1024,6 +1048,6 @@ document.addEventListener("keydown",event=>{
 });
 aiPreset.dispatchEvent(new Event("change"));
 if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("message",e=>receive(e.data));
-if(typeof window!=="undefined")window.TranscriptEditorCore={parse,serializeModel,normalizePersianText,cleanPunctuationText,parseGlossary,applyGlossaryToText,tidyGlossaryText,replaceTokenWise,findRepeatsInCues,cleanRepeatsInText,analyzeTimings,applyTimingFindings,autoSplitCues,needsSplit,findBreakInLine,chooseSilentBreak,buildAiPrompt,buildTermFinderPrompt,parseNumberedResult,textLinesToTerms,parseGoogleTranslate,fmtSrt,fmtVtt,parseTimingMs,editorIsDirty,reset,getModel:()=>model,copyAiPrompt,applyPastedResult,doUndo,doRedo,jumpToCue,showPreview,clearPreview};
+if(typeof window!=="undefined")window.TranscriptEditorCore={parse,serializeModel,normalizePersianText,cleanPunctuationText,parseGlossary,applyGlossaryToText,tidyGlossaryText,replaceTokenWise,findRepeatsInCues,cleanRepeatsInText,analyzeTimings,applyTimingFindings,autoSplitCues,needsSplit,findBreakInLine,chooseSilentBreak,buildAiPrompt,buildTermFinderPrompt,parseNumberedResult,textLinesToTerms,parseGoogleTranslate,fmtSrt,fmtVtt,parseTimingMs,editorIsDirty,reset,getModel:()=>model,copyAiPrompt,applyPastedResult,doUndo,doRedo,jumpToCue,showPreview,clearPreview,translateNow,updateStatus,estimateRows};
 })();
 </script></body></html>

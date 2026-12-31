@@ -129,6 +129,7 @@
 #define IDC_MM_IMPORT                   1119
 #define IDC_MM_UPDATE                   1124
 #define IDC_QUEUE_LIST                  1120
+#define IDC_QUEUE_GROUP                 1112
 #define IDC_QUEUE_ADD                   1121
 #define IDC_QUEUE_START                 1122
 #define IDC_QUEUE_CANCEL                1123

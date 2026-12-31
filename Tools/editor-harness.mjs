@@ -50,7 +50,8 @@ const sandbox = {
     getElementById: (id) => { if (!byId.has(id)) byId.set(id, makeEl(id === 'content' ? 'div' : 'div')); return byId.get(id); },
     createElement: (t) => makeEl(t),
     createDocumentFragment: () => makeEl('fragment'),
-    addEventListener() {},
+    _handlers: {},
+    addEventListener(type, fn) { (this._handlers[type] ||= []).push(fn); },
     body: makeEl('body'),
     activeElement: null,
   },
@@ -98,7 +99,7 @@ eq('fmtVtt', C.fmtVtt(3723500), '01:02:03.500');
 const normIn = 'configش را با لینوکس اجرا کن، tunnelو و featureها آماده است؟ می روم ١٢٣ test يک كتاب مدرسة';
 const normOut = C.normalizePersianText(normIn);
 check('normalizer: configش letter preserved (F15)', normOut.includes('config ش را'), normOut);
-check('normalizer: tunnelو gets half-space (F15)', normOut.includes('tunnel\u200cو'), normOut);
+check('normalizer: tunnelو conjunction gets a real space (audit2 L1)', normOut.includes('tunnel و') && !normOut.includes('tunnel\u200cو'), normOut);
 check('normalizer: featureها gets half-space (F15)', normOut.includes('feature\u200cها'), normOut);
 check('normalizer: ي->ی and ك->ک', normOut.includes('یک کتاب'), normOut);
 check('normalizer: ة->ه', normOut.includes('مدرسه'), normOut);
@@ -241,7 +242,7 @@ check('F04: one-digit hour parses', C.parse('1\n0:00:01,000 --> 0:00:03,000\nodd
 const mF5 = C.parse('1\n00:00:01,000 --> 00:00:05,000\nfirst paragraph\n\nsecond paragraph\n', 'srt');
 check('F05: blank-line paragraph kept in cue', mF5.cues.length === 1 && mF5.cues[0].text === 'first paragraph\n\nsecond paragraph');
 mF5.structureDirty = true;
-check('F05: blank-line paragraph round-trips', C.parse(C.serializeModel(mF5), 'srt').cues[0].text === 'first paragraph\n\nsecond paragraph');
+check('F05+M8: blank line inside a cue is not written back; both paragraphs survive as consecutive lines', C.parse(C.serializeModel(mF5), 'srt').cues[0].text === 'first paragraph\nsecond paragraph' && !C.serializeModel(mF5).includes('first paragraph\n\nsecond paragraph'));
 const mF6 = C.parse('WEBVTT - My title\nLanguage: fa\n\nSTYLE\n::cue { color: lime }\n\nNOTE\nA comment\n\ncust-1\n00:00:01.000 --> 00:00:03.000 align:start position:10%\nHello\n\n2\n00:00:04.000 --> 00:00:06.000\nWorld\n', 'vtt');
 mF6.structureDirty = true;
 const outF6 = C.serializeModel(mF6);
@@ -362,6 +363,115 @@ check('UX: audio bar appears with virtual-host source', byId.get('audio-bar').hi
   C.clearPreview();
 }
 
+
+/* ---------- audit round 2 (H1-H6, M3-M8, L1-L3, UI) ---------- */
+// M7: mixed timestamp forms on the two sides of one timing line
+eq('audit2 M7: mixed short/long timing start', C.parseTimingMs('59:59.500 --> 01:00:01.000').t0, 3599500);
+eq('audit2 M7: mixed short/long timing end', C.parseTimingMs('59:59.500 --> 01:00:01.000').t1, 3601000);
+eq('audit2 M7: mixed forms in a full SRT cue', C.parse('1\n59:59.500 --> 01:00:01.000\nMixed forms\n', 'srt').cues[0].t1, 3601000);
+// M6: regenerated SRT keeps cue settings/coordinate tokens
+{
+  const mM6 = C.parse('1\n00:00:01,000 --> 00:00:03,000 X1:10 X2:20\nHello\n', 'srt');
+  mM6.structureDirty = true;
+  check('audit2 M6: SRT settings preserved on regeneration', C.serializeModel(mM6).includes('00:00:01,000 --> 00:00:03,000 X1:10 X2:20'), C.serializeModel(mM6));
+}
+// M8 splice path: untouched blank-paragraph cue also loses the blank line on save
+{
+  const mM8 = C.parse('1\n00:00:01,000 --> 00:00:03,000\nfirst para\n\nsecond para\n', 'srt');
+  const outM8 = C.serializeModel(mM8);
+  check('audit2 M8: splice save writes no blank line inside the cue', !outM8.includes('first para\n\nsecond para') && outM8.includes('first para\nsecond para'), JSON.stringify(outM8));
+}
+// M4: strict numbered-reply parsing
+{
+  const dec = C.parseNumberedResult('1. first part\n1.5 percent more\n2. second', 2);
+  eq('audit2 M4: decimal in wrapped continuation stays text', JSON.stringify(dec.lines), JSON.stringify(['first part 1.5 percent more', 'second']));
+  const decFirst = C.parseNumberedResult('1.5 percent\n2. تموم', 2);
+  check('audit2 M4: leading decimal is not item 1', !!decFirst.error, JSON.stringify(decFirst));
+  const fenced = C.parseNumberedResult('```\n1. Alpha\n2. Beta\n```', 2);
+  eq('audit2 M4: markdown fences stripped', JSON.stringify(fenced.lines), JSON.stringify(['Alpha', 'Beta']));
+  const chatty = C.parseNumberedResult('1. Alpha\n2. Beta\nHope this helps!', 2);
+  check('audit2 M4: trailing chatter flagged, lines intact', chatty.trailing === true && JSON.stringify(chatty.lines) === JSON.stringify(['Alpha', 'Beta']), JSON.stringify(chatty));
+  const disordered = C.parseNumberedResult('1. Alpha\n3. Gamma\n2. Beta', 3);
+  check('audit2 M4: out-of-order numbering rejected', !!disordered.error, JSON.stringify(disordered));
+  const dashed = C.parseNumberedResult('1 - Alpha\n2) Beta', 2);
+  eq('audit2 M4: dash delimiter accepted', JSON.stringify(dashed.lines), JSON.stringify(['Alpha', 'Beta']));
+}
+// L1c: Arabic-only text keeps ة; Persian-context text converts it
+check('audit2 L1: Arabic-only teh marbuta untouched', C.normalizePersianText('\u0645\u062f\u0631\u0633\u0629') === '\u0645\u062f\u0631\u0633\u0629');
+check('audit2 L1: Persian-context teh marbuta converts', C.normalizePersianText('\u06a9\u062a\u0627\u0628 \u0645\u062f\u0631\u0633\u0629').includes('\u0645\u062f\u0631\u0633\u0647'));
+// L2: emoticons keep their preceding space; ordinary spacing still cleaned
+eq('audit2 L2: emoticon space preserved', C.cleanPunctuationText('say hello :) and ;( ok'), 'say hello :) and ;( ok');
+eq('audit2 L2: ordinary space-before-punct still removed', C.cleanPunctuationText('hello , world'), 'hello, world');
+// H6 + UI strings
+check('audit2 H6: drawer widened to 560px with wide-viewport content margin', html.includes('width:min(560px,94vw)') && html.includes('@media(min-width:721px){body:has(#tools[open]) #content{margin-right:min(560px,94vw)}}'));
+check('audit2 UI: footer wording matches button labels', html.includes('“Save a copy” writes a sibling .refined file; “Overwrite original” overwrites the source.'));
+check('audit2 UI: timing-warning legend present', html.includes('Orange cue header = timing/readability warning'));
+check('audit2 M5: terminology changes carry from/detail', html.includes('from:c.text,detail:text,apply:'));
+check('audit2 L3: QUERY_CLOSE flushes glossary first', html.includes('QUERY_CLOSE"){flushGlossarySave();'));
+check('audit2 M3: single running flag guards translation', html.includes('gtRunning') && html.includes('gtRunning=false'));
+// UI: wrapped-row estimate + unsaved marker
+check('audit2 UI: estimateRows grows for wrapped lines', C.estimateRows('x'.repeat(200)) >= 3);
+eq('audit2 UI: estimateRows floor is 2', C.estimateRows('ab'), 2);
+{
+  loadViaBridge('srt', '1\n00:00:01,000 --> 00:00:03,000\nAlpha\n\n2\n00:00:04,000 --> 00:00:06,000\nBeta\n');
+  C.updateStatus();
+  check('audit2 UI: freshly loaded editor shows no unsaved marker', !byId.get('status').textContent.includes('unsaved changes'), byId.get('status').textContent);
+  C.getModel().cues[0].text = 'Alpha edited';
+  C.updateStatus();
+  check('audit2 UI: edited editor shows the unsaved marker', byId.get('status').textContent.includes('unsaved changes'), byId.get('status').textContent);
+}
+// H2: Ctrl+Z stays native outside cue fields; app undo inside cue fields
+{
+  loadViaBridge('srt', '1\n00:00:01,000 --> 00:00:03,000\nFirst cue\n\n2\n00:00:04,000 --> 00:00:06,000\nSecond cue\n');
+  C.getModel().cues[0].text = 'typed edit';
+  sandbox.__confirm = true;
+  C.reset();
+  sandbox.__confirm = false;
+  check('audit2 H2 setup: reset restored the original text', C.getModel().cues[0].text === 'First cue');
+  const fireKey = (target) => { const ev = { key: 'z', ctrlKey: true, metaKey: false, shiftKey: false, isComposing: false, target, preventDefault() { this._pd = true; } }; for (const h of sandbox.document._handlers.keydown || []) h(ev); return ev; };
+  const nonCueField = { dataset: {}, closest: () => ({}) };
+  const evNative = fireKey(nonCueField);
+  check('audit2 H2: Ctrl+Z in a non-cue field is left to the field (native undo)', C.getModel().cues[0].text === 'First cue' && !evNative._pd);
+  const cueField = { dataset: { idx: '0' }, closest: () => ({}) };
+  const evApp = fireKey(cueField);
+  check('audit2 H2: Ctrl+Z in a cue field performs the editor undo', C.getModel().cues[0].text === 'typed edit' && !!evApp._pd);
+}
+// H1: translateNow matches results back by segment id, not by position
+{
+  loadViaBridge('srt', '1\n00:00:01,000 --> 00:00:02,000\nAlpha\n\n2\n00:00:03,000 --> 00:00:04,000\nBeta\n\n3\n00:00:05,000 --> 00:00:06,000\nGamma\n');
+  byId.get('ai-preset').value = 'pro';
+  byId.get('ai-target').value = 'en';
+  sandbox.__confirm = true;
+  let mutated = false;
+  sandbox.fetch = async () => {
+    if (!mutated) {
+      mutated = true;
+      const m = C.getModel();
+      m.cues.splice(0, 0, { id: 999002, start: 0, end: 0, label: '', original: '', text: 'INSERTED', t0: 0, t1: 1000, prefix: '' });
+      const beta = m.cues.find(c => c.text === 'Beta');
+      if (beta) beta.text = 'Beta user edit';
+    }
+    return { ok: true, json: async () => [[['TRANSLATED', null, null, null, 1]]] };
+  };
+  await C.translateNow();
+  sandbox.__confirm = false;
+  const rows = byId.get('preview').children.filter(el => (el.className || '').includes('prow'));
+  eq('audit2 H1: translation preview still offers every fetched segment', rows.length, 3);
+  const clickApply = (root) => {
+    const stack = [root];
+    while (stack.length) {
+      const n = stack.pop();
+      if (n.textContent === 'Apply checked') { n._fire('click', {}); return true; }
+      for (const ch of n.children || []) stack.push(ch);
+    }
+    return false;
+  };
+  check('audit2 H1: preview Apply button found', clickApply(byId.get('preview')));
+  const byText = (t) => C.getModel().cues.filter(c => c.text === t).length;
+  check('audit2 H1: untouched segments translated by id despite the insert', byText('TRANSLATED') === 2, C.getModel().cues.map(c => c.text).join('|'));
+  check('audit2 H1: segment edited during fetch keeps the user text (not overwritten)', byText('Beta user edit') === 1 && byText('Beta') === 0);
+  check('audit2 H1: segment inserted during fetch is untouched', byText('INSERTED') === 1);
+}
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -21,9 +21,8 @@ env:
 jobs:
   build:
     name: Build and package WhisperDesktop (Release x64)
-    # contents: write only for the release-attach step (audit F29).
-    permissions:
-      contents: write
+    # Read-only token here; attaching binaries to a release is the
+    # separate release job below, which alone carries contents: write (audit2 L5).
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -559,9 +558,20 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+  release:
+    name: Attach binaries to a published release
+    needs: build
+    if: github.event_name == 'release'
+    permissions:
+      contents: write
+    runs-on: windows-latest
+    steps:
+      - name: Download release-ready ZIPs
+        uses: actions/download-artifact@v7
+        with:
+          name: WhisperDesktop-release-x64
       - name: Attach binaries to release
-        if: github.event_name == 'release'
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
           files: |
             WhisperDesktop.zip

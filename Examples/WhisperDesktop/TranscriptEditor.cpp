@@ -28,8 +28,13 @@ namespace
         ComPtr<ICoreWebView2> webView;
         EventRegistrationToken messageToken{};
         EventRegistrationToken navigationToken{};
+        EventRegistrationToken navigationStartingToken{};
+        EventRegistrationToken acceleratorToken{};
         bool messageRegistered = false;
         bool navigationRegistered = false;
+        bool navigationStartingRegistered = false;
+        bool acceleratorRegistered = false;
+        bool initialNavigationPending = true;
         std::wstring html;
         std::wstring loadMessage;
         std::wstring flagsMessage;
@@ -330,6 +335,7 @@ namespace
                                             {
                                                 auto cur = weak.lock();
                                                 if (!cur || cur->closing) return S_OK;
+                                                cur->initialNavigationPending = false;
                                                 BOOL ok = FALSE;
                                                 if (FAILED(args->get_IsSuccess(&ok)) || !ok)
                                                 {
@@ -352,6 +358,48 @@ namespace
                                         return S_OK;
                                     }
                                     st->navigationRegistered = true;
+                                    hr = st->webView->add_NavigationStarting(
+                                        Callback<ICoreWebView2NavigationStartingEventHandler>(
+                                            [weak](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT
+                                            {
+                                                auto cur = weak.lock();
+                                                if (!cur || cur->closing) return S_OK;
+                                                // The editor page is loaded exactly once (NavigateToString).
+                                                // Any later navigation (F5/Ctrl+R reload, a file dropped
+                                                // onto the window, a link) would reinitialize the page and
+                                                // silently discard unsaved edits, so cancel every navigation once the
+                                                // first page load has completed (audit2 H3).
+                                                if (cur->initialNavigationPending) return S_OK;
+                                                return args->put_Cancel(TRUE);
+                                            }).Get(), &st->navigationStartingToken);
+                                    if (FAILED(hr))
+                                    {
+                                        PostText(st, WM_TRANSCRIPT_ERROR, L"Could not protect the transcript editor page from accidental reloads.");
+                                        return S_OK;
+                                    }
+                                    st->navigationStartingRegistered = true;
+                                    hr = st->controller->add_AcceleratorKeyPressed(
+                                        Callback<ICoreWebView2AcceleratorKeyPressedEventHandler>(
+                                            [weak](ICoreWebView2Controller*, ICoreWebView2AcceleratorKeyPressedEventArgs* args) -> HRESULT
+                                            {
+                                                auto cur = weak.lock();
+                                                if (!cur || cur->closing) return S_OK;
+                                                UINT vk = 0;
+                                                COREWEBVIEW2_KEY_EVENT_KIND kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
+                                                COREWEBVIEW2_PHYSICAL_KEY_STATUS keys{};
+                                                if (FAILED(args->get_VirtualKey(&vk)) || FAILED(args->get_KeyEventKind(&kind)) || FAILED(args->get_PhysicalKeyStatus(&keys))) return S_OK;
+                                                if (kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN) return S_OK;
+                                                // Reload keys would discard unsaved edits; block them here
+                                                // as a second line of defence behind NavigationStarting.
+                                                if (vk == VK_F5 || (vk == 'R' && keys.ControlKeyDown)) return args->put_Handled(TRUE);
+                                                return S_OK;
+                                            }).Get(), &st->acceleratorToken);
+                                    if (FAILED(hr))
+                                    {
+                                        PostText(st, WM_TRANSCRIPT_ERROR, L"Could not block editor reload keys.");
+                                        return S_OK;
+                                    }
+                                    st->acceleratorRegistered = true;
                                     // Cue audio (UI/UX round): map the media folder to a
                                     // virtual host so the page can play cue spans via
                                     // <audio>. SetVirtualHostNameToFolderMapping is declared
@@ -378,7 +426,9 @@ namespace
             {
                 if (session->messageRegistered) session->webView->remove_WebMessageReceived(session->messageToken);
                 if (session->navigationRegistered) session->webView->remove_NavigationCompleted(session->navigationToken);
+                if (session->navigationStartingRegistered) session->webView->remove_NavigationStarting(session->navigationStartingToken);
             }
+            if (session->controller && session->acceleratorRegistered) session->controller->remove_AcceleratorKeyPressed(session->acceleratorToken);
             if (session->controller) session->controller->Close();
             session->webView.Reset(); session->controller.Reset(); session.reset();
         }
@@ -638,9 +688,14 @@ HRESULT showTranscriptEditor(HWND owner, const TranscriptEditorRequest& request,
             }
             {
                 // The caller's HWND belongs to the main MTA thread. Avoid a
-                // cross-thread modal owner while that thread is waiting on join.
+                // cross-thread modal owner while that thread is waiting on join,
+                // but disable the owner meanwhile so the main window cannot be
+                // driven behind the modal editor (audit2 H4).
+                const bool ownerValid = owner && IsWindow(owner);
+                if (ownerValid) EnableWindow(owner, FALSE);
                 TranscriptEditorDlg dialog(request);
                 INT_PTR r = dialog.DoModal(nullptr);
+                if (ownerValid && IsWindow(owner)) EnableWindow(owner, TRUE);
                 if (r == -1) { exitCode = HRESULT_FROM_WIN32(GetLastError()); error = L"Could not open the embedded transcript editor."; }
                 else if (r == IDOK)
                 {
