@@ -197,17 +197,20 @@ private:
 	}
 
 	void printModelDescription();
-	// Selector indices: 0 Built-in, 1 Auto Vulkan, 2 whisper.cpp Vulkan,
-	// 3 transcribe.cpp Vulkan, 4 CUDA (auto by model), 5 CrispASR (when present).
-	// Both persisted CUDA choices map to the single auto entry; the concrete
-	// CUDA engine is resolved from the loaded model format in the .cpp.
+	// Selector indices: 0 Built-in, 1 Auto Vulkan, 2 Vulkan (auto by model),
+	// 3 CUDA (auto by model), 4 CrispASR (when present).
+	// Both persisted Vulkan choices and both persisted CUDA choices map to
+	// their single auto entries; the concrete engines are resolved from the
+	// loaded model format in the .cpp.
 	static int engineChoiceSelectionIndex( WhisperDesktop::EngineChoice choice ) noexcept
 	{
 			switch( choice )
 			{
+			case WhisperDesktop::EngineChoice::WhisperCppVulkan:
+			case WhisperDesktop::EngineChoice::TranscribeCppVulkan: return 2;
 			case WhisperDesktop::EngineChoice::WhisperCppCuda:
-			case WhisperDesktop::EngineChoice::TranscribeCppCuda: return 4;
-			case WhisperDesktop::EngineChoice::CrispAsr: return 5;
+			case WhisperDesktop::EngineChoice::TranscribeCppCuda: return 3;
+			case WhisperDesktop::EngineChoice::CrispAsr: return 4;
 			default: return static_cast<int>( choice );
 			}
 	}

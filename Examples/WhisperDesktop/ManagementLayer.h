@@ -321,12 +321,18 @@ enum class EngineChoice : std::uint8_t
 				value == static_cast<std::uint32_t>( EngineChoice::TranscribeCppCuda );
 	}
 
-	// The engine selectors present a single "CUDA (auto by model)" entry:
-	// classic GGML (.bin) models use whisper.cpp CUDA and GGUF models use
-	// transcribe.cpp CUDA. The internal choices stay distinct so persisted
-	// settings, the CLI and the execution hosts are unchanged. Unknown
-	// formats default to the GGUF CUDA engine; readiness checks then report
-	// the missing/mismatched model.
+	// The engine selectors present single "Vulkan (auto by model)" and
+	// "CUDA (auto by model)" entries: classic GGML (.bin) models use the
+	// whisper.cpp engines and GGUF models use the transcribe.cpp engines.
+	// The internal choices stay distinct so persisted settings, the CLI and
+	// the execution hosts are unchanged. Unknown formats default to the
+	// GGUF engines; readiness checks then report the missing/mismatched model.
+	constexpr EngineChoice vulkanEngineChoiceForModelFormat( ModelFormat modelFormat ) noexcept
+	{
+		return modelFormat == ModelFormat::ClassicGgml
+			? EngineChoice::WhisperCppVulkan : EngineChoice::TranscribeCppVulkan;
+	}
+
 	constexpr EngineChoice cudaEngineChoiceForModelFormat( ModelFormat modelFormat ) noexcept
 	{
 		return modelFormat == ModelFormat::ClassicGgml
@@ -335,18 +341,17 @@ enum class EngineChoice : std::uint8_t
 
 	// Keep this mapping portable
 	// so settings restoration and selector ordering are covered by unit tests.
-	// Selector indices: 0 Built-in, 1 Auto Vulkan, 2 whisper.cpp Vulkan,
-	// 3 transcribe.cpp Vulkan, 4 CUDA (auto by model), 5 CrispASR (when present).
+	// Selector indices: 0 Built-in, 1 Auto Vulkan, 2 Vulkan (auto by model),
+	// 3 CUDA (auto by model), 4 CrispASR (when present).
 	constexpr EngineChoice modelScreenEngineChoiceFromIndex(
 		int index, ModelFormat modelFormat ) noexcept
 	{
 		switch( index )
 		{
 		case 1: return EngineChoice::AutoVulkan;
-		case 2: return EngineChoice::WhisperCppVulkan;
-		case 3: return EngineChoice::TranscribeCppVulkan;
-		case 4: return cudaEngineChoiceForModelFormat( modelFormat );
-		case 5: return EngineChoice::CrispAsr;
+		case 2: return vulkanEngineChoiceForModelFormat( modelFormat );
+		case 3: return cudaEngineChoiceForModelFormat( modelFormat );
+		case 4: return EngineChoice::CrispAsr;
 		case 0:
 		default: return EngineChoice::BuiltinWhisper;
 		}
@@ -357,10 +362,10 @@ enum class EngineChoice : std::uint8_t
 		switch( static_cast<EngineChoice>( choice ) )
 		{
 		case EngineChoice::AutoVulkan: return 1;
-		case EngineChoice::WhisperCppVulkan: return 2;
-		case EngineChoice::TranscribeCppVulkan: return 3;
+		case EngineChoice::WhisperCppVulkan:
+			case EngineChoice::TranscribeCppVulkan: return 2;
 		case EngineChoice::WhisperCppCuda:
-			case EngineChoice::TranscribeCppCuda: return 4;
+			case EngineChoice::TranscribeCppCuda: return 3;
 		case EngineChoice::BuiltinWhisper:
 		default: return 0;
 		}

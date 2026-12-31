@@ -170,8 +170,7 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 	implPopulateCombobox( cbModelType, appState.source.impl );
 	engineSelector.AddString( L"Built-in Whisper" );
 	engineSelector.AddString( L"Auto (use Vulkan when eligible)" );
-	engineSelector.AddString( L"classic whisper.cpp Vulkan (GGML)" );
-	engineSelector.AddString( L"transcribe.cpp Vulkan (GGUF)" );
+	engineSelector.AddString( L"Vulkan (auto by model)" );
 	engineSelector.AddString( L"CUDA (auto by model)" );
 	// CrispASR is offered only when its executable sits next to the app; a saved
 	// CrispASR choice falls back to a Whisper choice when it is absent.
@@ -193,7 +192,7 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 	}
 	appState.dwordStore( L"transcribeEngine", savedCrispAsr && crispAvailable ? 1u : 0u );
 	crispAsrOnly = false;
-	engineSelector.SetCurSel( savedCrispAsr && crispAvailable ? 5 :
+	engineSelector.SetCurSel( savedCrispAsr && crispAvailable ? 4 :
 		WhisperDesktop::modelScreenEngineIndexForChoice( savedEngineChoice ) );
 	crispBackendSelector.ShowWindow( SW_HIDE );
 	crispOptionsButton.ShowWindow( SW_HIDE );
@@ -291,8 +290,9 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 	modelPath.GetWindowText( path );
 	path.Trim();
 	{
-		// Single "CUDA (auto by model)" entry: resolve from the chosen
-		// model's extension (.bin = classic GGML, otherwise GGUF).
+		// Single "Vulkan (auto by model)" / "CUDA (auto by model)" entries:
+		// resolve from the chosen model's extension (.bin = classic GGML,
+		// otherwise GGUF).
 		const CString modelExtension = ::PathFindExtension( path );
 		selectedEngineChoice = WhisperDesktop::modelScreenEngineChoiceFromIndex(
 			engineSelector.GetCurSel(),
@@ -552,17 +552,15 @@ void LoadModelDlg::updateEngineControls()
 	::EnableWindow( GetDlgItem( IDC_BROWSE ), crispAsrOnly ? FALSE : TRUE );
 	::SetWindowTextW( m_hWnd, L"Choose Engine and Model" );
 	::SetDlgItemTextW( m_hWnd, IDC_MODEL_PATH_LABEL, L"Whisper model:" );
-	LPCTSTR hint = L"Choose a model and an execution variant, or Auto to select Vulkan when eligible. CUDA aligns with the model format automatically.";
+	LPCTSTR hint = L"Choose a model and an execution variant, or Auto to select Vulkan when eligible. Vulkan and CUDA align with the model format automatically.";
 	switch( choice )
 	{
 	case WhisperDesktop::EngineChoice::AutoVulkan:
 		hint = L"Automatically use the matching Vulkan engine when the model, output format and audio duration are eligible; otherwise use built-in Whisper.";
 		break;
 	case WhisperDesktop::EngineChoice::WhisperCppVulkan:
-		hint = L"classic whisper.cpp Vulkan uses a GGML .bin model.";
-		break;
 	case WhisperDesktop::EngineChoice::TranscribeCppVulkan:
-		hint = L"transcribe.cpp Vulkan uses a GGUF model.";
+		hint = L"Vulkan automatically uses classic whisper.cpp for GGML .bin models and transcribe.cpp for GGUF models.";
 		break;
 	case WhisperDesktop::EngineChoice::WhisperCppCuda:
 	case WhisperDesktop::EngineChoice::TranscribeCppCuda:

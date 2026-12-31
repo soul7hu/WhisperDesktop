@@ -2494,13 +2494,12 @@ jobs:
           $expectedTranscribeChoices = @(
             'Built-in Whisper',
             'Auto Vulkan (files over 5 minutes)',
-            'whisper.cpp Vulkan (GGML)',
-            'transcribe.cpp Vulkan (GGUF)',
+            'Vulkan (auto by model)',
             'CUDA (auto by model)'
           )
           if ($transcribeChoices.Count -lt $expectedTranscribeChoices.Count -or
               $transcribeChoices.Count -gt $expectedTranscribeChoices.Count + 1) {
-            throw "Transcribe UI must expose Built-in, Auto Vulkan, both Vulkan variants and the single auto CUDA entry; found: $($transcribeChoices -join ', ')"
+            throw "Transcribe UI must expose Built-in, Auto Vulkan and the single auto Vulkan/CUDA entries; found: $($transcribeChoices -join ', ')"
           }
           for ($i = 0; $i -lt $expectedTranscribeChoices.Count; ++$i) {
             if ($transcribeChoices[$i] -cne $expectedTranscribeChoices[$i]) {
@@ -2517,13 +2516,12 @@ jobs:
           $expectedLoadModelChoices = @(
             'Built-in Whisper',
             'Auto (use Vulkan when eligible)',
-            'classic whisper.cpp Vulkan (GGML)',
-            'transcribe.cpp Vulkan (GGUF)',
+            'Vulkan (auto by model)',
             'CUDA (auto by model)'
           )
           if ($loadModelChoices.Count -lt $expectedLoadModelChoices.Count -or
               $loadModelChoices.Count -gt $expectedLoadModelChoices.Count + 1) {
-            throw "The model-loading dialog must expose Built-in, Auto policy, both Vulkan variants and the single auto CUDA entry; found: $($loadModelChoices -join ', ')"
+            throw "The model-loading dialog must expose Built-in, Auto policy and the single auto Vulkan/CUDA entries; found: $($loadModelChoices -join ', ')"
           }
           for ($i = 0; $i -lt $expectedLoadModelChoices.Count; ++$i) {
             if ($loadModelChoices[$i] -cne $expectedLoadModelChoices[$i]) {
@@ -2562,7 +2560,7 @@ jobs:
           if ($headlessHost -notmatch 'CrispAsrEngineLocator::findInDirectory' -or $headlessHost -notmatch 'HeadlessCrispAsrAdapter') {
             throw 'The headless CLI must probe for crispasr.exe beside the app and dispatch CrispASR through the legacy adapter.'
           }
-          Write-Host 'Verified UI contract: built-in, classic BIN and GGUF on Vulkan, single auto-by-model CUDA entry covering classic BIN and GGUF, Auto Vulkan policy, presence-gated CrispASR in GUI and CLI, no CrispASR model-manager entry, CrispASR still unbundled.'
+          Write-Host 'Verified UI contract: built-in, single auto-by-model Vulkan and CUDA entries covering classic BIN and GGUF, Auto Vulkan policy, presence-gated CrispASR in GUI and CLI, no CrispASR model-manager entry, CrispASR still unbundled.'
 
 
 
