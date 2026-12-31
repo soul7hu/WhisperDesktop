@@ -443,27 +443,8 @@ namespace
         {
             WhisperDesktop::ApplyWindows11Chrome( m_hWnd );
             handled = TRUE; SetWindowTextW(L"Review and edit transcript");
-            CenterWindow();
-            // Keep the editor within the monitor work area on small displays (audit F12).
-            {
-                RECT work = {};
-                if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0))
-                {
-                    RECT rect = {};
-                    GetWindowRect(&rect);
-                    const int width = rect.right - rect.left, height = rect.bottom - rect.top;
-                    const int maxWidth = work.right - work.left, maxHeight = work.bottom - work.top;
-                    if (width > maxWidth || height > maxHeight)
-                    {
-                        const int newWidth = width < maxWidth ? width : maxWidth;
-                        const int newHeight = height < maxHeight ? height : maxHeight;
-                        int x = rect.left, y = rect.top;
-                        if (x < work.left || x + newWidth > work.right) x = work.left + (maxWidth - newWidth) / 2;
-                        if (y < work.top || y + newHeight > work.bottom) y = work.top + (maxHeight - newHeight) / 2;
-                        ::SetWindowPos(m_hWnd, nullptr, x, y, newWidth, newHeight, SWP_NOZORDER | SWP_NOACTIVATE);
-                    }
-                }
-            }
+            // ApplyWindows11Chrome already fitted the window into the monitor
+            // work area (audit F12); the WebView follows client resizes.
             StartWebView(); return TRUE;
         }
         LRESULT OnSize(UINT, WPARAM, LPARAM, BOOL&) { ResizeWebView(); return 0; }

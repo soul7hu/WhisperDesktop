@@ -220,7 +220,6 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 	appState.setupIcon( this );
 	modelPath.SetWindowText( appState.source.path );
 	updateEngineControls();
-	ATLVERIFY( CenterWindow() );
 	// Always show the engine/model landing page with the last choices preselected.
 	return 0;
 }

@@ -41,6 +41,102 @@ namespace WhisperDesktop
 		return result == ERROR_SUCCESS && appsUseLightTheme == 0;
 	}
 
+	// Keep the window fully inside the work area of the monitor it is on:
+	// shrink it when it is larger than the work area and center it there.
+	// At high display scaling (for example 150% on a 2560x1440 screen) tall
+	// dialogs would otherwise extend below the taskbar/screen edge.
+	inline void FitWindowToWorkArea( HWND hWnd )
+	{
+		if( !hWnd || !IsWindow( hWnd ) )
+			return;
+		RECT work{};
+		if( const HMONITOR monitor = MonitorFromWindow( hWnd, MONITOR_DEFAULTTONEAREST ) )
+		{
+			MONITORINFO info{};
+			info.cbSize = sizeof( info );
+			if( GetMonitorInfoW( monitor, &info ) )
+				work = info.rcWork;
+		}
+		if( work.right <= work.left || work.bottom <= work.top )
+			SystemParametersInfoW( SPI_GETWORKAREA, 0, &work, 0 );
+		if( work.right <= work.left || work.bottom <= work.top )
+			return;
+		RECT rect{};
+		if( !GetWindowRect( hWnd, &rect ) )
+			return;
+		const int width = rect.right - rect.left;
+		const int height = rect.bottom - rect.top;
+		const int maxWidth = work.right - work.left;
+		const int maxHeight = work.bottom - work.top;
+		const int newWidth = width < maxWidth ? width : maxWidth;
+		const int newHeight = height < maxHeight ? height : maxHeight;
+		const int x = work.left + ( maxWidth - newWidth ) / 2;
+		const int y = work.top + ( maxHeight - newHeight ) / 2;
+		SetWindowPos( hWnd, nullptr, x, y, newWidth, newHeight, SWP_NOZORDER | SWP_NOACTIVATE );
+	}
+
+	// Follows the operating system when the window moves to a monitor with a
+	// different DPI (or the display scaling changes): apply the suggested
+	// rect, then re-fit to the (possibly new) monitor work area. Resizable
+	// dialogs relayout through their normal WM_SIZE handling. Installed by
+	// InstallDpiFixups; comctl32 entry points are resolved dynamically.
+	inline LRESULT CALLBACK DpiChangedSubclassProc(
+		HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR subclassId, DWORD_PTR refData )
+	{
+		(void)refData;
+		using DefSubclassProcFn = LRESULT( WINAPI* )( HWND, UINT, WPARAM, LPARAM );
+		using RemoveWindowSubclassFn = BOOL( WINAPI* )( HWND, void*, UINT_PTR );
+		static DefSubclassProcFn defSubclassProc = [] {
+			HMODULE comctl32 = LoadSystemLibrary( L"comctl32.dll" );
+			return comctl32 ? reinterpret_cast<DefSubclassProcFn>( GetProcAddress( comctl32, "DefSubclassProc" ) ) : nullptr;
+		}();
+		static RemoveWindowSubclassFn removeWindowSubclass = [] {
+			HMODULE comctl32 = LoadSystemLibrary( L"comctl32.dll" );
+			return comctl32 ? reinterpret_cast<RemoveWindowSubclassFn>( GetProcAddress( comctl32, "RemoveWindowSubclass" ) ) : nullptr;
+		}();
+		if( msg == 0x02E0 /* WM_DPICHANGED */ )
+		{
+			if( const RECT* suggested = reinterpret_cast<const RECT*>( lParam ) )
+			{
+				SetWindowPos( hWnd, nullptr, suggested->left, suggested->top,
+					suggested->right - suggested->left, suggested->bottom - suggested->top,
+					SWP_NOZORDER | SWP_NOACTIVATE );
+			}
+			FitWindowToWorkArea( hWnd );
+		}
+		else if( msg == WM_NCDESTROY )
+		{
+			if( removeWindowSubclass )
+				removeWindowSubclass( hWnd, reinterpret_cast<void*>( &DpiChangedSubclassProc ), subclassId );
+			RemovePropW( hWnd, L"WhisperDesktop.DpiFixup" );
+		}
+		return defSubclassProc ? defSubclassProc( hWnd, msg, wParam, lParam ) : DefWindowProcW( hWnd, msg, wParam, lParam );
+	}
+
+	inline void InstallDpiFixups( HWND hWnd )
+	{
+		if( !hWnd || !IsWindow( hWnd ) )
+			return;
+		if( GetPropW( hWnd, L"WhisperDesktop.DpiFixup" ) )
+			return;
+		// Crisp non-client area (title bar) at the window's DPI (Windows 10 1607+).
+		using EnableNonClientDpiScalingFn = BOOL( WINAPI* )( HWND );
+		static EnableNonClientDpiScalingFn enableNonClientDpiScaling = [] {
+			HMODULE user32 = LoadSystemLibrary( L"user32.dll" );
+			return user32 ? reinterpret_cast<EnableNonClientDpiScalingFn>( GetProcAddress( user32, "EnableNonClientDpiScaling" ) ) : nullptr;
+		}();
+		if( enableNonClientDpiScaling )
+			enableNonClientDpiScaling( hWnd );
+		using SetWindowSubclassFn = BOOL( WINAPI* )( HWND, void*, UINT_PTR, DWORD_PTR );
+		static SetWindowSubclassFn setWindowSubclass = [] {
+			HMODULE comctl32 = LoadSystemLibrary( L"comctl32.dll" );
+			return comctl32 ? reinterpret_cast<SetWindowSubclassFn>( GetProcAddress( comctl32, "SetWindowSubclass" ) ) : nullptr;
+		}();
+		if( setWindowSubclass &&
+			setWindowSubclass( hWnd, reinterpret_cast<void*>( &DpiChangedSubclassProc ), 1, 0 ) )
+			SetPropW( hWnd, L"WhisperDesktop.DpiFixup", reinterpret_cast<HANDLE>( INT_PTR( 1 ) ) );
+	}
+
 	inline void ApplyWindows11Chrome( HWND hWnd )
 	{
 		if( !hWnd || !IsWindow( hWnd ) )
@@ -66,21 +162,27 @@ namespace WhisperDesktop
 		// DWM window attributes (numeric ids from dwmapi.h; older DWM
 		// versions ignore attributes they do not know).
 		HMODULE dwmapi = LoadSystemLibrary( L"dwmapi.dll" );
-		if( !dwmapi )
-			return;
-		using DwmSetWindowAttributeFn = HRESULT( WINAPI* )( HWND, DWORD, LPCVOID, DWORD );
-		auto setWindowAttribute = reinterpret_cast<DwmSetWindowAttributeFn>( GetProcAddress( dwmapi, "DwmSetWindowAttribute" ) );
-		if( setWindowAttribute )
+		if( dwmapi )
 		{
-			const int cornerPreference = 2;	// DWMWCP_ROUND (Windows 11)
-			setWindowAttribute( hWnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &cornerPreference, sizeof( cornerPreference ) );
-			const int backdropType = 2;	// DWMSBT_MAINWINDOW (Mica, Windows 11)
-			setWindowAttribute( hWnd, 38 /* DWMWA_SYSTEMBACKDROP_TYPE */, &backdropType, sizeof( backdropType ) );
-			const int immersiveDarkMode = darkMode ? 1 : 0;
-			if( FAILED( setWindowAttribute( hWnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &immersiveDarkMode, sizeof( immersiveDarkMode ) ) ) )
-				setWindowAttribute( hWnd, 19, &immersiveDarkMode, sizeof( immersiveDarkMode ) );
+			using DwmSetWindowAttributeFn = HRESULT( WINAPI* )( HWND, DWORD, LPCVOID, DWORD );
+			auto setWindowAttribute = reinterpret_cast<DwmSetWindowAttributeFn>( GetProcAddress( dwmapi, "DwmSetWindowAttribute" ) );
+			if( setWindowAttribute )
+			{
+				const int cornerPreference = 2;	// DWMWCP_ROUND (Windows 11)
+				setWindowAttribute( hWnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &cornerPreference, sizeof( cornerPreference ) );
+				const int backdropType = 2;	// DWMSBT_MAINWINDOW (Mica, Windows 11)
+				setWindowAttribute( hWnd, 38 /* DWMWA_SYSTEMBACKDROP_TYPE */, &backdropType, sizeof( backdropType ) );
+				const int immersiveDarkMode = darkMode ? 1 : 0;
+				if( FAILED( setWindowAttribute( hWnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &immersiveDarkMode, sizeof( immersiveDarkMode ) ) ) )
+					setWindowAttribute( hWnd, 19, &immersiveDarkMode, sizeof( immersiveDarkMode ) );
+			}
+			FreeLibrary( dwmapi );
 		}
-		FreeLibrary( dwmapi );
+
+		// Standard display adaptation for every dialog: fit inside the
+		// monitor work area now, and follow DPI changes afterwards.
+		FitWindowToWorkArea( hWnd );
+		InstallDpiFixups( hWnd );
 	}
 
 	// The project compiles against headers that do not declare GetDpiForWindow

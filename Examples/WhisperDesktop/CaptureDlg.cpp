@@ -84,7 +84,6 @@ LRESULT CaptureDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, B
 
 	appState.lastScreenSave( SCREEN_CAPTURE );
 	appState.setupIcon( this );
-	ATLVERIFY( CenterWindow() );
 	return 0;
 }
 

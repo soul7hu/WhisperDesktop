@@ -425,6 +425,9 @@ static HMODULE loadOnnxRuntimeFromApplicationFolder() noexcept
 
 LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	// Snapshot the template layout before the fit pass can shrink the window,
+	// so anchored resizing always measures deltas from the designed size.
+	captureResizeLayout();
 	WhisperDesktop::ApplyWindows11Chrome( m_hWnd );
 	// First DDX call, hooks up variables to controls.
 	DoDataExchange( false );
@@ -532,7 +535,102 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 
 	appState.lastScreenSave( SCREEN_TRANSCRIBE );
 	appState.setupIcon( this );
-	ATLVERIFY( CenterWindow() );
+	return 0;
+}
+
+void TranscribeDlg::captureResizeLayout()
+{
+	resizeAnchors_.clear();
+	RECT client{};
+	if( !::GetClientRect( m_hWnd, &client ) )
+		return;
+	resizeBaseClientWidth_ = client.right - client.left;
+	resizeBaseClientHeight_ = client.bottom - client.top;
+	RECT window{};
+	if( ::GetWindowRect( m_hWnd, &window ) )
+	{
+		resizeMinWindowWidth_ = window.right - window.left;
+		resizeMinWindowHeight_ = window.bottom - window.top;
+	}
+	EnumChildWindows( m_hWnd,
+		[]( HWND child, LPARAM lParam ) -> BOOL
+		{
+			auto* self = reinterpret_cast<TranscribeDlg*>( lParam );
+			RECT rect{};
+			if( !::GetWindowRect( child, &rect ) )
+				return TRUE;
+			::MapWindowPoints( HWND_DESKTOP, self->m_hWnd, &rect, 2 );
+			const int id = ::GetDlgCtrlID( child );
+			const int width = rect.right - rect.left;
+			const int height = rect.bottom - rect.top;
+			const int rightGap = self->resizeBaseClientWidth_ - rect.right;
+			const int bottomGap = self->resizeBaseClientHeight_ - rect.bottom;
+			wchar_t className[ 64 ]{};
+			const bool isStatic = ::GetClassNameW( child, className, 64 ) > 0 && ::lstrcmpW( className, L"Static" ) == 0;
+			ResizeAnchor anchor;
+			anchor.hwnd = child;
+			anchor.orig = rect;
+			anchor.growRight = width * 10 >= self->resizeBaseClientWidth_ * 9 ||
+				id == IDC_PATH_MEDIA || id == IDC_PATH_RESULT || id == IDC_VAD_MODEL ||
+				id == IDC_RESULT_SUMMARY || id == IDC_QUEUE_LIST || id == IDC_TRANSCRIBE_PROGRESS ||
+				id == IDC_ENGINE_READINESS;
+			anchor.anchorRight = !anchor.growRight && rightGap <= 20;
+			anchor.growBottom = id == IDC_QUEUE_LIST || ( isStatic && height >= 100 );
+			anchor.anchorBottom = !anchor.growBottom &&
+				( bottomGap <= 34 || id == IDC_QUEUE_ADD || id == IDC_QUEUE_START || id == IDC_QUEUE_CANCEL ||
+					( isStatic && bottomGap < 60 ) );
+			self->resizeAnchors_.push_back( anchor );
+			return TRUE;
+		},
+		reinterpret_cast<LPARAM>( this ) );
+}
+
+LRESULT TranscribeDlg::onSize( UINT, WPARAM wParam, LPARAM lParam, BOOL& )
+{
+	if( resizeAnchors_.empty() || resizeBaseClientWidth_ <= 0 || wParam == SIZE_MINIMIZED )
+		return 0;
+	const int dx = static_cast<int>( LOWORD( lParam ) ) - resizeBaseClientWidth_;
+	const int dy = static_cast<int>( HIWORD( lParam ) ) - resizeBaseClientHeight_;
+	for( const auto& anchor : resizeAnchors_ )
+	{
+		RECT rect = anchor.orig;
+		if( anchor.growRight )
+			rect.right += dx;
+		else if( anchor.anchorRight )
+		{
+			rect.left += dx;
+			rect.right += dx;
+		}
+		if( anchor.growBottom )
+		{
+			rect.bottom += dy;
+			const int minHeight = ( anchor.orig.bottom - anchor.orig.top ) / 2;
+			if( rect.bottom - rect.top < minHeight )
+				rect.bottom = rect.top + minHeight;
+		}
+		else if( anchor.anchorBottom )
+		{
+			rect.top += dy;
+			rect.bottom += dy;
+		}
+		if( rect.right - rect.left < 8 )
+			rect.right = rect.left + 8;
+		if( rect.bottom - rect.top < 8 )
+			rect.bottom = rect.top + 8;
+		::SetWindowPos( anchor.hwnd, nullptr, rect.left, rect.top,
+			rect.right - rect.left, rect.bottom - rect.top, SWP_NOZORDER | SWP_NOACTIVATE );
+	}
+	return 0;
+}
+
+LRESULT TranscribeDlg::onGetMinMaxInfo( UINT, WPARAM, LPARAM lParam, BOOL& )
+{
+	if( resizeMinWindowWidth_ > 0 && resizeMinWindowHeight_ > 0 )
+	{
+		auto* minMax = reinterpret_cast<MINMAXINFO*>( lParam );
+		minMax->ptMinTrackSize.x = resizeMinWindowWidth_ * 3 / 4;
+		minMax->ptMinTrackSize.y = resizeMinWindowHeight_ * 3 / 4;
+	}
 	return 0;
 }
 
@@ -2667,7 +2765,6 @@ namespace
 			WhisperDesktop::ApplyWindows11Chrome( m_hWnd );
 			handled = TRUE;
 			::SetWindowTextW( m_hWnd, L"Review audio verification" );
-			CenterWindow();
 			for( const auto& item : items )
 			{
 				std::wstring row = item.label;
