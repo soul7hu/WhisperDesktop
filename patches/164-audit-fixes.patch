@@ -1,4 +1,5 @@
 diff --git a/Examples/WhisperDesktop/CaptureDlg.cpp b/Examples/WhisperDesktop/CaptureDlg.cpp
+diff --git a/Examples/WhisperDesktop/TechnicalRefinement.h b/Examples/WhisperDesktop/TechnicalRefinement.h
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
 diff --git a/Examples/WhisperDesktop/TranscribeDlg.h b/Examples/WhisperDesktop/TranscribeDlg.h
 diff --git a/Examples/WhisperDesktop/TranscriptEditor.cpp b/Examples/WhisperDesktop/TranscriptEditor.cpp
