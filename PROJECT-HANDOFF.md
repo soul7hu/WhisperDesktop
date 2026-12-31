@@ -5,9 +5,9 @@
 ### 0. TL;DR state right now
 
 - **App:** WhisperDesktop — native **WTL/C++ Windows** desktop app (transcription via built-in whisper.cpp / CUDA / Vulkan / transcribe.cpp GGUF / CrispASR engines, Media Foundation audio, WebView2 transcript editor). Version `1.0.0.0`, portable ZIP (`WhisperDesktop-x64` artifact from the Build Examples workflow). **Rust and Tauri/Web rewrites are rejected by the user — never propose them again.**
-- **Branch:** all work happens on **`arena/fd66756b-whisperdesktop`** (this branch), branched from `5e38483` = tip of `test/reliability-patches`. Current tip `0c43dd2` (docs `[skip ci]`); validated code tip **`a9ae762`** (Reliability `52870490567` + Build `52870493919`, both success, 2026-12-30).
-- **⚠️ USER HOLD (2026-12-30):** the user is personally testing Patch 163 and wants it **stable before any merge** into `test/reliability-patches`. **Do not merge/push this branch into `test/reliability-patches` or `master` until the user explicitly says it is stable.** `test/reliability-patches` still stops at `5e38483`; patches 89–163 exist only here.
-- **Patches:** base `5e38483` already contains patches 01–87 applied + 88 committed. Patches **89–163** are *generator* patches replayed at CI time (see §2). `patches/expected-files.txt` = **238** files.
+- **Branch:** all work happens on **`arena/fd66756b-whisperdesktop`** (this branch), branched from `5e38483` = tip of `test/reliability-patches`. Validated code tip **`7bebdf7`** (Reliability `52878688319` + Build `52878691258`, both success, 2026-12-31); docs commits are `[skip ci]` on top.
+- **⚠️ USER HOLD (2026-12-30):** the user is personally testing Patch 163 and wants it **stable before any merge** into `test/reliability-patches`. **Do not merge/push this branch into `test/reliability-patches` or `master` until the user explicitly says it is stable.** `test/reliability-patches` still stops at `5e38483`; patches 89–164 exist only here.
+- **Patches:** base `5e38483` already contains patches 01–87 applied + 88 committed. Patches **89–164** are *generator* patches replayed at CI time (see §2). `patches/expected-files.txt` = **238** files.
 
 ### 1. Where things live
 
@@ -18,7 +18,7 @@
 | Upstream tracks | `test/reliability-patches` (= `5e38483`, patches 01–88 committed) and `master` (older, `b90dbff`) — **do not touch until user approves merge** |
 | App sources | `Examples/WhisperDesktop/` (single big WTL app; `TranscribeDlg.cpp` alone is ~3,700 lines) |
 | Portable tests | `Tools/PortableTests/` (g++-compilable suites; 5 suites compiled in CI) |
-| Patch system | `patches/*.patch` (manifests for 89–163) + `scripts/generate_patch_from_worktree.py` |
+| Patch system | `patches/*.patch` (manifests for 89–164) + `scripts/generate_patch_from_worktree.py` |
 | CI | `.github/workflows/reliability-test.yml`, `.github/workflows/build.yml` |
 | Docs (read in this order) | this file (`PROJECT-HANDOFF.md`), `overhaul.md` (latest addendum on top), `TESTING-STATUS.md` |
 
@@ -29,7 +29,7 @@ Sandbox gotchas: local git fetch refspec is narrow (only `master` + the arena br
 The branch tree is the *complete current source*, but CI additionally proves it is reproducible by **replaying** history onto the base commit:
 
 1. CI checks out base `080e7e1…`, applies a CR/EOF fix, applies `patches/01`–`87` (`Apply-Patch`), then committed `88`.
-2. For each patch **89–163**, the workflow runs `scripts/generate_patch_from_worktree.py --base-root <replayed tree> --target-root <branch checkout> --manifest-patch patches/NN-*.patch`. The manifest is just `diff --git a/<path> b/<path>` lines; the generator diffs base vs branch for exactly those paths and emits a real patch. CI `git apply --ignore-whitespace` it, then **SHA-256-compares** each replayed file against the branch file. Mismatch = failure.
+2. For each patch **89–164**, the workflow runs `scripts/generate_patch_from_worktree.py --base-root <replayed tree> --target-root <branch checkout> --manifest-patch patches/NN-*.patch`. The manifest is just `diff --git a/<path> b/<path>` lines; the generator diffs base vs branch for exactly those paths and emits a real patch. CI `git apply --ignore-whitespace` it, then **SHA-256-compares** each replayed file against the branch file. Mismatch = failure.
 3. A later step zips exactly the 238 `expected-files.txt` paths (+ handoff docs) and verifies each is present and that no *unexpected* source extensions appear (`.cpp/.h/.manifest/.html`; repo-root `WhisperDesktop-fixer.html` is an excluded reference page).
 4. **Consequence for you:** any file you change that is part of the app must be listed in the *next* patch's manifest (e.g. Patch 164), and you must add a replay block in `reliability-test.yml` copied from the Patch 163 block (renumbered; exactly one copy must remain). New *source* files must also be added to `expected-files.txt` **and** the expected-count assertion in the workflow (currently 238 in two places — find them by grepping `238`). Docs-only changes (`*.md`) need no patch/manifest but must be in the workflow's `$handoffFiles` list if they should ship in the archive (`PROJECT-HANDOFF.md`, `overhaul.md`, `TESTING-STATUS.md` already are).
 
@@ -75,7 +75,8 @@ The branch tree is the *complete current source*, but CI additionally proves it 
 
 | Source SHA | Reliability | Build | Note |
 |---|---|---|---|
-| `a9ae762` | `52870490567` ✅ | `52870493919` ✅ | **Current validated tip (Patch 163)** |
+| `7bebdf7` | `52878688319` ✅ | `52878691258` ✅ | **Current validated tip (Patch 164, audit fixes)** |
+| `a9ae762` | `52870490567` ✅ | `52870493919` ✅ | Patch 163 (superseded by 164) |
 | `3bccb04` | `52869817252` ❌ | `52869820188` ❌ | CW2A compile error (both) |
 | `8dbcd6f` | `52860899845` ✅ | `52860903573` ✅ | Patch 162 |
 | `ad5aa8d` | `52859137673` ❌ (JS step) | `52859141261` ✅ | single-line normalizer fix → `8dbcd6f` |
@@ -2159,3 +2160,11 @@ The workstation is currently unavailable. Continue preparation and validation en
 - Invariants re-checked: `normalizePersianText` remains single-line (workflow bidi extraction); strict `sameSubtitleTiming` for plain saves; previews apply in descending index order inside the undo snapshot; RTL bidi wrapping untouched.
 - Evidence: local Patch 163 replay simulation 7/7 SHA-256 match; `node --check`; verbatim workflow bidi tests; 77-case Node harness (10 new silence-split cases). Exact-SHA CI on `a9ae762` — Reliability `52870490567` success, Build Examples `52870493919` success. First attempt `3bccb04` failed both workflows at compile (`CStringA`←`CW2A`); `a9ae762` replaces ATL conversion classes with explicit MultiByte/WideChar helpers. Validated source tip is now `a9ae762` (this docs commit on top).
 - Remaining: workstation visual acceptance of Patch 163 (preview panel, light theme, terminology section, both save paths, auto-open flow, silence-aware split on a real recording), Win11 Tier 1+2 eyeball, RTX 3050 Ti CUDA inference (both variants, fail-closed), Persian GGUF recording, interactive Windows acceptance. Naming unification (Refine/Glossary/Normalize) deferred by user decision; Rust/Tauri remain rejected; the app stays native WTL.
+
+## 2026-12-31 — 31-point audit validated and fixed (Patch 164, CI green on 7bebdf7)
+
+The user's 31-finding audit (1 Critical, 12 High, 13 Medium, 5 Low) was validated finding-by-finding against the code at `e45aa06` (Node reproductions for the editor logic; direct code reads for native/CI). Most findings were confirmed verbatim and fixed in Patch 164 (`7bebdf7`): F01 broken `escapeRegExp`; F02 repeat-squeeze mangling digits/Roman/URLs; F03 auto-split duplicating untouched lines; F04 one-digit-hour timestamps dropped; F05 blank-line paragraphs lost; F06 structural VTT saves losing header/meta/ids/settings/NOTE/STYLE/REGION; F07 TXT timestamp prefixes duplicated after split; F09 single-line previews; F15 Persian-normalizer mid-word می/نمی half-spaces and silently deleted glued suffixes; F16 `.env`/`.NET` glued by punctuation cleanup; F17 `1.29` treated as a sentence break; F24 AI chatter appended to the last line; F27 glossary chaining + digit boundaries. Native: F12 editor minimum window size; F14 queued failure parking the queue behind a modal; F25 capture file truncated before context exists; F26 per-job engine settings leaking into global prefs; F28 unbounded vocabulary/MEL header allocations; F30 bare-name system DLL loads. CI: F11 upstream Silero download (live-verified SHA-256 `1a153a22…`, 2,327,524 B) replacing the run-`52595778374` artifact pin that expires 2027-01-28; F29 least-privilege workflow permissions; F31 committed headless editor harness (`Tools/editor-harness.mjs`, 93 checks) now run by the reliability JS step. F21 resolved as tooltip-only (cue cards stay label-free per the Patch 163 decision). Refuted on inspection: F20 (`parseTimeRange` already enforces end>begin; monotonic begins checked), F22 (host caps 1 MiB load / 4 MiB save), F23 (fresh ids on split). Still open: F08/F10 (exact wording lost in an earlier context compaction — re-send to validate), F13's modal-to-modeless refactor and any remaining resize-input issue (needs a Windows session). **The user no-merge hold still applies: Patch 164 awaits the same personal testing as 163 before anything merges to `test/reliability-patches`.**
+
+- **Patch system:** manifest Patch 164 (`patches/164-audit-fixes.patch`, 8 paths: CaptureDlg.cpp, TranscribeDlg.cpp/.h, TranscriptEditor.cpp/.html, Win11Chrome.h, Vocabulary.cpp, WhisperModel.cpp) + replay block after 163; `expected-files.txt` unchanged at **238**. Workflows and the harness are not replay inputs (`.yml`/`.mjs` are outside step-11's source extensions).
+- **Evidence:** local Patch 164 replay simulation (8/8 SHA match); `node --check`; both workflow bidi tests verbatim; harness 93/93. Exact-SHA CI on `7bebdf7`: Reliability `52878688319` **success** (both jobs); Build Examples `52878691258` **success** (incl. live upstream VAD download). Artifacts: WhisperDesktop-x64 39,741,917 B, release-x64 39,888,736 B, main-x64 502,389 B (expire 2027-01-30).
+- **Pending:** user acceptance of Patches 163+164 on Windows (editor flows incl. new VTT/TXT fidelity, queue error behaviour, settings non-leak with a multi-job queue, capture overwrite safety), re-send of audit F08/F10 text, Win11 eyeball, RTX 3050 Ti CUDA, Persian GGUF recording.
