@@ -433,14 +433,9 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 		if( SetWindowSubclass( queueList, queueListDropSubclassProc, reinterpret_cast<UINT_PTR>( this ), reinterpret_cast<DWORD_PTR>( m_hWnd ) ) )
 		{
 			// Owner-drawn rows carry per-row action buttons: size rows from the list font.
-			HDC dc = ::GetDC( queueList.m_hWnd );
-			HFONT font = reinterpret_cast<HFONT>( queueList.SendMessage( WM_GETFONT ) );
-			HGDIOBJ previous = font ? ::SelectObject( dc, font ) : nullptr;
-			TEXTMETRICW metrics{};
-			::GetTextMetricW( dc, &metrics );
-			if( previous ) ::SelectObject( dc, previous );
-			::ReleaseDC( queueList.m_hWnd, dc );
-			queueList.SendMessage( LB_SETITEMHEIGHT, 0, static_cast<LPARAM>( metrics.tmHeight + metrics.tmExternalLeading + MulDiv( 6, static_cast<int>( ::GetDpiForWindow( queueList.m_hWnd ) ), 96 ) ) );
+			int fontHeight = 0;
+			if( WhisperDesktop::TryGetWindowFontHeight( queueList.m_hWnd, fontHeight ) )
+				queueList.SendMessage( LB_SETITEMHEIGHT, 0, static_cast<LPARAM>( fontHeight + MulDiv( 6, static_cast<int>( WhisperDesktop::GetWindowDpi( queueList.m_hWnd ) ), 96 ) ) );
 		}
 		else
 			DragAcceptFiles( queueList, FALSE );
@@ -2267,7 +2262,7 @@ LRESULT TranscribeDlg::onDropFiles( UINT, WPARAM wParam, LPARAM, BOOL& handled )
 
 void TranscribeDlg::queueRowButtonRects( const RECT& itemRect, WhisperDesktop::QueueItemState state, RECT* cancelRect, RECT* retryRect, RECT* removeRect ) const
 {
-	const UINT dpi = queueList.m_hWnd ? ::GetDpiForWindow( queueList.m_hWnd ) : 96u;
+	const UINT dpi = queueList.m_hWnd ? WhisperDesktop::GetWindowDpi( queueList.m_hWnd ) : 96u;
 	const auto scaled = [dpi]( int value96 ) { return MulDiv( value96, static_cast<int>( dpi ), 96 ); };
 	const int inset = scaled( 2 );
 	const int height = itemRect.bottom - itemRect.top - 2 * inset;
@@ -2321,12 +2316,12 @@ LRESULT TranscribeDlg::onQueueDrawItem( UINT, WPARAM, LPARAM lParam, BOOL& bHand
 	if( cancelRect.right > cancelRect.left ) buttonsLeft = cancelRect.left;
 	if( retryRect.right > retryRect.left && retryRect.left < buttonsLeft ) buttonsLeft = retryRect.left;
 	if( removeRect.right > removeRect.left && removeRect.left < buttonsLeft ) buttonsLeft = removeRect.left;
-	const int dpi = static_cast<int>( ::GetDpiForWindow( queueList.m_hWnd ) );
+	const int dpi = static_cast<int>( WhisperDesktop::GetWindowDpi( queueList.m_hWnd ) );
 	textRect.right = buttonsLeft - MulDiv( 6, dpi, 96 );
 	textRect.left += MulDiv( 4, dpi, 96 );
 	wchar_t text[ 1024 ]{};
 	if( item->itemID != static_cast<UINT>( -1 ) )
-		queueList.SendMessage( LB_GETTEXTW, item->itemID, reinterpret_cast<LPARAM>( text ) );
+		queueList.SendMessage( LB_GETTEXT, item->itemID, reinterpret_cast<LPARAM>( text ) );
 	::DrawTextW( item->hDC, text, -1, &textRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS );
 	const auto drawButton = [&]( const RECT& rect, const wchar_t* label ) {
 		if( rect.right <= rect.left ) return;

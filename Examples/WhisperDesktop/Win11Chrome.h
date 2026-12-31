@@ -82,4 +82,69 @@ namespace WhisperDesktop
 		}
 		FreeLibrary( dwmapi );
 	}
+
+	// The project compiles against headers that do not declare GetDpiForWindow
+	// (Windows 10+) or GetTextMetricW, so resolve both dynamically from the
+	// system DLLs instead of adding link dependencies. The DLL handles are
+	// intentionally not freed: user32/gdi32 stay loaded for the process life.
+	inline UINT GetWindowDpi( HWND hWnd )
+	{
+		if( hWnd )
+		{
+			using GetDpiForWindowFn = UINT( WINAPI* )( HWND );
+			static GetDpiForWindowFn getDpiForWindow = [] {
+				HMODULE user32 = LoadSystemLibrary( L"user32.dll" );
+				return user32 ? reinterpret_cast<GetDpiForWindowFn>( GetProcAddress( user32, "GetDpiForWindow" ) ) : nullptr;
+			}();
+			if( getDpiForWindow )
+				if( const UINT dpi = getDpiForWindow( hWnd ) )
+					return dpi;
+		}
+		if( HDC dc = ::GetDC( hWnd ) )
+		{
+			using GetDeviceCapsFn = int( WINAPI* )( HDC, int );
+			static GetDeviceCapsFn getDeviceCaps = [] {
+				HMODULE gdi32 = LoadSystemLibrary( L"gdi32.dll" );
+				return gdi32 ? reinterpret_cast<GetDeviceCapsFn>( GetProcAddress( gdi32, "GetDeviceCaps" ) ) : nullptr;
+			}();
+			const int dpi = getDeviceCaps ? getDeviceCaps( dc, 88 /* LOGPIXELSY */ ) : 0;
+			::ReleaseDC( hWnd, dc );
+			if( dpi > 0 )
+				return static_cast<UINT>( dpi );
+		}
+		return 96;
+	}
+
+	// Height of the window's current font including external leading, via a
+	// dynamically resolved GetTextMetricW (tmHeight at offset 0 and
+	// tmExternalLeading at offset 16 of TEXTMETRICW). False when unavailable.
+	inline bool TryGetWindowFontHeight( HWND hWnd, int& heightPlusLeading )
+	{
+		heightPlusLeading = 0;
+		HDC dc = hWnd ? ::GetDC( hWnd ) : nullptr;
+		if( !dc )
+			return false;
+		HFONT font = reinterpret_cast<HFONT>( ::SendMessageW( hWnd, WM_GETFONT, 0, 0 ) );
+		HGDIOBJ previous = font ? ::SelectObject( dc, font ) : nullptr;
+		using GetTextMetricWFn = int( WINAPI* )( HDC, void* );
+		static GetTextMetricWFn getTextMetricW = [] {
+			HMODULE gdi32 = LoadSystemLibrary( L"gdi32.dll" );
+			return gdi32 ? reinterpret_cast<GetTextMetricWFn>( GetProcAddress( gdi32, "GetTextMetricW" ) ) : nullptr;
+		}();
+		bool ok = false;
+		if( getTextMetricW )
+		{
+			alignas( 8 ) unsigned char buffer[ 512 ]{};
+			if( getTextMetricW( dc, buffer ) )
+			{
+				const LONG tmHeight = *reinterpret_cast<LONG*>( buffer );
+				const LONG tmExternalLeading = *reinterpret_cast<LONG*>( buffer + 16 );
+				heightPlusLeading = static_cast<int>( tmHeight + tmExternalLeading );
+				ok = heightPlusLeading > 0;
+			}
+		}
+		if( previous ) ::SelectObject( dc, previous );
+		::ReleaseDC( hWnd, dc );
+		return ok;
+	}
 }
