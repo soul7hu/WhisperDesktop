@@ -436,7 +436,10 @@ LRESULT CaptureDlg::onThreadQuit( UINT nMessage, WPARAM wParam, LPARAM lParam, B
 	const HRESULT hr = (HRESULT)wParam;
 	if( FAILED( hr ) )
 	{
-		LPCTSTR failMessage = L"Capture failed";
+		// AUDCLNT_E_DEVICE_INVALIDATED: the capture endpoint went away (USB/Bluetooth
+		// microphone unplugged or device disabled). Spelled as a literal because the
+		// audioclient.h macro is not reliably declared at this header version.
+		LPCTSTR failMessage = hr == (HRESULT)0x88890004 ? L"Audio device disconnected" : L"Capture failed";
 
 		if( threadState.errorMessage.GetLength() > 0 )
 		{
