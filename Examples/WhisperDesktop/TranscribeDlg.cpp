@@ -1318,6 +1318,8 @@ void TranscribeDlg::openPostEditor( const CString& path, const CString& audioHin
 		request.refinedCopyPath = std::wstring( (LPCWSTR)refined, (size_t)refined.GetLength() );
 		request.terminologyPayload = wideFromUtf8( terminologyPayload );
 		request.silencePayload = wideFromUtf8( silencePayload );
+	if( !audioHintPath.IsEmpty() )
+		request.audioPath = std::wstring( (LPCWSTR)audioHintPath, (size_t)audioHintPath.GetLength() );
 
 		TranscriptEditorResult editorResult;
 		const HRESULT editorHr = showTranscriptEditor( m_hWnd, request, editorResult );
@@ -1894,6 +1896,17 @@ void TranscribeDlg::refreshQueueList()
 		}
 		CString row;
 		row.Format( L"#%llu  %s  —  %s", static_cast<unsigned long long>( item.id ), state, item.request.inputPath.c_str() );
+		if( item.state == WhisperDesktop::QueueItemState::Running && item.progress > 0.0 )
+		{
+			CString progress;
+			progress.Format( L"  (%llu%%)", static_cast<unsigned long long>( item.progress * 100.0 ) );
+			row += progress;
+		}
+		if( !item.status.empty() && item.state != WhisperDesktop::QueueItemState::Completed )
+		{
+			row += L"  —  ";
+			row += item.status.c_str();
+		}
 		queueList.SendMessage( LB_ADDSTRING, 0, reinterpret_cast<LPARAM>( (LPCTSTR)row ) );
 	}
 	const bool idle = transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Idle;

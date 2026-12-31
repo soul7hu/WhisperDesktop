@@ -5,15 +5,21 @@
 *{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden}body{display:flex;flex-direction:column;background:#101318}
 header{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 18px;background:#171c23;border-bottom:1px solid var(--edge);box-shadow:0 3px 14px #0005}
 .heading{min-width:0}h1{font-size:17px;font-weight:650;margin:0}#info{color:var(--muted);font-size:12px;margin:2px 0 0}.actions{display:flex;align-items:center;gap:8px;flex-shrink:0;flex-wrap:wrap}
-button{border:1px solid #444d58;border-radius:7px;background:#252c35;color:#eef1f5;padding:8px 13px;font:600 13px "Segoe UI",Arial,sans-serif;cursor:pointer}button:hover{background:#303945}button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}button.primary{background:var(--accent);border-color:var(--accent);color:#08241d}button.primary:hover{background:#8af0d2}button.normalize{border-color:#477568;color:#a6f0d7}button:disabled{opacity:.45;cursor:not-allowed}
+button{border:1px solid #444d58;border-radius:7px;background:#252c35;color:#eef1f5;padding:8px 13px;font:600 13px "Segoe UI",Arial,sans-serif;cursor:pointer}button:hover{background:#303945}button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}button.primary{background:var(--accent);border-color:var(--accent);color:#08241d}button.primary:hover{background:#8af0d2}button.normalize{border-color:#477568;color:#a6f0d7}
+button.danger{border-color:#8a5a44;color:#f0c4a8}button:disabled{opacity:.45;cursor:not-allowed}
 button.mini{padding:2px 8px;font-size:11px;border-radius:5px;background:#1b222c}
-#tools{flex:0 0 auto;background:#151a21;border-bottom:1px solid var(--edge);max-height:44vh;overflow:auto}#tools>summary{cursor:pointer;list-style:none;padding:8px 18px;color:#d9e1e9;font-weight:600;user-select:none}#tools>summary::-webkit-details-marker{display:none}#tools>summary:before{content:"＋";display:inline-block;width:22px;color:var(--accent)}#tools[open]>summary:before{content:"−"}#tools>summary span{font-weight:400;color:var(--muted);margin-left:8px}
+#tools{flex:0 0 auto;background:#151a21;border-bottom:1px solid var(--edge);max-height:44vh;overflow:auto}
+#tools[open]{position:fixed;top:0;right:0;bottom:0;width:min(400px,94vw);max-height:none;z-index:40;border-left:1px solid var(--edge);border-bottom:0;box-shadow:-8px 0 24px rgba(0,0,0,.45)}
+body:has(#tools[open]) #content{margin-right:min(400px,94vw)}
+#audio-bar{display:flex;align-items:center;gap:10px;padding:6px 18px;background:#151a21;border-bottom:1px solid var(--edge);font-size:12px;color:var(--muted)}
+#audio-bar[hidden]{display:none}#cue-audio{height:32px;flex:1;min-width:0}#tools>summary{cursor:pointer;list-style:none;padding:8px 18px;color:#d9e1e9;font-weight:600;user-select:none}#tools>summary::-webkit-details-marker{display:none}#tools>summary:before{content:"＋";display:inline-block;width:22px;color:var(--accent)}#tools[open]>summary:before{content:"−"}#tools>summary span{font-weight:400;color:var(--muted);margin-left:8px}
 .tools-grid{display:grid;grid-template-columns:minmax(240px,1fr) minmax(280px,1fr);gap:18px;padding:4px 18px 14px}.toolgroup{min-width:0}.toolgroup.wide{grid-column:1/-1}.toolgroup h2{font-size:13px;margin:4px 0 8px;color:#d8e0e9}.toolrow{display:flex;align-items:center;gap:8px;margin:6px 0;flex-wrap:wrap}.toolrow input[type=text]{min-width:0;flex:1;background:#0e1319;border:1px solid #39424e;border-radius:6px;color:#f5f6f7;padding:8px 9px;font:13px "Segoe UI",Arial,sans-serif}.toolrow select{background:#202832;color:#eef1f5;border:1px solid #444d58;border-radius:5px;padding:6px 7px;font:13px "Segoe UI",Arial,sans-serif}.toolrow button{white-space:nowrap}.toolrow small,.toolhint{color:var(--muted);font-size:11px}.checklist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 12px}.checklist label,.accessibility-row label{display:flex;align-items:center;gap:7px;color:#d4dce5;font-size:12px}.checklist input,.accessibility-row input{accent-color:var(--accent)}.accessibility-row{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:10px;padding-top:9px;border-top:1px solid #303844}.accessibility-row select{background:#202832;color:#eef1f5;border:1px solid #444d58;border-radius:5px;padding:4px 7px}
 .bigtext{width:100%;background:#0e1319;border:1px solid #39424e;border-radius:6px;color:#f5f6f7;padding:8px 9px;font:13px/1.55 "Segoe UI",Tahoma,Arial,sans-serif;resize:vertical}
 .findings{display:none;margin:8px 0 4px;border:1px solid #303844;border-radius:8px;background:#11161e;padding:8px 10px;max-height:170px;overflow:auto}.findings.show{display:block}.findings .fhead{display:flex;align-items:center;gap:8px;margin-bottom:6px}.findings .fhead b{font-size:12px}.findings .frow{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12px;color:#c6d0dc}.findings .frow .ftext{flex:1;min-width:0;overflow-wrap:anywhere;cursor:pointer}.findings .frow .pdetail{white-space:pre-wrap;color:#9fb0c3;font-size:11px}.findings .frow .ftext:hover{color:#fff}.prow input{accent-color:var(--accent);flex-shrink:0}.trow{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12px;color:#c6d0dc}.trow .ttext{flex:1;min-width:0;overflow-wrap:anywhere}.trow input{accent-color:var(--accent);flex-shrink:0}
 #content{flex:1;min-height:0;overflow:auto;padding:14px 18px 26px;overscroll-behavior:contain}.cue{background:#191f27;border:1px solid #303844;border-radius:10px;margin:0 auto 10px;max-width:1180px;overflow:hidden}
-.cue.sel{border-color:#477568}.cue-head button[data-op]{opacity:0;pointer-events:none;transition:opacity .12s ease}.cue:hover button[data-op],.cue:focus-within button[data-op],.cue-head button[data-op]:focus-visible{opacity:1;pointer-events:auto}.cue-head{display:flex;align-items:center;gap:12px;padding:8px 13px;background:#202731;border-bottom:1px solid #303844;min-height:38px}.cue-head .spacer{flex:1}.cue-select{width:16px;height:16px;accent-color:var(--accent);flex-shrink:0;cursor:pointer}.badge{font:600 12px Consolas,monospace;color:#c0cad6;background:#303a47;padding:3px 8px;border-radius:5px;flex-shrink:0}
+.cue.sel{border-color:#477568}.cue-head button[data-op]{opacity:.5;transition:opacity .12s ease}.cue:hover button[data-op],.cue:focus-within button[data-op],.cue-head button[data-op]:focus-visible{opacity:1;pointer-events:auto}.cue-head{display:flex;align-items:center;gap:12px;padding:8px 13px;background:#202731;border-bottom:1px solid #303844;min-height:38px}.cue-head .spacer{flex:1}.cue-select{width:16px;height:16px;accent-color:var(--accent);flex-shrink:0;cursor:pointer}.badge{font:600 12px Consolas,monospace;color:#c0cad6;background:#303a47;padding:3px 8px;border-radius:5px;flex-shrink:0}
 .timing{font:12px Consolas,monospace;color:#b9c3cf;white-space:pre-wrap;overflow-wrap:anywhere}
+.timing.warn{color:#f0b26b;font-weight:600}
 textarea{display:block;width:100%;min-height:54px;resize:vertical;border:0;background:#11171d;color:#f5f6f7;padding:12px 14px;font:17px/1.65 "Segoe UI",Tahoma,Arial,sans-serif;text-align:start;white-space:pre-wrap;overflow-wrap:anywhere}
 textarea[dir=rtl]{text-align:right}textarea[dir=ltr]{text-align:left}body.large-text textarea{font-size:20.4px!important}
 footer{padding:7px 18px;color:var(--muted);font-size:12px;border-top:1px solid var(--edge);background:#171c23;display:flex;justify-content:space-between;gap:12px}
@@ -27,11 +33,13 @@ body.reduce-motion *,body.reduce-motion *:before,body.reduce-motion *:after{anim
 body{background:#f2f4f8}
 header{background:#ffffff;box-shadow:0 3px 14px #16202e14}
 #tools{background:#edf0f5}
+#audio-bar{background:#edf0f5}
 #tools>summary{color:#22304a}
 button{background:#ffffff;border-color:#9fb0c3;color:#16202e}
 button:hover{background:#e6ecf3}
 button.primary{background:#0b7a5c;border-color:#0b7a5c;color:#ffffff}
 button.primary:hover{background:#0d8c6a}
+button.danger{border-color:#b07a5f;color:#8a4b2a}
 button.mini{background:#f2f5f9}
 button.normalize{border-color:#6fae97;color:#0b6e4f}
 .toolgroup h2{color:#22304a}
@@ -45,6 +53,7 @@ button.normalize{border-color:#6fae97;color:#0b6e4f}
 .cue-head{background:#edf0f5;border-bottom-color:#c3ccd8}
 .badge{background:#dbe3ef;color:#22304a}
 .timing{color:#46536a}
+.timing.warn{color:#a85b00}
 textarea{background:#ffffff;color:#16202e}
 footer{background:#ffffff;border-top-color:var(--edge)}
 #status{color:#334155}
@@ -54,7 +63,8 @@ footer{background:#ffffff;border-top-color:var(--edge)}
 </style></head>
 <body>
 <header><div class="heading"><h1>Subtitle and transcript editor</h1><p id="info">Edit each segment directly. Cue numbers and timestamps are protected.</p></div>
-<div class="actions"><button id="undo-top" type="button" title="Undo the last edit (Ctrl+Z)">Undo</button><button id="redo-top" type="button" title="Redo (Ctrl+Shift+Z)">Redo</button><button id="reset" type="button" title="Restore the original transcript text">Reset edits</button><button id="normalize-persian" type="button" class="normalize" title="Normalize Persian letters, digits, punctuation, spacing, half-spaces and hidden marks, and remove Persian letters stuck to English words">Persian normalizer</button><button id="save-replace" type="button" title="Overwrite the original transcript file with your edits">Replace original</button><button id="cancel" type="button">Cancel</button><button id="save" class="primary" type="button" title="Save a separate refined copy (Ctrl+S)">Save refined copy</button></div></header>
+<div class="actions"><button id="undo-top" type="button" title="Undo the last edit (Ctrl+Z)">Undo</button><button id="redo-top" type="button" title="Redo (Ctrl+Shift+Z)">Redo</button><button id="normalize-persian" type="button" class="normalize" title="Normalize Persian letters, digits, punctuation, spacing, half-spaces and hidden marks, and remove Persian letters stuck to English words">Persian normalizer</button><button id="save-replace" class="danger" type="button" title="Overwrite the original transcript file with your edits">Overwrite original</button><button id="cancel" type="button">Cancel</button><button id="save" class="primary" type="button" title="Save a copy (Ctrl+S). After the first save, Ctrl+S updates that same copy">Save a copy</button></div></header>
+<div id="audio-bar" hidden></div>
 <details id="tools">
 <summary>Toolbox <span>Quick fix · Offline polish · AI polish · Find &amp; replace · Find repeats · Terminology · Display</span></summary>
 <div class="tools-grid">
@@ -68,6 +78,7 @@ footer{background:#ffffff;border-top-color:var(--edge)}
 </section>
 <section class="toolgroup" aria-labelledby="quick-heading"><h2 id="quick-heading">Quick fix</h2>
 <div class="toolrow"><button id="quick-review" type="button">Review timing fixes</button><button id="auto-split" type="button">Auto-split long cues</button></div>
+<div class="toolrow"><button id="reset" type="button" title="Restore the original transcript text">Reset edits</button><small>Undoable — Ctrl+Z brings your edits back.</small></div>
 <p class="toolhint">Timing fixes and auto-split rewrite only the affected timing lines; everything else keeps its original file bytes. Split cues share the original time span.</p>
 <div id="quick-results" class="findings" aria-live="polite"></div>
 </section>
@@ -289,6 +300,13 @@ function analyzeTimings(cues,format){
    else out.push({index:i,kind:"short-stuck",to:c.t1,label:"#"+(i+1)+" · "+fmtAny(c.t0,format)+" · only "+dur+" ms and no room to extend"});
   }
  }
+ for(let i=0;i<cues.length;i++){
+  const c=cues[i];if(c.t0==null||c.t1==null)continue;
+  const dur=c.t1-c.t0;if(dur<=0)continue;
+  const cps=c.text.length/(dur/1000);
+  if(cps>25){const next=cues[i+1];const cap=next&&next.t0!=null?next.t0:Infinity;const to=Math.min(c.t0+Math.ceil(c.text.length/20*1000),cap);if(to>c.t1)out.push({index:i,kind:"fast",to,label:"#"+(i+1)+" · "+fmtAny(c.t0,format)+" · reads too fast ("+Math.round(cps)+" characters/second)"})}
+  if(needsSplit(c.text))out.push({index:i,kind:"long",to:c.t1,label:"#"+(i+1)+" · "+fmtAny(c.t0,format)+" · line too long for one cue — use Auto-split"});
+ }
  return out;
 }
 function applyTimingFindings(cues,findings){
@@ -446,6 +464,7 @@ let model=null,fields=[],notice="",initialSource=null,initialFormat=null;
 let selectedIds=new Set();
 let undoStack=[],redoStack=[];
 let lastSavedSerialized=null,lastTypeSnapAt=0,lastTypeField=-1,gtConsentOnline=false;
+let lastCopyPath=null,cueAudio=null,cueAudioSrc="",cueStopAt=0;
 let aiPending=null; // {mode:'polish'|'terms', indexes:[...]}
 let glossaryDirty=false,glossarySaveTimer=null;
 let gtStop=false;
@@ -478,7 +497,7 @@ function textChanges(transform,indexes,extraFn){
  return out;
 }
 function timingChanges(findings){
- return findings.filter(f=>f.kind!=="short-stuck").map(f=>({index:f.index,label:f.label,apply:()=>{model.structureDirty=true;applyTimingFindings(model.cues,[f])}}));
+ return findings.filter(f=>f.kind!=="short-stuck"&&f.kind!=="long").map(f=>({index:f.index,label:f.label,apply:()=>{model.structureDirty=true;applyTimingFindings(model.cues,[f])}}));
 }
 function clearPreview(){pendingPreview=null;previewBox.replaceChildren();previewBox.classList.remove("show")}
 function showPreview(title,changes,onApplied){
@@ -541,22 +560,25 @@ function cueLabel(cue,index){
 function render(focusIndex,focusPos){
  clearPreview();
  content.replaceChildren();errorBox.style.display="none";const frag=document.createDocumentFragment();fields=[];
+ const flagged=new Set(analyzeTimings(model.cues,model.format).map(f=>f.index));
  model.cues.forEach((cue,index)=>{
   const card=document.createElement("section");card.className="cue"+(selectedIds.has(cue.id)?" sel":"");
   const head=document.createElement("div");head.className="cue-head";
   const check=document.createElement("input");check.type="checkbox";check.className="cue-select";check.checked=selectedIds.has(cue.id);check.setAttribute("aria-label","Select segment "+(index+1)+" for Toolbox operations");check.dataset.cueId=String(cue.id);
   const badge=document.createElement("span");badge.className="badge";badge.textContent=String(index+1).padStart(3,"0");
-  const label=document.createElement("span");label.className="timing";label.textContent=cueLabel(cue,index);if(cue.t0!=null)label.title=fmtAny(cue.t0,model.format)+" --> "+fmtAny(cue.t1,model.format);
+  const label=document.createElement("span");label.className="timing"+(flagged.has(index)||needsSplit(cue.text)?" warn":"");label.textContent=cueLabel(cue,index);
+  if(cue.t0!=null){const dur=cue.t1-cue.t0;const cps=dur>0?Math.round(cue.text.length/(dur/1000)):0;label.textContent+=" · "+fmtAny(cue.t0,model.format)+" → "+fmtAny(cue.t1,model.format)+" · "+(dur/1000).toFixed(1)+"s"+(cps?" · "+cps+" cps":"");label.title=fmtAny(cue.t0,model.format)+" --> "+fmtAny(cue.t1,model.format)+" ("+(dur/1000).toFixed(1)+"s"+(cps?", "+cps+" characters/second":"")+")"}
   const spacer=document.createElement("span");spacer.className="spacer";
   const mkBtn=(txt,op,title)=>{const b=document.createElement("button");b.type="button";b.className="mini";b.textContent=txt;b.dataset.op=op;b.dataset.idx=String(index);b.title=title;return b};
   const bEmpty=mkBtn("+ Empty line","empty","Add a new empty segment right after this one");
   const bMerge=mkBtn("Merge ↓","merge","Merge with the next segment");
   const bSplit=mkBtn("Split at caret","split","Split this segment at the text caret");
+  const bPlay=(cueAudioSrc&&cue.t0!=null)?mkBtn("▶ Play","play","Play this segment's audio"):null;
   const area=document.createElement("textarea");area.rows=Math.max(2,cue.text.split("\n").length);area.value=cue.text;area.dir=dir(cue.text);area.spellcheck=false;area.setAttribute("aria-label","Edit subtitle text "+(index+1));area.dataset.idx=String(index);
   area.addEventListener("beforeinput",()=>{if(!model)return;const now=Date.now();if(lastTypeField!==index||now-lastTypeSnapAt>1000){undoStack.push(snapshot());if(undoStack.length>40)undoStack.shift();redoStack.length=0;lastTypeSnapAt=now;lastTypeField=index}});
   area.addEventListener("input",()=>{cue.text=area.value;if(cue.text!==cue.original)model._touched=true;area.dir=dir(area.value);area.rows=Math.max(2,area.value.split("\n").length);notice="";updateStatus();scheduleMatchCount()});
   check.addEventListener("change",()=>{if(check.checked)selectedIds.add(cue.id);else selectedIds.delete(cue.id);card.classList.toggle("sel",check.checked);updateStatus();updateAiScope()});
-  head.append(check,badge,label,spacer,bEmpty,bMerge,bSplit);card.append(head,area);frag.append(card);fields.push(area);
+  const headParts=[check,badge,label,spacer];if(bPlay)headParts.push(bPlay);headParts.push(bEmpty,bMerge,bSplit);head.append(...headParts);card.append(head,area);frag.append(card);fields.push(area);
  });
  content.append(frag);document.getElementById("loading")?.remove();updateStatus();updateMatchCount();updateAiScope();
  if(focusIndex!=null&&fields[focusIndex]){const f=fields[focusIndex];f.focus({preventScroll:true});if(focusPos!=null)try{f.setSelectionRange(focusPos,focusPos)}catch(e){}f.scrollIntoView({block:"center"})}
@@ -632,7 +654,7 @@ function renderQuickFindings(findings){
  const head=document.createElement("div");head.className="fhead";
  const title=document.createElement("b");title.textContent=findings.length?("Broken or too-short timings · "+findings.length):"Timings";
  head.append(title);
- const fixable=findings.filter(f=>f.kind!=="short-stuck");
+ const fixable=findings.filter(f=>f.kind!=="short-stuck"&&f.kind!=="long");
  if(fixable.length){const b=document.createElement("button");b.type="button";b.className="mini";b.textContent="Fix all "+fixable.length;b.addEventListener("click",()=>{
    const findings=analyzeTimings(model.cues,model.format).filter(f=>f.kind!=="short-stuck");
    showPreview("Timing fixes",timingChanges(findings),()=>{render();announce("Timing fixes applied — Ctrl+Z undoes");renderQuickFindings(analyzeTimings(model.cues,model.format))});
@@ -715,8 +737,26 @@ function reset(){
 }
 function serialize(){return serializeModel(model)}
 function editorIsDirty(){return model!=null&&lastSavedSerialized!=null&&serialize()!==lastSavedSerialized}
+function setupAudio(name){
+ cueAudioSrc=name;
+ const bar=document.getElementById("audio-bar");
+ if(!cueAudio){
+  cueAudio=document.createElement("audio");cueAudio.id="cue-audio";cueAudio.controls=true;cueAudio.preload="none";
+  cueAudio.addEventListener("timeupdate",()=>{if(cueStopAt&&cueAudio.currentTime>=cueStopAt){cueAudio.pause();cueStopAt=0}});
+  const cap=document.createElement("span");cap.textContent="Cue audio:";
+  bar.append(cap,cueAudio);
+ }
+ cueAudio.src="https://whispermedia.local/"+encodeURIComponent(name);
+ bar.hidden=false;
+}
+function playCueAt(cue){
+ if(!cueAudio||cue.t0==null)return;
+ cueAudio.currentTime=cue.t0/1000;cueStopAt=cue.t1/1000;
+ const p=cueAudio.play();if(p&&p.catch)p.catch(()=>announce("Audio playback is not available for this file"));
+}
 function segmentOp(op,index){
  if(!model)return;const cue=model.cues[index];if(!cue)return;
+ if(op==="play"){playCueAt(cue);return}
  if(op==="empty"){
   const n=withUndo(()=>{
    let t0=cue.t0,t1=cue.t1;
@@ -890,10 +930,11 @@ function receive(m){
   if(!glossaryDirty){const incoming=m.slice(9);if(incoming&&incoming!==glossaryField.value){glossaryField.value=incoming;glossaryHint.textContent="Glossary loaded from the saved file."}}
   return;
  }
- if(m.startsWith("STATUS\n")){notice=m.slice(7);savedOnce=true;document.getElementById("cancel").textContent="Close";lastSavedSerialized=serialize();updateStatus();return}
+ if(m.startsWith("STATUS\n")){notice=m.slice(7);savedOnce=true;document.getElementById("cancel").textContent="Close";lastSavedSerialized=serialize();if(notice.startsWith("Saved copy: "))lastCopyPath=notice.slice(12);else if(notice.startsWith("Saved refined copy: "))lastCopyPath=notice.slice(20);updateStatus();return}
  if(m==="QUERY_CLOSE"){post("CLOSE_OK\n"+((model&&editorIsDirty())?1:0));return}
- if(m.startsWith("FLAGS\n")){const p=m.slice(6).split(",");const saveBtn=document.getElementById("save"),repBtn=document.getElementById("save-replace");if(p[0]==="0"){saveBtn.disabled=true;saveBtn.title="No refined-copy destination was provided"}if(p[1]==="0"){repBtn.disabled=true;repBtn.title="No original file is available to replace"}return}
+ if(m.startsWith("FLAGS\n")){const p=m.slice(6).split(",");const saveBtn=document.getElementById("save"),repBtn=document.getElementById("save-replace");if(p[0]==="0"){saveBtn.disabled=true;saveBtn.title="No copy destination was provided"}if(p[1]==="0"){repBtn.disabled=true;repBtn.title="No original file is available to replace"}return}
  if(m.startsWith("TERMINOLOGY\n")){terminologyRows=m.slice(12).split("\n").filter(Boolean).map(line=>{const f=line.split("\t");return{current:f[0]||"",replacement:f[1]||"",occurrences:f[2]||"1",matchType:f[3]||"",audioStatus:f[4]||"Not checked"}}).filter(r=>r.current&&r.replacement);renderTerminology();return}
+ if(m.startsWith("AUDIO\n")){setupAudio(m.slice(6));return}
  if(m.startsWith("SILENCE_POINTS\n")){silentPoints=m.slice(15).split(",").map(v=>parseInt(v,10)).filter(v=>Number.isFinite(v));return}
  if(!m.startsWith("LOAD\n"))return;
  try{
@@ -901,10 +942,10 @@ function receive(m){
   const f=m.slice(5,p).toLowerCase();if(!["srt","vtt","txt"].includes(f))throw Error("Unsupported subtitle format.");
   initialSource=m.slice(p+1);initialFormat=f;
   model=parse(initialSource,f);notice="";selectedIds.clear();undoStack=[];redoStack=[];aiPending=null;nextCueId=model.cues.reduce((mx,c)=>Math.max(mx,c.id),0)+1;
-  lastSavedSerialized=serializeModel(model);lastTypeSnapAt=0;lastTypeField=-1;
+  lastSavedSerialized=serializeModel(model);lastTypeSnapAt=0;lastTypeField=-1;lastCopyPath=null;if(cueAudio){cueAudio.pause();cueStopAt=0}
   terminologyRows=[];silentPoints=[];savedOnce=false;document.getElementById("cancel").textContent="Cancel";renderTerminology();
   findField.value="";replaceField.value="";tools.open=false;glossaryDirty=false;
-  info.textContent="Editing "+f.toUpperCase()+" · “Save refined copy” writes a .refined sibling file; “Replace original” overwrites the source. Cue numbers and timings are protected unless a Toolbox structure operation rewrites them.";
+  info.textContent="Editing "+f.toUpperCase()+" · “Save a copy” writes a .refined sibling file (after the first save, Ctrl+S updates that same copy); “Overwrite original” overwrites the source. Cue numbers and timings are protected unless a Toolbox structure operation rewrites them.";
   render();
   bridgePost("GLOSSARY_REQUEST");
  }catch(e){showError(e.message||String(e));status.textContent="Could not load transcript"}
@@ -914,12 +955,13 @@ function saveWithMode(mode){
  const out=serialize();if(!out.trim()){showError("The transcript is empty. Nothing was saved.");return}
  const empties=model.cues.filter(c=>!c.text.trim()).length;
  if(empties)announce("Saving with "+empties+" empty segment"+(empties===1?"":"s")+" — they will be blank in the file");
- post((model.structureDirty?"SAVE_STRUCTURE\n":"SAVE\n")+mode+"\n"+out);
+ const modeLine=(mode==="copy"&&lastCopyPath)?("copy-update\n"+lastCopyPath):mode;
+ post((model.structureDirty?"SAVE_STRUCTURE\n":"SAVE\n")+modeLine+"\n"+out);
 }
 document.getElementById("save").addEventListener("click",()=>saveWithMode("copy"));
 document.getElementById("save-replace").addEventListener("click",()=>{
  if(!model)return;
- if(!confirm("Replace the original file with your edited version?\nThis overwrites the source transcript. Use “Save refined copy” if you want to keep the original."))return;
+ if(!confirm("Replace the original file with your edited version?\nThis overwrites the source transcript. Use “Save a copy” if you want to keep the original."))return;
  saveWithMode("replace");
 });
 document.getElementById("reset").addEventListener("click",reset);

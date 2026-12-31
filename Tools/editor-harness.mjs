@@ -128,7 +128,7 @@ eq('timings: cue1 clamped to next start', model.cues[0].t1, 2500);
 eq('timings: cue2 extended to next start (cap)', model.cues[1].t1, 3000);
 eq('timings: cue6 zero extended to cap (next start)', model.cues[5].t1, 11500);
 const after = C.analyzeTimings(model.cues, 'srt');
-check('timings: only unfixable short-stuck remain', after.length === 2 && after.every(f => f.kind === 'short-stuck'), JSON.stringify(after));
+check('timings: only unfixable findings remain (short-stuck/long)', after.every(f => f.kind === 'short-stuck' || f.kind === 'long') && after.length >= 2, JSON.stringify(after));
 
 /* ---------- auto-split ---------- */
 const m2 = C.parse(SRT, 'srt');
@@ -287,6 +287,32 @@ check('F23: translate consent text present', html.includes('sends the selected t
 check('F31: glossary flush wiring present', html.includes('pagehide') && html.includes('flushGlossarySave'));
 check('F08: QUERY_CLOSE handshake present', html.includes('QUERY_CLOSE') && html.includes('CLOSE_OK'));
 check('F18: header undo/redo buttons present', html.includes('id="undo-top"') && html.includes('id="redo-top"'));
+
+
+/* ---------- UI/UX round (labels, card timings, copy-update, cue audio) ---------- */
+check('UX: plainer save labels', html.includes('>Save a copy</button>') && html.includes('>Overwrite original</button>') && !html.includes('>Save refined copy</button>'));
+check('UX: reset lives in the toolbox, not the header', html.indexOf('id="reset"') > html.indexOf('id="tools"'));
+const fastCues = [
+  { t0: 0, t1: 1000, text: 'This is a very long sentence that reads far too quickly indeed' },
+  { t0: 2000, t1: 9000, text: 'This second line is quite long and will need splitting for sure, yes indeed, absolutely it will' },
+  { t0: 10000, t1: 13000, text: 'Short one.' },
+];
+const fastKinds = C.analyzeTimings(fastCues, 'srt').map(f => f.kind);
+check('UX: analyzeTimings flags fast-reading cue', fastKinds.includes('fast'), fastKinds.join(','));
+check('UX: analyzeTimings flags too-long cue', fastKinds.includes('long'), fastKinds.join(','));
+check('UX: copy-update protocol present', html.includes('copy-update') && html.includes('lastCopyPath'));
+check('UX: side-panel toolbox CSS present', html.includes('#tools[open]{position:fixed'));
+check('UX: cue buttons faintly visible', html.includes('button[data-op]{opacity:.5'));
+loadViaBridge('srt', '1\n00:00:01,000 --> 00:00:03,000\nHello brave world\n\n2\n00:00:04,000 --> 00:00:06,000\nSecond cue here\n');
+{
+  const frag = byId.get('content').children[0];
+  const head = frag.children[0].children[0];
+  const lab = head.children[2];
+  check('UX: card shows timing range', lab.textContent.includes('00:00:01,000') && lab.textContent.includes('→'), lab.textContent);
+  check('UX: card shows duration and cps', /2\.0s/.test(lab.textContent) && /cps/.test(lab.textContent), lab.textContent);
+}
+for (const h of webviewHandlers) h({ data: 'AUDIO\nmy recording (final).wav' });
+check('UX: audio bar appears with virtual-host source', byId.get('audio-bar').hidden === false && byId.get('audio-bar').children.some(el => (el.src || '').startsWith('https://whispermedia.local/my%20recording')));
 
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

@@ -10,9 +10,10 @@ struct TranscriptEditorRequest
     std::string initialText;
     WhisperDesktop::Refinement::Format format = WhisperDesktop::Refinement::Format::Srt;
     std::wstring sourcePath;          // "Replace original" target; empty disables that button
-    std::wstring refinedCopyPath;     // "Save refined copy" target; empty disables that button
+    std::wstring refinedCopyPath;     // "Save a copy" target; empty disables that button
     std::wstring terminologyPayload;  // TSV lines for the Toolbox Terminology section; may be empty
     std::wstring silencePayload;      // comma-separated quiet-moment timestamps (ms); may be empty
+    std::wstring audioPath;           // optional media file for in-editor cue playback (virtual-host mapped); empty disables it
 };
 
 struct TranscriptEditorResult

@@ -35,6 +35,9 @@ namespace
         std::wstring flagsMessage;
         std::wstring terminologyMessage;
         std::wstring silenceMessage;
+        std::wstring audioFolder;
+        std::wstring audioFileName;
+        bool audioReady = false;
     };
 
     std::wstring ToWide(const std::string& text)
@@ -226,6 +229,9 @@ namespace
         std::wstring flagsMessage;
         std::wstring terminologyMessage;
         std::wstring silenceMessage;
+        std::wstring audioPath_;
+        std::wstring audioFolder_;
+        std::wstring audioFileName_;
         std::shared_ptr<WebViewSession> session;
 
         void StartWebView()
@@ -243,6 +249,8 @@ namespace
             session->flagsMessage = flagsMessage;
             session->terminologyMessage = terminologyMessage;
             session->silenceMessage = silenceMessage;
+            session->audioFolder = audioFolder_;
+            session->audioFileName = audioFileName_;
             const auto folder = UserDataFolder();
             if (folder.empty())
             {
@@ -261,6 +269,12 @@ namespace
                         {
                             PostText(s, WM_TRANSCRIPT_ERROR, L"Microsoft Edge WebView2 Runtime could not be initialized. Install or update the Microsoft Edge WebView2 Runtime, then retry.");
                             return S_OK;
+                        }
+                        if (!s->audioFolder.empty())
+                        {
+                            ComPtr<ICoreWebView2Environment3> env3;
+                            if (SUCCEEDED(env->QueryInterface(IID_PPV_ARGS(&env3))) && env3)
+                                s->audioReady = SUCCEEDED(env3->SetVirtualHostNameToFolderMapping(L"whispermedia.local", s->audioFolder.c_str(), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW, nullptr));
                         }
                         return env->CreateCoreWebView2Controller(s->hwnd,
                             Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
@@ -334,6 +348,7 @@ namespace
                                                     if (!cur->flagsMessage.empty()) cur->webView->PostWebMessageAsString(cur->flagsMessage.c_str());
                                                     if (!cur->terminologyMessage.empty()) cur->webView->PostWebMessageAsString(cur->terminologyMessage.c_str());
                                                     if (!cur->silenceMessage.empty()) cur->webView->PostWebMessageAsString(cur->silenceMessage.c_str());
+                                                    if (cur->audioReady) cur->webView->PostWebMessageAsString((L"AUDIO\n" + cur->audioFileName).c_str());
                                                 }
                                                 return S_OK;
                                             }).Get(), &st->navigationToken);
@@ -374,6 +389,15 @@ namespace
             : baseline(request.initialText), format(request.format),
               copyDest(request.refinedCopyPath), replaceDest(request.sourcePath)
         {
+            audioPath_ = request.audioPath;
+            {
+                const size_t slash = audioPath_.find_last_of(L"\\/");
+                if (slash != std::wstring::npos && slash + 1 < audioPath_.size())
+                {
+                    audioFolder_ = audioPath_.substr(0, slash);
+                    audioFileName_ = audioPath_.substr(slash + 1);
+                }
+            }
             if (!request.terminologyPayload.empty())
                 terminologyMessage = L"TERMINOLOGY\n" + request.terminologyPayload;
             if (!request.silencePayload.empty())
@@ -452,6 +476,7 @@ namespace
             // Payload: "copy\n<content>" or "replace\n<content>".
             bool replace = false;
             std::wstring content = *message;
+            std::wstring updatePath;
             const size_t nl = content.find(L'\n');
             if (nl != std::wstring::npos)
             {
@@ -460,6 +485,16 @@ namespace
                 {
                     replace = mode == L"replace";
                     content = content.substr(nl + 1);
+                }
+                else if (mode == L"copy-update")
+                {
+                    content = content.substr(nl + 1);
+                    const size_t nl2 = content.find(L'\n');
+                    if (nl2 != std::wstring::npos)
+                    {
+                        updatePath = content.substr(0, nl2);
+                        content = content.substr(nl2 + 1);
+                    }
                 }
             }
             const std::string candidate = ToUtf8(content);
@@ -488,16 +523,33 @@ namespace
             if (destination.empty())
             {
                 MessageBoxW(replace
-                    ? L"There is no original file to replace."
-                    : L"No refined-copy destination was provided.", L"Transcript editor", MB_OK | MB_ICONWARNING);
+                    ? L"There is no original file to overwrite."
+                    : L"No copy destination was provided.", L"Transcript editor", MB_OK | MB_ICONWARNING);
                 return 0;
             }
             bool written = false;
             std::wstring writtenTo;
+            // Ctrl+S after a first save updates that same copy (UX round): only an
+            // existing path inside the refined-copy folder itself may be rewritten.
+            bool useUpdate = false;
+            if (!replace && !updatePath.empty())
+            {
+                const auto parentOf = [](const std::wstring& p) {
+                    const size_t slash = p.find_last_of(L"\\/");
+                    return slash == std::wstring::npos ? std::wstring() : p.substr(0, slash);
+                };
+                useUpdate = parentOf(updatePath) == parentOf(copyDest) &&
+                    GetFileAttributesW(updatePath.c_str()) != INVALID_FILE_ATTRIBUTES;
+            }
             if (replace)
             {
                 written = WriteAtomicReplace(destination, candidate);
                 if (written) writtenTo = destination;
+            }
+            else if (useUpdate)
+            {
+                written = WriteAtomicReplace(updatePath, candidate);
+                if (written) writtenTo = updatePath;
             }
             else
                 written = WriteAtomicUnused(destination, candidate, writtenTo);
@@ -513,7 +565,7 @@ namespace
             if (session && session->webView && !session->closing)
             {
                 const std::wstring status = L"STATUS\nSaved " +
-                    std::wstring(replace ? L"original file: " : L"refined copy: ") + writtenTo;
+                    std::wstring(replace ? L"original file: " : L"copy: ") + writtenTo;
                 session->webView->PostWebMessageAsString(status.c_str());
             }
             return 0; // stay open: the status line confirms the save
