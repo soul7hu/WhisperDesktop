@@ -354,11 +354,16 @@ namespace
                                     st->navigationRegistered = true;
                                     // Cue audio (UI/UX round): map the media folder to a
                                     // virtual host so the page can play cue spans via
-                                    // <audio>. SetVirtualHostNameToFolderMapping lives on
-                                    // ICoreWebView2 (not the environment); AUDIO is posted
-                                    // to the page on NavigationCompleted when this succeeds.
+                                    // <audio>. SetVirtualHostNameToFolderMapping is declared
+                                    // on ICoreWebView2_3 (not the base ICoreWebView2, and not
+                                    // on the environment), so QI first; AUDIO is posted to
+                                    // the page on NavigationCompleted when this succeeds.
                                     if (!st->audioFolder.empty())
-                                        st->audioReady = SUCCEEDED(st->webView->SetVirtualHostNameToFolderMapping(L"whispermedia.local", st->audioFolder.c_str(), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW));
+                                    {
+                                        ComPtr<ICoreWebView2_3> webView3;
+                                        if (SUCCEEDED(st->webView->QueryInterface(IID_PPV_ARGS(&webView3))) && webView3)
+                                            st->audioReady = SUCCEEDED(webView3->SetVirtualHostNameToFolderMapping(L"whispermedia.local", st->audioFolder.c_str(), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW));
+                                    }
                                     return st->webView->NavigateToString(st->html.c_str());
                                 }).Get());
                     }).Get());
