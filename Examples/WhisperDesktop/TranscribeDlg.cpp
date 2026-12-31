@@ -991,6 +991,27 @@ namespace
 		return true;
 	}
 
+	static std::string utf8FromWide( const CString& value )
+	{
+		const int length = value.GetLength();
+		if( !length ) return std::string();
+		const int needed = WideCharToMultiByte( CP_UTF8, 0, value, length, nullptr, 0, nullptr, nullptr );
+		if( needed <= 0 ) return std::string();
+		std::string out( (size_t)needed, '\0' );
+		WideCharToMultiByte( CP_UTF8, 0, value, length, out.data(), needed, nullptr, nullptr );
+		return out;
+	}
+
+	static std::wstring wideFromUtf8( const std::string& value )
+	{
+		if( value.empty() ) return std::wstring();
+		const int needed = MultiByteToWideChar( CP_UTF8, 0, value.data(), (int)value.size(), nullptr, 0 );
+		if( needed <= 0 ) return std::wstring();
+		std::wstring out( (size_t)needed, L'\0' );
+		MultiByteToWideChar( CP_UTF8, 0, value.data(), (int)value.size(), out.data(), needed );
+		return out;
+	}
+
 	static std::string tsvField( const std::string& value )
 	{
 		std::string out = value;
@@ -1259,8 +1280,6 @@ void TranscribeDlg::openPostEditor( const CString& path, const CString& audioHin
 		for( size_t i = 0; i < reviewRows.size(); ++i )
 		{
 			const RefinementReviewRow& row = reviewRows[i];
-			const CStringA matchType = CW2A( row.matchType, CP_UTF8 );
-			const CStringA audioStatusText = CW2A( row.audioStatus, CP_UTF8 );
 			if( i != 0 ) terminologyPayload += '\n';
 			terminologyPayload += tsvField( row.current );
 			terminologyPayload += '\t';
@@ -1268,9 +1287,9 @@ void TranscribeDlg::openPostEditor( const CString& path, const CString& audioHin
 			terminologyPayload += '\t';
 			terminologyPayload += std::to_string( row.occurrences );
 			terminologyPayload += '\t';
-			terminologyPayload += tsvField( matchType.GetString() );
+			terminologyPayload += tsvField( utf8FromWide( row.matchType ) );
 			terminologyPayload += '\t';
-			terminologyPayload += tsvField( audioStatusText.GetString() );
+			terminologyPayload += tsvField( utf8FromWide( row.audioStatus ) );
 		}
 
 		std::string silencePayload = computeSilenceCutPoints( audio );
@@ -1297,8 +1316,8 @@ void TranscribeDlg::openPostEditor( const CString& path, const CString& audioHin
 		request.sourcePath = std::wstring( (LPCWSTR)path, (size_t)path.GetLength() );
 		const CString refined = path.Left( path.GetLength() - 4 ) + L".refined" + path.Right( 4 );
 		request.refinedCopyPath = std::wstring( (LPCWSTR)refined, (size_t)refined.GetLength() );
-		request.terminologyPayload = (LPCWSTR)CA2W( terminologyPayload.c_str(), CP_UTF8 );
-		request.silencePayload = (LPCWSTR)CA2W( silencePayload.c_str(), CP_UTF8 );
+		request.terminologyPayload = wideFromUtf8( terminologyPayload );
+		request.silencePayload = wideFromUtf8( silencePayload );
 
 		TranscriptEditorResult editorResult;
 		const HRESULT editorHr = showTranscriptEditor( m_hWnd, request, editorResult );
