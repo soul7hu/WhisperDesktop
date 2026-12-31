@@ -36,6 +36,7 @@ public:
 	static constexpr UINT WM_DEVICE_PROBE = WM_APP + 3;
 	static constexpr UINT WM_QUEUE_ADVANCE = WM_APP + 4;
 	static constexpr UINT WM_QUEUE_ROW_ACTION = WM_APP + 5;
+	static constexpr UINT WM_CUDA_PROBE = WM_APP + 6;
 
 	explicit TranscribeDlg( AppState& app );
 	~TranscribeDlg();
@@ -71,6 +72,7 @@ public:
 		MESSAGE_HANDLER( WM_CALLBACK_STATUS, onCallbackStatus )
 		MESSAGE_HANDLER( WM_CALLBACK_STAGE, onCallbackStage )
 		MESSAGE_HANDLER( WM_DEVICE_PROBE, onDeviceProbeComplete )
+		MESSAGE_HANDLER( WM_CUDA_PROBE, onCudaProbeComplete )
 		MESSAGE_HANDLER( WM_QUEUE_ADVANCE, onQueueAdvance )
 		MESSAGE_HANDLER( WM_DRAWITEM, onQueueDrawItem )
 		MESSAGE_HANDLER( WM_QUEUE_ROW_ACTION, onQueueRowAction )
@@ -136,6 +138,23 @@ private:
 	bool transcribeDeviceProbeComplete = false;
 	bool transcribeDeviceProbeConfirmed = false;
 	CString transcribeDeviceProbeExecutable;
+	// CUDA readiness (binary locator + resolver scan: recursive DLL scan,
+	// SHA-256 of large DLLs, driver enumeration) runs on this worker so
+	// selecting a CUDA engine cannot freeze the UI thread.
+	struct CudaProbeResult
+	{
+		uint64_t generation = 0;
+		bool available = false;
+		CString reason;
+	};
+	std::thread cudaProbeWorker;
+	std::atomic<bool> cudaProbeRunning{ false };
+	uint64_t cudaProbeGeneration = 0;
+	bool cudaProbeComplete = false;
+	bool cudaProbeConfirmed = false;
+	CString cudaProbeReason;
+	WhisperDesktop::EngineChoice cudaProbeChoice = WhisperDesktop::EngineChoice::Legacy;
+	WhisperDesktop::ModelFormat cudaProbeFormat = WhisperDesktop::ModelFormat::Unknown;
 	// UI-thread close request state. A status message can arrive inside the close confirmation dialog.
 	bool closeWhenDone = false;
 	bool closePromptActive = false;
@@ -221,6 +240,8 @@ private:
 		void invalidateTranscribeDeviceProbe() noexcept;
 		void cancelTranscribeDeviceProbe() noexcept;
 		LRESULT onDeviceProbeComplete( UINT, WPARAM generation, LPARAM confirmed, BOOL& handled );
+		void scheduleCudaProbe( bool gguf );
+		LRESULT onCudaProbeComplete( UINT, WPARAM, LPARAM lParam, BOOL& handled );
 		LRESULT onDeviceProbeDestroy( UINT, WPARAM, LPARAM, BOOL& handled );
 		void updateEngineSelectionControls();
 		bool selectedVulkanUsesGguf() const;

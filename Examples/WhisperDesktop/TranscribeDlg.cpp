@@ -936,7 +936,8 @@ static bool findVulkanEngine( CString& exePath, bool gguf = false, CString* veri
 	return found;
 }
 
-static bool findCudaEngine( CString& exePath, CString* verificationReason, AppState& state )
+static bool findCudaEngine( CString& exePath, CString* verificationReason,
+	const CString& engineRoot, const CString& configuredRoot )
 {
 	if( verificationReason != nullptr ) verificationReason->Empty();
 	CString directory;
@@ -944,7 +945,7 @@ static bool findCudaEngine( CString& exePath, CString* verificationReason, AppSt
 	std::wstring resolvedPath, reason;
 	const bool found = WhisperDesktop::WindowsEngineBinaryLocator::findInDirectories(
 		std::wstring( directory.GetString(), static_cast<std::size_t>( directory.GetLength() ) ),
-		std::wstring( (LPCWSTR)state.stringLoad( L"whisperCppCudaEngineRoot" ) ),
+		std::wstring( (LPCWSTR)engineRoot ),
 		WhisperDesktop::EngineBackend::EngineFamily::WhisperCpp,
 		WhisperDesktop::EngineBackend::ComputeBackend::Cuda,
 		WhisperDesktop::EngineBackend::TargetPlatform::Windows, resolvedPath, reason );
@@ -954,7 +955,6 @@ static bool findCudaEngine( CString& exePath, CString* verificationReason, AppSt
 		return false;
 	}
 	WhisperDesktop::CudaRuntimeResolver::Result runtime;
-	const CString configuredRoot = state.stringLoad( L"cudaToolkitRoot" );
 	const std::wstring runtimeRoot( configuredRoot.GetString(), static_cast<std::size_t>( configuredRoot.GetLength() ) );
 	if( !WhisperDesktop::CudaRuntimeResolver::scan( resolvedPath, runtimeRoot,
 		WhisperDesktop::CudaRuntimeResolver::parentDirectory( resolvedPath ), true, runtime ) )
@@ -967,7 +967,8 @@ static bool findCudaEngine( CString& exePath, CString* verificationReason, AppSt
 	return true;
 }
 
-static bool findTranscribeCudaEngine( CString& exePath, CString* verificationReason, AppState& state )
+static bool findTranscribeCudaEngine( CString& exePath, CString* verificationReason,
+	const CString& engineRoot, const CString& configuredRoot )
 {
 	if( verificationReason != nullptr ) verificationReason->Empty();
 	CString directory;
@@ -976,7 +977,7 @@ static bool findTranscribeCudaEngine( CString& exePath, CString* verificationRea
 	std::wstring locatorReason;
 	if( !WhisperDesktop::WindowsEngineBinaryLocator::findInDirectories(
 		std::wstring( (LPCWSTR)directory, static_cast<std::size_t>( directory.GetLength() ) ),
-		std::wstring( (LPCWSTR)state.stringLoad( L"transcribeCppCudaEngineRoot" ) ),
+		std::wstring( (LPCWSTR)engineRoot ),
 		WhisperDesktop::EngineBackend::EngineFamily::TranscribeCpp,
 		WhisperDesktop::EngineBackend::ComputeBackend::Cuda,
 		WhisperDesktop::EngineBackend::TargetPlatform::Windows, resolvedPath, locatorReason ) )
@@ -984,7 +985,6 @@ static bool findTranscribeCudaEngine( CString& exePath, CString* verificationRea
 		if( verificationReason != nullptr ) *verificationReason = locatorReason.c_str();
 		return false;
 	}
-	CString configuredRoot = state.stringLoad( L"cudaToolkitRoot" );
 	std::wstring runtimeRoot( configuredRoot.GetString(), static_cast<std::size_t>( configuredRoot.GetLength() ) );
 	WhisperDesktop::CudaRuntimeResolver::Result runtime;
 	if( !WhisperDesktop::CudaRuntimeResolver::scan( resolvedPath, runtimeRoot,
@@ -1610,15 +1610,25 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, 
 			}
 			if( probeCuda )
 			{
-				CString executable, verificationReason;
-					engineReadinessProbeAvailable = gguf
-						? findTranscribeCudaEngine( executable, &verificationReason, appState )
-						: findCudaEngine( executable, &verificationReason, appState );
-				if( !engineReadinessProbeAvailable )
-					engineReadinessProbeReason = verificationReason.IsEmpty()
-						? ( gguf ? L"Select an external folder containing transcribe-cli.exe and its authenticated cuda-backend.manifest; CUDA runtime readiness is not yet verified."
-							: L"Select an external folder containing whisper-cli.exe and its authenticated cuda-backend.manifest; CUDA runtime readiness is not yet verified." )
-						: (LPCTSTR)verificationReason;
+				// Locator + resolver scan (recursive DLL scan, SHA-256 of
+				// large DLLs, driver enumeration) is far too slow for the
+				// UI thread; run it on a worker like the Vulkan device probe.
+				const bool keyMatches = cudaProbeChoice == choice && cudaProbeFormat == modelFormat;
+				if( !keyMatches )
+				{
+					cudaProbeChoice = choice;
+					cudaProbeFormat = modelFormat;
+					cudaProbeComplete = false;
+					cudaProbeConfirmed = false;
+					cudaProbeReason.Empty();
+					++cudaProbeGeneration;
+				}
+				if( !cudaProbeComplete && !cudaProbeRunning.load( std::memory_order_acquire ) )
+					scheduleCudaProbe( gguf );
+				engineReadinessProbeAvailable = cudaProbeComplete && cudaProbeConfirmed;
+				engineReadinessProbeReason = cudaProbeComplete
+					? (LPCTSTR)cudaProbeReason
+					: L"Checking CUDA runtime, driver and GPU device asynchronously...";
 				invalidateTranscribeDeviceProbe();
 			}
 			else if( probeVulkan )
@@ -1823,12 +1833,18 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 	}
 	else if( plan.fallback == WhisperDesktop::EngineFallback::EngineUnavailable )
 	{
-		status = L"Not ready: ";
-		status += detail.IsEmpty()
-				? ( choice == WhisperDesktop::EngineChoice::WhisperCppCuda || choice == WhisperDesktop::EngineChoice::TranscribeCppCuda )
-					? L"The matching CUDA executable is missing or failed integrity verification."
-					: L"The matching Vulkan executable is missing or failed integrity verification."
-			: (LPCTSTR)detail;
+		if( ( choice == WhisperDesktop::EngineChoice::WhisperCppCuda || choice == WhisperDesktop::EngineChoice::TranscribeCppCuda ) &&
+			!cudaProbeComplete )
+			status = L"Checking CUDA runtime, driver and GPU device asynchronously...";
+		else
+		{
+			status = L"Not ready: ";
+			status += detail.IsEmpty()
+					? ( choice == WhisperDesktop::EngineChoice::WhisperCppCuda || choice == WhisperDesktop::EngineChoice::TranscribeCppCuda )
+						? L"The matching CUDA executable is missing or failed integrity verification."
+						: L"The matching Vulkan executable is missing or failed integrity verification."
+				: (LPCTSTR)detail;
+		}
 	}
 	else if( plan.fallback == WhisperDesktop::EngineFallback::OutputRequired )
 			status = L"Not ready: the selected external engine requires a transcript output file. Choose a file output format.";
@@ -1840,6 +1856,97 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 		status += CA2W( WhisperDesktop::engineFallbackReason( plan.fallback ), CP_UTF8 );
 	}
 	engineReadiness.SetWindowText( status );
+}
+
+void TranscribeDlg::scheduleCudaProbe( bool gguf )
+{
+	if( cudaProbeWorker.joinable() )
+	{
+		if( cudaProbeRunning.load( std::memory_order_acquire ) )
+			return;
+		cudaProbeWorker.join();
+	}
+	const uint64_t generation = cudaProbeGeneration;
+	const HWND target = m_hWnd;
+	// Snapshot the configured roots on the UI thread so the worker never
+	// touches AppState/registry state concurrently with the dialog.
+	const CString engineRoot = appState.stringLoad( gguf
+		? L"transcribeCppCudaEngineRoot" : L"whisperCppCudaEngineRoot" );
+	const CString toolkitRoot = appState.stringLoad( L"cudaToolkitRoot" );
+	cudaProbeRunning.store( true, std::memory_order_release );
+	try
+	{
+		cudaProbeWorker = std::thread(
+			[this, target, generation, gguf, engineRoot, toolkitRoot]()
+			{
+				CudaProbeResult* result = new (std::nothrow) CudaProbeResult;
+				if( result != nullptr )
+				{
+					result->generation = generation;
+					try
+					{
+						CString executable, verificationReason;
+						result->available = gguf
+							? findTranscribeCudaEngine( executable, &verificationReason, engineRoot, toolkitRoot )
+							: findCudaEngine( executable, &verificationReason, engineRoot, toolkitRoot );
+						result->reason = verificationReason.IsEmpty()
+							? ( gguf
+								? L"Select an external folder containing transcribe-cli.exe and its authenticated cuda-backend.manifest; CUDA runtime readiness is not yet verified."
+								: L"Select an external folder containing whisper-cli.exe and its authenticated cuda-backend.manifest; CUDA runtime readiness is not yet verified." )
+							: (LPCTSTR)verificationReason;
+					}
+					catch( ... )
+					{
+						result->available = false;
+						result->reason = L"CUDA runtime verification failed unexpectedly.";
+					}
+				}
+				cudaProbeRunning.store( false, std::memory_order_release );
+				if( !::PostMessageW( target, WM_CUDA_PROBE, 0, reinterpret_cast<LPARAM>( result ) ) )
+					delete result;
+			} );
+	}
+	catch( ... )
+	{
+		cudaProbeRunning.store( false, std::memory_order_release );
+		cudaProbeComplete = true;
+		cudaProbeConfirmed = false;
+		cudaProbeReason = L"CUDA runtime verification could not start.";
+	}
+}
+
+LRESULT TranscribeDlg::onCudaProbeComplete( UINT, WPARAM, LPARAM lParam, BOOL& handled )
+{
+	handled = TRUE;
+	std::unique_ptr<CudaProbeResult> result( reinterpret_cast<CudaProbeResult*>( lParam ) );
+	if( cudaProbeWorker.joinable() && !cudaProbeRunning.load( std::memory_order_acquire ) )
+		cudaProbeWorker.join();
+	const bool currentSelectionMatches = cudaProbeChoice == selectedEngineChoice() &&
+		cudaProbeFormat == inspectWhisperModelFormat( appState.source.path );
+	if( result == nullptr )
+	{
+		cudaProbeComplete = true;
+		cudaProbeConfirmed = false;
+		cudaProbeReason = L"CUDA runtime verification could not start.";
+		if( currentSelectionMatches )
+		{
+			engineReadinessProbeAvailable = false;
+			engineReadinessProbeReason = cudaProbeReason;
+		}
+	}
+	else if( result->generation == cudaProbeGeneration )
+	{
+		cudaProbeComplete = true;
+		cudaProbeConfirmed = result->available;
+		cudaProbeReason = result->reason;
+		if( currentSelectionMatches )
+		{
+			engineReadinessProbeAvailable = result->available;
+			engineReadinessProbeReason = result->reason;
+		}
+	}
+	updateEngineReadiness();
+	return 0;
 }
 
 void TranscribeDlg::scheduleTranscribeDeviceProbe( const CString& executable )
@@ -1949,6 +2056,9 @@ LRESULT TranscribeDlg::onDeviceProbeDestroy( UINT, WPARAM, LPARAM, BOOL& handled
 	}
 	// WM_DESTROY runs while the dialog object and its HWND are still valid.
 	// Cancel the bounded child and join before the dialog can be torn down.
+	++cudaProbeGeneration;
+	if( cudaProbeWorker.joinable() )
+		cudaProbeWorker.join();
 	cancelTranscribeDeviceProbe();
 	return 0;
 }
@@ -2014,8 +2124,24 @@ void TranscribeDlg::onVulkanOptions()
 	const auto choice = selectedEngineChoice();
 	const bool cuda = choice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
 		choice == WhisperDesktop::EngineChoice::TranscribeCppCuda;
+	const CString oldToolkitRoot = appState.stringLoad( L"cudaToolkitRoot" );
+	const CString oldEngineRoot = cuda
+		? appState.stringLoad( choice == WhisperDesktop::EngineChoice::TranscribeCppCuda
+			? L"transcribeCppCudaEngineRoot" : L"whisperCppCudaEngineRoot" )
+		: CString{};
 	EngineBackendOptionsDlg dialog{ appState, selectedVulkanUsesGguf(), cuda };
 	dialog.DoModal( m_hWnd );
+	// If the folder settings changed, drop cached readiness (including the
+	// CUDA probe key) and re-check asynchronously.
+	if( cuda &&
+		( oldToolkitRoot != appState.stringLoad( L"cudaToolkitRoot" ) ||
+		oldEngineRoot != appState.stringLoad( choice == WhisperDesktop::EngineChoice::TranscribeCppCuda
+			? L"transcribeCppCudaEngineRoot" : L"whisperCppCudaEngineRoot" ) ) )
+	{
+		engineReadinessProbeValid = false;
+		cudaProbeChoice = WhisperDesktop::EngineChoice::Legacy;
+	}
+	updateEngineSelectionControls();
 }
 
 void TranscribeDlg::onCrispAsrOptions()
