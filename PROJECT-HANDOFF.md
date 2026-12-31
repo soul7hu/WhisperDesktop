@@ -1,3 +1,107 @@
+## ▶ AI AGENT PICKUP — READ THIS FIRST (written 2026-12-30, Patch 163 complete)
+
+**If you are a fresh AI agent (or the user) picking this project up cold, read this section, then `git log --oneline -15`, then the dated sections below. Everything needed to continue safely is here.**
+
+### 0. TL;DR state right now
+
+- **App:** WhisperDesktop — native **WTL/C++ Windows** desktop app (transcription via built-in whisper.cpp / CUDA / Vulkan / transcribe.cpp GGUF / CrispASR engines, Media Foundation audio, WebView2 transcript editor). Version `1.0.0.0`, portable ZIP (`WhisperDesktop-x64` artifact from the Build Examples workflow). **Rust and Tauri/Web rewrites are rejected by the user — never propose them again.**
+- **Branch:** all work happens on **`arena/fd66756b-whisperdesktop`** (this branch), branched from `5e38483` = tip of `test/reliability-patches`. Current tip `0c43dd2` (docs `[skip ci]`); validated code tip **`a9ae762`** (Reliability `52870490567` + Build `52870493919`, both success, 2026-12-30).
+- **⚠️ USER HOLD (2026-12-30):** the user is personally testing Patch 163 and wants it **stable before any merge** into `test/reliability-patches`. **Do not merge/push this branch into `test/reliability-patches` or `master` until the user explicitly says it is stable.** `test/reliability-patches` still stops at `5e38483`; patches 89–163 exist only here.
+- **Patches:** base `5e38483` already contains patches 01–87 applied + 88 committed. Patches **89–163** are *generator* patches replayed at CI time (see §2). `patches/expected-files.txt` = **238** files.
+
+### 1. Where things live
+
+| What | Where |
+|---|---|
+| Repo | `soul7hu/WhisperDesktop` (GitHub); sandbox clone at `/home/user/WhisperDesktop` |
+| Working branch | `arena/fd66756b-whisperdesktop` — **only branch you may commit/push to** in an Arena session |
+| Upstream tracks | `test/reliability-patches` (= `5e38483`, patches 01–88 committed) and `master` (older, `b90dbff`) — **do not touch until user approves merge** |
+| App sources | `Examples/WhisperDesktop/` (single big WTL app; `TranscribeDlg.cpp` alone is ~3,700 lines) |
+| Portable tests | `Tools/PortableTests/` (g++-compilable suites; 5 suites compiled in CI) |
+| Patch system | `patches/*.patch` (manifests for 89–163) + `scripts/generate_patch_from_worktree.py` |
+| CI | `.github/workflows/reliability-test.yml`, `.github/workflows/build.yml` |
+| Docs (read in this order) | this file (`PROJECT-HANDOFF.md`), `overhaul.md` (latest addendum on top), `TESTING-STATUS.md` |
+
+Sandbox gotchas: local git fetch refspec is narrow (only `master` + the arena branch) — use `git ls-remote` or explicit `git fetch origin <ref>:<ref>` for other refs. `/tmp` artifacts from prior sessions (`editor_test.mjs`, `venv-yaml`) are ephemeral; recreate if missing (Node 22 and Python are available; system pip is PEP-668-blocked — use `/tmp/venv-yaml` or `python3 -m venv`).
+
+### 2. The patch/replay system — understand this or you will break CI
+
+The branch tree is the *complete current source*, but CI additionally proves it is reproducible by **replaying** history onto the base commit:
+
+1. CI checks out base `080e7e1…`, applies a CR/EOF fix, applies `patches/01`–`87` (`Apply-Patch`), then committed `88`.
+2. For each patch **89–163**, the workflow runs `scripts/generate_patch_from_worktree.py --base-root <replayed tree> --target-root <branch checkout> --manifest-patch patches/NN-*.patch`. The manifest is just `diff --git a/<path> b/<path>` lines; the generator diffs base vs branch for exactly those paths and emits a real patch. CI `git apply --ignore-whitespace` it, then **SHA-256-compares** each replayed file against the branch file. Mismatch = failure.
+3. A later step zips exactly the 238 `expected-files.txt` paths (+ handoff docs) and verifies each is present and that no *unexpected* source extensions appear (`.cpp/.h/.manifest/.html`; repo-root `WhisperDesktop-fixer.html` is an excluded reference page).
+4. **Consequence for you:** any file you change that is part of the app must be listed in the *next* patch's manifest (e.g. Patch 164), and you must add a replay block in `reliability-test.yml` copied from the Patch 163 block (renumbered; exactly one copy must remain). New *source* files must also be added to `expected-files.txt` **and** the expected-count assertion in the workflow (currently 238 in two places — find them by grepping `238`). Docs-only changes (`*.md`) need no patch/manifest but must be in the workflow's `$handoffFiles` list if they should ship in the archive (`PROJECT-HANDOFF.md`, `overhaul.md`, `TESTING-STATUS.md` already are).
+
+### 3. How to make and validate a change (the only safe loop)
+
+1. Edit on the arena branch. Match each file's existing conventions (**tabs** in `TranscribeDlg.cpp/.h`; 4-space indent in `TranscriptEditor.cpp`; no BOM except `WhisperDesktop.rc` which is UTF-8-BOM; LF everywhere — see §6).
+2. Local checks as applicable:
+   - HTML/JS: extract first `<script>` → `node --check`; run both workflow bidi tests **verbatim** (copy them from `reliability-test.yml` "Validate embedded transcript editor JavaScript" step — do not just run `node --check`, CI failed on that once, Patch 162); run/extend the DOM-stubbed Node harness (was `/tmp/editor_test.mjs`, 77 cases).
+   - Patches: simulate locally — build a base dir from `HEAD` versions of the manifest paths (that *is* the previous post-patch tree), run the generator against your working tree, `git apply --ignore-whitespace` into the base copy, SHA-256-compare all paths. 7/7 must match.
+   - YAML: `python3 -c "import yaml; yaml.safe_load(open('.github/workflows/reliability-test.yml'))"` (venv at `/tmp/venv-yaml`).
+3. Commit (style: `feat(scope): … (Patch NNN)` / `fix(…): …` / `docs: record … [skip ci]`), push **only** to `arena/fd66756b-whisperdesktop`.
+4. CI does **not** auto-trigger on this branch. Dispatch both: `gh workflow run reliability-test.yml --ref arena/fd66756b-whisperdesktop` and same for `build.yml`. Each takes ~16 min. Watch with `gh run view <id>`; if a step fails and logs are empty, use Checks API annotations: `gh api repos/soul7hu/WhisperDesktop/check-runs/<id>/annotations`.
+5. When green, append dated sections to `TESTING-STATUS.md` + `PROJECT-HANDOFF.md` and a "Latest addendum" on top of `overhaul.md`; commit as `docs: … [skip ci]` and push. **The user explicitly wants docs updated as work proceeds — do not skip this.**
+
+### 4. Architecture map (files that matter)
+
+- `Examples/WhisperDesktop/TranscribeDlg.cpp/.h` — the main dialog (~3,700 lines): engine selection, queue (`SequentialJobQueue`), transcription callbacks, `onRefineOutput()` → `openPostEditor(path, audioHintPath)` (post-edit entry; hint mode = prompt-free after-transcription flow), completion hook in `onCallbackStatus` that auto-opens the editor. Dialog template `IDD_TRANSCRIBE_DIALOG` 470×560 in `WhisperDesktop.rc`; new control `IDC_AUTO_OPEN_EDITOR` (1125) persisted as registry `autoOpenEditor` (default **on**).
+- `Examples/WhisperDesktop/TranscriptEditor.h/.cpp` — WebView2 host. `showTranscriptEditor(owner, TranscriptEditorRequest, TranscriptEditorResult)` runs a modal dialog on a joined STA thread. **The host writes files**: `SAVE`/`SAVE_STRUCTURE` + mode line (`copy`/`replace`) → validate → atomic temp+`MoveFileEx` → `STATUS` message to page; dialog stays open after save. Copy mode never overwrites (`OutputPath.h` numbered suffixes, audit sidecar respected); replace mode overwrites the source. Posts `LOAD`, `FLAGS` (button enablement), `TERMINOLOGY`, `SILENCE_POINTS` after navigation. Glossary persists at `%LOCALAPPDATA%\WhisperDesktop\TranscriptEditorGlossary.txt`.
+- `Examples/WhisperDesktop/TranscriptEditor.html` — the editor page (Toolbox): Quick fix (timing review + auto-split), Offline polish (glossary), AI polish (clipboard presets + direct Google Translate), Find repeats, selection scoping, per-cue ops, undo snapshots, and the **preview system** (every bulk op previews with per-segment exclusion checkboxes before applying). Exposes `window.TranscriptEditorCore` for tests. **Invariant: `normalizePersianText` must remain a single self-contained line** (see §6).
+- `Examples/WhisperDesktop/TechnicalRefinement.h` — save validators: `sameSubtitleTiming` (exact structure equality — plain saves), `validRegeneratedTiming` (structure-op saves: parseable, end>begin, non-decreasing begins, sequential SRT numbers), `parseClock/parseTimeRange/cueTimeAt`, `stripRtlMarks/addRtlMarks`. **BOM + LF** — preserve.
+- `Examples/WhisperDesktop/AudioVerify.h` — `SpeechMap` (hop=160 samples=10 ms @16 kHz, `db` vector "kept for choosing cut points", `reliable` = percentile range ≥15 dB) + `analyseEnergy` (adaptive threshold). Source of silence points for auto-split.
+- `Examples/WhisperDesktop/Win11Chrome.h` — feature-detected Win11 chrome (DWM corners/Mica, uxtheme dark ordinal 135 — must be `MAKEINTRESOURCEA(135)`, never `W`). Native look only; no custom-drawn fake theme.
+- Engines/queue: `Engine*`, `TranscriptionJob*`, `QueueDropPolicy.h`, `SequentialJobQueue` in TranscribeDlg; built-in whisper.cpp is the bundled GPU path; CUDA/Vulkan/external variants are fail-closed (pending user's RTX 3050 Ti acceptance).
+
+### 5. Editor bridge protocol (page ↔ host, plain text messages)
+
+- Host → page: `LOAD\n<fmt>\n<content>` · `FLAGS\n<copy 0/1>,<replace 0/1>` · `TERMINOLOGY\n<tsv lines>` · `SILENCE_POINTS\n<ms,ms,…>` · `GLOSSARY\n<text>` · `STATUS\n<text>`
+- Page → host: `SAVE\n<copy|replace>\n<content>` (strict timing) · `SAVE_STRUCTURE\n<copy|replace>\n<content>` (regenerated timing) · `CANCEL` · `GLOSSARY_SAVE\n<text>` · `GLOSSARY_REQUEST`
+- File convention: **BOM + LF** in/out (page preserves input BOM/EOL; RTL bidi marks wrap each line on serialize — do not remove, mixed Persian/English lines break in PotPlayer/MPC otherwise).
+
+### 6. Hard-won traps (each cost a CI cycle — do not rediscover)
+
+1. **`normalizePersianText` must stay ONE line**, self-contained except the `RTL` regex: CI regex-extracts `normalizePersianText(text){[^\n]*}` plus `stripMarks…linesOf` into a sandbox with only `RTL` defined. Multi-line bodies or references to page constants (`ZWNJ` etc.) pass `node --check` locally and fail CI. Literal ZWNJ in regexes breaks too — use `\u200c` escapes.
+2. **Reproduce the whole CI JS step locally**, not just `node --check` (see §3.2).
+3. **Step-11 extension list**: adding a source file with a new extension (`.manifest`, `.html`…) requires adding the extension (and any exclusion, like `WhisperDesktop-fixer.html`) in the workflow *in the same commit*, plus expected-files + count updates, or step 11 rejects it as unexpected even though replay matches.
+4. **BOM/CRLF churn (F6)**: do not renormalize line endings/BOMs wholesale — verified replay hashes will churn. Preserve per-file conventions: `TechnicalRefinement.h` BOM+LF; `TranscriptEditor.html/.cpp`, `TranscribeDlg.*` no-BOM LF; `.rc` UTF-8 BOM.
+5. **`MAKEINTRESOURCEA(135)`** for `GetProcAddress(uxtheme, …)` — the `W` variant is an MSVC compile error.
+6. **ATL conversion classes**: `CStringA x = CW2A(...)` does not compile here. Use explicit `WideCharToMultiByte`-style helpers (`utf8FromWide`/`wideFromUtf8` in TranscribeDlg.cpp) — see Patch 163 fix `a9ae762`.
+7. **Patch replay pitfalls**: lexical vs numeric patch ordering (workflow handles it — don't add patches out of order); three-dot diffs fail; hosted log endpoints can return zero bytes (use Checks API annotations); `git worktree add` needs prune + fetch base by SHA.
+8. **Parallel same-file edits race** — edit one file at a time (or use a single assert-checked Python replacement script that writes only after all anchors matched; that's how Patches 162–163 were applied).
+
+### 7. CI evidence (recent, exact-SHA)
+
+| Source SHA | Reliability | Build | Note |
+|---|---|---|---|
+| `a9ae762` | `52870490567` ✅ | `52870493919` ✅ | **Current validated tip (Patch 163)** |
+| `3bccb04` | `52869817252` ❌ | `52869820188` ❌ | CW2A compile error (both) |
+| `8dbcd6f` | `52860899845` ✅ | `52860903573` ✅ | Patch 162 |
+| `ad5aa8d` | `52859137673` ❌ (JS step) | `52859141261` ✅ | single-line normalizer fix → `8dbcd6f` |
+| `9c6fbd6` | `52847921067` ✅ | `52847926021` ✅ | Patch 161 (Win11) |
+
+Workflows evidence only when dispatched on the arena branch (`workflow_dispatch`); trigger branches are `master`/`test/reliability-patches` only.
+
+### 8. Standing user decisions & constraints (do not relitigate)
+
+- **Test before merge:** user is validating Patch 163 personally; merge to `test/reliability-patches` only on their explicit stability approval.
+- Native WTL forever; Rust/Tauri rejected. Win11 = native look only (no Tier 3, no fake custom-drawn theme).
+- Editor scope: keep **all polish** (quick fix, glossary, AI both paths, find repeats, selection scoping, +Empty/Merge/Split, undo); **no import, no shift/sync, no video, no create-timing-from-media** (Whisper timings stand; auto-split shares the cue span, coverage unchanged). One deduplicated Persian-normalizer button does all RTL/script jobs.
+- Safety model: every bulk edit **previews with per-segment exclusion checkboxes**; cue mini-buttons hover/focus-only; timing text off cue cards but kept in previews.
+- **Naming unification (Refine/Glossary/Normalize…) deferred** — user wants to think about names later; do not finalize renames.
+- Update handoff docs as you go. Answer questions plainly and short; user is in Frankfurt (CET), casual English.
+
+### 9. Pending / next steps
+
+1. **User testing Patch 163 now** (preview panel, terminology section, both save paths, auto-open flow, silence-aware splits, light theme). Await their stability verdict → then (and only then) merge arena → `test/reliability-patches`.
+2. Deferred naming unification (user-led).
+3. Standing local acceptance: Win11 visual check; RTX 3050 Ti CUDA both variants (fail-closed); Persian GGUF recording; interactive Windows acceptance; WebView2 clipboard/Google-Translate reachability eyeball.
+4. Roadmap stages 0–4 are CI-verified; remaining work is acceptance + polish, not architecture.
+
+---
+
+
 ## Latest handoff reconciliation — 2026-12-30 (Model Manager hosted validation complete)
 
 **Live upstream branch checked:** `test/reliability-patches` at `5e3848383ba8358d6092174b79eea3f025a05b15` (GitHub remote-tracking query).
