@@ -1698,6 +1698,42 @@ static void testHeadlessJobConfigurationMapping()
 	CHECK( static_cast<bool>( result ) );
 	// A CUDA selection must not leak into the legacy Vulkan execution flag.
 	CHECK( config.engineChoice == EngineChoice::WhisperCppCuda && !config.useVulkan );
+
+	// CrispASR is presence-gated like the GUI: an explicit selection requires the
+	// executable next to the app; a saved CrispASR choice falls back to the remembered
+	// Whisper engine when it is absent (the missingRemembered cases above cover the
+	// default-unavailable path). CrispASR also drops translate and the Whisper VAD.
+	request = Request{};
+	request.inputPath = L"voice.wav";
+	request.outputPath = L"voice.srt";
+	request.engine = Engine::CrispAsr;
+	request.engineSpecified = true;
+	request.translateSpecified = true;
+	request.translate = true;
+	request.vadMode = VadMode::ExplicitModel;
+	request.vadModelPath = L"C:\\App\\silero_vad.onnx";
+	saved.engineChoice = static_cast<std::uint32_t>( EngineChoice::BuiltinWhisper );
+	saved.rememberedWhisperEngineChoice = static_cast<std::uint32_t>( EngineChoice::AutoVulkan );
+	saved.vadEnabled = true;
+	saved.vadModelPath = L"C:\\App\\silero_vad.onnx";
+	result = buildHeadlessExecutionConfiguration( request, saved, 0x6E65, 47,
+		L"", config, false );
+	CHECK( result.error == HeadlessConfigurationError::CrispAsrUnavailable );
+	result = buildHeadlessExecutionConfiguration( request, saved, 0x6E65, 47,
+		L"", config, true );
+	CHECK( static_cast<bool>( result ) );
+	CHECK( config.engineChoice == EngineChoice::CrispAsr && config.useCrispAsr && !config.useVulkan );
+	CHECK( !config.translate && !config.useVad && config.vadModelPath.empty() );
+	CHECK( config.modelPath.empty() );
+
+	request.engineSpecified = false;
+	saved.engineChoice = static_cast<std::uint32_t>( EngineChoice::CrispAsr );
+	result = buildHeadlessExecutionConfiguration( request, saved, 0x6E65, 48,
+		L"", config, true );
+	CHECK( static_cast<bool>( result ) && config.engineChoice == EngineChoice::CrispAsr && config.useCrispAsr );
+	result = buildHeadlessExecutionConfiguration( request, saved, 0x6E65, 48,
+		L"", config, false );
+	CHECK( static_cast<bool>( result ) && config.engineChoice == EngineChoice::AutoVulkan && !config.useCrispAsr );
 }
 
 
@@ -2914,7 +2950,7 @@ int main()
 		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--format", L"none" }, request );
 		CHECK( result.error == ParseError::InvalidFormat );
 		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--engine", L"crispasr" }, request );
-		CHECK( result.error == ParseError::UnsupportedEngine );
+		CHECK( result.status == ParseStatus::Success && request.engine == Engine::CrispAsr && request.engineSpecified );
 		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--engine", L"cuda" }, request );
 		CHECK( result.error == ParseError::InvalidEngine );
 		result = parse( { L"--input", L"a.wav", L"--output", L"a.srt", L"--language", L"fa-IR" }, request );

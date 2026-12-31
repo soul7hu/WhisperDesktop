@@ -26,7 +26,7 @@ namespace WhisperDesktop
 
 	enum class HeadlessConfigurationError : std::uint8_t
 	{
-		None, InvalidLanguage, UnsupportedEngine, InvalidSavedFormat
+		None, InvalidLanguage, UnsupportedEngine, InvalidSavedFormat, CrispAsrUnavailable
 	};
 
 	struct HeadlessConfigurationResult
@@ -41,10 +41,15 @@ namespace WhisperDesktop
 		std::uint32_t resolvedLanguageKey,
 		std::uint64_t jobId,
 		const std::wstring& savedModelPath,
-		EngineExecutionConfiguration& output )
+		EngineExecutionConfiguration& output, bool crispAsrAvailable = false )
 	{
 		if( request.languageSpecified && resolvedLanguageKey == UINT32_MAX )
 			return { HeadlessConfigurationError::InvalidLanguage };
+
+		const bool crispRequested = request.engineSpecified &&
+			request.engine == HeadlessJob::Engine::CrispAsr;
+		if( crispRequested && !crispAsrAvailable )
+			return { HeadlessConfigurationError::CrispAsrUnavailable };
 
 		std::uint32_t selectedEngine = saved.engineChoice;
 		if( request.engineSpecified )
@@ -57,16 +62,24 @@ namespace WhisperDesktop
 			case HeadlessJob::Engine::TranscribeCppVulkan: selectedEngine = static_cast<std::uint32_t>( EngineChoice::TranscribeCppVulkan ); break;
 			case HeadlessJob::Engine::WhisperCppCuda: selectedEngine = static_cast<std::uint32_t>( EngineChoice::WhisperCppCuda ); break;
 				case HeadlessJob::Engine::TranscribeCppCuda: selectedEngine = static_cast<std::uint32_t>( EngineChoice::TranscribeCppCuda ); break;
+			case HeadlessJob::Engine::CrispAsr: selectedEngine = static_cast<std::uint32_t>( EngineChoice::CrispAsr ); break;
 			default: return { HeadlessConfigurationError::UnsupportedEngine };
 			}
 		}
 		else
 		{
-			selectedEngine = resolveWhisperEngineChoice(
-				saved.engineChoice, saved.rememberedWhisperEngineChoice, saved.legacyVulkanEnabled );
+			// A saved CrispASR choice is honored only while its executable is present;
+			// otherwise it falls back to the remembered Whisper engine, like the GUI.
+			selectedEngine = saved.engineChoice == static_cast<std::uint32_t>( EngineChoice::CrispAsr ) && crispAsrAvailable
+				? static_cast<std::uint32_t>( EngineChoice::CrispAsr )
+				: resolveWhisperEngineChoice(
+					saved.engineChoice, saved.rememberedWhisperEngineChoice, saved.legacyVulkanEnabled );
 		}
-		if( !isWhisperEngineChoiceValue( selectedEngine ) )
+		if( !isWhisperEngineChoiceValue( selectedEngine ) &&
+			selectedEngine != static_cast<std::uint32_t>( EngineChoice::CrispAsr ) )
 			return { HeadlessConfigurationError::UnsupportedEngine };
+
+		const bool crispSelected = selectedEngine == static_cast<std::uint32_t>( EngineChoice::CrispAsr );
 
 		EngineOutputFormat selectedFormat = saved.outputFormat;
 		if( request.formatSpecified )
@@ -84,18 +97,20 @@ namespace WhisperDesktop
 		configuration.finalOutputPath = configuration.outputPath;
 		configuration.modelPath = request.modelPathOverride.empty() ? savedModelPath : request.modelPathOverride;
 		configuration.language = request.languageSpecified ? resolvedLanguageKey : saved.language;
-		configuration.translate = request.translateSpecified ? request.translate : saved.translate;
+		// CrispASR has no translate mode (the GUI forces it off for the same reason).
+		configuration.translate = !crispSelected && ( request.translateSpecified ? request.translate : saved.translate );
 		configuration.engineChoice = static_cast<EngineChoice>( selectedEngine );
 		configuration.outputFormat = selectedFormat;
 		configuration.vulkanOptions = saved.vulkanOptions;
-		configuration.useCrispAsr = false;
+		configuration.useCrispAsr = crispSelected;
 			configuration.useVulkan = configuration.engineChoice == EngineChoice::AutoVulkan ||
 				configuration.engineChoice == EngineChoice::WhisperCppVulkan ||
 				configuration.engineChoice == EngineChoice::TranscribeCppVulkan;
-		configuration.useVad = request.vadMode == HeadlessJob::VadMode::Disabled
-			? false : request.vadMode == HeadlessJob::VadMode::ExplicitModel ? true : saved.vadEnabled;
-		configuration.vadModelPath = request.vadMode == HeadlessJob::VadMode::ExplicitModel
-			? request.vadModelPath : saved.vadModelPath;
+		// CrispASR uses its own stored VAD settings; the Whisper Silero VAD is not applied.
+		configuration.useVad = !crispSelected && ( request.vadMode == HeadlessJob::VadMode::Disabled
+			? false : request.vadMode == HeadlessJob::VadMode::ExplicitModel ? true : saved.vadEnabled );
+		configuration.vadModelPath = crispSelected ? std::wstring{} : ( request.vadMode == HeadlessJob::VadMode::ExplicitModel
+			? request.vadModelPath : saved.vadModelPath );
 		configuration.verifyAudio = request.audioVerification == HeadlessJob::AudioVerification::Enabled
 			? true : request.audioVerification == HeadlessJob::AudioVerification::Disabled ? false : saved.verifyAudio;
 		configuration.replaceExistingOutput = request.replaceOutput;

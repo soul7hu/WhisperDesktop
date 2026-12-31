@@ -2662,15 +2662,23 @@ jobs:
             }
           }
           $headlessRequest = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/HeadlessJobRequest.h') -Raw
-          foreach ($cliEngine in @('builtin', 'auto-vulkan', 'whispercpp-vulkan', 'whispercpp-cuda', 'transcribecpp-vulkan', 'transcribecpp-cuda')) {
+          foreach ($cliEngine in @('builtin', 'auto-vulkan', 'whispercpp-vulkan', 'whispercpp-cuda', 'transcribecpp-vulkan', 'transcribecpp-cuda', 'crispasr')) {
             if (-not $headlessRequest.Contains(('L"' + $cliEngine + '"'))) {
               throw "Headless CLI is missing an approved engine option: $cliEngine"
             }
           }
-          if ($headlessRequest -notmatch 'L"crispasr"\s*\)\s*\{\s*error\s*=\s*ParseError::UnsupportedEngine') {
-            throw 'The headless CLI must reject CrispASR as an unsupported legacy engine.'
+          if ($headlessRequest -notmatch 'value\s*==\s*L"crispasr"\s*\)\s*engine\s*=\s*Engine::CrispAsr') {
+            throw 'The headless CLI must accept --engine crispasr as a parsed engine selection.'
           }
-          Write-Host 'Verified five-variant UI contract: built-in, classic BIN and GGUF on Vulkan and CUDA, Auto Vulkan policy, optional presence-gated CrispASR, no CrispASR model-manager entry, and CLI CrispASR rejection.'
+          $headlessConfiguration = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/HeadlessJobConfiguration.h') -Raw
+          if ($headlessConfiguration -notmatch 'CrispAsrUnavailable' -or $headlessConfiguration -notmatch 'crispAsrAvailable') {
+            throw 'The headless CLI must presence-gate CrispASR (fail closed when crispasr.exe is absent), exactly like the GUI.'
+          }
+          $headlessHost = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/HeadlessCommandLineHost.h') -Raw
+          if ($headlessHost -notmatch 'CrispAsrEngineLocator::findInDirectory' -or $headlessHost -notmatch 'HeadlessCrispAsrAdapter') {
+            throw 'The headless CLI must probe for crispasr.exe beside the app and dispatch CrispASR through the legacy adapter.'
+          }
+          Write-Host 'Verified five-variant UI contract: built-in, classic BIN and GGUF on Vulkan and CUDA, Auto Vulkan policy, presence-gated CrispASR in GUI and CLI, no CrispASR model-manager entry, CrispASR still unbundled.'
 
 
 

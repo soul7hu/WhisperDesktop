@@ -16,7 +16,7 @@ namespace HeadlessJob
 		enum class Engine : std::uint8_t
 		{
 			BuiltinWhisper, AutoVulkan, WhisperCppVulkan, TranscribeCppVulkan,
-			WhisperCppCuda, TranscribeCppCuda
+			WhisperCppCuda, TranscribeCppCuda, CrispAsr
 		};
 	enum class VadMode : std::uint8_t { SavedDefault, Disabled, ExplicitModel };
 	enum class AudioVerification : std::uint8_t { SavedDefault, Enabled, Disabled };
@@ -123,7 +123,7 @@ namespace HeadlessJob
 		else if( value == L"transcribecpp-vulkan" ) engine = Engine::TranscribeCppVulkan;
 		else if( value == L"whispercpp-cuda" ) engine = Engine::WhisperCppCuda;
 		else if( value == L"transcribecpp-cuda" ) engine = Engine::TranscribeCppCuda;
-		else if( value == L"crispasr" ) { error = ParseError::UnsupportedEngine; return false; }
+		else if( value == L"crispasr" ) engine = Engine::CrispAsr;
 		else { error = ParseError::InvalidEngine; return false; }
 		return true;
 	}
