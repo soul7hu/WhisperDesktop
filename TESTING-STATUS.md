@@ -1,3 +1,10 @@
+## UI/UX Suggestions round — 2026-12-31 (CI green on 68c3df8)
+
+- **Scope:** audit UI/UX Suggestions feasible batch on `arena/fd66756b-whisperdesktop` — cue-card timing range/duration/CPS with warn state, `fast`/`long` timing findings, in-editor cue audio playback (host maps media folder to `https://whispermedia.local` via `ICoreWebView2_3`, page ▶ + audio bar), `copy-update` Ctrl+S protocol (host rewrites the same copy atomically, folder-scoped), plainer **Save a copy** / **Overwrite original** labels (danger-styled), Reset moved to Toolbox, side-panel Toolbox, faint cue buttons, queue rows with progress % + failure status. No new replay block (files first-touched by Patches 163/164; `expected-files.txt` = 238).
+- **Local evidence:** editor harness **119/119** (10 new UX cases), `node --check` on extracted page script, both workflow bidi tests verbatim, replay generation simulation 4/4 SHA-256 match.
+- **Hosted evidence:** exact-SHA CI on `68c3df8` — Reliability `52949498592` **success**, Build `52949501689` **success**. Earlier attempts failed compile only: `5afb5af`/`c11be07`/`7f1ff0c` (wrong WebView2 interface for `SetVirtualHostNameToFolderMapping`); `7f1ff0c` also carried a phantom duplicated fragment (removed in `b0c7687`).
+- **Pending:** Windows visual/playback acceptance of this round (WebView2 card timings and side panel, cue audio incl. codec coverage, copy-update flow), plus prior pending items (F12 main dialog, F13 modeless/worker editor, RTX 3050 Ti CUDA both variants, Persian GGUF recording). **No-merge hold remains** until the user declares Patches 163+164+165 stable.
+
 ## Latest handoff reconciliation — 2026-12-30 (Model Manager hosted validation complete)
 
 **Live upstream branch checked:** `test/reliability-patches` at `5e3848383ba8358d6092174b79eea3f025a05b15` (GitHub remote-tracking query).
