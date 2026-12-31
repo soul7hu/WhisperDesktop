@@ -1264,13 +1264,14 @@ jobs:
             }
           }
           $transcribeDlgSource = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/TranscribeDlg.cpp') -Raw
-          if ($transcribeDlgSource -match 'engineSelector\.AddString\(\s*L"CrispASR"\s*\)') {
-            throw 'CrispASR must not be exposed as a first-class engine selector option.'
+          if ($transcribeDlgSource -match 'engineSelector\.AddString\(\s*L"CrispASR' -and
+              $transcribeDlgSource -notmatch 'if\(\s*crispAsrAvailable_\s*\)\s*engineSelector\.AddString\(\s*L"CrispASR') {
+            throw 'CrispASR must appear in the engine selector only behind the presence gate (crispasr.exe next to the app).'
           }
           if ($transcribeDlgSource -match 'settings\.preferredEngine\s*==\s*WhisperDesktop::PreferredEngine::CrispAsr') {
             throw 'Legacy CrispASR settings must not be restored as the selected engine.'
           }
-          Write-Host 'Verified Patch 129: CrispASR remains dormant until Engine Manager.'
+          Write-Host 'Verified Patch 129: CrispASR, when offered, is presence-gated next to the app.'
 
           # Patch 130 adds a real CTRL+BREAK acceptance harness.
           $patch130Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\130-headless-ctrl-break-smoke.patch'
@@ -1342,14 +1343,15 @@ jobs:
           }
           foreach ($relative in @('Examples/WhisperDesktop/LoadModelDlg.cpp', 'Examples/WhisperDesktop/TranscribeDlg.cpp')) {
             $dialogSource = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE $relative) -Raw
-            if ($dialogSource -match 'engineSelector\.AddString\(\s*L"CrispASR"\s*\)') {
-              throw "CrispASR must not be exposed in a standard engine selector: $relative"
+            if ($dialogSource -match 'engineSelector\.AddString\(\s*L"CrispASR' -and
+                $dialogSource -notmatch 'if\(\s*(?:crispAsrAvailable_|crispAvailable)\s*\)\s*engineSelector\.AddString\(\s*L"CrispASR') {
+              throw "CrispASR must appear in a standard engine selector only behind the presence gate: $relative"
             }
           }
           if ((Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Examples/WhisperDesktop/ManagementLayer.h') -Raw) -match 'modelScreenPrefersCrispAsr') {
             throw 'Legacy CrispASR must not be restored by a model-screen preference policy.'
           }
-          Write-Host 'Applied and verified Patch 131: no standard UI engine selector exposes CrispASR.'
+          Write-Host 'Applied and verified Patch 131: CrispASR appears in engine selectors only behind the presence gate.'
 
           # Patch 132 carries only the new CUDA backend/dispatch delta for two paths
           # that already exist in earlier cumulative manifests.
@@ -2611,12 +2613,19 @@ jobs:
             'whisper.cpp CUDA (GGML)',
             'transcribe.cpp CUDA (GGUF)'
           )
-          if ($transcribeChoices.Count -ne $expectedTranscribeChoices.Count) {
+          if ($transcribeChoices.Count -lt $expectedTranscribeChoices.Count -or
+              $transcribeChoices.Count -gt $expectedTranscribeChoices.Count + 1) {
             throw "Transcribe UI must expose all five execution variants plus Auto Vulkan; found: $($transcribeChoices -join ', ')"
           }
           for ($i = 0; $i -lt $expectedTranscribeChoices.Count; ++$i) {
             if ($transcribeChoices[$i] -cne $expectedTranscribeChoices[$i]) {
               throw "Unexpected transcription engine selector item at index ${i}: $($transcribeChoices[$i])"
+            }
+          }
+          if ($transcribeChoices.Count -gt $expectedTranscribeChoices.Count) {
+            if ($transcribeChoices[$expectedTranscribeChoices.Count] -cne 'CrispASR (external executable)' -or
+                $transcribeUi -notmatch 'if\(\s*crispAsrAvailable_\s*\)\s*engineSelector\.AddString\(\s*L"CrispASR \(external executable\)"\s*\)') {
+              throw 'The only permitted extra Transcribe engine selector item is presence-gated CrispASR.'
             }
           }
           $loadModelChoices = @([regex]::Matches($loadModelUi, 'engineSelector\.AddString\(\s*L"([^"]+)"\s*\)') | ForEach-Object { $_.Groups[1].Value })
@@ -2628,12 +2637,19 @@ jobs:
             'classic whisper.cpp CUDA (GGML)',
             'transcribe.cpp CUDA (GGUF)'
           )
-          if ($loadModelChoices.Count -ne $expectedLoadModelChoices.Count) {
+          if ($loadModelChoices.Count -lt $expectedLoadModelChoices.Count -or
+              $loadModelChoices.Count -gt $expectedLoadModelChoices.Count + 1) {
             throw "The model-loading dialog must expose all five execution variants plus Auto policy; found: $($loadModelChoices -join ', ')"
           }
           for ($i = 0; $i -lt $expectedLoadModelChoices.Count; ++$i) {
             if ($loadModelChoices[$i] -cne $expectedLoadModelChoices[$i]) {
               throw "Unexpected model-loading engine selector item at index $($i): $($loadModelChoices[$i])"
+            }
+          }
+          if ($loadModelChoices.Count -gt $expectedLoadModelChoices.Count) {
+            if ($loadModelChoices[$expectedLoadModelChoices.Count] -cne 'CrispASR (external executable)' -or
+                $loadModelUi -notmatch 'if\(\s*crispAvailable\s*\)\s*engineSelector\.AddString\(\s*L"CrispASR \(external executable\)"\s*\)') {
+              throw 'The only permitted extra model-loading engine selector item is presence-gated CrispASR.'
             }
           }
           foreach ($surface in @(
@@ -2654,7 +2670,7 @@ jobs:
           if ($headlessRequest -notmatch 'L"crispasr"\s*\)\s*\{\s*error\s*=\s*ParseError::UnsupportedEngine') {
             throw 'The headless CLI must reject CrispASR as an unsupported legacy engine.'
           }
-          Write-Host 'Verified five-variant UI contract: built-in, classic BIN and GGUF on Vulkan and CUDA, Auto Vulkan policy, no CrispASR model-manager entry, and CLI CrispASR rejection.'
+          Write-Host 'Verified five-variant UI contract: built-in, classic BIN and GGUF on Vulkan and CUDA, Auto Vulkan policy, optional presence-gated CrispASR, no CrispASR model-manager entry, and CLI CrispASR rejection.'
 
 
 
