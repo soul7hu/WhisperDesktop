@@ -7,17 +7,34 @@ const html = fs.readFileSync(new URL('../Examples/WhisperDesktop/TranscriptEdito
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
 function makeEl(tag = 'div') {
+  const classes = new Set();
   const el = {
     tagName: tag.toUpperCase(), children: [], style: {}, dataset: {},
     value: '', textContent: '', checked: false, selectionStart: 0, className: '',
-    classList: { add() {}, remove() {}, toggle() {} },
+    _ls: {}, _focused: false, _scrolled: false,
+    classList: {
+      add: (...cs) => cs.forEach(c => classes.add(c)),
+      remove: (...cs) => cs.forEach(c => classes.delete(c)),
+      toggle: (c, force) => { if (force === undefined) { classes.has(c) ? classes.delete(c) : classes.add(c); } else if (force) classes.add(c); else classes.delete(c); },
+      contains: (c) => classes.has(c),
+    },
     appendChild(c) { this.children.push(c); return c; },
     append(...cs) { this.children.push(...cs); },
     replaceChildren() { this.children = []; },
     setAttribute() {}, getAttribute() { return null; },
-    addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; },
-    focus() {}, scrollIntoView() {}, select() {}, remove() {}, closest() { return null; },
-    setSelectionRange() {}, querySelectorAll() { return []; }, querySelector() { return null; },
+    addEventListener(type, fn) { (this._ls[type] ||= []).push(fn); },
+    removeEventListener() {}, dispatchEvent() { return true; },
+    _fire(type, ev = {}) { for (const fn of this._ls[type] || []) fn(ev); },
+    focus() { this._focused = true; }, scrollIntoView() { this._scrolled = true; }, select() {}, remove() {}, closest() { return null; }, pause() {}, play() {},
+    setSelectionRange() {},
+    querySelectorAll(sel) {
+      if (!String(sel).includes('checkbox')) return [];
+      const out = [];
+      const walk = (n) => { for (const ch of n.children || []) { if (ch.tagName === 'INPUT' && ch.type === 'checkbox' && (!sel.includes(':checked') || ch.checked)) out.push(ch); walk(ch); } };
+      walk(this);
+      return out;
+    },
+    querySelector() { return null; },
   };
   return el;
 }
@@ -313,6 +330,37 @@ loadViaBridge('srt', '1\n00:00:01,000 --> 00:00:03,000\nHello brave world\n\n2\n
 }
 for (const h of webviewHandlers) h({ data: 'AUDIO\nmy recording (final).wav' });
 check('UX: audio bar appears with virtual-host source', byId.get('audio-bar').hidden === false && byId.get('audio-bar').children.some(el => (el.src || '').startsWith('https://whispermedia.local/my%20recording')));
+
+/* ---------- go-to-line from preview/findings lists ---------- */
+{
+  loadViaBridge('srt', '1\n00:00:01,000 --> 00:00:02,000\nAlpha cue text\n\n2\n00:00:03,000 --> 00:00:04,000\nBravo cue text\n\n3\n00:00:05,000 --> 00:00:06,000\nCharlie cue text\n');
+  const textareas = [];
+  const walkAll = (n) => { for (const ch of n.children || []) { if (ch.tagName === 'TEXTAREA') textareas.push(ch); walkAll(ch); } };
+  walkAll(byId.get('content'));
+  eq('goline: model parses 3 cues', C.getModel().cues.length, 3);
+  eq('goline: 3 cue fields rendered', textareas.length, 3);
+  const resetFlags = () => textareas.forEach(t => { t._focused = false; t._scrolled = false; t.classList.remove('flash'); });
+  C.jumpToCue(1);
+  check('goline: jumpToCue focuses, scrolls and flashes the cue', textareas[1]._focused && textareas[1]._scrolled && textareas[1].classList.contains('flash'));
+  resetFlags();
+  C.showPreview('Test preview', [
+    { index: 0, label: 'change on cue 1' },
+    { from: 'Charlie cue text', label: 'change resolved by from-text' },
+  ], null);
+  const rows = byId.get('preview').children.filter(el => (el.className || '').includes('prow'));
+  eq('goline: preview rows rendered', rows.length, 2);
+  const lab2 = rows[1].children[1];
+  check('goline: go-to-line row is labelled and focusable', lab2.title === 'Go to this line' && lab2.tabIndex === 0);
+  rows[1]._fire('click', { target: lab2 });
+  check('goline: row click (from-text) jumps to cue 3 with flash', textareas[2]._focused && textareas[2]._scrolled && textareas[2].classList.contains('flash') && !textareas[0]._focused);
+  resetFlags();
+  rows[0]._fire('click', { target: rows[0].children[0] });
+  check('goline: checkbox click does not jump', !textareas[0]._focused && !textareas[0]._scrolled);
+  const lab1 = rows[0].children[1];
+  lab1._fire('keydown', { key: 'Enter', preventDefault() {} });
+  check('goline: Enter on row label jumps to cue 1', textareas[0]._focused && textareas[0].classList.contains('flash'));
+  C.clearPreview();
+}
 
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
