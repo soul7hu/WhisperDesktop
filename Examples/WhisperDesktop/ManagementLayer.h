@@ -328,6 +328,7 @@ enum class EngineChoice : std::uint8_t
 		case 3: return EngineChoice::TranscribeCppVulkan;
 		case 4: return EngineChoice::WhisperCppCuda;
 			case 5: return EngineChoice::TranscribeCppCuda;
+		case 6: return EngineChoice::CrispAsr;
 		case 0:
 		default: return EngineChoice::BuiltinWhisper;
 		}

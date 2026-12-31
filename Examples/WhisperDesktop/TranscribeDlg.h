@@ -173,12 +173,15 @@ private:
 			{
 			case WhisperDesktop::EngineChoice::WhisperCppCuda: return 4;
 			case WhisperDesktop::EngineChoice::TranscribeCppCuda: return 5;
+			case WhisperDesktop::EngineChoice::CrispAsr: return 6;
 			default: return static_cast<int>( choice );
 			}
 	}
 	WhisperDesktop::EngineChoice selectedEngineChoice() const
 	{
 		const int selection = engineSelector.GetCurSel();
+		if( selection == 6 )
+			return WhisperDesktop::EngineChoice::CrispAsr;
 			const std::uint32_t requested = selection == 4 ? 5u : selection == 5 ? 6u :
 				selection >= 0 && selection <= 3 ? static_cast<std::uint32_t>( selection ) : 0xFFFFFFFFu;
 		const auto settings = appState.loadSettings();
@@ -234,6 +237,7 @@ private:
 	CButton reviewAudioButton;
 	CWindow queueList;
 	std::vector<WhisperDesktop::QueueItem> queueItemsCache_;
+	bool crispAsrAvailable_ = false; // CrispASR item shown only when crispasr.exe sits next to the app
 	void populateOutputFormats();
 
 	LRESULT onOutFormatChange( UINT, INT, HWND, BOOL& bHandled );

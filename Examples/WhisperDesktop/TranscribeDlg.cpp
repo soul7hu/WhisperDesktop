@@ -407,6 +407,8 @@ static bool getApplicationDirectory( CString& directory )
 	return true;
 }
 
+static bool findCrispAsrEngine( CString& exePath );
+
 static HMODULE loadOnnxRuntimeFromApplicationFolder() noexcept
 {
 	// Keep the app-local DLL loaded. This also satisfies the delay-load thunk.
@@ -446,14 +448,24 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 	engineSelector.AddString( L"transcribe.cpp Vulkan (GGUF)" );
 	engineSelector.AddString( L"whisper.cpp CUDA (GGML)" );
 	engineSelector.AddString( L"transcribe.cpp CUDA (GGUF)" );
+	CString crispExePath;
+	crispAsrAvailable_ = findCrispAsrEngine( crispExePath );
+	if( crispAsrAvailable_ )
+		engineSelector.AddString( L"CrispASR (external executable)" );
 	uint32_t savedEngineChoice = appState.dwordLoad( regValEngineChoice, 0xFFFFFFFFu );
-	if( !WhisperDesktop::isWhisperEngineChoiceValue( savedEngineChoice ) )
+	const bool savedCrispAsr = savedEngineChoice ==
+		static_cast<uint32_t>( WhisperDesktop::EngineChoice::CrispAsr );
+	if( !WhisperDesktop::isWhisperEngineChoiceValue( savedEngineChoice ) &&
+		!( savedCrispAsr && crispAsrAvailable_ ) )
 	{
 		const auto settings = appState.loadSettings();
 		savedEngineChoice = WhisperDesktop::resolveWhisperEngineChoice(
 			savedEngineChoice, 0xFFFFFFFFu, settings.vulkanEnabled );
 		appState.dwordStore( regValEngineChoice, savedEngineChoice );
+		appState.dwordStore( L"transcribeEngine", 0u );
 	}
+	else if( savedCrispAsr )
+		appState.dwordStore( L"transcribeEngine", 1u );
 	engineSelector.SetCurSel( engineChoiceSelectionIndex(
 		static_cast<WhisperDesktop::EngineChoice>( savedEngineChoice ) ) );
 	resultSummary.SetWindowText( L"No transcription has been completed yet. The latest result will appear here." );
@@ -1946,10 +1958,14 @@ void TranscribeDlg::onAddToQueue()
 	const auto choice = selectedEngineChoice();
 	if( choice == WhisperDesktop::EngineChoice::CrispAsr )
 	{
-		transcribeError( L"CrispASR is disabled until the future Engine Manager is available. Choose one of the five execution variants." );
-		return;
+		CString crispExe;
+		if( !findCrispAsrEngine( crispExe ) )
+		{
+			transcribeError( L"CrispASR is not installed. Its folder must be next to WhisperDesktop.exe." );
+			return;
+		}
 	}
-	if( appState.model == nullptr )
+	else if( appState.model == nullptr )
 	{
 		transcribeError( L"No Whisper model is loaded. Load a model before adding a queue job." );
 		return;
@@ -2084,10 +2100,14 @@ LRESULT TranscribeDlg::onDropFiles( UINT, WPARAM wParam, LPARAM, BOOL& handled )
 	const auto choice = selectedEngineChoice();
 	if( choice == WhisperDesktop::EngineChoice::CrispAsr )
 	{
-			transcribeError( L"CrispASR is disabled until the future Engine Manager is available. Choose one of the five execution variants." );
-		return 0;
+		CString crispExe;
+		if( !findCrispAsrEngine( crispExe ) )
+		{
+			transcribeError( L"CrispASR is not installed. Its folder must be next to WhisperDesktop.exe." );
+			return 0;
+		}
 	}
-	if( appState.model == nullptr )
+	else if( appState.model == nullptr )
 	{
 		transcribeError( L"No Whisper model is loaded. Load a model before dropping files into the queue." );
 		return 0;
@@ -2430,6 +2450,18 @@ void TranscribeDlg::startNextQueuedJob()
 		WhisperDesktop::QueueItem item;
 		if( !jobQueue.beginNext( item ) ) { restoreQueueSettings(); refreshQueueList(); return; }
 		activeQueueItemId = item.id;
+		if( item.request.engineChoice == WhisperDesktop::EngineChoice::CrispAsr )
+		{
+			CString crispExe;
+			if( !findCrispAsrEngine( crispExe ) )
+			{
+				jobQueue.finish( activeQueueItemId, WhisperDesktop::QueueItemState::Failed,
+					L"CrispASR is not installed next to WhisperDesktop.exe." );
+				activeQueueItemId = 0;
+				refreshQueueList();
+				continue;
+			}
+		}
 		sourceMediaPath.SetWindowText( item.request.inputPath.c_str() );
 		transcribeOutputPath.SetWindowText( item.request.outputPath.c_str() );
 		transcribeOutFormat.SetCurSel( static_cast<int>( item.request.outputFormat ) );
@@ -2787,12 +2819,13 @@ void TranscribeDlg::onTranscribe()
 	}
 
 	transcribeArgs.engineChoice = selectedEngineChoice();
-	if( !WhisperDesktop::isWhisperEngineChoiceValue( static_cast<std::uint32_t>( transcribeArgs.engineChoice ) ) )
+	transcribeArgs.useCrispAsr = transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::CrispAsr;
+	if( !transcribeArgs.useCrispAsr &&
+		!WhisperDesktop::isWhisperEngineChoiceValue( static_cast<std::uint32_t>( transcribeArgs.engineChoice ) ) )
 	{
-		transcribeError( L"CrispASR is disabled until the future Engine Manager is available. Choose one of the five execution variants." );
+		transcribeError( L"Select a valid transcription engine." );
 		return;
 	}
-	transcribeArgs.useCrispAsr = false;
 	appState.dwordStore( regValEngineChoice, static_cast<uint32_t>( transcribeArgs.engineChoice ) );
 	appState.dwordStore( L"transcribeEngine", transcribeArgs.useCrispAsr ? 1u : 0u );
 	const bool selectedVulkan = transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::AutoVulkan ||
