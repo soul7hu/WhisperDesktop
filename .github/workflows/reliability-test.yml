@@ -2439,6 +2439,8 @@ jobs:
           # bounded vocabulary/MEL header sizes, System32-only system DLL loads, and
           # a minimum editor window size.
           # (Exactly one copy of this block must remain.)
+          # Third-audit fixes touching files covered only by committed patches
+          # 01-87 are folded into this manifest so replay reproduces them.
           $patch164Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\164-audit-fixes.patch'
           if (-not (Test-Path -LiteralPath $patch164Manifest -PathType Leaf)) { throw "Missing Patch 164 manifest: $patch164Manifest" }
           $patch164ManifestPaths = @(Get-Content -LiteralPath $patch164Manifest | ForEach-Object {

@@ -9,3 +9,9 @@ diff --git a/Whisper/Whisper/Vocabulary.cpp b/Whisper/Whisper/Vocabulary.cpp
 diff --git a/Whisper/Whisper/WhisperModel.cpp b/Whisper/Whisper/WhisperModel.cpp
 diff --git a/Whisper/Whisper/ggufFile.cpp b/Whisper/Whisper/ggufFile.cpp
 diff --git a/Whisper/modelFactory.cpp b/Whisper/modelFactory.cpp
+diff --git a/Examples/WhisperDesktop/AudioReviewStorage.h b/Examples/WhisperDesktop/AudioReviewStorage.h
+diff --git a/Whisper/Whisper/ContextImpl.cpp b/Whisper/Whisper/ContextImpl.cpp
+diff --git a/Whisper/Whisper/MelStreamer.cpp b/Whisper/Whisper/MelStreamer.cpp
+diff --git a/Whisper/Whisper/MelStreamer.h b/Whisper/Whisper/MelStreamer.h
+diff --git a/Whisper/Whisper/TranscribeCppGguf.h b/Whisper/Whisper/TranscribeCppGguf.h
+diff --git a/Whisper/Whisper/WhisperContext.cpp b/Whisper/Whisper/WhisperContext.cpp

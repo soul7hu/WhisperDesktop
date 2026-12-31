@@ -496,7 +496,7 @@ namespace WhisperDesktop
 							L"CrispASR is not installed. Its folder must be next to WhisperDesktop.exe." );
 					else if( configResult.error == HeadlessConfigurationError::InvalidLanguage )
 						HeadlessEngineExecutionEvents::emitError( E_INVALIDARG,
-							L"Invalid language code '" + request.languageCode + L""." );
+							L"Invalid language code '" + request.languageCode + L"'." );
 					else
 						HeadlessEngineExecutionEvents::emitError( E_INVALIDARG, L"Saved settings or engine are incompatible with this request." );
 					return 2;
