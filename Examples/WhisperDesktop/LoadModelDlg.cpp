@@ -172,8 +172,7 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 	engineSelector.AddString( L"Auto (use Vulkan when eligible)" );
 	engineSelector.AddString( L"classic whisper.cpp Vulkan (GGML)" );
 	engineSelector.AddString( L"transcribe.cpp Vulkan (GGUF)" );
-	engineSelector.AddString( L"classic whisper.cpp CUDA (GGML)" );
-	engineSelector.AddString( L"transcribe.cpp CUDA (GGUF)" );
+	engineSelector.AddString( L"CUDA (auto by model)" );
 	// CrispASR is offered only when its executable sits next to the app; a saved
 	// CrispASR choice falls back to a Whisper choice when it is absent.
 	const bool crispAvailable = crispAsrInstalled();
@@ -194,7 +193,7 @@ LRESULT LoadModelDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam,
 	}
 	appState.dwordStore( L"transcribeEngine", savedCrispAsr && crispAvailable ? 1u : 0u );
 	crispAsrOnly = false;
-	engineSelector.SetCurSel( savedCrispAsr && crispAvailable ? 6 :
+	engineSelector.SetCurSel( savedCrispAsr && crispAvailable ? 5 :
 		WhisperDesktop::modelScreenEngineIndexForChoice( savedEngineChoice ) );
 	crispBackendSelector.ShowWindow( SW_HIDE );
 	crispOptionsButton.ShowWindow( SW_HIDE );
@@ -291,7 +290,15 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 {
 	modelPath.GetWindowText( path );
 	path.Trim();
-	selectedEngineChoice = WhisperDesktop::modelScreenEngineChoiceFromIndex( engineSelector.GetCurSel() );
+	{
+		// Single "CUDA (auto by model)" entry: resolve from the chosen
+		// model's extension (.bin = classic GGML, otherwise GGUF).
+		const CString modelExtension = ::PathFindExtension( path );
+		selectedEngineChoice = WhisperDesktop::modelScreenEngineChoiceFromIndex(
+			engineSelector.GetCurSel(),
+			modelExtension.CompareNoCase( L".bin" ) == 0
+				? WhisperDesktop::ModelFormat::ClassicGgml : WhisperDesktop::ModelFormat::Gguf );
+	}
 	crispAsrOnly = selectedEngineChoice == WhisperDesktop::EngineChoice::CrispAsr;
 	if( crispAsrOnly )
 	{
@@ -522,7 +529,16 @@ LRESULT LoadModelDlg::OnBackendChange( UINT, INT, HWND, BOOL& )
 
 void LoadModelDlg::updateEngineControls()
 {
-	const auto choice = WhisperDesktop::modelScreenEngineChoiceFromIndex( engineSelector.GetCurSel() );
+	CString currentPath;
+	modelPath.GetWindowText( currentPath );
+	currentPath.Trim();
+	if( currentPath.IsEmpty() )
+		currentPath = appState.source.path;
+	const CString currentExtension = ::PathFindExtension( currentPath );
+	const auto choice = WhisperDesktop::modelScreenEngineChoiceFromIndex(
+		engineSelector.GetCurSel(),
+		currentExtension.CompareNoCase( L".bin" ) == 0
+			? WhisperDesktop::ModelFormat::ClassicGgml : WhisperDesktop::ModelFormat::Gguf );
 	crispAsrOnly = choice == WhisperDesktop::EngineChoice::CrispAsr;
 	crispBackendSelector.ShowWindow( SW_HIDE );
 	crispOptionsButton.ShowWindow( crispAsrOnly ? SW_SHOW : SW_HIDE );
@@ -536,7 +552,7 @@ void LoadModelDlg::updateEngineControls()
 	::EnableWindow( GetDlgItem( IDC_BROWSE ), crispAsrOnly ? FALSE : TRUE );
 	::SetWindowTextW( m_hWnd, L"Choose Engine and Model" );
 	::SetDlgItemTextW( m_hWnd, IDC_MODEL_PATH_LABEL, L"Whisper model:" );
-	LPCTSTR hint = L"Choose a model and one of the five supported execution variants, or Auto to select Vulkan when eligible.";
+	LPCTSTR hint = L"Choose a model and an execution variant, or Auto to select Vulkan when eligible. CUDA aligns with the model format automatically.";
 	switch( choice )
 	{
 	case WhisperDesktop::EngineChoice::AutoVulkan:
@@ -549,10 +565,8 @@ void LoadModelDlg::updateEngineControls()
 		hint = L"transcribe.cpp Vulkan uses a GGUF model.";
 		break;
 	case WhisperDesktop::EngineChoice::WhisperCppCuda:
-		hint = L"classic whisper.cpp CUDA uses a GGML .bin model. CUDA execution requires its separate CUDA CLI/runtime.";
-		break;
 	case WhisperDesktop::EngineChoice::TranscribeCppCuda:
-		hint = L"transcribe.cpp CUDA uses a GGUF model and its own CUDA executable, device registry and runtime identity.";
+		hint = L"CUDA automatically uses classic whisper.cpp for GGML .bin models and transcribe.cpp for GGUF models, each with its own CUDA CLI/runtime.";
 		break;
 	case WhisperDesktop::EngineChoice::CrispAsr:
 		hint = L"CrispASR runs from the external executable next to WhisperDesktop.exe and uses its own model file. Set it under Engine options; no Whisper model is loaded.";

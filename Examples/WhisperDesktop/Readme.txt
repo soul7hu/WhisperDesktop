@@ -13,8 +13,12 @@ The product has three engine families and five first-class execution variants:
 4. transcribe.cpp with Vulkan for GGUF models.
 5. transcribe.cpp with CUDA for GGUF models.
 
-All five variants are exposed in the engine selectors. Their settings and
-readiness are handled independently. Auto Vulkan is a selection policy for the
+All five variants are exposed in the engine selectors. The two CUDA variants
+share a single "CUDA (auto by model)" selector entry: it uses classic
+whisper.cpp CUDA for GGML .bin models and transcribe.cpp CUDA for GGUF models.
+The headless CLI still accepts the explicit `whispercpp-cuda` and
+`transcribecpp-cuda` engine names. Their settings and readiness are handled
+independently. Auto Vulkan is a selection policy for the
 two Vulkan engines, not a sixth variant. The classic and GGUF Vulkan CLIs are
 included in the standard package. CUDA CLIs are optional prebuilt artifacts and
 are accepted only with a matching `cuda-backend.manifest` that pins the engine,

@@ -213,6 +213,25 @@ static WhisperDesktop::ModelFormat inspectWhisperModelFormat( const CString& pat
 	return WhisperDesktop::EngineJobRuntimeProbe::inspectModelFormat( path.GetString() );
 }
 
+WhisperDesktop::EngineChoice TranscribeDlg::selectedEngineChoice() const
+{
+	const int selection = engineSelector.GetCurSel();
+	if( selection == 5 )
+		return WhisperDesktop::EngineChoice::CrispAsr;
+	if( selection == 4 )
+	{
+		// Single "CUDA (auto by model)" entry: .bin/classic models use
+		// whisper.cpp CUDA, GGUF models use transcribe.cpp CUDA.
+		return WhisperDesktop::cudaEngineChoiceForModelFormat(
+			inspectWhisperModelFormat( appState.source.path ) );
+	}
+	const std::uint32_t requested = selection >= 0 && selection <= 3
+		? static_cast<std::uint32_t>( selection ) : 0xFFFFFFFFu;
+	const auto settings = appState.loadSettings();
+	return static_cast<WhisperDesktop::EngineChoice>(
+		WhisperDesktop::resolveWhisperEngineChoice( requested, 0xFFFFFFFFu, settings.vulkanEnabled ) );
+}
+
 
 namespace
 {
@@ -449,8 +468,7 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 	engineSelector.AddString( L"Auto Vulkan (files over 5 minutes)" );
 	engineSelector.AddString( L"whisper.cpp Vulkan (GGML)" );
 	engineSelector.AddString( L"transcribe.cpp Vulkan (GGUF)" );
-	engineSelector.AddString( L"whisper.cpp CUDA (GGML)" );
-	engineSelector.AddString( L"transcribe.cpp CUDA (GGUF)" );
+	engineSelector.AddString( L"CUDA (auto by model)" );
 	CString crispExePath;
 	crispAsrAvailable_ = findCrispAsrEngine( crispExePath );
 	if( crispAsrAvailable_ )

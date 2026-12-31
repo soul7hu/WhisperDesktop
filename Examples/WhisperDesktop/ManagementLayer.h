@@ -321,19 +321,32 @@ enum class EngineChoice : std::uint8_t
 				value == static_cast<std::uint32_t>( EngineChoice::TranscribeCppCuda );
 	}
 
-	// The model-selection screen exposes all five execution variants plus Auto policy.
+	// The engine selectors present a single "CUDA (auto by model)" entry:
+	// classic GGML (.bin) models use whisper.cpp CUDA and GGUF models use
+	// transcribe.cpp CUDA. The internal choices stay distinct so persisted
+	// settings, the CLI and the execution hosts are unchanged. Unknown
+	// formats default to the GGUF CUDA engine; readiness checks then report
+	// the missing/mismatched model.
+	constexpr EngineChoice cudaEngineChoiceForModelFormat( ModelFormat modelFormat ) noexcept
+	{
+		return modelFormat == ModelFormat::ClassicGgml
+			? EngineChoice::WhisperCppCuda : EngineChoice::TranscribeCppCuda;
+	}
+
 	// Keep this mapping portable
 	// so settings restoration and selector ordering are covered by unit tests.
-	constexpr EngineChoice modelScreenEngineChoiceFromIndex( int index ) noexcept
+	// Selector indices: 0 Built-in, 1 Auto Vulkan, 2 whisper.cpp Vulkan,
+	// 3 transcribe.cpp Vulkan, 4 CUDA (auto by model), 5 CrispASR (when present).
+	constexpr EngineChoice modelScreenEngineChoiceFromIndex(
+		int index, ModelFormat modelFormat ) noexcept
 	{
 		switch( index )
 		{
 		case 1: return EngineChoice::AutoVulkan;
 		case 2: return EngineChoice::WhisperCppVulkan;
 		case 3: return EngineChoice::TranscribeCppVulkan;
-		case 4: return EngineChoice::WhisperCppCuda;
-			case 5: return EngineChoice::TranscribeCppCuda;
-		case 6: return EngineChoice::CrispAsr;
+		case 4: return cudaEngineChoiceForModelFormat( modelFormat );
+		case 5: return EngineChoice::CrispAsr;
 		case 0:
 		default: return EngineChoice::BuiltinWhisper;
 		}
@@ -346,8 +359,8 @@ enum class EngineChoice : std::uint8_t
 		case EngineChoice::AutoVulkan: return 1;
 		case EngineChoice::WhisperCppVulkan: return 2;
 		case EngineChoice::TranscribeCppVulkan: return 3;
-		case EngineChoice::WhisperCppCuda: return 4;
-			case EngineChoice::TranscribeCppCuda: return 5;
+		case EngineChoice::WhisperCppCuda:
+			case EngineChoice::TranscribeCppCuda: return 4;
 		case EngineChoice::BuiltinWhisper:
 		default: return 0;
 		}
