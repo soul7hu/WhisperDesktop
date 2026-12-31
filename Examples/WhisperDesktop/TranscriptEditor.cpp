@@ -333,9 +333,6 @@ namespace
                                                 BOOL ok = FALSE;
                                                 if (FAILED(args->get_IsSuccess(&ok)) || !ok)
                                                 {
-                                                                                 BOOL ok = FALSE;
-                                                if (FAILED(args->get_IsSuccess(&ok)) || !ok)
-                                                {
                                                     PostText(cur,WM_TRANSCRIPT_ERROR,L"The embedded transcript editor page failed to load.");
                                                     return S_OK;
                                                 }
