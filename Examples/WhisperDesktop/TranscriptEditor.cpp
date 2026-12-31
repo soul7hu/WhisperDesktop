@@ -270,8 +270,6 @@ namespace
                             PostText(s, WM_TRANSCRIPT_ERROR, L"Microsoft Edge WebView2 Runtime could not be initialized. Install or update the Microsoft Edge WebView2 Runtime, then retry.");
                             return S_OK;
                         }
-                        if (!s->audioFolder.empty())
-                            s->audioReady = SUCCEEDED(env->SetVirtualHostNameToFolderMapping(L"whispermedia.local", s->audioFolder.c_str(), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW));
                         return env->CreateCoreWebView2Controller(s->hwnd,
                             Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
                                 [weak](HRESULT cr, ICoreWebView2Controller* ctrl) -> HRESULT
@@ -335,6 +333,9 @@ namespace
                                                 BOOL ok = FALSE;
                                                 if (FAILED(args->get_IsSuccess(&ok)) || !ok)
                                                 {
+                                                                                 BOOL ok = FALSE;
+                                                if (FAILED(args->get_IsSuccess(&ok)) || !ok)
+                                                {
                                                     PostText(cur,WM_TRANSCRIPT_ERROR,L"The embedded transcript editor page failed to load.");
                                                     return S_OK;
                                                 }
@@ -354,6 +355,13 @@ namespace
                                         return S_OK;
                                     }
                                     st->navigationRegistered = true;
+                                    // Cue audio (UI/UX round): map the media folder to a
+                                    // virtual host so the page can play cue spans via
+                                    // <audio>. SetVirtualHostNameToFolderMapping lives on
+                                    // ICoreWebView2 (not the environment); AUDIO is posted
+                                    // to the page on NavigationCompleted when this succeeds.
+                                    if (!st->audioFolder.empty())
+                                        st->audioReady = SUCCEEDED(st->webView->SetVirtualHostNameToFolderMapping(L"whispermedia.local", st->audioFolder.c_str(), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW));
                                     return st->webView->NavigateToString(st->html.c_str());
                                 }).Get());
                     }).Get());
