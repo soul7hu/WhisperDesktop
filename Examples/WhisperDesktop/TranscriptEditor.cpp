@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "TranscriptEditor.h"
 #include "Win11Chrome.h"
+#include "OutputPath.h"
 #include <WebView2.h>
 #include <wrl.h>
 #include <ShlObj.h>
@@ -30,6 +31,9 @@ namespace
         bool navigationRegistered = false;
         std::wstring html;
         std::wstring loadMessage;
+        std::wstring flagsMessage;
+        std::wstring terminologyMessage;
+        std::wstring silenceMessage;
     };
 
     std::wstring ToWide(const std::string& text)
@@ -138,6 +142,65 @@ namespace
         CloseHandle(file);
     }
 
+    bool WriteTempSibling(const std::wstring& destination, const std::string& bytes, std::wstring& tempPath)
+    {
+        for (unsigned attempt = 0; attempt < 100; ++attempt)
+        {
+            std::wstring temp = destination + L".tmp." + std::to_wstring(GetCurrentProcessId());
+            if (attempt) temp += L"." + std::to_wstring(attempt);
+            HANDLE file = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file == INVALID_HANDLE_VALUE) continue;
+            DWORD written = 0;
+            bool ok = bytes.empty() ||
+                (WriteFile(file, bytes.data(), (DWORD)bytes.size(), &written, nullptr) && written == bytes.size());
+            if (ok) ok = FlushFileBuffers(file) != FALSE;
+            CloseHandle(file);
+            if (!ok) { DeleteFileW(temp.c_str()); return false; }
+            tempPath = temp;
+            return true;
+        }
+        return false;
+    }
+
+    // "Replace original": atomically overwrite the destination file.
+    bool WriteAtomicReplace(const std::wstring& destination, const std::string& bytes)
+    {
+        std::wstring temp;
+        if (!WriteTempSibling(destination, bytes, temp)) return false;
+        if (MoveFileExW(temp.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            return true;
+        DeleteFileW(temp.c_str());
+        return false;
+    }
+
+    // "Save refined copy": never overwrite an existing file. Tries the
+    // requested name first, then numbered variants (same naming as the
+    // caller-side writer this replaces), requiring the audit sidecar slot
+    // to be free as well.
+    bool WriteAtomicUnused(const std::wstring& requested, const std::string& bytes, std::wstring& savedPath)
+    {
+        std::wstring temp;
+        if (!WriteTempSibling(requested, bytes, temp)) return false;
+        auto exists = [](const std::wstring& path)
+        {
+            return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+        };
+        for (unsigned n = 0; n < 100; ++n)
+        {
+            const std::wstring candidate = n == 0 ? requested : WhisperDesktop::withNumberedSuffix(requested, n);
+            if (exists(candidate) || exists(candidate + L".audit.txt")) continue;
+            if (MoveFileExW(temp.c_str(), candidate.c_str(), MOVEFILE_WRITE_THROUGH))
+            {
+                savedPath = candidate;
+                return true;
+            }
+            const DWORD error = GetLastError();
+            if (error != ERROR_ALREADY_EXISTS && error != ERROR_FILE_EXISTS) break;
+        }
+        DeleteFileW(temp.c_str());
+        return false;
+    }
+
     void PostText(const std::shared_ptr<WebViewSession>& s, UINT msg, std::wstring value)
     {
         if (!s || s->closing || !IsWindow(s->hwnd)) return;
@@ -153,7 +216,15 @@ namespace
     {
         const std::string& baseline;
         WhisperDesktop::Refinement::Format format;
+        std::wstring copyDest;
+        std::wstring replaceDest;
         std::string output;
+        std::wstring savedTo;
+        bool savedOnce = false;
+        bool replaced = false;
+        std::wstring flagsMessage;
+        std::wstring terminologyMessage;
+        std::wstring silenceMessage;
         std::shared_ptr<WebViewSession> session;
 
         void StartWebView()
@@ -168,6 +239,9 @@ namespace
                 EndDialog(IDCANCEL); return;
             }
             session->loadMessage = L"LOAD\n" + FormatName(format) + L"\n" + body;
+            session->flagsMessage = flagsMessage;
+            session->terminologyMessage = terminologyMessage;
+            session->silenceMessage = silenceMessage;
             const auto folder = UserDataFolder();
             if (folder.empty())
             {
@@ -251,7 +325,13 @@ namespace
                                                     PostText(cur,WM_TRANSCRIPT_ERROR,L"The embedded transcript editor page failed to load.");
                                                     return S_OK;
                                                 }
-                                                if (cur->webView) cur->webView->PostWebMessageAsString(cur->loadMessage.c_str());
+                                                if (cur->webView)
+                                                {
+                                                    cur->webView->PostWebMessageAsString(cur->loadMessage.c_str());
+                                                    if (!cur->flagsMessage.empty()) cur->webView->PostWebMessageAsString(cur->flagsMessage.c_str());
+                                                    if (!cur->terminologyMessage.empty()) cur->webView->PostWebMessageAsString(cur->terminologyMessage.c_str());
+                                                    if (!cur->silenceMessage.empty()) cur->webView->PostWebMessageAsString(cur->silenceMessage.c_str());
+                                                }
                                                 return S_OK;
                                             }).Get(), &st->navigationToken);
                                     if (FAILED(hr))
@@ -287,10 +367,22 @@ namespace
 
     public:
         static constexpr UINT IDD = IDD_TRANSCRIPT_EDITOR;
-        TranscriptEditorDlg(const std::string& text, WhisperDesktop::Refinement::Format f)
-            : baseline(text), format(f) {}
+        TranscriptEditorDlg(const TranscriptEditorRequest& request)
+            : baseline(request.initialText), format(request.format),
+              copyDest(request.refinedCopyPath), replaceDest(request.sourcePath)
+        {
+            if (!request.terminologyPayload.empty())
+                terminologyMessage = L"TERMINOLOGY\n" + request.terminologyPayload;
+            if (!request.silencePayload.empty())
+                silenceMessage = L"SILENCE_POINTS\n" + request.silencePayload;
+            flagsMessage = L"FLAGS\n" + std::wstring(copyDest.empty() ? L"0" : L"1") +
+                L"," + std::wstring(replaceDest.empty() ? L"0" : L"1");
+        }
         ~TranscriptEditorDlg() { CloseWebView(); }
         const std::string& EditedText() const noexcept { return output; }
+        const std::wstring& SavedPath() const noexcept { return savedTo; }
+        bool SavedOnce() const noexcept { return savedOnce; }
+        bool ReplacedOriginal() const noexcept { return replaced; }
 
         BEGIN_MSG_MAP(TranscriptEditorDlg)
             MESSAGE_HANDLER(WM_INITDIALOG, OnInitDialog)
@@ -323,43 +415,86 @@ namespace
         {
             std::unique_ptr<std::wstring> message(reinterpret_cast<std::wstring*>(payload));
             if (!message) return 0;
-            output = ToUtf8(*message);
-            if (output.empty() || output.size() > 4 * 1024 * 1024)
+            // Payload: "copy\n<content>" or "replace\n<content>".
+            bool replace = false;
+            std::wstring content = *message;
+            const size_t nl = content.find(L'\n');
+            if (nl != std::wstring::npos)
+            {
+                const std::wstring mode = content.substr(0, nl);
+                if (mode == L"replace" || mode == L"copy")
+                {
+                    replace = mode == L"replace";
+                    content = content.substr(nl + 1);
+                }
+            }
+            const std::string candidate = ToUtf8(content);
+            if (candidate.empty() || candidate.size() > 4 * 1024 * 1024)
             {
                 MessageBoxW(L"The edited transcript is empty or exceeds the 4 MiB safety limit.", L"Transcript editor", MB_OK | MB_ICONWARNING);
                 return 0;
             }
             const bool valid = regenerated
-                ? WhisperDesktop::Refinement::validRegeneratedTiming(output, format)
-                : WhisperDesktop::Refinement::sameSubtitleTiming(baseline, output, format);
+                ? WhisperDesktop::Refinement::validRegeneratedTiming(candidate, format)
+                : WhisperDesktop::Refinement::sameSubtitleTiming(baseline, candidate, format);
             if (!valid)
             {
-                output.clear();
                 MessageBoxW(regenerated
                     ? L"The regenerated cue timings are invalid. Reset edits and try again."
                     : L"Cue numbering or timestamps differ from the loaded file. Reset edits and try again.",
                     L"Subtitle structure changed", MB_OK | MB_ICONWARNING);
                 return 0;
             }
-            EndDialog(IDOK); return 0;
+            const std::wstring& destination = replace ? replaceDest : copyDest;
+            if (destination.empty())
+            {
+                MessageBoxW(replace
+                    ? L"There is no original file to replace."
+                    : L"No refined-copy destination was provided.", L"Transcript editor", MB_OK | MB_ICONWARNING);
+                return 0;
+            }
+            bool written = false;
+            std::wstring writtenTo;
+            if (replace)
+            {
+                written = WriteAtomicReplace(destination, candidate);
+                if (written) writtenTo = destination;
+            }
+            else
+                written = WriteAtomicUnused(destination, candidate, writtenTo);
+            if (!written)
+            {
+                MessageBoxW(L"WhisperDesktop could not write the file safely. Check that the folder is writable and the file is not locked.", L"Transcript editor", MB_OK | MB_ICONERROR);
+                return 0;
+            }
+            output = candidate;
+            savedOnce = true;
+            replaced = replace;
+            savedTo = writtenTo;
+            if (session && session->webView && !session->closing)
+            {
+                const std::wstring status = L"STATUS\nSaved " +
+                    std::wstring(replace ? L"original file: " : L"refined copy: ") + writtenTo;
+                session->webView->PostWebMessageAsString(status.c_str());
+            }
+            return 0; // stay open: the status line confirms the save
         }
-        LRESULT OnClose(UINT, WPARAM, LPARAM, BOOL&) { EndDialog(IDCANCEL); return 0; }
-        LRESULT OnCancelHost(UINT, WPARAM, LPARAM, BOOL&) { EndDialog(IDCANCEL); return 0; }
+        LRESULT OnClose(UINT, WPARAM, LPARAM, BOOL&) { EndDialog(savedOnce ? IDOK : IDCANCEL); return 0; }
+        LRESULT OnCancelHost(UINT, WPARAM, LPARAM, BOOL&) { EndDialog(savedOnce ? IDOK : IDCANCEL); return 0; }
         LRESULT OnError(UINT, WPARAM, LPARAM payload, BOOL&)
         {
             std::unique_ptr<std::wstring> message(reinterpret_cast<std::wstring*>(payload));
             if (message) MessageBoxW(message->c_str(), L"Transcript editor", MB_OK | MB_ICONERROR);
             EndDialog(IDCANCEL); return 0;
         }
-        LRESULT OnCancel(UINT, INT, HWND, BOOL&) { EndDialog(IDCANCEL); return 0; }
+        LRESULT OnCancel(UINT, INT, HWND, BOOL&) { EndDialog(savedOnce ? IDOK : IDCANCEL); return 0; }
     };
 }
 
-HRESULT showTranscriptEditor(HWND owner, const std::string& initialText,
-    WhisperDesktop::Refinement::Format format, std::string& editedText)
+HRESULT showTranscriptEditor(HWND owner, const TranscriptEditorRequest& request, TranscriptEditorResult& result)
 {
-    editedText.clear();
-    HRESULT result = S_FALSE;
+    result = TranscriptEditorResult();
+    HRESULT exitCode = S_FALSE;
     std::wstring error;
     try
     {
@@ -370,16 +505,24 @@ HRESULT showTranscriptEditor(HWND owner, const std::string& initialText,
             HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
             if (FAILED(co))
             {
-                result = co; error = L"Could not initialize the editor's single-threaded COM apartment."; return;
+                exitCode = co; error = L"Could not initialize the editor's single-threaded COM apartment."; return;
             }
             {
                 // The caller's HWND belongs to the main MTA thread. Avoid a
                 // cross-thread modal owner while that thread is waiting on join.
-                TranscriptEditorDlg dialog(initialText, format);
+                TranscriptEditorDlg dialog(request);
                 INT_PTR r = dialog.DoModal(nullptr);
-                if (r == -1) { result = HRESULT_FROM_WIN32(GetLastError()); error = L"Could not open the embedded transcript editor."; }
-                else if (r == IDOK) { editedText = dialog.EditedText(); result = editedText.empty() ? E_FAIL : S_OK; }
-                else result = S_FALSE;
+                if (r == -1) { exitCode = HRESULT_FROM_WIN32(GetLastError()); error = L"Could not open the embedded transcript editor."; }
+                else if (r == IDOK)
+                {
+                    result.editedText = dialog.EditedText();
+                    result.savedPath = dialog.SavedPath();
+                    result.saved = dialog.SavedOnce();
+                    result.replacedOriginal = dialog.ReplacedOriginal();
+                    exitCode = result.saved ? S_OK : E_FAIL;
+                    if (FAILED(exitCode)) error = L"The transcript editor closed without saving.";
+                }
+                else exitCode = S_FALSE;
             }
             CoUninitialize();
         });
@@ -387,9 +530,9 @@ HRESULT showTranscriptEditor(HWND owner, const std::string& initialText,
     }
     catch (const std::exception&)
     {
-        result = E_FAIL; error = L"Could not start the embedded transcript editor thread.";
+        exitCode = E_FAIL; error = L"Could not start the embedded transcript editor thread.";
     }
-    if (FAILED(result) && owner && IsWindow(owner))
+    if (FAILED(exitCode) && owner && IsWindow(owner))
         MessageBoxW(owner, error.c_str(), L"Transcript editor", MB_OK | MB_ICONERROR);
-    return result;
+    return exitCode;
 }

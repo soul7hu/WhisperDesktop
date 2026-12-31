@@ -2516,6 +2516,34 @@ jobs:
           }
           Write-Host "Applied and verified Patch 162: $($patch162Paths.Count) paths; transcript editor Toolbox is present in the replayed source."
 
+          # Patch 163 upgrades the editor flow: every Toolbox operation previews
+          # its changes with per-segment exclusion checkboxes before applying;
+          # terminology suggestions move from the deleted review window into the
+          # Toolbox; auto-split prefers quiet moments in the source audio; saves
+          # are explicit ("Save refined copy" / "Replace original", written by
+          # the editor host with a status line); the editor follows the system
+          # light/dark theme and cue cards drop their timing label; transcription
+          # can flow straight into the post-editor (queue jobs stay hands-free).
+          # (Exactly one copy of this block must remain.)
+          $patch163Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\163-editor-preview-flow.patch'
+          if (-not (Test-Path -LiteralPath $patch163Manifest -PathType Leaf)) { throw "Missing Patch 163 manifest: $patch163Manifest" }
+          $patch163ManifestPaths = @(Get-Content -LiteralPath $patch163Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch163Paths = @($patch163ManifestPaths | Sort-Object -Unique)
+          if ($patch163ManifestPaths.Count -ne $patch163Paths.Count -or $patch163Paths.Count -eq 0) { throw 'Patch 163 manifest is empty or contains duplicate paths.' }
+          $generatedPatch163 = Join-Path $env:RUNNER_TEMP 'patch163-generated.patch'
+          $generationReport163 = Join-Path $evidenceDir 'patch163-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch163Manifest --output $generatedPatch163 --report $generationReport163
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 163 from the exact post-Patch-162 worktree.' }
+          git apply --ignore-whitespace --check $generatedPatch163; if ($LASTEXITCODE -ne 0) { throw 'Patch 163 does not apply to the clean post-Patch-162 tree.' }
+          git apply --ignore-whitespace $generatedPatch163; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 163.' }
+          foreach ($relative in $patch163Paths) {
+            if ((Get-FileHash -LiteralPath (Join-Path $buildDir $relative) -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath (Join-Path $env:GITHUB_WORKSPACE $relative) -Algorithm SHA256).Hash) { throw "Patch 163 replay differs from branch source: $relative" }
+          }
+          Write-Host "Applied and verified Patch 163: $($patch163Paths.Count) paths; editor preview flow is present in the replayed source."
+
           # section's raw-data boundary into an overlay or following section.
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaNativeBundleContract.ps1')

@@ -1,0 +1,7 @@
+diff --git a/Examples/WhisperDesktop/Resource.h b/Examples/WhisperDesktop/Resource.h
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.h b/Examples/WhisperDesktop/TranscribeDlg.h
+diff --git a/Examples/WhisperDesktop/TranscriptEditor.cpp b/Examples/WhisperDesktop/TranscriptEditor.cpp
+diff --git a/Examples/WhisperDesktop/TranscriptEditor.h b/Examples/WhisperDesktop/TranscriptEditor.h
+diff --git a/Examples/WhisperDesktop/TranscriptEditor.html b/Examples/WhisperDesktop/TranscriptEditor.html
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.rc b/Examples/WhisperDesktop/WhisperDesktop.rc

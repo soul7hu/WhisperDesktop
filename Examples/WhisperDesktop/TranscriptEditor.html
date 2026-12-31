@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WhisperDesktop transcript editor</title>
 <style>
-:root{color-scheme:dark;font:14px/1.5 "Segoe UI",Arial,sans-serif;background:#101318;color:#eef1f5;--edge:#303640;--muted:#aab2bd;--accent:#65dfbd}
+:root{color-scheme:light dark;font:14px/1.5 "Segoe UI",Arial,sans-serif;background:#101318;color:#eef1f5;--edge:#303640;--muted:#aab2bd;--accent:#65dfbd}
 *{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden}body{display:flex;flex-direction:column;background:#101318}
 header{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 18px;background:#171c23;border-bottom:1px solid var(--edge);box-shadow:0 3px 14px #0005}
 .heading{min-width:0}h1{font-size:17px;font-weight:650;margin:0}#info{color:var(--muted);font-size:12px;margin:2px 0 0}.actions{display:flex;align-items:center;gap:8px;flex-shrink:0;flex-wrap:wrap}
@@ -10,9 +10,9 @@ button.mini{padding:2px 8px;font-size:11px;border-radius:5px;background:#1b222c}
 #tools{flex:0 0 auto;background:#151a21;border-bottom:1px solid var(--edge);max-height:44vh;overflow:auto}#tools>summary{cursor:pointer;list-style:none;padding:8px 18px;color:#d9e1e9;font-weight:600;user-select:none}#tools>summary::-webkit-details-marker{display:none}#tools>summary:before{content:"＋";display:inline-block;width:22px;color:var(--accent)}#tools[open]>summary:before{content:"−"}#tools>summary span{font-weight:400;color:var(--muted);margin-left:8px}
 .tools-grid{display:grid;grid-template-columns:minmax(240px,1fr) minmax(280px,1fr);gap:18px;padding:4px 18px 14px}.toolgroup{min-width:0}.toolgroup.wide{grid-column:1/-1}.toolgroup h2{font-size:13px;margin:4px 0 8px;color:#d8e0e9}.toolrow{display:flex;align-items:center;gap:8px;margin:6px 0;flex-wrap:wrap}.toolrow input[type=text]{min-width:0;flex:1;background:#0e1319;border:1px solid #39424e;border-radius:6px;color:#f5f6f7;padding:8px 9px;font:13px "Segoe UI",Arial,sans-serif}.toolrow select{background:#202832;color:#eef1f5;border:1px solid #444d58;border-radius:5px;padding:6px 7px;font:13px "Segoe UI",Arial,sans-serif}.toolrow button{white-space:nowrap}.toolrow small,.toolhint{color:var(--muted);font-size:11px}.checklist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 12px}.checklist label,.accessibility-row label{display:flex;align-items:center;gap:7px;color:#d4dce5;font-size:12px}.checklist input,.accessibility-row input{accent-color:var(--accent)}.accessibility-row{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:10px;padding-top:9px;border-top:1px solid #303844}.accessibility-row select{background:#202832;color:#eef1f5;border:1px solid #444d58;border-radius:5px;padding:4px 7px}
 .bigtext{width:100%;background:#0e1319;border:1px solid #39424e;border-radius:6px;color:#f5f6f7;padding:8px 9px;font:13px/1.55 "Segoe UI",Tahoma,Arial,sans-serif;resize:vertical}
-.findings{display:none;margin:8px 0 4px;border:1px solid #303844;border-radius:8px;background:#11161e;padding:8px 10px;max-height:170px;overflow:auto}.findings.show{display:block}.findings .fhead{display:flex;align-items:center;gap:8px;margin-bottom:6px}.findings .fhead b{font-size:12px}.findings .frow{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12px;color:#c6d0dc}.findings .frow .ftext{flex:1;min-width:0;overflow-wrap:anywhere;cursor:pointer}.findings .frow .ftext:hover{color:#fff}
+.findings{display:none;margin:8px 0 4px;border:1px solid #303844;border-radius:8px;background:#11161e;padding:8px 10px;max-height:170px;overflow:auto}.findings.show{display:block}.findings .fhead{display:flex;align-items:center;gap:8px;margin-bottom:6px}.findings .fhead b{font-size:12px}.findings .frow{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12px;color:#c6d0dc}.findings .frow .ftext{flex:1;min-width:0;overflow-wrap:anywhere;cursor:pointer}.findings .frow .ftext:hover{color:#fff}.prow input{accent-color:var(--accent);flex-shrink:0}.trow{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12px;color:#c6d0dc}.trow .ttext{flex:1;min-width:0;overflow-wrap:anywhere}.trow input{accent-color:var(--accent);flex-shrink:0}
 #content{flex:1;min-height:0;overflow:auto;padding:14px 18px 26px;overscroll-behavior:contain}.cue{background:#191f27;border:1px solid #303844;border-radius:10px;margin:0 auto 10px;max-width:1180px;overflow:hidden}
-.cue.sel{border-color:#477568}.cue-head{display:flex;align-items:center;gap:12px;padding:8px 13px;background:#202731;border-bottom:1px solid #303844;min-height:38px}.cue-head .spacer{flex:1}.cue-select{width:16px;height:16px;accent-color:var(--accent);flex-shrink:0;cursor:pointer}.badge{font:600 12px Consolas,monospace;color:#c0cad6;background:#303a47;padding:3px 8px;border-radius:5px;flex-shrink:0}
+.cue.sel{border-color:#477568}.cue-head button[data-op]{opacity:0;pointer-events:none;transition:opacity .12s ease}.cue:hover button[data-op],.cue:focus-within button[data-op],.cue-head button[data-op]:focus-visible{opacity:1;pointer-events:auto}.cue-head{display:flex;align-items:center;gap:12px;padding:8px 13px;background:#202731;border-bottom:1px solid #303844;min-height:38px}.cue-head .spacer{flex:1}.cue-select{width:16px;height:16px;accent-color:var(--accent);flex-shrink:0;cursor:pointer}.badge{font:600 12px Consolas,monospace;color:#c0cad6;background:#303a47;padding:3px 8px;border-radius:5px;flex-shrink:0}
 .timing{font:12px Consolas,monospace;color:#b9c3cf;white-space:pre-wrap;overflow-wrap:anywhere}
 textarea{display:block;width:100%;min-height:54px;resize:vertical;border:0;background:#11171d;color:#f5f6f7;padding:12px 14px;font:17px/1.65 "Segoe UI",Tahoma,Arial,sans-serif;text-align:start;white-space:pre-wrap;overflow-wrap:anywhere}
 textarea[dir=rtl]{text-align:right}textarea[dir=ltr]{text-align:left}body.large-text textarea{font-size:20.4px!important}
@@ -21,12 +21,41 @@ footer{padding:7px 18px;color:var(--muted);font-size:12px;border-top:1px solid v
 body.reduce-motion *,body.reduce-motion *:before,body.reduce-motion *:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 @media(max-width:720px){header{align-items:flex-start;flex-direction:column}.actions{width:100%;justify-content:flex-end}.tools-grid{grid-template-columns:1fr;gap:10px}.cue-head{align-items:flex-start;flex-direction:column;gap:5px}textarea{font-size:16px}#tools{max-height:52vh}}
 @media(min-width:561px) and (max-width:820px){.cue-head .timing{white-space:normal}}
+@media(prefers-color-scheme:light){
+:root{--edge:#c3ccd8;--muted:#5a6572;--accent:#0b7a5c}
+body{background:#f2f4f8}
+header{background:#ffffff;box-shadow:0 3px 14px #16202e14}
+#tools{background:#edf0f5}
+#tools>summary{color:#22304a}
+button{background:#ffffff;border-color:#9fb0c3;color:#16202e}
+button:hover{background:#e6ecf3}
+button.primary{background:#0b7a5c;border-color:#0b7a5c;color:#ffffff}
+button.primary:hover{background:#0d8c6a}
+button.mini{background:#f2f5f9}
+button.normalize{border-color:#6fae97;color:#0b6e4f}
+.toolgroup h2{color:#22304a}
+.toolrow input[type=text],.bigtext{background:#ffffff;border-color:#9fb0c3;color:#16202e}
+.toolrow select,.accessibility-row select{background:#ffffff;border-color:#9fb0c3;color:#16202e}
+.checklist label,.accessibility-row label{color:#334155}
+.findings{background:#ffffff;border-color:#c3ccd8}
+.findings .frow{color:#334155}
+.findings .frow .ftext:hover{color:#0b0f16}
+.cue{background:#ffffff;border-color:#c3ccd8}
+.cue-head{background:#edf0f5;border-bottom-color:#c3ccd8}
+.badge{background:#dbe3ef;color:#22304a}
+.timing{color:#46536a}
+textarea{background:#ffffff;color:#16202e}
+footer{background:#ffffff;border-top-color:var(--edge)}
+#status{color:#334155}
+.trow{color:#334155}
+#error{background:#fdeceb;color:#7a1f18;border-color:#d99a94}
+}
 </style></head>
 <body>
 <header><div class="heading"><h1>Subtitle and transcript editor</h1><p id="info">Edit each segment directly. Cue numbers and timestamps are protected.</p></div>
-<div class="actions"><button id="reset" type="button" title="Restore the original transcript text">Reset edits</button><button id="normalize-persian" type="button" class="normalize" title="Normalize Persian letters, digits, punctuation, spacing, half-spaces and hidden marks, and remove Persian letters stuck to English words">Persian normalizer</button><button id="cancel" type="button">Cancel</button><button id="save" class="primary" type="button" title="Save a separate refined copy (Ctrl+S)">Save refined copy</button></div></header>
+<div class="actions"><button id="reset" type="button" title="Restore the original transcript text">Reset edits</button><button id="normalize-persian" type="button" class="normalize" title="Normalize Persian letters, digits, punctuation, spacing, half-spaces and hidden marks, and remove Persian letters stuck to English words">Persian normalizer</button><button id="save-replace" type="button" title="Overwrite the original transcript file with your edits">Replace original</button><button id="cancel" type="button">Cancel</button><button id="save" class="primary" type="button" title="Save a separate refined copy (Ctrl+S)">Save refined copy</button></div></header>
 <details id="tools">
-<summary>Toolbox <span>Quick fix · Offline polish · AI polish · Find &amp; replace · Find repeats · Display</span></summary>
+<summary>Toolbox <span>Quick fix · Offline polish · AI polish · Find &amp; replace · Find repeats · Terminology · Display</span></summary>
 <div class="tools-grid">
 <section class="toolgroup" aria-labelledby="find-heading"><h2 id="find-heading">Find and replace</h2>
 <div class="toolrow"><input id="find-text" type="text" placeholder="Find text" aria-label="Find text"><span id="match-count" class="toolhint" aria-live="polite"></span></div>
@@ -64,14 +93,19 @@ body.reduce-motion *,body.reduce-motion *:before,body.reduce-motion *:after{anim
 <textarea id="ai-result" class="bigtext" rows="4" placeholder="Paste the AI reply here (numbered lines), then press Apply pasted result." aria-label="Pasted AI result"></textarea>
 <div class="toolrow"><button id="ai-apply-result" type="button">Apply pasted result</button><small id="ai-pending-hint">First copy a prompt above, run it through your AI tool, then paste the reply.</small></div>
 </section>
+<section class="toolgroup wide" id="term-section" aria-labelledby="term-heading" style="display:none"><h2 id="term-heading">Terminology suggestions</h2>
+<p class="toolhint">Suggestions from the built-in terminology check. Tick the ones to use, then review the affected segments before applying — untick a segment in the preview to leave it unchanged.</p>
+<div id="term-list"></div>
+<div class="toolrow"><button id="term-apply" type="button">Review affected segments</button><span id="term-hint" class="toolhint"></span></div>
+</section>
 <section class="toolgroup wide" aria-labelledby="display-heading"><h2 id="display-heading">Display options</h2>
 <div class="accessibility-row"><label>Text size <select id="text-size"><option value="normal">Normal</option><option value="large">Large</option></select></label><label><input id="reduce-motion" type="checkbox"> Reduce motion</label><button id="undo" type="button" class="mini" title="Undo the last Toolbox operation (Ctrl+Z)">Undo</button><button id="redo" type="button" class="mini" title="Redo (Ctrl+Shift+Z)">Redo</button></div>
 <p class="toolhint">The editor keeps subtitle timing and cue numbering unchanged unless a Quick fix or segment operation rewrites them on purpose. Tick cues to scope Toolbox operations to a selection.</p>
 </section>
 </div>
-</details>
+</details><div id="preview" class="findings" aria-live="polite" style="margin:10px 18px 0"></div>
 <div id="content" aria-label="Transcript segments"><div id="error"></div><p id="loading">Loading transcript…</p></div>
-<footer><span>Text only · Cue numbers and timings are preserved.</span><span id="status" role="status" aria-live="polite">Waiting for transcript…</span></footer>
+<footer><span>Save refined copy writes a sibling .refined file; Replace original overwrites the source.</span><span id="status" role="status" aria-live="polite">Waiting for transcript…</span></footer>
 <script>
 (()=>{"use strict";
 const RTL=/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/,TIMING=/^\s*(?:\d{2}:)?\d{2}:\d{2}[,.]\d{1,3}\s+-->\s+(?:\d{2}:)?\d{2}:\d{2}[,.]\d{1,3}(?:\s+.*)?$/;
@@ -255,8 +289,25 @@ function splitTimeAt(t0,t1,lenA,lenB){
  if(mid<=t0)mid=t0+1;if(mid>=t1)mid=t1-1;
  return{t0,t1:mid,mid};
 }
+function chooseSilentBreak(line,t0,t1,points){
+ const br=findBreakInLine(line);if(br==null)return null;
+ let mid=t0+Math.round((t1-t0)*br/line.length);
+ if(points&&points.length&&t0!=null&&t1!=null&&t1-t0>=2*MIN_CUE_MS){
+  const lo=t0+MIN_CUE_MS,hi=t1-MIN_CUE_MS;
+  let best=null,bd=Infinity;
+  for(const p of points){if(p<lo)continue;if(p>hi)break;const d=Math.abs(p-mid);if(d<bd){bd=d;best=p}}
+  if(best!=null){
+   mid=best;
+   const target=Math.round((best-t0)/(t1-t0)*line.length);
+   let sp=line.lastIndexOf(" ",target);
+   if(sp<Math.floor(line.length*0.2))sp=line.indexOf(" ",target);
+   if(sp>0&&sp<line.length-1&&sp>=Math.floor(line.length*0.15)&&sp<=Math.ceil(line.length*0.85))return{br:sp+1,mid};
+  }
+ }
+ return{br,mid};
+}
 function needsSplit(text){return longestLineLength(text)>SPLIT_LIMIT}
-function autoSplitCues(cues,scopedSet){
+function autoSplitCues(cues,scopedSet,silentPoints){
  let splits=0;
  const indexes=cues.map((c,i)=>i).filter(i=>!scopedSet||scopedSet.has(i)).sort((a,b)=>b-a);
  for(const startIdx of indexes){
@@ -267,7 +318,9 @@ function autoSplitCues(cues,scopedSet){
    if(!needsSplit(c.text))break;
    const lines=c.text.split("\n");
    let li=0,longest=0;lines.forEach((l,j)=>{if(l.length>longest){longest=l.length;li=j}});
-   const br=findBreakInLine(lines[li]);if(br==null)break;
+   const timed=c.t0!=null&&c.t1!=null;
+   const silent=timed&&silentPoints&&silentPoints.length?chooseSilentBreak(lines[li],c.t0,c.t1,silentPoints):null;
+   const br=silent?silent.br:findBreakInLine(lines[li]);if(br==null)break;
    const leftLines=lines.slice();const leftPart=lines[li].slice(0,br).trimEnd();
    const rightLines=lines.slice();const rightPart=lines[li].slice(br).trimStart();
    if(!leftPart||!rightPart)break;
@@ -275,9 +328,11 @@ function autoSplitCues(cues,scopedSet){
    const aText=leftLines.join("\n").trimEnd(),bText=rightLines.join("\n").trimStart();
    if(!aText||!bText)break;
    let newT0=c.t0,newT1=c.t1,mid=null;
-   if(c.t0!=null&&c.t1!=null){
+   if(timed){
     const st=splitTimeAt(c.t0,c.t1,aText.length,bText.length);if(!st)break;
-    mid=st.mid;newT1=mid;newT0=mid;
+    mid=st.mid;
+    if(silent&&br===silent.br)mid=Math.min(Math.max(silent.mid,c.t0+1),c.t1-1);
+    newT1=mid;newT0=mid;
    }
    const nc={id:nextCueId++,start:c.end,end:c.end,label:"",original:bText,text:bText,t0:newT0,t1:c.t1,prefix:c.prefix||""};
    c.text=aText;c.original=aText;c.t1=newT1;
@@ -348,12 +403,18 @@ const tools=document.getElementById("tools"),findField=document.getElementById("
 const glossaryField=document.getElementById("glossary-text"),glossaryHint=document.getElementById("glossary-hint");
 const aiPreset=document.getElementById("ai-preset"),aiTarget=document.getElementById("ai-target"),aiCustom=document.getElementById("ai-custom"),aiResult=document.getElementById("ai-result"),aiScope=document.getElementById("ai-scope"),aiPendingHint=document.getElementById("ai-pending-hint");
 const quickResults=document.getElementById("quick-results"),repeatResults=document.getElementById("repeat-results");
+const previewBox=document.getElementById("preview");
+const termSection=document.getElementById("term-section"),termList=document.getElementById("term-list"),termHint=document.getElementById("term-hint");
 let model=null,fields=[],notice="",initialSource=null,initialFormat=null;
 let selectedIds=new Set();
 let undoStack=[],redoStack=[];
 let aiPending=null; // {mode:'polish'|'terms', indexes:[...]}
 let glossaryDirty=false,glossarySaveTimer=null;
 let gtStop=false;
+let silentPoints=[]; // ms timestamps of quiet moments in the source audio (optional, from the host)
+let terminologyRows=[]; // {current,replacement,occurrences,matchType,audioStatus}
+let pendingPreview=null; // {changes:[{index,label,apply}],onApplied}
+let savedOnce=false;
 function bridgePost(m){if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage(m);return true}return false}
 function post(m){if(!bridgePost(m))showError("The native editor connection is unavailable.")}
 function showError(m){errorBox.textContent=m;errorBox.style.display="block"}
@@ -367,14 +428,76 @@ function withUndo(fn){if(!model)return 0;const before=snapshot();const n=fn()||0
 function doUndo(){if(!model||!undoStack.length){announce("Nothing to undo");return}redoStack.push(snapshot());restore(undoStack.pop());announce("Undone")}
 function doRedo(){if(!model||!redoStack.length){announce("Nothing to redo");return}undoStack.push(snapshot());restore(redoStack.pop());announce("Redone")}
 function clearFindings(){quickResults.replaceChildren();quickResults.classList.remove("show");repeatResults.replaceChildren();repeatResults.classList.remove("show")}
+function snippet(text,max){const s=String(text).replace(/\s+/g," ").trim();const m=max||64;return s.length>m?s.slice(0,m-1)+"…":s}
+function changeLabel(index,oldText,newText,extra){
+ const c=model.cues[index];let head="#"+(index+1);
+ if(c&&c.t0!=null)head+=" · "+fmtAny(c.t0,model.format)+" --> "+fmtAny(c.t1,model.format);
+ return head+" · “"+snippet(oldText)+"” → “"+snippet(newText)+"”"+(extra?" · "+extra:"");
+}
+function textChanges(transform,indexes,extraFn){
+ const out=[];
+ for(const i of indexes){const c=model.cues[i];if(!c)continue;const nx=transform(c.text);if(nx!==c.text)out.push({index:i,label:changeLabel(i,c.text,nx,extraFn?extraFn(i,c,nx):""),apply:()=>{const cc=model.cues[i];if(cc)cc.text=nx}})}
+ return out;
+}
+function timingChanges(findings){
+ return findings.filter(f=>f.kind!=="short-stuck").map(f=>({index:f.index,label:f.label,apply:()=>{model.structureDirty=true;applyTimingFindings(model.cues,[f])}}));
+}
+function clearPreview(){pendingPreview=null;previewBox.replaceChildren();previewBox.classList.remove("show")}
+function showPreview(title,changes,onApplied){
+ if(!model)return false;
+ window.scrollTo(0,0);
+ if(!changes.length){announce("Nothing to change — the preview is empty.");return false}
+ tools.open=true;
+ pendingPreview={changes,onApplied:onApplied||null};
+ previewBox.replaceChildren();
+ const head=document.createElement("div");head.className="fhead";
+ const t=document.createElement("b");t.textContent=title+" · "+changes.length+" change"+(changes.length===1?"":"s")+" — untick a segment to leave it unchanged";
+ head.append(t);previewBox.append(head);
+ changes.forEach((ch,k)=>{
+  const row=document.createElement("div");row.className="frow prow";
+  const cb=document.createElement("input");cb.type="checkbox";cb.checked=true;cb.dataset.k=String(k);cb.setAttribute("aria-label","Include this change");
+  const lab=document.createElement("span");lab.className="ftext";lab.textContent=ch.label;
+  lab.addEventListener("click",()=>{if(ch.index!=null)jumpToCue(ch.index)});
+  row.append(cb,lab);previewBox.append(row);
+ });
+ const foot=document.createElement("div");foot.className="fhead";foot.style.marginTop="6px";
+ const applyBtn=document.createElement("button");applyBtn.type="button";applyBtn.className="mini primary";applyBtn.textContent="Apply checked";
+ applyBtn.addEventListener("click",applyPreview);
+ const cancelBtn=document.createElement("button");cancelBtn.type="button";cancelBtn.className="mini";cancelBtn.textContent="Cancel";
+ cancelBtn.addEventListener("click",()=>{clearPreview();announce("Preview discarded — nothing changed")});
+ const allBtn=document.createElement("button");allBtn.type="button";allBtn.className="mini";allBtn.textContent="Select all";
+ allBtn.addEventListener("click",()=>previewBox.querySelectorAll("input[type=checkbox]").forEach(x=>x.checked=true));
+ const noneBtn=document.createElement("button");noneBtn.type="button";noneBtn.className="mini";noneBtn.textContent="Select none";
+ noneBtn.addEventListener("click",()=>previewBox.querySelectorAll("input[type=checkbox]").forEach(x=>x.checked=false));
+ const count=document.createElement("span");count.className="toolhint";
+ foot.append(applyBtn,cancelBtn,allBtn,noneBtn,count);previewBox.append(foot);
+ const syncCount=()=>{const n=previewBox.querySelectorAll("input[type=checkbox]:checked").length;count.textContent=n+" of "+changes.length+" selected"};
+ previewBox.querySelectorAll("input[type=checkbox]").forEach(x=>x.addEventListener("change",syncCount));syncCount();
+ previewBox.classList.add("show");
+ previewBox.scrollIntoView({block:"nearest"});
+ return true;
+}
+function applyPreview(){
+ if(!pendingPreview)return;
+ const boxes=[...previewBox.querySelectorAll("input[type=checkbox]")];
+ const selected=boxes.map((b,k)=>b.checked?pendingPreview.changes[k]:null).filter(Boolean);
+ const onApplied=pendingPreview.onApplied;
+ clearPreview();
+ if(!selected.length){announce("Nothing selected — nothing was applied");return}
+ const withIndex=selected.filter(c=>c.index!=null).sort((a,b)=>b.index-a.index);
+ const rest=selected.filter(c=>c.index==null);
+ const n=withUndo(()=>{let c=0;for(const ch of withIndex){ch.apply();c++}for(const ch of rest){ch.apply();c++}return c});
+ if(onApplied)onApplied(n);
+ else if(n>0){syncFields();announce("Applied "+n+" change"+(n===1?"":"s")+" — Ctrl+Z undoes")}
+ updateMatchCount();
+}
 function syncFields(){fields.forEach((field,index)=>{const value=model.cues[index].text;field.value=value;field.dir=dir(value);field.rows=Math.max(2,value.split("\n").length)})}
 function cueLabel(cue,index){
  if(model.format==="txt")return cue.label||("Text line "+(index+1));
- let label="Cue "+String(index+1).padStart(3,"0");
- if(cue.t0!=null)label+=" · "+fmtAny(cue.t0,model.format)+" --> "+fmtAny(cue.t1,model.format);
- return label;
+ return "Cue "+String(index+1).padStart(3,"0");
 }
 function render(focusIndex,focusPos){
+ clearPreview();
  content.replaceChildren();errorBox.style.display="none";const frag=document.createDocumentFragment();fields=[];
  model.cues.forEach((cue,index)=>{
   const card=document.createElement("section");card.className="cue"+(selectedIds.has(cue.id)?" sel":"");
@@ -410,33 +533,34 @@ function mutateTexts(transform,scopeIndexes){
 function replaceAll(){
  if(!model)return;const re=makeFindRegExp();if(!re){announce("Enter text to find");return}
  const replacement=replaceField.value;let total=0;
- const changed=mutateTexts(text=>{const hits=text.match(re);if(!hits)return text;total+=hits.length;return text.replace(re,()=>replacement)},model.cues.map((c,i)=>i));
- if(changed){syncFields();clearFindings();announce("Replaced "+total+" occurrence"+(total===1?"":"s"))}else announce("No matches found");
+ const changes=[];
+ model.cues.forEach((c,i)=>{const hits=c.text.match(re);if(!hits)return;const nx=c.text.replace(re,()=>replacement);if(nx!==c.text){total+=hits.length;changes.push({index:i,label:changeLabel(i,c.text,nx,hits.length+" occurrence"+(hits.length===1?"":"s")),apply:()=>{const cc=model.cues[i];if(cc)cc.text=nx}})}});
+ if(showPreview("Replace all",changes,()=>{syncFields();clearFindings();announce("Replaced "+total+" occurrence"+(total===1?"":"s")+" — Ctrl+Z undoes");updateMatchCount()}))return;
+ announce("No matches found");
  updateMatchCount();
 }
 function normalizePersian(){
  if(!model)return;
- const changed=mutateTexts(normalizePersianText,scopedIndexes());
- if(changed){syncFields();clearFindings();announce("Normalized Persian text in "+changed+" segment"+(changed===1?"":"s"))}else announce("Persian text is already normalized");
+ const changes=textChanges(normalizePersianText,scopedIndexes());
+ if(showPreview("Persian normalizer",changes,()=>{syncFields();clearFindings();announce("Normalized Persian text — Ctrl+Z undoes")}))return;
+ announce("Persian text is already normalized");
  updateMatchCount();
 }
 function cleanOffline(){
  if(!model)return;
- const changed=mutateTexts(cleanPunctuationText,scopedIndexes());
- if(changed){syncFields();clearFindings();announce("Cleaned punctuation and spacing in "+changed+" segment"+(changed===1?"":"s"))}else announce("Punctuation and spacing already look clean");
+ const changes=textChanges(cleanPunctuationText,scopedIndexes());
+ if(showPreview("Clean punctuation & spacing",changes,()=>{syncFields();clearFindings();announce("Cleaned punctuation and spacing — Ctrl+Z undoes")}))return;
+ announce("Punctuation and spacing already look clean");
  updateMatchCount();
 }
 function applyGlossary(){
  if(!model)return;
  const parsed=parseGlossary(glossaryField.value);
  if(!parsed.rules.length){announce("Glossary is empty — add rules like: کت = Cat");return}
- const idxs=scopedIndexes();let replacements=0,affected=0;
- const changed=withUndo(()=>{
-  for(const i of idxs){const c=model.cues[i];const r=applyGlossaryToText(c.text,parsed.rules);if(r.count){c.text=r.text;replacements+=r.count;affected++}}
-  return affected;
- });
- if(changed){syncFields();clearFindings();announce("Glossary: "+replacements+" replacement"+(replacements===1?"":"s")+" in "+affected+" segment"+(affected===1?"":"s")+(parsed.conflicts?" · "+parsed.conflicts+" conflict(s) ignored (first meaning kept)":""))}
- else announce(selectedIds.size?"No glossary words found in the selected segments.":"No glossary words found.");
+ const changes=[];
+ for(const i of scopedIndexes()){const c=model.cues[i];const r=applyGlossaryToText(c.text,parsed.rules);if(r.count&&r.text!==c.text)changes.push({index:i,label:changeLabel(i,c.text,r.text,r.count+" replacement"+(r.count===1?"":"s")),apply:()=>{const cc=model.cues[i];if(cc)cc.text=r.text}})}
+ if(showPreview("Glossary",changes,()=>{syncFields();clearFindings();announce("Glossary applied — Ctrl+Z undoes"+(parsed.conflicts?" · "+parsed.conflicts+" conflict(s) ignored (first meaning kept)":""))}))return;
+ announce(selectedIds.size?"No glossary words found in the selected segments.":"No glossary words found.");
  updateMatchCount();
 }
 function tidyGlossary(){
@@ -460,9 +584,8 @@ function renderQuickFindings(findings){
  head.append(title);
  const fixable=findings.filter(f=>f.kind!=="short-stuck");
  if(fixable.length){const b=document.createElement("button");b.type="button";b.className="mini";b.textContent="Fix all "+fixable.length;b.addEventListener("click",()=>{
-   const applied=withUndo(()=>{model.structureDirty=true;return applyTimingFindings(model.cues,analyzeTimings(model.cues,model.format))});
-   if(applied){render();announce("Fixed "+applied+" end time"+(applied===1?"":"s")+" — Ctrl+Z undoes");renderQuickFindings(analyzeTimings(model.cues,model.format))}
-   else announce("Nothing to fix");
+   const findings=analyzeTimings(model.cues,model.format).filter(f=>f.kind!=="short-stuck");
+   showPreview("Timing fixes",timingChanges(findings),()=>{render();announce("Timing fixes applied — Ctrl+Z undoes");renderQuickFindings(analyzeTimings(model.cues,model.format))});
   });head.append(b)}
  quickResults.append(head);
  if(!findings.length){const d=document.createElement("div");d.className="frow";d.textContent="No zero-length or too-short segments found, and no overlaps.";quickResults.append(d)}
@@ -471,8 +594,7 @@ function renderQuickFindings(findings){
   const t=document.createElement("span");t.className="ftext";t.textContent=f.label;t.addEventListener("click",()=>jumpToCue(f.index));
   row.append(t);
   if(f.kind!=="short-stuck"){const b=document.createElement("button");b.type="button";b.className="mini";b.textContent="Fix";b.addEventListener("click",()=>{
-    const applied=withUndo(()=>{model.structureDirty=true;return applyTimingFindings(model.cues,[f])});
-    if(applied){render();announce("Fixed end of segment "+(f.index+1)+" — Ctrl+Z undoes");renderQuickFindings(analyzeTimings(model.cues,model.format))}
+    showPreview("Timing fix",timingChanges([f]),()=>{render();announce("Timing fix applied — Ctrl+Z undoes");renderQuickFindings(analyzeTimings(model.cues,model.format))});
    });row.append(b)}
   quickResults.append(row);
  }
@@ -486,10 +608,22 @@ function reviewTimings(){
 }
 function runAutoSplit(){
  if(!model)return;
- const scoped=new Set(scopedIndexes());
- const n=withUndo(()=>{const splits=autoSplitCues(model.cues,scoped);if(splits>0)model.structureDirty=true;return splits});
- if(n){selectedIds.clear();clearFindings();render();announce("Split "+n+" long cue"+(n===1?"":"s")+" into "+model.cues.length+" segments — each pair shares the original time span")}
- else announce("Auto-split: no segments are over "+SPLIT_LIMIT+" characters per line.");
+ const changes=[];
+ for(const i of scopedIndexes()){
+  const orig=model.cues[i];if(!orig||!needsSplit(orig.text))continue;
+  const probe=[Object.assign({},orig)];
+  const n=autoSplitCues(probe,null,silentPoints);
+  if(!n)continue;
+  const pieces=probe.map(p=>({text:p.text,t0:p.t0,t1:p.t1,prefix:p.prefix||""}));
+  const when=silentPoints.length?" · split at a quiet moment in the audio":"";
+  changes.push({index:i,label:"#"+(i+1)+(orig.t0!=null?" · "+fmtAny(orig.t0,model.format)+" --> "+fmtAny(orig.t1,model.format):"")+" · “"+snippet(orig.text)+"” → split into "+pieces.length+" cues"+when,apply:()=>{
+   const cur=model.cues[i];if(!cur)return;
+   const made=pieces.map((p,k)=>({id:k===0?cur.id:nextCueId++,start:cur.end,end:cur.end,label:"",original:p.text,text:p.text,t0:p.t0,t1:p.t1,prefix:p.prefix}));
+   model.cues.splice(i,1,...made);model.structureDirty=true;
+  }});
+ }
+ if(showPreview("Auto-split long cues",changes,()=>{selectedIds.clear();clearFindings();render();announce("Auto-split applied — each pair shares its original time span; Ctrl+Z undoes")}))return;
+ announce("Auto-split: no segments are over "+SPLIT_LIMIT+" characters per line.");
  updateMatchCount();
 }
 function renderRepeatFindings(results){
@@ -509,9 +643,9 @@ function renderRepeatFindings(results){
 }
 function cleanRepeats(){
  if(!model)return;
- const changed=mutateTexts(t=>cleanRepeatsInText(t).text,scopedIndexes());
- if(changed){syncFields();announce("Cleaned repeats in "+changed+" segment"+(changed===1?"":"s")+" — Ctrl+Z undoes");renderRepeatFindings(findRepeatsInCues(model.cues))}
- else announce("No repeats to clean");
+ const changes=textChanges(t=>cleanRepeatsInText(t).text,scopedIndexes());
+ if(showPreview("Clean repeats",changes,()=>{syncFields();announce("Cleaned repeats — Ctrl+Z undoes");renderRepeatFindings(findRepeatsInCues(model.cues))}))return;
+ announce("No repeats to clean");
  updateMatchCount();
 }
 function findRepeats(){
@@ -562,6 +696,35 @@ function segmentOp(op,index){
  }
  updateMatchCount();
 }
+function renderTerminology(){
+ termList.replaceChildren();
+ if(!terminologyRows.length){termSection.style.display="none";return}
+ termSection.style.display="";
+ const head=document.createElement("div");head.className="fhead";
+ const t=document.createElement("b");t.textContent=terminologyRows.length+" suggestion"+(terminologyRows.length===1?"":"s")+" — tick to include";
+ head.append(t);termList.append(head);
+ terminologyRows.forEach((r,k)=>{
+  const row=document.createElement("div");row.className="trow";
+  const cb=document.createElement("input");cb.type="checkbox";cb.checked=true;cb.dataset.k=String(k);cb.setAttribute("aria-label","Include terminology suggestion "+(k+1));
+  const lab=document.createElement("span");lab.className="ttext";
+  lab.textContent="“"+r.current+"” → “"+r.replacement+"” · ×"+r.occurrences+" · "+r.matchType+" · audio: "+r.audioStatus;
+  row.append(cb,lab);termList.append(row);
+ });
+ termHint.textContent="Checked by default — untick rows you do not want, then review the affected segments.";
+}
+function applyTerminology(){
+ if(!model)return;
+ const checked=[...termList.querySelectorAll("input[type=checkbox]:checked")].map(b=>terminologyRows[+b.dataset.k]).filter(Boolean);
+ if(!checked.length){announce("Tick at least one terminology suggestion first");return}
+ const changes=[];
+ model.cues.forEach((c,i)=>{
+  let text=c.text;const hits=[];
+  for(const r of checked){const res=replaceTokenWise(text,r.current,r.replacement);if(res.count){text=res.text;hits.push("“"+r.current+"” → “"+r.replacement+"” ×"+res.count)}}
+  if(text!==c.text)changes.push({index:i,label:changeLabel(i,c.text,text,hits.join(" · ")),apply:()=>{const cc=model.cues[i];if(cc)cc.text=text}});
+ });
+ if(showPreview("Terminology",changes,()=>{syncFields();announce("Terminology applied — Ctrl+Z undoes")}))return;
+ announce("None of the ticked suggestions occur in the transcript text as loaded.");
+}
 function currentAiInstruction(){
  const preset=aiPreset.value;
  if(preset==="custom"){const custom=aiCustom.value.trim();return custom?custom:null}
@@ -609,12 +772,14 @@ function applyPastedResult(){
  }
  const parsed=parseNumberedResult(aiResult.value,indexes.length);
  if(parsed.error){showError(parsed.error);announce("AI result not applied");return}
- const changed=withUndo(()=>{
-  let n=0;indexes.forEach((ci,k)=>{const c=model.cues[ci];if(c&&c.text!==parsed.lines[k]){c.text=parsed.lines[k];n++}});
-  return n;
- });
- if(changed){syncFields();clearFindings();aiResult.value="";announce("AI result applied to "+changed+" segment"+(changed===1?"":"s")+" — Ctrl+Z undoes")}
- else announce("AI result matches the current text — nothing changed");
+ const changes=[];
+ indexes.forEach((ci,k)=>{const c=model.cues[ci];if(c&&c.text!==parsed.lines[k])changes.push({index:ci,label:changeLabel(ci,c.text,parsed.lines[k],"AI result"),apply:()=>{const cc=model.cues[ci];if(cc)cc.text=parsed.lines[k]}})});
+ if(showPreview("AI result",changes,()=>{
+  syncFields();clearFindings();aiResult.value="";
+  aiPending=null;aiPendingHint.textContent="First copy a prompt above, run it through your AI tool, then paste the reply.";
+  announce("AI result applied — Ctrl+Z undoes");
+ }))return;
+ announce("AI result matches the current text — nothing changed");
  aiPending=null;aiPendingHint.textContent="First copy a prompt above, run it through your AI tool, then paste the reply.";
  updateMatchCount();
 }
@@ -626,8 +791,7 @@ async function translateNow(){
  const indexes=scopedIndexes();
  const btn=document.getElementById("ai-translate-now");
  gtStop=false;btn.textContent="Translating… (press again to stop)";
- const before=snapshot();let pushed=false;let done=0,failed=0;
- const applyLine=(ci,text)=>{if(!pushed){undoStack.push(before);redoStack.length=0;pushed=true}const c=model.cues[ci];if(c&&text.trim()){c.text=text.trim();done++}};
+ const collected=new Map();let failed=0;
  try{
   for(let s=0;s<indexes.length&&!gtStop;s+=20){
    const batch=indexes.slice(s,s+20);
@@ -650,16 +814,17 @@ async function translateNow(){
      }catch(e){lines.push(null)}
     }
    }
-   batch.forEach((ci,k)=>{const t=lines?lines[k]:null;if(t&&t.trim())applyLine(ci,t);else failed++});
-   announce("Translating to "+name+"… "+done+" done");
-   syncFields();
+   batch.forEach((ci,k)=>{const t=lines?lines[k]:null;if(t&&t.trim())collected.set(ci,t.trim());else failed++});
+   announce("Translating to "+name+"… "+collected.size+" ready for review");
   }
  }finally{
   btn.textContent="Translate now (Google)";
  }
- if(pushed){clearFindings();announce("Translated "+done+" segment"+(done===1?"":"s")+" to "+name+(failed?" · "+failed+" failed":"")+(gtStop?" · stopped":"")+" — Ctrl+Z undoes")}
- else announce("Translation failed — network error, offline, or the service blocked the request (CORS). Nothing was changed.");
- updateMatchCount();
+ if(!collected.size){announce("Translation failed — network error, offline, or the service blocked the request (CORS). Nothing was changed.");return}
+ const changes=[];
+ collected.forEach((text,ci)=>{const c=model.cues[ci];if(c&&c.text!==text)changes.push({index:ci,label:changeLabel(ci,c.text,text,name+" translation"),apply:()=>{const cc=model.cues[ci];if(cc)cc.text=text}})});
+ if(showPreview("Google Translate ("+name+")",changes,()=>{syncFields();clearFindings();announce("Translation applied"+(failed?" · "+failed+" segment(s) failed":"")+(gtStop?" · stopped early":"")+" — Ctrl+Z undoes")}))return;
+ announce("Translation matches the current text — nothing changed");
 }
 function receive(m){
  if(typeof m!=="string")return;
@@ -667,24 +832,35 @@ function receive(m){
   if(!glossaryDirty){const incoming=m.slice(9);if(incoming&&incoming!==glossaryField.value){glossaryField.value=incoming;glossaryHint.textContent="Glossary loaded from the saved file."}}
   return;
  }
+ if(m.startsWith("STATUS\n")){notice=m.slice(7);savedOnce=true;document.getElementById("cancel").textContent="Close";updateStatus();return}
+ if(m.startsWith("FLAGS\n")){const p=m.slice(6).split(",");const saveBtn=document.getElementById("save"),repBtn=document.getElementById("save-replace");if(p[0]==="0"){saveBtn.disabled=true;saveBtn.title="No refined-copy destination was provided"}if(p[1]==="0"){repBtn.disabled=true;repBtn.title="No original file is available to replace"}return}
+ if(m.startsWith("TERMINOLOGY\n")){terminologyRows=m.slice(12).split("\n").filter(Boolean).map(line=>{const f=line.split("\t");return{current:f[0]||"",replacement:f[1]||"",occurrences:f[2]||"1",matchType:f[3]||"",audioStatus:f[4]||"Not checked"}}).filter(r=>r.current&&r.replacement);renderTerminology();return}
+ if(m.startsWith("SILENCE_POINTS\n")){silentPoints=m.slice(15).split(",").map(v=>parseInt(v,10)).filter(v=>Number.isFinite(v));return}
  if(!m.startsWith("LOAD\n"))return;
  try{
   const p=m.indexOf("\n",5);if(p<0)throw Error("Invalid load message.");
   const f=m.slice(5,p).toLowerCase();if(!["srt","vtt","txt"].includes(f))throw Error("Unsupported subtitle format.");
   initialSource=m.slice(p+1);initialFormat=f;
   model=parse(initialSource,f);notice="";selectedIds.clear();undoStack=[];redoStack=[];aiPending=null;nextCueId=model.cues.reduce((mx,c)=>Math.max(mx,c.id),0)+1;
+  terminologyRows=[];silentPoints=[];savedOnce=false;document.getElementById("cancel").textContent="Cancel";renderTerminology();
   findField.value="";replaceField.value="";tools.open=false;glossaryDirty=false;
-  info.textContent="Editing "+f.toUpperCase()+" · Edit subtitle text below. Cue numbers and timings are protected (unless a Toolbox structure operation rewrites them).";
+  info.textContent="Editing "+f.toUpperCase()+" · “Save refined copy” writes a .refined sibling file; “Replace original” overwrites the source. Cue numbers and timings are protected unless a Toolbox structure operation rewrites them.";
   render();
   bridgePost("GLOSSARY_REQUEST");
  }catch(e){showError(e.message||String(e));status.textContent="Could not load transcript"}
 }
-document.getElementById("save").addEventListener("click",()=>{
+function saveWithMode(mode){
  if(!model)return;
  const out=serialize();if(!out.trim()){showError("The transcript is empty. Nothing was saved.");return}
  const empties=model.cues.filter(c=>!c.text.trim()).length;
  if(empties)announce("Saving with "+empties+" empty segment"+(empties===1?"":"s")+" — they will be blank in the file");
- post((model.structureDirty?"SAVE_STRUCTURE\n":"SAVE\n")+out);
+ post((model.structureDirty?"SAVE_STRUCTURE\n":"SAVE\n")+mode+"\n"+out);
+}
+document.getElementById("save").addEventListener("click",()=>saveWithMode("copy"));
+document.getElementById("save-replace").addEventListener("click",()=>{
+ if(!model)return;
+ if(!confirm("Replace the original file with your edited version?\nThis overwrites the source transcript. Use “Save refined copy” if you want to keep the original."))return;
+ saveWithMode("replace");
 });
 document.getElementById("reset").addEventListener("click",reset);
 document.getElementById("cancel").addEventListener("click",()=>post("CANCEL"));
@@ -694,6 +870,7 @@ document.getElementById("find-repeats").addEventListener("click",findRepeats);
 document.getElementById("quick-review").addEventListener("click",reviewTimings);
 document.getElementById("auto-split").addEventListener("click",runAutoSplit);
 document.getElementById("glossary-apply").addEventListener("click",applyGlossary);
+document.getElementById("term-apply").addEventListener("click",applyTerminology);
 document.getElementById("glossary-tidy").addEventListener("click",tidyGlossary);
 document.getElementById("glossary-clear").addEventListener("click",clearGlossary);
 document.getElementById("offline-clean").addEventListener("click",cleanOffline);
@@ -737,6 +914,6 @@ document.addEventListener("keydown",event=>{
 });
 aiPreset.dispatchEvent(new Event("change"));
 if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("message",e=>receive(e.data));
-if(typeof window!=="undefined")window.TranscriptEditorCore={parse,serializeModel,normalizePersianText,cleanPunctuationText,parseGlossary,applyGlossaryToText,tidyGlossaryText,replaceTokenWise,findRepeatsInCues,cleanRepeatsInText,analyzeTimings,applyTimingFindings,autoSplitCues,needsSplit,findBreakInLine,buildAiPrompt,buildTermFinderPrompt,parseNumberedResult,textLinesToTerms,parseGoogleTranslate,fmtSrt,fmtVtt,parseTimingMs};
+if(typeof window!=="undefined")window.TranscriptEditorCore={parse,serializeModel,normalizePersianText,cleanPunctuationText,parseGlossary,applyGlossaryToText,tidyGlossaryText,replaceTokenWise,findRepeatsInCues,cleanRepeatsInText,analyzeTimings,applyTimingFindings,autoSplitCues,needsSplit,findBreakInLine,chooseSilentBreak,buildAiPrompt,buildTermFinderPrompt,parseNumberedResult,textLinesToTerms,parseGoogleTranslate,fmtSrt,fmtVtt,parseTimingMs};
 })();
 </script></body></html>

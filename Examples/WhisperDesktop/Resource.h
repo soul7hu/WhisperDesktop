@@ -60,14 +60,6 @@
 #define IDC_VAD_BROWSE                  1037
 #define IDC_VULKAN_ENABLE               1044
 #define IDC_REFINE_TERMS                1045
-#define IDD_REFINE_REVIEW                133
-#define IDC_REFINEMENT_LIST              1046
-#define IDC_REFINEMENT_SELECT_ALL        1047
-#define IDC_REFINEMENT_SELECT_NONE       1048
-#define IDC_REFINEMENT_COUNT             1049
-#define IDC_REFINEMENT_TRANSCRIPT        1050
-#define IDC_REFINEMENT_EDIT_ORIGINAL     1051
-#define IDC_REFINEMENT_RESET             1052
 #define IDD_CRISP_OPTIONS                136
 #define IDC_CASR_QUANT                  1064
 #define IDC_CASR_THREADS                 1065
@@ -140,6 +132,7 @@
 #define IDC_QUEUE_ADD                   1121
 #define IDC_QUEUE_START                 1122
 #define IDC_QUEUE_CANCEL                1123
+#define IDC_AUTO_OPEN_EDITOR             1125
 #define IDC_STATIC                      -1
 
 // Next default values for new objects

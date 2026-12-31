@@ -82,6 +82,7 @@ public:
 		DDX_CONTROL_HANDLE( IDC_ENGINE_SELECTION, engineSelector )
 		DDX_CONTROL_HANDLE( IDC_ENGINE_READINESS, engineReadiness )
 		DDX_CONTROL_HANDLE( IDC_USE_INPUT_FOLDER, useInputFolder )
+		DDX_CONTROL_HANDLE( IDC_AUTO_OPEN_EDITOR, autoOpenEditor )
 		DDX_CONTROL_HANDLE( IDC_PATH_RESULT, transcribeOutputPath )
 		DDX_CONTROL_HANDLE( IDC_BROWSE_RESULT, transcribeOutputBrowse );
 		DDX_CONTROL_HANDLE( IDC_TRANSCRIBE, transcribeButton );
@@ -198,6 +199,7 @@ private:
 		LRESULT onEngineSelectionChange( UINT, INT, HWND, BOOL& bHandled );
 	void onBrowseVadModel();
 	void onRefineOutput();
+	void openPostEditor( const CString& path, const CString& audioHintPath );
 	void onOpenResult();
 	void onReviewAudio();
 	void onVulkanOptions();
@@ -206,6 +208,7 @@ private:
 	void onVadChange();
 	void updateVadControls();
 	CButton useInputFolder;
+	CButton autoOpenEditor;
 	CEdit transcribeOutputPath;
 	CButton transcribeOutputBrowse;
 	CComboBox transcribeOutFormat;
