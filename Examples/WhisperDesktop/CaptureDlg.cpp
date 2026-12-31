@@ -247,7 +247,7 @@ void CaptureDlg::onRunCapture()
 			GetFileAttributesW( threadState.textOutputPath ) != INVALID_FILE_ATTRIBUTES )
 		{
 			// A remembered output path must not be silently truncated by the next capture (audit F25).
-			const int answer = MessageBox( m_hWnd,
+			const int answer = MessageBox(
 				L"The capture text file already exists.\n\nYes - replace it\nNo - save a numbered copy instead\nCancel - do not start capture",
 				L"Output file exists", MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON3 );
 			if( answer == IDCANCEL )

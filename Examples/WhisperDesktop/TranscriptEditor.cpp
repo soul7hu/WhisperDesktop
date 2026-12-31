@@ -430,7 +430,7 @@ namespace
                         int x = rect.left, y = rect.top;
                         if (x < work.left || x + newWidth > work.right) x = work.left + (maxWidth - newWidth) / 2;
                         if (y < work.top || y + newHeight > work.bottom) y = work.top + (maxHeight - newHeight) / 2;
-                        SetWindowPos(m_hWnd, nullptr, x, y, newWidth, newHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+                        ::SetWindowPos(m_hWnd, nullptr, x, y, newWidth, newHeight, SWP_NOZORDER | SWP_NOACTIVATE);
                     }
                 }
             }
@@ -520,7 +520,7 @@ namespace
         }
         bool ConfirmDiscard()
         {
-            return MessageBoxW(m_hWnd, L"Discard unsaved edits made since the last save?", L"Transcript editor", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+            return MessageBoxW(L"Discard unsaved edits made since the last save?", L"Transcript editor", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
         }
         // Ask the page whether it holds unsaved edits, pumping messages until it
         // answers (or a short timeout treats it as dirty - the safe default).

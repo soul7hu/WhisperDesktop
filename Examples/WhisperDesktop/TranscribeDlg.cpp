@@ -2598,7 +2598,7 @@ void TranscribeDlg::onTranscribe()
 		if( activeQueueItemId != 0 )
 		{
 			// Stopping one file must not silently discard the rest of the queue (audit F26).
-			const int answer = MessageBox( m_hWnd,
+			const int answer = MessageBox(
 				L"Stop transcription?\n\nYes - stop this file and the whole queue\nNo - stop this file only (keep the queue)\nCancel - keep transcribing",
 				L"Transcription running", MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2 );
 			if( answer == IDCANCEL )
