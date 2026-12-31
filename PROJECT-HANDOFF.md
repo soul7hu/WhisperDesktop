@@ -5,9 +5,9 @@
 ### 0. TL;DR state right now
 
 - **App:** WhisperDesktop — native **WTL/C++ Windows** desktop app (transcription via built-in whisper.cpp / CUDA / Vulkan / transcribe.cpp GGUF / CrispASR engines, Media Foundation audio, WebView2 transcript editor). Version `1.0.0.0`, portable ZIP (`WhisperDesktop-x64` artifact from the Build Examples workflow). **Rust and Tauri/Web rewrites are rejected by the user — never propose them again.**
-- **Branch:** all work happens on **`arena/fd66756b-whisperdesktop`** (this branch), branched from `5e38483` = tip of `test/reliability-patches`. Validated code tip **`0de2b5f`** (Reliability `53029507677` + Build `53029510803`, both success, 2026-12-31); docs commits are `[skip ci]` on top.
+- **Branch:** all work happens on **`arena/fd66756b-whisperdesktop`** (this branch), branched from `5e38483` = tip of `test/reliability-patches`. Validated code tip **`90df934`** (Reliability `53033655729` + Build `53033659327`, both success, 2026-12-31); docs commits are `[skip ci]` on top.
 - **⚠️ USER HOLD (2026-12-30, extended 2026-12-31):** the user is personally testing Patch 163 (+164+165, the UI/UX round, and the 2026-12-31 batch: go-to-line, per-row queue buttons, CrispASR presence-gating, DPI) and wants it **stable before any merge** into `test/reliability-patches`. **Do not merge/push this branch into `test/reliability-patches` or `master` until the user explicitly says it is stable.** `test/reliability-patches` still stops at `5e38483`; patches 89–164 exist only here.
-- **Patches:** base `5e38483` already contains patches 01–87 applied + 88 committed. Patches **89–164** are *generator* patches replayed at CI time (see §2). `patches/expected-files.txt` = **238** files.
+- **Patches:** base `5e38483` already contains patches 01–87 applied + 88 committed. Patches **89–164** are *generator* patches replayed at CI time (see §2). `patches/expected-files.txt` = **240** files.
 
 ### 1. Where things live
 
@@ -31,7 +31,7 @@ The branch tree is the *complete current source*, but CI additionally proves it 
 1. CI checks out base `080e7e1…`, applies a CR/EOF fix, applies `patches/01`–`87` (`Apply-Patch`), then committed `88`.
 2. For each patch **89–164**, the workflow runs `scripts/generate_patch_from_worktree.py --base-root <replayed tree> --target-root <branch checkout> --manifest-patch patches/NN-*.patch`. The manifest is just `diff --git a/<path> b/<path>` lines; the generator diffs base vs branch for exactly those paths and emits a real patch. CI `git apply --ignore-whitespace` it, then **SHA-256-compares** each replayed file against the branch file. Mismatch = failure.
 3. A later step zips exactly the 238 `expected-files.txt` paths (+ handoff docs) and verifies each is present and that no *unexpected* source extensions appear (`.cpp/.h/.manifest/.html`; repo-root `WhisperDesktop-fixer.html` is an excluded reference page).
-4. **Consequence for you:** any file you change that is part of the app must be listed in the *next* patch's manifest (e.g. Patch 164), and you must add a replay block in `reliability-test.yml` copied from the Patch 163 block (renumbered; exactly one copy must remain). New *source* files must also be added to `expected-files.txt` **and** the expected-count assertion in the workflow (currently 238 in two places — find them by grepping `238`). Docs-only changes (`*.md`) need no patch/manifest but must be in the workflow's `$handoffFiles` list if they should ship in the archive (`PROJECT-HANDOFF.md`, `overhaul.md`, `TESTING-STATUS.md` already are).
+4. **Consequence for you:** any file you change that is part of the app must be listed in the *next* patch's manifest (e.g. Patch 164), and you must add a replay block in `reliability-test.yml` copied from the Patch 163 block (renumbered; exactly one copy must remain). New *source* files must also be added to `expected-files.txt`, and the verify step enforces manifest ≤≥ changed-source-vs-v1.0.0-tag equality in both directions (currently 240 entries). Note a file can enter that changed set merely by being edited for the first time since the tag (audit2: `ggufFile.cpp`, `modelFactory.cpp`) — fold it into the Patch 164 manifest the same way. Docs-only changes (`*.md`) need no patch/manifest but must be in the workflow's `$handoffFiles` list if they should ship in the archive (`PROJECT-HANDOFF.md`, `overhaul.md`, `TESTING-STATUS.md` already are).
 
 ### 3. How to make and validate a change (the only safe loop)
 
@@ -84,7 +84,8 @@ The branch tree is the *complete current source*, but CI additionally proves it 
 
 | Source SHA | Reliability | Build | Note |
 |---|---|---|---|
-| `0de2b5f` | `53029507677` ✅ | `53029510803` ✅ | **Current validated tip (external-audit validation; capture disconnect message)** |
+| `90df934` | `53033655729` ✅ | `53033659327` ✅ | **Current validated tip (second-audit fixes H1–H6/M1–M9/L1–L6; manifest folds for ggufFile/modelFactory; WebView2 accelerator fix)** |
+| `0de2b5f` | `53029507677` ✅ | `53029510803` ✅ | External-audit validation; capture disconnect message (superseded) |
 | `606ed26` | `53025380187` ✅ | `53025383352` ✅ | CLI CrispASR enablement (superseded) |
 | `6282cc9` | `53009215150` ✅ | `53009218945` ✅ | Comment-only (stale 'until Engine Manager' wording); code = `a9f3b8a` |
 | `a9f3b8a` | `53005215852` ✅ | `53005219455` ✅ | DPI batch (superseded) |
