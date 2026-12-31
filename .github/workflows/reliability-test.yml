@@ -9,8 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  actions: read
-  contents: write
+  contents: read
 
 env:
   CONFIGURATION: Release
@@ -2544,6 +2543,35 @@ jobs:
           }
           Write-Host "Applied and verified Patch 163: $($patch163Paths.Count) paths; editor preview flow is present in the replayed source."
 
+          # Patch 164 applies the validated findings of the 31-point editor/CI audit:
+          # correct find/replace escaping and repeat/decimal/glossary matching, split
+          # and TXT/VTT serialization fidelity (blank-line paragraphs, VTT header,
+          # identifiers, settings and NOTE/STYLE/REGION blocks), Persian-normalizer
+          # half-space fixes, richer previews, a queued failure no longer parking the
+          # queue behind a modal dialog, per-job engine settings restored when the
+          # queue drains, capture output created only after the context exists,
+          # bounded vocabulary/MEL header sizes, System32-only system DLL loads, and
+          # a minimum editor window size.
+          # (Exactly one copy of this block must remain.)
+          $patch164Manifest = Join-Path $env:GITHUB_WORKSPACE 'patches\164-audit-fixes.patch'
+          if (-not (Test-Path -LiteralPath $patch164Manifest -PathType Leaf)) { throw "Missing Patch 164 manifest: $patch164Manifest" }
+          $patch164ManifestPaths = @(Get-Content -LiteralPath $patch164Manifest | ForEach-Object {
+            if ($_ -match '^diff --git a/(.+) b/\1$') { $Matches[1] }
+          })
+          $patch164Paths = @($patch164ManifestPaths | Sort-Object -Unique)
+          if ($patch164ManifestPaths.Count -ne $patch164Paths.Count -or $patch164Paths.Count -eq 0) { throw 'Patch 164 manifest is empty or contains duplicate paths.' }
+          $generatedPatch164 = Join-Path $env:RUNNER_TEMP 'patch164-generated.patch'
+          $generationReport164 = Join-Path $evidenceDir 'patch164-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch $patch164Manifest --output $generatedPatch164 --report $generationReport164
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 164 from the exact post-Patch-163 worktree.' }
+          git apply --ignore-whitespace --check $generatedPatch164; if ($LASTEXITCODE -ne 0) { throw 'Patch 164 does not apply to the clean post-Patch-163 tree.' }
+          git apply --ignore-whitespace $generatedPatch164; if ($LASTEXITCODE -ne 0) { throw 'Could not apply Patch 164.' }
+          foreach ($relative in $patch164Paths) {
+            if ((Get-FileHash -LiteralPath (Join-Path $buildDir $relative) -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath (Join-Path $env:GITHUB_WORKSPACE $relative) -Algorithm SHA256).Hash) { throw "Patch 164 replay differs from branch source: $relative" }
+          }
+          Write-Host "Applied and verified Patch 164: $($patch164Paths.Count) paths; audit fixes are present in the replayed source."
+
           # section's raw-data boundary into an overlay or following section.
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaNativeBundleContract.ps1')
@@ -2911,52 +2939,23 @@ jobs:
 
           Write-Host "Verified ONNX Runtime $($onnxPin.version) SDK."
 
-      - name: Reuse pinned Silero VAD from verified GitHub artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: WhisperDesktop-release-x64
-          repository: ${{ github.repository }}
-          run-id: 52595778374
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: ${{ runner.temp }}/silero-vad-artifact
-
-      - name: Verify and stage bundled Silero VAD model
+      - name: Download pinned Silero VAD model from upstream
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $upstream = Get-Content -LiteralPath '.github/upstream-sources.json' -Raw | ConvertFrom-Json
           $vadPin = $upstream.buildPins.sileroVad
-          $artifactRoot = Join-Path $env:RUNNER_TEMP 'silero-vad-artifact'
-          $releaseZip = Join-Path $artifactRoot 'WhisperDesktop.zip'
-          $sumsPath = Join-Path $artifactRoot 'SHA256SUMS.txt'
-          if (-not (Test-Path -LiteralPath $releaseZip -PathType Leaf) -or
-              -not (Test-Path -LiteralPath $sumsPath -PathType Leaf)) {
-            throw 'The retained GitHub VAD source artifact is incomplete.'
-          }
-          $sumLines = @(Get-Content -LiteralPath $sumsPath | Where-Object { $_ -match '^[0-9a-fA-F]{64}\s+\*?WhisperDesktop\.zip$' })
-          if ($sumLines.Count -ne 1) { throw 'The retained GitHub artifact has no unique WhisperDesktop.zip checksum entry.' }
-          $recordedZipHash = ($sumLines[0] -split '\s+')[0].ToLowerInvariant()
-          $actualZipHash = (Get-FileHash -LiteralPath $releaseZip -Algorithm SHA256).Hash.ToLowerInvariant()
-          $expectedZipHash = 'ed93268721af893d586896880779bb23d3adbb85b106e4977192ce29c4ac2dc3'
-          if ($recordedZipHash -cne $expectedZipHash -or $actualZipHash -cne $expectedZipHash) {
-            throw "Retained GitHub VAD source package checksum mismatch: recorded=$recordedZipHash actual=$actualZipHash"
-          }
-          $payloadRoot = Join-Path $env:RUNNER_TEMP 'silero-vad-payload'
-          Remove-Item -LiteralPath $payloadRoot -Recurse -Force -ErrorAction SilentlyContinue
-          Expand-Archive -LiteralPath $releaseZip -DestinationPath $payloadRoot
-          $vadSource = Join-Path $payloadRoot 'silero_vad.onnx'
+          $url = "https://raw.githubusercontent.com/$($vadPin.repository)/$($vadPin.tag)/$($vadPin.modelPath)"
           $vadPath = Join-Path $env:RUNNER_TEMP 'silero_vad.onnx'
-          if (-not (Test-Path -LiteralPath $vadSource -PathType Leaf)) {
-            throw 'The retained GitHub package does not contain silero_vad.onnx at its root.'
-          }
-          Copy-Item -LiteralPath $vadSource -Destination $vadPath -Force
+          curl.exe --fail --location --retry 3 --output $vadPath $url
+          if ($LASTEXITCODE -ne 0) { throw "Silero VAD download failed: $url" }
           if ((Get-Item -LiteralPath $vadPath).Length -ne 2327524) {
-            throw 'The retained Silero VAD has an unexpected file size.'
+            throw 'The downloaded Silero VAD model has an unexpected file size.'
           }
           $actual = (Get-FileHash -LiteralPath $vadPath -Algorithm SHA256).Hash.ToLowerInvariant()
           $expected = ([string]$vadPin.sha256).ToLowerInvariant()
           if ($actual -cne $expected) { throw "Pinned Silero VAD SHA-256 mismatch: $actual" }
-          Write-Host "Reused Silero VAD from Actions run 52595778374; verified package checksum and model SHA-256 $actual."
+          Write-Host "Downloaded Silero VAD $($vadPin.tag) from upstream; verified SHA-256 $actual."
 
       - name: Compile DirectCompute shaders
         shell: pwsh
@@ -3033,6 +3032,8 @@ jobs:
           Set-Content -Path $scriptPath -Value $match.Groups[1].Value -Encoding utf8
           node --check $scriptPath
           if ($LASTEXITCODE -ne 0) { throw 'Embedded transcript editor JavaScript failed syntax validation.' }
+          node Tools\editor-harness.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Transcript editor harness failed.' }
 
           $bidiTest = @'
           const fs = require("node:fs");

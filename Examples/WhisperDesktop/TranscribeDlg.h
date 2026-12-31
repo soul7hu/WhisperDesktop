@@ -110,6 +110,12 @@ private:
 	WhisperDesktop::SequentialJobQueue jobQueue;
 	std::uint64_t activeQueueItemId = 0;
 	bool queueDispatching = false;
+	// Values of the global engine settings overwritten while dispatching queued jobs,
+	// restored when the queue drains so a job cannot leak its threads/device/audioVerify
+	// choices into later manual runs (audit F26).
+	struct SavedQueueSetting { CString key; uint32_t value = 0xFFFFFFFFu; };
+	SavedQueueSetting queueSavedSettings[5];
+	bool queueSettingsSaved = false;
 	bool queuedReplaceOutput = false;
 	PendingState pendingState;
 	bool engineReadinessProbeValid = false;
@@ -135,6 +141,8 @@ private:
 	void onCancelQueuedItem();
 	void refreshQueueList();
 	void startNextQueuedJob();
+	void saveQueueSetting( const wchar_t* key );
+	void restoreQueueSettings();
 	LRESULT onQueueAdvance( UINT, WPARAM, LPARAM, BOOL& );
 	LRESULT onDropFiles( UINT, WPARAM, LPARAM, BOOL& );
 	void transcribeError( LPCTSTR text, HRESULT hr = S_FALSE );

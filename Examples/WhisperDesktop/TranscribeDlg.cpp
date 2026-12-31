@@ -2250,12 +2250,43 @@ void TranscribeDlg::onStartQueue()
 	startNextQueuedJob();
 }
 
+void TranscribeDlg::saveQueueSetting( const wchar_t* key )
+{
+	if( !key )
+		return;
+	for( auto& saved : queueSavedSettings )
+		if( saved.key == key )
+			return;
+	for( auto& saved : queueSavedSettings )
+		if( saved.key.IsEmpty() )
+		{
+			saved.key = key;
+			saved.value = appState.dwordLoad( key, 0xFFFFFFFFu );
+			queueSettingsSaved = true;
+			return;
+		}
+}
+
+void TranscribeDlg::restoreQueueSettings()
+{
+	if( !queueSettingsSaved )
+		return;
+	for( auto& saved : queueSavedSettings )
+	{
+		if( !saved.key.IsEmpty() )
+			appState.dwordStore( saved.key, saved.value );
+		saved.key.Empty();
+		saved.value = 0xFFFFFFFFu;
+	}
+	queueSettingsSaved = false;
+}
+
 void TranscribeDlg::startNextQueuedJob()
 {
 	while( transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Idle )
 	{
 		WhisperDesktop::QueueItem item;
-		if( !jobQueue.beginNext( item ) ) { refreshQueueList(); return; }
+		if( !jobQueue.beginNext( item ) ) { restoreQueueSettings(); refreshQueueList(); return; }
 		activeQueueItemId = item.id;
 		sourceMediaPath.SetWindowText( item.request.inputPath.c_str() );
 		transcribeOutputPath.SetWindowText( item.request.outputPath.c_str() );
@@ -2266,24 +2297,37 @@ void TranscribeDlg::startNextQueuedJob()
 		vadEnabled.SetCheck( item.request.useVad ? BST_CHECKED : BST_UNCHECKED );
 		vadModelPath.SetWindowText( item.request.vadModelPath.c_str() );
 		queuedReplaceOutput = item.request.replaceOutput;
+		saveQueueSetting( L"audioVerify" );
 		appState.dwordStore( L"audioVerify", item.request.verifyAudio ? 1u : 0u );
 		const auto choice = item.request.engineChoice;
 		if( choice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
 			choice == WhisperDesktop::EngineChoice::TranscribeCppCuda )
 		{
 			if( const wchar_t* key = WhisperDesktop::cudaThreadsSettingKey( choice ) )
+			{
+				saveQueueSetting( key );
 				appState.dwordStore( key, item.request.cudaThreads );
+			}
 			if( const wchar_t* key = WhisperDesktop::cudaDeviceSettingKey( choice ) )
+			{
+				saveQueueSetting( key );
 				appState.dwordStore( key, item.request.cudaDevice < 0 ? 0xFFFFFFFFu : static_cast<uint32_t>( item.request.cudaDevice ) );
+			}
 		}
 		else
 		{
 			const auto profile = WhisperDesktop::resolveVulkanOptionsProfile(
 				choice, inspectWhisperModelFormat( appState.source.path ) );
 			if( const wchar_t* key = WhisperDesktop::vulkanThreadsSettingKey( profile ) )
+			{
+				saveQueueSetting( key );
 				appState.dwordStore( key, item.request.vulkanThreads );
+			}
 			if( const wchar_t* key = WhisperDesktop::vulkanDeviceSettingKey( profile ) )
+			{
+				saveQueueSetting( key );
 				appState.dwordStore( key, item.request.vulkanDevice < 0 ? 0xFFFFFFFFu : static_cast<uint32_t>( item.request.vulkanDevice ) );
+			}
 		}
 		updateEngineSelectionControls();
 		refreshQueueList();
@@ -3095,6 +3139,7 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL
 		activeQueueItemId = 0;
 		refreshQueueList();
 		if( !closeWhenDone && jobQueue.pendingCount() != 0 ) PostMessage( WM_QUEUE_ADVANCE, 0, 0 );
+		else if( jobQueue.pendingCount() == 0 ) restoreQueueSettings();
 	}
 	const bool hasAudioReview = reviewSnapshot && !reviewSnapshot->items().empty();
 	reviewAudioButton.EnableWindow( hasAudioReview );
@@ -3110,6 +3155,7 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL
 	{
 		closeWhenDone = false;
 		jobQueue.cancelPending();
+		restoreQueueSettings();
 		EndDialog( IDCANCEL );
 		return 0;
 	}
@@ -3127,18 +3173,24 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL
 		openResultButton.EnableWindow( FALSE );
 		LPCTSTR failMessage = L"Transcribe failed";
 
-		if( transcribeArgs.errorMessage.GetLength() > 0 )
+		// A queued job must not park the queue behind a modal error dialog: the summary
+		// above already reports the failure, the queue list keeps the reason, and the
+		// posted WM_QUEUE_ADVANCE can run immediately (audit F14). Manual runs keep the dialog.
+		if( !wasFromQueue )
 		{
-			CString tmp = failMessage;
-			tmp += L"\n";
-			tmp += transcribeArgs.errorMessage;
-			transcribeError( tmp, hr );
+			if( transcribeArgs.errorMessage.GetLength() > 0 )
+			{
+				CString tmp = failMessage;
+				tmp += L"\n";
+				tmp += transcribeArgs.errorMessage;
+				transcribeError( tmp, hr );
+			}
+			else
+			transcribeError( failMessage, hr );
 		}
-		else
-		transcribeError( failMessage, hr );
 
 		// The Vulkan engine releases the model while it runs. When it can't be loaded again, the model screen can
-		if( nullptr == appState.model && !transcribeArgs.useCrispAsr )
+		if( nullptr == appState.model && !transcribeArgs.useCrispAsr && !wasFromQueue )
 			EndDialog( IDC_BACK );
 		return 0;
 	}

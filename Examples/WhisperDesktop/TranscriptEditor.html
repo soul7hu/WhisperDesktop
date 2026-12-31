@@ -10,7 +10,7 @@ button.mini{padding:2px 8px;font-size:11px;border-radius:5px;background:#1b222c}
 #tools{flex:0 0 auto;background:#151a21;border-bottom:1px solid var(--edge);max-height:44vh;overflow:auto}#tools>summary{cursor:pointer;list-style:none;padding:8px 18px;color:#d9e1e9;font-weight:600;user-select:none}#tools>summary::-webkit-details-marker{display:none}#tools>summary:before{content:"＋";display:inline-block;width:22px;color:var(--accent)}#tools[open]>summary:before{content:"−"}#tools>summary span{font-weight:400;color:var(--muted);margin-left:8px}
 .tools-grid{display:grid;grid-template-columns:minmax(240px,1fr) minmax(280px,1fr);gap:18px;padding:4px 18px 14px}.toolgroup{min-width:0}.toolgroup.wide{grid-column:1/-1}.toolgroup h2{font-size:13px;margin:4px 0 8px;color:#d8e0e9}.toolrow{display:flex;align-items:center;gap:8px;margin:6px 0;flex-wrap:wrap}.toolrow input[type=text]{min-width:0;flex:1;background:#0e1319;border:1px solid #39424e;border-radius:6px;color:#f5f6f7;padding:8px 9px;font:13px "Segoe UI",Arial,sans-serif}.toolrow select{background:#202832;color:#eef1f5;border:1px solid #444d58;border-radius:5px;padding:6px 7px;font:13px "Segoe UI",Arial,sans-serif}.toolrow button{white-space:nowrap}.toolrow small,.toolhint{color:var(--muted);font-size:11px}.checklist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 12px}.checklist label,.accessibility-row label{display:flex;align-items:center;gap:7px;color:#d4dce5;font-size:12px}.checklist input,.accessibility-row input{accent-color:var(--accent)}.accessibility-row{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:10px;padding-top:9px;border-top:1px solid #303844}.accessibility-row select{background:#202832;color:#eef1f5;border:1px solid #444d58;border-radius:5px;padding:4px 7px}
 .bigtext{width:100%;background:#0e1319;border:1px solid #39424e;border-radius:6px;color:#f5f6f7;padding:8px 9px;font:13px/1.55 "Segoe UI",Tahoma,Arial,sans-serif;resize:vertical}
-.findings{display:none;margin:8px 0 4px;border:1px solid #303844;border-radius:8px;background:#11161e;padding:8px 10px;max-height:170px;overflow:auto}.findings.show{display:block}.findings .fhead{display:flex;align-items:center;gap:8px;margin-bottom:6px}.findings .fhead b{font-size:12px}.findings .frow{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12px;color:#c6d0dc}.findings .frow .ftext{flex:1;min-width:0;overflow-wrap:anywhere;cursor:pointer}.findings .frow .ftext:hover{color:#fff}.prow input{accent-color:var(--accent);flex-shrink:0}.trow{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12px;color:#c6d0dc}.trow .ttext{flex:1;min-width:0;overflow-wrap:anywhere}.trow input{accent-color:var(--accent);flex-shrink:0}
+.findings{display:none;margin:8px 0 4px;border:1px solid #303844;border-radius:8px;background:#11161e;padding:8px 10px;max-height:170px;overflow:auto}.findings.show{display:block}.findings .fhead{display:flex;align-items:center;gap:8px;margin-bottom:6px}.findings .fhead b{font-size:12px}.findings .frow{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12px;color:#c6d0dc}.findings .frow .ftext{flex:1;min-width:0;overflow-wrap:anywhere;cursor:pointer}.findings .frow .pdetail{white-space:pre-wrap;color:#9fb0c3;font-size:11px}.findings .frow .ftext:hover{color:#fff}.prow input{accent-color:var(--accent);flex-shrink:0}.trow{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12px;color:#c6d0dc}.trow .ttext{flex:1;min-width:0;overflow-wrap:anywhere}.trow input{accent-color:var(--accent);flex-shrink:0}
 #content{flex:1;min-height:0;overflow:auto;padding:14px 18px 26px;overscroll-behavior:contain}.cue{background:#191f27;border:1px solid #303844;border-radius:10px;margin:0 auto 10px;max-width:1180px;overflow:hidden}
 .cue.sel{border-color:#477568}.cue-head button[data-op]{opacity:0;pointer-events:none;transition:opacity .12s ease}.cue:hover button[data-op],.cue:focus-within button[data-op],.cue-head button[data-op]:focus-visible{opacity:1;pointer-events:auto}.cue-head{display:flex;align-items:center;gap:12px;padding:8px 13px;background:#202731;border-bottom:1px solid #303844;min-height:38px}.cue-head .spacer{flex:1}.cue-select{width:16px;height:16px;accent-color:var(--accent);flex-shrink:0;cursor:pointer}.badge{font:600 12px Consolas,monospace;color:#c0cad6;background:#303a47;padding:3px 8px;border-radius:5px;flex-shrink:0}
 .timing{font:12px Consolas,monospace;color:#b9c3cf;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -108,7 +108,7 @@ footer{background:#ffffff;border-top-color:var(--edge)}
 <footer><span>Save refined copy writes a sibling .refined file; Replace original overwrites the source.</span><span id="status" role="status" aria-live="polite">Waiting for transcript…</span></footer>
 <script>
 (()=>{"use strict";
-const RTL=/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/,TIMING=/^\s*(?:\d{2}:)?\d{2}:\d{2}[,.]\d{1,3}\s+-->\s+(?:\d{2}:)?\d{2}:\d{2}[,.]\d{1,3}(?:\s+.*)?$/;
+const RTL=/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/,TIMING=/^\s*(?:\d{1,2}:)?\d{2}:\d{2}[,.]\d{1,3}\s+-->\s+(?:\d{1,2}:)?\d{2}:\d{2}[,.]\d{1,3}(?:\s+.*)?$/;
 const ZWNJ="\u200c";
 const SPLIT_LIMIT=84, MIN_CUE_MS=1000;
 let nextCueId=1;
@@ -123,7 +123,7 @@ function fmtClock(ms,sep){if(ms==null||!(ms>=0))ms=0;const h=Math.floor(ms/36000
 function fmtSrt(ms){return fmtClock(ms,",")}
 function fmtVtt(ms){return fmtClock(ms,".")}
 function parseTimingMs(line){
-  let m=line.match(/(\d{2}):(\d{2}):(\d{2})[,.](\d{1,3})\s+-->\s+(\d{2}):(\d{2}):(\d{2})[,.](\d{1,3})/);
+  let m=line.match(/(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s+-->\s+(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})/);
   if(m){const g=i=>+m[i];const f=i=>+(m[i].padEnd(3,"0"));return{t0:g(1)*3600000+g(2)*60000+g(3)*1000+f(4),t1:g(5)*3600000+g(6)*60000+g(7)*1000+f(8)}}
   m=line.match(/(\d{2}):(\d{2})[,.](\d{1,3})\s+-->\s+(\d{2}):(\d{2})[,.](\d{1,3})/);
   if(m){const g=i=>+m[i];const f=i=>+(m[i].padEnd(3,"0"));return{t0:g(1)*60000+g(2)*1000+f(3),t1:g(4)*60000+g(5)*1000+f(6)}}
@@ -131,33 +131,51 @@ function parseTimingMs(line){
 }
 function parse(source,format){
  const bom=source.charCodeAt(0)===0xfeff;if(bom)source=source.slice(1);
- const eol=(source.match(/\r\n|\r|\n/)||["\r\n"])[0],raw=source.replace(/\r\n?/g,"\n"),lines=linesOf(raw),cues=[];
+ const eol=(source.match(/\r\n|\r|\n/)||["\r\n"])[0],raw=source.replace(/\r\n?/g,"\n"),lines=linesOf(raw),cues=[];let headerText=null,pendingBlocks=[],trailingBlocks=[];
  function add(start,end,label,timing,prefix){if(start>end||start<0||end>raw.length)return;const text=stripMarks(raw.slice(start,end));cues.push({id:nextCueId++,start,end,label,original:text,text,t0:timing?timing.t0:null,t1:timing?timing.t1:null,prefix:prefix||""})}
- if(format==="txt"){let n=0;for(const line of lines){if(!line.text.trim())continue;n++;const prefix=line.text.match(/^(\s*\[[^\]]+\]\s*)/);add(line.start+(prefix?prefix[1].length:0),line.end,prefix?prefix[1].trim():"Text line "+n,null,prefix?prefix[1]:"")}}
- else{let i=0;while(i<lines.length){while(i<lines.length&&!lines[i].text.trim())i++;if(i>=lines.length)break;const first=i;while(i<lines.length&&lines[i].text.trim())i++;const last=i-1,block=lines.slice(first,i),lead=block[0].text.trim();if(format==="vtt"&&/^(WEBVTT|NOTE|REGION|STYLE)(\s|$)/i.test(lead))continue;let ti=-1;for(let n=0;n<Math.min(2,block.length);n++)if(TIMING.test(block[n].text.trim())){ti=n;break}if(ti<0)continue;const line=block[ti],start=Math.min(line.after,lines[last].end),end=lines[last].end;let label="Cue "+String(cues.length+1).padStart(3,"0");if(ti===1&&block[0].text.trim())label+=" · "+block[0].text.trim();label+=" · "+line.text.trim();add(start,end,label,parseTimingMs(line.text),"")}}
+ if(format==="txt"){let n=0;for(const line of lines){if(!line.text.trim())continue;n++;const prefix=line.text.match(/^(\s*\[[^\]]+\]\s*)/);add(line.start+(prefix?prefix[1].length:0),line.end,prefix?prefix[1].trim():"Text line "+n,prefix?parseTimingMs(prefix[1]):null,prefix?prefix[1]:"")}}
+ else{let i=0;while(i<lines.length){
+  while(i<lines.length&&!lines[i].text.trim())i++;if(i>=lines.length)break;
+  const first=i;while(i<lines.length&&lines[i].text.trim())i++;
+  const last=i-1,block=lines.slice(first,i),lead=block[0].text.trim();
+  if(format==="vtt"&&/^WEBVTT(\s|$)/i.test(lead)){if(headerText==null)headerText=block.map(l=>l.text).join("\n");continue}
+  if(format==="vtt"&&/^(NOTE|REGION|STYLE)(\s|$)/i.test(lead)){pendingBlocks.push(block.map(l=>l.text).join("\n"));continue}
+  let ti=-1;for(let n=0;n<Math.min(2,block.length);n++)if(TIMING.test(block[n].text.trim())){ti=n;break}
+  if(ti<0){
+   const loneId=block.length===1&&/^\d+$/.test(lead);
+   if(cues.length&&!loneId){const pc=cues[cues.length-1];pc.end=lines[last].end;const t=stripMarks(raw.slice(pc.start,pc.end)).trimEnd();pc.text=t;pc.original=t}
+   continue;
+  }
+  const line=block[ti],start=Math.min(line.after,lines[last].end),end=lines[last].end;
+  let label="Cue "+String(cues.length+1).padStart(3,"0");if(ti===1&&block[0].text.trim())label+=" · "+block[0].text.trim();label+=" · "+line.text.trim();
+  add(start,end,label,parseTimingMs(line.text),"");
+  const nc=cues[cues.length-1];
+  if(nc){const sm=line.text.trim().match(/-->\s+\S+(.*)$/);nc.cueId=ti===1?block[0].text.trim():"";nc.settings=sm?sm[1].trim():"";nc.leadBlocks=pendingBlocks.splice(0)}
+ }
+ trailingBlocks=pendingBlocks;}
  if(!cues.length)throw Error("No editable subtitle text was found. Check that the file is a valid SRT, VTT or TXT file.");
- return{raw,format,bom,eol,cues,structureDirty:false};
+ return{raw,format,bom,eol,cues,structureDirty:false,headerText,trailingBlocks};
 }
 function serializeModel(model){
  if(!model.structureDirty){let out="",p=0;for(const c of model.cues){out+=model.raw.slice(p,c.start);out+=c.text.split("\n").map(wrapLine).join("\n");p=c.end}out+=model.raw.slice(p);out=out.replace(/\n/g,model.eol);if(model.bom)out="\ufeff"+out;return out}
  const body=model.cues.map(c=>c.text.split("\n").map(wrapLine).join("\n"));
  let out;
  if(model.format==="srt")out=model.cues.map((c,i)=>(i+1)+"\n"+fmtSrt(c.t0)+" --> "+fmtSrt(c.t1)+"\n"+body[i]).join("\n\n")+"\n";
- else if(model.format==="vtt")out="WEBVTT\n\n"+model.cues.map((c,i)=>fmtVtt(c.t0)+" --> "+fmtVtt(c.t1)+"\n"+body[i]).join("\n\n")+"\n";
- else out=model.cues.map((c,i)=>(c.prefix||"")+body[i]).join("\n")+"\n";
+ else if(model.format==="vtt"){const parts=[model.headerText||"WEBVTT"];model.cues.forEach((c,i)=>{for(const b of (c.leadBlocks||[]))parts.push(b);parts.push((c.cueId?c.cueId+"\n":"")+fmtVtt(c.t0)+" --> "+fmtVtt(c.t1)+(c.settings?" "+c.settings:"")+"\n"+body[i])});for(const b of (model.trailingBlocks||[]))parts.push(b);out=parts.join("\n\n")+"\n"}
+ else out=model.cues.map((c,i)=>{let pfx=c.prefix||"";if(c.t0!=null&&c.t1!=null&&pfx.includes("[")){const oi=pfx.indexOf("["),ci=pfx.indexOf("]");if(ci>oi)pfx=pfx.slice(0,oi)+"["+fmtClock(c.t0,".")+" --> "+fmtClock(c.t1,".")+"]"+pfx.slice(ci+1)}return pfx+body[i]}).join("\n")+"\n";
  out=out.replace(/\n/g,model.eol);if(model.bom)out="\ufeff"+out;return out;
 }
-function normalizePersianText(text){let value=text.replace(/[\u200b\ufeff\u0640\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,"");value=value.replace(/\u064a/g,"ی").replace(/\u0643/g,"ک").replace(/\u0649/g,"ی").replace(/\u0629/g,"ه").replace(/\u06d5/g,"ه");value=value.replace(/([A-Za-z][A-Za-z0-9'’._\-]*)([\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC\u06FF]+)/g,"$1");value=value.replace(/[\u0660-\u0669]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-1632+1776));value=value.replace(/نمی[ \t]+(?=\S)/g,"نمی\u200c").replace(/می[ \t]+(?=\S)/g,"می\u200c");value=value.replace(/[ \t]+\u200c/g,"\u200c").replace(/\u200c[ \t]+/g,"\u200c");value=value.replace(/\u200c{2,}/g,"\u200c");return value.split("\n").map(line=>line.split(/(\s+)/).map(token=>RTL.test(token)?token.replace(/\?/g,"؟").replace(/;/g,"؛").replace(/,(?=(\s|$))/g,"،"):token).join("").replace(/[ \t\u00a0]+/g," ").replace(/ +([؟؛،])/g,"$1").trim()).join("\n")}
+function normalizePersianText(text){const clitics=new Set(["ها","های","هایی","را","اش","ات","ام","مان","تان","شان","و","یا","ای","ان"]);let value=text.replace(/[\u200b\ufeff\u0640\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,"");value=value.replace(/\u064a/g,"ی").replace(/\u0643/g,"ک").replace(/\u0649/g,"ی").replace(/\u0629/g,"ه").replace(/\u06d5/g,"ه");value=value.replace(/([A-Za-z][A-Za-z0-9'’._\-]*)([\u0621-\u064A\u066E-\u06D3\u06FA-\u06FF]+)/g,(m,en,fa)=>clitics.has(fa)?en+"\u200c"+fa:en+" "+fa);value=value.replace(/[\u0660-\u0669]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-1632+1776));value=value.replace(/(^|[^\p{L}\u200c])(نمی|می)[ \t]+(?=\S)/gu,"$1$2\u200c");value=value.replace(/[ \t]+\u200c/g,"\u200c").replace(/\u200c[ \t]+/g,"\u200c");value=value.replace(/\u200c{2,}/g,"\u200c");return value.split("\n").map(line=>line.split(/(\s+)/).map(token=>RTL.test(token)?token.replace(/\?/g,"؟").replace(/;/g,"؛").replace(/,(?=(\s|$))/g,"،"):token).join("").replace(/[ \t\u00a0]+/g," ").replace(/ +([؟؛،])/g,"$1").trim()).join("\n")}
 function cleanPunctuationText(text){
  return text.split("\n").map(line=>{
-  let v=line.replace(/[ \t]+([,.;:!?%])/g,"$1");
+  let v=line.replace(/[ \t]+([,.;:!?%])(?=[^\p{L}\p{N}\p{M}]|$)/gu,"$1");
   v=v.replace(/([!؟?])\1+/g,"$1");
   v=v.replace(/\.{4,}/g,"...");
   v=v.replace(/[ \t\u00a0]{2,}/g," ");
   return v.trim();
  }).join("\n");
 }
-function isGlossaryWordChar(ch){return !!ch&&/[\p{L}\u200c\u200d]/u.test(ch)}
+function isGlossaryWordChar(ch){return !!ch&&/[\p{L}\p{N}\p{M}\u200c\u200d]/u.test(ch)}
 function replaceTokenWise(text,from,to){
  if(!from)return{text,count:0};
  let out="",pos=0,count=0,idx;
@@ -189,8 +207,25 @@ function parseGlossary(text){
  return{rules,conflicts,skipped};
 }
 function applyGlossaryToText(text,rules){
- let count=0,out=text;
- for(const rule of rules)for(const from of rule.froms){const r=replaceTokenWise(out,from,rule.to);out=r.text;count+=r.count}
+ const matches=[];
+ rules.forEach((rule,ri)=>{
+  for(const from of rule.froms){
+   if(!from)continue;
+   let pos=0,idx;
+   while((idx=text.indexOf(from,pos))>=0){
+    const before=idx>0?text[idx-1]:"",after=text[idx+from.length]||"";
+    if(!isGlossaryWordChar(before)&&!isGlossaryWordChar(after))matches.push({start:idx,end:idx+from.length,to:rule.to,order:ri});
+    pos=idx+from.length;
+   }
+  }
+ });
+ matches.sort((a,b)=>a.start-b.start||(b.end-b.start)-(a.end-a.start)||a.order-b.order);
+ let out="",pos=0,count=0;
+ for(const m of matches){
+  if(m.start<pos)continue;
+  out+=text.slice(pos,m.start)+m.to;pos=m.end;count++;
+ }
+ out+=text.slice(pos);
  return{text:out,count};
 }
 function tidyGlossaryText(text){
@@ -214,7 +249,7 @@ function findRepeatsInCues(cues){
     else{if(run>=3)out.push({index:i,kind:"word",detail:"“"+words[k-1]+"” repeated "+run+" times"});run=1}
    }
   });
-  const letters=c.text.match(/([\u0600-\u06FFA-Za-z])\1{2,}/g);
+  const letters=c.text.match(/([\u0621-\u064A\u066E-\u06D3\u06FA-\u06FF])\1{2,}|([a-z])\2{3,}/g);
   if(letters)out.push({index:i,kind:"letters",detail:"Letter run “"+letters[0]+"” (same letter 3+ times)"});
   if(i>0){const prev=cues[i-1].text.trim();if(prev&&prev===c.text.trim())out.push({index:i,kind:"same",detail:"Same text as the previous cue"})}
  });
@@ -231,7 +266,7 @@ function cleanRepeatsInText(text){
   }
   return kept.join(" ");
  }).join("\n");
- const squeezed=out.replace(/([\u0600-\u06FFA-Za-z])\1{2,}/g,(m,letter)=>{changed++;return letter});
+ const squeezed=out.replace(/([\u0621-\u064A\u066E-\u06D3\u06FA-\u06FF])\1{2,}|([a-z])\2{3,}/g,(m,ar,la)=>{changed++;return ar||la});
  return{text:squeezed.split("\n").map(l=>l.trim()).join("\n"),changed};
 }
 function fmtAny(ms,format){return format==="vtt"?fmtVtt(ms):fmtSrt(ms)}
@@ -272,7 +307,7 @@ function findBreakInLine(line){
  const len=line.length;if(len<=SPLIT_LIMIT)return null;
  const minPos=Math.floor(len*0.35);
  let best=-1;
- const enders=/[.!?؟…]/g;let m;
+ const enders=/[.!?؟…](?=\s|$)/g;let m;
  while((m=enders.exec(line)))if(m.index>=minPos)best=m.index+1;
  if(best>0&&best<len-4)return best;
  const mid=Math.floor(len/2);
@@ -321,11 +356,10 @@ function autoSplitCues(cues,scopedSet,silentPoints){
    const timed=c.t0!=null&&c.t1!=null;
    const silent=timed&&silentPoints&&silentPoints.length?chooseSilentBreak(lines[li],c.t0,c.t1,silentPoints):null;
    const br=silent?silent.br:findBreakInLine(lines[li]);if(br==null)break;
-   const leftLines=lines.slice();const leftPart=lines[li].slice(0,br).trimEnd();
-   const rightLines=lines.slice();const rightPart=lines[li].slice(br).trimStart();
+   const leftPart=lines[li].slice(0,br).trimEnd();
+   const rightPart=lines[li].slice(br).trimStart();
    if(!leftPart||!rightPart)break;
-   leftLines[li]=leftPart;rightLines[li]=rightPart;
-   const aText=leftLines.join("\n").trimEnd(),bText=rightLines.join("\n").trimStart();
+   const aText=lines.slice(0,li).concat([leftPart]).join("\n").trimEnd(),bText=[rightPart].concat(lines.slice(li+1)).join("\n").trimStart();
    if(!aText||!bText)break;
    let newT0=c.t0,newT1=c.t1,mid=null;
    if(timed){
@@ -370,8 +404,10 @@ function buildTermFinderPrompt(cues,indexes){
 }
 function parseNumberedResult(text,expected){
  const entries=new Map();let started=false,lastNum=0;
+ let finished=false;
  for(const rawLine of String(text).split(/\r?\n/)){
-  const line=rawLine.trim();if(!line)continue;
+  const line=rawLine.trim();if(!line){if(entries.size===expected)finished=true;continue}
+  if(finished)continue;
   const m=line.match(/^(?:[#*•\-–]\s*)?(\d{1,4})\s*[.)：:\-]\s*(.*)$/);
   if(m){const n=+m[1];if(n>=1&&n<=expected){entries.set(n,entries.get(n)?entries.get(n)+" "+m[2].trim():m[2].trim());started=true;lastNum=n;continue}}
   if(started&&lastNum)entries.set(lastNum,(entries.get(lastNum)?entries.get(lastNum)+" ":"")+line);
@@ -422,8 +458,8 @@ function announce(message){notice=message;updateStatus()}
 function updateStatus(){if(model){const n=model.cues.filter(c=>c.text!==c.original).length;status.textContent=model.cues.length+" segments · "+n+" edited"+(selectedIds.size?" · "+selectedIds.size+" selected":"")+(notice?" · "+notice:"")}}
 function updateAiScope(){if(!model)return;aiScope.textContent=selectedIds.size?("Scope: selected "+selectedIds.size+" segment(s)") : ("Scope: all "+model.cues.length+" segments")}
 function scopedIndexes(){if(!model)return[];if(!selectedIds.size)return model.cues.map((c,i)=>i);const out=[];model.cues.forEach((c,i)=>{if(selectedIds.has(c.id))out.push(i)});return out.length?out:model.cues.map((c,i)=>i)}
-function snapshot(){return{structureDirty:model.structureDirty,cues:model.cues.map(c=>({id:c.id,start:c.start,end:c.end,label:c.label,original:c.original,text:c.text,t0:c.t0,t1:c.t1,prefix:c.prefix}))}}
-function restore(snap){model.cues=snap.cues.map(c=>Object.assign({},c));model.structureDirty=snap.structureDirty;const alive=new Set(model.cues.map(c=>c.id));selectedIds=new Set([...selectedIds].filter(id=>alive.has(id)));clearFindings();render();updateAiScope()}
+function snapshot(){return{structureDirty:model.structureDirty,headerText:model.headerText||null,trailingBlocks:(model.trailingBlocks||[]).slice(),cues:model.cues.map(c=>({id:c.id,start:c.start,end:c.end,label:c.label,original:c.original,text:c.text,t0:c.t0,t1:c.t1,prefix:c.prefix,cueId:c.cueId||"",settings:c.settings||"",leadBlocks:(c.leadBlocks||[]).slice()}))}}
+function restore(snap){model.cues=snap.cues.map(c=>Object.assign({},c));model.structureDirty=snap.structureDirty;model.headerText=snap.headerText||null;model.trailingBlocks=snap.trailingBlocks||[];const alive=new Set(model.cues.map(c=>c.id));selectedIds=new Set([...selectedIds].filter(id=>alive.has(id)));clearFindings();render();updateAiScope()}
 function withUndo(fn){if(!model)return 0;const before=snapshot();const n=fn()||0;if(n>0){undoStack.push(before);if(undoStack.length>40)undoStack.shift();redoStack.length=0}return n}
 function doUndo(){if(!model||!undoStack.length){announce("Nothing to undo");return}redoStack.push(snapshot());restore(undoStack.pop());announce("Undone")}
 function doRedo(){if(!model||!redoStack.length){announce("Nothing to redo");return}undoStack.push(snapshot());restore(redoStack.pop());announce("Redone")}
@@ -436,7 +472,7 @@ function changeLabel(index,oldText,newText,extra){
 }
 function textChanges(transform,indexes,extraFn){
  const out=[];
- for(const i of indexes){const c=model.cues[i];if(!c)continue;const nx=transform(c.text);if(nx!==c.text)out.push({index:i,label:changeLabel(i,c.text,nx,extraFn?extraFn(i,c,nx):""),apply:()=>{const cc=model.cues[i];if(cc)cc.text=nx}})}
+ for(const i of indexes){const c=model.cues[i];if(!c)continue;const nx=transform(c.text);if(nx!==c.text)out.push({index:i,label:changeLabel(i,c.text,nx,extraFn?extraFn(i,c,nx):""),detail:nx,apply:()=>{const cc=model.cues[i];if(cc)cc.text=nx}})}
  return out;
 }
 function timingChanges(findings){
@@ -457,6 +493,7 @@ function showPreview(title,changes,onApplied){
   const row=document.createElement("div");row.className="frow prow";
   const cb=document.createElement("input");cb.type="checkbox";cb.checked=true;cb.dataset.k=String(k);cb.setAttribute("aria-label","Include this change");
   const lab=document.createElement("span");lab.className="ftext";lab.textContent=ch.label;
+  if(ch.detail){const d=document.createElement("span");d.className="pdetail";d.textContent=ch.detail;lab.append(document.createElement("br"),d)}
   lab.addEventListener("click",()=>{if(ch.index!=null)jumpToCue(ch.index)});
   row.append(cb,lab);previewBox.append(row);
  });
@@ -504,14 +541,14 @@ function render(focusIndex,focusPos){
   const head=document.createElement("div");head.className="cue-head";
   const check=document.createElement("input");check.type="checkbox";check.className="cue-select";check.checked=selectedIds.has(cue.id);check.setAttribute("aria-label","Select segment "+(index+1)+" for Toolbox operations");check.dataset.cueId=String(cue.id);
   const badge=document.createElement("span");badge.className="badge";badge.textContent=String(index+1).padStart(3,"0");
-  const label=document.createElement("span");label.className="timing";label.textContent=cueLabel(cue,index);
+  const label=document.createElement("span");label.className="timing";label.textContent=cueLabel(cue,index);if(cue.t0!=null)label.title=fmtAny(cue.t0,model.format)+" --> "+fmtAny(cue.t1,model.format);
   const spacer=document.createElement("span");spacer.className="spacer";
   const mkBtn=(txt,op,title)=>{const b=document.createElement("button");b.type="button";b.className="mini";b.textContent=txt;b.dataset.op=op;b.dataset.idx=String(index);b.title=title;return b};
   const bEmpty=mkBtn("+ Empty line","empty","Add a new empty segment right after this one");
   const bMerge=mkBtn("Merge ↓","merge","Merge with the next segment");
   const bSplit=mkBtn("Split at caret","split","Split this segment at the text caret");
   const area=document.createElement("textarea");area.rows=Math.max(2,cue.text.split("\n").length);area.value=cue.text;area.dir=dir(cue.text);area.spellcheck=false;area.setAttribute("aria-label","Edit subtitle text "+(index+1));area.dataset.idx=String(index);
-  area.addEventListener("input",()=>{cue.text=area.value;if(cue.text!==cue.original)model._touched=true;area.dir=dir(area.value);area.rows=Math.max(2,area.value.split("\n").length);notice="";updateStatus();updateMatchCount()});
+  area.addEventListener("input",()=>{cue.text=area.value;if(cue.text!==cue.original)model._touched=true;area.dir=dir(area.value);area.rows=Math.max(2,area.value.split("\n").length);notice="";updateStatus();scheduleMatchCount()});
   check.addEventListener("change",()=>{if(check.checked)selectedIds.add(cue.id);else selectedIds.delete(cue.id);card.classList.toggle("sel",check.checked);updateStatus();updateAiScope()});
   head.append(check,badge,label,spacer,bEmpty,bMerge,bSplit);card.append(head,area);frag.append(card);fields.push(area);
  });
@@ -520,8 +557,10 @@ function render(focusIndex,focusPos){
  else if(fields[0]&&document.activeElement===document.body)fields[0].focus({preventScroll:true});
 }
 function jumpToCue(index){if(!model||index<0||index>=model.cues.length)return;const f=fields[index];if(!f)return;f.scrollIntoView({block:"center"});f.focus({preventScroll:true});try{f.setSelectionRange(0,0)}catch(e){}}
-function escapeRegExp(text){return text.replace(/[.*+?^$()|[\\]\\\\]/g,"\\$&")}
+function escapeRegExp(text){return text.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}
 function makeFindRegExp(){const needle=findField.value;if(!needle)return null;return new RegExp(escapeRegExp(needle),caseField.checked?"g":"gi")}
+let matchCountTimer=0;
+function scheduleMatchCount(){clearTimeout(matchCountTimer);matchCountTimer=setTimeout(updateMatchCount,150)}
 function updateMatchCount(){if(!model){matchCount.textContent="";return}const re=makeFindRegExp();if(!re){matchCount.textContent="";return}let total=0,segments=0;for(const cue of model.cues){const hits=cue.text.match(re);if(hits&&hits.length){total+=hits.length;segments++}}matchCount.textContent=total+" match"+(total===1?"":"es")+" · "+segments+" segment"+(segments===1?"":"s")}
 function mutateTexts(transform,scopeIndexes){
  return withUndo(()=>{
@@ -616,7 +655,7 @@ function runAutoSplit(){
   if(!n)continue;
   const pieces=probe.map(p=>({text:p.text,t0:p.t0,t1:p.t1,prefix:p.prefix||""}));
   const when=silentPoints.length?" · split at a quiet moment in the audio":"";
-  changes.push({index:i,label:"#"+(i+1)+(orig.t0!=null?" · "+fmtAny(orig.t0,model.format)+" --> "+fmtAny(orig.t1,model.format):"")+" · “"+snippet(orig.text)+"” → split into "+pieces.length+" cues"+when,apply:()=>{
+  changes.push({index:i,label:"#"+(i+1)+(orig.t0!=null?" · "+fmtAny(orig.t0,model.format)+" --> "+fmtAny(orig.t1,model.format):"")+" · “"+snippet(orig.text)+"” → split into "+pieces.length+" cues"+when,detail:pieces.map(p=>p.text).join("\n———\n"),apply:()=>{
    const cur=model.cues[i];if(!cur)return;
    const made=pieces.map((p,k)=>({id:k===0?cur.id:nextCueId++,start:cur.end,end:cur.end,label:"",original:p.text,text:p.text,t0:p.t0,t1:p.t1,prefix:p.prefix}));
    model.cues.splice(i,1,...made);model.structureDirty=true;

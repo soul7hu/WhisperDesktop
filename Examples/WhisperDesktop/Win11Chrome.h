@@ -14,6 +14,22 @@
 
 namespace WhisperDesktop
 {
+	// Load a known system DLL by its full System32 path (with the safe search
+	// flag as fallback), never by bare name through the default search order (audit F30).
+	inline HMODULE LoadSystemLibrary( const wchar_t* name )
+	{
+		wchar_t systemPath[ MAX_PATH ];
+		const UINT length = GetSystemDirectoryW( systemPath, MAX_PATH );
+		if( length > 0 && length < MAX_PATH )
+		{
+			wcscat_s( systemPath, L"\\" );
+			wcscat_s( systemPath, name );
+			if( HMODULE module = LoadLibraryW( systemPath ) )
+				return module;
+		}
+		return LoadLibraryExW( name, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32 );
+	}
+
 	// True when the user-selected Windows appearance is dark.
 	inline bool IsSystemDarkMode()
 	{
@@ -36,7 +52,7 @@ namespace WhisperDesktop
 		// AllowDarkModeForWindow (Windows 10 1809+ / Windows 11).
 		if( darkMode )
 		{
-			HMODULE uxtheme = LoadLibraryW( L"uxtheme.dll" );
+			HMODULE uxtheme = LoadSystemLibrary( L"uxtheme.dll" );
 			if( uxtheme )
 			{
 				using AllowDarkModeForWindowFn = BOOL( WINAPI* )( HWND );
@@ -49,7 +65,7 @@ namespace WhisperDesktop
 
 		// DWM window attributes (numeric ids from dwmapi.h; older DWM
 		// versions ignore attributes they do not know).
-		HMODULE dwmapi = LoadLibraryW( L"dwmapi.dll" );
+		HMODULE dwmapi = LoadSystemLibrary( L"dwmapi.dll" );
 		if( !dwmapi )
 			return;
 		using DwmSetWindowAttributeFn = HRESULT( WINAPI* )( HWND, DWORD, LPCVOID, DWORD );

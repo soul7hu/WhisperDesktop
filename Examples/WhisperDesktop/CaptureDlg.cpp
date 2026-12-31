@@ -332,9 +332,29 @@ inline HRESULT CaptureDlg::runCapture()
 	CComPtr<iAudioCapture> capture;
 	CHECK_EX( appState.mediaFoundation->openCaptureDevice( threadState.endpoint, threadState.captureParams, &capture ) );
 
+	// The output file is created further below, only after the context and
+	// parameters are ready, so a setup failure cannot truncate an existing
+	// transcript (audit F25).
 	HRESULT hr;
 	CAtlFile file;
 	const uint32_t flags = (uint32_t)threadState.flags;
+
+	CComPtr<iContext> context;
+	CHECK_EX( appState.model->createContext( &context ) );
+
+	sFullParams fullParams;
+	CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
+	fullParams.language = threadState.language;
+	fullParams.setFlag( eFullParamsFlags::Translate, threadState.translate );
+	fullParams.resetFlag( eFullParamsFlags::PrintRealtime );
+	fullParams.new_segment_callback = &newSegmentCallback;
+	fullParams.new_segment_callback_user_data = this;
+
+	sCaptureCallbacks callbacks;
+	callbacks.shouldCancel = &cbCancel;
+	callbacks.captureStatus = &cbStatus;
+	callbacks.pv = this;
+
 	if( flags & (uint32_t)eTextFlags::Save )
 	{
 		const bool append = 0 != ( flags & (uint32_t)eTextFlags::Append );
@@ -366,22 +386,6 @@ inline HRESULT CaptureDlg::runCapture()
 	}
 	else
 		threadState.file = nullptr;
-
-	CComPtr<iContext> context;
-	CHECK_EX( appState.model->createContext( &context ) );
-
-	sFullParams fullParams;
-	CHECK_EX( context->fullDefaultParams( eSamplingStrategy::Greedy, &fullParams ) );
-	fullParams.language = threadState.language;
-	fullParams.setFlag( eFullParamsFlags::Translate, threadState.translate );
-	fullParams.resetFlag( eFullParamsFlags::PrintRealtime );
-	fullParams.new_segment_callback = &newSegmentCallback;
-	fullParams.new_segment_callback_user_data = this;
-
-	sCaptureCallbacks callbacks;
-	callbacks.shouldCancel = &cbCancel;
-	callbacks.captureStatus = &cbStatus;
-	callbacks.pv = this;
 
 	CHECK_EX( context->runCapture( fullParams, callbacks, capture ) );
 	threadState.file = nullptr;

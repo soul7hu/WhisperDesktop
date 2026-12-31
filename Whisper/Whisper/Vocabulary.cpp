@@ -72,8 +72,14 @@ HRESULT Vocabulary::load( ComLight::iReadStream* stm, int lengthInHeader )
 
 	int countWords = 0;
 	CHECK( readStruct( stm, countWords ) );
-	if( countWords <= 0 )
+	// A corrupt or hostile header must not size allocations (audit F28). Real
+	// vocabularies are far below these caps; exceeding one is a clean error.
+	constexpr int kMaxVocabularyEntries = 1000000;
+	if( countWords <= 0 || countWords > kMaxVocabularyEntries || lengthInHeader > kMaxVocabularyEntries )
+	{
+		logError( u8"Vocabulary.load failed: implausible entry counts %i / %i", countWords, lengthInHeader );
 		return E_INVALIDARG;
+	}
 
 	const size_t count = (uint32_t)countWords;
 	const size_t actualCount = std::max( count, (size_t)lengthInHeader );
@@ -96,6 +102,11 @@ HRESULT Vocabulary::load( ComLight::iReadStream* stm, int lengthInHeader )
 			continue;
 		}
 		const size_t len = (size_t)countChars;
+		if( len > 4096 || stringData.size() + len + 1 > (size_t)128 * 1024 * 1024 )
+		{
+			logError( u8"Vocabulary.load failed: implausible token length %u", (uint32_t)len );
+			return E_INVALIDARG;
+		}
 
 		const size_t offset = stringData.size();
 		stringData.resize( offset + len + 1 );

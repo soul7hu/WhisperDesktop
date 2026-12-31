@@ -387,6 +387,7 @@ namespace
         BEGIN_MSG_MAP(TranscriptEditorDlg)
             MESSAGE_HANDLER(WM_INITDIALOG, OnInitDialog)
             MESSAGE_HANDLER(WM_SIZE, OnSize)
+            MESSAGE_HANDLER(WM_GETMINMAXINFO, OnGetMinMaxInfo)
             MESSAGE_HANDLER(WM_TRANSCRIPT_SAVE, OnSave)
             MESSAGE_HANDLER(WM_TRANSCRIPT_SAVE_STRUCTURE, OnSaveStructure)
             MESSAGE_HANDLER(WM_TRANSCRIPT_CANCEL, OnCancelHost)
@@ -394,6 +395,15 @@ namespace
             MESSAGE_HANDLER(WM_CLOSE, OnClose)
             COMMAND_ID_HANDLER(IDCANCEL, OnCancel)
         END_MSG_MAP()
+
+        LRESULT OnGetMinMaxInfo(UINT, WPARAM, LPARAM lParam, BOOL& handled)
+        {
+            handled = TRUE;
+            MINMAXINFO* info = reinterpret_cast<MINMAXINFO*>(lParam);
+            info->ptMinTrackSize.x = 560;
+            info->ptMinTrackSize.y = 420;
+            return 0;
+        }
 
         LRESULT OnInitDialog(UINT, WPARAM, LPARAM, BOOL& handled)
         {

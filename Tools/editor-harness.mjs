@@ -1,0 +1,245 @@
+// Transcript editor harness (audit F31): runs the page's embedded script headlessly
+// and exercises TranscriptEditorCore. Run: node Tools/editor-harness.mjs
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const html = fs.readFileSync(new URL('../Examples/WhisperDesktop/TranscriptEditor.html', import.meta.url), 'utf8');
+const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+
+function makeEl(tag = 'div') {
+  const el = {
+    tagName: tag.toUpperCase(), children: [], style: {}, dataset: {},
+    value: '', textContent: '', checked: false, selectionStart: 0, className: '',
+    classList: { add() {}, remove() {}, toggle() {} },
+    appendChild(c) { this.children.push(c); return c; },
+    append(...cs) { this.children.push(...cs); },
+    replaceChildren() { this.children = []; },
+    setAttribute() {}, getAttribute() { return null; },
+    addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; },
+    focus() {}, scrollIntoView() {}, select() {}, remove() {}, closest() { return null; },
+    setSelectionRange() {},
+  };
+  return el;
+}
+const byId = new Map();
+const webviewHandlers = [];
+const sandboxWindow = {
+  chrome: { webview: { addEventListener: (t, f) => webviewHandlers.push(f), postMessage: () => {} } },
+  addEventListener() {},
+};
+const sandbox = {
+  window: sandboxWindow,
+  document: {
+    getElementById: (id) => { if (!byId.has(id)) byId.set(id, makeEl(id === 'content' ? 'div' : 'div')); return byId.get(id); },
+    createElement: (t) => makeEl(t),
+    createDocumentFragment: () => makeEl('fragment'),
+    addEventListener() {},
+    body: makeEl('body'),
+    activeElement: null,
+  },
+  navigator: {},
+  confirm: () => false,
+  fetch: async () => { throw new Error('offline in tests'); },
+  Event, console, setTimeout, clearTimeout,
+};
+sandbox.window.navigator = sandbox.navigator;
+vm.createContext(sandbox);
+vm.runInContext(script, sandbox);
+const C = sandbox.window.TranscriptEditorCore;
+if (!C) { console.error('FAIL: TranscriptEditorCore not exposed'); process.exit(1); }
+
+let pass = 0, fail = 0;
+function check(name, cond, extra = '') {
+  if (cond) { pass++; console.log('PASS  ' + name); }
+  else { fail++; console.log('FAIL  ' + name + (extra ? ' :: ' + extra : '')); }
+}
+function eq(name, got, want) { check(name, got === want, 'got=' + JSON.stringify(got) + ' want=' + JSON.stringify(want)); }
+
+/* ---------- parse ---------- */
+const SRT = [
+  '1', '00:00:01,000 --> 00:00:03,000', 'Hello configش را اجرا کن tunnelو باز است', '',
+  '2', '00:00:02,500 --> 00:00:03,000', 'این این این تست ؟', '',
+  '3', '00:00:03,000 --> 00:00:03,700', 'کت روی لینوکس اجرا می شود ١٢٣', '',
+  '4', '00:00:04,000 --> 00:00:09,000', 'This is a very long subtitle line that definitely exceeds eighty four characters in length for splitting', '',
+  '5', '00:00:09,500 --> 00:00:11,000', 'این این این تست ؟', '',
+  '6', '00:00:11,000 --> 00:00:11,000', 'zero length cue text here ok', '',
+  '7', '00:00:11,500 --> 00:00:13,000', 'zero length cue text here ok', '',
+].join('\r\n') + '\r\n';
+
+const model = C.parse(SRT, 'srt');
+eq('parse: cue count', model.cues.length, 7);
+eq('parse: cue1 t0', model.cues[0].t0, 1000);
+eq('parse: cue1 t1', model.cues[0].t1, 3000);
+eq('parse: cue6 zero-length t0==t1', model.cues[5].t0 === model.cues[5].t1, true);
+eq('parse: eol is CRLF', model.eol, '\r\n');
+
+eq('parseTimingMs short form', C.parseTimingMs('01:02,500 --> 01:03,000').t0, 62500);
+eq('fmtSrt', C.fmtSrt(3723500), '01:02:03,500');
+eq('fmtVtt', C.fmtVtt(3723500), '01:02:03.500');
+
+/* ---------- Persian normalizer ---------- */
+const normIn = 'configش را با لینوکس اجرا کن، tunnelو و featureها آماده است؟ می روم ١٢٣ test يک كتاب مدرسة';
+const normOut = C.normalizePersianText(normIn);
+check('normalizer: configش letter preserved (F15)', normOut.includes('config ش را'), normOut);
+check('normalizer: tunnelو gets half-space (F15)', normOut.includes('tunnel\u200cو'), normOut);
+check('normalizer: featureها gets half-space (F15)', normOut.includes('feature\u200cها'), normOut);
+check('normalizer: ي->ی and ك->ک', normOut.includes('یک کتاب'), normOut);
+check('normalizer: ة->ه', normOut.includes('مدرسه'), normOut);
+check('normalizer: Arabic digits -> Persian', normOut.includes('۱۲۳'), normOut);
+check('normalizer: می روم -> می‌روم (ZWNJ)', normOut.includes('می\u200cروم'), normOut);
+check('normalizer: latin test untouched', normOut.includes('test'), normOut);
+const commaOut = C.normalizePersianText('سلام, دنیا ؟');
+check('normalizer: comma -> ، in RTL', commaOut.includes('سلام،'), commaOut);
+check('normalizer: space before ؟ removed', !commaOut.includes(' ؟'), commaOut);
+
+/* ---------- offline punctuation cleanup ---------- */
+eq('cleanup: spaces before punct', C.cleanPunctuationText('hello , world !  wow !!'), 'hello, world! wow!');
+check('cleanup: 4+ dots -> ellipsis', C.cleanPunctuationText('wait.... ok').includes('wait... ok'));
+
+/* ---------- glossary ---------- */
+const g = C.parseGlossary('کت = Cat\nلینوکس | لینوکس‌ = Linux\n# comment\nکت = Dog\nbadline-without-equals');
+eq('glossary: rules count (conflict line dropped as rule)', g.rules.length, 2);
+eq('glossary: conflicts counted', g.conflicts, 1);
+eq('glossary: skipped counted', g.skipped, 1);
+const applied = C.applyGlossaryToText('کت روی لینوکس اجرا می شود؛ کتاب میکت', g.rules);
+eq('glossary: token-aware apply', applied.text, 'Cat روی Linux اجرا می شود؛ کتاب میکت');
+eq('glossary: replacement count', applied.count, 2);
+const tidy = C.tidyGlossaryText('a = A\n\na = A\n b = B \n');
+eq('glossary tidy dedupes', tidy.text, 'a = A\nb = B');
+eq('glossary tidy removed count', tidy.removed, 1);
+
+/* ---------- repeats ---------- */
+const reps = C.findRepeatsInCues(model.cues);
+check('repeats: word run found (cue2)', reps.some(r => r.index === 1 && r.kind === 'word'), JSON.stringify(reps));
+check('repeats: same-as-previous found (cue7)', reps.some(r => r.index === 6 && r.kind === 'same'), JSON.stringify(reps));
+const cleaned = C.cleanRepeatsInText('این این این تست آآآ hello hello hello end');
+eq('repeats clean: word runs + letter runs', cleaned.text, 'این تست آ hello end');
+check('repeats clean: changed flagged', cleaned.changed > 0);
+
+/* ---------- timing analysis + fixes ---------- */
+const findings = C.analyzeTimings(model.cues, 'srt');
+check('timings: overlap cue1 found', findings.some(f => f.index === 0 && f.kind === 'overlap'), JSON.stringify(findings));
+check('timings: cue2 is 500ms with no room (short-stuck)', findings.some(f => f.index === 1 && f.kind === 'short-stuck'), JSON.stringify(findings));
+check('timings: short cue3 found', findings.some(f => f.index === 2 && f.kind === 'short'), JSON.stringify(findings));
+check('timings: zero cue6 found', findings.some(f => f.index === 5 && f.kind === 'short'), JSON.stringify(findings));
+const appliedFixes = C.applyTimingFindings(model.cues, findings);
+check('timings: fixes applied', appliedFixes >= 3, 'applied=' + appliedFixes);
+eq('timings: cue1 clamped to next start', model.cues[0].t1, 2500);
+eq('timings: cue2 extended to next start (cap)', model.cues[1].t1, 3000);
+eq('timings: cue6 zero extended to cap (next start)', model.cues[5].t1, 11500);
+const after = C.analyzeTimings(model.cues, 'srt');
+check('timings: only unfixable short-stuck remain', after.length === 2 && after.every(f => f.kind === 'short-stuck'), JSON.stringify(after));
+
+/* ---------- auto-split ---------- */
+const m2 = C.parse(SRT, 'srt');
+const splits = C.autoSplitCues(m2.cues, null);
+check('autosplit: long cue split into two', splits >= 1 && m2.cues.length === 8, 'splits=' + splits + ' cues=' + m2.cues.length);
+const longIdx = m2.cues.findIndex(c => c.text.startsWith('This is a very long'));
+check('autosplit: first half <=84/line', C.needsSplit(m2.cues[longIdx].text) === false, m2.cues[longIdx].text);
+check('autosplit: second half <=84/line', C.needsSplit(m2.cues[longIdx + 1].text) === false, m2.cues[longIdx + 1].text);
+eq('autosplit: shared boundary time', m2.cues[longIdx].t1, m2.cues[longIdx + 1].t0);
+eq('autosplit: span start preserved', m2.cues[longIdx].t0, 4000);
+eq('autosplit: span end preserved', m2.cues[longIdx + 1].t1, 9000);
+check('autosplit: joined text preserved', (m2.cues[longIdx].text + ' ' + m2.cues[longIdx + 1].text).includes('for splitting'));
+const wordy = [{ id: 99, start: 0, end: 0, label: '', original: 'x'.repeat(100), text: 'x'.repeat(100), t0: 0, t1: 2000, prefix: '' }];
+eq('autosplit: single long word untouched', C.autoSplitCues(wordy, null), 0);
+
+/* ---------- auto-split with silent points (host-supplied) ---------- */
+const longWords = Array.from({length:12}, (_,k) => String.fromCharCode(97+k).repeat(10)).join(' ');
+const mkCue = (t0,t1,text) => ({ id: 7, start: 0, end: 0, label: '', original: text, text, t0, t1, prefix: '' });
+// 1. a quiet moment inside the window pulls the cut to it
+const sc1 = [mkCue(0, 10000, longWords)];
+eq('silent: one split', C.autoSplitCues(sc1, null, [6600]), 1);
+eq('silent: boundary at the quiet moment', sc1[0].t1, 6600);
+eq('silent: second half starts at quiet moment', sc1[1].t0, 6600);
+check('silent: both halves within limit', !C.needsSplit(sc1[0].text) && !C.needsSplit(sc1[1].text), sc1[0].text.length + '/' + sc1[1].text.length);
+check('silent: text preserved', (sc1[0].text + ' ' + sc1[1].text) === longWords);
+// 2. no points in the window -> proportional fallback
+const sc2 = [mkCue(0, 10000, longWords)];
+C.autoSplitCues(sc2, null, [500, 9500]);
+check('silent: out-of-window points ignored (fallback)', sc2.length === 2 && sc2[0].t1 > 1000 && sc2[0].t1 < 9000 && sc2[0].t1 !== 500 && sc2[0].t1 !== 9500, String(sc2[0].t1));
+// 3. span too short for a guarded cut -> proportional
+const sc3 = [mkCue(0, 1500, longWords)];
+C.autoSplitCues(sc3, null, [700]);
+check('silent: short span ignores points', sc3.length === 2 && sc3[0].t1 !== 700, String(sc3[0] && sc3[0].t1));
+// 4. untimed text cue still splits, stays untimed
+const sc4 = [mkCue(null, null, longWords)];
+eq('silent: txt cue splits', C.autoSplitCues(sc4, null, [6600]), 1);
+check('silent: txt cue remains untimed', sc4[0].t0 === null && sc4[1].t1 === null);
+// 5. helper sanity: too-short line has no break
+eq('silent: short line no break', C.chooseSilentBreak('short line', 0, 10000, [5000]), null);
+
+/* ---------- serialize: splice mode ---------- */
+const m3 = C.parse(SRT, 'srt');
+m3.cues[1].text = 'edited text here';
+const spliced = C.serializeModel(m3);
+check('splice: timing lines verbatim', spliced.includes('00:00:01,000 --> 00:00:03,000\r\n'));
+check('splice: CRLF preserved', spliced.includes('\r\n'));
+check('splice: edit present', spliced.includes('edited text here'));
+check('splice: cue count preserved', (spliced.match(/-->/g) || []).length === 7);
+
+/* ---------- serialize: regen mode ---------- */
+m2.structureDirty = true;
+const regen = C.serializeModel(m2);
+const regenLines = regen.split('\n').map(l => l.replace(/\r$/, ''));
+const numbers = regenLines.filter(l => /^\d+$/.test(l));
+eq('regen: sequential numbering', numbers.join(','), '1,2,3,4,5,6,7,8');
+check('regen: all timing lines well-formed', regenLines.filter(l => l.includes('-->')).every(l => /^\d{2}:\d{2}:\d{2},\d{3} --> \d{2}:\d{2}:\d{2},\d{3}$/.test(l)));
+check('regen: ends with newline', regen.endsWith('\n') || regen.endsWith('\r\n'));
+const vtt = C.parse('WEBVTT\n\n00:01.000 --> 00:03.000\nHello world\n\n00:03.500 --> 00:05.000\nSecond cue\n', 'vtt');
+vtt.structureDirty = true;
+const vttOut = C.serializeModel(vtt);
+check('regen VTT: WEBVTT header', vttOut.startsWith('WEBVTT'));
+check('regen VTT: dot timings', vttOut.includes('00:00:01.000 --> 00:00:03.000'));
+
+/* ---------- AI prompt + parse ---------- */
+const m4 = C.parse(SRT, 'srt');
+const prompt = C.buildAiPrompt('Fix recognition mistakes only.', null, m4.cues, [2, 3]);
+check('ai prompt: instruction first', prompt.startsWith('Fix recognition mistakes only.'));
+check('ai prompt: context marked read-only', prompt.includes('Context only (read-only'));
+check('ai prompt: numbered targets', prompt.includes('1. ') && prompt.includes('2. '));
+check('ai prompt: reply contract', prompt.includes('Reply with ONLY'));
+const okParse = C.parseNumberedResult('Here is the result:\n1. Cat روی Linux\n2) خط دوم\n3. Third line', 3);
+eq('ai parse: numbered reply accepted', JSON.stringify(okParse.lines), JSON.stringify(['Cat روی Linux', 'خط دوم', 'Third line']));
+const badParse = C.parseNumberedResult('1. only one', 3);
+check('ai parse: count mismatch rejected', !!badParse.error, JSON.stringify(badParse));
+const emptyParse = C.parseNumberedResult('1. \n2. x\n3. y', 3);
+check('ai parse: empty line rejected', !!emptyParse.error, JSON.stringify(emptyParse));
+const termPrompt = C.buildTermFinderPrompt(m4.cues, [2]);
+check('term prompt: format instruction', termPrompt.includes('transcribed form = correct form'));
+eq('terms parse', JSON.stringify(C.textLinesToTerms('1. کت = Cat\nلینوکس = Linux\njunk line')), JSON.stringify([{ from: 'کت', to: 'Cat' }, { from: 'لینوکس', to: 'Linux' }]));
+eq('google translate parse', C.parseGoogleTranslate([[['translated text', 'orig', null, null, 3]], null, 'en']), 'translated text');
+
+/* ---------- audit regression cases (Patch 164: F01-F07, F15-F17, F24, F27) ---------- */
+const escapeRegExp = new Function(script.match(/function escapeRegExp\(text\)\{[^\n]*/)[0] + '; return escapeRegExp')();
+const escSample = 'Hello world. Price (USD) a.b';
+check('F01: dot is literal', (escSample.match(new RegExp(escapeRegExp('.'), 'g')) || []).join('') === '..');
+check('F01: paren query does not throw', (() => { try { return new RegExp(escapeRegExp('(USD)')).test(escSample); } catch (e) { return false; } })());
+check('F02: digits/Roman/URL untouched', C.cleanRepeatsInText('Chapter III in ۱۳۹۹۹ and ۱۰۰۰ at www.google.com plus sooo').text === 'Chapter III in ۱۳۹۹۹ and ۱۰۰۰ at www.google.com plus sooo');
+check('F02: Persian letter run still squeezed', C.cleanRepeatsInText('وااااا').text === 'وا');
+const mF3 = C.parse('1\n00:00:01,000 --> 00:00:09,000\nShort first line stays here\nThis second line is quite long and will need splitting for sure, yes indeed, absolutely it will\n', 'srt');
+C.autoSplitCues(mF3.cues, null);
+check('F03: split does not duplicate untouched line', mF3.cues.length === 2 && mF3.cues[0].text.includes('Short first line') && !mF3.cues[1].text.includes('Short first line'));
+check('F04: one-digit hour parses', C.parse('1\n0:00:01,000 --> 0:00:03,000\nodd\n', 'srt').cues.length === 1);
+const mF5 = C.parse('1\n00:00:01,000 --> 00:00:05,000\nfirst paragraph\n\nsecond paragraph\n', 'srt');
+check('F05: blank-line paragraph kept in cue', mF5.cues.length === 1 && mF5.cues[0].text === 'first paragraph\n\nsecond paragraph');
+mF5.structureDirty = true;
+check('F05: blank-line paragraph round-trips', C.parse(C.serializeModel(mF5), 'srt').cues[0].text === 'first paragraph\n\nsecond paragraph');
+const mF6 = C.parse('WEBVTT - My title\nLanguage: fa\n\nSTYLE\n::cue { color: lime }\n\nNOTE\nA comment\n\ncust-1\n00:00:01.000 --> 00:00:03.000 align:start position:10%\nHello\n\n2\n00:00:04.000 --> 00:00:06.000\nWorld\n', 'vtt');
+mF6.structureDirty = true;
+const outF6 = C.serializeModel(mF6);
+check('F06: VTT header/meta/STYLE/NOTE/id/settings preserved', outF6.startsWith('WEBVTT - My title\nLanguage: fa') && outF6.includes('STYLE\n::cue { color: lime }') && outF6.includes('NOTE\nA comment') && outF6.includes('cust-1\n00:00:01.000 --> 00:00:03.000 align:start position:10%'));
+const mF7 = C.parse('[00:00:00.000 --> 00:00:05.000] This second line is quite long and will need splitting for sure yes indeed ok fine then\n', 'txt');
+C.autoSplitCues(mF7.cues, null); mF7.structureDirty = true;
+const outF7 = C.serializeModel(mF7);
+check('F07: txt prefixes regenerated per split cue', outF7.includes('[00:00:00.000 --> ') && outF7.includes('] need splitting for sure') && !outF7.includes('[00:00:00.000 --> 00:00:05.000] splitting'));
+check('F15: می boundary needs a word boundary', C.normalizePersianText('شیمی خوب است و رومی است') === 'شیمی خوب است و رومی است');
+check('F15: recognized clitics keep half-space', C.normalizePersianText('APIها و PDFها').includes('API\u200cها') && C.normalizePersianText('APIها و PDFها').includes('PDF\u200cها'));
+check('F16: dot-terms not glued', C.cleanPunctuationText('use the .env file and .NET core , ok') === 'use the .env file and .NET core, ok');
+check('F17: decimal is not a break point', (() => { const s2 = 'We released version 1.29 last week and improved the synchronisation of the subtitles greatly'; const b = C.findBreakInLine(s2); return s2.slice(0, b).trimEnd().endsWith('1.29 last week and'); })());
+check('F24: AI chatter after blank line dropped', C.parseNumberedResult('1. Salut\n\nHope this helps!', 1).lines.join('') === 'Salut');
+check('F27: glossary neither chains nor crosses digit boundary', (() => { const g2 = C.parseGlossary('cat = dog\ndog = wolf\nGPT = GPT-5'); const r = C.applyGlossaryToText('The cat and GPT4 sat', g2.rules); return r.text === 'The dog and GPT4 sat' && r.count === 1; })());
+
+
+console.log('\n' + pass + ' passed, ' + fail + ' failed');
+process.exit(fail ? 1 : 0);
