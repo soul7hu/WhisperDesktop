@@ -5,7 +5,7 @@
 ### 0. TL;DR state right now
 
 - **App:** WhisperDesktop — native **WTL/C++ Windows** desktop app (transcription via built-in whisper.cpp / CUDA / Vulkan / transcribe.cpp GGUF / CrispASR engines, Media Foundation audio, WebView2 transcript editor). Version `1.0.0.0`, portable ZIP (`WhisperDesktop-x64` artifact from the Build Examples workflow). **Rust and Tauri/Web rewrites are rejected by the user — never propose them again.**
-- **Branch:** all work happens on **`arena/fd66756b-whisperdesktop`** (this branch), branched from `5e38483` = tip of `test/reliability-patches`. Validated code tip **`606ed26`** (Reliability `53025380187` + Build `53025383352`, both success, 2026-12-31); docs commits are `[skip ci]` on top.
+- **Branch:** all work happens on **`arena/fd66756b-whisperdesktop`** (this branch), branched from `5e38483` = tip of `test/reliability-patches`. Validated code tip **`0de2b5f`** (Reliability `53029507677` + Build `53029510803`, both success, 2026-12-31); docs commits are `[skip ci]` on top.
 - **⚠️ USER HOLD (2026-12-30, extended 2026-12-31):** the user is personally testing Patch 163 (+164+165, the UI/UX round, and the 2026-12-31 batch: go-to-line, per-row queue buttons, CrispASR presence-gating, DPI) and wants it **stable before any merge** into `test/reliability-patches`. **Do not merge/push this branch into `test/reliability-patches` or `master` until the user explicitly says it is stable.** `test/reliability-patches` still stops at `5e38483`; patches 89–164 exist only here.
 - **Patches:** base `5e38483` already contains patches 01–87 applied + 88 committed. Patches **89–164** are *generator* patches replayed at CI time (see §2). `patches/expected-files.txt` = **238** files.
 
@@ -84,7 +84,8 @@ The branch tree is the *complete current source*, but CI additionally proves it 
 
 | Source SHA | Reliability | Build | Note |
 |---|---|---|---|
-| `606ed26` | `53025380187` ✅ | `53025383352` ✅ | **Current validated tip (CLI CrispASR enablement)** |
+| `0de2b5f` | `53029507677` ✅ | `53029510803` ✅ | **Current validated tip (external-audit validation; capture disconnect message)** |
+| `606ed26` | `53025380187` ✅ | `53025383352` ✅ | CLI CrispASR enablement (superseded) |
 | `6282cc9` | `53009215150` ✅ | `53009218945` ✅ | Comment-only (stale 'until Engine Manager' wording); code = `a9f3b8a` |
 | `a9f3b8a` | `53005215852` ✅ | `53005219455` ✅ | DPI batch (superseded) |
 | `e53d78f` | `53001846461` ✅ | — | Workflow-only (gated-CrispASR assertions); code = `2e7aeb9` |
