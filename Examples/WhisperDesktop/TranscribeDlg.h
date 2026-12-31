@@ -35,6 +35,7 @@ public:
 	static constexpr UINT WM_CALLBACK_STAGE = WM_APP + 2;
 	static constexpr UINT WM_DEVICE_PROBE = WM_APP + 3;
 	static constexpr UINT WM_QUEUE_ADVANCE = WM_APP + 4;
+	static constexpr UINT WM_QUEUE_ROW_ACTION = WM_APP + 5;
 
 	explicit TranscribeDlg( AppState& app );
 	~TranscribeDlg();
@@ -70,6 +71,8 @@ public:
 		MESSAGE_HANDLER( WM_CALLBACK_STAGE, onCallbackStage )
 		MESSAGE_HANDLER( WM_DEVICE_PROBE, onDeviceProbeComplete )
 		MESSAGE_HANDLER( WM_QUEUE_ADVANCE, onQueueAdvance )
+		MESSAGE_HANDLER( WM_DRAWITEM, onQueueDrawItem )
+		MESSAGE_HANDLER( WM_QUEUE_ROW_ACTION, onQueueRowAction )
 		MESSAGE_HANDLER( WM_DROPFILES, onDropFiles )
 		MESSAGE_HANDLER( WM_DESTROY, onDeviceProbeDestroy )
 		MSG_WM_CLOSE( onWmClose )
@@ -139,6 +142,9 @@ private:
 	void onAddToQueue();
 	void onStartQueue();
 	void onCancelQueuedItem();
+	LRESULT onQueueDrawItem( UINT message, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
+	LRESULT onQueueRowAction( UINT message, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
+	void queueRowButtonRects( const RECT& itemRect, WhisperDesktop::QueueItemState state, RECT* cancelRect, RECT* retryRect, RECT* removeRect ) const;
 	void refreshQueueList();
 	void startNextQueuedJob();
 	void saveQueueSetting( const wchar_t* key );
@@ -227,6 +233,7 @@ private:
 	CButton openResultButton;
 	CButton reviewAudioButton;
 	CWindow queueList;
+	std::vector<WhisperDesktop::QueueItem> queueItemsCache_;
 	void populateOutputFormats();
 
 	LRESULT onOutFormatChange( UINT, INT, HWND, BOOL& bHandled );

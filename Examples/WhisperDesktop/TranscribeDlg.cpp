@@ -92,7 +92,17 @@ namespace
 			::DragFinish( reinterpret_cast<HDROP>( wParam ) );
 			return 0;
 		}
-		return ::DefSubclassProc( hwnd, message, wParam, lParam );
+		if( message == WM_LBUTTONDOWN )
+	{
+		const POINT point{ static_cast<SHORT>( LOWORD( lParam ) ), static_cast<SHORT>( HIWORD( lParam ) ) };
+		const LRESULT hit = ::SendMessage( hwnd, LB_ITEMFROMPOINT, 0, MAKELPARAM( point.x, point.y ) );
+		const int index = static_cast<SHORT>( LOWORD( hit ) );
+		HWND parent = reinterpret_cast<HWND>( refData );
+		if( index >= 0 && parent && ::IsWindow( parent ) &&
+			::SendMessage( parent, TranscribeDlg::WM_QUEUE_ROW_ACTION, static_cast<WPARAM>( index ), MAKELPARAM( point.x, point.y ) ) )
+			return 0;
+	}
+	return ::DefSubclassProc( hwnd, message, wParam, lParam );
 	}
 
 
@@ -420,7 +430,19 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 	if( queueList.IsWindow() )
 	{
 		DragAcceptFiles( queueList, TRUE );
-		if( !SetWindowSubclass( queueList, queueListDropSubclassProc, reinterpret_cast<UINT_PTR>( this ), reinterpret_cast<DWORD_PTR>( m_hWnd ) ) )
+		if( SetWindowSubclass( queueList, queueListDropSubclassProc, reinterpret_cast<UINT_PTR>( this ), reinterpret_cast<DWORD_PTR>( m_hWnd ) ) )
+		{
+			// Owner-drawn rows carry per-row action buttons: size rows from the list font.
+			HDC dc = ::GetDC( queueList.m_hWnd );
+			HFONT font = reinterpret_cast<HFONT>( queueList.SendMessage( WM_GETFONT ) );
+			HGDIOBJ previous = font ? ::SelectObject( dc, font ) : nullptr;
+			TEXTMETRICW metrics{};
+			::GetTextMetricW( dc, &metrics );
+			if( previous ) ::SelectObject( dc, previous );
+			::ReleaseDC( queueList.m_hWnd, dc );
+			queueList.SendMessage( LB_SETITEMHEIGHT, 0, static_cast<LPARAM>( metrics.tmHeight + metrics.tmExternalLeading + MulDiv( 6, static_cast<int>( ::GetDpiForWindow( queueList.m_hWnd ) ), 96 ) ) );
+		}
+		else
 			DragAcceptFiles( queueList, FALSE );
 	}
 	engineSelector.AddString( L"Built-in Whisper" );
@@ -1881,7 +1903,8 @@ void TranscribeDlg::refreshQueueList()
 {
 	if( !queueList.IsWindow() ) return;
 	queueList.SendMessage( LB_RESETCONTENT );
-	const auto items = jobQueue.snapshot();
+	queueItemsCache_ = jobQueue.snapshot();
+	const auto& items = queueItemsCache_;
 	for( const auto& item : items )
 	{
 		const wchar_t* state = L"Pending";
@@ -2240,6 +2263,117 @@ LRESULT TranscribeDlg::onDropFiles( UINT, WPARAM wParam, LPARAM, BOOL& handled )
 		summary = L"No supported audio files were added.";
 	resultSummary.SetWindowText( summary );
 	return 0;
+}
+
+void TranscribeDlg::queueRowButtonRects( const RECT& itemRect, WhisperDesktop::QueueItemState state, RECT* cancelRect, RECT* retryRect, RECT* removeRect ) const
+{
+	const UINT dpi = queueList.m_hWnd ? ::GetDpiForWindow( queueList.m_hWnd ) : 96u;
+	const auto scaled = [dpi]( int value96 ) { return MulDiv( value96, static_cast<int>( dpi ), 96 ); };
+	const int inset = scaled( 2 );
+	const int height = itemRect.bottom - itemRect.top - 2 * inset;
+	if( height <= 0 ) return;
+	const int gap = scaled( 4 );
+	int x = itemRect.right - scaled( 4 );
+	const auto place = [&]( int width96, RECT* target ) {
+		const int width = scaled( width96 );
+		x -= width;
+		if( target )
+		{
+			target->left = x;
+			target->right = x + width;
+			target->top = itemRect.top + inset;
+			target->bottom = itemRect.top + inset + height;
+		}
+		x -= gap;
+	};
+	if( state == WhisperDesktop::QueueItemState::Pending )
+		place( 56, cancelRect );
+	else if( state == WhisperDesktop::QueueItemState::Failed || state == WhisperDesktop::QueueItemState::Stopped || state == WhisperDesktop::QueueItemState::Cancelled )
+	{
+		place( 56, removeRect );
+		place( 48, retryRect );
+	}
+	else if( state == WhisperDesktop::QueueItemState::Completed )
+		place( 56, removeRect );
+}
+
+LRESULT TranscribeDlg::onQueueDrawItem( UINT, WPARAM, LPARAM lParam, BOOL& bHandled )
+{
+	DRAWITEMSTRUCT* item = reinterpret_cast<DRAWITEMSTRUCT*>( lParam );
+	if( !item || item->CtlID != IDC_QUEUE_LIST || item->CtlType != ODT_LISTBOX )
+	{
+		bHandled = FALSE;
+		return 0;
+	}
+	bHandled = TRUE;
+	const bool selected = ( item->itemState & ODS_SELECTED ) != 0;
+	::FillRect( item->hDC, &item->rcItem, reinterpret_cast<HBRUSH>( static_cast<INT_PTR>( selected ? COLOR_HIGHLIGHT : COLOR_WINDOW ) + 1 ) );
+	HFONT font = reinterpret_cast<HFONT>( queueList.SendMessage( WM_GETFONT ) );
+	HGDIOBJ previousFont = font ? ::SelectObject( item->hDC, font ) : nullptr;
+	const int previousMode = ::SetBkMode( item->hDC, TRANSPARENT );
+	const COLORREF previousColor = ::SetTextColor( item->hDC, ::GetSysColor( selected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT ) );
+	const bool haveItem = static_cast<size_t>( item->itemID ) < queueItemsCache_.size();
+	const WhisperDesktop::QueueItemState state = haveItem ? queueItemsCache_[ static_cast<size_t>( item->itemID ) ].state : WhisperDesktop::QueueItemState::Running;
+	RECT cancelRect{}, retryRect{}, removeRect{};
+	queueRowButtonRects( item->rcItem, state, &cancelRect, &retryRect, &removeRect );
+	RECT textRect = item->rcItem;
+	int buttonsLeft = item->rcItem.right;
+	if( cancelRect.right > cancelRect.left ) buttonsLeft = cancelRect.left;
+	if( retryRect.right > retryRect.left && retryRect.left < buttonsLeft ) buttonsLeft = retryRect.left;
+	if( removeRect.right > removeRect.left && removeRect.left < buttonsLeft ) buttonsLeft = removeRect.left;
+	const int dpi = static_cast<int>( ::GetDpiForWindow( queueList.m_hWnd ) );
+	textRect.right = buttonsLeft - MulDiv( 6, dpi, 96 );
+	textRect.left += MulDiv( 4, dpi, 96 );
+	wchar_t text[ 1024 ]{};
+	if( item->itemID != static_cast<UINT>( -1 ) )
+		queueList.SendMessage( LB_GETTEXTW, item->itemID, reinterpret_cast<LPARAM>( text ) );
+	::DrawTextW( item->hDC, text, -1, &textRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS );
+	const auto drawButton = [&]( const RECT& rect, const wchar_t* label ) {
+		if( rect.right <= rect.left ) return;
+		::DrawFrameControl( item->hDC, const_cast<RECT*>( &rect ), DFC_BUTTON, DFCS_BUTTONPUSH );
+		::DrawTextW( item->hDC, label, -1, const_cast<RECT*>( &rect ), DT_CENTER | DT_VCENTER | DT_SINGLELINE );
+	};
+	drawButton( cancelRect, L"Cancel" );
+	drawButton( retryRect, L"Retry" );
+	drawButton( removeRect, L"Remove" );
+	::SetTextColor( item->hDC, previousColor );
+	::SetBkMode( item->hDC, previousMode );
+	if( previousFont ) ::SelectObject( item->hDC, previousFont );
+	if( item->itemState & ODS_FOCUS )
+		::DrawFocusRect( item->hDC, &item->rcItem );
+	return TRUE;
+}
+
+LRESULT TranscribeDlg::onQueueRowAction( UINT, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
+{
+	bHandled = TRUE;
+	const int index = static_cast<int>( wParam );
+	if( index < 0 || static_cast<size_t>( index ) >= queueItemsCache_.size() )
+		return 0;
+	RECT itemRect{};
+	if( queueList.SendMessage( LB_GETITEMRECT, static_cast<WPARAM>( index ), reinterpret_cast<LPARAM>( &itemRect ) ) == LB_ERR )
+		return 0;
+	const POINT point{ static_cast<SHORT>( LOWORD( lParam ) ), static_cast<SHORT>( HIWORD( lParam ) ) };
+	const size_t slot = static_cast<size_t>( index );
+	const std::uint64_t id = queueItemsCache_[ slot ].id;
+	RECT cancelRect{}, retryRect{}, removeRect{};
+	queueRowButtonRects( itemRect, queueItemsCache_[ slot ].state, &cancelRect, &retryRect, &removeRect );
+	bool acted = false;
+	if( cancelRect.right > cancelRect.left && ::PtInRect( &cancelRect, point ) )
+		acted = jobQueue.cancelPending( id );
+	else if( retryRect.right > retryRect.left && ::PtInRect( &retryRect, point ) )
+		acted = jobQueue.retry( id );
+	else if( removeRect.right > removeRect.left && ::PtInRect( &removeRect, point ) )
+		acted = jobQueue.remove( id );
+	if( !acted )
+		return 0;
+	refreshQueueList();
+	if( !queueItemsCache_.empty() )
+	{
+		const size_t restore = static_cast<size_t>( index ) < queueItemsCache_.size() ? static_cast<size_t>( index ) : queueItemsCache_.size() - 1;
+		queueList.SendMessage( LB_SETCURSEL, static_cast<WPARAM>( restore ), 0 );
+	}
+	return 1;
 }
 
 void TranscribeDlg::onCancelQueuedItem()
