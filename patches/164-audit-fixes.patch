@@ -7,3 +7,5 @@ diff --git a/Examples/WhisperDesktop/TranscriptEditor.html b/Examples/WhisperDes
 diff --git a/Examples/WhisperDesktop/Win11Chrome.h b/Examples/WhisperDesktop/Win11Chrome.h
 diff --git a/Whisper/Whisper/Vocabulary.cpp b/Whisper/Whisper/Vocabulary.cpp
 diff --git a/Whisper/Whisper/WhisperModel.cpp b/Whisper/Whisper/WhisperModel.cpp
+diff --git a/Whisper/Whisper/ggufFile.cpp b/Whisper/Whisper/ggufFile.cpp
+diff --git a/Whisper/modelFactory.cpp b/Whisper/modelFactory.cpp

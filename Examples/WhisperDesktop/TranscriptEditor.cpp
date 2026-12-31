@@ -386,12 +386,14 @@ namespace
                                                 if (!cur || cur->closing) return S_OK;
                                                 UINT vk = 0;
                                                 COREWEBVIEW2_KEY_EVENT_KIND kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
-                                                COREWEBVIEW2_PHYSICAL_KEY_STATUS keys{};
-                                                if (FAILED(args->get_VirtualKey(&vk)) || FAILED(args->get_KeyEventKind(&kind)) || FAILED(args->get_PhysicalKeyStatus(&keys))) return S_OK;
+                                                if (FAILED(args->get_VirtualKey(&vk)) || FAILED(args->get_KeyEventKind(&kind))) return S_OK;
                                                 if (kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN) return S_OK;
                                                 // Reload keys would discard unsaved edits; block them here
                                                 // as a second line of defence behind NavigationStarting.
-                                                if (vk == VK_F5 || (vk == 'R' && keys.ControlKeyDown)) return args->put_Handled(TRUE);
+                                                // (COREWEBVIEW2_PHYSICAL_KEY_STATUS carries no modifier
+                                                // state, so ask the thread's keyboard state directly.)
+                                                const bool ctrlDown = 0 != (GetKeyState(VK_CONTROL) & 0x8000);
+                                                if (vk == VK_F5 || (vk == 'R' && ctrlDown)) return args->put_Handled(TRUE);
                                                 return S_OK;
                                             }).Get(), &st->acceleratorToken);
                                     if (FAILED(hr))
