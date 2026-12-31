@@ -271,11 +271,7 @@ namespace
                             return S_OK;
                         }
                         if (!s->audioFolder.empty())
-                        {
-                            ComPtr<ICoreWebView2Environment3> env3;
-                            if (SUCCEEDED(env->QueryInterface(IID_PPV_ARGS(&env3))) && env3)
-                                s->audioReady = SUCCEEDED(env3->SetVirtualHostNameToFolderMapping(L"whispermedia.local", s->audioFolder.c_str(), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW, nullptr));
-                        }
+                            s->audioReady = SUCCEEDED(env->SetVirtualHostNameToFolderMapping(L"whispermedia.local", s->audioFolder.c_str(), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW));
                         return env->CreateCoreWebView2Controller(s->hwnd,
                             Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
                                 [weak](HRESULT cr, ICoreWebView2Controller* ctrl) -> HRESULT
