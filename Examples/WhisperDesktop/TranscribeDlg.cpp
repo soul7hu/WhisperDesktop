@@ -559,7 +559,7 @@ void TranscribeDlg::captureResizeLayout()
 			RECT rect{};
 			if( !::GetWindowRect( child, &rect ) )
 				return TRUE;
-			::MapWindowPoints( HWND_DESKTOP, self->m_hWnd, &rect, 2 );
+			::MapWindowPoints( HWND_DESKTOP, self->m_hWnd, reinterpret_cast<POINT*>( &rect ), 2 );
 			const int id = ::GetDlgCtrlID( child );
 			const int width = rect.right - rect.left;
 			const int height = rect.bottom - rect.top;
