@@ -2,7 +2,7 @@ name: Reliability test build
 
 on:
   push:
-    branches: [ test/reliability-patches ]
+    branches: [ test/reliability-patches, arena/** ]
   pull_request:
     branches: [ test/reliability-patches ]
     types: [ opened, synchronize, reopened, ready_for_review ]
@@ -25,7 +25,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-          persist-credentials: true
+          persist-credentials: false
 
       - name: Verify exact event SHA checkout
         shell: pwsh
@@ -34,12 +34,6 @@ jobs:
           $eventSha = $env:GITHUB_SHA.ToLowerInvariant()
           if ($checkedOutSha -ne $eventSha) { throw "Reliability checkout $checkedOutSha does not match event SHA $eventSha." }
           Write-Host "Reliability Windows job starts on exact event SHA $checkedOutSha."
-
-      - name: Test Patch 88 branch-repair safety guard
-        shell: pwsh
-        run: |
-          python scripts/test_patch88_repair_guard.py
-          if ($LASTEXITCODE -ne 0) { throw 'Patch 88 branch-repair guard tests failed.' }
 
       - name: Portable logic tests (VAD plan, decode fallback)
         shell: pwsh
@@ -279,7 +273,6 @@ jobs:
           Copy-Item $post87Dlg (Join-Path $evidenceDir 'TranscribeDlg.cpp.post-Patch-87') -Force
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\TranscribeDlg.cpp') (Join-Path $evidenceDir 'TranscribeDlg.cpp.branch-target') -Force
           git --version | Out-File (Join-Path $evidenceDir 'git-version.txt') -Encoding utf8
-          git config --list --show-origin | Out-File (Join-Path $evidenceDir 'git-config.txt') -Encoding utf8
           $eventCheckoutSha = (git -C $env:GITHUB_WORKSPACE rev-parse HEAD).Trim().ToLowerInvariant()
           if ($LASTEXITCODE -ne 0) { throw 'Could not read the Reliability event checkout SHA.' }
           $expectedEventSha = $env:GITHUB_SHA.ToLowerInvariant()
@@ -297,116 +290,7 @@ jobs:
           Write-Host "Patch 88 committed SHA-256: $committedHash"
           Write-Host "Patch 88 regenerated SHA-256: $generatedHash"
           if ($committedHash -ne $generatedHash) {
-          Write-Warning 'Committed Patch 88 differs from the event checkout. Repairing the branch in an isolated worktree; the Reliability event checkout will remain pinned.'
-          $canRepairBranch = (($env:GITHUB_EVENT_NAME -eq 'push') -or ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch')) -and ($env:GITHUB_REF_TYPE -eq 'branch')
-          if ($canRepairBranch) {
-            $branchName = $env:GITHUB_REF_NAME
-            $repairSucceeded = $false
-            $repairSkipped = $false
-            $repairSkipReason = ''
-            $repairBranchTip = ''
-            $repairCommitSha = ''
-            for ($attempt = 1; $attempt -le 3; $attempt++) {
-              $repairWorktree = Join-Path $env:RUNNER_TEMP ("patch88-repair-{0}-{1}" -f $env:GITHUB_RUN_ID, $attempt)
-              $worktreeCreated = $false
-              try {
-                git -C $env:GITHUB_WORKSPACE fetch origin "+refs/heads/${branchName}:refs/remotes/origin/${branchName}"
-                if ($LASTEXITCODE -ne 0) { throw "Could not fetch latest branch tip for Patch 88 repair attempt $attempt." }
-                git -C $env:GITHUB_WORKSPACE worktree add --detach $repairWorktree "refs/remotes/origin/$branchName"
-                if ($LASTEXITCODE -ne 0) { throw "Could not create isolated Patch 88 repair worktree for attempt $attempt." }
-                $worktreeCreated = $true
-
-                $guardReport = Join-Path $evidenceDir ("patch88-branch-repair-guard-{0}.json" -f $attempt)
-                python (Join-Path $env:GITHUB_WORKSPACE 'scripts\patch88_repair_guard.py') --event-root $env:GITHUB_WORKSPACE --repair-root $repairWorktree --event-sha $eventCheckoutSha --output $guardReport
-                $guardExit = $LASTEXITCODE
-                if ($guardExit -eq 2) {
-                  $guard = Get-Content -LiteralPath $guardReport -Raw | ConvertFrom-Json
-                  $repairSkipped = $true
-                  $repairSkipReason = [string]$guard.reason
-                  $repairBranchTip = [string]$guard.branch_tip
-                  Write-Warning "Patch 88 branch repair skipped by safety guard: $repairSkipReason"
-                  @(
-                    "event_sha=$eventCheckoutSha"
-                    "branch=$branchName"
-                    "branch_tip=$repairBranchTip"
-                    "repair_skipped=true"
-                    "reason=$repairSkipReason"
-                  ) | Set-Content -LiteralPath (Join-Path $evidenceDir 'patch88-branch-repair-skipped.txt') -Encoding UTF8
-                  break
-                }
-                if ($guardExit -ne 0) { throw "Patch 88 branch-repair guard failed with exit code $guardExit." }
-                $guard = Get-Content -LiteralPath $guardReport -Raw | ConvertFrom-Json
-                if (-not $guard.safe) { throw "Patch 88 repair guard returned an unsafe result with exit code 0: $($guard.reason)" }
-                Write-Host "Patch 88 repair base verified: event SHA $eventCheckoutSha is an ancestor of branch tip $($guard.branch_tip), and patches 01-87 match."
-
-                $branchGeneratedPatch = Join-Path $env:RUNNER_TEMP ("patch88-branch-{0}-{1}.patch" -f $env:GITHUB_RUN_ID, $attempt)
-                $branchGenerationReport = Join-Path $evidenceDir ("patch88-branch-generation-{0}.json" -f $attempt)
-                $branchManifest = Join-Path $repairWorktree 'patches\88-builtin-directcompute-readiness-evidence.patch'
-                python (Join-Path $repairWorktree 'scripts\generate_patch_from_worktree.py') --base-root $buildDir --target-root $repairWorktree --manifest-patch $branchManifest --output $branchGeneratedPatch --report $branchGenerationReport
-                if ($LASTEXITCODE -ne 0) { throw "Could not generate canonical Patch 88 for latest branch tip on attempt $attempt." }
-                Copy-Item $branchGeneratedPatch $branchManifest -Force
-                git -C $repairWorktree add -- 'patches/88-builtin-directcompute-readiness-evidence.patch'
-                if ($LASTEXITCODE -ne 0) { throw "Could not stage canonical Patch 88 on attempt $attempt." }
-                git -C $repairWorktree diff --cached --quiet
-                $diffExit = $LASTEXITCODE
-                if ($diffExit -eq 0) {
-                  $repairCommitSha = (git -C $repairWorktree rev-parse HEAD).Trim()
-                  $repairSucceeded = $true
-                  Write-Host "Latest branch already has canonical Patch 88 at $repairCommitSha."
-                }
-                elseif ($diffExit -eq 1) {
-                  git -C $repairWorktree config user.name "github-actions[bot]"
-                  git -C $repairWorktree config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-                  git -C $repairWorktree commit -m "chore: canonicalize Patch 88 upstream artifact"
-                  if ($LASTEXITCODE -ne 0) { throw "Could not commit canonical Patch 88 on attempt $attempt." }
-                  $repairCommitSha = (git -C $repairWorktree rev-parse HEAD).Trim()
-                  git -C $repairWorktree push origin "HEAD:refs/heads/$branchName"
-                  if ($LASTEXITCODE -eq 0) {
-                    $repairSucceeded = $true
-                    Write-Host "Pushed isolated Patch 88 repair commit $repairCommitSha."
-                  }
-                  else {
-                    Write-Warning "Patch 88 repair push raced with another branch update on attempt $attempt; retrying from the latest tip."
-                  }
-                }
-                else {
-                  throw "git diff --cached returned unexpected status $diffExit during Patch 88 repair."
-                }
-              }
-              finally {
-                if ($worktreeCreated) {
-                  git -C $env:GITHUB_WORKSPACE worktree remove --force $repairWorktree
-                  if ($LASTEXITCODE -ne 0) {
-                    Write-Warning "Could not fully remove temporary repair worktree $repairWorktree; pruning stale worktree metadata."
-                    git -C $env:GITHUB_WORKSPACE worktree prune
-                  }
-                }
-              }
-              if ($repairSucceeded -or $repairSkipped) { break }
-              Start-Sleep -Seconds 1
-            }
-            if (-not $repairSucceeded -and -not $repairSkipped) { throw 'Patch 88 could not be canonicalized after three isolated-worktree attempts.' }
-            if ($repairSucceeded) {
-              git -C $env:GITHUB_WORKSPACE fetch origin "+refs/heads/${branchName}:refs/remotes/origin/${branchName}"
-              if ($LASTEXITCODE -ne 0) { throw 'Could not verify the branch after isolated Patch 88 repair.' }
-              git -C $env:GITHUB_WORKSPACE merge-base --is-ancestor $repairCommitSha "refs/remotes/origin/$branchName"
-              if ($LASTEXITCODE -ne 0) { throw "Patch 88 repair commit $repairCommitSha is not an ancestor of the latest branch tip." }
-              $branchTipAfterRepair = (git -C $env:GITHUB_WORKSPACE rev-parse "refs/remotes/origin/$branchName").Trim()
-              @(
-                "event_sha=$eventCheckoutSha"
-                "branch=$branchName"
-                "repair_commit=$repairCommitSha"
-                "branch_tip_after_repair=$branchTipAfterRepair"
-              ) | Set-Content -LiteralPath (Join-Path $evidenceDir 'patch88-branch-repair.txt') -Encoding UTF8
-            }
-            elseif ($repairSkipped) {
-              Write-Warning 'Patch 88 branch repair was skipped by the safety guard. The event-SHA-generated patch will still be replayed and validated; no branch write was attempted.'
-            }
-          }
-          else {
-            Write-Warning 'This is not a push or branch workflow_dispatch event; no branch write will be attempted. The event-generated Patch 88 will still be replayed.'
-          }
-
+          Write-Warning 'Committed Patch 88 differs from the event checkout. CI runs with a read-only token and never writes to the branch; replaying the patch generated from this event SHA (also archived as evidence). Commit the generated Patch 88 to canonicalize it.'
           # Replay the patch generated from this run's event SHA, never the latest branch tip.
           Copy-Item $generatedPatch (Join-Path $patchDir '88-generated-for-event-sha.patch') -Force
           Copy-Item $generatedPatch (Join-Path $evidenceDir '88-generated-from-event-sha.patch') -Force
@@ -3213,6 +3097,11 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $upstreamPins = Get-Content (Join-Path $env:GITHUB_WORKSPACE '.github/upstream-sources.json') -Raw | ConvertFrom-Json
+          $whisperCppCommitPin = [string]$upstreamPins.buildPins.whisperCpp.commit
+          $whisperCppGgmlPin = 'tree:' + [string]$upstreamPins.buildPins.whisperCpp.ggmlTree
+          $transcribeCppCommitPin = [string]$upstreamPins.buildPins.transcribeCpp.commit
+          $transcribeCppGgmlPin = 'tree:' + [string]$upstreamPins.buildPins.transcribeCpp.ggmlTree
           Set-Location (Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build')
           $searchRoot = (Join-Path $env:RUNNER_TEMP 'WhisperDesktop-clean-build')
           $out = Join-Path $env:GITHUB_WORKSPACE 'test-binaries'
@@ -3259,8 +3148,8 @@ jobs:
             Add-Content $env:GITHUB_STEP_SUMMARY 'GGUF CLI missing: see optional build log.'
           }
           foreach ($cudaInput in @(
-            @{ Source = (Join-Path $env:RUNNER_TEMP 'cuda-engine'); Destination = 'cuda'; Executable = 'whisper-cli.exe'; Engine = 'whisper.cpp'; Commit = '96ec4d9823e9d0211944172da35f9f29134af990'; Ggml = 'tree:95cd75075ba54801c6e80258f78719fa594fd18c' },
-            @{ Source = (Join-Path $env:RUNNER_TEMP 'gguf-cuda-engine'); Destination = 'gguf-cuda'; Executable = 'transcribe-cli.exe'; Engine = 'transcribe.cpp'; Commit = 'fcdf11ce393741db1bf7a84c9d3b6d74c6684866'; Ggml = 'tree:ecd3d8ca0a60305f2be05597782071fdac5850eb' }
+            @{ Source = (Join-Path $env:RUNNER_TEMP 'cuda-engine'); Destination = 'cuda'; Executable = 'whisper-cli.exe'; Engine = 'whisper.cpp'; Commit = $whisperCppCommitPin; Ggml = $whisperCppGgmlPin },
+            @{ Source = (Join-Path $env:RUNNER_TEMP 'gguf-cuda-engine'); Destination = 'gguf-cuda'; Executable = 'transcribe-cli.exe'; Engine = 'transcribe.cpp'; Commit = $transcribeCppCommitPin; Ggml = $transcribeCppGgmlPin }
           )) {
             $candidate = Join-Path $cudaInput.Source $cudaInput.Executable
             if (Test-Path -LiteralPath $candidate -PathType Leaf) {

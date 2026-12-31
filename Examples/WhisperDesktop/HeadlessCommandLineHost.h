@@ -3,6 +3,7 @@
 // Production command-line adapter. It resolves Windows preferences and invokes
 // the same WTL-free job composition, engine hosts and output transaction as the GUI.
 #include <Windows.h>
+#include <objbase.h>
 #include <new>
 #include <string>
 
@@ -53,11 +54,15 @@ namespace WhisperDesktop
 					static_cast<DWORD>( sizeof( temp ) / sizeof( temp[ 0 ] ) ), temp );
 				if( len == 0 || len > MAX_PATH )
 					return false;
+				// Unpredictable per-invocation name (pid + tick is guessable and a
+				// pre-created folder fails this job closed) - use a random GUID.
+				GUID guid{};
+				if( FAILED( CoCreateGuid( &guid ) ) ) return false;
+				wchar_t guidText[ 40 ] = {};
+				if( StringFromGUID2( guid, guidText, (int)_countof( guidText ) ) <= 0 ) return false;
 				path = temp;
 				path += L"WhisperDesktop-crispasr-";
-				path += std::to_wstring( GetCurrentProcessId() );
-				path += L"-";
-				path += std::to_wstring( GetTickCount64() );
+				path += guidText;
 				path += L"\\";
 				if( CreateDirectoryW( path.c_str(), nullptr ) )
 					return true;
@@ -489,8 +494,11 @@ namespace WhisperDesktop
 					if( configResult.error == HeadlessConfigurationError::CrispAsrUnavailable )
 						HeadlessEngineExecutionEvents::emitError( HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND ),
 							L"CrispASR is not installed. Its folder must be next to WhisperDesktop.exe." );
+					else if( configResult.error == HeadlessConfigurationError::InvalidLanguage )
+						HeadlessEngineExecutionEvents::emitError( E_INVALIDARG,
+							L"Invalid language code '" + request.languageCode + L""." );
 					else
-						HeadlessEngineExecutionEvents::emitError( E_INVALIDARG, L"Saved settings or language are incompatible with this request." );
+						HeadlessEngineExecutionEvents::emitError( E_INVALIDARG, L"Saved settings or engine are incompatible with this request." );
 					return 2;
 				}
 				configuration.inputPath = paths.inputPath;

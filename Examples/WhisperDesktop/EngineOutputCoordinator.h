@@ -297,6 +297,19 @@ namespace WhisperDesktop { namespace EngineOutputCoordinator
 			result.usedCuda = backend == Backend::Cuda;
 			return S_OK;
 		}
+		if( request.format == OutputFormat::None )
+		{
+			// --no-output: the engine ran, but no transcript file is wanted.
+			// Never call the writer with the None format (it maps to an invalid
+			// serializer format and failed the whole job after transcription).
+			result.usedVulkan = backend == Backend::Vulkan;
+			result.usedCuda = backend == Backend::Cuda;
+			result.outputUnits = execution.cues.size();
+			result.mediaDuration = request.mediaDuration;
+			result.disposition = Disposition::Written;
+			result.code = S_OK;
+			return S_OK;
+		}
 		if( !services.writeTranscript ) return fail( result, E_POINTER );
 		// Match the old adapter contract: the external engine and output-unit count
 		// are committed to the job result before serialization, so a writer HRESULT

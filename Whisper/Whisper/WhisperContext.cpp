@@ -607,6 +607,10 @@ void WhisperContext::decode( const int* tokens, const int n_tokens, const sDecod
 		HybridContext::sDecParams sdp;
 		sdp.n_threads = threads;
 		sdp.M = decParams.M;
+		// The hybrid decoder never fills the DTW alignment scores, so
+		// token-level DTW timestamps would silently stay zero on this path.
+		if( !dtwCapture.heads.empty() )
+			logWarning( u8"%s: DTW token timestamps are not supported by the hybrid decoder; alignment scores will be empty", __func__ );
 		check( hybridContext->decode( tokens, n_tokens, decParams.n_past, sdp, probs ) );
 		return;
 	}

@@ -6,12 +6,14 @@
       "repository": "ggml-org/whisper.cpp",
       "tag": "v1.9.6",
       "commit": "96ec4d9823e9d0211944172da35f9f29134af990",
+      "ggmlTree": "95cd75075ba54801c6e80258f78719fa594fd18c",
       "purpose": "Optional standalone Whisper Vulkan CLI"
     },
     "transcribeCpp": {
       "repository": "handy-computer/transcribe.cpp",
       "branch": "main",
       "commit": "fcdf11ce393741db1bf7a84c9d3b6d74c6684866",
+      "ggmlTree": "ecd3d8ca0a60305f2be05597782071fdac5850eb",
       "purpose": "Optional standalone GGUF Vulkan CLI"
     },
     "onnxRuntime": {

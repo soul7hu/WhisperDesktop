@@ -614,6 +614,11 @@ namespace
 		}
 		p.n_audio_layer = encLayers;
 		p.n_text_layer = decLayers;
+		if( p.n_audio_state <= 0 || p.n_text_state <= 0 )
+		{
+			logError( u8"GGUF model has implausible whisper dimensions" );
+			return E_INVALIDARG;
+		}
 		p.n_audio_head = p.n_audio_state / 64;
 		p.n_text_head = p.n_text_state / 64;
 		p.f16 = 1;
@@ -922,6 +927,7 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
 			{
 				if( !allPositive( ne ) || 1 != ne[ 3 ] )
 					return E_INVALIDARG;
+				if( gt.offset > (uint64_t)( INT64_MAX - gguf.dataOffset ) ) return DISP_E_OVERFLOW;
 				CHECK( stm->seek( gguf.dataOffset + (int64_t)gt.offset, ComLight::eSeekOrigin::Begin ) );
 				const HRESULT hr = hybridLoader.setupTensor( name, (int)gt.nDims, gt.ggmlType, ne, stm, callbacks.postponedBytes );
 				CHECK( hr );
@@ -934,6 +940,7 @@ HRESULT WhisperModel::loadGguf( ComLight::iReadStream* stm, CallbacksImpl& callb
 		if( !allPositive( ne ) )
 			return E_INVALIDARG;
 
+		if( gt.offset > (uint64_t)( INT64_MAX - gguf.dataOffset ) ) return DISP_E_OVERFLOW;
 		CHECK( stm->seek( gguf.dataOffset + (int64_t)gt.offset, ComLight::eSeekOrigin::Begin ) );
 
 		DirectCompute::eDataType dt;

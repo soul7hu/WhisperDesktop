@@ -64,8 +64,11 @@ int Vocabulary::findId( const char* token ) const
 
 HRESULT Vocabulary::load( ComLight::iReadStream* stm, int lengthInHeader )
 {
-	if( lengthInHeader <= 0 )
+	if( lengthInHeader < 51864 )
+	{
+		logError( u8"Vocabulary.load failed: implausible vocabulary size %i", lengthInHeader );
 		return E_INVALIDARG;
+	}
 
 	tokens.clear();
 	stringData.clear();
@@ -171,8 +174,11 @@ void Vocabulary::finalizeSpecialTokens( int countWords, int lengthInHeader )
 
 HRESULT Vocabulary::loadFromTokens( const std::vector<std::string>& toks, int lengthInHeader )
 {
-	if( lengthInHeader <= 0 )
+	if( lengthInHeader < 51864 )
+	{
+		logError( u8"GGUF vocabulary failed: implausible vocabulary size %i", lengthInHeader );
 		return E_INVALIDARG;
+	}
 
 	tokens.clear();
 	stringData.clear();

@@ -49,7 +49,7 @@ namespace Whisper
 
 		size_t getLength() const noexcept override final { return reader.getLength(); }
 
-		HRESULT copyStereoPcm( size_t offset, size_t length, std::vector<StereoSample>& buffer ) const override final;
+		virtual HRESULT copyStereoPcm( size_t offset, size_t length, std::vector<StereoSample>& buffer ) const;
 
 	public:
 		MelStreamer( const Filters& filters, ProfileCollection& profiler, const iAudioReader* reader );
@@ -76,16 +76,17 @@ namespace Whisper
 	{
 		HRESULT makeBuffer( size_t offset, size_t length, const float** buffer, size_t& stride ) noexcept override final;
 		HRESULT measurePcmWindow( size_t offset, size_t length, AudioWindowEvidence::WindowStats& stats ) override final;
+		HRESULT copyStereoPcm( size_t offset, size_t length, std::vector<StereoSample>& buffer ) const override;
 
 		static DWORD __stdcall threadProcStatic( void* lpParameter );
 		HRESULT run() noexcept;
 		HRESULT threadMain();
 
+		mutable CComAutoCriticalSection m_cs;
 		std::vector<MelChunk> pendingChunks;
 		int fftChunks = 0;
 		int fftThreads = 0;
 		std::vector<SpectrogramContext> melContextsWorkers;
-		CComAutoCriticalSection m_cs;
 		CONDITION_VARIABLE wakeMain, wakeBackground;
 		const int workerThreads;
 		enum struct eThreadStatus : uint8_t

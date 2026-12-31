@@ -405,7 +405,7 @@ eq('audit2 L2: ordinary space-before-punct still removed', C.cleanPunctuationTex
 // H6 + UI strings
 check('audit2 H6: drawer widened to 560px with wide-viewport content margin', html.includes('width:min(560px,94vw)') && html.includes('@media(min-width:721px){body:has(#tools[open]) #content{margin-right:min(560px,94vw)}}'));
 check('audit2 UI: footer wording matches button labels', html.includes('“Save a copy” writes a sibling .refined file; “Overwrite original” overwrites the source.'));
-check('audit2 UI: timing-warning legend present', html.includes('Orange cue header = timing/readability warning'));
+check('audit2 UI: timing-warning legend present', html.includes('Orange time label = timing/readability warning'));
 check('audit2 M5: terminology changes carry from/detail', html.includes('from:c.text,detail:text,apply:'));
 check('audit2 L3: QUERY_CLOSE flushes glossary first', html.includes('QUERY_CLOSE"){flushGlossarySave();'));
 check('audit2 M3: single running flag guards translation', html.includes('gtRunning') && html.includes('gtRunning=false'));
@@ -473,5 +473,26 @@ eq('audit2 UI: estimateRows floor is 2', C.estimateRows('ab'), 2);
   check('audit2 H1: segment inserted during fetch is untouched', byText('INSERTED') === 1);
 }
 
+// UI-03: saves must not inject bidi control marks into RTL lines
+{
+  const fa = '\u0633\u0644\u0627\u0645 \u062f\u0646\u06cc\u0627 hello';
+  const out = C.serializeModel(C.parse('1\n00:00:01,000 --> 00:00:03,000\n' + fa + '\n', 'srt'));
+  check('UI-03: serialized RTL line has no bidi control marks', !/\u200f|\u202b|\u202c/.test(out), JSON.stringify(out));
+}
+// UI-02: undo/redo restore resets typing coalescing
+check('UI-02: restore resets typing coalescing', html.includes('function restore(snap){lastTypeSnapAt=0;lastTypeField=-1;'));
+// UI-06: Ctrl+S explains when saving is unavailable
+check('UI-06: Ctrl+S announces when save is disabled', html.includes('Saving a copy is not available for this transcript'));
+// UI-01: auto-split preview must not overwrite edits made while it is open
+{
+  const longText = 'word '.repeat(30).trim();
+  loadViaBridge('srt', '1\n00:00:01,000 --> 00:00:09,000\n' + longText + '\n\n2\n00:00:10,000 --> 00:00:12,000\nSecond\n');
+  byId.get('auto-split')._fire('click', {});
+  const clickApply2 = (root) => { const stack = [root]; while (stack.length) { const n = stack.pop(); if (n.textContent === 'Apply checked') { n._fire('click', {}); return true; } for (const ch of n.children || []) stack.push(ch); } return false; };
+  check('UI-01: auto-split preview offered', byId.get('preview').children.some(el => (el.className || '').includes('prow')));
+  C.getModel().cues[0].text = 'USER EDIT AFTER PREVIEW';
+  check('UI-01: Apply button found', clickApply2(byId.get('preview')));
+  check('UI-01: edit typed after preview survived Apply', C.getModel().cues.length === 2 && C.getModel().cues[0].text === 'USER EDIT AFTER PREVIEW', C.getModel().cues.map(c => c.text).join('|'));
+}
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

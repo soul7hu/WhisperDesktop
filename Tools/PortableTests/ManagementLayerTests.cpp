@@ -2047,6 +2047,7 @@ int main()
 	CHECK( jobs.requestCancel( first.id ) );
 	CHECK( first.cancellation.requested() );
 	CHECK( !jobs.beginCommit( first.id ) );
+	CHECK( !jobs.transition( first.id, JobState::Committing ) ); // generic path must not bypass cancellation either
 	CHECK( jobs.finishJob( first.id, JobState::Stopped ) );
 	CHECK( jobs.snapshot().state == JobState::Stopped );
 

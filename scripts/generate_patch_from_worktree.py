@@ -21,6 +21,23 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def split_source_lines(text: str) -> list[str]:
+    """Split on LF only, preserving each line's exact ending.
+
+    str.splitlines() also breaks at VT/FF/FS/GS/RS/NEL/LS/PS, which turns an
+    ordinary content character into a bogus patch line boundary and can emit
+    a patch git apply rejects (T8)."""
+    lines: list[str] = []
+    start = 0
+    for index, char in enumerate(text):
+        if char == "\n":
+            lines.append(text[start:index + 1])
+            start = index + 1
+    if start < len(text):
+        lines.append(text[start:])
+    return lines
+
+
 def endings(data: bytes) -> dict[str, int]:
     return {
         "crlf": data.count(b"\r\n"),
@@ -76,8 +93,8 @@ def main() -> int:
 
         old_text = old_bytes.decode("utf-8", errors="surrogateescape")
         new_text = new_bytes.decode("utf-8", errors="surrogateescape")
-        old_lines = old_text.splitlines(keepends=True)
-        new_lines = new_text.splitlines(keepends=True)
+        old_lines = split_source_lines(old_text)
+        new_lines = split_source_lines(new_text)
         from_name = f"a/{relative}" if old_exists else "/dev/null"
         to_name = f"b/{relative}" if new_exists else "/dev/null"
 

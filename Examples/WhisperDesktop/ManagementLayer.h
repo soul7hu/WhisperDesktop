@@ -194,6 +194,11 @@ namespace WhisperDesktop
 			std::lock_guard<std::mutex> lock( mutex_ );
 			if( id == 0 || id != activeId_ || !canTransition( state_, next ) )
 				return false;
+			// Committing is cancellation-sensitive: beginCommit() refuses it once
+			// cancellation is latched, and the generic path must not bypass that.
+			if( next == JobState::Committing && cancellation_ &&
+				cancellation_->load( std::memory_order_acquire ) )
+				return false;
 			state_ = next;
 			return true;
 		}

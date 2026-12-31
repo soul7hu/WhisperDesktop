@@ -119,7 +119,7 @@ footer{background:#ffffff;border-top-color:var(--edge)}
 </div>
 </details><div id="preview" class="findings" aria-live="polite" style="margin:10px 18px 0"></div>
 <div id="content" aria-label="Transcript segments"><div id="error"></div><p id="loading">Loading transcript…</p></div>
-<footer><span>“Save a copy” writes a sibling .refined file; “Overwrite original” overwrites the source.</span><span class="toolhint">Orange cue header = timing/readability warning</span><span id="status" role="status" aria-live="polite">Waiting for transcript…</span></footer>
+<footer><span>“Save a copy” writes a sibling .refined file; “Overwrite original” overwrites the source.</span><span class="toolhint">Orange time label = timing/readability warning</span><span id="status" role="status" aria-live="polite">Waiting for transcript…</span></footer>
 <script>
 (()=>{"use strict";
 const RTL=/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/,TIMING=/^\s*(?:\d{1,2}:)?\d{2}:\d{2}[,.]\d{1,3}\s+-->\s+(?:\d{1,2}:)?\d{2}:\d{2}[,.]\d{1,3}(?:\s+.*)?$/;
@@ -171,7 +171,7 @@ function parse(source,format){
  return{raw,format,bom,eol,cues,structureDirty:false,headerText,trailingBlocks};
 }
 function serializeModel(model){
- const bodyOf=text=>text.split("\n").filter(l=>l.trim()).map(wrapLine).join("\n");
+ const bodyOf=text=>text.split("\n").filter(l=>l.trim()).join("\n"); // display dir= handles RTL; never write bidi marks to the file (UI-03)
  if(!model.structureDirty){let out="",p=0;for(const c of model.cues){out+=model.raw.slice(p,c.start);out+=bodyOf(c.text);p=c.end}out+=model.raw.slice(p);out=out.replace(/\n/g,model.eol);if(model.bom)out="\ufeff"+out;return out}
  const body=model.cues.map(c=>bodyOf(c.text));
  let out;
@@ -490,7 +490,7 @@ function updateStatus(){if(model){const n=model.cues.filter(c=>c.text!==c.origin
 function updateAiScope(){if(!model)return;aiScope.textContent=selectedIds.size?("Scope: selected "+selectedIds.size+" segment(s)") : ("Scope: all "+model.cues.length+" segments")}
 function scopedIndexes(){if(!model)return[];if(!selectedIds.size)return model.cues.map((c,i)=>i);const out=[];model.cues.forEach((c,i)=>{if(selectedIds.has(c.id))out.push(i)});return out.length?out:model.cues.map((c,i)=>i)}
 function snapshot(){return{structureDirty:model.structureDirty,headerText:model.headerText||null,trailingBlocks:(model.trailingBlocks||[]).slice(),cues:model.cues.map(c=>({id:c.id,start:c.start,end:c.end,label:c.label,original:c.original,text:c.text,t0:c.t0,t1:c.t1,prefix:c.prefix,cueId:c.cueId||"",settings:c.settings||"",leadBlocks:(c.leadBlocks||[]).slice()}))}}
-function restore(snap){const ae=document.activeElement;let fi=null,fp=null;if(ae&&ae.dataset&&ae.dataset.idx!=null){fi=+ae.dataset.idx;try{fp=ae.selectionStart}catch(e){}}model.cues=snap.cues.map(c=>Object.assign({},c));model.structureDirty=snap.structureDirty;model.headerText=snap.headerText||null;model.trailingBlocks=snap.trailingBlocks||[];const alive=new Set(model.cues.map(c=>c.id));selectedIds=new Set([...selectedIds].filter(id=>alive.has(id)));clearFindings();render(fi,fp);updateAiScope()}
+function restore(snap){lastTypeSnapAt=0;lastTypeField=-1;const ae=document.activeElement;let fi=null,fp=null;if(ae&&ae.dataset&&ae.dataset.idx!=null){fi=+ae.dataset.idx;try{fp=ae.selectionStart}catch(e){}}model.cues=snap.cues.map(c=>Object.assign({},c));model.structureDirty=snap.structureDirty;model.headerText=snap.headerText||null;model.trailingBlocks=snap.trailingBlocks||[];const alive=new Set(model.cues.map(c=>c.id));selectedIds=new Set([...selectedIds].filter(id=>alive.has(id)));clearFindings();render(fi,fp);updateAiScope()}
 function withUndo(fn){if(!model)return 0;const before=snapshot();const n=fn()||0;if(n>0){undoStack.push(before);if(undoStack.length>40)undoStack.shift();redoStack.length=0}return n}
 function doUndo(){if(!model||!undoStack.length){announce("Nothing to undo");return}redoStack.push(snapshot());restore(undoStack.pop());announce("Undone")}
 function doRedo(){if(!model||!redoStack.length){announce("Nothing to redo");return}undoStack.push(snapshot());restore(redoStack.pop());announce("Redone")}
@@ -507,7 +507,7 @@ function textChanges(transform,indexes,extraFn){
  return out;
 }
 function timingChanges(findings){
- return findings.filter(f=>f.kind!=="short-stuck"&&f.kind!=="long").map(f=>{const cue=model.cues[f.index];const cid=cue?cue.id:null;return{index:f.index,id:cid,label:f.label,apply:()=>{const idx=cid!=null?model.cues.findIndex(x=>x.id===cid):f.index;if(idx<0)return;model.structureDirty=true;applyTimingFindings(model.cues,[Object.assign({},f,{index:idx})])}}});
+ return findings.filter(f=>f.kind!=="short-stuck"&&f.kind!=="long").map(f=>{const cue=model.cues[f.index];const cid=cue?cue.id:null;return{index:f.index,id:cid,from:cue?cue.text:null,fromT0:cue?cue.t0:null,fromT1:cue?cue.t1:null,label:f.label,apply:()=>{const idx=cid!=null?model.cues.findIndex(x=>x.id===cid):f.index;if(idx<0)return;model.structureDirty=true;applyTimingFindings(model.cues,[Object.assign({},f,{index:idx})])}}});
 }
 function clearPreview(){pendingPreview=null;previewBox.replaceChildren();previewBox.classList.remove("show")}
 function showPreview(title,changes,onApplied){
@@ -553,7 +553,7 @@ function applyPreview(){
  clearPreview();
  if(!selected.length){announce("Nothing selected — nothing was applied");return}
  let skipped=0;
- const fresh=selected.filter(ch=>{if(ch.from!=null){const idx=ch.id!=null?model.cues.findIndex(c=>c.id===ch.id):ch.index;const cur=idx>=0?model.cues[idx]:null;if(!cur||cur.text!==ch.from){skipped++;return false}}return true});
+ const fresh=selected.filter(ch=>{if(ch.from!=null||ch.fromT0!=null||ch.fromT1!=null){const idx=ch.id!=null?model.cues.findIndex(c=>c.id===ch.id):ch.index;const cur=idx>=0?model.cues[idx]:null;if(!cur||(ch.from!=null&&cur.text!==ch.from)||(ch.fromT0!=null&&cur.t0!==ch.fromT0)||(ch.fromT1!=null&&cur.t1!==ch.fromT1)){skipped++;return false}}return true});
  const withIndex=fresh.filter(c=>c.index!=null).sort((a,b)=>b.index-a.index);
  const rest=fresh.filter(c=>c.index==null);
  const n=withUndo(()=>{let c=0;for(const ch of withIndex){ch.apply();c++}for(const ch of rest){ch.apply();c++}return c});
@@ -701,10 +701,10 @@ function runAutoSplit(){
   if(!n)continue;
   const pieces=probe.map(p=>({text:p.text,t0:p.t0,t1:p.t1,prefix:p.prefix||""}));
   const when=silentPoints.length?" · split at a quiet moment in the audio":"";
-  changes.push({index:i,label:"#"+(i+1)+(orig.t0!=null?" · "+fmtAny(orig.t0,model.format)+" --> "+fmtAny(orig.t1,model.format):"")+" · “"+snippet(orig.text)+"” → split into "+pieces.length+" cues"+when,detail:pieces.map(p=>p.text).join("\n———\n"),apply:()=>{
-   const cur=model.cues[i];if(!cur)return;
+  changes.push({index:i,id:orig.id,from:orig.text,fromT0:orig.t0,fromT1:orig.t1,label:"#"+(i+1)+(orig.t0!=null?" · "+fmtAny(orig.t0,model.format)+" --> "+fmtAny(orig.t1,model.format):"")+" · “"+snippet(orig.text)+"” → split into "+pieces.length+" cues"+when,detail:pieces.map(p=>p.text).join("\n———\n"),apply:()=>{
+   const idx=model.cues.findIndex(c=>c.id===orig.id);if(idx<0)return;const cur=model.cues[idx];
    const made=pieces.map((p,k)=>({id:k===0?cur.id:nextCueId++,start:cur.end,end:cur.end,label:"",original:p.text,text:p.text,t0:p.t0,t1:p.t1,prefix:p.prefix}));
-   model.cues.splice(i,1,...made);model.structureDirty=true;
+   model.cues.splice(idx,1,...made);model.structureDirty=true;
   }});
  }
  if(showPreview("Auto-split long cues",changes,()=>{selectedIds.clear();clearFindings();render();announce("Auto-split applied — each pair shares its original time span; Ctrl+Z undoes")}))return;
@@ -1044,7 +1044,7 @@ document.addEventListener("keydown",event=>{
  if(!(event.ctrlKey||event.metaKey))return;
  if(key==="f"){event.preventDefault();tools.open=true;findField.focus();findField.select()}
  else if(key==="h"){event.preventDefault();tools.open=true;replaceField.focus();replaceField.select()}
- else if(key==="s"){event.preventDefault();document.getElementById("save").click()}
+ else if(key==="s"){event.preventDefault();const saveBtn=document.getElementById("save");if(saveBtn.disabled)announce("Saving a copy is not available for this transcript");else saveBtn.click()}
 });
 aiPreset.dispatchEvent(new Event("change"));
 if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("message",e=>receive(e.data));

@@ -51,6 +51,14 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 1
 
+      - name: Verify engine pins match upstream-sources.json
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pins = Get-Content (Join-Path $env:GITHUB_WORKSPACE '.github/upstream-sources.json') -Raw | ConvertFrom-Json
+          if ([string]$pins.buildPins.whisperCpp.commit -cne $env:WHISPER_CPP_COMMIT) { throw 'WHISPER_CPP_COMMIT does not match .github/upstream-sources.json; update both together.' }
+          if ([string]$pins.buildPins.whisperCpp.ggmlTree -cne $env:WHISPER_CPP_GGML_TREE) { throw 'WHISPER_CPP_GGML_TREE does not match .github/upstream-sources.json; update both together.' }
+
       - name: Checkout pinned whisper.cpp source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -358,6 +366,14 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 1
+
+      - name: Verify engine pins match upstream-sources.json
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pins = Get-Content (Join-Path $env:GITHUB_WORKSPACE '.github/upstream-sources.json') -Raw | ConvertFrom-Json
+          if ([string]$pins.buildPins.transcribeCpp.commit -cne $env:TRANSCRIBE_CPP_COMMIT) { throw 'TRANSCRIBE_CPP_COMMIT does not match .github/upstream-sources.json; update both together.' }
+          if ([string]$pins.buildPins.transcribeCpp.ggmlTree -cne $env:TRANSCRIBE_CPP_GGML_TREE) { throw 'TRANSCRIBE_CPP_GGML_TREE does not match .github/upstream-sources.json; update both together.' }
 
       - name: Checkout pinned transcribe.cpp source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

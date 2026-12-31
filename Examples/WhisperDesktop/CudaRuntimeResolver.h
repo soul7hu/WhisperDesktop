@@ -3,6 +3,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <objbase.h>
 #include <winnt.h>
 #include <winver.h>
 #include <algorithm>
@@ -1679,8 +1680,11 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		{
 			std::map<std::wstring, std::wstring, CaseInsensitiveLess> stageBySourceDirectory;
 			std::set<std::wstring, CaseInsensitiveLess> stagedSources;
-			const std::wstring nonce = std::to_wstring( GetCurrentProcessId() ) + L"-" +
-				std::to_wstring( GetTickCount64() );
+			GUID guid{};
+			if( FAILED( CoCreateGuid( &guid ) ) ) return E_FAIL;
+			wchar_t guidText[ 40 ] = {};
+			if( StringFromGUID2( guid, guidText, (int)_countof( guidText ) ) <= 0 ) return E_FAIL;
+			const std::wstring nonce = guidText;
 			for( const auto& source : runtime.runtimeFiles )
 			{
 				std::wstring canonicalSource;
@@ -1691,7 +1695,13 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 				auto found = stageBySourceDirectory.find( sourceDirectory );
 				if( found == stageBySourceDirectory.end() )
 				{
-					const std::wstring stageRoot = join( sourceDirectory, L".whisperdesktop-runtime-stage" );
+					// Stage under %TEMP%, never inside the (possibly read-only)
+					// runtime install directory.
+					std::vector< wchar_t > tempBuffer( 32768 );
+					const DWORD tempLength = GetTempPathW( static_cast<DWORD>( tempBuffer.size() ), tempBuffer.data() );
+					if( tempLength == 0 || tempLength >= tempBuffer.size() )
+						return HRESULT_FROM_WIN32( GetLastError() );
+					const std::wstring stageRoot = join( std::wstring( tempBuffer.data(), tempLength ), L".whisperdesktop-runtime-stage" );
 					DWORD attributes = GetFileAttributesW( stageRoot.c_str() );
 					if( attributes == INVALID_FILE_ATTRIBUTES )
 					{
@@ -1712,7 +1722,10 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 				}
 				const std::wstring stagedFile = join( found->second,
 					canonicalSource.substr( canonicalSource.find_last_of( L"\\/" ) + 1 ) );
-				if( !CreateHardLinkW( stagedFile.c_str(), canonicalSource.c_str(), nullptr ) )
+				// Hard link when %TEMP% shares the source volume (instant);
+				// otherwise copy the resolved DLLs into the staging root.
+				if( !CreateHardLinkW( stagedFile.c_str(), canonicalSource.c_str(), nullptr ) &&
+					!CopyFileW( canonicalSource.c_str(), stagedFile.c_str(), FALSE ) )
 					return HRESULT_FROM_WIN32( GetLastError() );
 			}
 			for( const auto& entry : stageBySourceDirectory )
@@ -1746,7 +1759,9 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			}
 			RemoveDirectoryW( directory.c_str() );
 			const std::wstring root = parentDirectory( directory );
-			RemoveDirectoryW( root.c_str() ); // succeeds only when no other job is using the root
+			// Succeeds only when no other job is using the root (it lives in
+			// %TEMP% now, so an empty leftover is harmless to remove).
+			RemoveDirectoryW( root.c_str() );
 		}
 		stagedDirectories.clear();
 	}

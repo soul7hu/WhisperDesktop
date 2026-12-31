@@ -12,6 +12,8 @@ Examples/TranscribeCS/bin/
 Examples/TranscribeCS/obj/
 *.aps
 *.json
+!.github/upstream-sources.json
+!.github/crispasr.lock.json
 *.user
 Examples/MicrophoneCS/obj/
 Examples/MicrophoneCS/bin/

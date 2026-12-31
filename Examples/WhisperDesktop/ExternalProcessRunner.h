@@ -190,7 +190,10 @@ namespace WhisperDesktop { namespace ExternalProcess
 				if( pending[ i ] != '\n' && pending[ i ] != '\r' )
 					continue;
 				if( i > from && !onLine( pending.substr( from, i - from ) ) )
+				{
 					stopped = true;
+					break; // handler asked to stop: do not keep scanning this chunk
+				}
 				from = i + 1;
 			}
 			pending.erase( 0, from );

@@ -94,12 +94,15 @@ sTokenData ContextImpl::sampleBest( const float* probs, bool force_timestamp, bo
 		double max_ts = -1.0;
 		double max_tx = -1.0;
 
-		for( int i = 0; i < vocab.token_beg; i++ )
+		// Defence in depth (E1): loaders reject vocabularies below the Whisper
+		// minimum, but never index past the logits actually produced.
+		const int textTokenCount = std::min( vocab.token_beg, (int)n_logits );
+		for( int i = 0; i < textTokenCount; i++ )
 			max_tx = std::max( max_tx, probs_id[ i ].first );
 
 		const int initialTimestampCount = model.shared->maxInitialTimestampIndex + 1;
 		const int i0 = is_initial ? vocab.token_beg + initialTimestampCount : vocab.token_beg;
-		const int i1 = is_initial ? vocab.token_beg + initialTimestampCount : (int)n_logits;
+		const int i1 = std::min( is_initial ? vocab.token_beg + initialTimestampCount : (int)n_logits, (int)n_logits );
 
 		// The initial timestamp is bounded by the checkpoint's generation metadata
 		// when available; legacy GGML files keep the historical limit of 100.
@@ -124,7 +127,7 @@ sTokenData ContextImpl::sampleBest( const float* probs, bool force_timestamp, bo
 		if( sum_ts > max_tx || force_timestamp )
 		{
 			// ref: https://github.com/openai/whisper/blob/0b1ba3d46ebf7fe6f953acfd8cad62a4f851b49f/whisper/decoding.py#L430-L438
-			for( int i = 0; i < vocab.token_beg; i++ )
+			for( int i = 0; i < textTokenCount; i++ )
 				probs_id[ i ].first = -INFINITY;
 		}
 
@@ -694,7 +697,7 @@ HRESULT COMLIGHTCALL ContextImpl::runFullImpl( const sFullParams& params, const 
 		// if we have already generated some text, use it as a prompt to condition the next generation
 		if( !prompt_past.empty() )
 		{
-			int n_take = std::min( std::min( params.n_max_text_ctx, model.parameters.n_text_ctx / 2 ), int( prompt_past.size() ) );
+			int n_take = std::min( std::min( std::max( params.n_max_text_ctx, 0 ), model.parameters.n_text_ctx / 2 ), int( prompt_past.size() ) );
 
 			prompt = { vocab.token_prev };
 			prompt.insert( prompt.begin() + 1, prompt_past.end() - n_take, prompt_past.end() );

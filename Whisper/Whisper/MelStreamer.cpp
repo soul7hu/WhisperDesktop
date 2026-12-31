@@ -622,6 +622,14 @@ MelStreamerThread::~MelStreamerThread()
 		logError( u8"Unable to join MEL streamer thread: %u", GetLastError() );
 }
 
+HRESULT MelStreamerThread::copyStereoPcm( size_t offset, size_t length, std::vector<StereoSample>& buffer ) const
+{
+	// The background worker mutates the PCM queues under m_cs; the base-class
+	// implementation reads them unsynchronized (engine suggestion 4).
+	Lock lock( m_cs );
+	return MelStreamer::copyStereoPcm( offset, length, buffer );
+}
+
 HRESULT MelStreamer::copyStereoPcm( size_t offset, size_t length, std::vector<StereoSample>& buffer ) const
 {
 	if( queuePcmStereo.empty() )

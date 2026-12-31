@@ -1662,7 +1662,7 @@ void testWavChunk( const TempDirectory& temp )
 		CHECK( selected == recursiveRoot );
 
 		// Only resolved DLLs are exposed to the child. The 1.4 GB source folder
-		// itself is never added to PATH; staging uses same-volume hard links.
+		// itself is never added to PATH; staging copies resolved DLLs under %TEMP%.
 		const std::wstring stageSourceRoot = temp.file( L"cuda-stage-source" );
 		CHECK( CreateDirectoryW( stageSourceRoot.c_str(), nullptr ) != FALSE );
 		const std::wstring stageSource = stageSourceRoot + L"\\cudart64_12.dll";

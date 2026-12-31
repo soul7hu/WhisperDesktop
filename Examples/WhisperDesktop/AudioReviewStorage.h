@@ -3,6 +3,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <objbase.h>
 #include <algorithm>
 #include <cstdint>
 #include <cwchar>
@@ -39,20 +40,18 @@ namespace WhisperDesktop::AudioReviewStorage
 			if( length == 0 || length >= buffer.size() )
 				return HRESULT_FROM_WIN32( GetLastError() );
 			folder.assign( buffer.data(), length );
-			folder += L"WhisperDesktopReview-" + std::to_wstring( GetCurrentProcessId() ) +
-				L"-" + std::to_wstring( jobId );
+			// Unpredictable per-job name: pid+tick can be pre-created by another
+			// user to deny the review folder (fail-closed), a GUID cannot.
+			GUID guid{};
+			if( FAILED( CoCreateGuid( &guid ) ) ) { folder.clear(); return E_FAIL; }
+			wchar_t guidText[ 40 ] = {};
+			if( StringFromGUID2( guid, guidText, (int)_countof( guidText ) ) <= 0 ) { folder.clear(); return E_FAIL; }
+			folder += L"WhisperDesktopReview-" + std::to_wstring( jobId ) + L"-" + std::wstring( guidText );
 			if( CreateDirectoryW( folder.c_str(), nullptr ) )
 				return S_OK;
-			const DWORD error = GetLastError();
-			if( error == ERROR_ALREADY_EXISTS )
-			{
-				folder += L"-" + std::to_wstring( GetTickCount64() );
-				if( CreateDirectoryW( folder.c_str(), nullptr ) )
-					return S_OK;
-			}
 			const DWORD finalError = GetLastError();
 			folder.clear();
-			return HRESULT_FROM_WIN32( finalError ? finalError : error );
+			return finalError ? HRESULT_FROM_WIN32( finalError ) : E_FAIL;
 		}
 		catch( ... )
 		{

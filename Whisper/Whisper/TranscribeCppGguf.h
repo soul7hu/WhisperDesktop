@@ -233,9 +233,12 @@ namespace Whisper::GgufCompat
 	// must still be present; otherwise padding would silently invent ordinary tokens.
 	inline bool acceptsWhisperTokenCount( size_t count, int vocabSize ) noexcept
 	{
-		if( vocabSize <= 0 )
+		// Whisper vocabularies are 51864 (English) or 51865/51866 (multilingual).
+		// Anything smaller cannot contain the special/timestamp token range that
+		// sampleBest indexes unconditionally, so it must never reach loading (E1).
+		if( vocabSize < 51864 )
 			return false;
-		if( vocabSize < 51864 || vocabSize > 51866 )
+		if( vocabSize > 51866 )
 			return count == (size_t)vocabSize;
 		const size_t firstTimestampToken = 50364u + (size_t)( vocabSize - 51864 );
 		return count >= firstTimestampToken && count <= (size_t)vocabSize;

@@ -23,8 +23,8 @@ def main() -> int:
         base.mkdir()
         target.mkdir()
 
-        (base / "mixed.txt").write_bytes(b"first\r\nold line\r\nlast old")
-        (target / "mixed.txt").write_bytes(b"first\r\nnew line\nlast new")
+        (base / "mixed.txt").write_bytes(b"first\r\nold\fline\vwith\x1ccontrols\r\nlast old")
+        (target / "mixed.txt").write_bytes(b"first\r\nnew\fline\vwith\x1ccontrols\nlast new")
         (base / "deleted.txt").write_bytes(b"remove me\r\n")
         (target / "added.txt").write_bytes(b"new file\r\n")
 

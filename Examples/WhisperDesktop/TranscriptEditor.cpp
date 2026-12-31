@@ -5,6 +5,7 @@
 #include <WebView2.h>
 #include <wrl.h>
 #include <ShlObj.h>
+#include <objbase.h>
 #include <memory>
 #include <thread>
 #include <new>
@@ -40,8 +41,9 @@ namespace
         std::wstring flagsMessage;
         std::wstring terminologyMessage;
         std::wstring silenceMessage;
-        std::wstring audioFolder;
+        std::wstring audioFolder;      // staging folder (never the user's media folder, UI-04)
         std::wstring audioFileName;
+        bool audioStaged = false;      // audioFolder is our private stage to remove on close
         bool audioReady = false;
     };
 
@@ -219,6 +221,88 @@ namespace
         if (s && !s->closing && IsWindow(s->hwnd)) PostMessageW(s->hwnd, msg, 0, 0);
     }
 
+    std::wstring JoinFolderName( const std::wstring& folder, const std::wstring& name )
+    {
+        if (folder.empty()) return name;
+        const wchar_t last = folder.back();
+        if (last == L'\\' || last == L'/') return folder + name;
+        return folder + L"\\" + name;
+    }
+
+    std::wstring NewGuidText()
+    {
+        GUID guid{};
+        if (FAILED(CoCreateGuid(&guid))) return {};
+        wchar_t text[40] = {};
+        if (StringFromGUID2(guid, text, (int)_countof(text)) <= 0) return {};
+        return text;
+    }
+
+    std::wstring CreateGuidFolder( const std::wstring& parent, const std::wstring& prefix )
+    {
+        if (parent.empty()) return {};
+        const std::wstring guid = NewGuidText();
+        if (guid.empty()) return {};
+        const std::wstring folder = JoinFolderName(parent, prefix + guid);
+        return CreateDirectoryW(folder.c_str(), nullptr) ? folder : std::wstring();
+    }
+
+    bool RemoveEditorAudioStage( const std::wstring& folder, const std::wstring& fileName )
+    {
+        if (folder.empty()) return false;
+        if (!fileName.empty()) DeleteFileW(JoinFolderName(folder, fileName).c_str());
+        return RemoveDirectoryW(folder.c_str()) != FALSE;
+    }
+
+    // UI-04: expose only the one media file to the page. Stage a hard link
+    // (instant, no data copy) in a private GUID folder - %TEMP% first, then
+    // beside the source (same volume) - and only fall back to a real copy.
+    // The user's media folder itself is never mapped as a virtual host.
+    std::wstring StageEditorAudio( const std::wstring& sourcePath, const std::wstring& fileName )
+    {
+        if (sourcePath.empty() || fileName.empty()) return {};
+        const DWORD attrs = GetFileAttributesW(sourcePath.c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) return {};
+
+        wchar_t tempPath[32768] = {};
+        const DWORD tempLen = GetTempPathW((DWORD)_countof(tempPath), tempPath);
+
+        if (tempLen > 0 && tempLen < _countof(tempPath))
+        {
+            const std::wstring folder = CreateGuidFolder(std::wstring(tempPath, tempLen), L"WhisperDesktopEditorAudio-");
+            if (!folder.empty())
+            {
+                const std::wstring dest = JoinFolderName(folder, fileName);
+                if (CreateHardLinkW(dest.c_str(), sourcePath.c_str(), nullptr)) return folder;
+                RemoveEditorAudioStage(folder, fileName);
+            }
+        }
+
+        const size_t slash = sourcePath.find_last_of(L"\\/");
+        if (slash != std::wstring::npos && slash > 0)
+        {
+            const std::wstring folder = CreateGuidFolder(sourcePath.substr(0, slash), L".whisperdesktop-editor-audio-");
+            if (!folder.empty())
+            {
+                const std::wstring dest = JoinFolderName(folder, fileName);
+                if (CreateHardLinkW(dest.c_str(), sourcePath.c_str(), nullptr)) return folder;
+                RemoveEditorAudioStage(folder, fileName);
+            }
+        }
+
+        if (tempLen > 0 && tempLen < _countof(tempPath))
+        {
+            const std::wstring folder = CreateGuidFolder(std::wstring(tempPath, tempLen), L"WhisperDesktopEditorAudio-");
+            if (!folder.empty())
+            {
+                const std::wstring dest = JoinFolderName(folder, fileName);
+                if (CopyFileW(sourcePath.c_str(), dest.c_str(), FALSE)) return folder;
+                RemoveEditorAudioStage(folder, fileName);
+            }
+        }
+        return {};
+    }
+
     class TranscriptEditorDlg : public CDialogImpl<TranscriptEditorDlg>
     {
         const std::string& baseline;
@@ -235,7 +319,6 @@ namespace
         std::wstring terminologyMessage;
         std::wstring silenceMessage;
         std::wstring audioPath_;
-        std::wstring audioFolder_;
         std::wstring audioFileName_;
         std::shared_ptr<WebViewSession> session;
 
@@ -254,7 +337,8 @@ namespace
             session->flagsMessage = flagsMessage;
             session->terminologyMessage = terminologyMessage;
             session->silenceMessage = silenceMessage;
-            session->audioFolder = audioFolder_;
+            session->audioFolder = StageEditorAudio(audioPath_, audioFileName_);
+            session->audioStaged = !session->audioFolder.empty();
             session->audioFileName = audioFileName_;
             const auto folder = UserDataFolder();
             if (folder.empty())
@@ -301,6 +385,12 @@ namespace
                                         settings->put_AreDefaultContextMenusEnabled(FALSE);
                                         settings->put_AreDevToolsEnabled(FALSE);
                                         settings->put_IsZoomControlEnabled(TRUE);
+                                        // Ctrl+P etc. must not open Chromium UI over the
+                                        // editor page; the AcceleratorKeyPressed handler
+                                        // below still blocks reload keys (UI sugg. 6).
+                                        ComPtr<ICoreWebView2Settings3> settings3;
+                                        if (SUCCEEDED(settings->QueryInterface(IID_PPV_ARGS(&settings3))) && settings3)
+                                            settings3->put_AreBrowserAcceleratorKeysEnabled(FALSE);
                                     }
                                     hr = st->webView->add_WebMessageReceived(
                                         Callback<ICoreWebView2WebMessageReceivedEventHandler>(
@@ -402,8 +492,9 @@ namespace
                                         return S_OK;
                                     }
                                     st->acceleratorRegistered = true;
-                                    // Cue audio (UI/UX round): map the media folder to a
-                                    // virtual host so the page can play cue spans via
+                                    // Cue audio (UI/UX round): map the private staging
+                                    // folder (only this media file, UI-04) to a virtual
+                                    // host so the page can play cue spans via
                                     // <audio>. SetVirtualHostNameToFolderMapping is declared
                                     // on ICoreWebView2_3 (not the base ICoreWebView2, and not
                                     // on the environment), so QI first; AUDIO is posted to
@@ -432,7 +523,9 @@ namespace
             }
             if (session->controller && session->acceleratorRegistered) session->controller->remove_AcceleratorKeyPressed(session->acceleratorToken);
             if (session->controller) session->controller->Close();
-            session->webView.Reset(); session->controller.Reset(); session.reset();
+            session->webView.Reset(); session->controller.Reset();
+            if (session->audioStaged) RemoveEditorAudioStage(session->audioFolder, session->audioFileName);
+            session.reset();
         }
 
         void ResizeWebView()
@@ -451,10 +544,7 @@ namespace
             {
                 const size_t slash = audioPath_.find_last_of(L"\\/");
                 if (slash != std::wstring::npos && slash + 1 < audioPath_.size())
-                {
-                    audioFolder_ = audioPath_.substr(0, slash);
                     audioFileName_ = audioPath_.substr(slash + 1);
-                }
             }
             if (!request.terminologyPayload.empty())
                 terminologyMessage = L"TERMINOLOGY\n" + request.terminologyPayload;

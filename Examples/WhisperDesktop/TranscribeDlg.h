@@ -47,6 +47,7 @@ public:
 		MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
 		ON_BUTTON_CLICK( IDC_CONSOLE, cbConsole.click )
 		ON_BUTTON_CLICK( IDCANCEL, onClose )
+		COMMAND_ID_HANDLER( IDOK, onIgnoreDefaultButton )
 		ON_BUTTON_CLICK( IDC_BACK, onBack )
 		ON_BUTTON_CLICK( IDC_USE_INPUT_FOLDER, onInputFolderCheck )
 		ON_BUTTON_CLICK( IDC_BROWSE_MEDIA, onBrowseMedia )
@@ -161,6 +162,14 @@ private:
 	{
 		jobQueue.cancelPending();
 		ATLVERIFY( EndDialog( IDCANCEL ) );
+	}
+	// UI-05: this dialog intentionally has no default button. Enter in an
+	// edit/list control makes the dialog manager send IDOK; swallow it so
+	// Enter can neither close the dialog nor (via DM_SETDEFID) activate
+	// Transcribe - that button is Stop while a job runs.
+	LRESULT onIgnoreDefaultButton( UINT, INT, HWND, BOOL& )
+	{
+		return 0;
 	}
 	void onBack()
 	{

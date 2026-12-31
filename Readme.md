@@ -19,7 +19,7 @@ Measured VRAM — weights at load / peak during transcription:
 
 The panel-reshaped matmul path (an AMD-specific optimization) is bypassed for quantized weights, which use the plain matmul path on every GPU.
 
-Build is unchanged from the original instructions below — remember to run the `CompressShaders` tool before building `Whisper` (it now packs the added quantized shaders).
+The Windows build also restores NuGet packages (WebView2), downloads the pinned ONNX Runtime SDK and Silero VAD model (SHA-256 checked in CI), and packages `onnxruntime.dll` with the release — remember to run the `CompressShaders` tool before building `Whisper` (it packs the added quantized shaders).
 
 ---
 
@@ -52,7 +52,7 @@ There’s another screen which allows to capture and transcribe or translate liv
 
 * Vendor-agnostic GPGPU based on DirectCompute; another name for that technology is “compute shaders in Direct3D 11”
 
-* Plain C++ implementation, no runtime dependencies except essential OS components
+* Built-in DirectCompute engine in plain C++; the desktop app additionally uses the WebView2 Runtime, ONNX Runtime for Silero VAD, and optional external Vulkan/CUDA/CrispASR engines when selected
 
 * Much faster than OpenAI’s implementation.<br/>
 On my desktop computer with GeForce [1080Ti](https://en.wikipedia.org/wiki/GeForce_10_series#GeForce_10_(10xx)_series_for_desktops) GPU,
@@ -94,7 +94,7 @@ On the CPU side, the library requires [AVX1](https://en.wikipedia.org/wiki/Advan
 
 1. Clone this repository
 
-2. Open `WhisperCpp.sln` in Visual Studio 2022. I’m using the freeware community edition, version 17.4.4.
+2. Open `WhisperCpp.sln` in Visual Studio 2022. I’m using the freeware community edition, version 17.x (the projects target toolset v145; upstream's exact 17.4.4 is not required).
 
 3. Switch to `Release` configuration
 
