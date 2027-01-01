@@ -216,7 +216,7 @@ void CaptureDlg::onRunCapture()
 {
 	if( captureRunning )
 	{
-		threadState.stopRequested = true;
+		threadState.stopRequested.store( true, std::memory_order_release );
 		btnRunCapture.EnableWindow( FALSE );
 		return;
 	}
@@ -278,7 +278,7 @@ void CaptureDlg::onRunCapture()
 
 	captureRunning = true;
 	threadState.errorMessage = L"";
-	threadState.stopRequested = false;
+	threadState.stopRequested.store( false, std::memory_order_release );
 	threadState.captureParams.minDuration = 7;
 	threadState.captureParams.maxDuration = 11;
 	setPending( true );
@@ -489,7 +489,7 @@ LRESULT CaptureDlg::onThreadStatus( UINT nMessage, WPARAM wParam, LPARAM lParam,
 
 HRESULT __stdcall CaptureDlg::cbCancel( void* pv ) noexcept
 {
-	const bool stopRequested = ( (CaptureDlg*)pv )->threadState.stopRequested;
+	const bool stopRequested = ( (CaptureDlg*)pv )->threadState.stopRequested.load( std::memory_order_acquire );
 	return stopRequested ? S_FALSE : S_OK;
 }
 
