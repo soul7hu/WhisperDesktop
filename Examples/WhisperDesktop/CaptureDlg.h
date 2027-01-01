@@ -135,6 +135,7 @@ private:
 	{
 		std::atomic<bool> stopRequested{ false };
 		bool translate;
+		bool replaceExisting = false;
 		eTextFlags flags;
 		CAtlFile* file;
 		uint32_t language;

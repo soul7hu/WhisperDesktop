@@ -2,6 +2,7 @@
 #include "CaptureDlg.h"
 #include "Win11Chrome.h"
 #include "OutputPath.h"
+#include "OutputTransaction.h"
 
 HRESULT CaptureDlg::show()
 {
@@ -234,6 +235,7 @@ void CaptureDlg::onRunCapture()
 		return;
 
 	threadState.flags = getOutputFlags();
+	threadState.replaceExisting = false;
 	if( (uint32_t)threadState.flags & (uint32_t)eTextFlags::Save )
 	{
 		transcribeOutputPath.GetWindowText( threadState.textOutputPath );
@@ -254,6 +256,8 @@ void CaptureDlg::onRunCapture()
 				showError( L"Capture cancelled - the existing file was left unchanged", S_FALSE );
 				return;
 			}
+			if( answer == IDYES )
+				threadState.replaceExisting = true;
 			if( answer == IDNO )
 			{
 				std::wstring numbered;
@@ -366,9 +370,10 @@ inline HRESULT CaptureDlg::runCapture()
 
 	// The output file is created further below, only after the context and
 	// parameters are ready, so a setup failure cannot truncate an existing
-	// transcript (audit F25).
+	// transcript (audit F25). Capture writes to a private transaction and only
+	// publishes after the engine completes successfully; cancellation discards it.
 	HRESULT hr;
-	CAtlFile file;
+	WhisperDesktop::OutputTransaction output;
 	const uint32_t flags = (uint32_t)threadState.flags;
 
 	CComPtr<iContext> context;
@@ -393,8 +398,9 @@ inline HRESULT CaptureDlg::runCapture()
 	if( flags & (uint32_t)eTextFlags::Save )
 	{
 		const bool append = 0 != ( flags & (uint32_t)eTextFlags::Append );
-		const DWORD creation = append ? OPEN_ALWAYS : CREATE_ALWAYS;
-		hr = file.Create( threadState.textOutputPath, GENERIC_WRITE, FILE_SHARE_READ, creation );
+		bool appendTargetExisted = false;
+		hr = append ? output.beginAppend( threadState.textOutputPath.GetString(), appendTargetExisted ) :
+			output.begin( threadState.textOutputPath.GetString() );
 		if( FAILED( hr ) )
 		{
 			threadState.errorMessage = L"Unable to create the output text file";
@@ -403,28 +409,32 @@ inline HRESULT CaptureDlg::runCapture()
 		if( append )
 		{
 			ULONGLONG size;
-			CHECK( file.GetSize( size ) );
+			CHECK_EX( output.file().GetSize( size ) );
 			if( size == 0 )
-				CHECK( writeUtf8Bom( file ) )
-			else
-				CHECK( file.Seek( 0, SEEK_END ) );
+				CHECK_EX( writeUtf8Bom( output.file() ) );
 		}
 		else
 		{
-			CHECK( writeUtf8Bom( file ) );
+			CHECK_EX( writeUtf8Bom( output.file() ) );
 		}
 
 		if( flags & (uint32_t)eTextFlags::Timestamps )
-			CHECK( printDateTime( file ) );
+			CHECK_EX( printDateTime( output.file() ) );
 
-		threadState.file = &file;
+		threadState.file = &output.file();
+		if( append )
+			threadState.replaceExisting = appendTargetExisted;
 	}
 	else
 		threadState.file = nullptr;
 
 	hr = context->runCapture( fullParams, callbacks, capture );
 	threadState.file = nullptr;
+	if( hr == S_FALSE || hr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) )
+		return hr;
 	CHECK_EX( hr );
+	if( flags & (uint32_t)eTextFlags::Save )
+		CHECK_EX( output.publishTranscript( threadState.replaceExisting ) );
 
 	context->timingsPrint();
 	return S_OK;
