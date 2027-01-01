@@ -2462,7 +2462,9 @@ jobs:
 
           # Patch 165 supplies the new policy header; its test hunk is already in Patch 88.
           Apply-Patch 'patches/165-adaptive-accelerator-policy.patch'
-          # Patches 166-169 are already represented in the event-SHA Patch 88 snapshot.
+          # Patch 168 refines the new header's unseen-profile priors to the current branch values.
+          Apply-Patch 'patches/168-neutral-adaptive-profile-priors.patch'
+          # Patches 166, 167 and 169 are already represented in the event-SHA Patch 88 snapshot.
 
 
           # section's raw-data boundary into an overlay or following section.
