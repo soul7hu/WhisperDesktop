@@ -50,7 +50,19 @@ LRESULT ModelAdvancedDlg::onInitDialog( UINT nMessage, WPARAM wParam, LPARAM lPa
 	if( setting.GetLength() <= 0 )
 		cbAdapter.SetCurSel( 0 );
 	else
-		cbAdapter.SetCurSel( cbAdapter.FindStringExact( 1, setting ) );
+	{
+		int savedIndex = cbAdapter.FindStringExact( 1, setting );
+		if( savedIndex < 0 )
+		{
+			// Keep an unavailable saved adapter visible and selected. Otherwise
+			// opening this dialog and pressing OK would silently erase the
+			// user's device preference merely because the GPU is disconnected.
+			CString unavailable( L"Unavailable: " );
+			unavailable += setting;
+			savedIndex = cbAdapter.AddString( unavailable );
+		}
+		cbAdapter.SetCurSel( savedIndex );
+	}
 
 	return 0;
 }
@@ -88,6 +100,9 @@ void ModelAdvancedDlg::onOk()
 	{
 		CString gpu;
 		cbAdapter.GetLBText( gpuIndex, gpu );
+		const CString unavailablePrefix( L"Unavailable: " );
+		if( gpu.Left( unavailablePrefix.GetLength() ).CompareNoCase( unavailablePrefix ) == 0 )
+			gpu = gpu.Mid( unavailablePrefix.GetLength() );
 		appState.stringStore( L"gpu", gpu );
 	}
 
