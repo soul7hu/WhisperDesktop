@@ -80,10 +80,17 @@ namespace Whisper
 				return hr;
 			}
 
+			if( dwFlags & MF_SOURCE_READERF_ERROR )
+			{
+				logError( u8"Media Foundation reported an audio source-reader error." );
+				return E_FAIL;
+			}
 			if( dwFlags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED )
 			{
-				logError( u8"Media type changes ain’t supported by the library." );
-				return E_UNEXPECTED;
+				// Some video files (notably AC-3 audio) report a type change on
+				// the first decoded sample. Accept it only if the negotiated PCM
+				// format still matches the library's required sample rate/channels.
+				CHECK( validateCurrentMediaType( reader, channels ) );
 			}
 
 			if( dwFlags & MF_SOURCE_READERF_ENDOFSTREAM )
@@ -107,6 +114,20 @@ namespace Whisper
 			if( FAILED( hr ) )
 				return hr;
 
+			if( cbBuffer == 0 )
+			{
+				hr = buffer->Unlock();
+				if( FAILED( hr ) ) return hr;
+				continue;
+			}
+			if( cbBuffer % ( sizeof( float ) * channels ) )
+			{
+				buffer->Unlock();
+				logError( u8"Incomplete PCM frame in decoded audio sample." );
+				return E_INVALIDARG;
+			}
+
+			HRESULT appendHr = S_OK;
 			try
 			{
 				const size_t countFloats = cbBuffer / sizeof( float );
@@ -114,13 +135,15 @@ namespace Whisper
 			}
 			catch( const std::bad_alloc& )
 			{
-				return E_OUTOFMEMORY;
+				appendHr = E_OUTOFMEMORY;
 			}
 
-			// Unlock the buffer
+			// Always unlock the Media Foundation buffer, including allocation failures.
 			hr = buffer->Unlock();
 			if( FAILED( hr ) )
 				return hr;
+			if( FAILED( appendHr ) )
+				return appendHr;
 		}
 
 		const size_t len = pcm.mono.size();
