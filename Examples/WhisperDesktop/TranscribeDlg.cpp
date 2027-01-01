@@ -481,7 +481,7 @@ namespace
 		LRESULT OnBrowseCuda( UINT, INT, HWND, BOOL& )
 		{
 			CString current;
-			::GetWindowTextW( GetDlgItem( m_hWnd, IDC_CUDA_TOOLKIT_PATH ),
+			::GetWindowTextW( ::GetDlgItem( m_hWnd, IDC_CUDA_TOOLKIT_PATH ),
 				current.GetBuffer( 32768 ), 32768 );
 			current.ReleaseBuffer();
 			CString selected;
@@ -492,7 +492,7 @@ namespace
 		LRESULT OnBrowseCudaEngine( UINT, INT, HWND, BOOL& )
 		{
 			CString current;
-			::GetWindowTextW( GetDlgItem( m_hWnd, IDC_CUDA_ENGINE_PATH ),
+			::GetWindowTextW( ::GetDlgItem( m_hWnd, IDC_CUDA_ENGINE_PATH ),
 				current.GetBuffer( 32768 ), 32768 );
 			current.ReleaseBuffer();
 			CString selected;
