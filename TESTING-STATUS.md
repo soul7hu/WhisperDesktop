@@ -4426,3 +4426,10 @@ The workstation is currently unavailable. Continue preparation and validation en
 - Reliability #1192 (run `53186941185`, exact SHA `131a4b7149f3bf1fff6d5a71a2c4787526c23105`) applied Patch 165 and the neutral policy header correctly, but the reproduction guard still found `CaptureDlg.h` differed at line 2 (`#include <atomic>` in the branch versus the pre-fix include in replay). The new entry in `patches/expected-files.txt` only informed the final manifest check; Patch 88's own manifest is `patches/88-builtin-directcompute-readiness-evidence.patch`.
 - **Correction:** added a valid whole-file diff for `Examples/WhisperDesktop/CaptureDlg.h` to Patch 88's manifest patch. The event-SHA Patch 88 generator will now include the Capture header in its regenerated diff, while the expected-files manifest continues to enforce its presence. This is committed in the following branch update.
 - This is a replay-manifest issue, not a C++ build failure. The #1192 sanitizer job passed; its Windows job failed only at the source-reproduction guard. Build #819 was still in progress at this checkpoint.
+
+
+## Patch 170 overlay for LoadModelDlg lifetime changes — 2027-01-01
+
+- The LoadModelDlg close-safety fix modifies `LoadModelDlg.cpp` and `LoadModelDlg.h`. Those files are already covered by older replay patches (notably 131/137), so adding them to Patch 88 would replay their older edits twice and cause context failures.
+- **Correct replay placement:** added a dynamic Patch 170 manifest containing only the two LoadModelDlg paths. The Reliability workflow generates the actual Patch 170 diff from the exact clean post-169 worktree to the event-SHA branch checkout, checks it, applies it, and then runs the full source-reproduction guard. This preserves cumulative ancestry and avoids manually guessing context.
+- Patch 170 workflow/manifest update commit: recorded in the next branch commit. Exact-SHA Reliability and Build Examples runs must still be inspected before marking the LoadModelDlg fix CI-verified.

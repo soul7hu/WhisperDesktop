@@ -2464,6 +2464,18 @@ jobs:
           Apply-Patch 'patches/165-adaptive-accelerator-policy.patch'
           # Patches 166-169 are already represented in the event-SHA Patch 88 snapshot.
 
+          # Patch 170 overlays the LoadModelDlg lifetime fix onto the exact post-169 replay tree.
+          $generatedPatch170 = Join-Path $env:RUNNER_TEMP 'patch170-generated.patch'
+          $generationReport170 = Join-Path $evidenceDir 'patch170-generation-report.json'
+          python (Join-Path $env:GITHUB_WORKSPACE 'scripts\\generate_patch_from_worktree.py') --base-root $buildDir --target-root $env:GITHUB_WORKSPACE --manifest-patch (Join-Path $env:GITHUB_WORKSPACE 'patches\\170-loadmodel-dialog-close-lifetime.patch') --output $generatedPatch170 --report $generationReport170
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate Patch 170 for the LoadModelDlg lifetime fix.' }
+          Copy-Item $generatedPatch170 (Join-Path $evidenceDir '170-generated-from-post169.patch') -Force
+          git apply --ignore-whitespace --check $generatedPatch170
+          if ($LASTEXITCODE -ne 0) { throw 'Generated Patch 170 does not apply to the clean post-169 worktree.' }
+          git apply --ignore-whitespace $generatedPatch170
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply generated Patch 170.' }
+          Write-Host 'Applied generated Patch 170 for LoadModelDlg close lifetime safety.'
+
 
           # section's raw-data boundary into an overlay or following section.
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
