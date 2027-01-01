@@ -4785,10 +4785,12 @@ void testVulkanJobServices( const TempDirectory& temp )
 		struct ModelSession final : WhisperDesktop::IVulkanModelSession
 		{
 			int reloads = 0, releases = 0;
+			bool loaded = true;
 			HRESULT reloadModel( Whisper::iModel** model ) noexcept override
 			{ if( model == nullptr ) return E_POINTER; *model = nullptr; ++reloads; return S_OK; }
 			void releaseModel() noexcept override { ++releases; }
-			Whisper::iModel* currentModel() noexcept override { return nullptr; }
+			Whisper::iModel* currentModel() noexcept override
+			{ return loaded ? reinterpret_cast<Whisper::iModel*>( 1 ) : nullptr; }
 		} model;
 		struct Events final : WhisperDesktop::IEngineExecutionEvents
 		{
@@ -4826,6 +4828,12 @@ void testVulkanJobServices( const TempDirectory& temp )
 			auto execution = services.executionServices();
 			CHECK( execution.releaseWhisperModel() == S_OK && model.releases == 1 );
 			CHECK( execution.restoreWhisperModel() == S_OK && model.reloads == 1 );
+			// With no built-in model loaded, restore is a no-op success:
+			// external-only runs must not reload (or fail on) a model they never had.
+			model.loaded = false;
+			auto externalOnly = services.executionServices();
+			CHECK( externalOnly.releaseWhisperModel() == S_OK && model.releases == 2 );
+			CHECK( externalOnly.restoreWhisperModel() == S_OK && model.reloads == 1 );
 			if( execution.onLoading ) execution.onLoading();
 			if( execution.onProgress ) execution.onProgress( 0.25 );
 			CHECK( events.stage == WhisperDesktop::EngineExecutionStage::LoadingEngine );
