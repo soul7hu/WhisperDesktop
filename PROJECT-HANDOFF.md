@@ -1,3 +1,9 @@
+## Current handoff — 2027-01-01 replay whitespace fix and UI redesign queued
+
+- **Branch:** `arena/fd66756b-whisperdesktop`; exact code/replay HEAD `332b884c2bd410d7cb5a9e5f485299e0e97083e5`.
+- Reliability #1125 (`53133086518`) failed because `Examples/main/params.cpp` had a trailing tab after `#endif`; the generated Patch 164 had the same added trailing tab. Fixed source in `a195eb3d490ef06935d28f80d4c04d6c2d794e69` and the added line in `patches/164-audit-fixes.patch` in `332b884c2bd410d7cb5a9e5f485299e0e97083e5`. Latest exact-HEAD CI: Reliability #1127 (`53133913108`) and Build Examples #771 (`53133913094`) in progress. Do not mark the batch complete until both jobs finish and patch replay is inspected.
+- **Next user-requested work after CI:** consolidate the startup `LoadModelDlg` and `TranscribeDlg` into one main workspace. Model selection and engine choice should be together with the selected model's settings beside them; bring all existing first-page settings (model path, implementation, advanced, and manager access) into that workspace, while retaining the second-page transcription controls. Model Manager remains a secondary management action. Keep the modular engine backend architecture. First fix the current second-page work-area/taskbar clipping with a robust fit/scroll/reflow approach; current vertical shrink is constrained by queue-list minimum height. Preserve model-loading lifecycle, validation, settings keys, GPU readiness, output safety, and cancellation semantics. No UI source changes have been made for this redesign yet.
+
 ## CI follow-up — patch replay manifest correction
 
 Reliability run #1122 (`53132465727`) failed before compilation because `Examples/main/params.cpp` was absent from both `patches/expected-files.txt` and `patches/164-audit-fixes.patch`. The portable sanitizer job passed. This was a patch replay bookkeeping omission, not a C++ compile failure.
