@@ -2506,3 +2506,10 @@ The workstation is currently unavailable. Continue preparation and validation en
 - The LoadModelDlg close-safety fix modifies `LoadModelDlg.cpp` and `LoadModelDlg.h`. Those files are already covered by older replay patches (notably 131/137), so adding them to Patch 88 would replay their older edits twice and cause context failures.
 - **Correct replay placement:** added a dynamic Patch 170 manifest containing only the two LoadModelDlg paths. The Reliability workflow generates the actual Patch 170 diff from the exact clean post-169 worktree to the event-SHA branch checkout, checks it, applies it, and then runs the full source-reproduction guard. This preserves cumulative ancestry and avoids manually guessing context.
 - Patch 170 workflow/manifest update commit: recorded in the next branch commit. Exact-SHA Reliability and Build Examples runs must still be inspected before marking the LoadModelDlg fix CI-verified.
+
+
+## Patch 170 overlay withdrawn after replay-path audit — 2027-01-01
+
+- Reliability #1199 (run `53187785416`, SHA `4b3382c067624b61b85dc23319e310aa802a4b72`) failed because the proposed Patch 170 generator reported no changes. The additional audit explains why: Patch 131's dynamic manifest already includes both `LoadModelDlg.cpp` and `LoadModelDlg.h`, and Patch 137's dynamic manifest also includes `LoadModelDlg.cpp`. Those patches are regenerated from the exact event-SHA target tree, so they already carry the new LoadModelDlg close-safety changes.
+- **Correction:** removed the unnecessary Patch 170 generation step and its path-only manifest. The LoadModelDlg source changes remain in the branch and are covered by existing dynamic Patches 131/137; no new replay mechanism is needed. The CaptureDlg header remains separately listed in Patch 88 because no earlier dynamic patch manifest covers it.
+- Reliability #1199 also exposed the CaptureDlg header's whitespace-only line 57. That line was removed in commit `78b886bc4a64e34e60121d9e621f1ba71e932229`. The next exact-SHA Reliability run must confirm Patch 88, existing dynamic Patches 131/137, and full source reproduction without whitespace errors.
