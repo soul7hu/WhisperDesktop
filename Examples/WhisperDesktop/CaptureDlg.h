@@ -54,7 +54,7 @@ public:
 		DDX_CONTROL( IDC_VOICE_ACTIVITY, voiceActivity );
 		DDX_CONTROL( IDC_TRANS_STATUS, transcribeActivity );
 		DDX_CONTROL( IDC_STALL_STATUS, stalled );
-		
+
 	END_DDX_MAP()
 
 private:
