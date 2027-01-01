@@ -50,8 +50,11 @@ namespace
 		ID3D11DeviceContext* const ctx = context();
 
 		uint64_t res = 0;
+		const ULONGLONG started = GetTickCount64();
 		while( true )
 		{
+			if( GetTickCount64() - started > 10000 )
+				throw HRESULT_FROM_WIN32( ERROR_TIMEOUT );
 			const HRESULT hr = ctx->GetData( query, &res, sizeof( uint64_t ), 0 );
 			check( hr );
 			if( S_OK == hr )
@@ -66,8 +69,11 @@ namespace
 		ctx->End( query );
 
 		D3D11_QUERY_DATA_TIMESTAMP_DISJOINT res;
+		const ULONGLONG started = GetTickCount64();
 		while( true )
 		{
+			if( GetTickCount64() - started > 10000 )
+				throw HRESULT_FROM_WIN32( ERROR_TIMEOUT );
 			const HRESULT hr = ctx->GetData( query, &res, sizeof( D3D11_QUERY_DATA_TIMESTAMP_DISJOINT ), 0 );
 			check( hr );
 			if( S_OK == hr )
@@ -213,6 +219,7 @@ HRESULT GpuProfiler::create( size_t maxDepth )
 
 void GpuProfiler::blockStart( eProfilerBlock which )
 {
+	if( failed ) return;
 	BlockState* parentBlock;
 	if( stack.empty() )
 	{
@@ -240,6 +247,7 @@ void GpuProfiler::blockStart( eProfilerBlock which )
 
 void GpuProfiler::blockEnd()
 {
+	if( failed ) return;
 	assert( !stack.empty() );
 	BlockState* const bs = *stack.rbegin();
 	queries.submit( bs, eEvent::BlockEnd );
@@ -270,6 +278,7 @@ void GpuProfiler::blockEnd()
 
 void GpuProfiler::computeShader( eComputeShader cs )
 {
+	if( failed ) return;
 	assert( !stack.empty() );
 	if( !profileShaders )
 		return;

@@ -84,6 +84,7 @@ namespace DirectCompute
 		};
 		CAtlMap<eProfilerBlock, BlockState> blockStates;
 		std::vector<BlockState*> stack;
+		bool failed = false; // Profiling is best-effort; a lost device must not escape a scope destructor.
 
 		struct sProfilerData
 		{
@@ -134,14 +135,29 @@ namespace DirectCompute
 		public:
 			BlockRaii( GpuProfiler& owner, eProfilerBlock which )
 			{
+				if( owner.failed )
+				{
+					profiler = nullptr;
+					return;
+				}
 				owner.blockStart( which );
-				profiler = &owner;
+				profiler = owner.failed ? nullptr : &owner;
 			}
-			~BlockRaii()
+			~BlockRaii() noexcept
 			{
 				if( nullptr != profiler )
 				{
-					profiler->blockEnd();
+					try
+					{
+						profiler->blockEnd();
+					}
+					catch( ... )
+					{
+						// A profiler query can fail after DXGI device removal. Never
+						// allow that exception to escape a destructor and terminate the app.
+						profiler->failed = true;
+						profiler->stack.clear();
+					}
 					profiler = nullptr;
 				}
 			}
@@ -172,7 +188,7 @@ namespace DirectCompute
 		Whisper::ProfileCollection& profiler() { return dest; }
 
 		// Set tag string for the next compute shader
-		// The string should be readonly: for performance reason the implementation doesn’t copy nor compare any strings, it only keeps the pointer
+		// The string should be readonly: for performance reason the implementation doesnâ€™t copy nor compare any strings, it only keeps the pointer
 #if PROFILER_COLLECT_TAGS
 		uint16_t setNextTag( const char* name );
 #else
