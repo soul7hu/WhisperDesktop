@@ -2394,3 +2394,10 @@ The user re-sent the full 31-finding audit; re-validation showed Patch 164 had m
 - Commits: `98d302db2fc0b757e7b2a908a1d133eebdb02788`, `a1efa79cff811aa557cb5c262898d5517f2d6be8`, `5c5515af798d0a641d222b61cf07f3fbe00a7a1e`.
 - The CaptureDlg fix remains in place: WM_CLOSE/Cancel request stop, the stop flag is atomic, and completion waits for the thread-pool callback before EndDialog. The `CaptureDlg.h` manifest correction is commit `131a4b7149f3bf1fff6d5a71a2c4787526c23105`.
 - **Validation status:** source-level lifetime guards are implemented, but Windows UI close-during-load/capture scenarios still require interactive validation. Exact-SHA Reliability and Build Examples runs triggered by these changes must be inspected before marking CI green. No final application package is approved yet.
+
+
+## Patch 88 file-list correction — 2027-01-01
+
+- Reliability #1192 (run `53186941185`, exact SHA `131a4b7149f3bf1fff6d5a71a2c4787526c23105`) applied Patch 165 and the neutral policy header correctly, but the reproduction guard still found `CaptureDlg.h` differed at line 2 (`#include <atomic>` in the branch versus the pre-fix include in replay). The new entry in `patches/expected-files.txt` only informed the final manifest check; Patch 88's own manifest is `patches/88-builtin-directcompute-readiness-evidence.patch`.
+- **Correction:** added a valid whole-file diff for `Examples/WhisperDesktop/CaptureDlg.h` to Patch 88's manifest patch. The event-SHA Patch 88 generator will now include the Capture header in its regenerated diff, while the expected-files manifest continues to enforce its presence. This is committed in the following branch update.
+- This is a replay-manifest issue, not a C++ build failure. The #1192 sanitizer job passed; its Windows job failed only at the source-reproduction guard. Build #819 was still in progress at this checkpoint.
