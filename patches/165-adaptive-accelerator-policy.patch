@@ -1,0 +1,202 @@
+diff --git a/Examples/WhisperDesktop/AdaptiveAcceleratorPolicy.h b/Examples/WhisperDesktop/AdaptiveAcceleratorPolicy.h
+new file mode 100644
+--- /dev/null
++++ b/Examples/WhisperDesktop/AdaptiveAcceleratorPolicy.h
+@@ -0,0 +1,128 @@
++#pragma once
++// Portable accelerator preference and evidence-based Auto selection.
++// Eligibility is a hard gate: learned performance never overrides missing
++// binaries, runtimes, drivers, devices, model compatibility or memory limits.
++#include "EngineBackend.h"
++#include <algorithm>
++#include <cstddef>
++#include <cstdint>
++
++namespace WhisperDesktop { namespace AdaptiveAccelerator
++{
++	enum class Preference : std::uint8_t { Auto, Cuda, Vulkan };
++	enum class SelectionStatus : std::uint8_t
++	{
++		SelectedGpu, SelectedDirectComputeFallback, NoCompatibleCandidate,
++		RequestedBackendUnavailable
++	};
++
++	struct Candidate
++	{
++		EngineBackend::EngineFamily engine = EngineBackend::EngineFamily::BuiltinWhisper;
++		EngineBackend::ComputeBackend backend = EngineBackend::ComputeBackend::DirectCompute;
++		bool modelCompatible = false;
++		bool engineAvailable = false;
++		bool runtimePresent = false;
++		bool driverPresent = false;
++		bool devicePresent = false;
++		bool memorySufficient = true;
++		bool quarantined = false;
++		std::uint32_t sampleCount = 0;
++		std::uint32_t successfulRuns = 0;
++		double meanRealTimeFactor = 0.0;
++		double meanInitializationSeconds = 0.0;
++		double memoryHeadroom = 1.0; // 0..1, measured only when available
++	};
++
++	struct Selection
++	{
++		SelectionStatus status = SelectionStatus::NoCompatibleCandidate;
++		std::size_t candidateIndex = static_cast<std::size_t>( -1 );
++		double score = 0.0;
++		const char* reason = "no compatible accelerator candidate";
++		explicit operator bool() const noexcept
++		{ return status == SelectionStatus::SelectedGpu ||
++			status == SelectionStatus::SelectedDirectComputeFallback; }
++	};
++
++	inline bool eligible( const Candidate& candidate ) noexcept
++	{
++		if( candidate.quarantined || !candidate.modelCompatible ||
++			!candidate.engineAvailable || !candidate.memorySufficient )
++			return false;
++		if( candidate.backend == EngineBackend::ComputeBackend::DirectCompute )
++			return candidate.engine == EngineBackend::EngineFamily::BuiltinWhisper &&
++				candidate.driverPresent && candidate.devicePresent;
++		if( candidate.backend != EngineBackend::ComputeBackend::Cuda &&
++			candidate.backend != EngineBackend::ComputeBackend::Vulkan )
++			return false;
++		return candidate.runtimePresent && candidate.driverPresent && candidate.devicePresent;
++	}
++
++	inline double score( const Candidate& candidate ) noexcept
++	{
++		const double samples = static_cast<double>( candidate.sampleCount );
++		const double successes = static_cast<double>(
++			std::min( candidate.successfulRuns, candidate.sampleCount ) );
++		// Laplace smoothing prevents one run from creating absolute confidence.
++		const double reliability = ( successes + 2.0 ) / ( samples + 2.0 );
++		const double performance = candidate.sampleCount == 0 ||
++			candidate.meanRealTimeFactor <= 0.0 ? 0.5 :
++			1.0 / ( 1.0 + candidate.meanRealTimeFactor );
++		const double initialization = candidate.meanInitializationSeconds <= 0.0 ? 0.5 :
++			1.0 / ( 1.0 + candidate.meanInitializationSeconds );
++		const double memory = std::max( 0.0, std::min( 1.0, candidate.memoryHeadroom ) );
++		const double confidence = samples / ( samples + 4.0 );
++		return reliability * 0.30 + performance * 0.35 +
++			memory * 0.20 + initialization * 0.10 + confidence * 0.05;
++	}
++
++	inline Selection select( Preference preference, const Candidate* candidates,
++		std::size_t count ) noexcept
++	{
++		if( candidates == nullptr || count == 0 )
++			return {};
++		std::size_t best = static_cast<std::size_t>( -1 );
++		double bestScore = -1.0;
++		bool requestedBackendSeen = false;
++		for( std::size_t i = 0; i < count; ++i )
++		{
++			const Candidate& candidate = candidates[i];
++			if( preference == Preference::Cuda &&
++				candidate.backend == EngineBackend::ComputeBackend::Cuda )
++				requestedBackendSeen = true;
++			if( preference == Preference::Vulkan &&
++				candidate.backend == EngineBackend::ComputeBackend::Vulkan )
++				requestedBackendSeen = true;
++			if( !eligible( candidate ) ||
++				candidate.backend == EngineBackend::ComputeBackend::DirectCompute )
++				continue;
++			if( preference == Preference::Cuda &&
++				candidate.backend != EngineBackend::ComputeBackend::Cuda )
++				continue;
++			if( preference == Preference::Vulkan &&
++				candidate.backend != EngineBackend::ComputeBackend::Vulkan )
++				continue;
++			const double value = score( candidate );
++			if( value > bestScore )
++				{ best = i; bestScore = value; }
++		}
++		if( best != static_cast<std::size_t>( -1 ) )
++			return { SelectionStatus::SelectedGpu, best, bestScore,
++				"selected the highest-scoring compatible GPU candidate" };
++		if( preference != Preference::Auto )
++			return { SelectionStatus::RequestedBackendUnavailable,
++				static_cast<std::size_t>( -1 ), 0.0,
++				requestedBackendSeen ? "requested accelerator is not ready or compatible" :
++				"requested accelerator engine is not installed" };
++
++		// DirectCompute is deliberately a last resort and only through the
++		// Built-in Whisper engine; it is never treated as a backend for CLI engines.
++		for( std::size_t i = 0; i < count; ++i )
++			if( candidates[i].backend == EngineBackend::ComputeBackend::DirectCompute &&
++				eligible( candidates[i] ) )
++				return { SelectionStatus::SelectedDirectComputeFallback, i, 0.0,
++					"GPU candidates unavailable; using compatible Built-in Whisper DirectCompute" };
++		return {};
++	}
++} }
+diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
+--- a/Tools/PortableTests/ManagementLayerTests.cpp
++++ b/Tools/PortableTests/ManagementLayerTests.cpp
+@@ -9,6 +9,7 @@
+ #include "../../Examples/WhisperDesktop/HeadlessEngineExecutionEvents.h"
+ #include "../../Examples/WhisperDesktop/OutputPath.h"
+ #include "../../Examples/WhisperDesktop/EngineBackend.h"
++#include "../../Examples/WhisperDesktop/AdaptiveAcceleratorPolicy.h"
+ #include "../../Examples/WhisperDesktop/EngineBackendSelection.h"
+ #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
+@@ -1957,6 +1958,68 @@
+ #endif
+ 
++static void testAdaptiveAcceleratorPolicy()
++{
++	using namespace WhisperDesktop::AdaptiveAccelerator;
++	using namespace WhisperDesktop::EngineBackend;
++	Candidate candidates[3];
++	candidates[0].engine = EngineFamily::WhisperCpp;
++	candidates[0].backend = ComputeBackend::Cuda;
++	candidates[0].modelCompatible = candidates[0].engineAvailable = true;
++	candidates[0].runtimePresent = candidates[0].driverPresent = candidates[0].devicePresent = true;
++	candidates[0].sampleCount = 8; candidates[0].successfulRuns = 7;
++	candidates[0].meanRealTimeFactor = 0.30; candidates[0].meanInitializationSeconds = 2.0;
++	candidates[0].memoryHeadroom = 0.45;
++	candidates[1] = candidates[0];
++	candidates[1].backend = ComputeBackend::Vulkan;
++	candidates[1].sampleCount = 12; candidates[1].successfulRuns = 12;
++	candidates[1].meanRealTimeFactor = 0.22; candidates[1].meanInitializationSeconds = 1.0;
++	candidates[1].memoryHeadroom = 0.70;
++	candidates[2].engine = EngineFamily::BuiltinWhisper;
++	candidates[2].backend = ComputeBackend::DirectCompute;
++	candidates[2].modelCompatible = candidates[2].engineAvailable = true;
++	candidates[2].driverPresent = candidates[2].devicePresent = true;
++
++	const Selection automatic = select( Preference::Auto, candidates, 3 );
++	CHECK( automatic.status == SelectionStatus::SelectedGpu );
++	CHECK( automatic.candidateIndex == 1 );
++	CHECK( select( Preference::Cuda, candidates, 3 ).candidateIndex == 0 );
++	CHECK( select( Preference::Vulkan, candidates, 3 ).candidateIndex == 1 );
++	CHECK( automatic.status == SelectionStatus::SelectedGpu );
++
++	candidates[0].runtimePresent = false;
++	CHECK( select( Preference::Cuda, candidates, 3 ).status ==
++		SelectionStatus::RequestedBackendUnavailable );
++	candidates[1].engineAvailable = false;
++	const Selection fallback = select( Preference::Auto, candidates, 3 );
++	CHECK( fallback.status == SelectionStatus::SelectedDirectComputeFallback );
++	CHECK( fallback.candidateIndex == 2 );
++	candidates[2].engine = EngineFamily::WhisperCpp;
++	CHECK( !eligible( candidates[2] ) );
++	CHECK( select( Preference::Auto, candidates + 2, 1 ).status ==
++		SelectionStatus::NoCompatibleCandidate );
++	candidates[2].engine = EngineFamily::BuiltinWhisper;
++	candidates[2].modelCompatible = false;
++	CHECK( select( Preference::Auto, candidates + 2, 1 ).status ==
++		SelectionStatus::NoCompatibleCandidate );
++	candidates[0].runtimePresent = true;
++	candidates[0].quarantined = true;
++	CHECK( !eligible( candidates[0] ) );
++	CHECK( select( Preference::Cuda, candidates, 1 ).status ==
++		SelectionStatus::RequestedBackendUnavailable );
++}
++
+ int main()
+ {
++	testAdaptiveAcceleratorPolicy();
+ 	testEngineExecutionCoordinator();
+
