@@ -62,9 +62,13 @@ HRESULT MelStreamer::ensurePcmChunks( size_t len )
 size_t MelStreamer::serializePcm( size_t startOffset )
 {
 	const ptrdiff_t chunks = (ptrdiff_t)queuePcmMono.size() - (ptrdiff_t)startOffset;
-	assert( chunks > 0 );
+	if( chunks <= 0 )
+	{
+		tempPcm.clear();
+		return 0;
+	}
 
-	tempPcm.resize( chunks * FFT_STEP );
+	tempPcm.resize( static_cast<size_t>( chunks ) * FFT_STEP );
 	float* rdi = tempPcm.data();
 
 	for( auto it = queuePcmMono.begin() + startOffset; it != queuePcmMono.end(); it++ )
@@ -199,6 +203,8 @@ void MelStreamer::makeTransposedBuffer( size_t off, size_t len )
 
 HRESULT MelStreamerSimple::makeBuffer( size_t off, size_t len, const float** buffer, size_t& stride ) noexcept
 {
+	try
+	{
 	if( off < streamStartOffset )
 	{
 		logError( u8"MelStreamer doesn't support backwards seeks" );
@@ -246,6 +252,10 @@ HRESULT MelStreamerSimple::makeBuffer( size_t off, size_t len, const float** buf
 	stride = len;
 	*buffer = outputMel.data();
 	return S_OK;
+	}
+	catch( const std::bad_alloc& ) { return E_OUTOFMEMORY; }
+	catch( const std::length_error& ) { return E_OUTOFMEMORY; }
+	catch( ... ) { return E_UNEXPECTED; }
 }
 
 HRESULT MelStreamerSimple::measurePcmWindow( size_t offset, size_t length, AudioWindowEvidence::WindowStats& stats )

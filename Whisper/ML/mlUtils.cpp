@@ -88,7 +88,7 @@ namespace DirectCompute
 		CComPtr<ID3D11Resource> sourceRes;
 		rsi->GetResource( &sourceRes );
 
-#ifdef DEBUG
+#ifdef _DEBUG
 		CComPtr<ID3D11Buffer> sourceBuffer;
 		CHECK( sourceRes->QueryInterface( &sourceBuffer ) );
 		D3D11_BUFFER_DESC buffDesc;
