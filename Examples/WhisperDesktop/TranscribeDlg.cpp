@@ -1063,7 +1063,8 @@ static bool findVulkanEngine( CString& exePath, bool gguf = false, CString* veri
 }
 
 static bool findCudaEngine( CString& exePath, CString* verificationReason,
-	const CString& engineRoot, const CString& configuredRoot )
+	const CString& engineRoot, const CString& configuredRoot,
+	const std::atomic<bool>* cancellation = nullptr )
 {
 	if( verificationReason != nullptr ) verificationReason->Empty();
 	CString directory;
@@ -1083,7 +1084,8 @@ static bool findCudaEngine( CString& exePath, CString* verificationReason,
 	WhisperDesktop::CudaRuntimeResolver::Result runtime;
 	const std::wstring runtimeRoot( configuredRoot.GetString(), static_cast<std::size_t>( configuredRoot.GetLength() ) );
 	if( !WhisperDesktop::CudaRuntimeResolver::scan( resolvedPath, runtimeRoot,
-		WhisperDesktop::CudaRuntimeResolver::parentDirectory( resolvedPath ), true, runtime ) )
+		WhisperDesktop::CudaRuntimeResolver::parentDirectory( resolvedPath ), false, runtime,
+		WhisperDesktop::CudaRuntimeResolver::classicWhisperBuildSpec(), cancellation ) )
 	{
 		if( verificationReason != nullptr ) *verificationReason = runtime.reason.c_str();
 		return false;
@@ -1094,7 +1096,8 @@ static bool findCudaEngine( CString& exePath, CString* verificationReason,
 }
 
 static bool findTranscribeCudaEngine( CString& exePath, CString* verificationReason,
-	const CString& engineRoot, const CString& configuredRoot )
+	const CString& engineRoot, const CString& configuredRoot,
+	const std::atomic<bool>* cancellation = nullptr )
 {
 	if( verificationReason != nullptr ) verificationReason->Empty();
 	CString directory;
@@ -1114,8 +1117,8 @@ static bool findTranscribeCudaEngine( CString& exePath, CString* verificationRea
 	std::wstring runtimeRoot( configuredRoot.GetString(), static_cast<std::size_t>( configuredRoot.GetLength() ) );
 	WhisperDesktop::CudaRuntimeResolver::Result runtime;
 	if( !WhisperDesktop::CudaRuntimeResolver::scan( resolvedPath, runtimeRoot,
-		WhisperDesktop::CudaRuntimeResolver::parentDirectory( resolvedPath ), true, runtime,
-		WhisperDesktop::CudaRuntimeResolver::transcribeCppBuildSpec() ) )
+		WhisperDesktop::CudaRuntimeResolver::parentDirectory( resolvedPath ), false, runtime,
+		WhisperDesktop::CudaRuntimeResolver::transcribeCppBuildSpec(), cancellation ) )
 	{
 		if( verificationReason != nullptr ) *verificationReason = runtime.reason.c_str();
 		return false;
@@ -1990,6 +1993,7 @@ void TranscribeDlg::scheduleCudaProbe( bool gguf )
 			return;
 		cudaProbeWorker.join();
 	}
+	cudaProbeCancel.store( false, std::memory_order_release );
 	const uint64_t generation = cudaProbeGeneration;
 	const HWND target = m_hWnd;
 	// Snapshot the configured roots on the UI thread so the worker never
@@ -2011,8 +2015,8 @@ void TranscribeDlg::scheduleCudaProbe( bool gguf )
 					{
 						CString executable, verificationReason;
 						result->available = gguf
-							? findTranscribeCudaEngine( executable, &verificationReason, engineRoot, toolkitRoot )
-							: findCudaEngine( executable, &verificationReason, engineRoot, toolkitRoot );
+							? findTranscribeCudaEngine( executable, &verificationReason, engineRoot, toolkitRoot, &cudaProbeCancel )
+							: findCudaEngine( executable, &verificationReason, engineRoot, toolkitRoot, &cudaProbeCancel );
 						result->reason = verificationReason.IsEmpty()
 							? ( gguf
 								? L"Select an external folder containing transcribe-cli.exe and its authenticated cuda-backend.manifest; CUDA runtime readiness is not yet verified."
@@ -2193,6 +2197,7 @@ LRESULT TranscribeDlg::onDeviceProbeDestroy( UINT, WPARAM, LPARAM, BOOL& handled
 	// WM_DESTROY runs while the dialog object and its HWND are still valid.
 	// Cancel the bounded child and join before the dialog can be torn down.
 	++cudaProbeGeneration;
+	cudaProbeCancel.store( true, std::memory_order_release );
 	if( cudaProbeWorker.joinable() )
 		cudaProbeWorker.join();
 	cancelTranscribeDeviceProbe();

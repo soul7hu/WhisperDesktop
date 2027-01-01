@@ -1394,9 +1394,19 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 
 	inline bool scan( const std::wstring& executablePath, std::wstring runtimeRoot,
 		const std::wstring& applicationDirectory, bool requireDevice, Result& result,
-		const BuildSpec& buildSpec = classicWhisperBuildSpec() )
+		const BuildSpec& buildSpec = classicWhisperBuildSpec(),
+		const std::atomic<bool>* cancellation = nullptr )
 	{
 		result = {};
+		auto isCancelled = [&]() noexcept
+		{
+			return cancellation != nullptr && cancellation->load(std::memory_order_acquire);
+		};
+		if (isCancelled())
+		{
+			result.reason = L"CUDA runtime verification was cancelled.";
+			return false;
+		}
 		if( runtimeRoot.empty() )
 		{
 			std::vector<wchar_t> env( 32768 );
@@ -1669,6 +1679,11 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			result.reason = L"The CUDA executable dependency closure does not contain a declared CUDA runtime library (cudart or cuBLAS).";
 			return false;
 		}
+		if( isCancelled() )
+		{
+			result.reason = L"CUDA runtime verification was cancelled.";
+			return false;
+		}
 		if( requireDevice && !probeDriver( result, minimumRuntime, cudaArchitectures ) ) return false;
 
 		// Hash every concrete file in the executable/plugin/runtime closure. Sort
@@ -1692,7 +1707,12 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		{
 			const std::wstring& file = entry.second;
 			std::string digest, utf8Path;
-			if( FAILED( WindowsFileHash::sha256File( file, digest ) ) ||
+			if( isCancelled() )
+			{
+				result.reason = L"CUDA runtime verification was cancelled.";
+				return false;
+			}
+			if( FAILED( WindowsFileHash::sha256File( file, digest, cancellation ) ) ||
 				FAILED( WindowsFileHash::toUtf8( lower( file ), utf8Path ) ) )
 			{
 				result.reason = L"A resolved CUDA executable, plugin or runtime DLL could not be hashed.";

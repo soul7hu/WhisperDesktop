@@ -3,6 +3,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <atomic>
 #include <bcrypt.h>
 #include <algorithm>
 #include <string>
@@ -122,7 +123,7 @@ namespace WhisperDesktop::WindowsFileHash
 		}
 	}
 
-	inline HRESULT sha256File( const std::wstring& path, std::string& result ) noexcept
+	inline HRESULT sha256File( const std::wstring& path, std::string& result, const std::atomic<bool>* cancellation = nullptr ) noexcept
 	{
 		result.clear();
 		Resources resources;
@@ -144,6 +145,8 @@ namespace WhisperDesktop::WindowsFileHash
 			std::vector<UCHAR> buffer(1u << 20);
 			for( ;; )
 			{
+				if( cancellation != nullptr && cancellation->load( std::memory_order_acquire ) )
+					return HRESULT_FROM_WIN32(ERROR_CANCELLED);
 				DWORD read = 0;
 				if( !ReadFile(resources.file, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr) )
 					return HRESULT_FROM_WIN32(GetLastError());

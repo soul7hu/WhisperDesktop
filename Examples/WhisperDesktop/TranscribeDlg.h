@@ -149,6 +149,7 @@ private:
 	};
 	std::thread cudaProbeWorker;
 	std::atomic<bool> cudaProbeRunning{ false };
+	std::atomic<bool> cudaProbeCancel{ false };
 	uint64_t cudaProbeGeneration = 0;
 	bool cudaProbeComplete = false;
 	bool cudaProbeConfirmed = false;
