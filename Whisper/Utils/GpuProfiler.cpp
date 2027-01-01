@@ -269,7 +269,7 @@ void GpuProfiler::blockEnd()
 	}
 	else
 	{
-		// Something occurred in between the query's ID3D11DeviceContext::Begin and ID3D11DeviceContext::End calls 
+		// Something occurred in between the query's ID3D11DeviceContext::Begin and ID3D11DeviceContext::End calls
 		// that caused the timestamp counter to become discontinuous or disjoint, such as unplugging the AC cord on a laptop, overheating, or throttling up/down due to laptop savings events.
 		// The timestamp returned by ID3D11DeviceContext::GetData for a timestamp query is only reliable if Disjoint is FALSE.
 		resultsDropPending();
@@ -364,7 +364,7 @@ HRESULT GpuProfilerSimple::time( uint64_t& rdi ) const
 		}
 		else
 		{
-			// Something occurred in between the query's ID3D11DeviceContext::Begin and ID3D11DeviceContext::End calls 
+			// Something occurred in between the query's ID3D11DeviceContext::Begin and ID3D11DeviceContext::End calls
 			// that caused the timestamp counter to become discontinuous or disjoint, such as unplugging the AC cord on a laptop, overheating, or throttling up/down due to laptop savings events.
 			// The timestamp returned by ID3D11DeviceContext::GetData for a timestamp query is only reliable if Disjoint is FALSE.
 			rdi = -1;

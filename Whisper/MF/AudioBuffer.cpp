@@ -31,7 +31,7 @@ void AudioBuffer::appendStereo( const float* rsi, size_t countFloats )
 	const __m128 half = _mm_set1_ps( 0.5f );
 	for( ; rsi < rsiEndAligned; rsi += 8, rdiStereo += 8, rdiMono += 4 )
 	{
-		// Load 4 samples = 8 floats 
+		// Load 4 samples = 8 floats
 		__m128 v0 = _mm_loadu_ps( rsi );	// L0, R0, L1, R1
 		__m128 v1 = _mm_loadu_ps( rsi + 4 );// L2, R2, L3, R3
 
@@ -75,7 +75,7 @@ void AudioBuffer::appendDownmixedStereo( const float* rsi, size_t countFloats )
 	const __m128 half = _mm_set1_ps( 0.5f );
 	for( ; rsi < rsiEndAligned; rsi += 8, rdiMono += 4 )
 	{
-		// Load 4 samples = 8 floats 
+		// Load 4 samples = 8 floats
 		__m128 v0 = _mm_loadu_ps( rsi );	// L0, R0, L1, R1
 		__m128 v1 = _mm_loadu_ps( rsi + 4 );// L2, R2, L3, R3
 

@@ -41,7 +41,7 @@ HRESULT DirectCompute::Reshaper::makePanels( Tensor& tensor, eDataType dataType 
 	ne[ 1 ] = groupsX * TILE_SIZE;;
 	// Each panel has [ size.x, TILE_SIZE ] elements
 	const uint32_t panelSize = ne[ 0 ] * TILE_SIZE;
-	
+
 	Tensor result;
 	CHECK( result.create( dataType, ne, true ) );
 
