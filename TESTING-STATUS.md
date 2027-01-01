@@ -4539,3 +4539,10 @@ The source changes in this audit follow \`17a9dadfaee345236baeebf0d22f77fddf5125
 - E11 remains partial: cancelled captures do not auto-open partial output, but a cancellation racing after output creation can leave a partial/truncated file; transactional output staging remains.
 - B8's repeat-call semantics, G3's small model-header read cache, and the GUI-facing GPU-reset diagnostic remain unresolved.
 - The audit's remaining UX items (main workspace consolidation, high-DPI/taskbar fit, CUDA device-name picker, settings validation feedback, queue/capture/editor polish), startup residue cleanup, behavioural UI automation, and real RTX 3050 Ti inference/driver-reset testing remain pending.
+
+
+## CI progress update — code SHA \`80787f132c4fb4b69b5b11367b77775bb1dc0e00\`
+
+- **Build Examples run \`53197963510\`, job \`164738267531\`:** exact SHA checkout, YAML/contract checks, SDK setup, shader build, main WhisperDesktop/examples build, portable C++ regressions, CUDA PE/manifest tests, patch-generator tests and ATL tests all passed. The classic whisper.cpp Vulkan engine build was still running at this checkpoint; GGUF Vulkan and package verification had not yet been reached.
+- **Reliability run \`53197963517\`:** sanitizer job \`164738267751\` completed successfully (19 steps, including sanitized serializer, management-layer, Stage 3, cross-engine integration, GGML dequant and manifest tests). Windows job \`164738267915\` passed exact-SHA replay, clean source reproduction, DTW layout/reference tests, ATL/CComObject tests, DirectCompute shaders, transcript JavaScript validation, main app/examples compilation and managed interop; the optional whisper.cpp Vulkan tool build was still running.
+- No failures were reported in these latest runs. Optional engine builds and final package checks remain pending; this is not yet a release-ready milestone.
