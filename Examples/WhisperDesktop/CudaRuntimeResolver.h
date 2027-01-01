@@ -727,8 +727,18 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		std::vector<std::wstring>& dynamicDependencies, std::vector<std::wstring>& runtimeClosure,
 		std::vector<std::wstring>& engineDependencies,
 		std::vector<std::pair<int, int>>& cudaArchitectures, FileVersion& minimumRuntime, std::wstring& reason,
-		const BuildSpec& buildSpec = classicWhisperBuildSpec() )
+		const BuildSpec& buildSpec = classicWhisperBuildSpec(),
+		const std::atomic<bool>* cancellation = nullptr )
 	{
+		const auto isCancelled = [&]() noexcept
+		{
+			return cancellation != nullptr && cancellation->load( std::memory_order_acquire );
+		};
+		if( isCancelled() )
+		{
+			reason = L"CUDA runtime verification was cancelled.";
+			return false;
+		}
 		std::string content;
 		const std::wstring manifestPath = join( applicationDirectory, L"cuda-backend.manifest" );
 		const DWORD manifestAttributes = GetFileAttributesW( manifestPath.c_str() );
@@ -1040,10 +1050,11 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 						return false;
 					}
 					std::string actualHash;
-					if( FAILED( WindowsFileHash::sha256File( path, actualHash ) ) ||
+					if( FAILED( WindowsFileHash::sha256File( path, actualHash, cancellation ) ) ||
 						actualHash != token.substr( separator + 1 ) )
 					{
-						reason = L"A CUDA engine companion DLL SHA-256 does not match its backend manifest: " + wideName;
+						reason = isCancelled() ? L"CUDA runtime verification was cancelled." :
+						L"A CUDA engine companion DLL SHA-256 does not match its backend manifest: " + wideName;
 						return false;
 					}
 					engineDependencies.push_back( path );
@@ -1052,10 +1063,11 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 				}
 			}
 		std::string actualExecutableHash;
-		if( FAILED( WindowsFileHash::sha256File( executablePath, actualExecutableHash ) ) ||
+		if( FAILED( WindowsFileHash::sha256File( executablePath, actualExecutableHash, cancellation ) ) ||
 			actualExecutableHash != *executableHash )
 		{
-			reason = L"The CUDA executable SHA-256 does not match its backend build manifest.";
+			reason = isCancelled() ? L"CUDA runtime verification was cancelled." :
+			L"The CUDA executable SHA-256 does not match its backend build manifest.";
 			return false;
 		}
 		if( *mode == "dynamic" )
@@ -1066,9 +1078,10 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 				return false;
 			}
 			std::string actualPluginHash;
-			if( FAILED( WindowsFileHash::sha256File( pluginPath, actualPluginHash ) ) ||
+			if( FAILED( WindowsFileHash::sha256File( pluginPath, actualPluginHash, cancellation ) ) ||
 				actualPluginHash != *pluginHash )
 			{
+				reason = isCancelled() ? L"CUDA runtime verification was cancelled." :
 				reason = L"The bundled ggml-cuda.dll SHA-256 does not match the CUDA backend build manifest.";
 				return false;
 			}
@@ -1469,7 +1482,7 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		if( !validateBuildManifest( canonicalExecutable, appDir, backendPluginPath,
 				result.pluginBuildIdentity, runtimeAllowlist, dynamicDependencies, expectedRuntimeClosure,
 				engineDependencies, cudaArchitectures, minimumRuntime,
-			result.reason, buildSpec ) )
+			result.reason, buildSpec, cancellation ) )
 			return false;
 		result.minimumRuntimeVersion = std::to_string( minimumRuntime.major ) + "." +
 			std::to_string( minimumRuntime.minor );
