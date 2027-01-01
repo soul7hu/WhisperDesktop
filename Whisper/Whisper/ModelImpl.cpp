@@ -16,32 +16,40 @@ void ModelImpl::FinalRelease()
 
 HRESULT COMLIGHTCALL ModelImpl::createContext( iContext** pp )
 {
-	auto ts = device.setForCurrentThread();
-	ComLight::CComPtr<ComLight::Object<ContextImpl>> obj;
-
-	iModel* m = this;
-	CHECK( ComLight::Object<ContextImpl>::create( obj, device, model, m ) );
-
-	obj.detach( pp );
-	return S_OK;
+	if( nullptr == pp ) return E_POINTER;
+	try
+	{
+		auto ts = device.setForCurrentThread();
+		ComLight::CComPtr<ComLight::Object<ContextImpl>> obj;
+		iModel* m = this;
+		CHECK( ComLight::Object<ContextImpl>::create( obj, device, model, m ) );
+		obj.detach( pp );
+		return S_OK;
+	}
+	catch( const std::bad_alloc& ) { return E_OUTOFMEMORY; }
+	catch( HRESULT hr ) { return hr; }
+	catch( ... ) { return E_UNEXPECTED; }
 }
 
 
 HRESULT COMLIGHTCALL ModelImpl::tokenize( const char* text, pfnDecodedTokens pfn, void* pv )
 {
-	std::vector<int> tokens;
-	CHECK( model.shared->vocab.tokenize( text, tokens ) );
-
-	if( !tokens.empty() )
-		pfn( tokens.data(), (int)tokens.size(), pv );
-	else
-		pfn( nullptr, 0, pv );
-
-	return S_OK;
+	if( nullptr == text || nullptr == pfn ) return E_POINTER;
+	try
+	{
+		std::vector<int> tokens;
+		CHECK( model.shared->vocab.tokenize( text, tokens ) );
+		pfn( tokens.empty() ? nullptr : tokens.data(), static_cast<int>( tokens.size() ), pv );
+		return S_OK;
+	}
+	catch( const std::bad_alloc& ) { return E_OUTOFMEMORY; }
+	catch( HRESULT hr ) { return hr; }
+	catch( ... ) { return E_UNEXPECTED; }
 }
 
 HRESULT COMLIGHTCALL ModelImpl::clone( iModel** rdi )
 {
+	if( nullptr == rdi ) return E_POINTER;
 	if( !device.gpuInfo.cloneableModel() )
 	{
 		logError( u8"iModel.clone requires the Cloneable model flag" );

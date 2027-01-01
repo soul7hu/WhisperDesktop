@@ -109,6 +109,7 @@ namespace DirectCompute
 
 HRESULT COMLIGHTCALL Whisper::listGPUs( pfnListAdapters pfn, void* pv )
 {
+	if( nullptr == pfn ) return E_POINTER;
 	using namespace DirectCompute;
 
 	CComPtr<IDXGIFactory1> dxgi;

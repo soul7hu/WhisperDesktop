@@ -78,15 +78,18 @@ namespace Whisper
 	}
 	const char* lookupLanguageName( const char* code )
 	{
+		if( nullptr == code ) return nullptr;
 		return g_table.lookupName( code );
 	}
 	int COMLIGHTCALL getLanguageId( const char* lang )
 	{
+		if( nullptr == lang ) return -1;
 		return lookupLanguageId( lang );
 	}
 
 	uint32_t COMLIGHTCALL findLanguageKeyW( const wchar_t* lang )
 	{
+		if( nullptr == lang ) return UINT_MAX;
 		uint32_t key = 0;
 		uint32_t shift = 0;
 		for( size_t i = 0; i < 4; i++, lang++, shift += 8 )
@@ -107,6 +110,7 @@ namespace Whisper
 
 	uint32_t COMLIGHTCALL findLanguageKeyA( const char* lang )
 	{
+		if( nullptr == lang ) return UINT_MAX;
 		const uint32_t key = makeLanguageKey( lang );
 		if( g_table.lookupKey( key ) >= 0 )
 			return key;
