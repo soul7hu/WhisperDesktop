@@ -177,6 +177,7 @@ namespace
 		DWORD filterIndex = 1;
 		std::wstring resultPath;
 		DWORD resultFilterIndex = 0;
+		DWORD extendedError = 0;
 		bool succeeded = false;
 	};
 
@@ -213,7 +214,12 @@ namespace
 		ofn.nFilterIndex = request.filterIndex;
 		const BOOL shown = save ? GetSaveFileNameW( &ofn ) : GetOpenFileNameW( &ofn );
 		if( !shown )
+		{
+			// A user cancellation is reported as zero. Preserve real common-
+			// dialog failures so callers can distinguish them from Cancel.
+			request.extendedError = CommDlgExtendedError();
 			return false;
+		}
 		request.resultPath.assign( buffer.data() );
 		request.resultFilterIndex = ofn.nFilterIndex > 0 ? ofn.nFilterIndex - 1 : 0;
 		request.succeeded = true;
@@ -228,7 +234,7 @@ namespace
 	// Hidden top-level window created (and destroyed) on the picker thread.
 	// The modal dialog is owned by this window, so every owner-directed shell
 	// message stays on the thread that is running the dialog message loop.
-	HWND createStaDialogOwnerWindow()
+	HWND createStaDialogOwnerWindow( HWND applicationOwner )
 	{
 		static std::atomic<unsigned int> counter{ 0 };
 		const unsigned int id = counter.fetch_add( 1, std::memory_order_relaxed );
@@ -242,8 +248,13 @@ namespace
 		windowClass.lpszClassName = className;
 		if( RegisterClassExW( &windowClass ) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS )
 			return nullptr;
+		// Keep the worker-owned popup in the application's owned-window
+		// z-order group. The shell dialog itself remains owned by this STA
+		// window, so shell messages never target the UI thread directly.
+		const HWND owner = applicationOwner != nullptr && IsWindow( applicationOwner )
+			? applicationOwner : nullptr;
 		return CreateWindowExW( 0, className, L"", WS_POPUP, 0, 0, 1, 1,
-			nullptr, nullptr, GetModuleHandleW( nullptr ), nullptr );
+			owner, nullptr, GetModuleHandleW( nullptr ), nullptr );
 	}
 }
 
@@ -269,8 +280,9 @@ bool runModalDialogOnStaThread( HWND ownerToDisable, const std::function<void( H
 				{
 					initialized = true;
 					staInitialized.store( true, std::memory_order_release );
-					dialogOwner = createStaDialogOwnerWindow();
-					work( dialogOwner );
+					dialogOwner = createStaDialogOwnerWindow( ownerToDisable );
+					if( dialogOwner != nullptr )
+						work( dialogOwner );
 				}
 			}
 			catch( ... ) { }
@@ -282,6 +294,10 @@ bool runModalDialogOnStaThread( HWND ownerToDisable, const std::function<void( H
 		} );
 		started = true;
 		const BOOL wasEnabled = ownerToDisable != nullptr ? IsWindowEnabled( ownerToDisable ) : FALSE;
+		const HWND foregroundBefore = GetForegroundWindow();
+		const bool restoreForeground = ownerToDisable != nullptr &&
+			( foregroundBefore == ownerToDisable ||
+				( foregroundBefore != nullptr && IsChild( ownerToDisable, foregroundBefore ) ) );
 		if( ownerToDisable != nullptr )
 			EnableWindow( ownerToDisable, FALSE );
 		// Pump queued messages while the modal dialog runs on the worker
@@ -323,6 +339,11 @@ bool runModalDialogOnStaThread( HWND ownerToDisable, const std::function<void( H
 		worker.join();
 		if( ownerToDisable != nullptr && wasEnabled )
 			EnableWindow( ownerToDisable, TRUE );
+		// A shell picker can activate another top-level window as it closes.
+		// Restore the app only when it owned the foreground before this
+		// user-initiated modal operation; do not steal focus from other apps.
+		if( restoreForeground && ownerToDisable != nullptr && IsWindow( ownerToDisable ) )
+			SetForegroundWindow( ownerToDisable );
 		if( closeDeferred && ownerToDisable != nullptr )
 			PostMessageW( ownerToDisable, WM_CLOSE, 0, 0 );
 	}
@@ -355,10 +376,13 @@ bool getOpenFileName( HWND owner, LPCTSTR title, LPCTSTR filter, CString& path )
 	request.title = title != nullptr ? title : L"";
 	request.filter = copyDialogFilter( filter );
 	request.initialPath.assign( path.GetString(), static_cast<size_t>( path.GetLength() ) );
-	request.flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+	request.flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
 	if( !runFileDialogOnStaThread( request, false, owner ) )
 	{
 		path = L"";
+		if( request.extendedError != 0 )
+			reportError( owner, L"The file picker could not be opened.", L"File dialog error",
+				HRESULT_FROM_WIN32( request.extendedError ) );
 		return false;
 	}
 	path = request.resultPath.c_str();
@@ -371,10 +395,15 @@ bool getSaveFileName( HWND owner, LPCTSTR title, LPCTSTR filter, CString& path, 
 	request.title = title != nullptr ? title : L"";
 	request.filter = copyDialogFilter( filter );
 	request.initialPath.assign( path.GetString(), static_cast<size_t>( path.GetLength() ) );
-	request.flags = OFN_EXPLORER | OFN_PATHMUSTEXIST;
+	request.flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
 	request.filterIndex = filterIndex != nullptr ? *filterIndex + 1 : 1;
 	if( !runFileDialogOnStaThread( request, true, owner ) )
+	{
+		if( request.extendedError != 0 )
+			reportError( owner, L"The save picker could not be opened.", L"File dialog error",
+				HRESULT_FROM_WIN32( request.extendedError ) );
 		return false;
+	}
 	path = request.resultPath.c_str();
 	if( nullptr != filterIndex )
 		*filterIndex = request.resultFilterIndex;
