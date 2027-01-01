@@ -45,7 +45,9 @@ static HRESULT dialogCapture( AppState& appState )
 		::MessageBoxW( nullptr,
 			L"Audio Capture requires a loaded built-in Whisper model. Please choose or load a model first.",
 			L"Model required", MB_OK | MB_ICONINFORMATION );
-		return SCREEN_MODEL;
+		// External-only engines have no built-in model, so returning to the model
+		// page would restore the remembered Capture screen and create a navigation loop.
+		return SCREEN_TRANSCRIBE;
 	}
 	CaptureDlg dialog{ appState };
 	return dialog.show();

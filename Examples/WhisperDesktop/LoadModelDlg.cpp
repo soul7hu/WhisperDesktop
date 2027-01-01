@@ -279,10 +279,11 @@ void LoadModelDlg::setPending( bool nowPending )
 	for( HWND w : pendingWindows )
 		::ShowWindow( w, show );
 
+	// The model loader reports a real fractional progress value. Keep the
+	// progress bar determinate so PBM_SETPOS updates remain visible.
+	progressBar.SetMarquee( FALSE, 0 );
 	if( nowPending )
-		progressBar.SetMarquee( TRUE, 0 );
-	else
-		progressBar.SetMarquee( FALSE, 0 );
+		progressBar.SetPos( 0 );
 }
 
 LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )

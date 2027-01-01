@@ -568,11 +568,14 @@ HRESULT MelStreamerThread::makeBuffer( size_t off, size_t len, const float** buf
 			}
 			if( ts == eThreadStatus::Failed )
 			{
-				DWORD code;
-				if( GetExitCodeThread( threadHandle, &code ) )
-					return (HRESULT)code;
-				else
+				DWORD code = 0;
+				if( !GetExitCodeThread( threadHandle, &code ) )
 					return HRESULT_FROM_WIN32( GetLastError() );
+				// STILL_ACTIVE (259) is a successful GetExitCodeThread result, not
+				// the worker's failure HRESULT. Do not let it masquerade as success.
+				if( code == STILL_ACTIVE )
+					return E_FAIL;
+				return (HRESULT)code;
 			}
 			assert( ts == eThreadStatus::Completed );
 			break;
