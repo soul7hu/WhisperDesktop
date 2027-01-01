@@ -238,3 +238,4 @@ scripts/test_patch88_repair_guard.py
 tools/check-upstreams.ps1
 tools/update-crispasr.ps1
 tools/update-engine-pins.ps1
+Examples/main/params.cpp
