@@ -2489,3 +2489,28 @@ The user re-sent the full 31-finding audit; re-validation showed Patch 164 had m
 ### Source commit range
 
 The source changes in this audit follow \`17a9dadfaee345236baeebf0d22f77fddf5125d3\` and end at \`b9c97b05b5f38850a445a312f3e51d09cc112f43\`. The exact individual commits and messages are in the branch history; no merge, rebase or force-push was used.
+
+
+## Follow-up checkpoint — latest source hardening
+
+- **Current source HEAD:** \`80787f132c4fb4b69b5b11367b77775bb1dc0e00\` on \`arena/fd66756b-whisperdesktop\`.
+- **Additional commits since the previous audit checkpoint:** \`205dc445746d1d35fc8067e57eb9dcb524062b41\` (retain SSE4.1 in the CPU feature gate); \`f6c96f324b361d753e45c38fe0d904f0b1eb4acf\` (remove trailing whitespace that failed replay \`git diff --check\`); \`2e1e335c08c2eafe0a6bbcd5fa28a5ebccd9c152\` (wire Model Manager verification Cancel button and cancellation result handling); \`fbc73503e2bcf83b4c772a0418b4eb424f21001e\` and \`80787f132c4fb4b69b5b11367b77775bb1dc0e00\` (make CUDA manifest executable/plugin/companion hashing cancellation-aware and correct its cancellation diagnostic).
+- **Model Manager F5 completion:** the visible Cancel button now handles Verify Catalogue and Verify Local as well as Import/Update. Verification cancellation is reported as cancellation, not a verification failure; the manager stays open unless the user chose Close.
+- **CUDA F7 completion:** cancellation now reaches the CUDA backend manifest's executable, plugin and companion-DLL hashes as well as the dependency-closure hash. The readiness probe still avoids in-process \`cuInit\`.
+- **Replay manifest:** the static comparison still shows all 32 source-delta files present in both \`patches/expected-files.txt\` and the Patch 164 dynamic manifest.
+
+### Latest exact-SHA CI checkpoint
+
+- **Build Examples:** run \`53197963510\`, job \`164738267531\`, SHA \`80787f132c4fb4b69b5b11367b77775bb1dc0e00\`. Main WhisperDesktop/examples compilation, portable C++ regression tests, CUDA PE/manifest tests and patch-generator regression tests passed. ATL module tests were active at the last check.
+- **Reliability:** run \`53197963517\`, Windows job \`164738267915\`, same SHA. Cumulative patch preparation, exact branch reproduction, serializer benchmark smoke and source replay passed; DTW capture-layout tests were active at the last check. Sanitizer job \`164738267751\` was compiling cross-engine integration tests.
+- **Previous Reliability:** run \`53197519460\`, SHA \`2e1e335c08c2eafe0a6bbcd5fa28a5ebccd9c152\`. Sanitizer job \`164736849968\` completed successfully; Windows job \`164736850328\` passed exact source replay, UI JavaScript validation, main app and managed interop builds and was building the optional whisper.cpp Vulkan tool.
+- **Previous Build Examples:** run \`53197519402\`, same SHA. Main app, portable tests, CUDA manifest tests, patch-generator tests and ATL tests passed; the classic whisper.cpp Vulkan engine build was still running.
+- No final release package or interactive Windows/hardware validation is claimed.
+
+### Remaining audit risks and product work
+
+- F8 remains a **risk**: the CUDA readiness path avoids in-process driver initialization, but job-time runtime probing/device mapping still calls the CUDA Driver API in the desktop process. Removing that safely requires a verified child-process device/ordinal mapping.
+- F9 remains partial: no forced rehash on every Transcribe click, but Vulkan verification can still hash on selection changes and CUDA closure validation is repeated across job preparation/execution.
+- E11 remains partial: cancelled captures do not auto-open partial output, but a cancellation racing after output creation can leave a partial/truncated file; transactional output staging remains.
+- B8's repeat-call semantics, G3's small model-header read cache, and the GUI-facing GPU-reset diagnostic remain unresolved.
+- The audit's remaining UX items (main workspace consolidation, high-DPI/taskbar fit, CUDA device-name picker, settings validation feedback, queue/capture/editor polish), startup residue cleanup, behavioural UI automation, and real RTX 3050 Ti inference/driver-reset testing remain pending.
