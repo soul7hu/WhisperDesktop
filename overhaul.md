@@ -1,3 +1,19 @@
+## Latest addendum — 2027-01-01 (audit stability fixes + picker foreground regression)
+
+- **Authoritative branch/HEAD:** `arena/fd66756b-whisperdesktop` at `1bd9ebd5d10570846aab6f2d03e61f2b9cec94a4`. No merge/rebase; cumulative ancestry and Patch 164 replay remain intact.
+- **Confirmed user-reported issue:** the desktop app sometimes loses foreground/z-order after a shell file picker closes and must be restored from the taskbar. This promotes the earlier F7 concern from unverified to a user-reported reproduction. Commit `d5e4a699694f33f5a1836dbcbf368ae7aa61629f` keeps the worker-owned STA dialog window in the application's owned-window z-order group and restores the application foreground only if it owned the foreground before the user-initiated picker. This avoids stealing focus from another app.
+- **Applied audit fixes (source commits):**
+  - `d5e4a699694f33f5a1836dbcbf368ae7aa61629f`: picker z-order/foreground restoration; common-dialog extended-error reporting; `OFN_NOCHANGEDIR` for open/save pickers.
+  - `39d2820c4e3b2d54ca736460f3c7673be7536e2b` and `0ef76fa040c616543dbb03bbbcc53a27552d60af`: guard Capture navigation and execution when no built-in model is loaded.
+  - `04cc0b6f2d2d1587bf7302f723ef56e997276e38`: preserve an unavailable saved GPU adapter rather than silently clearing it.
+  - `4713ef5a49dfb1e8c7f22eecfdf5b59cef18575b`: check command-line option values before reading and catch malformed numeric values in `Examples/main/params.cpp`.
+  - `a72e1e95c170ffff0b4eb58f3b5dd856c36fe290`: invalidate the readiness-plan cache when a CUDA probe result is stale, so the current selection is probed again.
+  - `2b2b5bc06a78f3c912264b0c236c16c0a2703728`: skip inaccessible unrelated CUDA runtime subfolders while preserving a warning; required dependency closure validation still fails if a needed DLL is unavailable.
+  - `1bd9ebd5d10570846aab6f2d03e61f2b9cec94a4`: trim and unquote initial file-picker paths.
+- **Validation:** source commits automatically triggered Reliability run `53132465727` (#1122) and Build Examples run `53132465647` (#766) on exact latest code HEAD; both were queued at this documentation checkpoint. Earlier runs #1114 / #758 passed on older candidate `7ed89ef` and do not validate these new changes. No local Windows build or interactive UI test was run in this session. No CUDA engine build or real GPU inference was run.
+- **Deferred deliberately:** worker cancellation / UI-thread join redesign for F4, moving managed-model hashing off the UI thread for F5, and model-load cancellation for F10 need a complete cancellation/lifetime/handle design and targeted Windows tests. F8 driver DLL unload suspicion remains unproven. F9 high-DPI clipping needs interactive Windows screenshots/tests. F1 CrispASR model/backend UI is not treated as a first-class engine change because CrispASR remains outside the three-engine product scope and its backend inventory/contract must be established before changing its model picker.
+- **Next:** inspect all jobs/logs for runs #1122 and #766; fix any compile/test/patch-replay failures. Then have the user test repeated open/save/folder picker operations and confirm the main app stays in front. Keep the no-merge hold until CI and Windows/CUDA acceptance are complete.
+
 ## Latest addendum — 2027-01-01 (external audit triage + CUDA staging/STA hardening)
 
 - **Authoritative code candidate:** `arena/fd66756b-whisperdesktop` at `7ed89ef9834a0453a84fc0f63c4bef1f64409e61`; target remains `test/reliability-patches`, merge base `5e3848383ba8358d6092174b79eea3f025a05b15` (90 commits ahead, 0 behind at this checkpoint). No merge or rebase performed.
