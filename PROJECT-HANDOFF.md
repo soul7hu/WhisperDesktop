@@ -2371,3 +2371,10 @@ The user re-sent the full 31-finding audit; re-validation showed Patch 164 had m
 - **Root cause:** Patch 165 creates the original policy header with the earlier prior values (`memoryHeadroom = 1.0`, reliability prior `+2.0`); Patch 168 changes those values to the current branch's neutral priors (`0.5`, `+1.0`). Patch 168 was incorrectly skipped with the other already-snapshotted patches.
 - **Corrected replay sequence:** apply Patch 165 (header-only), then Patch 168 (neutral-prior refinement). Continue skipping Patches 166, 167 and 169, whose changes are already present in Patch 88. No test assertions or reproduction checks are weakened. This correction is committed in the workflow update that follows this note.
 - **Next verification:** rerun Reliability and inspect the exact patch-set reproduction result; then continue through the Windows tests/build and inspect Build Examples Release x64 packaging. Until the new exact-SHA run passes, cumulative replay remains unverified.
+
+
+## Patch 165 canonical header repair — 2027-01-01
+
+- Reliability #1190 (run `53186122895`, exact SHA `af14eb19d483ef0eda20976736a9059e45ff419f`) confirmed Patch 165 now creates the policy header, but the separate Patch 168 hunk still fails at `AdaptiveAcceleratorPolicy.h:30`. The patch file's context hunk is brittle against the newly created file; the source replay stops before reproduction/build.
+- **Final repair strategy:** regenerate Patch 165 as a single new-file patch from the exact current `AdaptiveAcceleratorPolicy.h` contents, including the neutral priors (`memoryHeadroom = 0.5`, reliability prior `+1.0`). Remove the separate Patch 168 replay again. This folds the small refinement into the header creation and avoids a second context-sensitive edit. Patches 166–169 remain skipped because their source changes are already represented in Patch 88. No tests or source-reproduction guards are removed.
+- The next Reliability run must prove both Patch 165 application and the full source-tree reproduction guard. Release x64 validation must be inspected on the same resulting source SHA before considering the crash fixes CI-verified.
