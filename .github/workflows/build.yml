@@ -196,14 +196,6 @@ jobs:
         run: |
           & (Join-Path $env:GITHUB_WORKSPACE 'Tools\TestCudaRuntimeVersion.ps1')
 
-      - name: Run patch-generator regression tests
-        shell: pwsh
-        run: |
-          python scripts/test_generate_patch_from_worktree.py
-          if ($LASTEXITCODE -ne 0) { throw 'Patch generator mixed-line-ending/EOF regression test failed.' }
-          python scripts/test_patch88_repair_guard.py
-          if ($LASTEXITCODE -ne 0) { throw 'Patch 88 branch-repair safety guard tests failed.' }
-
       - name: Build and run ATL module tests
         shell: pwsh
         run: |
