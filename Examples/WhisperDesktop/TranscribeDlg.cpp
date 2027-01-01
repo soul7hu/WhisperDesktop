@@ -3264,7 +3264,9 @@ void TranscribeDlg::onTranscribe()
 		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::AutoVulkan )
 	{
 		CString preflightDetail;
-		const auto preflight = engineReadinessPlan( preflightDetail, true );
+		// Readiness is refreshed asynchronously when the model, engine or options change.
+		// The execution host performs its own integrity recheck before launching the child.
+		const auto preflight = engineReadinessPlan( preflightDetail, false );
 		const bool cudaProbePending =
 			( transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
 			  transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppCuda ) &&
