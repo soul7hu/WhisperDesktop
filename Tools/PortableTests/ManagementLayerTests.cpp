@@ -9,6 +9,7 @@
 #include "../../Examples/WhisperDesktop/HeadlessEngineExecutionEvents.h"
 #include "../../Examples/WhisperDesktop/OutputPath.h"
 #include "../../Examples/WhisperDesktop/EngineBackend.h"
+#include "../../Examples/WhisperDesktop/AdaptiveAcceleratorPolicy.h"
 #include "../../Examples/WhisperDesktop/EngineBackendSelection.h"
 #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
 #include "../../Examples/WhisperDesktop/EngineExecutionCoordinator.h"
@@ -1957,8 +1958,70 @@ static void testSeparatedExternalProcessPipes()
 }
 #endif
 
+
+static void testAdaptiveAcceleratorPolicy()
+{
+	using namespace WhisperDesktop::AdaptiveAccelerator;
+	using namespace WhisperDesktop::EngineBackend;
+	Candidate candidates[3];
+	candidates[0].engine = EngineFamily::WhisperCpp;
+	candidates[0].backend = ComputeBackend::Cuda;
+	candidates[0].modelCompatible = candidates[0].engineAvailable = true;
+	candidates[0].runtimePresent = candidates[0].driverPresent = candidates[0].devicePresent = true;
+	candidates[0].sampleCount = 8; candidates[0].successfulRuns = 7;
+	candidates[0].meanRealTimeFactor = 0.30; candidates[0].meanInitializationSeconds = 2.0;
+	candidates[0].memoryHeadroom = 0.45;
+	candidates[1] = candidates[0];
+	candidates[1].backend = ComputeBackend::Vulkan;
+	candidates[1].sampleCount = 12; candidates[1].successfulRuns = 12;
+	candidates[1].meanRealTimeFactor = 0.22; candidates[1].meanInitializationSeconds = 1.0;
+	candidates[1].memoryHeadroom = 0.70;
+	candidates[2].engine = EngineFamily::BuiltinWhisper;
+	candidates[2].backend = ComputeBackend::DirectCompute;
+	candidates[2].modelCompatible = candidates[2].engineAvailable = true;
+	candidates[2].driverPresent = candidates[2].devicePresent = true;
+
+	const Selection automatic = select( Preference::Auto, candidates, 3 );
+	CHECK( automatic.status == SelectionStatus::SelectedGpu );
+	CHECK( automatic.candidateIndex == 1 ); // observed Vulkan evidence beats CUDA
+	CHECK( select( Preference::Cuda, candidates, 3 ).candidateIndex == 0 );
+	CHECK( select( Preference::Vulkan, candidates, 3 ).candidateIndex == 1 );
+
+	// Auto has no duration input or five-minute threshold: a compatible GPU is
+	// eligible for short recordings exactly as it is for long recordings.
+	CHECK( automatic.status == SelectionStatus::SelectedGpu );
+
+	candidates[0].runtimePresent = false;
+	const Selection noCuda = select( Preference::Cuda, candidates, 3 );
+	CHECK( noCuda.status == SelectionStatus::RequestedBackendUnavailable );
+
+	candidates[1].engineAvailable = false;
+	const Selection fallback = select( Preference::Auto, candidates, 3 );
+	CHECK( fallback.status == SelectionStatus::SelectedDirectComputeFallback );
+	CHECK( fallback.candidateIndex == 2 );
+
+	// DirectCompute is never treated as a fallback backend for external engines.
+	candidates[2].engine = EngineFamily::WhisperCpp;
+	CHECK( !eligible( candidates[2] ) );
+	CHECK( select( Preference::Auto, candidates + 2, 1 ).status ==
+		SelectionStatus::NoCompatibleCandidate );
+
+	candidates[2].engine = EngineFamily::BuiltinWhisper;
+	candidates[2].modelCompatible = false;
+	CHECK( select( Preference::Auto, candidates + 2, 1 ).status ==
+		SelectionStatus::NoCompatibleCandidate );
+
+	// A quarantined candidate is rejected even if its historical score is high.
+	candidates[0].runtimePresent = true;
+	candidates[0].quarantined = true;
+	CHECK( !eligible( candidates[0] ) );
+	CHECK( select( Preference::Cuda, candidates, 1 ).status ==
+		SelectionStatus::RequestedBackendUnavailable );
+}
+
 int main()
 {
+	testAdaptiveAcceleratorPolicy();
 	testEngineExecutionCoordinator();
 	testEngineExecutionContext();
 	testHeadlessEngineExecutionEvents();
