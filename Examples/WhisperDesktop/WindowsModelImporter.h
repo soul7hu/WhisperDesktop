@@ -23,7 +23,7 @@ namespace WhisperDesktop::WindowsModelImporter {
  struct TemporaryFile{HANDLE value=INVALID_HANDLE_VALUE;std::wstring path;bool keep=false;~TemporaryFile(){if(value!=INVALID_HANDLE_VALUE)CloseHandle(value);if(!keep&&!path.empty())DeleteFileW(path.c_str());}};
  inline HRESULT lastError()noexcept{DWORD e=GetLastError();return HRESULT_FROM_WIN32(e==ERROR_SUCCESS?ERROR_GEN_FAILURE:e);}
  inline bool hasExtension(const std::wstring&p,const wchar_t*e)noexcept{auto at=p.find_last_of(L'.');return at!=std::wstring::npos&&CompareStringOrdinal(p.c_str()+at,-1,e,-1,TRUE)==CSTR_EQUAL;}
- inline HRESULT verifyFile(const std::wstring&path,std::string_view expected,ModelCatalogue::FileFormat expectedFormat,std::uint64_t&bytes,std::string*actualDigest=nullptr)noexcept{
+ inline HRESULT verifyFile(const std::wstring&path,std::string_view expected,ModelCatalogue::FileFormat expectedFormat,std::uint64_t&bytes,std::string*actualDigest=nullptr,const std::atomic<bool>*cancellation=nullptr)noexcept{
   bytes=0;if((expected.size()!=12&&expected.size()!=64)||!ModelCatalogue::isHex(expected,expected.size()))return E_INVALIDARG;
   const std::size_t slash=path.find_last_of(L'\\');if(slash==std::wstring::npos)return E_INVALIDARG;HANDLE directory=INVALID_HANDLE_VALUE;HRESULT directoryHr=WindowsModelStore::openManagedDirectory(path.substr(0,slash),directory);if(FAILED(directoryHr))return directoryHr;FileHandle directoryGuard(directory);
   HANDLE raw=INVALID_HANDLE_VALUE;HRESULT openHr=WindowsFileHash::openRegularFileForRead(path,raw);if(FAILED(openHr))return openHr;FileHandle f(raw);
@@ -31,7 +31,7 @@ namespace WhisperDesktop::WindowsModelImporter {
   std::uint32_t magic=0;DWORD read=0;if(!ReadFile(f.value,&magic,sizeof(magic),&read,nullptr))return lastError();if(read!=sizeof(magic))return HRESULT_FROM_WIN32(ERROR_BAD_FORMAT);
   bool bin=expectedFormat==ModelCatalogue::FileFormat::ClassicGgml;if((bin&&!hasExtension(path,L".bin"))||(!bin&&!hasExtension(path,L".gguf")))return HRESULT_FROM_WIN32(ERROR_BAD_FORMAT);
   ModelCatalogue::FileFormat actual{};if(LocalModelImportPolicy::inspect(bin?".bin":".gguf",magic,actual)!=LocalModelImportPolicy::Check::Accepted||actual!=expectedFormat)return HRESULT_FROM_WIN32(ERROR_BAD_FORMAT);
-  std::string digest;HRESULT hr=WindowsFileHash::sha256FileHandle(f.value,digest);if(FAILED(hr))return hr;if(actualDigest)*actualDigest=digest;return ModelCatalogue::equalsHexNoCase(expected,std::string_view(digest).substr(0,expected.size()))?S_OK:HRESULT_FROM_WIN32(ERROR_CRC);
+  std::string digest;HRESULT hr=WindowsFileHash::sha256FileHandle(f.value,digest,cancellation);if(FAILED(hr))return hr;if(actualDigest)*actualDigest=digest;return ModelCatalogue::equalsHexNoCase(expected,std::string_view(digest).substr(0,expected.size()))?S_OK:HRESULT_FROM_WIN32(ERROR_CRC);
  }
  inline HRESULT makeTemporaryFile(const std::wstring&dir,TemporaryFile&t){for(unsigned i=0;i<8;++i){GUID id{};HRESULT hr=CoCreateGuid(&id);if(FAILED(hr))return hr;wchar_t text[40]{};if(!StringFromGUID2(id,text,static_cast<int>(_countof(text))))return HRESULT_FROM_WIN32(ERROR_GEN_FAILURE);
   t.path=dir;if(!t.path.empty()&&t.path.back()!=L'\\')t.path.push_back(L'\\');t.path+=L"local-import-";t.path+=text;t.path+=L".part";

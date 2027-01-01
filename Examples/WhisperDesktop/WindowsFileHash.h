@@ -53,7 +53,8 @@ namespace WhisperDesktop::WindowsFileHash
 		return S_OK;
 	}
 
-	inline HRESULT sha256FileHandle( HANDLE file, std::string& result ) noexcept
+	inline HRESULT sha256FileHandle( HANDLE file, std::string& result,
+		const std::atomic<bool>* cancellation = nullptr ) noexcept
 	{
 		result.clear();
 		if( file == nullptr || file == INVALID_HANDLE_VALUE ) return E_HANDLE;
@@ -98,6 +99,8 @@ namespace WhisperDesktop::WindowsFileHash
 			std::vector<UCHAR> buffer( 1u << 20 );
 			for( ;; )
 			{
+				if( cancellation != nullptr && cancellation->load( std::memory_order_acquire ) )
+					return HRESULT_FROM_WIN32( ERROR_CANCELLED );
 				DWORD read = 0;
 				if( !ReadFile( file, buffer.data(), static_cast<DWORD>( buffer.size() ), &read, nullptr ) )
 					return HRESULT_FROM_WIN32( GetLastError() );

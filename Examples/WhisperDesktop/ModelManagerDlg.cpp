@@ -308,7 +308,8 @@ void ModelManagerDlg::updateControls()
 	importButton.EnableWindow( !busy );
 	useButton.EnableWindow( canUseOrRemove );
 	removeButton.EnableWindow( canUseOrRemove && !isActiveModelPath( path ) );
-	const bool canCancelImport = busy && (task == Task::Import || task == Task::Update);
+	const bool canCancelImport = busy && (task == Task::Import || task == Task::Update ||
+		task == Task::VerifyCatalogue || task == Task::VerifyLocal);
 	cancelOperationButton.ShowWindow( canCancelImport ? SW_SHOW : SW_HIDE );
 	cancelOperationButton.EnableWindow(
 		canCancelImport && !cancellationFlag.load( std::memory_order_acquire ) );
@@ -621,12 +622,12 @@ void __stdcall ModelManagerDlg::poolCallback() noexcept
 			const Record* record = WhisperDesktop::ModelCatalogue::findById( taskModelId );
 			verificationResult = record
 				? WhisperDesktop::WindowsModelStore::verifyFile(
-					*record, verificationPath, verifiedBytes, verification )
+					*record, verificationPath, verifiedBytes, verification, &cancellationFlag )
 				: E_INVALIDARG;
 		}
 		else if( task == Task::VerifyLocal )
 			localVerificationResult = WhisperDesktop::WindowsModelImporter::verifyFile(
-				verificationPath, localVerificationDigest, localVerificationFormat, verifiedBytes, &localVerificationActualDigest );
+				verificationPath, localVerificationDigest, localVerificationFormat, verifiedBytes, &localVerificationActualDigest, &cancellationFlag );
 		else
 			verificationResult = E_UNEXPECTED;
 	}

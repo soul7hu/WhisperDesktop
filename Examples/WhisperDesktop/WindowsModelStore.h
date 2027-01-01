@@ -101,7 +101,8 @@ namespace WhisperDesktop::WindowsModelStore
 
 	inline HRESULT verifyFile( const ModelCatalogue::Record& record,
 		const std::wstring& path, std::uint64_t& bytes,
-		ModelCatalogue::Verification& verification ) noexcept
+		ModelCatalogue::Verification& verification,
+		const std::atomic<bool>* cancellation = nullptr ) noexcept
 	{
 		bytes = 0;
 		verification = ModelCatalogue::Verification::InvalidCatalogueEntry;
@@ -145,7 +146,7 @@ namespace WhisperDesktop::WindowsModelStore
 			return HRESULT_FROM_WIN32( ERROR_BAD_FORMAT );
 		}
 		std::string digest;
-		const HRESULT hashHr = WindowsFileHash::sha256FileHandle( file, digest );
+		const HRESULT hashHr = WindowsFileHash::sha256FileHandle( file, digest, cancellation );
 		if( FAILED( hashHr ) ) return hashHr;
 		verification = ModelCatalogue::verifyCatalogueFile( record, bytes, magic, digest );
 		if( verification != ModelCatalogue::Verification::Verified )
