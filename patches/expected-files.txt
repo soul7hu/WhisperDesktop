@@ -241,3 +241,14 @@ tools/check-upstreams.ps1
 tools/update-crispasr.ps1
 tools/update-engine-pins.ps1
 Examples/main/params.cpp
+ComputeShaders/copyConvert.hlsl
+Examples/WhisperDesktop/Utils/DebugConsole.cpp
+Whisper/D3D/downloadBuffer.cpp
+Whisper/D3D/listGPUs.cpp
+Whisper/MF/AudioBuffer.cpp
+Whisper/MF/loadAudioFile.cpp
+Whisper/ML/Reshaper.cpp
+Whisper/ML/mlUtils.cpp
+Whisper/Utils/GpuProfiler.cpp
+Whisper/Utils/GpuProfiler.h
+Whisper/Whisper/Languages.cpp
