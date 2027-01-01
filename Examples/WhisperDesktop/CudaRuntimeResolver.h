@@ -1267,26 +1267,26 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 	inline bool probeDriver( Result& result, const FileVersion& minimumRuntime,
 		const std::vector<std::pair<int, int>>& cudaArchitectures )
 	{
-		struct DriverModule
-		{
-			HMODULE value = nullptr;
-			~DriverModule() { if( value != nullptr ) FreeLibrary( value ); }
-		} driver;
-		driver.value = loadDriverLibrary();
-		if( driver.value == nullptr )
+		// Keep nvcuda.dll loaded for the lifetime of the desktop process. The
+		// CUDA Driver API may create driver-owned worker threads and process-wide
+		// state during cuInit; unloading the module after a readiness probe can
+		// race those threads. Windows reclaims this single module reference at exit.
+		static HMODULE processDriver = loadDriverLibrary();
+		const HMODULE driver = processDriver;
+		if( driver == nullptr )
 		{
 			result.reason = L"The NVIDIA display driver DLL nvcuda.dll was not found in Windows System32.";
 			return false;
 		}
-		const auto init = reinterpret_cast<CuInitFn>( GetProcAddress( driver.value, "cuInit" ) );
-		const auto count = reinterpret_cast<CuCountFn>( GetProcAddress( driver.value, "cuDeviceGetCount" ) );
-		const auto version = reinterpret_cast<CuVersionFn>( GetProcAddress( driver.value, "cuDriverGetVersion" ) );
-		const auto name = reinterpret_cast<CuNameFn>( GetProcAddress( driver.value, "cuDeviceGetName" ) );
-		const auto capability = reinterpret_cast<CuCapabilityFn>( GetProcAddress( driver.value, "cuDeviceComputeCapability" ) );
-		auto getUuid = reinterpret_cast<CuUuidFn>( GetProcAddress( driver.value, "cuDeviceGetUuid_v2" ) );
+		const auto init = reinterpret_cast<CuInitFn>( GetProcAddress( driver, "cuInit" ) );
+		const auto count = reinterpret_cast<CuCountFn>( GetProcAddress( driver, "cuDeviceGetCount" ) );
+		const auto version = reinterpret_cast<CuVersionFn>( GetProcAddress( driver, "cuDriverGetVersion" ) );
+		const auto name = reinterpret_cast<CuNameFn>( GetProcAddress( driver, "cuDeviceGetName" ) );
+		const auto capability = reinterpret_cast<CuCapabilityFn>( GetProcAddress( driver, "cuDeviceComputeCapability" ) );
+		auto getUuid = reinterpret_cast<CuUuidFn>( GetProcAddress( driver, "cuDeviceGetUuid_v2" ) );
 		if( getUuid == nullptr )
-			getUuid = reinterpret_cast<CuUuidFn>( GetProcAddress( driver.value, "cuDeviceGetUuid" ) );
-		const auto getPciBusId = reinterpret_cast<CuPciBusIdFn>( GetProcAddress( driver.value, "cuDeviceGetPCIBusId" ) );
+			getUuid = reinterpret_cast<CuUuidFn>( GetProcAddress( driver, "cuDeviceGetUuid" ) );
+		const auto getPciBusId = reinterpret_cast<CuPciBusIdFn>( GetProcAddress( driver, "cuDeviceGetPCIBusId" ) );
 		if( init == nullptr || count == nullptr || version == nullptr ||
 			name == nullptr || capability == nullptr )
 		{
