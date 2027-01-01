@@ -516,6 +516,75 @@ namespace
 		}
 		CHECK( readFile( finalPath, content ) && content == "new transcript" );
 
+		const std::wstring appendPath = temp.file( L"append-transaction.srt" );
+		CHECK( writeFile( appendPath, "old transcript" ) );
+		{
+			WhisperDesktop::OutputTransaction append;
+			bool destinationExisted = false;
+			CHECK( SUCCEEDED( append.beginAppend( appendPath, destinationExisted ) ) );
+			CHECK( destinationExisted );
+			ULONGLONG size = 0;
+			CHECK( SUCCEEDED( append.file().GetSize( size ) ) && size == 14 );
+			CHECK( SUCCEEDED( append.file().Write( " + captured", 11 ) ) );
+			CHECK( SUCCEEDED( append.publishTranscript( destinationExisted ) ) );
+		}
+		CHECK( readFile( appendPath, content ) && content == "old transcript + captured" );
+
+		// Appending to a UTF-8 file must retain its original BOM and never add a
+		// second one. A zero-length existing file receives exactly one BOM.
+		const std::string utf8Bom( "\xEF\xBB\xBF", 3 );
+		const std::wstring bomAppendPath = temp.file( L"append-utf8-bom.srt" );
+		CHECK( writeFile( bomAppendPath, utf8Bom + "previous" ) );
+		{
+			WhisperDesktop::OutputTransaction append;
+			bool destinationExisted = false;
+			CHECK( SUCCEEDED( append.beginAppend( bomAppendPath, destinationExisted ) ) );
+			CHECK( destinationExisted );
+			ULONGLONG size = 0;
+			CHECK( SUCCEEDED( append.file().GetSize( size ) ) && size == 11 );
+			CHECK( SUCCEEDED( append.file().Write( " + next", 7 ) ) );
+			CHECK( SUCCEEDED( append.publishTranscript( destinationExisted ) ) );
+		}
+		CHECK( readFile( bomAppendPath, content ) && content == utf8Bom + "previous + next" );
+
+		const std::wstring emptyAppendPath = temp.file( L"append-empty-utf8-bom.srt" );
+		CHECK( writeFile( emptyAppendPath, "" ) );
+		{
+			WhisperDesktop::OutputTransaction append;
+			bool destinationExisted = false;
+			CHECK( SUCCEEDED( append.beginAppend( emptyAppendPath, destinationExisted ) ) );
+			CHECK( destinationExisted );
+			ULONGLONG size = 1;
+			CHECK( SUCCEEDED( append.file().GetSize( size ) ) && size == 0 );
+			CHECK( SUCCEEDED( append.file().Write( utf8Bom.data(), static_cast<DWORD>( utf8Bom.size() ) ) ) );
+			CHECK( SUCCEEDED( append.file().Write( "captured", 8 ) ) );
+			CHECK( SUCCEEDED( append.publishTranscript( destinationExisted ) ) );
+		}
+		CHECK( readFile( emptyAppendPath, content ) && content == utf8Bom + "captured" );
+
+		const std::wstring cancelledAppendPath = temp.file( L"append-cancelled.srt" );
+		CHECK( writeFile( cancelledAppendPath, "preserve this transcript" ) );
+		{
+			WhisperDesktop::OutputTransaction append;
+			bool destinationExisted = false;
+			CHECK( SUCCEEDED( append.beginAppend( cancelledAppendPath, destinationExisted ) ) );
+			CHECK( destinationExisted );
+			CHECK( SUCCEEDED( append.file().Write( " partial capture", 16 ) ) );
+		}
+		CHECK( readFile( cancelledAppendPath, content ) && content == "preserve this transcript" );
+
+		const std::wstring appendRacePath = temp.file( L"append-created-during-capture.srt" );
+		{
+			WhisperDesktop::OutputTransaction append;
+			bool destinationExisted = true;
+			CHECK( SUCCEEDED( append.beginAppend( appendRacePath, destinationExisted ) ) );
+			CHECK( !destinationExisted );
+			CHECK( SUCCEEDED( append.file().Write( "capture output", 14 ) ) );
+			CHECK( writeFile( appendRacePath, "external output" ) );
+			CHECK( FAILED( append.publishTranscript( destinationExisted ) ) );
+		}
+		CHECK( readFile( appendRacePath, content ) && content == "external output" );
+
 	// A no-replace transaction must preserve a sidecar when no new report was staged.
 	const std::wstring noReportPath = temp.file( L"audit-no-report.srt" );
 	const std::wstring noReportSidecar = noReportPath + L".audit.txt";

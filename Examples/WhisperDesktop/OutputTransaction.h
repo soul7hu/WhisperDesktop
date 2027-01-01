@@ -30,6 +30,34 @@ namespace WhisperDesktop
 			}
 			return HRESULT_FROM_WIN32( ERROR_FILE_EXISTS );
 		}
+			// Start an append transaction by copying the existing destination into
+			// the private staging file. The caller publishes with replaceExisting
+			// set to destinationExisted, so a file created during capture is never
+			// overwritten when the destination was initially absent.
+			HRESULT beginAppend( const std::wstring& finalPath, bool& destinationExisted ) noexcept
+			{
+				destinationExisted = false;
+				HRESULT hr = begin( finalPath );
+				if( FAILED( hr ) ) return hr;
+				file_.Close();
+				const DWORD attributes = GetFileAttributesW( finalPath_.c_str() );
+				if( attributes != INVALID_FILE_ATTRIBUTES )
+				{
+					if( attributes & FILE_ATTRIBUTE_DIRECTORY ) return HRESULT_FROM_WIN32( ERROR_ACCESS_DENIED );
+					destinationExisted = true;
+					if( !CopyFileW( finalPath_.c_str(), stagingPath_.c_str(), FALSE ) )
+						return HRESULT_FROM_WIN32( GetLastError() );
+				}
+				else
+				{
+					const DWORD error = GetLastError();
+					if( error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND )
+						return HRESULT_FROM_WIN32( error );
+				}
+				hr = file_.Create( stagingPath_.c_str(), GENERIC_WRITE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL );
+				if( FAILED( hr ) ) return hr;
+				return file_.Seek( 0, SEEK_END );
+			}
 		CAtlFile& file() noexcept { return file_; }
 		const std::wstring& stagingPath() const noexcept { return stagingPath_; }
 		HRESULT publishTranscript( bool replaceExisting ) noexcept
