@@ -31,7 +31,7 @@ namespace WhisperDesktop { namespace AdaptiveAccelerator
 		std::uint32_t successfulRuns = 0;
 		double meanRealTimeFactor = 0.0;
 		double meanInitializationSeconds = 0.0;
-		double memoryHeadroom = 1.0; // 0..1, measured only when available
+		double memoryHeadroom = 0.5; // 0..1; neutral until measured
 	};
 
 	struct Selection
@@ -65,7 +65,7 @@ namespace WhisperDesktop { namespace AdaptiveAccelerator
 		const double successes = static_cast<double>(
 			std::min( candidate.successfulRuns, candidate.sampleCount ) );
 		// Laplace smoothing prevents one run from creating absolute confidence.
-		const double reliability = ( successes + 2.0 ) / ( samples + 2.0 );
+		const double reliability = ( successes + 1.0 ) / ( samples + 2.0 );
 		const double performance = candidate.sampleCount == 0 ||
 			candidate.meanRealTimeFactor <= 0.0 ? 0.5 :
 			1.0 / ( 1.0 + candidate.meanRealTimeFactor );
