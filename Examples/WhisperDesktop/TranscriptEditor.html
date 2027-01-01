@@ -476,7 +476,7 @@ let undoStack=[],redoStack=[];
 let lastSavedSerialized=null,pendingSaveSerialized=null,lastTypeSnapAt=0,lastTypeField=-1,gtConsentOnline=false;
 let lastCopyPath=null,cueAudio=null,cueAudioSrc="",cueStopAt=0;
 let aiPending=null; // {mode:'polish'|'terms', indexes:[...]}
-let glossaryDirty=false,glossaryLoaded=false,glossarySaveTimer=null;
+let glossaryDirty=false,glossaryLoaded=false,glossarySavePending=false,glossaryPendingValue='',glossarySaveTimer=null;
 let gtStop=false,gtRunning=false;
 let silentPoints=[]; // ms timestamps of quiet moments in the source audio (optional, from the host)
 let terminologyRows=[]; // {current,replacement,occurrences,matchType,audioStatus}
@@ -657,8 +657,10 @@ function flushGlossarySave(){
  if(glossarySaveTimer){clearTimeout(glossarySaveTimer);glossarySaveTimer=0}
  if(!glossaryDirty)return;
  if(!glossaryLoaded){glossaryHint.textContent="Glossary was not read successfully; automatic saving is disabled to protect the existing file.";return}
- if(!bridgePost("GLOSSARY_SAVE\n"+glossaryField.value)){glossaryHint.textContent="Glossary kept for this session only (native connection unavailable).";return}
- glossaryDirty=false;glossaryHint.textContent="Glossary saved on this PC.";
+ if(glossarySavePending)return;
+ glossaryPendingValue=glossaryField.value;glossarySavePending=true;
+ if(!bridgePost("GLOSSARY_SAVE\n"+glossaryPendingValue)){glossarySavePending=false;glossaryHint.textContent="Glossary kept for this session only (native connection unavailable).";return}
+ glossaryHint.textContent="Saving glossary...";
 }
 function scheduleGlossarySave(){
  if(glossarySaveTimer)clearTimeout(glossarySaveTimer);
@@ -962,6 +964,19 @@ function receive(m){
  if(m==="GLOSSARY_ERROR"){
   glossaryLoaded=false;glossaryField.disabled=true;
   glossaryHint.textContent="The saved glossary could not be read. It is protected from automatic overwrite.";
+  return;
+ }
+ if(m==="GLOSSARY_SAVE_OK"){
+  if(glossarySavePending){
+   glossarySavePending=false;
+   if(glossaryField.value===glossaryPendingValue){glossaryDirty=false;glossaryHint.textContent="Glossary saved on this PC."}
+   else scheduleGlossarySave();
+  }
+  return;
+ }
+ if(m==="GLOSSARY_SAVE_ERROR"){
+  glossarySavePending=false;glossaryDirty=true;
+  glossaryHint.textContent="Glossary could not be saved. Your edits are still in this session.";
   return;
  }
  if(m.startsWith("STATUS\n")){notice=m.slice(7);savedOnce=true;document.getElementById("cancel").textContent="Close";if(pendingSaveSerialized!==null){lastSavedSerialized=pendingSaveSerialized;pendingSaveSerialized=null}if(notice.startsWith("Saved copy: "))lastCopyPath=notice.slice(12);else if(notice.startsWith("Saved refined copy: "))lastCopyPath=notice.slice(20);updateStatus();return}

@@ -192,14 +192,15 @@ namespace
         return result;
     }
 
-    bool WriteAtomicReplace(const std::wstring& destination, const std::string& bytes); // defined below
+    bool WriteAtomicReplaceWithBackup(const std::wstring& destination, const std::string& bytes); // defined below
 
-    void WriteGlossaryText(const std::wstring& text)
+    bool WriteGlossaryText(const std::wstring& text)
     {
         const std::wstring path = GlossaryPath();
-        if (path.empty()) return;
-        // Atomic temp-sibling replace: a crash mid-write must not empty the glossary (audit F31).
-        WriteAtomicReplace(path, ToUtf8(text));
+        if (path.empty()) return false;
+        const std::string utf8 = ToUtf8(text);
+        if (!text.empty() && utf8.empty()) return false;
+        return WriteAtomicReplaceWithBackup(path, utf8);
     }
 
     bool WriteTempSibling(const std::wstring& destination, const std::string& bytes, std::wstring& tempPath)
@@ -228,6 +229,37 @@ namespace
         std::wstring temp;
         if (!WriteTempSibling(destination, bytes, temp)) return false;
         if (MoveFileExW(temp.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            return true;
+        DeleteFileW(temp.c_str());
+        return false;
+    }
+
+    bool WriteAtomicReplaceWithBackup(const std::wstring& destination, const std::string& bytes)
+    {
+        std::wstring temp;
+        if (!WriteTempSibling(destination, bytes, temp)) return false;
+        const DWORD attributes = GetFileAttributesW(destination.c_str());
+        if (attributes != INVALID_FILE_ATTRIBUTES)
+        {
+            if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+            {
+                DeleteFileW(temp.c_str());
+                return false;
+            }
+            const std::wstring backup = destination + L".bak";
+            if (ReplaceFileW(destination.c_str(), temp.c_str(), backup.c_str(),
+                REPLACEFILE_WRITE_THROUGH, nullptr, nullptr))
+                return true;
+            DeleteFileW(temp.c_str());
+            return false;
+        }
+        const DWORD error = GetLastError();
+        if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
+        {
+            DeleteFileW(temp.c_str());
+            return false;
+        }
+        if (MoveFileExW(temp.c_str(), destination.c_str(), MOVEFILE_WRITE_THROUGH))
             return true;
         DeleteFileW(temp.c_str());
         return false;
@@ -431,7 +463,12 @@ namespace
                                                 std::wstring msg(raw); CoTaskMemFree(raw);
                                                 if (msg.rfind(L"SAVE_STRUCTURE\n",0)==0) PostText(cur,WM_TRANSCRIPT_SAVE_STRUCTURE,msg.substr(15));
                                                 else if (msg.rfind(L"SAVE\n",0)==0) PostText(cur,WM_TRANSCRIPT_SAVE,msg.substr(5));
-                                                else if (msg.rfind(L"GLOSSARY_SAVE\n",0)==0) WriteGlossaryText(msg.substr(14));
+                                                else if (msg.rfind(L"GLOSSARY_SAVE\n",0)==0)
+                                                {
+                                                    const bool saved = WriteGlossaryText(msg.substr(14));
+                                                    if (cur->webView)
+                                                        cur->webView->PostWebMessageAsString(saved ? L"GLOSSARY_SAVE_OK" : L"GLOSSARY_SAVE_ERROR");
+                                                }
                                                 else if (msg==L"GLOSSARY_REQUEST")
                                                 {
                                                     bool readOk = false;
