@@ -2461,7 +2461,7 @@ jobs:
           Write-Host "Applied and verified Patch 164: $($patch164Paths.Count) paths; audit fixes are present in the replayed source."
 
           # Patch 165 adds the portable adaptive accelerator policy and its tests.
-          # Its test include is anchored to the stable OutputPath include in the replay base.
+          # The test-only include is placed with the appended policy test, avoiding assumptions about replay-base header ordering.
           Apply-Patch 'patches/165-adaptive-accelerator-policy.patch'
           # Patch 166 removes the obsolete five-minute Auto accelerator cutoff.
           Apply-Patch 'patches/166-remove-auto-duration-cutoff.patch'
@@ -2505,7 +2505,7 @@ jobs:
           $transcribeChoices = @([regex]::Matches($transcribeUi, 'engineSelector\.AddString\(\s*L"([^"]+)"\s*\)') | ForEach-Object { $_.Groups[1].Value })
           $expectedTranscribeChoices = @(
             'Built-in Whisper',
-            'Auto Vulkan (files over 5 minutes)',
+            'Auto (use Vulkan when eligible)',
             'Vulkan (auto by model)',
             'CUDA (auto by model)'
           )
