@@ -1745,11 +1745,27 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 					DWORD attributes = GetFileAttributesW( stageRoot.c_str() );
 					if( attributes == INVALID_FILE_ATTRIBUTES )
 					{
-						if( !CreateDirectoryW( stageRoot.c_str(), nullptr ) )
+						DWORD error = GetLastError();
+						if( error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND )
+							return HRESULT_FROM_WIN32( error );
+						if( CreateDirectoryW( stageRoot.c_str(), nullptr ) )
+						{
+							SetFileAttributesW( stageRoot.c_str(), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_DIRECTORY );
+							attributes = GetFileAttributesW( stageRoot.c_str() );
+						}
+						else
+						{
+							error = GetLastError();
+							// Another process may have created the shared root after our
+							// initial lookup. Accept that race only after re-validating it.
+							if( error != ERROR_ALREADY_EXISTS && error != ERROR_FILE_EXISTS )
+								return HRESULT_FROM_WIN32( error );
+							attributes = GetFileAttributesW( stageRoot.c_str() );
+						}
+						if( attributes == INVALID_FILE_ATTRIBUTES )
 							return HRESULT_FROM_WIN32( GetLastError() );
-						SetFileAttributesW( stageRoot.c_str(), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_DIRECTORY );
 					}
-					else if( ( attributes & FILE_ATTRIBUTE_DIRECTORY ) == 0 ||
+					if( ( attributes & FILE_ATTRIBUTE_DIRECTORY ) == 0 ||
 						( attributes & FILE_ATTRIBUTE_REPARSE_POINT ) != 0 )
 						return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
 					const std::wstring stageDirectory = join( stageRoot, nonce );
@@ -1798,10 +1814,10 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 				FindClose( find );
 			}
 			RemoveDirectoryW( directory.c_str() );
-			const std::wstring root = parentDirectory( directory );
-			// Succeeds only when no other job is using the root (it lives in
-			// %TEMP% now, so an empty leftover is harmless to remove).
-			RemoveDirectoryW( root.c_str() );
+			// Keep the shared staging root persistent. Removing it here races
+			// another process between its root check and creation of its GUID
+			// child directory (ERROR_PATH_NOT_FOUND). Only this call's private
+			// child is removed; an empty hidden root under %TEMP% is harmless.
 		}
 		stagedDirectories.clear();
 	}

@@ -1669,6 +1669,45 @@ void testWavChunk( const TempDirectory& temp )
 		CHECK( writeFile( stageSource, "runtime fixture" ) );
 		CudaRuntimeResolver::Result stageRuntime;
 		stageRuntime.runtimeFiles.push_back( stageSource );
+
+		// Several jobs/processes may stage CUDA dependencies concurrently. Each
+		// call must get a private child directory while sharing the persistent root.
+		constexpr unsigned stagingWorkerCount = 8;
+		std::atomic<unsigned> stagingWorkersReady{ 0 };
+		std::atomic<bool> beginConcurrentStaging{ false };
+		std::vector<HRESULT> concurrentResults( stagingWorkerCount, E_FAIL );
+		std::vector<std::wstring> concurrentPaths( stagingWorkerCount );
+		std::vector<std::vector<std::wstring>> concurrentDirectories( stagingWorkerCount );
+		std::vector<std::thread> stagingWorkers;
+		for( unsigned i = 0; i < stagingWorkerCount; ++i )
+		{
+			stagingWorkers.emplace_back( [&, i]()
+			{
+				stagingWorkersReady.fetch_add( 1, std::memory_order_release );
+				while( !beginConcurrentStaging.load( std::memory_order_acquire ) )
+					std::this_thread::yield();
+				concurrentResults[i] = CudaRuntimeResolver::stageSelectiveDependencies(
+					stageRuntime, concurrentPaths[i], concurrentDirectories[i] );
+			} );
+		}
+		while( stagingWorkersReady.load( std::memory_order_acquire ) != stagingWorkerCount )
+			std::this_thread::yield();
+		beginConcurrentStaging.store( true, std::memory_order_release );
+		for( auto& worker : stagingWorkers ) worker.join();
+		for( unsigned i = 0; i < stagingWorkerCount; ++i )
+		{
+			CHECK( SUCCEEDED( concurrentResults[i] ) );
+			CHECK( !concurrentPaths[i].empty() );
+			CHECK( concurrentDirectories[i].size() == 1 );
+			if( concurrentDirectories[i].size() == 1 )
+				CHECK( PathFileExistsW( ( concurrentDirectories[i][0] + L"\\cudart64_12.dll" ).c_str() ) );
+			for( unsigned j = i + 1; j < stagingWorkerCount; ++j )
+				if( concurrentDirectories[i].size() == 1 && concurrentDirectories[j].size() == 1 )
+					CHECK( concurrentDirectories[i][0] != concurrentDirectories[j][0] );
+		}
+		for( auto& directories : concurrentDirectories )
+			CudaRuntimeResolver::cleanupSelectiveDependencies( directories );
+
 		std::wstring stagedPath;
 		std::vector<std::wstring> stagedDirectories;
 		CHECK( SUCCEEDED( CudaRuntimeResolver::stageSelectiveDependencies(
