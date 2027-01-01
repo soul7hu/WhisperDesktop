@@ -1201,6 +1201,54 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		return error == ERROR_NO_MORE_FILES;
 	}
 
+	// probeDriver() loads the NVIDIA driver DLL in-process and calls its
+	// Driver API. Those are foreign-code entry points: a faulting driver
+	// install must degrade to "no usable device" instead of killing the
+	// desktop process with an unhandled access violation, so every call
+	// goes through these SEH-guarded wrappers (plain calls on non-MSVC
+	// toolchains, where the header is only parsed by portable tests).
+	using CuInitFn = int( __stdcall* )( unsigned int );
+	using CuCountFn = int( __stdcall* )( int* );
+	using CuVersionFn = int( __stdcall* )( int* );
+	using CuNameFn = int( __stdcall* )( char*, int, int );
+	using CuCapabilityFn = int( __stdcall* )( int*, int*, int );
+	struct DriverUuidBytes { unsigned char bytes[ 16 ]{}; };
+	using CuUuidFn = int( __stdcall* )( DriverUuidBytes*, int );
+	using CuPciBusIdFn = int( __stdcall* )( char*, int, int );
+
+	inline HMODULE loadDriverLibrary() noexcept
+	{
+#if defined( _MSC_VER )
+		__try
+		{
+			return LoadLibraryExW( L"nvcuda.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32 );
+		}
+		__except( EXCEPTION_EXECUTE_HANDLER )
+		{
+			return nullptr;
+		}
+#else
+		return LoadLibraryExW( L"nvcuda.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32 );
+#endif
+	}
+
+	template <typename Function, typename... Arguments>
+	inline int callDriverApi( Function function, Arguments... arguments ) noexcept
+	{
+#if defined( _MSC_VER )
+		__try
+		{
+			return function( arguments... );
+		}
+		__except( EXCEPTION_EXECUTE_HANDLER )
+		{
+			return -1;
+		}
+#else
+		return function( arguments... );
+#endif
+	}
+
 	inline bool probeDriver( Result& result, const FileVersion& minimumRuntime,
 		const std::vector<std::pair<int, int>>& cudaArchitectures )
 	{
@@ -1209,29 +1257,21 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			HMODULE value = nullptr;
 			~DriverModule() { if( value != nullptr ) FreeLibrary( value ); }
 		} driver;
-		driver.value = LoadLibraryExW( L"nvcuda.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32 );
+		driver.value = loadDriverLibrary();
 		if( driver.value == nullptr )
 		{
 			result.reason = L"The NVIDIA display driver DLL nvcuda.dll was not found in Windows System32.";
 			return false;
 		}
-		using CuInit = int ( __stdcall* )( unsigned int );
-		using CuCount = int ( __stdcall* )( int* );
-		using CuVersion = int ( __stdcall* )( int* );
-		using CuName = int ( __stdcall* )( char*, int, int );
-		using CuCapability = int ( __stdcall* )( int*, int*, int );
-		struct DriverUuid { unsigned char bytes[16]{}; };
-		using CuGetUuid = int ( __stdcall* )( DriverUuid*, int );
-		using CuGetPciBusId = int ( __stdcall* )( char*, int, int );
-		const auto init = reinterpret_cast<CuInit>( GetProcAddress( driver.value, "cuInit" ) );
-		const auto count = reinterpret_cast<CuCount>( GetProcAddress( driver.value, "cuDeviceGetCount" ) );
-		const auto version = reinterpret_cast<CuVersion>( GetProcAddress( driver.value, "cuDriverGetVersion" ) );
-		const auto name = reinterpret_cast<CuName>( GetProcAddress( driver.value, "cuDeviceGetName" ) );
-		const auto capability = reinterpret_cast<CuCapability>( GetProcAddress( driver.value, "cuDeviceComputeCapability" ) );
-		auto getUuid = reinterpret_cast<CuGetUuid>( GetProcAddress( driver.value, "cuDeviceGetUuid_v2" ) );
+		const auto init = reinterpret_cast<CuInitFn>( GetProcAddress( driver.value, "cuInit" ) );
+		const auto count = reinterpret_cast<CuCountFn>( GetProcAddress( driver.value, "cuDeviceGetCount" ) );
+		const auto version = reinterpret_cast<CuVersionFn>( GetProcAddress( driver.value, "cuDriverGetVersion" ) );
+		const auto name = reinterpret_cast<CuNameFn>( GetProcAddress( driver.value, "cuDeviceGetName" ) );
+		const auto capability = reinterpret_cast<CuCapabilityFn>( GetProcAddress( driver.value, "cuDeviceComputeCapability" ) );
+		auto getUuid = reinterpret_cast<CuUuidFn>( GetProcAddress( driver.value, "cuDeviceGetUuid_v2" ) );
 		if( getUuid == nullptr )
-			getUuid = reinterpret_cast<CuGetUuid>( GetProcAddress( driver.value, "cuDeviceGetUuid" ) );
-		const auto getPciBusId = reinterpret_cast<CuGetPciBusId>( GetProcAddress( driver.value, "cuDeviceGetPCIBusId" ) );
+			getUuid = reinterpret_cast<CuUuidFn>( GetProcAddress( driver.value, "cuDeviceGetUuid" ) );
+		const auto getPciBusId = reinterpret_cast<CuPciBusIdFn>( GetProcAddress( driver.value, "cuDeviceGetPCIBusId" ) );
 		if( init == nullptr || count == nullptr || version == nullptr ||
 			name == nullptr || capability == nullptr )
 		{
@@ -1244,8 +1284,8 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			return false;
 		}
 		int driverVersion = 0, deviceCount = 0;
-		if( init( 0 ) != 0 || version( &driverVersion ) != 0 ||
-			count( &deviceCount ) != 0 || deviceCount <= 0 || deviceCount > 64 )
+		if( callDriverApi( init, 0u ) != 0 || callDriverApi( version, &driverVersion ) != 0 ||
+			callDriverApi( count, &deviceCount ) != 0 || deviceCount <= 0 || deviceCount > 64 )
 		{
 			result.reason = L"The NVIDIA driver could not initialize or enumerate a bounded CUDA device list.";
 			return false;
@@ -1265,9 +1305,9 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			Device device;
 			device.index = i;
 			char deviceName[ 256 ]{};
-			if( name( deviceName, static_cast<int>( sizeof( deviceName ) ), i ) != 0 ||
+			if( callDriverApi( name, deviceName, static_cast<int>( sizeof( deviceName ) ), i ) != 0 ||
 				deviceName[0] == '\0' ||
-				capability( &device.computeMajor, &device.computeMinor, i ) != 0 ||
+				callDriverApi( capability, &device.computeMajor, &device.computeMinor, i ) != 0 ||
 				device.computeMajor <= 0 || device.computeMinor < 0 )
 			{
 				result.devices.clear();
@@ -1276,8 +1316,8 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			}
 			device.name.assign( deviceName, deviceName + strlen( deviceName ) );
 			{
-				DriverUuid uuid{};
-				if( getUuid( &uuid, i ) != 0 )
+				DriverUuidBytes uuid{};
+				if( callDriverApi( getUuid, &uuid, i ) != 0 )
 			{
 					result.devices.clear();
 					result.reason = L"The NVIDIA driver failed to return a stable UUID for every CUDA device.";
@@ -1302,7 +1342,7 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			if( getPciBusId != nullptr )
 			{
 				char pciBusId[64]{};
-				if( getPciBusId( pciBusId, static_cast<int>( sizeof( pciBusId ) ), i ) == 0 )
+				if( callDriverApi( getPciBusId, pciBusId, static_cast<int>( sizeof( pciBusId ) ), i ) == 0 )
 					device.pciBusId = pciBusId;
 			}
 			result.devices.push_back( std::move( device ) );

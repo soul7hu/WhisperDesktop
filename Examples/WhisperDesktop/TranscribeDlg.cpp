@@ -264,8 +264,9 @@ namespace
 	// Shell folder UI does not work from an MTA thread: SHBrowseForFolder with
 	// BIF_NEWDIALOGSTYLE fails/hangs and IFileOpenDialog::Show(owner) can hang
 	// without ever appearing (the "Not Responding" CUDA Options dialog). Run
-	// the picker on a dedicated STA thread instead and join it before reading
-	// the result; the picker is modal to its owner on that thread.
+	// the picker through runModalDialogOnStaThread: the dialog owner window
+	// lives on the picker thread and this thread keeps pumping messages
+	// while the modal dialog runs, instead of blocking in join().
 	static bool browseForFolder( HWND owner, LPCTSTR title, const CString& currentPath, CString& result )
 	{
 		result.Empty();
@@ -273,79 +274,61 @@ namespace
 		const std::wstring currentText( currentPath.GetString(),
 			static_cast<std::size_t>( currentPath.GetLength() ) );
 		std::wstring picked;
-		try
+		runModalDialogOnStaThread( owner, [&]( HWND dialogOwner ) noexcept
 		{
-			std::thread picker( [&]() noexcept
+			try
 			{
-				bool initialized = false;
-				try
+				bool dialogCreated = false;
+				CComPtr<IFileOpenDialog> dialog;
+				if( SUCCEEDED( dialog.CoCreateInstance( CLSID_FileOpenDialog ) ) &&
+					dialog != nullptr )
 				{
-					const HRESULT coInit = CoInitializeEx( nullptr,
-						COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE );
-					if( FAILED( coInit ) )
-						return;
-					initialized = true;
+					dialogCreated = true;
+					DWORD options = 0;
+					dialog->GetOptions( &options );
+					dialog->SetOptions( options | FOS_PICKFOLDERS |
+						FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR );
+					dialog->SetTitle( titleText.c_str() );
+					if( !currentText.empty() &&
+						PathIsDirectoryW( currentText.c_str() ) != FALSE )
 					{
-						bool dialogCreated = false;
-						CComPtr<IFileOpenDialog> dialog;
-						if( SUCCEEDED( dialog.CoCreateInstance( CLSID_FileOpenDialog ) ) &&
-							dialog != nullptr )
+						CComPtr<IShellItem> folder;
+						if( SUCCEEDED( SHCreateItemFromParsingName( currentText.c_str(), nullptr,
+							IID_PPV_ARGS( &folder ) ) ) )
+							dialog->SetDefaultFolder( folder );
+					}
+					if( dialog->Show( dialogOwner ) == S_OK )
+					{
+						CComPtr<IShellItem> item;
+						LPWSTR path = nullptr;
+						if( SUCCEEDED( dialog->GetResult( &item ) ) && item != nullptr &&
+							SUCCEEDED( item->GetDisplayName( SIGDN_FILESYSPATH, &path ) ) &&
+							path != nullptr )
 						{
-							dialogCreated = true;
-							DWORD options = 0;
-							dialog->GetOptions( &options );
-							dialog->SetOptions( options | FOS_PICKFOLDERS |
-								FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR );
-							dialog->SetTitle( titleText.c_str() );
-							if( !currentText.empty() &&
-								PathIsDirectoryW( currentText.c_str() ) != FALSE )
-							{
-								CComPtr<IShellItem> folder;
-								if( SUCCEEDED( SHCreateItemFromParsingName( currentText.c_str(), nullptr,
-									IID_PPV_ARGS( &folder ) ) ) )
-									dialog->SetDefaultFolder( folder );
-							}
-							if( dialog->Show( owner ) == S_OK )
-							{
-								CComPtr<IShellItem> item;
-								LPWSTR path = nullptr;
-								if( SUCCEEDED( dialog->GetResult( &item ) ) && item != nullptr &&
-									SUCCEEDED( item->GetDisplayName( SIGDN_FILESYSPATH, &path ) ) &&
-									path != nullptr )
-								{
-									picked.assign( path );
-									CoTaskMemFree( path );
-								}
-							}
-						}
-						if( !dialogCreated )
-						{
-							// Legacy fallback, now valid because this thread is an STA.
-							BROWSEINFOW browse{};
-							browse.hwndOwner = owner;
-							browse.lpszTitle = titleText.c_str();
-							browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
-							PIDLIST_ABSOLUTE selected = SHBrowseForFolderW( &browse );
-							if( selected != nullptr )
-							{
-								wchar_t path[ 32768 ]{};
-								if( SHGetPathFromIDListW( selected, path ) )
-									picked.assign( path );
-								CoTaskMemFree( selected );
-							}
+							picked.assign( path );
+							CoTaskMemFree( path );
 						}
 					}
 				}
-				catch( ... ) { }
-				if( initialized )
-					CoUninitialize();
-			} );
-			picker.join();
-		}
-		catch( ... )
-		{
-			return false;
-		}
+				if( !dialogCreated )
+				{
+					// Legacy fallback, valid because this thread is an STA.
+					BROWSEINFOW browse{};
+					browse.hwndOwner = dialogOwner;
+					browse.lpszTitle = titleText.c_str();
+					browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+					PIDLIST_ABSOLUTE selected = SHBrowseForFolderW( &browse );
+					if( selected != nullptr )
+					{
+						wchar_t path[ 32768 ]{};
+						if( SHGetPathFromIDListW( selected, path ) )
+							picked.assign( path );
+						CoTaskMemFree( selected );
+					}
+				}
+			}
+			catch( ... ) { }
+		} );
 		if( picked.empty() )
 			return false;
 		result = picked.c_str();

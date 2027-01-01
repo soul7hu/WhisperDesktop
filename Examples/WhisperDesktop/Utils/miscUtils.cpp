@@ -1,6 +1,7 @@
 ﻿#include "stdafx.h"
 #include "miscUtils.h"
 #include <algorithm>
+#include <atomic>
 #include <string>
 #include <thread>
 #include <vector>
@@ -169,7 +170,6 @@ namespace
 {
 	struct FileDialogRequest
 	{
-		HWND owner = nullptr;
 		std::wstring title;
 		std::wstring filter;
 		std::wstring initialPath;
@@ -193,7 +193,7 @@ namespace
 		return std::wstring( filter, length + 2 );
 	}
 
-	bool performFileDialog( FileDialogRequest& request, bool save )
+	bool performFileDialog( FileDialogRequest& request, bool save, HWND dialogOwner )
 	{
 		std::vector<wchar_t> buffer( 32768, L'\0' );
 		if( !request.initialPath.empty() )
@@ -204,7 +204,7 @@ namespace
 		OPENFILENAMEW ofn;
 		memset( &ofn, 0, sizeof( ofn ) );
 		ofn.lStructSize = sizeof( OPENFILENAMEW );
-		ofn.hwndOwner = request.owner;
+		ofn.hwndOwner = dialogOwner;
 		ofn.lpstrFilter = request.filter.empty() ? nullptr : request.filter.c_str();
 		ofn.lpstrTitle = request.title.empty() ? nullptr : request.title.c_str();
 		ofn.Flags = request.flags;
@@ -220,48 +220,143 @@ namespace
 		return true;
 	}
 
+	LRESULT CALLBACK staDialogOwnerProc( HWND window, UINT message, WPARAM wParam, LPARAM lParam )
+	{
+		return DefWindowProcW( window, message, wParam, lParam );
+	}
+
+	// Hidden top-level window created (and destroyed) on the picker thread.
+	// The modal dialog is owned by this window, so every owner-directed shell
+	// message stays on the thread that is running the dialog message loop.
+	HWND createStaDialogOwnerWindow()
+	{
+		static std::atomic<unsigned int> counter{ 0 };
+		const unsigned int id = counter.fetch_add( 1, std::memory_order_relaxed );
+		wchar_t className[ 96 ]{};
+		swprintf_s( className, L"WhisperDesktopStaDialogOwner.%u.%u",
+			static_cast<unsigned>( GetCurrentProcessId() ), id );
+		WNDCLASSEXW windowClass{};
+		windowClass.cbSize = sizeof( windowClass );
+		windowClass.lpfnWndProc = &staDialogOwnerProc;
+		windowClass.hInstance = GetModuleHandleW( nullptr );
+		windowClass.lpszClassName = className;
+		if( RegisterClassExW( &windowClass ) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS )
+			return nullptr;
+		return CreateWindowExW( 0, className, L"", WS_POPUP, 0, 0, 1, 1,
+			nullptr, nullptr, GetModuleHandleW( nullptr ), nullptr );
+	}
+}
+
+bool runModalDialogOnStaThread( HWND ownerToDisable, const std::function<void( HWND )>& work )
+{
+	if( !work )
+		return false;
+	HANDLE done = CreateEventW( nullptr, TRUE, FALSE, nullptr );
+	if( done == nullptr )
+	{
+		work( ownerToDisable );
+		return true;
+	}
+	bool started = false;
+	try
+	{
+		std::thread worker( [&]() noexcept
+		{
+			bool initialized = false;
+			HWND dialogOwner = nullptr;
+			try
+			{
+				const HRESULT coInit = CoInitializeEx( nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE );
+				initialized = SUCCEEDED( coInit );
+				dialogOwner = createStaDialogOwnerWindow();
+				work( dialogOwner );
+			}
+			catch( ... ) { }
+			if( dialogOwner != nullptr )
+				DestroyWindow( dialogOwner );
+			SetEvent( done );
+			if( initialized )
+				CoUninitialize();
+		} );
+		started = true;
+		const BOOL wasEnabled = ownerToDisable != nullptr ? IsWindowEnabled( ownerToDisable ) : FALSE;
+		if( ownerToDisable != nullptr )
+			EnableWindow( ownerToDisable, FALSE );
+		// Pump queued messages while the modal dialog runs on the worker
+		// thread. Blocking in join() without pumping deadlocks against
+		// shell messages aimed at this thread's windows and makes Windows
+		// ghost this process's windows as hung. The owner dialog stays
+		// disabled, so input cannot re-enter it; posted completions (CUDA
+		// probe results, progress) still dispatch normally.
+		bool pumping = true;
+		bool closeDeferred = false;
+		while( pumping )
+		{
+			const DWORD wait = MsgWaitForMultipleObjects( 1, &done, FALSE, INFINITE, QS_ALLINPUT );
+			if( wait == WAIT_OBJECT_0 || wait == WAIT_FAILED )
+				break;
+			if( wait != WAIT_OBJECT_0 + 1 )
+				break;
+			MSG message;
+			while( PeekMessageW( &message, nullptr, 0, 0, PM_REMOVE ) )
+			{
+				if( message.message == WM_QUIT )
+				{
+					PostQuitMessage( static_cast<int>( message.wParam ) );
+					pumping = false;
+					break;
+				}
+				// Never let a close request destroy the dialog while its
+				// browse handler is still on the stack below the picker.
+				if( ownerToDisable != nullptr && message.hwnd == ownerToDisable &&
+					message.message == WM_CLOSE )
+				{
+					closeDeferred = true;
+					continue;
+				}
+				TranslateMessage( &message );
+				DispatchMessageW( &message );
+			}
+		}
+		worker.join();
+		if( ownerToDisable != nullptr && wasEnabled )
+			EnableWindow( ownerToDisable, TRUE );
+		if( closeDeferred && ownerToDisable != nullptr )
+			PostMessageW( ownerToDisable, WM_CLOSE, 0, 0 );
+	}
+	catch( ... )
+	{
+		// Thread creation failed; run directly as a last resort rather
+		// than failing the picker outright.
+		if( !started )
+			work( ownerToDisable );
+	}
+	CloseHandle( done );
+	return started;
+}
+
+namespace
+{
 	// The app initializes COM as MTA on its UI thread. Shell/common-dialog UI
 	// is an STA citizen: calling the file dialogs on the MTA thread can hang
-	// or crash the picker. Run each dialog on a dedicated STA thread and join
-	// it before touching the result (same pattern as the CUDA folder picker).
-	bool runFileDialogOnStaThread( FileDialogRequest& request, bool save )
+	// or crash the picker. Run each dialog on a dedicated STA thread (with a
+	// worker-owned dialog owner) and join it before touching the result.
+	bool runFileDialogOnStaThread( FileDialogRequest& request, bool save, HWND ownerToDisable )
 	{
-		try
-		{
-			std::thread worker( [&]() noexcept
-			{
-				bool initialized = false;
-				try
-				{
-					const HRESULT coInit = CoInitializeEx( nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE );
-					initialized = SUCCEEDED( coInit );
-					performFileDialog( request, save );
-				}
-				catch( ... ) { }
-				if( initialized )
-					CoUninitialize();
-			} );
-			worker.join();
-			return request.succeeded;
-		}
-		catch( ... )
-		{
-			// Thread creation failed; fall back to calling the dialog directly
-			// rather than failing the picker outright.
-			return performFileDialog( request, save );
-		}
+		runModalDialogOnStaThread( ownerToDisable,
+			[&]( HWND dialogOwner ) { performFileDialog( request, save, dialogOwner ); } );
+		return request.succeeded;
 	}
 }
 
 bool getOpenFileName( HWND owner, LPCTSTR title, LPCTSTR filter, CString& path )
 {
 	FileDialogRequest request;
-	request.owner = owner;
 	request.title = title != nullptr ? title : L"";
 	request.filter = copyDialogFilter( filter );
 	request.initialPath.assign( path.GetString(), static_cast<size_t>( path.GetLength() ) );
 	request.flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
-	if( !runFileDialogOnStaThread( request, false ) )
+	if( !runFileDialogOnStaThread( request, false, owner ) )
 	{
 		path = L"";
 		return false;
@@ -273,13 +368,12 @@ bool getOpenFileName( HWND owner, LPCTSTR title, LPCTSTR filter, CString& path )
 bool getSaveFileName( HWND owner, LPCTSTR title, LPCTSTR filter, CString& path, DWORD* filterIndex )
 {
 	FileDialogRequest request;
-	request.owner = owner;
 	request.title = title != nullptr ? title : L"";
 	request.filter = copyDialogFilter( filter );
 	request.initialPath.assign( path.GetString(), static_cast<size_t>( path.GetLength() ) );
 	request.flags = OFN_EXPLORER | OFN_PATHMUSTEXIST;
 	request.filterIndex = filterIndex != nullptr ? *filterIndex + 1 : 1;
-	if( !runFileDialogOnStaThread( request, true ) )
+	if( !runFileDialogOnStaThread( request, true, owner ) )
 		return false;
 	path = request.resultPath.c_str();
 	if( nullptr != filterIndex )

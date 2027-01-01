@@ -1,5 +1,6 @@
 #pragma once
 #include <iContext.h>
+#include <functional>
 #include "logger.h"
 
 CString formatErrorMessage( HRESULT hr );
@@ -41,6 +42,14 @@ void makeUtf8( CStringA& rdi, const CString& utf16 );
 bool getOpenFileName( HWND owner, LPCTSTR title, LPCTSTR filter, CString& path );
 
 bool getSaveFileName( HWND owner, LPCTSTR title, LPCTSTR filter, CString& path, DWORD* filterIndex = nullptr );
+
+// Runs modal shell-dialog work on a dedicated STA thread whose dialog owner
+// window lives on that same thread, while the calling (UI) thread disables
+// ownerToDisable and keeps pumping messages until the work finishes. Passing
+// a window owned by the blocked UI thread as the dialog owner deadlocks
+// against shell cross-thread messages and gets the window ghosted as hung.
+// work receives the worker-owned dialog owner window, never a UI-thread one.
+bool runModalDialogOnStaThread( HWND ownerToDisable, const std::function<void( HWND )>& work );
 
 #define ON_BUTTON_CLICK( id, func )  \
 	if( uMsg == WM_COMMAND &&        \
