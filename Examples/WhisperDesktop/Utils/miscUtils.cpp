@@ -253,10 +253,8 @@ bool runModalDialogOnStaThread( HWND ownerToDisable, const std::function<void( H
 		return false;
 	HANDLE done = CreateEventW( nullptr, TRUE, FALSE, nullptr );
 	if( done == nullptr )
-	{
-		work( ownerToDisable );
-		return true;
-	}
+		return false; // Never run shell-dialog work on the caller's MTA thread.
+	std::atomic<bool> staInitialized{ false };
 	bool started = false;
 	try
 	{
@@ -267,9 +265,13 @@ bool runModalDialogOnStaThread( HWND ownerToDisable, const std::function<void( H
 			try
 			{
 				const HRESULT coInit = CoInitializeEx( nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE );
-				initialized = SUCCEEDED( coInit );
-				dialogOwner = createStaDialogOwnerWindow();
-				work( dialogOwner );
+				if( SUCCEEDED( coInit ) )
+				{
+					initialized = true;
+					staInitialized.store( true, std::memory_order_release );
+					dialogOwner = createStaDialogOwnerWindow();
+					work( dialogOwner );
+				}
 			}
 			catch( ... ) { }
 			if( dialogOwner != nullptr )
@@ -326,13 +328,11 @@ bool runModalDialogOnStaThread( HWND ownerToDisable, const std::function<void( H
 	}
 	catch( ... )
 	{
-		// Thread creation failed; run directly as a last resort rather
-		// than failing the picker outright.
-		if( !started )
-			work( ownerToDisable );
+		// Thread creation failed. Fail closed rather than invoking shell UI
+		// on the caller's MTA thread and reintroducing the original hang.
 	}
 	CloseHandle( done );
-	return started;
+	return started && staInitialized.load( std::memory_order_acquire );
 }
 
 namespace
