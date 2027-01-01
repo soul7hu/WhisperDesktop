@@ -1691,9 +1691,12 @@ void testWavChunk( const TempDirectory& temp )
 					std::vector<std::wstring> concurrentDirectories;
 					const HRESULT hr = CudaRuntimeResolver::stageSelectiveDependencies(
 						stageRuntime, concurrentPath, concurrentDirectories );
+					bool stagedFileExists = false;
+					if( concurrentDirectories.size() == 1 )
+						stagedFileExists = PathFileExistsW(
+							( concurrentDirectories[0] + L"\\cudart64_12.dll" ).c_str() ) != FALSE;
 					if( FAILED( hr ) || concurrentPath.empty() || concurrentDirectories.size() != 1 ||
-						!PathFileExistsW( ( concurrentDirectories.empty() ? L"" :
-							concurrentDirectories[0] + L"\\cudart64_12.dll" ).c_str() ) )
+						!stagedFileExists )
 						concurrentFailures.fetch_add( 1, std::memory_order_relaxed );
 					CudaRuntimeResolver::cleanupSelectiveDependencies( concurrentDirectories );
 				}
