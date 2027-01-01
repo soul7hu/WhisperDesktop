@@ -25,6 +25,7 @@ Examples/WhisperDesktop/BuiltinWhisperHostServices.h
 Examples/WhisperDesktop/BuiltinWhisperParams.h
 Examples/WhisperDesktop/BuiltinWhisperSession.h
 Examples/WhisperDesktop/CaptureDlg.cpp
+Examples/WhisperDesktop/CaptureDlg.h
 Examples/WhisperDesktop/ChunkPlan.h
 Examples/WhisperDesktop/CrispAsrCommand.h
 Examples/WhisperDesktop/CrispAsrEngineLocator.h
