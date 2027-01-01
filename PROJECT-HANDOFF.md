@@ -1,3 +1,25 @@
+## Current handoff update — 2027-01-01
+
+**Active branch:** `arena/fd66756b-whisperdesktop`  
+**Code/test candidate:** `7ed89ef9834a0453a84fc0f63c4bef1f64409e61`  
+**Target:** `test/reliability-patches`  
+**Merge base:** `5e3848383ba8358d6092174b79eea3f025a05b15` — 90 ahead / 0 behind at this checkpoint. No merge or rebase.
+
+### Audit review
+The two newly supplied audit reports are not implementation-accurate: they describe WPF/C# and SenseVoice/ONNX code paths that are not present in this WTL/C++ branch. Their proposed C# async manager, ONNX CUDA provider loader, `SetDllDirectory`, P/Invoke marshalling changes, and `GC.Collect()` are rejected as inapplicable. Their broad themes were checked against actual code: model loading already runs through the worker; model selection mapping has portable tests; DPI/resizing, cancellation, drag/drop, wide-path handling, output transactions, and model verification already have branch implementations/tests. No unverified memory-leak/OOM/FLAC/scheduler claims were changed.
+
+### Confirmed and applied
+- Existing fix `99c64a1f1a998ec7069b3e8ce09b9615d2b23fe3`: fixes STA shell-dialog ownership/pumping for model and CUDA folder pickers; wraps NVIDIA driver DLL/API calls with SEH guards.
+- `179cf25b0c17b62b7680ddefc1ee446894a3d408`: fixes shared CUDA staging-root races. Root creation tolerates a concurrent creator only after rechecking directory/non-reparse attributes; per-job cleanup removes only its unique GUID child and leaves the shared root in place.
+- `4523f33953f97db7f4a2eca6b614704cf377ba63`: removes unsafe MTA fallback when STA event/thread/COM initialization fails.
+- `ccdcad31305a83dd94d719644fb13911d8ca4de1` / `784d71e4597b03d69389e8c652241420523ed533`: add an eight-worker × twelve-iteration overlapping CUDA stage/cleanup stress test in `Tools/AtlModuleTests/AtlModuleTests.cpp`.
+- `7ed89ef9834a0453a84fc0f63c4bef1f64409e61`: includes the ATL test file in `patches/164-audit-fixes.patch`; `expected-files.txt` already contains it.
+
+### CI and pending work
+- Exact candidate CI: Reliability run `53129457629` (#1114) and Build Examples run `53129457628` (#758), both in progress at handoff. Inspect individual jobs, especially patch replay and the ATL module test step.
+- No CUDA engine build/GPU inference workflow run for this arena branch. Do not claim runtime validation from PE/manifest checks alone.
+- Next: wait for both exact-SHA workflows; fix any compile/test/replay failure; update this handoff with job-level outcomes. Then request Windows acceptance of first-page model switching and CUDA runtime selection, followed by real RTX 3050 Ti CUDA inference. Do not merge until those are complete.
+
 ## ▶ AI AGENT PICKUP — READ THIS FIRST (written 2026-12-30, Patch 163 complete)
 
 **If you are a fresh AI agent (or the user) picking this project up cold, read this section, then `git log --oneline -15`, then the dated sections below. Everything needed to continue safely is here.**

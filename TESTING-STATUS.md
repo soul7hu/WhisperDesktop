@@ -1,3 +1,13 @@
+## CUDA staging concurrency + STA picker fail-closed — 2027-01-01
+
+- **Code candidate:** `7ed89ef9834a0453a84fc0f63c4bef1f64409e61` on `arena/fd66756b-whisperdesktop`.
+- **Audit disposition:** supplied reports describe WPF/C#/ONNX/SenseVoice components absent from this native WTL/C++ branch; their code snippets are not applicable. Existing `99c64a1` already fixes the actual picker STA ownership/message-pump deadlock and SEH-guards NVIDIA Driver API calls.
+- **Resolver fix:** `CudaRuntimeResolver::stageSelectiveDependencies` now tolerates the shared staging-root create race only when the competing creator produced a normal directory (not a reparse point). `cleanupSelectiveDependencies` no longer removes the shared root, preventing one job from deleting it while another creates its unique GUID child.
+- **STA fallback fix:** `runModalDialogOnStaThread` no longer runs shell-dialog work on the caller's MTA thread when event creation, worker-thread creation, or COM STA initialization fails. It returns failure instead.
+- **Regression coverage:** ATL test runs eight concurrent workers, each performing twelve stage/verify/cleanup iterations against the same source DLL. The test asserts each staging call gets a valid private child containing the dependency and that all iterations succeed. Patch 164 manifest now includes the ATL test source; `expected-files.txt` already listed it.
+- **Exact-SHA CI pending at record time:** Reliability run `53129457629` (#1114), Build Examples run `53129457628` (#758), both running on `7ed89ef`. Their results must be read from individual jobs before marking passed.
+- **Not run:** CUDA engine build workflow and real GPU inference on the RTX 3050 Ti. Windows interactive picker/runtime acceptance remains pending.
+
 ## Second external audit fixes — 2026-12-31 (H1–H6, M1–M9, L1–L6; CI green on 90df934)
 
 - **Scope:** a second user-supplied audit against `0de2b5f` (headless-Chromium editor findings + Linux-compiled native spots; Windows/GPU never run by the auditor). Every finding re-read in the real code before fixing; partial/stale items noted below. Code commits `fa733a6` + `90df934`.
