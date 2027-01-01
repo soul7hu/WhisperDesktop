@@ -10,7 +10,7 @@ whisper_params::whisper_params()
 	n_threads = 2;
 #else
 	n_threads = std::min( 4u, std::thread::hardware_concurrency() );
-#endif	
+#endif
 }
 
 namespace
