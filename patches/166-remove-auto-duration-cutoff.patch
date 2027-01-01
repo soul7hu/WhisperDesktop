@@ -32,7 +32,7 @@ diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/
 -		CHECK( unknownResult.plan.fallback == EngineFallback::DurationUnknown );
 -	}
 -
-+// Auto accelerator selection has no recording-duration threshold: short and
++	// Auto accelerator selection has no recording-duration threshold: short and
 +	// unknown-duration recordings may use a compatible GPU just like long ones.
 +	{
 +		std::atomic<bool> cancel{ false };
