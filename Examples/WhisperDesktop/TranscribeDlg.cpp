@@ -2075,6 +2075,18 @@ LRESULT TranscribeDlg::onCudaProbeComplete( UINT, WPARAM, LPARAM lParam, BOOL& h
 			engineReadinessProbeReason = result->reason;
 		}
 	}
+	else
+	{
+		// The selection or an explicit refresh changed while this worker was
+		// running. Its result must not satisfy the newer request. Invalidate
+		// the readiness-plan cache as well: updateEngineReadiness() below will
+		// then schedule a fresh probe for the current engine/model key after
+		// this completed worker has been joined.
+		cudaProbeComplete = false;
+		cudaProbeConfirmed = false;
+		cudaProbeReason.Empty();
+		engineReadinessProbeValid = false;
+	}
 	updateEngineReadiness();
 	return 0;
 }
