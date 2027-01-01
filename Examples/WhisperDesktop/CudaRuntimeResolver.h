@@ -1082,7 +1082,7 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 				actualPluginHash != *pluginHash )
 			{
 				reason = isCancelled() ? L"CUDA runtime verification was cancelled." :
-				reason = L"The bundled ggml-cuda.dll SHA-256 does not match the CUDA backend build manifest.";
+				L"The bundled ggml-cuda.dll SHA-256 does not match the CUDA backend build manifest.";
 				return false;
 			}
 			buildIdentity = std::string( buildSpec.engineName ) + "@" + *engineCommit + ";ggml=" + *ggmlIdentity +
