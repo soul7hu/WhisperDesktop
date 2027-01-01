@@ -1,3 +1,28 @@
+## Current handoff update — 2027-01-01 (audit stability fixes)
+
+**Active branch:** `arena/fd66756b-whisperdesktop`  
+**Latest source HEAD:** `1bd9ebd5d10570846aab6f2d03e61f2b9cec94a4`  
+**Target:** `test/reliability-patches` — no merge/rebase.
+
+### Confirmed user issue and applied changes
+The user reports that the app sometimes goes behind other windows after a picker and must be restored from the taskbar. Treat this as a user-reported reproduction of the earlier picker z-order concern. The STA picker now has a worker-owned popup in the application's owned-window z-order group and restores foreground only if the app was foreground before the picker. Open/save pickers use `OFN_NOCHANGEDIR`, report common-dialog errors (not ordinary cancellation), and normalize quoted initial paths.
+
+Other source fixes: Capture entry and worker guard against a missing built-in model; unavailable saved GPU selections are preserved; command-line parsing rejects missing/malformed values; stale CUDA readiness results invalidate the cache and cause a fresh current-selection probe; unreadable unrelated CUDA runtime subfolders are skipped with a warning while dependency-closure validation remains strict.
+
+### Source commits
+- `d5e4a699694f33f5a1836dbcbf368ae7aa61629f` — picker foreground/z-order + common-dialog diagnostics + no-changedir.
+- `39d2820c4e3b2d54ca736460f3c7673be7536e2b`, `0ef76fa040c616543dbb03bbbcc53a27552d60af` — Capture null-model guards.
+- `04cc0b6f2d2d1587bf7302f723ef56e997276e38` — preserve unavailable saved GPU.
+- `4713ef5a49dfb1e8c7f22eecfdf5b59cef18575b` — safe main.exe option parsing.
+- `a72e1e95c170ffff0b4eb58f3b5dd856c36fe290` — stale CUDA probe cache invalidation/reschedule.
+- `2b2b5bc06a78f3c912264b0c236c16c0a2703728` — skip inaccessible unrelated CUDA subfolders with warning.
+- `1bd9ebd5d10570846aab6f2d03e61f2b9cec94a4` — quoted/whitespace picker path normalization.
+
+### Validation / next actions
+Latest exact-HEAD CI was queued: Reliability #1122 / run `53132465727`; Build Examples #766 / run `53132465647`. Older #1114/#758 success applies only to `7ed89ef`. No local build, interactive Windows picker test, CUDA engine build, or GPU inference was performed. Inspect individual jobs/logs before marking green.
+
+F4/F5/F10 remain deferred pending a sound cancellation, worker lifetime, and file-handle design. F8 remains unproven; F9 needs high-DPI interactive validation. CrispASR UI work is deferred because it is not in the current three-engine first-class product scope. Next: verify latest CI and have the user exercise open/save/folder pickers to confirm foreground stability. Do not merge yet.
+
 ## Current handoff update — 2027-01-01
 
 **Active branch:** `arena/fd66756b-whisperdesktop`  
