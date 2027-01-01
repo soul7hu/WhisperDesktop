@@ -1,3 +1,10 @@
+## Patch replay failure and correction — 2027-01-01
+
+- Reliability #1122 (`53132465727`): failed at "Verify the patch set reproduces the branch"; log identified `Examples/main/params.cpp` missing from `patches/expected-files.txt`. Portable ASan/UBSan job passed. This was not a compiler failure.
+- Corrected replay by adding a complete `Examples/main/params.cpp` diff to `patches/164-audit-fixes.patch` and adding the file to `patches/expected-files.txt`. Commits: `b83b3b6e`, `88e62e9f`, and cleanup `45b38913`.
+- Latest exact HEAD `45b389130668ee3c5fa5b3f2d4bfa0da3dc30ca3`: Reliability #1124 (`53133057394`) and Build Examples #768 (`53133056961`) in progress at last check. #1123 (`53133053573`) running on preceding commit.
+- Status remains pending until #1124 replay validation and #768 build/package finish.
+
 ## Audit stability fixes — 2027-01-01
 
 - **Code HEAD:** `1bd9ebd5d10570846aab6f2d03e61f2b9cec94a4` on `arena/fd66756b-whisperdesktop`.
