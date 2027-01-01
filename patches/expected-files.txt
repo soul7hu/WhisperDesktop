@@ -9,6 +9,7 @@ ComputeShaders/addRowsQuant.hlsli
 Examples/WhisperDesktop/AppState.cpp
 Examples/WhisperDesktop/AppState.h
 Examples/WhisperDesktop/AppStateVulkanModelSession.h
+Examples/WhisperDesktop/AdaptiveAcceleratorPolicy.h
 Examples/WhisperDesktop/AudioReview.h
 Examples/WhisperDesktop/AudioReviewStorage.h
 Examples/WhisperDesktop/AudioVerify.h
