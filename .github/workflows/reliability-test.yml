@@ -2464,6 +2464,8 @@ jobs:
           Apply-Patch 'patches/165-adaptive-accelerator-policy.patch'
           # Patch 166 removes the obsolete five-minute Auto accelerator cutoff.
           Apply-Patch 'patches/166-remove-auto-duration-cutoff.patch'
+          # Patch 167 updates the remaining legacy tests for duration-independent Auto.
+          Apply-Patch 'patches/167-update-auto-policy-tests.patch'
 
 
           # section's raw-data boundary into an overlay or following section.
