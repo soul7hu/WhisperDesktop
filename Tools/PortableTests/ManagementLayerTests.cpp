@@ -1368,7 +1368,8 @@ static void testEngineExecutionCoordinator()
 		CHECK( calls == 0 );
 	}
 
-	// Auto mode preserves the exact five-minute boundary and requires known duration.
+	// Auto accelerator selection has no recording-duration threshold: short and
+	// unknown-duration recordings may use a compatible GPU just like long ones.
 	{
 		std::atomic<bool> cancel{ false };
 		EngineRequest shortRequest = request;
@@ -1379,17 +1380,17 @@ static void testEngineExecutionCoordinator()
 		callbacks.builtinWhisper = [&]( const EngineInvocation& ) { ++builtinCalls; return std::int32_t( 0 ); };
 		const auto result = EngineExecutionCoordinator::execute(
 			shortRequest, 105, CancellationToken( cancel ), false, callbacks );
-		CHECK( result.plan.fallback == EngineFallback::RecordingTooShort );
-		CHECK( result.engine.engine == EngineKind::BuiltinWhisper && result.engine.status == EngineRunStatus::Completed );
-		CHECK( builtinCalls == 1 && classicCalls == 0 );
+		CHECK( result.plan.fallback == EngineFallback::None );
+		CHECK( result.engine.engine == EngineKind::WhisperCppVulkan && result.engine.status == EngineRunStatus::Completed );
+		CHECK( builtinCalls == 0 && classicCalls == 1 );
 		EngineRequest unknown = request;
 		unknown.durationKnown = false;
 		unknown.durationTicks = 0;
 		const auto unknownResult = EngineExecutionCoordinator::execute(
 			unknown, 106, CancellationToken( cancel ), false, callbacks );
-		CHECK( unknownResult.plan.fallback == EngineFallback::DurationUnknown );
+		CHECK( unknownResult.plan.fallback == EngineFallback::None );
+		CHECK( unknownResult.engine.engine == EngineKind::WhisperCppVulkan );
 	}
-
 	// Explicit Vulkan without an output file is rejected without running either adapter.
 	{
 		std::atomic<bool> cancel{ false };
