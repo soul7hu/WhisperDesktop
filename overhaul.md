@@ -2677,3 +2677,15 @@ The source changes in this audit follow \`17a9dadfaee345236baeebf0d22f77fddf5125
 5. Run exact-HEAD Build Examples and Reliability after source changes; inspect individual job steps/logs and package contents.
 6. Perform interactive Windows validation at 100%, 125% and 150% DPI, small work areas/taskbar geometry, picker foreground restoration, Alt+F4/Esc during model loading and capture, editor behaviour, cancellation and output safety. Then test CUDA/Vulkan inference and failure/reset behaviour on the RTX 3050 Ti.
 7. Reconcile this file, `PROJECT-HANDOFF.md`, and `TESTING-STATUS.md` before pausing. Only then produce the single final user download; no intermediate download.
+
+
+## Reliability verification update — exact HEAD d908de63 (2027-01-01)
+
+- **Authoritative branch:** `arena/fd66756b-whisperdesktop`
+- **Exact HEAD:** `d908de63fcb825479ecb6bbe8d2fbb4a694dfcb0`; live branch ref and Reliability run #1242 agree.
+- **Reliability run #1242:** run ID `53203604766`, completed **success** on the exact HEAD.
+  - Sanitizer job `164756134191`: passed. Exact-SHA checkout, sanitized portable tests, serializer benchmark parity smoke, management-layer tests, engine-manifest tests, Stage 3 tests, cross-engine integration contract tests and GGML dequant tests all completed successfully.
+  - Windows x64 job `164756134677`: passed. Exact-SHA checkout, portable logic tests, cumulative patch replay/reproduction, serializer benchmark smoke, DTW layout/reference tests, ATL/CComObject lifetime smoke, pinned Silero VAD staging, DirectCompute shader compilation, embedded editor JavaScript validation, WhisperDesktop/main examples build, managed interop build, classic whisper.cpp Vulkan CLI build, isolated transcribe.cpp Vulkan CLI build, binary collection, source ZIP packaging and Windows x64 binary upload all completed successfully.
+- **Qualification:** this is exact-HEAD CI evidence for sanitizer, Windows compilation, test coverage and artifact staging/upload. It does not replace interactive Windows acceptance, DPI/taskbar checks, real RTX 3050 Ti CUDA/Vulkan inference, driver-reset/TDR tests, or capture cancellation/output-safety testing.
+- **Local workspace status:** the Chat On Steroids local tunnel remained unavailable when checked (NOT_FOUND; tunnel-client not seen for 300 seconds). No local source edits, local builds, or hardware tests were performed in this continuation.
+- **Next action:** resume source work when local workspace access is restored. Priority remains transactional capture output using the existing `OutputTransaction`, then child-process CUDA device/ordinal probing and runtime identity caching, followed by the unified responsive workspace and adaptive dispatch policy. Do not treat this CI pass as release acceptance; no final user download is approved yet.
