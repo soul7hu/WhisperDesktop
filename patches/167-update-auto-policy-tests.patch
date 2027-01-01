@@ -1,0 +1,71 @@
+diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
+--- a/Tools/PortableTests/ManagementLayerTests.cpp
++++ b/Tools/PortableTests/ManagementLayerTests.cpp
+@@ -786,1 +786,1 @@
+-	CHECK( !built.durationKnown && planEngine( built ).fallback == EngineFallback::DurationUnknown );
++	CHECK( !built.durationKnown && planEngine( built ).fallback == EngineFallback::None );
+@@ -2275,31 +2275,30 @@
+-	CHECK( planEngine( request ).selected == EngineKind::BuiltinWhisper );
+-	CHECK( planEngine( request ).fallback == EngineFallback::WordTimestampsRequireBuiltin );
+-	request.wordTimestamps = false;
+-	request.durationTicks = minimumVulkanDuration - 1;
+-	CHECK( planEngine( request ).fallback == EngineFallback::RecordingTooShort );
+-	request.useCrispAsr = true;
+-	CHECK( planEngine( request ).selected == EngineKind::CrispAsr );
+-
+-	// Explicit selections are strict, format checked and independent of the
+-	// five-minute threshold used by automatic Vulkan mode.
+-	request.useCrispAsr = false;
+-	request.choice = EngineChoice::BuiltinWhisper;
+-	request.hasLoadedBuiltinModel = false;
+-	CHECK( planEngine( request ).fallback == EngineFallback::BuiltinModelNotLoaded );
+-	CHECK( !planEngine( request ).allowBuiltinFallback );
+-	request.hasLoadedBuiltinModel = true;
+-	CHECK( planEngine( request ).selected == EngineKind::BuiltinWhisper );
+-	request.choice = EngineChoice::AutoVulkan;
+-	request.modelFormat = ModelFormat::ClassicGgml;
+-	request.durationTicks = minimumVulkanDuration - 1;
+-	auto automaticShort = planEngine( request );
+-	CHECK( automaticShort.selected == EngineKind::BuiltinWhisper );
+-	CHECK( automaticShort.fallback == EngineFallback::RecordingTooShort );
+-	CHECK( automaticShort.allowBuiltinFallback );
+-	request.hasLoadedBuiltinModel = false;
+-	const auto automaticShortExternalOnly = planEngine( request );
+-	CHECK( automaticShortExternalOnly.selected == EngineKind::BuiltinWhisper );
+-	CHECK( automaticShortExternalOnly.fallback == EngineFallback::BuiltinModelNotLoaded );
+-	CHECK( !automaticShortExternalOnly.allowBuiltinFallback );
+-	request.hasLoadedBuiltinModel = true;
+-
++	CHECK( planEngine( request ).selected == EngineKind::BuiltinWhisper );
++	CHECK( planEngine( request ).fallback == EngineFallback::WordTimestampsRequireBuiltin );
++	request.wordTimestamps = false;
++	request.durationTicks = minimumVulkanDuration - 1;
++	CHECK( planEngine( request ).fallback == EngineFallback::None );
++	request.useCrispAsr = true;
++	CHECK( planEngine( request ).selected == EngineKind::CrispAsr );
++
++	// Explicit selections are strict and format checked; Auto has no duration cutoff.
++	request.useCrispAsr = false;
++	request.choice = EngineChoice::BuiltinWhisper;
++	request.hasLoadedBuiltinModel = false;
++	CHECK( planEngine( request ).fallback == EngineFallback::BuiltinModelNotLoaded );
++	CHECK( !planEngine( request ).allowBuiltinFallback );
++	request.hasLoadedBuiltinModel = true;
++	CHECK( planEngine( request ).selected == EngineKind::BuiltinWhisper );
++	request.choice = EngineChoice::AutoVulkan;
++	request.modelFormat = ModelFormat::ClassicGgml;
++	request.durationTicks = minimumVulkanDuration - 1;
++	auto automaticShort = planEngine( request );
++	CHECK( automaticShort.selected == EngineKind::WhisperCppVulkan );
++	CHECK( automaticShort.fallback == EngineFallback::None );
++	CHECK( automaticShort.allowBuiltinFallback );
++	request.hasLoadedBuiltinModel = false;
++	const auto automaticShortExternalOnly = planEngine( request );
++	CHECK( automaticShortExternalOnly.selected == EngineKind::WhisperCppVulkan );
++	CHECK( automaticShortExternalOnly.fallback == EngineFallback::None );
++	CHECK( !automaticShortExternalOnly.allowBuiltinFallback );
++	request.hasLoadedBuiltinModel = true;
++
+@@ -2362,1 +2361,1 @@
+-	CHECK( planEngine( request ).fallback == EngineFallback::DurationUnknown );
++	CHECK( planEngine( request ).fallback == EngineFallback::None );
