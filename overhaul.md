@@ -2619,3 +2619,38 @@ The source changes in this audit follow \`17a9dadfaee345236baeebf0d22f77fddf5125
 - **Build Examples run \`53197963510\`, job \`164738267531\`:** exact SHA checkout, YAML/contract checks, SDK setup, shader build, main WhisperDesktop/examples build, portable C++ regressions, CUDA PE/manifest tests, patch-generator tests and ATL tests all passed. The classic whisper.cpp Vulkan engine build was still running at this checkpoint; GGUF Vulkan and package verification had not yet been reached.
 - **Reliability run \`53197963517\`:** sanitizer job \`164738267751\` completed successfully (19 steps, including sanitized serializer, management-layer, Stage 3, cross-engine integration, GGML dequant and manifest tests). Windows job \`164738267915\` passed exact-SHA replay, clean source reproduction, DTW layout/reference tests, ATL/CComObject tests, DirectCompute shaders, transcript JavaScript validation, main app/examples compilation and managed interop; the optional whisper.cpp Vulkan tool build was still running.
 - No failures were reported in these latest runs. Optional engine builds and final package checks remain pending; this is not yet a release-ready milestone.
+
+
+## Full audit reconciliation — exact branch checkpoint 2027-01-01
+
+- **Audited baseline:** `af14eb19d483ef0eda20976736a9059e45ff419f`.
+- **Current branch HEAD:** `874acf3656ff0fa630c846924ccee81db910da1e`; GitHub compare confirms this is a straight-line descendant, 48 commits ahead and 0 behind. The final HEAD commit is documentation/CI checkpoint recording; the latest code-bearing commit is `80787f132c4fb4b69b5b11367b77775bb1dc0e00`.
+- **Audit date note:** the supplied report says 2027-01-02, which is one day later than the current environment date (2027-01-01). The audited commit itself was authored 2027-01-01 19:13:20 UTC.
+
+### Confirmed fixes from the audit
+
+- **B1:** classic GGML header validation now expects `1 + FFT_SIZE / 2 = 201`; shared validation helper and synthetic-header regression coverage added.
+- **B2:** profiler waits are bounded to 10 seconds; the RAII destructor catches query/device-removal exceptions and disables profiling rather than allowing `std::terminate`. A specific GPU-reset diagnostic to the GUI is still absent.
+- **B3/B13:** full-buffer Media Foundation decoding now revalidates the changed media type; source-reader error and buffer-unlock paths are guarded.
+- **B4-B7, B9-B16:** source changes cover the single-thread EOF allocation path, allocation failure propagation, CPU feature/OS-state checks, thread exit handling, malformed GGUF dimensions, public pointer checks, audio-buffer consistency, shader indexing and debug staging checks. B8 (repeat `getResults(NewObject)` semantics) remains a low-priority API review item.
+- **F1/F3/F4:** managed-model SHA-256/protected-open now runs in the worker; model loading and verification are cancellable; dialog close is deferred until the callback has returned; determinate loader progress is shown.
+- **F2/F5/F6/F7/F10:** external-only Capture navigation falls through to Transcribe; Model Manager verification cancellation is wired through chunked hashing; Esc uses the guarded Transcribe close path; CUDA readiness hashing observes cancellation and reports pending state rather than a false not-ready error.
+- **F8:** readiness no longer calls `cuInit` in the GUI process. However, job-time `EngineJobRuntimeProbe` and CUDA execution scans still call `probeDriver` in-process with `requireDevice=true`. This remains a real containment risk until device/ordinal verification is moved to the child CLI for both classic and GGUF CUDA engines.
+- **F9:** repeated hashing is reduced but not eliminated. CUDA closure validation still occurs in readiness, job preparation and execution; Vulkan manifest verification may still hash on engine-selection/refresh paths. Cross-stage identity caching remains pending.
+- **E1-E10:** glossary writes are dirty/read-success gated, UTF-8/UTF-16 BOMs are handled and atomic backup writes are used; editor error node, message pumping, VTT split metadata, editor audio staging, save snapshots, TXT blank-line preservation, duplicate error reporting and WebView2 error distinction have been addressed.
+- **E11:** capture checks cancellation before creating output and avoids auto-opening cancelled partial output, but a cancellation race after file creation can still leave a partial/truncated file. Transactional capture output remains pending.
+- **G1/G2/G4/G5/G6:** queue rendering bounds, dead status branch, stale duration wording, output-format validation and CPU baseline/feature gating were addressed. **G3** (caching repeated small model-header reads) remains low priority.
+
+### Current CI evidence
+
+- **Build Examples run `53197963510`, run number #859, code SHA `80787f132c4fb4b69b5b11367b77775bb1dc0e00`:** completed success. Release x64 app/main build, portable regressions, CUDA PE/manifest tests, patch-generator tests, ATL tests, classic whisper.cpp Vulkan, transcribe.cpp GGUF Vulkan, binary collection, ZIP verification and release-ready ZIP upload all passed. Artifacts: `WhisperDesktop-release-x64` (39,924,342 bytes), `WhisperDesktop-x64` (39,775,193 bytes), `main-x64` (504,457 bytes).
+- **Reliability run `53198703226`, exact HEAD `874acf3656ff0fa630c846924ccee81db910da1e`:** sanitizer job `164740634238` passed 19/19 steps. Windows job `164740634047` passed exact-SHA checkout, cumulative patch replay/reproduction, portable logic, DTW, ATL/CComObject, shader, transcript JS, main app and interop stages; optional whisper.cpp Vulkan tool build was still running at this checkpoint (24/31 successful steps, no failures).
+- Build Examples ran on the latest code-bearing SHA; the only commit after that SHA is the documentation checkpoint. Reliability is running on the exact current HEAD.
+
+### Still not proven
+
+- No interactive Windows test of Alt+F4/Esc during real capture/model load, DPI/taskbar fit, or WebView2 editor behaviour.
+- No real RTX 3050 Ti CUDA/Vulkan inference, driver reset/TDR, sleep/wake or memory-pressure test.
+- F8 in-process job-time CUDA Driver API call, F9 repeated closure hashing, B8 result retrieval semantics, G3 header-read cache, B2 GUI reset diagnostic and E11 transactional capture output remain open as above.
+- Main workspace consolidation, final adaptive CUDA/Vulkan selection integration, startup/warm-up concurrency, UI polish, startup residue cleanup and behavioural UI automation remain roadmap work.
+- **No final user download is approved by this checkpoint.** CI release ZIP artifacts exist, but hardware and interactive validation are still missing.
