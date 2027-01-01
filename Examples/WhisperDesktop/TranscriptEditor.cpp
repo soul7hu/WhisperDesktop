@@ -384,7 +384,7 @@ namespace
                         if (!s || s->closing) return S_OK;
                         if (FAILED(result) || !env)
                         {
-                            PostText(s, WM_TRANSCRIPT_ERROR, L"Microsoft Edge WebView2 Runtime could not be initialized. Install or update the Microsoft Edge WebView2 Runtime, then retry.");
+                            PostText(s, WM_TRANSCRIPT_ERROR, L"WebView2 could not initialize. The runtime may be missing or outdated, or another editor instance may already be using its user-data folder. Close other editor instances and retry.");
                             return S_OK;
                         }
                         return env->CreateCoreWebView2Controller(s->hwnd,
