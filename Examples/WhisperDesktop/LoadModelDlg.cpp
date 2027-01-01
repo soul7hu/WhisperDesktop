@@ -284,6 +284,8 @@ void LoadModelDlg::setPending( bool nowPending )
 	progressBar.SetMarquee( FALSE, 0 );
 	if( nowPending )
 		progressBar.SetPos( 0 );
+	if( nowPending )
+		::EnableWindow( GetDlgItem( IDCANCEL ), TRUE );
 }
 
 LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
@@ -357,6 +359,7 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 			appState.source.sizeInBytes = cb;
 		}
 		managedModelVerificationFailed = false;
+		cancelRequested.store( false, std::memory_order_release );
 	}
 	appState.dwordStore( L"transcribeEngine", 0u );
 	setPending( true );
@@ -423,7 +426,7 @@ void __stdcall LoadModelDlg::poolCallback() noexcept
 	{
 		std::uint64_t protectedBytes = 0;
 		hr = WhisperDesktop::WindowsModelStore::openVerifiedModelForLoad(
-			std::wstring(path.GetString()), managerSelectedDigest, directoryGuard, loadGuard, protectedBytes );
+			std::wstring(path.GetString()), managerSelectedDigest, directoryGuard, loadGuard, protectedBytes, &cancelRequested );
 		if( FAILED(hr) )
 		{
 			managedModelVerificationFailed = true;
@@ -439,7 +442,7 @@ void __stdcall LoadModelDlg::poolCallback() noexcept
 	else if( SUCCEEDED(hr) )
 	{
 		Whisper::sLoadModelCallbacks lmcb;
-		lmcb.cancel = nullptr;
+		lmcb.cancel = &LoadModelDlg::cancelCallback;
 		lmcb.progress = &LoadModelDlg::progressCallback;
 		lmcb.pv = this;
 		Whisper::sModelSetup setup;
@@ -459,6 +462,12 @@ void __stdcall LoadModelDlg::poolCallback() noexcept
 	this->PostMessage( WM_CALLBACK_STATUS, (WPARAM)hr );
 }
 
+HRESULT __stdcall LoadModelDlg::cancelCallback( void* pv ) noexcept
+{
+	const LoadModelDlg& dialog = *(const LoadModelDlg*)pv;
+	return dialog.cancelRequested.load( std::memory_order_acquire ) ? S_FALSE : S_OK;
+}
+
 HRESULT __stdcall LoadModelDlg::progressCallback( double val, void* pv ) noexcept
 {
 	LoadModelDlg& dialog = *(LoadModelDlg*)pv;
@@ -472,10 +481,11 @@ void LoadModelDlg::requestClose( int result )
 {
 	if( workerRunning )
 	{
-		// Model loading currently has no cancellation callback. Keep the dialog
-		// alive until the worker completes; its callback context is this object.
+		// Cancel model loading cooperatively, but keep the dialog and callback
+		// context alive until the worker reports completion.
 		closeWhenDone = true;
-		::SetWindowText( GetDlgItem( IDC_PENDING_TEXT ), L"Finishing model load before closing..." );
+		cancelRequested.store( true, std::memory_order_release );
+		::SetWindowText( GetDlgItem( IDC_PENDING_TEXT ), L"Cancelling model load safely..." );
 		return;
 	}
 	work.wait();

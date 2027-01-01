@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include "AppState.h"
 #include "Utils/WTL/atlddx.h"
 #include "Utils/miscUtils.h"
@@ -87,6 +88,7 @@ private:
 	bool workerRunning = false;
 	bool closeWhenDone = false;
 	bool managedModelVerificationFailed = false;
+	std::atomic<bool> cancelRequested{ false };
 	CString path;
 	Whisper::eModelImplementation impl;
 	CString loadError;
@@ -95,6 +97,7 @@ private:
 	LRESULT OnHyperlink( int idCtrl, LPNMHDR pnmh, BOOL& bHandled );
 
 	static HRESULT __stdcall progressCallback( double val, void* pv ) noexcept;
+	static HRESULT __stdcall cancelCallback( void* pv ) noexcept;
 
 	void onModelAdvanced();
 	void onModelManager();

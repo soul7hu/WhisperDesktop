@@ -154,7 +154,8 @@ namespace WhisperDesktop::WindowsModelStore
 		return S_OK;
 	}
 	inline HRESULT openVerifiedModelForLoad( const std::wstring& path, std::string_view expectedSha256,
-		HANDLE& directoryHandle, HANDLE& fileHandle, std::uint64_t& bytes ) noexcept
+		HANDLE& directoryHandle, HANDLE& fileHandle, std::uint64_t& bytes,
+		const std::atomic<bool>* cancellation = nullptr ) noexcept
 	{
 		directoryHandle = INVALID_HANDLE_VALUE;
 		fileHandle = INVALID_HANDLE_VALUE;
