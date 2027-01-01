@@ -2203,6 +2203,10 @@ int main()
 	request.modelFormat = ModelFormat::Gguf;
 	request.hasGgufVulkan = true;
 	CHECK( planEngine( request ).selected == EngineKind::TranscribeCppVulkan );
+	request.hasLoadedBuiltinModel = false;
+	CHECK( planEngine( request ).selected == EngineKind::TranscribeCppVulkan );
+	CHECK( !planEngine( request ).allowBuiltinFallback );
+	request.hasLoadedBuiltinModel = true;
 	request.wordTimestamps = true;
 	CHECK( planEngine( request ).selected == EngineKind::BuiltinWhisper );
 	CHECK( planEngine( request ).fallback == EngineFallback::WordTimestampsRequireBuiltin );
@@ -2216,6 +2220,10 @@ int main()
 	// five-minute threshold used by automatic Vulkan mode.
 	request.useCrispAsr = false;
 	request.choice = EngineChoice::BuiltinWhisper;
+	request.hasLoadedBuiltinModel = false;
+	CHECK( planEngine( request ).fallback == EngineFallback::BuiltinModelNotLoaded );
+	CHECK( !planEngine( request ).allowBuiltinFallback );
+	request.hasLoadedBuiltinModel = true;
 	CHECK( planEngine( request ).selected == EngineKind::BuiltinWhisper );
 	request.choice = EngineChoice::AutoVulkan;
 	request.modelFormat = ModelFormat::ClassicGgml;
@@ -2224,6 +2232,12 @@ int main()
 	CHECK( automaticShort.selected == EngineKind::BuiltinWhisper );
 	CHECK( automaticShort.fallback == EngineFallback::RecordingTooShort );
 	CHECK( automaticShort.allowBuiltinFallback );
+	request.hasLoadedBuiltinModel = false;
+	const auto automaticShortExternalOnly = planEngine( request );
+	CHECK( automaticShortExternalOnly.selected == EngineKind::BuiltinWhisper );
+	CHECK( automaticShortExternalOnly.fallback == EngineFallback::BuiltinModelNotLoaded );
+	CHECK( !automaticShortExternalOnly.allowBuiltinFallback );
+	request.hasLoadedBuiltinModel = true;
 
 	request.choice = EngineChoice::WhisperCppVulkan;
 	auto explicitClassic = planEngine( request );

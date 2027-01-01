@@ -1,5 +1,9 @@
 ﻿#include "stdafx.h"
 #include "miscUtils.h"
+#include <algorithm>
+#include <string>
+#include <thread>
+#include <vector>
 
 namespace
 {
@@ -161,66 +165,125 @@ void makeUtf8( CStringA& rdi, const CString& utf16 )
 	rdi.ReleaseBufferSetLength( count );
 }
 
-constexpr int ofnBufferLength = 2048;
+namespace
+{
+	struct FileDialogRequest
+	{
+		HWND owner = nullptr;
+		std::wstring title;
+		std::wstring filter;
+		std::wstring initialPath;
+		DWORD flags = 0;
+		DWORD filterIndex = 1;
+		std::wstring resultPath;
+		DWORD resultFilterIndex = 0;
+		bool succeeded = false;
+	};
+
+	// OPENFILENAME filters are double-null terminated; copy the whole sequence,
+	// not just the first label (std::wstring construction would stop there).
+	std::wstring copyDialogFilter( LPCTSTR filter )
+	{
+		if( filter == nullptr )
+			return std::wstring();
+		constexpr size_t maxFilterLength = 32768;
+		size_t length = 0;
+		while( length + 1 < maxFilterLength && !( filter[ length ] == L'\0' && filter[ length + 1 ] == L'\0' ) )
+			++length;
+		return std::wstring( filter, length + 2 );
+	}
+
+	bool performFileDialog( FileDialogRequest& request, bool save )
+	{
+		std::vector<wchar_t> buffer( 32768, L'\0' );
+		if( !request.initialPath.empty() )
+		{
+			const size_t count = std::min( request.initialPath.size(), buffer.size() - 1 );
+			std::copy( request.initialPath.begin(), request.initialPath.begin() + static_cast<std::ptrdiff_t>( count ), buffer.begin() );
+		}
+		OPENFILENAMEW ofn;
+		memset( &ofn, 0, sizeof( ofn ) );
+		ofn.lStructSize = sizeof( OPENFILENAMEW );
+		ofn.hwndOwner = request.owner;
+		ofn.lpstrFilter = request.filter.empty() ? nullptr : request.filter.c_str();
+		ofn.lpstrTitle = request.title.empty() ? nullptr : request.title.c_str();
+		ofn.Flags = request.flags;
+		ofn.lpstrFile = buffer.data();
+		ofn.nMaxFile = static_cast<DWORD>( buffer.size() - 1 );
+		ofn.nFilterIndex = request.filterIndex;
+		const BOOL shown = save ? GetSaveFileNameW( &ofn ) : GetOpenFileNameW( &ofn );
+		if( !shown )
+			return false;
+		request.resultPath.assign( buffer.data() );
+		request.resultFilterIndex = ofn.nFilterIndex > 0 ? ofn.nFilterIndex - 1 : 0;
+		request.succeeded = true;
+		return true;
+	}
+
+	// The app initializes COM as MTA on its UI thread. Shell/common-dialog UI
+	// is an STA citizen: calling the file dialogs on the MTA thread can hang
+	// or crash the picker. Run each dialog on a dedicated STA thread and join
+	// it before touching the result (same pattern as the CUDA folder picker).
+	bool runFileDialogOnStaThread( FileDialogRequest& request, bool save )
+	{
+		try
+		{
+			std::thread worker( [&]() noexcept
+			{
+				bool initialized = false;
+				try
+				{
+					const HRESULT coInit = CoInitializeEx( nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE );
+					initialized = SUCCEEDED( coInit );
+					performFileDialog( request, save );
+				}
+				catch( ... ) { }
+				if( initialized )
+					CoUninitialize();
+			} );
+			worker.join();
+			return request.succeeded;
+		}
+		catch( ... )
+		{
+			// Thread creation failed; fall back to calling the dialog directly
+			// rather than failing the picker outright.
+			return performFileDialog( request, save );
+		}
+	}
+}
 
 bool getOpenFileName( HWND owner, LPCTSTR title, LPCTSTR filter, CString& path )
 {
-	wchar_t buffer[ ofnBufferLength ];
-	buffer[ 0 ] = 0;
-	OPENFILENAME ofn;
-	memset( &ofn, 0, sizeof( ofn ) );
-	ofn.lStructSize = sizeof( OPENFILENAME );
-	ofn.hwndOwner = owner;
-	ofn.lpstrFilter = filter;
-	ofn.lpstrTitle = title;
-	ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
-	ofn.lpstrFile = buffer;
-	ofn.nMaxFile = ofnBufferLength - 1;
-
-	CString dir;
-	if( path.GetLength() > 0 && path.GetLength() < ofnBufferLength )
-		wcsncpy_s( buffer, path, path.GetLength() );
-
-	if( !GetOpenFileName( &ofn ) )
+	FileDialogRequest request;
+	request.owner = owner;
+	request.title = title != nullptr ? title : L"";
+	request.filter = copyDialogFilter( filter );
+	request.initialPath.assign( path.GetString(), static_cast<size_t>( path.GetLength() ) );
+	request.flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+	if( !runFileDialogOnStaThread( request, false ) )
 	{
 		path = L"";
 		return false;
 	}
-	else
-	{
-		path = ofn.lpstrFile;
-		return true;
-	}
+	path = request.resultPath.c_str();
+	return true;
 }
 
 bool getSaveFileName( HWND owner, LPCTSTR title, LPCTSTR filter, CString& path, DWORD* filterIndex )
 {
-	wchar_t buffer[ ofnBufferLength ];
-	buffer[ 0 ] = 0;
-
-	OPENFILENAME ofn;
-	memset( &ofn, 0, sizeof( ofn ) );
-	ofn.lStructSize = sizeof( OPENFILENAME );
-	ofn.hwndOwner = owner;
-	ofn.lpstrFilter = filter;
-	ofn.lpstrTitle = title;
-	ofn.Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST;
-	ofn.lpstrFile = buffer;
-	ofn.nMaxFile = ofnBufferLength - 1;
-	if( nullptr != filterIndex )
-		ofn.nFilterIndex = *filterIndex + 1;
-
-	if( path.GetLength() > 0 && path.GetLength() < ofnBufferLength )
-		wcsncpy_s( buffer, path, path.GetLength() );
-
-	if( !GetSaveFileName( &ofn ) )
+	FileDialogRequest request;
+	request.owner = owner;
+	request.title = title != nullptr ? title : L"";
+	request.filter = copyDialogFilter( filter );
+	request.initialPath.assign( path.GetString(), static_cast<size_t>( path.GetLength() ) );
+	request.flags = OFN_EXPLORER | OFN_PATHMUSTEXIST;
+	request.filterIndex = filterIndex != nullptr ? *filterIndex + 1 : 1;
+	if( !runFileDialogOnStaThread( request, true ) )
 		return false;
-
-	path = ofn.lpstrFile;
-
+	path = request.resultPath.c_str();
 	if( nullptr != filterIndex )
-		*filterIndex = ofn.nFilterIndex - 1;
-
+		*filterIndex = request.resultFilterIndex;
 	return true;
 }
 

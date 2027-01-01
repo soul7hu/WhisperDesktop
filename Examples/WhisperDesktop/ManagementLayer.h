@@ -306,7 +306,7 @@ enum class EngineChoice : std::uint8_t
 	{
 		None, MissingModel, OutputRequired, WordTimestampsRequireBuiltin,
 		DurationUnknown, RecordingTooShort, UnknownModelFormat, EngineUnavailable,
-		ModelFormatMismatch
+		ModelFormatMismatch, BuiltinModelNotLoaded
 	};
 
 	// Persisted engine settings are shared by the Windows UI and portable tests.
@@ -505,6 +505,10 @@ enum class EngineChoice : std::uint8_t
 		bool useCrispAsr = false;
 		bool useVulkan = false;
 		bool hasWhisperModel = true;
+		// Whether a built-in model object is actually loaded. Defaults to true
+		// so existing hosts/tests that snapshot an already-loaded model keep
+		// their behavior; GUI/headless jobs set it from the real model state.
+		bool hasLoadedBuiltinModel = true;
 		bool hasOutput = true;
 		bool wordTimestamps = false;
 		bool durationKnown = false;
@@ -530,24 +534,34 @@ enum class EngineChoice : std::uint8_t
 	inline EnginePlan planAutomaticVulkan( const EngineRequest& request ) noexcept
 	{
 		if( !request.hasWhisperModel )
-			return { EngineKind::BuiltinWhisper, EngineFallback::MissingModel };
+			return { EngineKind::BuiltinWhisper, EngineFallback::MissingModel, false };
+		// Falling back to the built-in engine is only possible when a built-in
+		// model object is actually loaded. An external-only model file on disk
+		// (for example a classic .bin the built-in loader rejected) must not be
+		// reloaded mid-job; reject with a clear reason instead.
+		const auto builtinFallback = [ &request ]( EngineFallback reason ) noexcept -> EnginePlan
+		{
+			if( !request.hasLoadedBuiltinModel )
+				return { EngineKind::BuiltinWhisper, EngineFallback::BuiltinModelNotLoaded, false };
+			return { EngineKind::BuiltinWhisper, reason };
+		};
 		if( !request.hasOutput )
-			return { EngineKind::BuiltinWhisper, EngineFallback::OutputRequired };
+			return builtinFallback( EngineFallback::OutputRequired );
 		if( request.wordTimestamps )
-			return { EngineKind::BuiltinWhisper, EngineFallback::WordTimestampsRequireBuiltin };
+			return builtinFallback( EngineFallback::WordTimestampsRequireBuiltin );
 		if( !request.durationKnown )
-			return { EngineKind::BuiltinWhisper, EngineFallback::DurationUnknown };
+			return builtinFallback( EngineFallback::DurationUnknown );
 		if( request.durationTicks < minimumVulkanDuration )
-			return { EngineKind::BuiltinWhisper, EngineFallback::RecordingTooShort };
+			return builtinFallback( EngineFallback::RecordingTooShort );
 		if( request.modelFormat == ModelFormat::Gguf )
 			return request.hasGgufVulkan
-				? EnginePlan{ EngineKind::TranscribeCppVulkan, EngineFallback::None }
-				: EnginePlan{ EngineKind::BuiltinWhisper, EngineFallback::EngineUnavailable };
+				? EnginePlan{ EngineKind::TranscribeCppVulkan, EngineFallback::None, request.hasLoadedBuiltinModel }
+				: builtinFallback( EngineFallback::EngineUnavailable );
 		if( request.modelFormat == ModelFormat::ClassicGgml )
 			return request.hasClassicVulkan
-				? EnginePlan{ EngineKind::WhisperCppVulkan, EngineFallback::None }
-				: EnginePlan{ EngineKind::BuiltinWhisper, EngineFallback::EngineUnavailable };
-		return { EngineKind::BuiltinWhisper, EngineFallback::UnknownModelFormat };
+				? EnginePlan{ EngineKind::WhisperCppVulkan, EngineFallback::None, request.hasLoadedBuiltinModel }
+				: builtinFallback( EngineFallback::EngineUnavailable );
+		return builtinFallback( EngineFallback::UnknownModelFormat );
 	}
 
 	inline EnginePlan planExplicitBackend(
@@ -572,7 +586,9 @@ enum class EngineChoice : std::uint8_t
 		switch( request.choice )
 		{
 		case EngineChoice::BuiltinWhisper:
-			return { EngineKind::BuiltinWhisper, EngineFallback::None };
+			return request.hasLoadedBuiltinModel
+				? EnginePlan{ EngineKind::BuiltinWhisper, EngineFallback::None }
+				: EnginePlan{ EngineKind::BuiltinWhisper, EngineFallback::BuiltinModelNotLoaded, false };
 		case EngineChoice::AutoVulkan:
 			return planAutomaticVulkan( request );
 		case EngineChoice::WhisperCppVulkan:
@@ -625,6 +641,7 @@ enum class EngineChoice : std::uint8_t
 		case EngineFallback::UnknownModelFormat: return "the model format is not supported by the selected external engine";
 		case EngineFallback::EngineUnavailable: return "the matching engine/backend executable is not installed or verified";
 		case EngineFallback::ModelFormatMismatch: return "the selected external engine does not match the loaded model format";
+		case EngineFallback::BuiltinModelNotLoaded: return "no built-in Whisper model is loaded (the model file is available to external engines only)";
 		default: return "";
 		}
 	}

@@ -1800,6 +1800,7 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, 
 	WhisperDesktop::EngineRequest request;
 	request.choice = choice;
 	request.hasWhisperModel = engineChoiceHasModel( appState, choice, modelFormat );
+	request.hasLoadedBuiltinModel = appState.model != nullptr;
 	request.hasOutput = transcribeOutFormat.GetCurSel() > 0;
 	request.wordTimestamps = transcribeOutFormat.GetCurSel() == 5;
 	request.modelFormat = modelFormat;
@@ -1920,6 +1921,9 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 					engineReadinessName( plan.selected ) );
 			break;
 		}
+		case WhisperDesktop::EngineFallback::BuiltinModelNotLoaded:
+			status = L"Auto: built-in fallback is needed, but no built-in model is loaded (external-only model file). Load the model with Built-in/Auto or choose an eligible Vulkan output.";
+			break;
 		case WhisperDesktop::EngineFallback::OutputRequired:
 			status = L"Auto: Vulkan needs a transcript file; this job will use built-in Whisper.";
 			break;
@@ -3244,11 +3248,16 @@ void TranscribeDlg::onTranscribe()
 	if( transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
 		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppVulkan ||
 		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
-		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppCuda )
+		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppCuda ||
+		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::AutoVulkan )
 	{
 		CString preflightDetail;
 		const auto preflight = engineReadinessPlan( preflightDetail, true );
-		if( preflight.fallback != WhisperDesktop::EngineFallback::None )
+		// Auto may fall back to a loaded built-in model; it must only be stopped
+		// here when that fallback would need a built-in model that is not loaded.
+		if( preflight.fallback != WhisperDesktop::EngineFallback::None &&
+			( transcribeArgs.engineChoice != WhisperDesktop::EngineChoice::AutoVulkan ||
+				preflight.fallback == WhisperDesktop::EngineFallback::BuiltinModelNotLoaded ) )
 		{
 			CString message = L"The selected engine is not ready. ";
 			if( preflight.fallback == WhisperDesktop::EngineFallback::EngineUnavailable &&
@@ -3377,6 +3386,7 @@ void TranscribeDlg::onTranscribe()
 	executionConfiguration.useVulkan = transcribeArgs.useVulkan;
 	executionConfiguration.modelPath = std::wstring(
 		(LPCWSTR)appState.source.path, static_cast<std::size_t>( appState.source.path.GetLength() ) );
+	executionConfiguration.hasLoadedBuiltinModel = transcribeArgs.builtinModelLoadedAtStart;
 	executionConfiguration.vadModelPath = std::wstring(
 		(LPCWSTR)transcribeArgs.pathVadModel, static_cast<std::size_t>( transcribeArgs.pathVadModel.GetLength() ) );
 	executionConfiguration.vulkanOptions.classicThreads = appState.dwordLoad( L"whisperCppVulkanThreads", 0u );

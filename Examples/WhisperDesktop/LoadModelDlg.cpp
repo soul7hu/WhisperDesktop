@@ -317,8 +317,18 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 	if( path.GetLength() <= 0 )
 		return validationError( L"Please select a Whisper model file (.bin or .gguf)" );
 	impl = implGetValue( cbModelType );
-	if( impl == (Whisper::eModelImplementation)0 )
+	// The implementation selector only matters when the built-in loader will
+	// run. Explicit Vulkan/CUDA selections execute the file directly and must
+	// not be blocked by an empty selector state.
+	const bool externalOnlySelection =
+		selectedEngineChoice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
+		selectedEngineChoice == WhisperDesktop::EngineChoice::TranscribeCppVulkan ||
+		selectedEngineChoice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
+		selectedEngineChoice == WhisperDesktop::EngineChoice::TranscribeCppCuda;
+	if( !externalOnlySelection && impl == (Whisper::eModelImplementation)0 )
 		return validationError( L"Please select a Whisper model implementation" );
+	if( impl == (Whisper::eModelImplementation)0 )
+		impl = Whisper::eModelImplementation::GPU;
 	{
 		const CString extension = ::PathFindExtension( path );
 		if( ( selectedEngineChoice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
@@ -397,26 +407,45 @@ void __stdcall LoadModelDlg::poolCallback() noexcept
 	CComPtr<Whisper::iModel> model;
 	clearLastError();
 	loadError = L"";
-	Whisper::sLoadModelCallbacks lmcb;
-	lmcb.cancel = nullptr;
-	lmcb.progress = &LoadModelDlg::progressCallback;
-	lmcb.pv = this;
-	Whisper::sModelSetup setup;
-	setup.impl = impl;
-	setup.flags = appState.gpuFlagsLoad();
-	CString adapter = appState.stringLoad( L"gpu" );
-	setup.adapter = adapter;
 	HANDLE loadGuard = protectedModelFile;
 	HANDLE directoryGuard = protectedModelDirectory;
 	protectedModelFile = INVALID_HANDLE_VALUE;
 	protectedModelDirectory = INVALID_HANDLE_VALUE;
-	HRESULT hr = ::loadModel( path, setup, &lmcb, &model );
+	// Explicit Vulkan/CUDA selections execute the model file directly with
+	// their own engines. Do not run the built-in loader for them at all: it
+	// rejects some otherwise valid classic .bin/.gguf files (e.g. quantized
+	// large-v3-turbo), which previously blocked every external backend.
+	// Built-in and Auto still attempt the built-in load; Auto may proceed
+	// external-only when that attempt fails (see OnCallbackStatus).
+	const bool externalOnly =
+		selectedEngineChoice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
+		selectedEngineChoice == WhisperDesktop::EngineChoice::TranscribeCppVulkan ||
+		selectedEngineChoice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
+		selectedEngineChoice == WhisperDesktop::EngineChoice::TranscribeCppCuda;
+	HRESULT hr = S_OK;
+	if( externalOnly )
+	{
+		appState.model = nullptr;
+	}
+	else
+	{
+		Whisper::sLoadModelCallbacks lmcb;
+		lmcb.cancel = nullptr;
+		lmcb.progress = &LoadModelDlg::progressCallback;
+		lmcb.pv = this;
+		Whisper::sModelSetup setup;
+		setup.impl = impl;
+		setup.flags = appState.gpuFlagsLoad();
+		CString adapter = appState.stringLoad( L"gpu" );
+		setup.adapter = adapter;
+		hr = ::loadModel( path, setup, &lmcb, &model );
+		if( SUCCEEDED( hr ) )
+			appState.model = model;
+		else
+			getLastError( loadError );
+	}
 	if( loadGuard != INVALID_HANDLE_VALUE ) CloseHandle(loadGuard);
 	if( directoryGuard != INVALID_HANDLE_VALUE ) CloseHandle(directoryGuard);
-	if( SUCCEEDED( hr ) )
-		appState.model = model;
-	else
-		getLastError( loadError );
 
 	this->PostMessage( WM_CALLBACK_STATUS, (WPARAM)hr );
 }
@@ -453,16 +482,14 @@ LRESULT LoadModelDlg::OnCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHand
 			appState.model = nullptr;
 		else
 		{
-		LPCTSTR failMessage = L"Error loading the model";
-		if( loadError.GetLength() > 0 )
-		{
-			CString tmp = failMessage;
-			tmp += L"\n";
-			tmp += loadError;
+			CString tmp = L"Error loading the model";
+			if( loadError.GetLength() > 0 )
+			{
+				tmp += L"\n";
+				tmp += loadError;
+			}
+			tmp += L"\nThe built-in loader rejected this file. Vulkan/CUDA (auto by model) can run many .bin/.gguf files directly without the built-in loader; otherwise choose a different model file.";
 			return validationError( tmp, hr );
-		}
-		else
-			return validationError( failMessage, hr );
 		}
 	}
 

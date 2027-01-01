@@ -525,7 +525,28 @@ namespace WhisperDesktop
 						return 3;
 					}
 
-					hr = appState.reloadModel();
+					// Explicit external engines execute the model file directly and
+					// must not be blocked by the built-in loader. Auto tries the
+					// built-in load (so its fallback works when the loader accepts
+					// the file) and otherwise continues external-only; the planner
+					// then rejects any job that would need the missing built-in
+					// model with a clear reason instead of reloading mid-job.
+					const bool explicitExternal =
+						configuration.engineChoice == EngineChoice::WhisperCppVulkan ||
+						configuration.engineChoice == EngineChoice::TranscribeCppVulkan ||
+						configuration.engineChoice == EngineChoice::WhisperCppCuda ||
+						configuration.engineChoice == EngineChoice::TranscribeCppCuda;
+					if( explicitExternal )
+					{
+						configuration.hasLoadedBuiltinModel = false;
+					}
+					else
+					{
+						hr = appState.reloadModel();
+						configuration.hasLoadedBuiltinModel = SUCCEEDED( hr ) && appState.model != nullptr;
+						if( FAILED( hr ) && configuration.engineChoice == EngineChoice::AutoVulkan )
+							hr = S_OK;
+					}
 					if( FAILED( hr ) )
 					{
 						HeadlessEngineExecutionEvents::emitError( hr, L"The saved Whisper model could not be loaded." );

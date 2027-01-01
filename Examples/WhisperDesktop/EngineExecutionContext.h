@@ -37,6 +37,10 @@ namespace WhisperDesktop
 		EngineOutputFormat outputFormat = EngineOutputFormat::SubRip;
 		VulkanEngineOptions vulkanOptions;
 		bool useCrispAsr = false;
+		// Snapshot taken when the job starts: whether a built-in model object
+		// was loaded. Explicit external-only jobs set this to false so Auto /
+		// runtime fallbacks never reload a rejected model file mid-job.
+		bool hasLoadedBuiltinModel = true;
 		bool useVulkan = false;
 		bool translate = false;
 		bool useVad = false;
@@ -66,6 +70,7 @@ namespace WhisperDesktop
 		request.useCrispAsr = configuration.useCrispAsr;
 		request.useVulkan = configuration.useVulkan;
 		request.hasWhisperModel = !configuration.modelPath.empty();
+		request.hasLoadedBuiltinModel = configuration.hasLoadedBuiltinModel;
 		request.hasOutput = configuration.outputFormat != EngineOutputFormat::None;
 		request.wordTimestamps = configuration.outputFormat == EngineOutputFormat::SubRipWords;
 		request.durationKnown = runtime.durationKnown;
