@@ -168,7 +168,7 @@ inline bool hasAvxAndFma()
 	// The magic numbers are from "Feature Information" table on Wikipedia:
 	// https://en.wikipedia.org/wiki/CPUID#EAX=1:_Processor_Info_and_Feature_Bits 
 	// FMA3, OSXSAVE, AVX and F16C (XState is checked above too).
-	constexpr int requiredBits = ( 1 << 12 ) | ( 1 << 27 ) | ( 1 << 28 ) | ( 1 << 29 );
+	constexpr int requiredBits = ( 1 << 12 ) | ( 1 << 19 ) | ( 1 << 27 ) | ( 1 << 28 ) | ( 1 << 29 );
 	if( requiredBits != ( cpuInfo[ 2 ] & requiredBits ) )
 		return false;
 
