@@ -73,52 +73,85 @@ bool whisper_params::parse( int argc, wchar_t* argv[] )
 {
 	for( int i = 1; i < argc; i++ )
 	{
-		std::wstring arg = argv[ i ];
-
-		if( arg[ 0 ] != '-' )
+		std::wstring arg = argv[ i ] != nullptr ? argv[ i ] : L"";
+		const auto nextToken = [&]() -> std::wstring
 		{
-			fname_inp.push_back( arg );
-			continue;
+			if( i + 1 >= argc || argv[ i + 1 ] == nullptr )
+				throw std::invalid_argument( "missing value" );
+			return argv[ ++i ];
+		};
+		const auto nextUnsigned = [&]() -> unsigned long
+		{
+			const std::wstring token = nextToken();
+			std::size_t parsed = 0;
+			const unsigned long value = std::stoul( token, &parsed );
+			if( parsed != token.size() )
+				throw std::invalid_argument( "not an unsigned integer" );
+			return value;
+		};
+		const auto nextFloat = [&]() -> float
+		{
+			const std::wstring token = nextToken();
+			std::size_t parsed = 0;
+			const float value = std::stof( token, &parsed );
+			if( parsed != token.size() )
+				throw std::invalid_argument( "not a number" );
+			return value;
+		};
+
+		try
+		{
+			if( arg[ 0 ] != '-' )
+			{
+				fname_inp.push_back( arg );
+				continue;
+			}
+
+			if( arg == L"-h" || arg == L"--help" )
+			{
+				whisper_print_usage( argc, argv, *this );
+				return false;
+			}
+
+			if( arg == L"-la" || arg == L"--list-adapters" )
+			{
+				listGpus();
+				return false;
+			}
+			else if( arg == L"-t" || arg == L"--threads" ) { n_threads = static_cast<int>( nextUnsigned() ); }
+			else if( arg == L"-p" || arg == L"--processors" ) { n_processors = static_cast<int>( nextUnsigned() ); }
+			else if( arg == L"-ot" || arg == L"--offset-t" ) { offset_t_ms = static_cast<int>( nextUnsigned() ); }
+			else if( arg == L"-on" || arg == L"--offset-n" ) { offset_n = static_cast<int>( nextUnsigned() ); }
+			else if( arg == L"-d" || arg == L"--duration" ) { duration_ms = static_cast<int>( nextUnsigned() ); }
+			else if( arg == L"-mc" || arg == L"--max-context" ) { max_context = static_cast<int>( nextUnsigned() ); }
+			else if( arg == L"-ml" || arg == L"--max-len" ) { max_len = static_cast<int>( nextUnsigned() ); }
+			else if( arg == L"-wt" || arg == L"--word-thold" ) { word_thold = nextFloat(); }
+			else if( arg == L"-su" || arg == L"--speed-up" ) { speed_up = true; }
+			else if( arg == L"-tr" || arg == L"--translate" ) { translate = true; }
+			else if( arg == L"-di" || arg == L"--diarize" ) { diarize = true; }
+			else if( arg == L"-otxt" || arg == L"--output-txt" ) { output_txt = true; }
+			else if( arg == L"-ovtt" || arg == L"--output-vtt" ) { output_vtt = true; }
+			else if( arg == L"-osrt" || arg == L"--output-srt" ) { output_srt = true; }
+			else if( arg == L"-owts" || arg == L"--output-words" ) { output_wts = true; }
+			else if( arg == L"-ps" || arg == L"--print-special" ) { print_special = true; }
+			else if( arg == L"-nc" || arg == L"--no-colors" ) { print_colors = false; }
+			else if( arg == L"-nt" || arg == L"--no-timestamps" ) { no_timestamps = true; }
+			else if( arg == L"-l" || arg == L"--language" ) { language = utf8( nextToken().c_str() ); }
+			else if( arg == L"-m" || arg == L"--model" ) { model = nextToken(); }
+			else if( arg == L"-f" || arg == L"--file" ) { fname_inp.push_back( nextToken() ); }
+			else if( arg == L"-gpu" || arg == L"--use-gpu" ) { gpu = nextToken(); }
+			else if( arg == L"--prompt" ) { const std::wstring value = nextToken(); prompt = utf8( value.c_str() ); }
+			else
+			{
+				fprintf( stderr, "error: unknown argument: %S\n", arg.c_str() );
+				whisper_print_usage( argc, argv, *this );
+				return false;
+			}
 		}
-
-		if( arg == L"-h" || arg == L"--help" )
+		catch( const std::exception& error )
 		{
-			whisper_print_usage( argc, argv, *this );
-			return false;
-		}
-
-		if( arg == L"-la" || arg == L"--list-adapters" )
-		{
-			listGpus();
-			return false;
-		}
-
-		else if( arg == L"-t" || arg == L"--threads" ) { n_threads = std::stoul( argv[ ++i ] ); }
-		else if( arg == L"-p" || arg == L"--processors" ) { n_processors = std::stoul( argv[ ++i ] ); }
-		else if( arg == L"-ot" || arg == L"--offset-t" ) { offset_t_ms = std::stoul( argv[ ++i ] ); }
-		else if( arg == L"-on" || arg == L"--offset-n" ) { offset_n = std::stoul( argv[ ++i ] ); }
-		else if( arg == L"-d" || arg == L"--duration" ) { duration_ms = std::stoul( argv[ ++i ] ); }
-		else if( arg == L"-mc" || arg == L"--max-context" ) { max_context = std::stoul( argv[ ++i ] ); }
-		else if( arg == L"-ml" || arg == L"--max-len" ) { max_len = std::stoul( argv[ ++i ] ); }
-		else if( arg == L"-wt" || arg == L"--word-thold" ) { word_thold = std::stof( argv[ ++i ] ); }
-		else if( arg == L"-su" || arg == L"--speed-up" ) { speed_up = true; }
-		else if( arg == L"-tr" || arg == L"--translate" ) { translate = true; }
-		else if( arg == L"-di" || arg == L"--diarize" ) { diarize = true; }
-		else if( arg == L"-otxt" || arg == L"--output-txt" ) { output_txt = true; }
-		else if( arg == L"-ovtt" || arg == L"--output-vtt" ) { output_vtt = true; }
-		else if( arg == L"-osrt" || arg == L"--output-srt" ) { output_srt = true; }
-		else if( arg == L"-owts" || arg == L"--output-words" ) { output_wts = true; }
-		else if( arg == L"-ps" || arg == L"--print-special" ) { print_special = true; }
-		else if( arg == L"-nc" || arg == L"--no-colors" ) { print_colors = false; }
-		else if( arg == L"-nt" || arg == L"--no-timestamps" ) { no_timestamps = true; }
-		else if( arg == L"-l" || arg == L"--language" ) { language = utf8( argv[ ++i ] ); }
-		else if( arg == L"-m" || arg == L"--model" ) { model = argv[ ++i ]; }
-		else if( arg == L"-f" || arg == L"--file" ) { fname_inp.push_back( argv[ ++i ] ); }
-		else if( arg == L"-gpu" || arg == L"--use-gpu" ) { gpu = argv[ ++i ]; }
-		else if( arg == L"--prompt" ) { prompt = utf8( argv[ ++i ] ); }
-		else
-		{
-			fprintf( stderr, "error: unknown argument: %S\n", arg.c_str() );
+			fprintf( stderr, "error: invalid or missing value for argument %S (%s)\n",
+				arg.c_str(), error.what() );
 			whisper_print_usage( argc, argv, *this );
 			return false;
 		}
