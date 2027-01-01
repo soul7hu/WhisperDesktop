@@ -194,6 +194,17 @@ namespace
 		return std::wstring( filter, length + 2 );
 	}
 
+	std::wstring normalizeDialogInitialPath( const CString& path )
+	{
+		CString normalized( path );
+		normalized.Trim();
+		if( normalized.GetLength() >= 2 && normalized[0] == L'"' &&
+			normalized[normalized.GetLength() - 1] == L'"' )
+			normalized = normalized.Mid( 1, normalized.GetLength() - 2 );
+		return std::wstring( normalized.GetString(),
+			static_cast<std::size_t>( normalized.GetLength() ) );
+	}
+
 	bool performFileDialog( FileDialogRequest& request, bool save, HWND dialogOwner )
 	{
 		std::vector<wchar_t> buffer( 32768, L'\0' );
@@ -375,7 +386,7 @@ bool getOpenFileName( HWND owner, LPCTSTR title, LPCTSTR filter, CString& path )
 	FileDialogRequest request;
 	request.title = title != nullptr ? title : L"";
 	request.filter = copyDialogFilter( filter );
-	request.initialPath.assign( path.GetString(), static_cast<size_t>( path.GetLength() ) );
+	request.initialPath = normalizeDialogInitialPath( path );
 	request.flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
 	if( !runFileDialogOnStaThread( request, false, owner ) )
 	{
@@ -394,7 +405,7 @@ bool getSaveFileName( HWND owner, LPCTSTR title, LPCTSTR filter, CString& path, 
 	FileDialogRequest request;
 	request.title = title != nullptr ? title : L"";
 	request.filter = copyDialogFilter( filter );
-	request.initialPath.assign( path.GetString(), static_cast<size_t>( path.GetLength() ) );
+	request.initialPath = normalizeDialogInitialPath( path );
 	request.flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
 	request.filterIndex = filterIndex != nullptr ? *filterIndex + 1 : 1;
 	if( !runFileDialogOnStaThread( request, true, owner ) )
