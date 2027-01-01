@@ -14,8 +14,13 @@ void AudioBuffer::appendStereo( const float* rsi, size_t countFloats )
 
 	const size_t oldLength = mono.size();
 	assert( oldLength * 2 == stereo.size() );
-	mono.resize( oldLength + countSamples );
-	stereo.resize( ( oldLength + countSamples ) * 2 );
+	const size_t newLength = oldLength + countSamples;
+	// Reserve both channels before changing either vector's size. If either
+	// allocation fails, the existing mono/stereo buffers remain consistent.
+	mono.reserve( newLength );
+	stereo.reserve( newLength * 2 );
+	mono.resize( newLength );
+	stereo.resize( newLength * 2 );
 
 	const float* const rsiEnd = rsi + countSamples * 2;
 	const float* const rsiEndAligned = rsiEnd - ( countSamples * 2 ) % 8;

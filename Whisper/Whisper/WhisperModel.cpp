@@ -625,8 +625,26 @@ namespace
 
 		// Optional metadata overrides (documented whisper.* keys), if present.
 		int64_t v;
-		if( gguf.getInt( "whisper.mel_bins", v ) ) p.n_mels = (int)v;
-		if( gguf.getInt( "whisper.vocab_size", v ) ) p.n_vocab = (int)v;
+		if( gguf.getInt( "whisper.mel_bins", v ) )
+		{
+			if( v <= 0 || v > N_MEL_MAX )
+			{
+				logError( u8"GGUF metadata contains an invalid whisper.mel_bins value" );
+				return E_INVALIDARG;
+			}
+			p.n_mels = (int)v;
+		}
+		if( gguf.getInt( "whisper.vocab_size", v ) )
+		{
+			// The metadata must never advertise more tokens than the embedding
+			// tensor actually contains; downstream logits indexing uses n_vocab.
+			if( v <= 0 || v > tokEmb->ne[ 1 ] || v > (std::numeric_limits<int>::max)() )
+			{
+				logError( u8"GGUF metadata whisper.vocab_size exceeds the token embedding tensor" );
+				return E_INVALIDARG;
+			}
+			p.n_vocab = (int)v;
+		}
 
 		if( p.n_audio_layer <= 0 || p.n_text_layer <= 0 || p.n_audio_head <= 0 || p.n_text_head <= 0 ||
 			p.n_vocab <= 0 || p.n_text_state <= 0 || p.n_audio_state <= 0 )
@@ -634,7 +652,7 @@ namespace
 			logError( u8"GGUF model has implausible whisper dimensions" );
 			return E_INVALIDARG;
 		}
-		if( p.n_mels > N_MEL_MAX )
+		if( p.n_mels <= 0 || p.n_mels > N_MEL_MAX )
 		{
 			logError( u8"Unsupported mel-filterbank size %i (max %u)", p.n_mels, (uint32_t)N_MEL_MAX );
 			return E_INVALIDARG;

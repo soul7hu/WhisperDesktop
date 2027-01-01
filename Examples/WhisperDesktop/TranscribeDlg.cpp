@@ -616,7 +616,8 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 	progressBar.SetStep( 1 );
 
 	sourceMediaPath.SetWindowText( appState.stringLoad( regValInput ) );
-	transcribeOutFormat.SetCurSel( (int)appState.dwordLoad( regValOutFormat, 0 ) );
+	const DWORD savedFormat = appState.dwordLoad( regValOutFormat, 0 );
+	transcribeOutFormat.SetCurSel( savedFormat <= 5 ? static_cast<int>( savedFormat ) : 0 );
 	transcribeOutputPath.SetWindowText( appState.stringLoad( regValOutPath ) );
 
 	// Restore optional Silero VAD settings. Whisper itself remains the loaded GPU model.
@@ -1893,11 +1894,11 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 				transcribeDeviceProbeComplete && !transcribeDeviceProbeConfirmed )
 				status = L"Auto: transcribe.cpp executable and model are verified, but the bounded probe did not confirm a Vulkan GPU. GPU readiness remains unknown; Auto selection and fallback behavior are unchanged.";
 			else if( readiness.ready() )
-				status.Format( L"Auto: %s passed all readiness checks. Media duration is checked at job start; Vulkan is eligible at 5+ minutes.",
+				status.Format( L"Auto: %s passed all readiness checks. Media duration is checked at job start; there is no minimum-duration cutoff.",
 					engineReadinessName( plan.selected ) );
 			else
 				status.Format(
-					L"Auto: %s passed model/package checks; GPU runtime, driver and device are not independently verified yet. Media duration is checked at job start; Vulkan is eligible at 5+ minutes. Startup will confirm GPU availability.",
+					L"Auto: %s passed model/package checks; GPU runtime, driver and device are not independently verified yet. Media duration is checked at job start; there is no minimum-duration cutoff. Startup will confirm GPU availability.",
 					engineReadinessName( plan.selected ) );
 			break;
 		}
@@ -2723,10 +2724,25 @@ LRESULT TranscribeDlg::onQueueDrawItem( UINT, WPARAM, LPARAM lParam, BOOL& bHand
 	const int dpi = static_cast<int>( WhisperDesktop::GetWindowDpi( queueList.m_hWnd ) );
 	textRect.right = buttonsLeft - MulDiv( 6, dpi, 96 );
 	textRect.left += MulDiv( 4, dpi, 96 );
-	wchar_t text[ 1024 ]{};
+	std::vector<wchar_t> text;
 	if( item->itemID != static_cast<UINT>( -1 ) )
-		queueList.SendMessage( LB_GETTEXT, item->itemID, reinterpret_cast<LPARAM>( text ) );
-	::DrawTextW( item->hDC, text, -1, &textRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS );
+	{
+		const LRESULT textLength = queueList.SendMessage( LB_GETTEXTLEN, item->itemID, 0 );
+		if( textLength != LB_ERR && textLength >= 0 &&
+			static_cast<ULONGLONG>( textLength ) < 1024ull * 1024ull )
+		{
+			try
+			{
+				text.resize( static_cast<std::size_t>( textLength ) + 1 );
+				if( queueList.SendMessage( LB_GETTEXT, item->itemID,
+					reinterpret_cast<LPARAM>( text.data() ) ) == LB_ERR )
+					text.clear();
+			}
+			catch( ... ) { text.clear(); }
+		}
+	}
+	if( !text.empty() )
+		::DrawTextW( item->hDC, text.data(), -1, &textRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS );
 	const auto drawButton = [&]( const RECT& rect, const wchar_t* label ) {
 		if( rect.right <= rect.left ) return;
 		::DrawFrameControl( item->hDC, const_cast<RECT*>( &rect ), DFC_BUTTON, DFCS_BUTTONPUSH );
@@ -3238,7 +3254,9 @@ void TranscribeDlg::onTranscribe()
 	if( !transcribeArgs.useCrispAsr && isInvalidTranslate( m_hWnd, transcribeArgs.language, transcribeArgs.translate ) )
 		return;
 
-	transcribeArgs.format = (eOutputFormat)(uint8_t)transcribeOutFormat.GetCurSel();
+	const int formatSelection = transcribeOutFormat.GetCurSel();
+	transcribeArgs.format = ( formatSelection >= 0 && formatSelection <= 5 )
+		? static_cast<eOutputFormat>( static_cast<uint8_t>( formatSelection ) ) : eOutputFormat::None;
 	if( transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
 		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppVulkan ||
 		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
