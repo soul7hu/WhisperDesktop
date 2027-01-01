@@ -436,7 +436,16 @@ void CaptureDlg::showError( LPCTSTR text, HRESULT hr )
 
 LRESULT CaptureDlg::onThreadQuit( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	// The completion message is posted at the tail of poolCallback(). Wait for
+	// that callback to return before allowing EndDialog to destroy its context.
+	work.wait();
 	setPending( false );
+	if( closeWhenDone )
+	{
+		closeWhenDone = false;
+		ATLVERIFY( EndDialog( IDCANCEL ) );
+		return 0;
+	}
 
 	const HRESULT hr = (HRESULT)wParam;
 	if( FAILED( hr ) )
