@@ -7,6 +7,7 @@
 #include <winnt.h>
 #include <winver.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstddef>
 #include <cwctype>
@@ -1270,9 +1271,29 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		// Keep nvcuda.dll loaded for the lifetime of the desktop process. The
 		// CUDA Driver API may create driver-owned worker threads and process-wide
 		// state during cuInit; unloading the module after a readiness probe can
-		// race those threads. Windows reclaims this single module reference at exit.
-		static HMODULE processDriver = loadDriverLibrary();
-		const HMODULE driver = processDriver;
+		// race those threads. Retry failed loads, but pin the first successful one.
+		static std::atomic<HMODULE> pinnedDriver{ nullptr };
+		HMODULE driver = pinnedDriver.load( std::memory_order_acquire );
+		if( driver == nullptr )
+		{
+			HMODULE loaded = loadDriverLibrary();
+			if( loaded == nullptr )
+			{
+				result.reason = L"The NVIDIA display driver DLL nvcuda.dll was not found in Windows System32.";
+				return false;
+			}
+			HMODULE expected = nullptr;
+			if( pinnedDriver.compare_exchange_strong( expected, loaded,
+				std::memory_order_release, std::memory_order_acquire ) )
+				driver = loaded;
+			else
+			{
+				// Another probe pinned its own reference concurrently. Release only
+				// this unused extra LoadLibrary reference; the pinned one stays loaded.
+				FreeLibrary( loaded );
+				driver = expected;
+			}
+		}
 		if( driver == nullptr )
 		{
 			result.reason = L"The NVIDIA display driver DLL nvcuda.dll was not found in Windows System32.";
