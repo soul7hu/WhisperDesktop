@@ -310,3 +310,26 @@ diff --git a/Examples/main/params.cpp b/Examples/main/params.cpp
 +	}
 +	return true;
 +}
+diff --git a/ComputeShaders/copyConvert.hlsl b/ComputeShaders/copyConvert.hlsl
+diff --git a/Examples/WhisperDesktop/LoadModelDlg.cpp b/Examples/WhisperDesktop/LoadModelDlg.cpp
+diff --git a/Examples/WhisperDesktop/LoadModelDlg.h b/Examples/WhisperDesktop/LoadModelDlg.h
+diff --git a/Examples/WhisperDesktop/ModelManagerDlg.cpp b/Examples/WhisperDesktop/ModelManagerDlg.cpp
+diff --git a/Examples/WhisperDesktop/Utils/DebugConsole.cpp b/Examples/WhisperDesktop/Utils/DebugConsole.cpp
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.cpp b/Examples/WhisperDesktop/WhisperDesktop.cpp
+diff --git a/Examples/WhisperDesktop/WhisperDesktop.vcxproj b/Examples/WhisperDesktop/WhisperDesktop.vcxproj
+diff --git a/Examples/WhisperDesktop/WindowsFileHash.h b/Examples/WhisperDesktop/WindowsFileHash.h
+diff --git a/Examples/WhisperDesktop/WindowsModelImporter.h b/Examples/WhisperDesktop/WindowsModelImporter.h
+diff --git a/Examples/WhisperDesktop/WindowsModelStore.h b/Examples/WhisperDesktop/WindowsModelStore.h
+diff --git a/Tools/PortableTests/main.cpp b/Tools/PortableTests/main.cpp
+diff --git a/Whisper/D3D/downloadBuffer.cpp b/Whisper/D3D/downloadBuffer.cpp
+diff --git a/Whisper/D3D/listGPUs.cpp b/Whisper/D3D/listGPUs.cpp
+diff --git a/Whisper/MF/AudioBuffer.cpp b/Whisper/MF/AudioBuffer.cpp
+diff --git a/Whisper/MF/loadAudioFile.cpp b/Whisper/MF/loadAudioFile.cpp
+diff --git a/Whisper/ML/Reshaper.cpp b/Whisper/ML/Reshaper.cpp
+diff --git a/Whisper/ML/mlUtils.cpp b/Whisper/ML/mlUtils.cpp
+diff --git a/Whisper/Utils/GpuProfiler.cpp b/Whisper/Utils/GpuProfiler.cpp
+diff --git a/Whisper/Utils/GpuProfiler.h b/Whisper/Utils/GpuProfiler.h
+diff --git a/Whisper/Whisper/ContextImpl.misc.cpp b/Whisper/Whisper/ContextImpl.misc.cpp
+diff --git a/Whisper/Whisper/Languages.cpp b/Whisper/Whisper/Languages.cpp
+diff --git a/Whisper/Whisper/ModelImpl.cpp b/Whisper/Whisper/ModelImpl.cpp
+diff --git a/Whisper/Whisper/audioConstants.h b/Whisper/Whisper/audioConstants.h
