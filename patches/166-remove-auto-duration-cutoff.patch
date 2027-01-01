@@ -1,0 +1,57 @@
+diff --git a/Examples/WhisperDesktop/ManagementLayer.h b/Examples/WhisperDesktop/ManagementLayer.h
+--- a/Examples/WhisperDesktop/ManagementLayer.h
++++ b/Examples/WhisperDesktop/ManagementLayer.h
+@@ -552,4 +552,0 @@
+-		if( !request.durationKnown )
+-			return builtinFallback( EngineFallback::DurationUnknown );
+-		if( request.durationTicks < minimumVulkanDuration )
+-			return builtinFallback( EngineFallback::RecordingTooShort );
+diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
+--- a/Tools/PortableTests/ManagementLayerTests.cpp
++++ b/Tools/PortableTests/ManagementLayerTests.cpp
+@@ -1371,22 +1371,23 @@
+-// Auto mode preserves the exact five-minute boundary and requires known duration.
+-	{
+-		std::atomic<bool> cancel{ false };
+-		EngineRequest shortRequest = request;
+-		shortRequest.durationTicks = minimumVulkanDuration - 1;
+-		int classicCalls = 0, builtinCalls = 0;
+-		EngineExecutionCallbacks callbacks;
+-		callbacks.whisperCppVulkan = [&]( const EngineInvocation& ) { ++classicCalls; return std::int32_t( 0 ); };
+-		callbacks.builtinWhisper = [&]( const EngineInvocation& ) { ++builtinCalls; return std::int32_t( 0 ); };
+-		const auto result = EngineExecutionCoordinator::execute(
+-			shortRequest, 105, CancellationToken( cancel ), false, callbacks );
+-		CHECK( result.plan.fallback == EngineFallback::RecordingTooShort );
+-		CHECK( result.engine.engine == EngineKind::BuiltinWhisper && result.engine.status == EngineRunStatus::Completed );
+-		CHECK( builtinCalls == 1 && classicCalls == 0 );
+-		EngineRequest unknown = request;
+-		unknown.durationKnown = false;
+-		unknown.durationTicks = 0;
+-		const auto unknownResult = EngineExecutionCoordinator::execute(
+-			unknown, 106, CancellationToken( cancel ), false, callbacks );
+-		CHECK( unknownResult.plan.fallback == EngineFallback::DurationUnknown );
+-	}
+-
++// Auto accelerator selection has no recording-duration threshold: short and
++	// unknown-duration recordings may use a compatible GPU just like long ones.
++	{
++		std::atomic<bool> cancel{ false };
++		EngineRequest shortRequest = request;
++		shortRequest.durationTicks = minimumVulkanDuration - 1;
++		int classicCalls = 0, builtinCalls = 0;
++		EngineExecutionCallbacks callbacks;
++		callbacks.whisperCppVulkan = [&]( const EngineInvocation& ) { ++classicCalls; return std::int32_t( 0 ); };
++		callbacks.builtinWhisper = [&]( const EngineInvocation& ) { ++builtinCalls; return std::int32_t( 0 ); };
++		const auto result = EngineExecutionCoordinator::execute(
++			shortRequest, 105, CancellationToken( cancel ), false, callbacks );
++		CHECK( result.plan.fallback == EngineFallback::None );
++		CHECK( result.engine.engine == EngineKind::WhisperCppVulkan && result.engine.status == EngineRunStatus::Completed );
++		CHECK( builtinCalls == 0 && classicCalls == 1 );
++		EngineRequest unknown = request;
++		unknown.durationKnown = false;
++		unknown.durationTicks = 0;
++		const auto unknownResult = EngineExecutionCoordinator::execute(
++			unknown, 106, CancellationToken( cancel ), false, callbacks );
++		CHECK( unknownResult.plan.fallback == EngineFallback::None );
++		CHECK( unknownResult.engine.engine == EngineKind::WhisperCppVulkan );
++	}
