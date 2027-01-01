@@ -3,6 +3,7 @@
 #include "../../Examples/WhisperDesktop/TechnicalRefinement.h"
 #include "../../Whisper/Whisper/DecodeFallback.h"
 #include "../../Whisper/Whisper/CheckedTensorSize.h"
+#include "../../Whisper/Whisper/audioConstants.h"
 #include "../../Whisper/Whisper/AudioWindowEvidence.h"
 #include "../../Whisper/Whisper/UncertainIntervals.h"
 #include "../../Whisper/Whisper/TranscribeCppGguf.h"
@@ -997,6 +998,13 @@ int main()
 	CHECK_TRUE( !confirmsVulkanDevice( true, 0, false ) );
 	CHECK_TRUE( isCurrentGeneration( 42, 42 ) );
 	CHECK_TRUE( !isCurrentGeneration( 42, 43 ) );
+
+	// Synthetic classic GGML header regression: n_fft stores 201 bins, not the 400-sample FFT size.
+	struct ClassicMelHeaderFixture { std::uint32_t nMel; std::uint32_t nFft; };
+	constexpr ClassicMelHeaderFixture classicFixture{ 80u, Whisper::classicGgmlMelBinCount() };
+	CHECK_TRUE( classicFixture.nMel == 80u && classicFixture.nFft == 201u );
+	CHECK_TRUE( classicFixture.nFft == 1u + Whisper::FFT_SIZE / 2u );
+	CHECK_TRUE( classicFixture.nFft != Whisper::FFT_SIZE );
 
 	std::printf( failures ? "%d failures\n" : "All portable tests passed\n", failures );
 	return failures ? 1 : 0;

@@ -179,8 +179,9 @@ private:
 
 	void onClose()
 	{
-		jobQueue.cancelPending();
-		ATLVERIFY( EndDialog( IDCANCEL ) );
+		// Esc/IDCANCEL must follow the same active-job confirmation and worker-lifetime
+		// path as the title-bar X; never destroy this dialog under poolCallback.
+		onWmClose();
 	}
 	// UI-05: this dialog intentionally has no default button. Enter in an
 	// edit/list control makes the dialog manager send IDOK; swallow it so

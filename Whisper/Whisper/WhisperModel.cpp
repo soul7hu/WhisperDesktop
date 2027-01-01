@@ -1008,7 +1008,7 @@ HRESULT WhisperModel::load( ComLight::iReadStream* stm, bool hybrid, const sLoad
 
 		// The mel path is built for exactly FFT_SIZE (see the GGUF check above);
 		// a header claiming another size would mis-size the filterbank (audit F28).
-		if( pmh.n_fft != FFT_SIZE || pmh.n_mel == 0 )
+		if( pmh.n_fft != classicGgmlMelBinCount() || pmh.n_mel == 0 )
 		{
 			logError( u8"Unsupported MEL sizes: n_fft %u (expected %u), n_mel %u", pmh.n_fft, (uint32_t)FFT_SIZE, pmh.n_mel );
 			return E_INVALIDARG;

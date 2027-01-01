@@ -15,4 +15,8 @@ namespace Whisper
 	// number of mel bins for a given model is a runtime value, read from the model
 	// file header (Filters::n_mel / sModelParams::n_mels) and threaded through the code.
 	constexpr uint32_t N_MEL_MAX = 128;
+
+	// Classic GGML stores the number of one-sided FFT bins (1 + FFT_SIZE / 2),
+	// not the FFT window length itself. For Whisper's 400-sample window this is 201.
+	constexpr uint32_t classicGgmlMelBinCount() noexcept { return 1u + FFT_SIZE / 2u; }
 }
