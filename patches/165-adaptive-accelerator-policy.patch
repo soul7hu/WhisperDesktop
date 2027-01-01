@@ -141,7 +141,7 @@ diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/
 +#include "../../Examples/WhisperDesktop/AdaptiveAcceleratorPolicy.h"
  #include "../../Examples/WhisperDesktop/EngineBackendSelection.h"
  #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
-@@ -1957,6 +1958,68 @@
+@@ -1957,4 +1958,66 @@
  #endif
  
 +static void testAdaptiveAcceleratorPolicy()
