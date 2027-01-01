@@ -4331,7 +4331,7 @@ The workstation is currently unavailable. Continue preparation and validation en
 
 ## Follow-up — Patch 165 replay-anchor correction and exact-HEAD reruns (2027-01-01)
 
-- **Replay correction:** commit `f2c7bc200962072eaf235607c7c40442`? (see exact workflow event SHA below) narrows Patch 165's test include hunk from a multi-line include block to a single stable `OutputPath.h` anchor. No replay checks were weakened. A workflow comment documents the anchor rationale.
+- **Replay correction:** commit `f2c7bc200962072eaf557eef88191392ea7acac6`? (see exact workflow event SHA below) narrows Patch 165's test include hunk from a multi-line include block to a single stable `OutputPath.h` anchor. No replay checks were weakened. A workflow comment documents the anchor rationale.
 - **Exact workflow event SHA:** `221f2b11f90be9b2af235607a7db4bc4ae1f3629`.
 - **Reliability #1155** run `53173029720`: in progress at checkpoint. Windows job `164659274697` had passed setup and was running portable logic tests; sanitizer job `164659274416` was compiling portable tests. No conclusion yet on Patch 165 replay.
 - **Build Examples #793** run `53173029687`: in progress at checkpoint. Release x64 job `164659274074` had passed setup and was building ComputeShaders. No build/package conclusion yet.
