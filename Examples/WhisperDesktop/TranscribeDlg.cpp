@@ -3833,11 +3833,7 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL
 
 	const int64_t elapsed = ( GetTickCount64() - transcribeArgs.startTime ) * 10'000;
 	const int64_t media = transcribeArgs.mediaDuration;
-	CString message;
-	if( prematurely )
-		message = L"Transcribed an initial portion of the audio";
-	else
-		message = L"Transcribed the audio";
+	CString message = L"Transcribed the audio";
 	message += L"\nMedia duration: ";
 	printTime( message, media );
 	message += L"\nProcessing time: ";
