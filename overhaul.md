@@ -2529,3 +2529,61 @@ The workstation is currently unavailable. Continue preparation and validation en
 - **Build Examples #827:** run `53188474954`; Release x64 job `164708094663` completed main app compilation, portable C++ regressions, CUDA PE/manifest PowerShell tests, patch-generator tests, and ATL module tests. At the latest check it was building the transcribe.cpp GGUF Vulkan engine (step 19/26); no failed steps were reported.
 - **Confirmed source changes:** process-lifetime pinning for successful `nvcuda.dll` load with retry on initial load failure; CaptureDlg defers Cancel/Alt+F4 close until stop and callback completion, with atomic cancellation state; LoadModelDlg defers close until its non-cancellable model load and callback return; external CUDA child processes receive only selectively staged dependency directories plus Windows system paths, not the entire user CUDA Toolkit PATH.
 - **Not yet verified:** the two optional Vulkan engine builds above, final artifact/package verification, interactive Windows Alt+F4 during actual model loading/capture, high-DPI/taskbar behavior, and RTX 3050 Ti CUDA/Vulkan inference. Do not mark the milestone fully green or publish a final application download until the remaining jobs finish and are inspected.
+
+
+## Full source audit follow-up — current branch checkpoint
+
+- **Branch:** \`arena/fd66756b-whisperdesktop\`
+- **Exact source HEAD:** \`b9c97b05b5f38850a445a312f3e51d09cc112f43\`
+- **Baseline for this audit delta:** \`17a9dadfaee345236baeebf0d22f77fddf5125d3\`
+- **Scope:** the desktop WTL/C++ app, Whisper.dll, Media Foundation, DirectCompute, CUDA/Vulkan readiness and execution, transcript editor, capture path, and replay manifests. WhisperNet/WhisperPS and sample CLIs remain outside the deep audit scope.
+
+### Confirmed source fixes applied
+
+- **Classic GGML loading (B1):** classic GGML header validation now expects \(1 + FFT\_SIZE/2 = 201\) mel bins, not the 400-sample FFT length. The loader and portable test share \`validClassicGgmlMelHeader\`; the synthetic header test accepts 80/201 and rejects 80/400 and zero mel bins. The diagnostic now reports the correct expected value.
+- **GPU profiler (B2):** query waits are bounded to 10 seconds. Exceptions from device-removal/query failures are caught in the RAII block destructor and disable further profiling rather than escaping a destructor and terminating the process.
+- **Media Foundation (B3/B13):** the full-buffer reader now revalidates the negotiated PCM type after \`MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED\`, handles reader error flags and incomplete PCM frames, and always unlocks the sample buffer after allocation failure.
+- **Single-thread streamer EOF (B4):** zero/negative remaining PCM chunk counts now return an empty PCM buffer; the noexcept simple-streamer path catches allocation and length errors.
+- **Reshaper allocation (B5):** the tensor creation HRESULT is now checked.
+- **CPU ISA (B6/G6):** the backend gate now checks AVX, FMA3, F16C, BMI1 and OS-enabled YMM state. The desktop GUI project no longer compiles the entire UI with \`/arch:AVX\`; backend instruction requirements remain guarded. The audit's specific Ivy Bridge example was overbroad because Ivy Bridge lacks F16C, but the incomplete ISA/OS-state gate was a real issue.
+- **Dark mode (B7):** uxtheme ordinal 135 is used as the app-level preferred mode; ordinal 133 is called with the per-window HWND and BOOL; ordinal 136 flushes menu themes. The module stays loaded while these undocumented entry points are used.
+- **GGUF vocabulary bounds (B10):** \`whisper.vocab_size\` metadata cannot exceed the token-embedding row count; mel-bin metadata is range checked.
+- **Allocation and pointer safety (B11/B12):** \`runFull\`, \`runStreamed\` and \`createContext\` translate \`std::bad_alloc\` to \`E_OUTOFMEMORY\`; public language, GPU-list and tokenize/context entry points reject null pointers.
+- **Audio buffer consistency (B14):** both channel vectors reserve before either size changes.
+- **Shader indexing (B15):** \`copyConvert.hlsl\` now uses row-major flattening for non-square 3D tensors.
+- **Debug checks (B16):** the debug-only conditional uses MSVC's \`_DEBUG\`, and the test download helper checks the staging-buffer map HRESULT.
+- **Model page (F1/F3/F4):** managed-model SHA-256 verification moved to the worker, the hash operation is cancellable, the Cancel button stays enabled, and model-load cancellation now uses \`sLoadModelCallbacks::cancel\`. The dialog remains alive until the callback has returned. The progress bar is determinate so real loader progress is visible.
+- **Navigation (F2):** returning to Capture with an external-only engine now routes to Transcribe rather than looping back to the model page.
+- **Model Manager (F5):** catalogue/local verification passes the cancellation flag into chunked SHA-256 and exposes Cancel during verification.
+- **Transcribe page (F6/F7/F10):** Escape uses the guarded close path. CUDA readiness hashing is cancellable; the readiness probe no longer calls \`cuInit\` in the GUI process. Clicking Transcribe while verification is active reports that it is still checking instead of a false not-ready error.
+- **Transcript editor (E1-E10):** glossary reads distinguish missing files from read failures, accept UTF-8/UTF-16 BOMs, do not auto-save unless dirty and successfully loaded, use atomic replacement with a \`.bak\`, and receive save acknowledgements. The error node is outside the re-rendered container. The main UI pumps messages while the editor runs on its STA. Debug-console replay holds the log lock. VTT auto-split preserves cue IDs/settings/lead blocks. Cue audio uses only an instant temp hard link; if unsupported, preview is disabled instead of copying multi-GB media. Save status records the exact sent snapshot; TXT blank lines are preserved; duplicate editor error boxes were removed; WebView2 errors mention both runtime and user-data-folder causes.
+- **Capture (E11):** cancellation is checked before output creation, the file pointer is cleared after the capture call, and a cancelled \`S_FALSE\` result no longer auto-opens partial output. A narrow cancellation race after file creation remains; transactional capture-output staging is still pending.
+- **Other GUI items:** queue rows use \`LB_GETTEXTLEN\` plus a dynamic buffer (G1); unreachable completion wording was removed (G2); stale five-minute Vulkan wording was removed (G4); persisted output-format indices are clamped (G5).
+
+### Findings still open or only partially addressed
+
+- **F8 [risk]:** the readiness probe no longer initializes the NVIDIA driver in-process, but job-time \`EngineJobRuntimeProbe\` and \`TranscribeCudaExecutionHost\` still use the in-process Driver API probe. The reported background-thread crash path is plausible, not reproduced. A safe child-process device/ordinal mapping is still needed before removing this probe without weakening device selection.
+- **F9 [partial]:** Transcribe no longer forces a fresh hash on every click. Vulkan manifest hashing can still run synchronously on selection changes, and CUDA closure validation still occurs in separate job-preparation/execution phases. A verified identity cache or shared verified-handle design remains.
+- **E11 [partial]:** cancelled capture no longer auto-opens a partial file, but a cancellation racing after output creation can still leave a partial/truncated file. Stage-and-commit output is the complete fix.
+- **G3:** model-format header inspection is still repeated on UI readiness updates; each read is small, but a path/size/mtime cache is not implemented.
+- **B8:** \`getResults(NewObject)\` appears to consume/move segment text. It is not changed until the public API's repeat-call contract is confirmed.
+- **CUDA options UX:** atomic settings save, inline per-requirement status, device-name selection instead of ordinal entry, and dialog layout cleanup remain.
+- **Behavioural UI tests:** no automated test currently exercises Alt+F4/Escape during real model load/capture, high-DPI/taskbar geometry, or actual device removal. These require interactive Windows validation.
+- **Hardware:** no RTX 3050 Ti CUDA/Vulkan inference or driver-reset test has been run.
+- **Product roadmap:** the unified main workspace, adaptive CUDA/Vulkan/DirectCompute dispatch, bounded startup/warm-up workers, and high-DPI transcription-page fit remain unfinished. No final package is approved.
+
+### Replay manifest correction
+
+- The source delta from the baseline contains **32 changed source files**.
+- A Reliability failure at SHA \`96346062c2d19b699dff3181348b640261ad48b2\` exposed that the dynamic Patch 164 manifest omitted files; the replayed \`ModelImpl.cpp\` still had the old CPU feature gate.
+- Both \`patches/expected-files.txt\` and \`patches/164-audit-fixes.patch\` were updated. A static comparison now reports **zero changed source files missing from either manifest**. This is a manifest comparison, not yet a successful clean replay.
+
+### Exact-SHA CI status
+
+- **Reliability:** run \`53196460005\`, exact SHA \`b9c97b05b5f38850a445a312f3e51d09cc112f43\`. Windows job \`164733505404\` was running portable logic tests; sanitizer job \`164733505538\` was compiling sanitizer tests at the last check.
+- **Build Examples:** run \`53196459863\`, same exact SHA. Release x64 job \`164733504971\` was building WhisperDesktop/main examples at the last check.
+- No conclusion is recorded yet. Inspect all relevant job logs, engine builds and package verification before declaring this audit milestone green.
+
+### Source commit range
+
+The source changes in this audit follow \`17a9dadfaee345236baeebf0d22f77fddf5125d3\` and end at \`b9c97b05b5f38850a445a312f3e51d09cc112f43\`. The exact individual commits and messages are in the branch history; no merge, rebase or force-push was used.
