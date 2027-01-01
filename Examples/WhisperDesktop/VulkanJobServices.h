@@ -184,10 +184,15 @@ namespace WhisperDesktop
 		VulkanExecutionServices executionServices()
 		{
 			VulkanExecutionServices services;
+			// Restoring is a no-op success when no built-in model was loaded:
+			// external-only runs must not fail (or reload) a built-in model
+			// they never had, e.g. a classic .bin the built-in loader rejects.
+			const bool hadWhisperModel = modelSession_.currentModel() != nullptr;
 			services.releaseWhisperModel = [this]() -> std::int32_t
 			{ modelSession_.releaseModel(); return static_cast<std::int32_t>( S_OK ); };
-			services.restoreWhisperModel = [this]() -> std::int32_t
-			{ CComPtr<Whisper::iModel> restored; return static_cast<std::int32_t>( modelSession_.reloadModel( &restored ) ); };
+			services.restoreWhisperModel = [this, hadWhisperModel]() -> std::int32_t
+			{ if( !hadWhisperModel ) return static_cast<std::int32_t>( S_OK );
+			CComPtr<Whisper::iModel> restored; return static_cast<std::int32_t>( modelSession_.reloadModel( &restored ) ); };
 			services.runProcess = &runProcess;
 			services.readOutput = &readOutput;
 			services.onLoading = [this] { reportEngineStage( EngineExecutionStage::LoadingEngine ); };
@@ -208,10 +213,15 @@ namespace WhisperDesktop
 		CudaExecutionHost::Services cudaExecutionServices()
 		{
 			CudaExecutionHost::Services services;
+			// Restoring is a no-op success when no built-in model was loaded:
+			// external-only runs must not fail (or reload) a built-in model
+			// they never had, e.g. a classic .bin the built-in loader rejects.
+			const bool hadWhisperModel = modelSession_.currentModel() != nullptr;
 			services.releaseWhisperModel = [this]() -> std::int32_t
 			{ modelSession_.releaseModel(); return static_cast<std::int32_t>( S_OK ); };
-			services.restoreWhisperModel = [this]() -> std::int32_t
-			{ CComPtr<Whisper::iModel> restored; return static_cast<std::int32_t>( modelSession_.reloadModel( &restored ) ); };
+			services.restoreWhisperModel = [this, hadWhisperModel]() -> std::int32_t
+			{ if( !hadWhisperModel ) return static_cast<std::int32_t>( S_OK );
+			CComPtr<Whisper::iModel> restored; return static_cast<std::int32_t>( modelSession_.reloadModel( &restored ) ); };
 			services.process = cudaProcessServices();
 			services.output = outputServices();
 			services.onLoading = [this] { reportEngineStage( EngineExecutionStage::LoadingEngine ); };
@@ -229,10 +239,15 @@ namespace WhisperDesktop
 			TranscribeCudaExecutionHost::Services transcribeCudaExecutionServices()
 			{
 				TranscribeCudaExecutionHost::Services services;
+				// Restoring is a no-op success when no built-in model was loaded:
+				// external-only runs must not fail (or reload) a built-in model
+				// they never had, e.g. a classic .bin the built-in loader rejects.
+				const bool hadWhisperModel = modelSession_.currentModel() != nullptr;
 				services.releaseWhisperModel = [this]() -> std::int32_t
 				{ modelSession_.releaseModel(); return static_cast<std::int32_t>( S_OK ); };
-				services.restoreWhisperModel = [this]() -> std::int32_t
-				{ CComPtr<Whisper::iModel> restored; return static_cast<std::int32_t>( modelSession_.reloadModel( &restored ) ); };
+				services.restoreWhisperModel = [this, hadWhisperModel]() -> std::int32_t
+				{ if( !hadWhisperModel ) return static_cast<std::int32_t>( S_OK );
+				CComPtr<Whisper::iModel> restored; return static_cast<std::int32_t>( modelSession_.reloadModel( &restored ) ); };
 				services.process = transcribeCudaProcessServices();
 				services.output = outputServices();
 				services.onLoading = [this] { reportEngineStage( EngineExecutionStage::LoadingEngine ); };

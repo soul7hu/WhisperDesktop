@@ -438,6 +438,21 @@ LRESULT LoadModelDlg::OnCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHand
 	const HRESULT hr = (HRESULT)wParam;
 	if( FAILED( hr ) )
 	{
+		// External engines (Vulkan/CUDA/Auto) execute the model file directly
+		// and do not need the built-in loader to accept it. Some classic GGML
+		// .bin builds (e.g. quantized large-v3-turbo) are rejected by the
+		// built-in loader; proceed without a built-in model instead of
+		// blocking the external engine. Built-in-only use still errors.
+		const bool externalEngineChoice =
+			selectedEngineChoice == WhisperDesktop::EngineChoice::AutoVulkan ||
+			selectedEngineChoice == WhisperDesktop::EngineChoice::WhisperCppVulkan ||
+			selectedEngineChoice == WhisperDesktop::EngineChoice::TranscribeCppVulkan ||
+			selectedEngineChoice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
+			selectedEngineChoice == WhisperDesktop::EngineChoice::TranscribeCppCuda;
+		if( externalEngineChoice )
+			appState.model = nullptr;
+		else
+		{
 		LPCTSTR failMessage = L"Error loading the model";
 		if( loadError.GetLength() > 0 )
 		{
@@ -448,6 +463,7 @@ LRESULT LoadModelDlg::OnCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHand
 		}
 		else
 			return validationError( failMessage, hr );
+		}
 	}
 
 	appState.source.path = path;

@@ -326,6 +326,10 @@ private:
 		bool useVad = false;
 		// CrispASR runs out-of-process and does not require a Whisper model.
 		bool useCrispAsr = false;
+		// External-only runs may start with no built-in model loaded; only a
+		// job that started with one should bounce back to the model screen
+		// when its restore fails.
+		bool builtinModelLoadedAtStart = false;
 		WhisperDesktop::EngineChoice engineChoice = WhisperDesktop::EngineChoice::BuiltinWhisper;
 		bool crispAsrUsed = false;
 		// Run long recordings with the whisper.cpp command line tool built with Vulkan

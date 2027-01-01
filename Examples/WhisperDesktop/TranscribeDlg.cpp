@@ -34,6 +34,7 @@
 #include "TranscriptionJobObserver.h"
 #include <functional>
 #include <shlobj.h>
+#include <shobjidl.h>
 #include "VulkanAudioPreparation.h"
 #include "VulkanAudioInputHost.h"
 #include "TranscriptionReviewHost.h"
@@ -213,6 +214,27 @@ static WhisperDesktop::ModelFormat inspectWhisperModelFormat( const CString& pat
 	return WhisperDesktop::EngineJobRuntimeProbe::inspectModelFormat( path.GetString() );
 }
 
+// External engines execute the model file directly, so a known-format model
+// file on disk counts as "has model" for them even when the built-in loader
+// rejected the file and no built-in model is loaded. The built-in engine
+// itself always needs the loaded model object.
+static bool externalModelFileAvailable( const CString& path, WhisperDesktop::ModelFormat format )
+{
+	return !path.IsEmpty() && format != WhisperDesktop::ModelFormat::Unknown &&
+		PathFileExistsW( path.GetString() ) != FALSE;
+}
+
+static bool engineChoiceHasModel( const AppState& state,
+	WhisperDesktop::EngineChoice choice, WhisperDesktop::ModelFormat format )
+{
+	if( state.model != nullptr )
+		return true;
+	if( choice == WhisperDesktop::EngineChoice::BuiltinWhisper ||
+		choice == WhisperDesktop::EngineChoice::CrispAsr )
+		return false;
+	return externalModelFileAvailable( state.source.path, format );
+}
+
 WhisperDesktop::EngineChoice TranscribeDlg::selectedEngineChoice() const
 {
 	const int selection = engineSelector.GetCurSel();
@@ -238,6 +260,98 @@ WhisperDesktop::EngineChoice TranscribeDlg::selectedEngineChoice() const
 
 namespace
 {
+	// The app initializes COM as MTA on its UI thread (AppState::startup).
+	// Shell folder UI does not work from an MTA thread: SHBrowseForFolder with
+	// BIF_NEWDIALOGSTYLE fails/hangs and IFileOpenDialog::Show(owner) can hang
+	// without ever appearing (the "Not Responding" CUDA Options dialog). Run
+	// the picker on a dedicated STA thread instead and join it before reading
+	// the result; the picker is modal to its owner on that thread.
+	static bool browseForFolder( HWND owner, LPCTSTR title, const CString& currentPath, CString& result )
+	{
+		result.Empty();
+		const std::wstring titleText = title != nullptr ? title : L"";
+		const std::wstring currentText( currentPath.GetString(),
+			static_cast<std::size_t>( currentPath.GetLength() ) );
+		std::wstring picked;
+		try
+		{
+			std::thread picker( [&]() noexcept
+			{
+				bool initialized = false;
+				try
+				{
+					const HRESULT coInit = CoInitializeEx( nullptr,
+						COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE );
+					if( FAILED( coInit ) )
+						return;
+					initialized = true;
+					{
+						bool dialogCreated = false;
+						CComPtr<IFileOpenDialog> dialog;
+						if( SUCCEEDED( dialog.CoCreateInstance( CLSID_FileOpenDialog ) ) &&
+							dialog != nullptr )
+						{
+							dialogCreated = true;
+							DWORD options = 0;
+							dialog->GetOptions( &options );
+							dialog->SetOptions( options | FOS_PICKFOLDERS |
+								FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR );
+							dialog->SetTitle( titleText.c_str() );
+							if( !currentText.empty() &&
+								PathIsDirectoryW( currentText.c_str() ) != FALSE )
+							{
+								CComPtr<IShellItem> folder;
+								if( SUCCEEDED( SHCreateItemFromParsingName( currentText.c_str(), nullptr,
+									IID_PPV_ARGS( &folder ) ) ) )
+									dialog->SetDefaultFolder( folder );
+							}
+							if( dialog->Show( owner ) == S_OK )
+							{
+								CComPtr<IShellItem> item;
+								LPWSTR path = nullptr;
+								if( SUCCEEDED( dialog->GetResult( &item ) ) && item != nullptr &&
+									SUCCEEDED( item->GetDisplayName( SIGDN_FILESYSPATH, &path ) ) &&
+									path != nullptr )
+								{
+									picked.assign( path );
+									CoTaskMemFree( path );
+								}
+							}
+						}
+						if( !dialogCreated )
+						{
+							// Legacy fallback, now valid because this thread is an STA.
+							BROWSEINFOW browse{};
+							browse.hwndOwner = owner;
+							browse.lpszTitle = titleText.c_str();
+							browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+							PIDLIST_ABSOLUTE selected = SHBrowseForFolderW( &browse );
+							if( selected != nullptr )
+							{
+								wchar_t path[ 32768 ]{};
+								if( SHGetPathFromIDListW( selected, path ) )
+									picked.assign( path );
+								CoTaskMemFree( selected );
+							}
+						}
+					}
+				}
+				catch( ... ) { }
+				if( initialized )
+					CoUninitialize();
+			} );
+			picker.join();
+		}
+		catch( ... )
+		{
+			return false;
+		}
+		if( picked.empty() )
+			return false;
+		result = picked.c_str();
+		return true;
+	}
+
 	class EngineBackendOptionsDlg : public CDialogImpl<EngineBackendOptionsDlg>
 	{
 		AppState& appState;
@@ -366,34 +480,24 @@ namespace
 		}
 		LRESULT OnBrowseCuda( UINT, INT, HWND, BOOL& )
 		{
-			BROWSEINFOW browse{};
-			browse.hwndOwner = m_hWnd;
-			browse.lpszTitle = L"Select your local CUDA runtime DLL folder or CUDA Toolkit root. The executable's manifest determines the minimum compatible version.";
-			browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
-			PIDLIST_ABSOLUTE selected = SHBrowseForFolderW( &browse );
-			if( selected != nullptr )
-			{
-				wchar_t path[ 32768 ]{};
-				if( SHGetPathFromIDListW( selected, path ) )
-					::SetDlgItemTextW( m_hWnd, IDC_CUDA_TOOLKIT_PATH, path );
-				CoTaskMemFree( selected );
-			}
+			CString current;
+			::GetWindowTextW( GetDlgItem( m_hWnd, IDC_CUDA_TOOLKIT_PATH ),
+				current.GetBuffer( 32768 ), 32768 );
+			current.ReleaseBuffer();
+			CString selected;
+			if( browseForFolder( m_hWnd, L"Select CUDA runtime folder or Toolkit root", current, selected ) )
+				::SetDlgItemTextW( m_hWnd, IDC_CUDA_TOOLKIT_PATH, selected );
 			return 0;
 		}
 		LRESULT OnBrowseCudaEngine( UINT, INT, HWND, BOOL& )
 		{
-			BROWSEINFOW browse{};
-			browse.hwndOwner = m_hWnd;
-			browse.lpszTitle = L"Select the folder containing the external CUDA engine executable and cuda-backend.manifest.";
-			browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
-			PIDLIST_ABSOLUTE selected = SHBrowseForFolderW( &browse );
-			if( selected != nullptr )
-			{
-				wchar_t path[ 32768 ]{};
-				if( SHGetPathFromIDListW( selected, path ) )
-					::SetDlgItemTextW( m_hWnd, IDC_CUDA_ENGINE_PATH, path );
-				CoTaskMemFree( selected );
-			}
+			CString current;
+			::GetWindowTextW( GetDlgItem( m_hWnd, IDC_CUDA_ENGINE_PATH ),
+				current.GetBuffer( 32768 ), 32768 );
+			current.ReleaseBuffer();
+			CString selected;
+			if( browseForFolder( m_hWnd, L"Select CUDA engine folder", current, selected ) )
+				::SetDlgItemTextW( m_hWnd, IDC_CUDA_ENGINE_PATH, selected );
 			return 0;
 		}
 		LRESULT OnCancel( UINT, INT, HWND, BOOL& )
@@ -696,6 +800,25 @@ void TranscribeDlg::printModelDescription()
 	}
 	if( appState.model == nullptr )
 	{
+		if( !appState.source.path.IsEmpty() )
+		{
+			CString text = L"External engine model \"";
+			text += ::PathFindFileName( (LPCTSTR)appState.source.path );
+			text += L"\", ";
+			const int64_t cb = appState.source.sizeInBytes;
+			if( cb < 1 << 30 )
+				text.AppendFormat( L"%.1f MB", (double)cb * ( 1.0 / ( 1 << 20 ) ) );
+			else
+				text.AppendFormat( L"%.2f GB", (double)cb * ( 1.0 / ( 1 << 30 ) ) );
+			const auto format = inspectWhisperModelFormat( appState.source.path );
+			text += L" on disk, ";
+			text += format == WhisperDesktop::ModelFormat::ClassicGgml
+				? L"classic GGML (.bin)" : format == WhisperDesktop::ModelFormat::Gguf
+				? L"GGUF (.gguf)" : L"unknown format";
+			text += L" - built-in model not loaded";
+			modelDesc.SetWindowText( text );
+			return;
+		}
 		modelDesc.SetWindowText( L"No Whisper model is loaded." );
 		return;
 	}
@@ -1676,7 +1799,7 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, 
 	detail = engineReadinessProbeReason;
 	WhisperDesktop::EngineRequest request;
 	request.choice = choice;
-	request.hasWhisperModel = appState.model != nullptr;
+	request.hasWhisperModel = engineChoiceHasModel( appState, choice, modelFormat );
 	request.hasOutput = transcribeOutFormat.GetCurSel() > 0;
 	request.wordTimestamps = transcribeOutFormat.GetCurSel() == 5;
 	request.modelFormat = modelFormat;
@@ -1778,7 +1901,7 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 				WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice(
 					appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) );
 			const auto readiness = assessEngineReadiness(
-				plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
+				plan.selected, engineChoiceHasModel( appState, choice, inspectWhisperModelFormat( appState.source.path ) ), engineReadinessProbeAvailable,
 				transcribeProbePassed, builtinDirectComputeConfirmed,
 					( choice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
 						choice == WhisperDesktop::EngineChoice::TranscribeCppCuda ) && engineReadinessProbeAvailable );
@@ -1825,7 +1948,7 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 			WhisperDesktop::BuiltinDirectComputeEvidence::confirmsInitializedDevice(
 				appState.model != nullptr, static_cast<uint32_t>( appState.source.impl ) );
 		const auto readiness = assessEngineReadiness(
-			plan.selected, appState.model != nullptr, engineReadinessProbeAvailable,
+			plan.selected, engineChoiceHasModel( appState, choice, inspectWhisperModelFormat( appState.source.path ) ), engineReadinessProbeAvailable,
 			transcribeProbePassed, builtinDirectComputeConfirmed,
 				( choice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
 					choice == WhisperDesktop::EngineChoice::TranscribeCppCuda ) && engineReadinessProbeAvailable );
@@ -2228,7 +2351,7 @@ void TranscribeDlg::onAddToQueue()
 			return;
 		}
 	}
-	else if( appState.model == nullptr )
+	else if( !engineChoiceHasModel( appState, choice, inspectWhisperModelFormat( appState.source.path ) ) )
 	{
 		transcribeError( L"No Whisper model is loaded. Load a model before adding a queue job." );
 		return;
@@ -2370,7 +2493,7 @@ LRESULT TranscribeDlg::onDropFiles( UINT, WPARAM wParam, LPARAM, BOOL& handled )
 			return 0;
 		}
 	}
-	else if( appState.model == nullptr )
+	else if( !engineChoiceHasModel( appState, choice, inspectWhisperModelFormat( appState.source.path ) ) )
 	{
 		transcribeError( L"No Whisper model is loaded. Load a model before dropping files into the queue." );
 		return 0;
@@ -3095,7 +3218,10 @@ void TranscribeDlg::onTranscribe()
 		transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppVulkan;
 	if( !transcribeArgs.useCrispAsr )
 		appState.dwordStore( regValVulkanEnabled, selectedVulkan ? 1u : 0u );
-	if( !transcribeArgs.useCrispAsr && appState.model == nullptr )
+	transcribeArgs.builtinModelLoadedAtStart = appState.model != nullptr;
+	if( !transcribeArgs.useCrispAsr &&
+		!engineChoiceHasModel( appState, transcribeArgs.engineChoice,
+			inspectWhisperModelFormat( appState.source.path ) ) )
 	{
 		transcribeError( L"No Whisper model is loaded. Press Back to load one." );
 		return;
@@ -3638,7 +3764,8 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL
 		}
 
 		// The Vulkan engine releases the model while it runs. When it can't be loaded again, the model screen can
-		if( nullptr == appState.model && !transcribeArgs.useCrispAsr && !wasFromQueue )
+		if( nullptr == appState.model && transcribeArgs.builtinModelLoadedAtStart &&
+			!transcribeArgs.useCrispAsr && !wasFromQueue )
 			EndDialog( IDC_BACK );
 		return 0;
 	}
