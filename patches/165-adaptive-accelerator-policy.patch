@@ -134,10 +134,10 @@ new file mode 100644
 diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
 --- a/Tools/PortableTests/ManagementLayerTests.cpp
 +++ b/Tools/PortableTests/ManagementLayerTests.cpp
-@@ -10,2 +10,3 @@
- #include "../../Examples/WhisperDesktop/OutputPath.h"
+@@ -11,2 +11,3 @@
+ #include "../../Examples/WhisperDesktop/EngineBackend.h"
 +#include "../../Examples/WhisperDesktop/AdaptiveAcceleratorPolicy.h"
- #include "../../Examples/WhisperDesktop/EngineDispatcher.h"
+ #include "../../Examples/WhisperDesktop/EngineBackendSelection.h"
 @@ -1957,5 +1958,57 @@
  #endif
  
