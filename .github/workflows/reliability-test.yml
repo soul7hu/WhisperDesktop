@@ -2461,6 +2461,7 @@ jobs:
           Write-Host "Applied and verified Patch 164: $($patch164Paths.Count) paths; audit fixes are present in the replayed source."
 
           # Patch 165 adds the portable adaptive accelerator policy and its tests.
+          # Its test include is anchored to the stable OutputPath include in the replay base.
           Apply-Patch 'patches/165-adaptive-accelerator-policy.patch'
           # Patch 166 removes the obsolete five-minute Auto accelerator cutoff.
           Apply-Patch 'patches/166-remove-auto-duration-cutoff.patch'
