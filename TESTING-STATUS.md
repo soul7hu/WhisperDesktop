@@ -1,3 +1,12 @@
+## Audit stability fixes — 2027-01-01
+
+- **Code HEAD:** `1bd9ebd5d10570846aab6f2d03e61f2b9cec94a4` on `arena/fd66756b-whisperdesktop`.
+- **Picker foreground fix:** `d5e4a699` puts the worker-owned STA owner window in the application's owned-window z-order group and restores the app foreground only when it was foreground before the picker. Open/save dialogs now use `OFN_NOCHANGEDIR`, distinguish cancellation from extended common-dialog errors, and normalize quoted initial paths.
+- **Other fixes:** Capture null-model guards (`39d2820c`, `0ef76fa0`); unavailable GPU preference preservation (`04cc0b6f`); checked CLI argument values (`4713ef5a`); stale CUDA probe cache invalidation/reschedule (`a72e1e95`); unreadable unrelated CUDA subfolder skip + warning with strict dependency closure (`2b2b5bc0`).
+- **CI pending on exact latest HEAD:** Reliability run `53132465727` (#1122) and Build Examples run `53132465647` (#766) were queued when recorded. Earlier #1114/#758 passed only on older `7ed89ef`. No local Windows build or interactive UI test was run.
+- **Not run:** CUDA engine build, real GPU inference, and Windows foreground/z-order acceptance. User must verify picker behavior on Windows after CI passes.
+- **Deferred:** F4/F5/F10 require careful cancellation and worker/file-handle lifetime work; F8 is not causally established; F9 needs high-DPI interactive validation; F1 CrispASR model/backend changes are outside the current three-engine scope.
+
 ## CUDA staging concurrency + STA picker fail-closed — 2027-01-01
 
 - **Code candidate:** `7ed89ef9834a0453a84fc0f63c4bef1f64409e61` on `arena/fd66756b-whisperdesktop`.
