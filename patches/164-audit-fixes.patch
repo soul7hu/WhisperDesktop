@@ -18,3 +18,4 @@ diff --git a/Whisper/Whisper/WhisperContext.cpp b/Whisper/Whisper/WhisperContext
 diff --git a/Examples/WhisperDesktop/Utils/miscUtils.cpp b/Examples/WhisperDesktop/Utils/miscUtils.cpp
 diff --git a/Examples/WhisperDesktop/CudaRuntimeResolver.h b/Examples/WhisperDesktop/CudaRuntimeResolver.h
 diff --git a/Examples/WhisperDesktop/Utils/miscUtils.h b/Examples/WhisperDesktop/Utils/miscUtils.h
+diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlModuleTests.cpp
