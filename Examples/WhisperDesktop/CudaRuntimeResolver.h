@@ -98,6 +98,7 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		std::string minimumRuntimeVersion;
 		std::vector<std::pair<int, int>> supportedComputeArchitectures;
 		std::wstring runtimeDirectory;
+		bool skippedUnreadableRuntimeDirectories = false;
 	};
 
 	struct PeImage
@@ -1163,12 +1164,26 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 
 	inline bool collectDlls( const std::wstring& directory,
 		std::map<std::wstring, std::vector<std::wstring>, CaseInsensitiveLess>& files,
-		unsigned depth, std::size_t& count )
+		unsigned depth, std::size_t& count, bool& skippedUnreadable )
 	{
 		if( depth > 10 || count > 32768 || isReparsePoint( directory ) ) return false;
 		WIN32_FIND_DATAW data{};
 		HANDLE find = FindFirstFileW( join( directory, L"*" ).c_str(), &data );
-		if( find == INVALID_HANDLE_VALUE ) return false;
+		if( find == INVALID_HANDLE_VALUE )
+		{
+			const DWORD error = GetLastError();
+			// A user-selected root must be readable. An unrelated child folder
+			// may be protected by ACLs or disappear during a scan; skip that
+			// child, but keep a warning so missing required DLLs still fail the
+			// later dependency-closure validation with a precise diagnostic.
+			if( depth != 0 && ( error == ERROR_ACCESS_DENIED ||
+				error == ERROR_PATH_NOT_FOUND || error == ERROR_FILE_NOT_FOUND ) )
+			{
+				skippedUnreadable = true;
+				return true;
+			}
+			return false;
+		}
 		do
 		{
 			if( wcscmp( data.cFileName, L"." ) == 0 || wcscmp( data.cFileName, L".." ) == 0 )
@@ -1180,7 +1195,7 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			{
 				if( _wcsicmp( data.cFileName, L".whisperdesktop-runtime-stage" ) == 0 )
 					continue;
-				if( !collectDlls( full, files, depth + 1, count ) )
+				if( !collectDlls( full, files, depth + 1, count, skippedUnreadable ) )
 				{
 					FindClose( find );
 					return false;
@@ -1403,7 +1418,9 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 
 		std::map<std::wstring, std::vector<std::wstring>, CaseInsensitiveLess> candidates;
 		std::size_t fileCount = 0;
-		if( !collectDlls( runtimeDirectory, candidates, 0, fileCount ) )
+		bool skippedUnreadableRuntimeDirectories = false;
+		if( !collectDlls( runtimeDirectory, candidates, 0, fileCount,
+			skippedUnreadableRuntimeDirectories ) )
 		{
 			result.reason = L"The selected CUDA DLL folder could not be scanned safely (reparse points are not followed; folder depth and file count are bounded).";
 			return false;
@@ -1695,6 +1712,9 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		result.ready = true;
 		result.reason = L"Pinned CUDA build identity, x64 dependency closure and required CUDA runtime " +
 			std::wstring( result.minimumRuntimeVersion.begin(), result.minimumRuntimeVersion.end() ) + L"+ verified";
+		result.skippedUnreadableRuntimeDirectories = skippedUnreadableRuntimeDirectories;
+		if( skippedUnreadableRuntimeDirectories )
+			result.reason += L"; warning: one or more inaccessible CUDA runtime subfolders were skipped";
 		if( requireDevice )
 		{
 			result.reason += L"; NVIDIA driver ready; devices: ";
