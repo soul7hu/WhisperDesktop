@@ -134,7 +134,8 @@ new file mode 100644
 diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
 --- a/Tools/PortableTests/ManagementLayerTests.cpp
 +++ b/Tools/PortableTests/ManagementLayerTests.cpp
-@@ -0,0 +1 @@
+@@ -22,1 +22,2 @@
+ #include "../../Examples/WhisperDesktop/TranscribeCudaCli.h"
 +#include "../../Examples/WhisperDesktop/AdaptiveAcceleratorPolicy.h"
 @@ -1957,5 +1958,57 @@
  #endif
