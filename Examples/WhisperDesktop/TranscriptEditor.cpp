@@ -317,40 +317,17 @@ namespace
 
         wchar_t tempPath[32768] = {};
         const DWORD tempLen = GetTempPathW((DWORD)_countof(tempPath), tempPath);
+        if (tempLen == 0 || tempLen >= _countof(tempPath)) return {};
 
-        if (tempLen > 0 && tempLen < _countof(tempPath))
-        {
-            const std::wstring folder = CreateGuidFolder(std::wstring(tempPath, tempLen), L"WhisperDesktopEditorAudio-");
-            if (!folder.empty())
-            {
-                const std::wstring dest = JoinFolderName(folder, fileName);
-                if (CreateHardLinkW(dest.c_str(), sourcePath.c_str(), nullptr)) return folder;
-                RemoveEditorAudioStage(folder, fileName);
-            }
-        }
-
-        const size_t slash = sourcePath.find_last_of(L"\\/");
-        if (slash != std::wstring::npos && slash > 0)
-        {
-            const std::wstring folder = CreateGuidFolder(sourcePath.substr(0, slash), L".whisperdesktop-editor-audio-");
-            if (!folder.empty())
-            {
-                const std::wstring dest = JoinFolderName(folder, fileName);
-                if (CreateHardLinkW(dest.c_str(), sourcePath.c_str(), nullptr)) return folder;
-                RemoveEditorAudioStage(folder, fileName);
-            }
-        }
-
-        if (tempLen > 0 && tempLen < _countof(tempPath))
-        {
-            const std::wstring folder = CreateGuidFolder(std::wstring(tempPath, tempLen), L"WhisperDesktopEditorAudio-");
-            if (!folder.empty())
-            {
-                const std::wstring dest = JoinFolderName(folder, fileName);
-                if (CopyFileW(sourcePath.c_str(), dest.c_str(), FALSE)) return folder;
-                RemoveEditorAudioStage(folder, fileName);
-            }
-        }
+        // Audio preview must never copy a multi-gigabyte source file on the
+        // editor startup path. Use an instant private temp hard link only;
+        // if the source volume does not support hard links, editing remains
+        // available and cue playback is simply disabled.
+        const std::wstring folder = CreateGuidFolder(std::wstring(tempPath, tempLen), L"WhisperDesktopEditorAudio-");
+        if (folder.empty()) return {};
+        const std::wstring dest = JoinFolderName(folder, fileName);
+        if (CreateHardLinkW(dest.c_str(), sourcePath.c_str(), nullptr)) return folder;
+        RemoveEditorAudioStage(folder, fileName);
         return {};
     }
 

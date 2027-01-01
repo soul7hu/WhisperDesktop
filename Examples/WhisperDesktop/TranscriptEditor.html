@@ -118,7 +118,7 @@ footer{background:#ffffff;border-top-color:var(--edge)}
 </section>
 </div>
 </details><div id="preview" class="findings" aria-live="polite" style="margin:10px 18px 0"></div>
-<div id="content" aria-label="Transcript segments"><div id="error"></div><p id="loading">Loading transcript…</p></div>
+<div id="error" role="alert" aria-live="assertive"></div><div id="content" aria-label="Transcript segments"><p id="loading">Loading transcript…</p></div>
 <footer><span>“Save a copy” writes a sibling .refined file; “Overwrite original” overwrites the source.</span><span class="toolhint">Orange time label = timing/readability warning</span><span id="status" role="status" aria-live="polite">Waiting for transcript…</span></footer>
 <script>
 (()=>{"use strict";
@@ -705,7 +705,7 @@ function runAutoSplit(){
   const when=silentPoints.length?" · split at a quiet moment in the audio":"";
   changes.push({index:i,id:orig.id,from:orig.text,fromT0:orig.t0,fromT1:orig.t1,label:"#"+(i+1)+(orig.t0!=null?" · "+fmtAny(orig.t0,model.format)+" --> "+fmtAny(orig.t1,model.format):"")+" · “"+snippet(orig.text)+"” → split into "+pieces.length+" cues"+when,detail:pieces.map(p=>p.text).join("\n———\n"),apply:()=>{
    const idx=model.cues.findIndex(c=>c.id===orig.id);if(idx<0)return;const cur=model.cues[idx];
-   const made=pieces.map((p,k)=>({id:k===0?cur.id:nextCueId++,start:cur.end,end:cur.end,label:"",original:p.text,text:p.text,t0:p.t0,t1:p.t1,prefix:p.prefix}));
+   const made=pieces.map((p,k)=>({id:k===0?cur.id:nextCueId++,start:cur.end,end:cur.end,label:"",original:p.text,text:p.text,t0:p.t0,t1:p.t1,prefix:p.prefix,cueId:k===0?cur.cueId:"",settings:cur.settings||"",leadBlocks:k===0?(cur.leadBlocks||[]).slice():[]}));
    model.cues.splice(idx,1,...made);model.structureDirty=true;
   }});
  }

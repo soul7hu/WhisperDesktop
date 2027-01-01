@@ -144,19 +144,29 @@ namespace WhisperDesktop
 
 		const bool darkMode = IsSystemDarkMode();
 
-		// Dark mode for standard controls. uxtheme ordinal 135 is
-		// AllowDarkModeForWindow (Windows 10 1809+ / Windows 11).
-		if( darkMode )
+		// uxtheme ordinal 135 is the app-level dark-mode preference
+		// (SetPreferredAppMode on 1903+, AllowDarkModeForApp on 1809).
+		// Ordinal 133 is per-window AllowDarkModeForWindow(HWND, BOOL);
+		// ordinal 136 flushes menu/control theme caches. Keep uxtheme pinned
+		// because these undocumented entry points are used by every dialog.
+		static HMODULE uxtheme = LoadSystemLibrary( L"uxtheme.dll" );
+		if( uxtheme )
 		{
-			HMODULE uxtheme = LoadSystemLibrary( L"uxtheme.dll" );
-			if( uxtheme )
-			{
-				using AllowDarkModeForWindowFn = BOOL( WINAPI* )( HWND );
-				auto allowDarkModeForWindow = reinterpret_cast<AllowDarkModeForWindowFn>( GetProcAddress( uxtheme, MAKEINTRESOURCEA( 135 ) ) );
-				if( allowDarkModeForWindow )
-					allowDarkModeForWindow( hWnd );
-				FreeLibrary( uxtheme );
-			}
+			using SetPreferredAppModeFn = int( WINAPI* )( int );
+			using AllowDarkModeForWindowFn = BOOL( WINAPI* )( HWND, BOOL );
+			using FlushMenuThemesFn = void( WINAPI* )();
+			static auto setPreferredAppMode = reinterpret_cast<SetPreferredAppModeFn>(
+				GetProcAddress( uxtheme, MAKEINTRESOURCEA( 135 ) ) );
+			static auto allowDarkModeForWindow = reinterpret_cast<AllowDarkModeForWindowFn>(
+				GetProcAddress( uxtheme, MAKEINTRESOURCEA( 133 ) ) );
+			static auto flushMenuThemes = reinterpret_cast<FlushMenuThemesFn>(
+				GetProcAddress( uxtheme, MAKEINTRESOURCEA( 136 ) ) );
+			if( setPreferredAppMode )
+				setPreferredAppMode( darkMode ? 1 : 0 ); // AllowDark / Default
+			if( allowDarkModeForWindow )
+				allowDarkModeForWindow( hWnd, darkMode ? TRUE : FALSE );
+			if( flushMenuThemes )
+				flushMenuThemes();
 		}
 
 		// DWM window attributes (numeric ids from dwmapi.h; older DWM

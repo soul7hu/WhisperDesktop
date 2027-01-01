@@ -200,9 +200,13 @@ HRESULT DebugConsole::show()
 			DeleteMenu( hMenu, SC_CLOSE, MF_BYCOMMAND );
 	}
 
-	// Print old log entries
-	for( const auto& e : buffer )
-		CHECK( e.print( output, tempString ) );
+	// Print old log entries while holding the same lock used by logSink().
+	// Workers may append concurrently while the console is being created.
+	{
+		LOCK();
+		for( const auto& e : buffer )
+			CHECK( e.print( output, tempString ) );
+	}
 
 	const CStringA msg = "Press Control+C or Control+Break to close this window\r\n";
 	if( !SetConsoleTextAttribute( output, FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE | FOREGROUND_INTENSITY ) )
