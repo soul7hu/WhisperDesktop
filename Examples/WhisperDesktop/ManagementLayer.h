@@ -549,10 +549,6 @@ enum class EngineChoice : std::uint8_t
 			return builtinFallback( EngineFallback::OutputRequired );
 		if( request.wordTimestamps )
 			return builtinFallback( EngineFallback::WordTimestampsRequireBuiltin );
-		if( !request.durationKnown )
-			return builtinFallback( EngineFallback::DurationUnknown );
-		if( request.durationTicks < minimumVulkanDuration )
-			return builtinFallback( EngineFallback::RecordingTooShort );
 		if( request.modelFormat == ModelFormat::Gguf )
 			return request.hasGgufVulkan
 				? EnginePlan{ EngineKind::TranscribeCppVulkan, EngineFallback::None, request.hasLoadedBuiltinModel }
