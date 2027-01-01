@@ -1757,7 +1757,7 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, 
 				engineReadinessProbeAvailable = cudaProbeComplete && cudaProbeConfirmed;
 				engineReadinessProbeReason = cudaProbeComplete
 					? (LPCTSTR)cudaProbeReason
-					: L"Checking CUDA runtime, driver and GPU device asynchronously...";
+					: L"Verifying CUDA engine and runtime dependency integrity asynchronously...";
 				invalidateTranscribeDeviceProbe();
 			}
 			else if( probeVulkan )
@@ -1962,7 +1962,7 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 	{
 		if( ( choice == WhisperDesktop::EngineChoice::WhisperCppCuda || choice == WhisperDesktop::EngineChoice::TranscribeCppCuda ) &&
 			!cudaProbeComplete )
-			status = L"Checking CUDA runtime, driver and GPU device asynchronously...";
+			status = L"Verifying CUDA engine and runtime dependency integrity asynchronously...";
 		else
 		{
 			status = L"Not ready: ";
@@ -3247,6 +3247,15 @@ void TranscribeDlg::onTranscribe()
 	{
 		CString preflightDetail;
 		const auto preflight = engineReadinessPlan( preflightDetail, true );
+		const bool cudaProbePending =
+			( transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
+			  transcribeArgs.engineChoice == WhisperDesktop::EngineChoice::TranscribeCppCuda ) &&
+			cudaProbeRunning.load( std::memory_order_acquire );
+		if( cudaProbePending )
+		{
+			engineReadiness.SetWindowText( L"Still verifying the CUDA engine and runtime. Please wait for the readiness check to finish." );
+			return;
+		}
 		// Auto may fall back to a loaded built-in model; it must only be stopped
 		// here when that fallback would need a built-in model that is not loaded.
 		if( preflight.fallback != WhisperDesktop::EngineFallback::None &&
