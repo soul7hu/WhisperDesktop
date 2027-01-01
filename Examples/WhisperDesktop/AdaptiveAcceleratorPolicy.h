@@ -64,7 +64,7 @@ namespace WhisperDesktop { namespace AdaptiveAccelerator
 		const double samples = static_cast<double>( candidate.sampleCount );
 		const double successes = static_cast<double>(
 			std::min( candidate.successfulRuns, candidate.sampleCount ) );
-		// Laplace smoothing prevents one run from creating absolute confidence.
+		// A neutral prior prevents unseen candidates from appearing perfectly reliable.
 		const double reliability = ( successes + 1.0 ) / ( samples + 2.0 );
 		const double performance = candidate.sampleCount == 0 ||
 			candidate.meanRealTimeFactor <= 0.0 ? 0.5 :
