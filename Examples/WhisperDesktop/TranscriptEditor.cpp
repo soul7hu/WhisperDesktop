@@ -121,24 +121,75 @@ namespace
         return folder + L"\\TranscriptEditorGlossary.txt";
     }
 
-    std::wstring ReadGlossaryText()
+    std::wstring ReadGlossaryText(bool& readOk)
     {
+        readOk = true;
         const std::wstring path = GlossaryPath();
-        if (path.empty()) return {};
-        HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file == INVALID_HANDLE_VALUE) return {};
-        std::string bytes;
-        char buffer[4096];
-        DWORD read = 0;
-        while (ReadFile(file, buffer, sizeof(buffer), &read, nullptr) && read > 0)
+        if (path.empty()) { readOk = false; return {}; }
+        HANDLE file = CreateFileW(path.c_str(), GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
         {
-            bytes.append(buffer, read);
-            if (bytes.size() > 1024 * 1024) break;
+            const DWORD error = GetLastError();
+            if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) return {};
+            readOk = false;
+            return {};
+        }
+        LARGE_INTEGER size{};
+        if (!GetFileSizeEx(file, &size) || size.QuadPart < 0 || size.QuadPart > 1024 * 1024)
+        {
+            CloseHandle(file);
+            readOk = false;
+            return {};
+        }
+        std::string bytes(static_cast<std::size_t>(size.QuadPart), '\0');
+        std::size_t offset = 0;
+        while (offset < bytes.size())
+        {
+            DWORD read = 0;
+            const DWORD wanted = static_cast<DWORD>(std::min<std::size_t>(bytes.size() - offset, 64 * 1024));
+            if (!ReadFile(file, bytes.data() + offset, wanted, &read, nullptr) || read == 0)
+            {
+                CloseHandle(file);
+                readOk = false;
+                return {};
+            }
+            offset += read;
         }
         CloseHandle(file);
-        if (bytes.size() >= 3 && (unsigned char)bytes[0] == 0xEF && (unsigned char)bytes[1] == 0xBB && (unsigned char)bytes[2] == 0xBF)
+        if (bytes.size() >= 2 &&
+            static_cast<unsigned char>(bytes[0]) == 0xFF &&
+            static_cast<unsigned char>(bytes[1]) == 0xFE)
+        {
+            const std::size_t count = bytes.size() - 2;
+            if ((count & 1u) != 0) { readOk = false; return {}; }
+            std::wstring result(count / 2, L'\0');
+            if (count) memcpy(result.data(), bytes.data() + 2, count);
+            return result;
+        }
+        if (bytes.size() >= 2 &&
+            static_cast<unsigned char>(bytes[0]) == 0xFE &&
+            static_cast<unsigned char>(bytes[1]) == 0xFF)
+        {
+            const std::size_t count = bytes.size() - 2;
+            if ((count & 1u) != 0) { readOk = false; return {}; }
+            std::wstring result(count / 2, L'\0');
+            for (std::size_t i = 0; i < result.size(); ++i)
+                result[i] = static_cast<wchar_t>(
+                    (static_cast<unsigned char>(bytes[2 + i * 2]) << 8) |
+                    static_cast<unsigned char>(bytes[3 + i * 2]));
+            return result;
+        }
+        if (bytes.size() >= 3 &&
+            static_cast<unsigned char>(bytes[0]) == 0xEF &&
+            static_cast<unsigned char>(bytes[1]) == 0xBB &&
+            static_cast<unsigned char>(bytes[2]) == 0xBF)
             bytes.erase(0, 3);
-        return ToWide(bytes);
+        if (bytes.empty()) return {};
+        std::wstring result = ToWide(bytes);
+        if (result.empty()) readOk = false;
+        return result;
     }
 
     bool WriteAtomicReplace(const std::wstring& destination, const std::string& bytes); // defined below
@@ -406,7 +457,15 @@ namespace
                                                 else if (msg.rfind(L"GLOSSARY_SAVE\n",0)==0) WriteGlossaryText(msg.substr(14));
                                                 else if (msg==L"GLOSSARY_REQUEST")
                                                 {
-                                                    if (cur->webView) cur->webView->PostWebMessageAsString((L"GLOSSARY\n" + ReadGlossaryText()).c_str());
+                                                    bool readOk = false;
+                                                    const std::wstring glossary = ReadGlossaryText(readOk);
+                                                    if (cur->webView)
+                                                    {
+                                                        const std::wstring response = readOk
+                                                            ? std::wstring(L"GLOSSARY\n") + glossary
+                                                            : std::wstring(L"GLOSSARY_ERROR");
+                                                        cur->webView->PostWebMessageAsString(response.c_str());
+                                                    }
                                                 }
                                                 else if (msg==L"CANCEL") PostText(cur,WM_TRANSCRIPT_CANCEL,L"1");
                                                 else if (msg.rfind(L"CANCEL_WHEN_CLEAN\n",0)==0) PostText(cur,WM_TRANSCRIPT_CANCEL,msg.substr(18));

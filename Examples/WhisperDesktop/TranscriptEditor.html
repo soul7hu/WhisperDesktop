@@ -476,7 +476,7 @@ let undoStack=[],redoStack=[];
 let lastSavedSerialized=null,lastTypeSnapAt=0,lastTypeField=-1,gtConsentOnline=false;
 let lastCopyPath=null,cueAudio=null,cueAudioSrc="",cueStopAt=0;
 let aiPending=null; // {mode:'polish'|'terms', indexes:[...]}
-let glossaryDirty=false,glossarySaveTimer=null;
+let glossaryDirty=false,glossaryLoaded=false,glossarySaveTimer=null;
 let gtStop=false,gtRunning=false;
 let silentPoints=[]; // ms timestamps of quiet moments in the source audio (optional, from the host)
 let terminologyRows=[]; // {current,replacement,occurrences,matchType,audioStatus}
@@ -655,6 +655,8 @@ function clearGlossary(){
 }
 function flushGlossarySave(){
  if(glossarySaveTimer){clearTimeout(glossarySaveTimer);glossarySaveTimer=0}
+ if(!glossaryDirty)return;
+ if(!glossaryLoaded){glossaryHint.textContent="Glossary was not read successfully; automatic saving is disabled to protect the existing file.";return}
  if(!bridgePost("GLOSSARY_SAVE\n"+glossaryField.value)){glossaryHint.textContent="Glossary kept for this session only (native connection unavailable).";return}
  glossaryDirty=false;glossaryHint.textContent="Glossary saved on this PC.";
 }
@@ -953,7 +955,13 @@ async function translateNow(){
 function receive(m){
  if(typeof m!=="string")return;
  if(m.startsWith("GLOSSARY\n")){
-  if(!glossaryDirty){const incoming=m.slice(9);if(incoming&&incoming!==glossaryField.value){glossaryField.value=incoming;glossaryHint.textContent="Glossary loaded from the saved file."}}
+  glossaryLoaded=true;glossaryField.disabled=false;
+  if(!glossaryDirty){const incoming=m.slice(9);glossaryField.value=incoming;glossaryHint.textContent=incoming?"Glossary loaded from the saved file.":"Glossary ready."}
+  return;
+ }
+ if(m==="GLOSSARY_ERROR"){
+  glossaryLoaded=false;glossaryField.disabled=true;
+  glossaryHint.textContent="The saved glossary could not be read. It is protected from automatic overwrite.";
   return;
  }
  if(m.startsWith("STATUS\n")){notice=m.slice(7);savedOnce=true;document.getElementById("cancel").textContent="Close";lastSavedSerialized=serialize();if(notice.startsWith("Saved copy: "))lastCopyPath=notice.slice(12);else if(notice.startsWith("Saved refined copy: "))lastCopyPath=notice.slice(20);updateStatus();return}
@@ -1013,7 +1021,7 @@ document.getElementById("undo").addEventListener("click",doUndo);
 document.getElementById("undo-top").addEventListener("click",doUndo);
 document.getElementById("redo-top").addEventListener("click",doRedo);
 document.getElementById("redo").addEventListener("click",doRedo);
-glossaryField.addEventListener("input",()=>{glossaryDirty=true;scheduleGlossarySave()});
+glossaryField.addEventListener("input",()=>{if(!glossaryLoaded)return;glossaryDirty=true;scheduleGlossarySave()});
 window.addEventListener("pagehide",flushGlossarySave);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")flushGlossarySave()});
 aiPreset.addEventListener("change",()=>{
