@@ -2460,9 +2460,9 @@ jobs:
           }
           Write-Host "Applied and verified Patch 164: $($patch164Paths.Count) paths; audit fixes are present in the replayed source."
 
-          # Patches 165-169 are already represented in the event-SHA Patch 88 snapshot.
-          # Reapplying them duplicates the accelerator policy, duration changes and UI label.
-          # Keep the patch files as historical provenance; do not replay them twice.
+          # Patch 165 supplies the new policy header; its test hunk is already in Patch 88.
+          Apply-Patch 'patches/165-adaptive-accelerator-policy.patch'
+          # Patches 166-169 are already represented in the event-SHA Patch 88 snapshot.
 
 
           # section's raw-data boundary into an overlay or following section.
