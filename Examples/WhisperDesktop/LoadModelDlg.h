@@ -86,6 +86,7 @@ private:
 	ThreadPoolWork work;
 	bool workerRunning = false;
 	bool closeWhenDone = false;
+	bool managedModelVerificationFailed = false;
 	CString path;
 	Whisper::eModelImplementation impl;
 	CString loadError;

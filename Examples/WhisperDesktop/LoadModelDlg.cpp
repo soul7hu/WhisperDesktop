@@ -345,19 +345,10 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 		if( protectedModelFile != INVALID_HANDLE_VALUE ) { CloseHandle(protectedModelFile); protectedModelFile = INVALID_HANDLE_VALUE; }
 		if( protectedModelDirectory != INVALID_HANDLE_VALUE ) { CloseHandle(protectedModelDirectory); protectedModelDirectory = INVALID_HANDLE_VALUE; }
 		const bool selectedByManager = !managerSelectedDigest.empty() && managerSelectedPath.CompareNoCase(path) == 0;
-		if( selectedByManager )
+		if( !selectedByManager )
 		{
-			const std::wstring selectedPath(path.GetString());
-			std::uint64_t protectedBytes = 0;
-			const HRESULT hr = WhisperDesktop::WindowsModelStore::openVerifiedModelForLoad(
-				selectedPath, managerSelectedDigest, protectedModelDirectory, protectedModelFile, protectedBytes );
-			if( FAILED(hr) )
-				return validationError(L"The selected managed model changed after verification or could not be protected against replacement. Verify it again before loading.", hr);
-			appState.source.sizeInBytes = static_cast<ULONGLONG>(protectedBytes);
-		}
-		else
-		{
-			// Preserve the existing manual-browse behavior, including normal Windows path resolution.
+			// Manual browsing only checks that the file can be opened and obtains its size.
+			// The expensive SHA-256 integrity recheck for managed files runs in poolCallback.
 			CAtlFile file;
 			HRESULT hr = file.Create(path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING);
 			if( FAILED(hr) ) return validationError(L"Unable to open the Whisper model file", hr);
@@ -365,6 +356,7 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 			file.GetSize(cb);
 			appState.source.sizeInBytes = cb;
 		}
+		managedModelVerificationFailed = false;
 	}
 	appState.dwordStore( L"transcribeEngine", 0u );
 	setPending( true );
@@ -426,11 +418,25 @@ void __stdcall LoadModelDlg::poolCallback() noexcept
 		selectedEngineChoice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
 		selectedEngineChoice == WhisperDesktop::EngineChoice::TranscribeCppCuda;
 	HRESULT hr = S_OK;
-	if( externalOnly )
+	const bool selectedByManager = !managerSelectedDigest.empty() && managerSelectedPath.CompareNoCase(path) == 0;
+	if( selectedByManager )
+	{
+		std::uint64_t protectedBytes = 0;
+		hr = WhisperDesktop::WindowsModelStore::openVerifiedModelForLoad(
+			std::wstring(path.GetString()), managerSelectedDigest, directoryGuard, loadGuard, protectedBytes );
+		if( FAILED(hr) )
+		{
+			managedModelVerificationFailed = true;
+			loadError = L"The selected managed model changed after verification or could not be protected against replacement. Verify it again before loading.";
+		}
+		else
+			appState.source.sizeInBytes = static_cast<ULONGLONG>(protectedBytes);
+	}
+	if( SUCCEEDED(hr) && externalOnly )
 	{
 		appState.model = nullptr;
 	}
-	else
+	else if( SUCCEEDED(hr) )
 	{
 		Whisper::sLoadModelCallbacks lmcb;
 		lmcb.cancel = nullptr;
@@ -499,6 +505,13 @@ LRESULT LoadModelDlg::OnCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHand
 	}
 
 	const HRESULT hr = (HRESULT)wParam;
+	if( managedModelVerificationFailed )
+	{
+		managedModelVerificationFailed = false;
+		return validationError( loadError.IsEmpty()
+			? L"The managed model could not be verified before loading."
+			: (LPCTSTR)loadError, hr );
+	}
 	if( FAILED( hr ) )
 	{
 		// External engines (Vulkan/CUDA/Auto) execute the model file directly
