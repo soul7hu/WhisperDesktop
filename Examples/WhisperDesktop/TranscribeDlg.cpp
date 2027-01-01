@@ -555,7 +555,7 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 			DragAcceptFiles( queueList, FALSE );
 	}
 	engineSelector.AddString( L"Built-in Whisper" );
-	engineSelector.AddString( L"Auto Vulkan (files over 5 minutes)" );
+	engineSelector.AddString( L"Auto (use Vulkan when eligible)" );
 	engineSelector.AddString( L"Vulkan (auto by model)" );
 	engineSelector.AddString( L"CUDA (auto by model)" );
 	CString crispExePath;
@@ -1801,13 +1801,7 @@ WhisperDesktop::EnginePlan TranscribeDlg::engineReadinessPlan( CString& detail, 
 			modelFormat == WhisperDesktop::ModelFormat::Gguf ) )
 		request.hasGgufVulkan = engineReadinessProbeAvailable;
 
-	// Use the planner's five-minute boundary as a hypothetical preflight candidate.
-	// The actual recording duration is measured again by the job worker.
-	if( choice == WhisperDesktop::EngineChoice::AutoVulkan )
-	{
-		request.durationKnown = true;
-		request.durationTicks = WhisperDesktop::minimumVulkanDuration;
-	}
+
 
 	const WhisperDesktop::EnginePlan plan = WhisperDesktop::planEngine( request );
 	if( choice == WhisperDesktop::EngineChoice::CrispAsr &&

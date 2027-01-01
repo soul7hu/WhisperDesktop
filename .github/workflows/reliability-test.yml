@@ -2469,6 +2469,8 @@ jobs:
           Apply-Patch 'patches/167-update-auto-policy-tests.patch'
           # Patch 168 keeps unseen accelerator profiles neutral until measured.
           Apply-Patch 'patches/168-neutral-adaptive-profile-priors.patch'
+          # Patch 169 removes obsolete five-minute wording and synthetic preflight duration.
+          Apply-Patch 'patches/169-remove-stale-duration-preflight.patch'
 
 
           # section's raw-data boundary into an overlay or following section.

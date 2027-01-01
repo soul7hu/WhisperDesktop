@@ -1,0 +1,20 @@
+diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
+--- a/Examples/WhisperDesktop/TranscribeDlg.cpp
++++ b/Examples/WhisperDesktop/TranscribeDlg.cpp
+@@ -557,3 +557,3 @@
+ 	engineSelector.AddString( L"Built-in Whisper" );
+-	engineSelector.AddString( L"Auto Vulkan (files over 5 minutes)" );
++	engineSelector.AddString( L"Auto (use Vulkan when eligible)" );
+ 	engineSelector.AddString( L"Vulkan (auto by model)" );
+@@ -1802,11 +1802,3 @@
+		request.hasGgufVulkan = engineReadinessProbeAvailable;
+ 
+-	// Use the planner's five-minute boundary as a hypothetical preflight candidate.
+-	// The actual recording duration is measured again by the job worker.
+-	if( choice == WhisperDesktop::EngineChoice::AutoVulkan )
+-	{
+-		request.durationKnown = true;
+-		request.durationTicks = WhisperDesktop::minimumVulkanDuration;
+-	}
+ 
+ 	const WhisperDesktop::EnginePlan plan = WhisperDesktop::planEngine( request );
