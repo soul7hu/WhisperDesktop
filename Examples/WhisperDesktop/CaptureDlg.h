@@ -25,6 +25,7 @@ public:
 
 	BEGIN_MSG_MAP( CaptureDlg )
 		MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
+		MESSAGE_HANDLER( WM_CLOSE, onWmClose )
 		ON_BUTTON_CLICK( IDC_CONSOLE, cbConsole.click )
 		ON_BUTTON_CLICK( IDC_DEV_REFRESH, onDeviceRefresh );
 		ON_BUTTON_CLICK( IDC_BROWSE_RESULT, onBrowseResult );
@@ -61,9 +62,27 @@ private:
 
 	LRESULT OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 
-	void onClose()
+	void requestClose()
 	{
+		if( captureRunning )
+		{
+			// The worker owns this dialog as its callback context. Never destroy
+			// the dialog while capture is active; request cancellation and close
+			// only after the completion message confirms the worker has returned.
+			closeWhenDone = true;
+			threadState.stopRequested = true;
+			btnRunCapture.EnableWindow( FALSE );
+			return;
+		}
+		work.wait();
 		ATLVERIFY( EndDialog( IDCANCEL ) );
+	}
+	void onClose() { requestClose(); }
+	LRESULT onWmClose( UINT, WPARAM, LPARAM, BOOL& bHandled )
+	{
+		bHandled = TRUE;
+		requestClose();
+		return 0;
 	}
 	void onBack()
 	{
@@ -125,6 +144,7 @@ private:
 	};
 	sThreadState threadState;
 	bool captureRunning = false;
+	bool closeWhenDone = false;
 
 	void getThreadError();
 	void onRunCapture();
