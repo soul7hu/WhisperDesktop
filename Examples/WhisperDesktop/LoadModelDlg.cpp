@@ -367,9 +367,11 @@ LRESULT LoadModelDlg::OnOk( UINT, INT, HWND, BOOL& bHandled )
 	}
 	appState.dwordStore( L"transcribeEngine", 0u );
 	setPending( true );
+	workerRunning = true;
 	const HRESULT postHr = work.post();
 	if( FAILED(postHr) )
 	{
+		workerRunning = false;
 		setPending(false);
 		if( protectedModelFile != INVALID_HANDLE_VALUE ) { CloseHandle(protectedModelFile); protectedModelFile = INVALID_HANDLE_VALUE; }
 		if( protectedModelDirectory != INVALID_HANDLE_VALUE ) { CloseHandle(protectedModelDirectory); protectedModelDirectory = INVALID_HANDLE_VALUE; }
@@ -459,9 +461,40 @@ HRESULT __stdcall LoadModelDlg::progressCallback( double val, void* pv ) noexcep
 	return S_OK;
 }
 
+void LoadModelDlg::requestClose( int result )
+{
+	if( workerRunning )
+	{
+		// Model loading currently has no cancellation callback. Keep the dialog
+		// alive until the worker completes; its callback context is this object.
+		closeWhenDone = true;
+		::SetWindowText( GetDlgItem( IDC_PENDING_TEXT ), L"Finishing model load before closing..." );
+		return;
+	}
+	work.wait();
+	ATLVERIFY( EndDialog( result ) );
+}
+
+LRESULT LoadModelDlg::OnWmClose( UINT, WPARAM, LPARAM, BOOL& bHandled )
+{
+	bHandled = TRUE;
+	requestClose( IDCANCEL );
+	return 0;
+}
+
 LRESULT LoadModelDlg::OnCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHandled )
 {
+	// poolCallback posts this message at its tail. Wait for the callback to
+	// return before allowing EndDialog to destroy its callback context.
+	work.wait();
+	workerRunning = false;
 	setPending( false );
+	if( closeWhenDone )
+	{
+		closeWhenDone = false;
+		ATLVERIFY( EndDialog( IDCANCEL ) );
+		return 0;
+	}
 
 	bHandled = TRUE;
 	const HRESULT hr = (HRESULT)wParam;
