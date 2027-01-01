@@ -1,3 +1,9 @@
+## Latest replay verification and pending UI milestone — 2027-01-01
+
+- Exact current code/replay HEAD: `332b884c2bd410d7cb5a9e5f485299e0e97083e5` on `arena/fd66756b-whisperdesktop`.
+- Reliability #1125 (`53133086518`) failed at patch whitespace validation because `Examples/main/params.cpp` and the corresponding added line in Patch 164 contained a trailing tab after `#endif`. Both were corrected in commits `a195eb3d490ef06935d28f80d4c04d6c2d794e69` and `332b884c2bd410d7cb5a9e5f485299e0e97083e5`. Exact-HEAD Reliability #1127 (`53133913108`) and Build Examples #771 (`53133913094`) are in progress; results not yet known. Earlier #1125 failure must not be reported as a compiler failure.
+- UI acceptance remains untested. Next user-requested UI work after the reliability batch: make the second/transcription page fit above the taskbar, then merge model selection and its settings into the main transcription workspace. Bring the existing first-page engine/model/path/implementation/advanced/manager controls across; keep Model Manager as a secondary action and retain the modular engine architecture. Validate work-area fit and layout at multiple DPI scales; no implementation has started.
+
 ## Patch replay failure and correction — 2027-01-01
 
 - Reliability #1122 (`53132465727`): failed at "Verify the patch set reproduces the branch"; log identified `Examples/main/params.cpp` missing from `patches/expected-files.txt`. Portable ASan/UBSan job passed. This was not a compiler failure.
