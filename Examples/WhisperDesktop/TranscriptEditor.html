@@ -171,7 +171,7 @@ function parse(source,format){
  return{raw,format,bom,eol,cues,structureDirty:false,headerText,trailingBlocks};
 }
 function serializeModel(model){
- const bodyOf=text=>text.split("\n").filter(l=>l.trim()).join("\n"); // display dir= handles RTL; never write bidi marks to the file (UI-03)
+ const bodyOf=text=>model.format==="txt"?text:text.split("\n").filter(l=>l.trim()).join("\n"); // display dir= handles RTL; never write bidi marks to the file (UI-03)
  if(!model.structureDirty){let out="",p=0;for(const c of model.cues){out+=model.raw.slice(p,c.start);out+=bodyOf(c.text);p=c.end}out+=model.raw.slice(p);out=out.replace(/\n/g,model.eol);if(model.bom)out="\ufeff"+out;return out}
  const body=model.cues.map(c=>bodyOf(c.text));
  let out;
@@ -473,7 +473,7 @@ const termSection=document.getElementById("term-section"),termList=document.getE
 let model=null,fields=[],notice="",initialSource=null,initialFormat=null;
 let selectedIds=new Set();
 let undoStack=[],redoStack=[];
-let lastSavedSerialized=null,lastTypeSnapAt=0,lastTypeField=-1,gtConsentOnline=false;
+let lastSavedSerialized=null,pendingSaveSerialized=null,lastTypeSnapAt=0,lastTypeField=-1,gtConsentOnline=false;
 let lastCopyPath=null,cueAudio=null,cueAudioSrc="",cueStopAt=0;
 let aiPending=null; // {mode:'polish'|'terms', indexes:[...]}
 let glossaryDirty=false,glossaryLoaded=false,glossarySaveTimer=null;
@@ -964,7 +964,7 @@ function receive(m){
   glossaryHint.textContent="The saved glossary could not be read. It is protected from automatic overwrite.";
   return;
  }
- if(m.startsWith("STATUS\n")){notice=m.slice(7);savedOnce=true;document.getElementById("cancel").textContent="Close";lastSavedSerialized=serialize();if(notice.startsWith("Saved copy: "))lastCopyPath=notice.slice(12);else if(notice.startsWith("Saved refined copy: "))lastCopyPath=notice.slice(20);updateStatus();return}
+ if(m.startsWith("STATUS\n")){notice=m.slice(7);savedOnce=true;document.getElementById("cancel").textContent="Close";if(pendingSaveSerialized!==null){lastSavedSerialized=pendingSaveSerialized;pendingSaveSerialized=null}if(notice.startsWith("Saved copy: "))lastCopyPath=notice.slice(12);else if(notice.startsWith("Saved refined copy: "))lastCopyPath=notice.slice(20);updateStatus();return}
  if(m==="QUERY_CLOSE"){flushGlossarySave();post("CLOSE_OK\n"+((model&&editorIsDirty())?1:0));return}
  if(m.startsWith("FLAGS\n")){const p=m.slice(6).split(",");const saveBtn=document.getElementById("save"),repBtn=document.getElementById("save-replace");if(p[0]==="0"){saveBtn.disabled=true;saveBtn.title="No copy destination was provided"}if(p[1]==="0"){repBtn.disabled=true;repBtn.title="No original file is available to replace"}return}
  if(m.startsWith("TERMINOLOGY\n")){terminologyRows=m.slice(12).split("\n").filter(Boolean).map(line=>{const f=line.split("\t");return{current:f[0]||"",replacement:f[1]||"",occurrences:f[2]||"1",matchType:f[3]||"",audioStatus:f[4]||"Not checked"}}).filter(r=>r.current&&r.replacement);renderTerminology();return}
@@ -990,7 +990,8 @@ function saveWithMode(mode){
  const empties=model.cues.filter(c=>!c.text.trim()).length;
  if(empties)announce("Saving with "+empties+" empty segment"+(empties===1?"":"s")+" — they will be blank in the file");
  const modeLine=(mode==="copy"&&lastCopyPath)?("copy-update\n"+lastCopyPath):mode;
- post((model.structureDirty?"SAVE_STRUCTURE\n":"SAVE\n")+modeLine+"\n"+out);
+ pendingSaveSerialized=out;
+ if(!bridgePost((model.structureDirty?"SAVE_STRUCTURE\n":"SAVE\n")+modeLine+"\n"+out)){pendingSaveSerialized=null;showError("The native editor connection is unavailable; your changes were not saved.");}
 }
 document.getElementById("save").addEventListener("click",()=>saveWithMode("copy"));
 document.getElementById("save-replace").addEventListener("click",()=>{

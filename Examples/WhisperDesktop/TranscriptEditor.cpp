@@ -899,7 +899,7 @@ HRESULT showTranscriptEditor(HWND owner, const TranscriptEditorRequest& request,
         error = L"Could not start the embedded transcript editor thread.";
     }
     CloseHandle(completed);
-    if (FAILED(exitCode) && owner && IsWindow(owner))
-        MessageBoxW(owner, error.c_str(), L"Transcript editor", MB_OK | MB_ICONERROR);
+    // The calling TranscribeDlg owns user-facing error reporting; avoid a
+    // second modal box for the same editor failure.
     return exitCode;
 }
