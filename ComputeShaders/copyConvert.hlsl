@@ -31,7 +31,8 @@ void main( uint3 group: SV_GroupID, uint thread : SV_GroupIndex )
 
 	const uint rs = ne00 * nb00;
 	//const uint id = i01 + i02 * ne02 + i03 * ne01 * ne02;
-	const uint id = ( i03 * ne01 + i02 ) * ne02 + i01;
+	// Row-major flattening of [ne01, ne02, ne03]: i01 + ne01 * (i02 + ne02 * i03).
+	const uint id = ( i03 * ne02 + i02 ) * ne01 + i01;
 
 	uint rsi = i01 * nb01 + i02 * nb02 + i03 * nb03;
 	uint rdi = id * rs;
