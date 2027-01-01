@@ -1284,7 +1284,7 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			}
 			HMODULE expected = nullptr;
 			if( pinnedDriver.compare_exchange_strong( expected, loaded,
-				std::memory_order_release, std::memory_order_acquire ) )
+				std::memory_order_acq_rel, std::memory_order_acquire ) )
 				driver = loaded;
 			else
 			{
