@@ -530,6 +530,38 @@ namespace
 		}
 		CHECK( readFile( appendPath, content ) && content == "old transcript + captured" );
 
+		// Appending to a UTF-8 file must retain its original BOM and never add a
+		// second one. A zero-length existing file receives exactly one BOM.
+		const std::string utf8Bom( "\xEF\xBB\xBF", 3 );
+		const std::wstring bomAppendPath = temp.file( L"append-utf8-bom.srt" );
+		CHECK( writeFile( bomAppendPath, utf8Bom + "previous" ) );
+		{
+			WhisperDesktop::OutputTransaction append;
+			bool destinationExisted = false;
+			CHECK( SUCCEEDED( append.beginAppend( bomAppendPath, destinationExisted ) ) );
+			CHECK( destinationExisted );
+			ULONGLONG size = 0;
+			CHECK( SUCCEEDED( append.file().GetSize( size ) ) && size == 11 );
+			CHECK( SUCCEEDED( append.file().Write( " + next", 7 ) ) );
+			CHECK( SUCCEEDED( append.publishTranscript( destinationExisted ) ) );
+		}
+		CHECK( readFile( bomAppendPath, content ) && content == utf8Bom + "previous + next" );
+
+		const std::wstring emptyAppendPath = temp.file( L"append-empty-utf8-bom.srt" );
+		CHECK( writeFile( emptyAppendPath, "" ) );
+		{
+			WhisperDesktop::OutputTransaction append;
+			bool destinationExisted = false;
+			CHECK( SUCCEEDED( append.beginAppend( emptyAppendPath, destinationExisted ) ) );
+			CHECK( destinationExisted );
+			ULONGLONG size = 1;
+			CHECK( SUCCEEDED( append.file().GetSize( size ) ) && size == 0 );
+			CHECK( SUCCEEDED( append.file().Write( utf8Bom.data(), static_cast<DWORD>( utf8Bom.size() ) ) ) );
+			CHECK( SUCCEEDED( append.file().Write( "captured", 8 ) ) );
+			CHECK( SUCCEEDED( append.publishTranscript( destinationExisted ) ) );
+		}
+		CHECK( readFile( emptyAppendPath, content ) && content == utf8Bom + "captured" );
+
 		const std::wstring cancelledAppendPath = temp.file( L"append-cancelled.srt" );
 		CHECK( writeFile( cancelledAppendPath, "preserve this transcript" ) );
 		{
