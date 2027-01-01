@@ -37,6 +37,16 @@ static HRESULT dialogTranscribe( AppState& appState )
 
 static HRESULT dialogCapture( AppState& appState )
 {
+	// A remembered Capture screen can outlive the loaded built-in model
+	// (for example after selecting an external-only engine). Never construct
+	// a capture dialog that would later dereference a null model.
+	if( appState.model == nullptr )
+	{
+		::MessageBoxW( nullptr,
+			L"Audio Capture requires a loaded built-in Whisper model. Please choose or load a model first.",
+			L"Model required", MB_OK | MB_ICONINFORMATION );
+		return SCREEN_MODEL;
+	}
 	CaptureDlg dialog{ appState };
 	return dialog.show();
 }
