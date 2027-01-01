@@ -134,12 +134,11 @@ new file mode 100644
 diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
 --- a/Tools/PortableTests/ManagementLayerTests.cpp
 +++ b/Tools/PortableTests/ManagementLayerTests.cpp
-@@ -28,1 +28,2 @@
- #include <algorithm>
-+#include "../../Examples/WhisperDesktop/AdaptiveAcceleratorPolicy.h"
-@@ -1957,5 +1958,57 @@
+@@ -1957,5 +1958,58 @@
  #endif
  
++#include "../../Examples/WhisperDesktop/AdaptiveAcceleratorPolicy.h"
++
 +static void testAdaptiveAcceleratorPolicy()
 +{
 +	using namespace WhisperDesktop::AdaptiveAccelerator;
