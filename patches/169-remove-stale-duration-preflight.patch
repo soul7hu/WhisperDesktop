@@ -6,7 +6,7 @@ diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop
 -	engineSelector.AddString( L"Auto Vulkan (files over 5 minutes)" );
 +	engineSelector.AddString( L"Auto (use Vulkan when eligible)" );
  	engineSelector.AddString( L"Vulkan (auto by model)" );
-@@ -1802,11 +1802,3 @@
+@@ -1802,11 +1802,4 @@
  		request.hasGgufVulkan = engineReadinessProbeAvailable;
  
 -	// Use the planner's five-minute boundary as a hypothetical preflight candidate.
