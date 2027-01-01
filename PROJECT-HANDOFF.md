@@ -2556,3 +2556,26 @@ The source changes in this audit follow \`17a9dadfaee345236baeebf0d22f77fddf5125
 - F8 in-process job-time CUDA Driver API call, F9 repeated closure hashing, B8 result retrieval semantics, G3 header-read cache, B2 GUI reset diagnostic and E11 transactional capture output remain open as above.
 - Main workspace consolidation, final adaptive CUDA/Vulkan selection integration, startup/warm-up concurrency, UI polish, startup residue cleanup and behavioural UI automation remain roadmap work.
 - **No final user download is approved by this checkpoint.** CI release ZIP artifacts exist, but hardware and interactive validation are still missing.
+
+
+## Reliability verification update — exact HEAD 2027-01-01
+
+- **Authoritative branch:** `arena/fd66756b-whisperdesktop`
+- **Exact HEAD:** `83d716be3165da5d6faf836bdda086c6e892f0f7` (confirmed from the live GitHub branch ref).
+- **Reliability run #1239:** run ID `53199700012`, completed **success** on the exact HEAD.
+  - Sanitizer job `164743763355`: passed. AddressSanitizer/UBSan builds and runs completed for the serializer benchmark parity smoke, management-layer tests, Stage 3 tests, cross-engine integration lifecycle contracts, GGML dequant known-answer tests, engine-manifest tests, and portable tests. The logs explicitly report “All Stage 3 tests passed”, “Cross-engine integration lifecycle contracts passed”, “All ggml dequant known-answer tests passed”, “All engine manifest tests passed”, and “All portable tests passed”.
+  - Windows x64 job `164743763655`: passed. Exact event-SHA checkout, cumulative patch-generator/replay checks, portable logic tests, DTW layout/reference tests, ATL/CComObject lifetime smoke test, DirectCompute shader compilation, embedded editor JavaScript validation, WhisperDesktop/main examples build, managed interop build, classic whisper.cpp Vulkan CLI build, isolated transcribe.cpp GGUF Vulkan CLI build, and test-binary collection/package policy checks all completed successfully.
+  - Package policy checks confirmed the required pinned Silero VAD model, no bundled Whisper `.bin`/`.gguf` weights, no CrispASR executable, and only the approved bundled engine executables in the test package.
+- **Scope qualification:** this is a successful Reliability run, not interactive desktop acceptance. It does not prove the unified workspace, high-DPI/taskbar fit, real CUDA execution, RTX 3050 Ti inference, driver-reset/TDR handling, or transactional capture output.
+- **Build Examples qualification:** the last fully successful release ZIP verification remains run #859 (`53197963510`) on code SHA `80787f132c4fb4b69b5b11367b77775bb1dc0e00`; it is not an exact-HEAD Build Examples result for `83d716be`.
+- **No merge or final user download:** retain the existing hold. Do not treat CI success as a substitute for the remaining interactive and hardware acceptance.
+
+### Remaining work in priority order
+
+1. Finish source-level crash containment: move job-time CUDA Driver API device/ordinal probing out of the desktop process without weakening adapter selection; cache verified engine/runtime identities across readiness, preparation and execution; add transactional capture-output staging and commit.
+2. Finish the main workspace UI: fit the transcription page inside the monitor work area above the taskbar; consolidate model/engine selection, model-specific settings and existing transcription controls; keep Model Manager secondary; preserve persisted settings and the modular engine architecture.
+3. Complete the approved adaptive Auto/CUDA/Vulkan policy and bounded startup preparation only after portable policy tests cover eligibility, evidence confidence, stale identity invalidation, cancellation and safe fallback boundaries.
+4. Resolve the smaller audit items (B8 repeat-result API contract, G3 model-header cache, GPU-reset user diagnostic, CUDA settings/device-name UX) where safe and testable.
+5. Run exact-HEAD Build Examples and Reliability after source changes; inspect individual job steps/logs and package contents.
+6. Perform interactive Windows validation at 100%, 125% and 150% DPI, small work areas/taskbar geometry, picker foreground restoration, Alt+F4/Esc during model loading and capture, editor behaviour, cancellation and output safety. Then test CUDA/Vulkan inference and failure/reset behaviour on the RTX 3050 Ti.
+7. Reconcile this file, `PROJECT-HANDOFF.md`, and `TESTING-STATUS.md` before pausing. Only then produce the single final user download; no intermediate download.
