@@ -1,3 +1,11 @@
+## CI follow-up — patch replay manifest correction
+
+Reliability run #1122 (`53132465727`) failed before compilation because `Examples/main/params.cpp` was absent from both `patches/expected-files.txt` and `patches/164-audit-fixes.patch`. The portable sanitizer job passed. This was a patch replay bookkeeping omission, not a C++ compile failure.
+
+Fixed by adding a complete diff for `Examples/main/params.cpp` to patch 164 and adding the source path to the expected-files manifest. Commits: `b83b3b6ec3f440c248138474053608e05976a1a2`, `88e62e9fc0837bff3cf8af10163ea6721652ce93`; removed placeholder index metadata in `45b389130668ee3c5fa5b3f2d4bfa0da3dc30ca3`. Current HEAD: `45b389130668ee3c5fa5b3f2d4bfa0da3dc30ca3`.
+
+Exact latest reruns are pending: Reliability #1124 / `53133057394`; Build Examples #768 / `53133056961`. #1123 / `53133053573` is running on the preceding patch commit. Verify #1124 patch-reproduction step and Build #768 jobs before proceeding.
+
 ## Current handoff update — 2027-01-01 (audit stability fixes)
 
 **Active branch:** `arena/fd66756b-whisperdesktop`  
