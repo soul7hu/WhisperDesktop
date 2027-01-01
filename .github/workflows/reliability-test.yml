@@ -2460,17 +2460,9 @@ jobs:
           }
           Write-Host "Applied and verified Patch 164: $($patch164Paths.Count) paths; audit fixes are present in the replayed source."
 
-          # Patch 165 adds the portable adaptive accelerator policy and its tests.
-          # The test-only include is placed with the appended policy test, avoiding assumptions about replay-base header ordering.
-          Apply-Patch 'patches/165-adaptive-accelerator-policy.patch'
-          # Patch 166 removes the obsolete five-minute Auto accelerator cutoff.
-          Apply-Patch 'patches/166-remove-auto-duration-cutoff.patch'
-          # Patch 167 updates the remaining legacy tests for duration-independent Auto.
-          Apply-Patch 'patches/167-update-auto-policy-tests.patch'
-          # Patch 168 keeps unseen accelerator profiles neutral until measured.
-          Apply-Patch 'patches/168-neutral-adaptive-profile-priors.patch'
-          # Patch 169 removes obsolete five-minute wording and synthetic preflight duration.
-          Apply-Patch 'patches/169-remove-stale-duration-preflight.patch'
+          # Patches 165-169 are already represented in the event-SHA Patch 88 snapshot.
+          # Reapplying them duplicates the accelerator policy, duration changes and UI label.
+          # Keep the patch files as historical provenance; do not replay them twice.
 
 
           # section's raw-data boundary into an overlay or following section.
