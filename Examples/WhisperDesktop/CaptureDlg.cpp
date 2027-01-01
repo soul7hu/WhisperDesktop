@@ -352,6 +352,11 @@ static HRESULT printDateTime( CAtlFile& file )
 inline HRESULT CaptureDlg::runCapture()
 {
 	clearLastError();
+	if( appState.model == nullptr )
+	{
+		threadState.errorMessage = L"Audio Capture requires a loaded built-in Whisper model.";
+		return E_UNEXPECTED;
+	}
 	using namespace Whisper;
 	CComPtr<iAudioCapture> capture;
 	CHECK_EX( appState.mediaFoundation->openCaptureDevice( threadState.endpoint, threadState.captureParams, &capture ) );
