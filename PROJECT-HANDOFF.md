@@ -2302,3 +2302,13 @@ The user re-sent the full 31-finding audit; re-validation showed Patch 164 had m
 - The failed job uploaded diagnostic artifact `patch88-preparation-evidence-1154`, artifact ID `18401254489`, SHA-256 `fa610725e7f21002ec94862a40acf88da924699d00766ff9d2c0d247bf0ea31e`. Artifact remains hosted; it was not downloaded.
 - **Source changes present at this SHA:** `AdaptiveAcceleratorPolicy.h`, policy tests, removal of the obsolete five-minute Auto duration cutoff, neutral unseen-profile priors, and Patch 165–168 workflow replay calls. The policy remains a portable foundation only: it is not wired into runtime engine dispatch, profile persistence/learning, or the UI. Startup preparation, unified workspace, taskbar/DPI layout fix, and final package acceptance remain outstanding.
 - **Next action:** inspect the exact post-Patch-164 replay base for `ManagementLayerTests.cpp` and regenerate/correct Patch 165 against that base (or explicitly fold the missing prerequisite delta into the proper earlier patch). Then rerun Reliability on the new exact HEAD and inspect every job/log. Do not treat #1154 as green despite its sanitizer pass. Keep the final-download hold and no-merge hold.
+
+
+## Follow-up — Patch 165 replay-anchor correction and exact-HEAD reruns (2027-01-01)
+
+- **Replay correction:** commit `f2c7bc200962072eaf235607c7c40442`? (see exact workflow event SHA below) narrows Patch 165's test include hunk from a multi-line include block to a single stable `OutputPath.h` anchor. No replay checks were weakened. A workflow comment documents the anchor rationale.
+- **Exact workflow event SHA:** `221f2b11f90be9b2af235607a7db4bc4ae1f3629`.
+- **Reliability #1155** run `53173029720`: in progress at checkpoint. Windows job `164659274697` had passed setup and was running portable logic tests; sanitizer job `164659274416` was compiling portable tests. No conclusion yet on Patch 165 replay.
+- **Build Examples #793** run `53173029687`: in progress at checkpoint. Release x64 job `164659274074` had passed setup and was building ComputeShaders. No build/package conclusion yet.
+- The #1155 and #793 workflow runs were triggered intentionally to validate the replay correction and latest exact SHA. Await completion and inspect individual job steps/logs before marking either workflow green.
+- **Important:** the source workspace tunnel remains unavailable; no integrated UI redesign, real Windows DPI/taskbar testing, or local GPU inference was possible. The adaptive policy is still not connected to runtime selection/dispatch or persistent learning.
