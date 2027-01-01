@@ -1,3 +1,11 @@
+## CI follow-up — patch replay manifest correction (2027-01-01)
+
+- Reliability #1122 (`53132465727`) failed at the clean-build patch reproduction check, not compilation. Exact log: `Examples/main/params.cpp` was changed in the branch but absent from `patches/expected-files.txt`; its contents were also absent from `patches/164-audit-fixes.patch`. Portable ASan/UBSan job passed.
+- Corrected replay source: appended a full-file replacement diff for `Examples/main/params.cpp` to `patches/164-audit-fixes.patch`; added the path to `patches/expected-files.txt`. Commits: `b83b3b6ec3f440c248138474053608e05976a1a2` and `88e62e9fc0837bff3cf8af10163ea6721652ce93`. Removed placeholder index metadata in `45b389130668ee3c5fa5b3f2d4bfa0da3dc30ca3`.
+- Current source/replay HEAD: `45b389130668ee3c5fa5b3f2d4bfa0da3dc30ca3`.
+- Verification reruns: Reliability #1124 (`53133057394`) and Build Examples #768 (`53133056961`) are in progress. Reliability #1123 (`53133053573`) is also in progress on preceding patch commit `b83b3b6e`. Do not call patch replay fixed until the exact latest HEAD run #1124 passes its reproduction step.
+- Root cause was a replay-maintenance omission in the audit fix commit sequence, not a C++ compiler issue. Do not weaken the integrity check.
+
 ## Latest addendum — 2027-01-01 (audit stability fixes + picker foreground regression)
 
 - **Authoritative branch/HEAD:** `arena/fd66756b-whisperdesktop` at `1bd9ebd5d10570846aab6f2d03e61f2b9cec94a4`. No merge/rebase; cumulative ancestry and Patch 164 replay remain intact.
