@@ -395,12 +395,15 @@ void ModelManagerDlg::onUpdate()
 
 void ModelManagerDlg::onCancelOperation()
 {
-	if( busy && (task == Task::Import || task == Task::Update) )
-	{
-		cancellationFlag.store(true, std::memory_order_release);
-		cancelOperationButton.EnableWindow(FALSE);
+	if( !busy || (task != Task::Import && task != Task::Update &&
+		task != Task::VerifyCatalogue && task != Task::VerifyLocal) )
+		return;
+	cancellationFlag.store(true, std::memory_order_release);
+	cancelOperationButton.EnableWindow(FALSE);
+	if( task == Task::VerifyCatalogue || task == Task::VerifyLocal )
+		setStatus(L"Cancellation requested. SHA-256 verification will stop after the current chunk.");
+	else
 		setStatus(L"Cancellation requested. The staged copy will be removed; the previous managed revision remains unchanged.");
-	}
 }
 
 void ModelManagerDlg::onUse(){if(const LocalModelEntry*l=selectedLocalModel()){startLocalVerification(*l);return;}const Record*r=selectedRecord();if(!r)return;std::wstring p;bool ex=false,reg=false;if(!managedPathFor(*r,p)||!inspectFile(p,ex,reg)||!ex||!reg){setStatus(L"No regular managed model file is available to verify.");refreshInventory();return;}startVerification(*r,p);}
@@ -538,7 +541,12 @@ LRESULT ModelManagerDlg::OnWorkerComplete( UINT, WPARAM, LPARAM, BOOL& )
 	}
 	else if( completedTask == Task::VerifyCatalogue )
 	{
-		if( SUCCEEDED( verificationResult ) && verification == Verification::Verified )
+		if( verificationResult == HRESULT_FROM_WIN32( ERROR_CANCELLED ) )
+		{
+			setStatus( L"Catalogue verification cancelled. No model was selected." );
+			progressText.SetWindowText( L"Verification cancelled." );
+		}
+		else if( SUCCEEDED( verificationResult ) && verification == Verification::Verified )
 		{
 			chosenPath = verificationPath.c_str();
 			if( const Record* record = WhisperDesktop::ModelCatalogue::findById(taskModelId) ) chosenDigest = record->sha256;
@@ -558,7 +566,12 @@ LRESULT ModelManagerDlg::OnWorkerComplete( UINT, WPARAM, LPARAM, BOOL& )
 	}
 	else if( completedTask == Task::VerifyLocal )
 	{
-		if( SUCCEEDED( localVerificationResult ) )
+		if( localVerificationResult == HRESULT_FROM_WIN32( ERROR_CANCELLED ) )
+		{
+			setStatus( L"Local model verification cancelled. No model was selected." );
+			progressText.SetWindowText( L"Verification cancelled." );
+		}
+		else if( SUCCEEDED( localVerificationResult ) )
 		{
 			chosenPath = verificationPath.c_str();
 			chosenDigest = localVerificationActualDigest;
