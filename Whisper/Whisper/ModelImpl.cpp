@@ -153,7 +153,7 @@ inline bool hasSse41AndF16C()
 	return ( ecx & requiredBits ) == requiredBits;
 }
 
-// True when the current CPU is good enough to run the hybrid model
+// True when the current CPU and OS can safely run the DLL's AVX/FMA/BMI paths.
 inline bool hasAvxAndFma()
 {
 	// AVX needs OS support to preserve the 32-bytes registers across context switches, CPU support alone ain't enough
@@ -167,7 +167,8 @@ inline bool hasAvxAndFma()
 	__cpuid( cpuInfo, 1 );
 	// The magic numbers are from "Feature Information" table on Wikipedia:
 	// https://en.wikipedia.org/wiki/CPUID#EAX=1:_Processor_Info_and_Feature_Bits 
-	constexpr int requiredBits = ( 1 << 12 ) | ( 1 << 29 );
+	// FMA3, OSXSAVE, AVX and F16C (XState is checked above too).
+	constexpr int requiredBits = ( 1 << 12 ) | ( 1 << 27 ) | ( 1 << 28 ) | ( 1 << 29 );
 	if( requiredBits != ( cpuInfo[ 2 ] & requiredBits ) )
 		return false;
 

@@ -37,7 +37,7 @@ namespace
 			context()->CopyResource( staging, source );
 
 			MappedResource mapped;
-			mapped.map( staging, true );
+			CHECK( mapped.map( staging, true ) );
 			memcpy( rdi, mapped.data(), bufferDesc.ByteWidth );
 			return S_OK;
 		}
