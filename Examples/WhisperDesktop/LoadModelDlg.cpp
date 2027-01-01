@@ -489,6 +489,7 @@ LRESULT LoadModelDlg::OnCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHand
 	work.wait();
 	workerRunning = false;
 	setPending( false );
+	bHandled = TRUE;
 	if( closeWhenDone )
 	{
 		closeWhenDone = false;
@@ -496,7 +497,6 @@ LRESULT LoadModelDlg::OnCallbackStatus( UINT, WPARAM wParam, LPARAM, BOOL& bHand
 		return 0;
 	}
 
-	bHandled = TRUE;
 	const HRESULT hr = (HRESULT)wParam;
 	if( FAILED( hr ) )
 	{
