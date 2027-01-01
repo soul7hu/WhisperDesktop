@@ -803,28 +803,42 @@ HRESULT showTranscriptEditor(HWND owner, const TranscriptEditorRequest& request,
     result = TranscriptEditorResult();
     HRESULT exitCode = S_FALSE;
     std::wstring error;
+    HANDLE completed = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!completed)
+        return HRESULT_FROM_WIN32(GetLastError());
+
     try
     {
-        // WebView2 owns its own STA message pump; the Whisper UI stays on its
-        // existing MTA apartment used by Media Foundation.
+        // Keep the main MTA UI thread pumping while WebView2 runs on its
+        // dedicated STA. The owner remains disabled, but the desktop no longer
+        // becomes a ghost window while the editor is open or staging audio.
         std::thread worker([&]()
         {
+            struct SignalOnExit
+            {
+                HANDLE event;
+                ~SignalOnExit() { if (event) SetEvent(event); }
+            } signal{ completed };
+
             HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
             if (FAILED(co))
             {
-                exitCode = co; error = L"Could not initialize the editor's single-threaded COM apartment."; return;
+                exitCode = co;
+                error = L"Could not initialize the editor's single-threaded COM apartment.";
+                return;
             }
+            try
             {
-                // The caller's HWND belongs to the main MTA thread. Avoid a
-                // cross-thread modal owner while that thread is waiting on join,
-                // but disable the owner meanwhile so the main window cannot be
-                // driven behind the modal editor (audit2 H4).
                 const bool ownerValid = owner && IsWindow(owner);
                 if (ownerValid) EnableWindow(owner, FALSE);
                 TranscriptEditorDlg dialog(request);
                 INT_PTR r = dialog.DoModal(nullptr);
                 if (ownerValid && IsWindow(owner)) EnableWindow(owner, TRUE);
-                if (r == -1) { exitCode = HRESULT_FROM_WIN32(GetLastError()); error = L"Could not open the embedded transcript editor."; }
+                if (r == -1)
+                {
+                    exitCode = HRESULT_FROM_WIN32(GetLastError());
+                    error = L"Could not open the embedded transcript editor.";
+                }
                 else if (r == IDOK)
                 {
                     result.editedText = dialog.EditedText();
@@ -834,16 +848,57 @@ HRESULT showTranscriptEditor(HWND owner, const TranscriptEditorRequest& request,
                     exitCode = result.saved ? S_OK : E_FAIL;
                     if (FAILED(exitCode)) error = L"The transcript editor closed without saving.";
                 }
-                else exitCode = S_FALSE;
+                else
+                    exitCode = S_FALSE;
+            }
+            catch (...)
+            {
+                exitCode = E_UNEXPECTED;
+                error = L"The embedded transcript editor failed unexpectedly.";
+                if (owner && IsWindow(owner)) EnableWindow(owner, TRUE);
             }
             CoUninitialize();
         });
+
+        bool sawQuit = false;
+        int quitCode = 0;
+        for (;;)
+        {
+            const DWORD wait = MsgWaitForMultipleObjects(1, &completed, FALSE, INFINITE, QS_ALLINPUT);
+            if (wait == WAIT_OBJECT_0)
+                break;
+            if (wait == WAIT_OBJECT_0 + 1)
+            {
+                MSG message{};
+                while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+                {
+                    if (message.message == WM_QUIT)
+                    {
+                        sawQuit = true;
+                        quitCode = static_cast<int>(message.wParam);
+                        continue;
+                    }
+                    TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
+                continue;
+            }
+            if (wait == WAIT_FAILED)
+            {
+                exitCode = HRESULT_FROM_WIN32(GetLastError());
+                error = L"The main window message pump failed while the transcript editor was open.";
+                break;
+            }
+        }
         worker.join();
+        if (sawQuit) PostQuitMessage(quitCode);
     }
     catch (const std::exception&)
     {
-        exitCode = E_FAIL; error = L"Could not start the embedded transcript editor thread.";
+        exitCode = E_FAIL;
+        error = L"Could not start the embedded transcript editor thread.";
     }
+    CloseHandle(completed);
     if (FAILED(exitCode) && owner && IsWindow(owner))
         MessageBoxW(owner, error.c_str(), L"Transcript editor", MB_OK | MB_ICONERROR);
     return exitCode;
