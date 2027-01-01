@@ -162,7 +162,7 @@ diff --git a/Examples/main/params.cpp b/Examples/main/params.cpp
 +	n_threads = 2;
 +#else
 +	n_threads = std::min( 4u, std::thread::hardware_concurrency() );
-+#endif	
++#endif
 +}
 +
 +namespace
