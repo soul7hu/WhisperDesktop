@@ -217,9 +217,13 @@ HRESULT __stdcall Whisper::loadGpuModel( const wchar_t* path, const sModelSetup&
 		return E_NOTIMPL;
 #endif
 	}
-	else if( !hasSse41AndF16C() )
+	else if( !hasAvxAndFma() )
 	{
-		logError( u8"eModelImplementation.GPU model requires a CPU with SSE 4.1 and F16C support" );
+		// The DLL is compiled for AVX and uses FMA3/BMI1 in shared CPU-side
+		// allocation and SIMD helpers even for the DirectCompute model path.
+		// Check OS YMM-state support as well as every instruction-set feature
+		// before entering those code paths.
+		logError( u8"eModelImplementation.GPU model requires AVX1, FMA3, F16C and BMI1 support with OS-enabled YMM state" );
 		return ERROR_HV_CPUID_FEATURE_VALIDATION;
 	}
 
