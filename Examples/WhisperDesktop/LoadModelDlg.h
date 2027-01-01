@@ -28,6 +28,7 @@ public:
 
 	BEGIN_MSG_MAP( LoadModelDlg )
 		MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
+		MESSAGE_HANDLER( WM_CLOSE, OnWmClose )
 		ON_BUTTON_CLICK( IDC_CONSOLE, cbConsole.click )
 		COMMAND_ID_HANDLER( IDCANCEL, OnCommand )
 		COMMAND_ID_HANDLER( IDOK, OnOk )
@@ -61,9 +62,12 @@ private:
 
 	LRESULT OnCommand( UINT, INT nIdentifier, HWND, BOOL& bHandled )
 	{
-		ATLVERIFY( EndDialog( nIdentifier ) );
+		bHandled = TRUE;
+		requestClose( nIdentifier );
 		return 0;
 	}
+	void requestClose( int result );
+	LRESULT OnWmClose( UINT, WPARAM, LPARAM, BOOL& bHandled );
 	LRESULT OnBrowse( UINT, INT, HWND, BOOL& bHandled );
 	LRESULT OnOk( UINT, INT, HWND, BOOL& bHandled );
 
@@ -80,6 +84,8 @@ private:
 	LRESULT validationError( LPCTSTR message, HRESULT hr );
 
 	ThreadPoolWork work;
+	bool workerRunning = false;
+	bool closeWhenDone = false;
 	CString path;
 	Whisper::eModelImplementation impl;
 	CString loadError;
