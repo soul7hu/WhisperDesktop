@@ -351,7 +351,10 @@ static HRESULT printDateTime( CAtlFile& file )
 
 inline HRESULT CaptureDlg::runCapture()
 {
+	threadState.file = nullptr;
 	clearLastError();
+	if( threadState.stopRequested.load( std::memory_order_acquire ) )
+		return HRESULT_FROM_WIN32( ERROR_CANCELLED );
 	if( appState.model == nullptr )
 	{
 		threadState.errorMessage = L"Audio Capture requires a loaded built-in Whisper model.";
@@ -383,6 +386,9 @@ inline HRESULT CaptureDlg::runCapture()
 	callbacks.shouldCancel = &cbCancel;
 	callbacks.captureStatus = &cbStatus;
 	callbacks.pv = this;
+
+	if( threadState.stopRequested.load( std::memory_order_acquire ) )
+		return HRESULT_FROM_WIN32( ERROR_CANCELLED );
 
 	if( flags & (uint32_t)eTextFlags::Save )
 	{
@@ -416,8 +422,9 @@ inline HRESULT CaptureDlg::runCapture()
 	else
 		threadState.file = nullptr;
 
-	CHECK_EX( context->runCapture( fullParams, callbacks, capture ) );
+	hr = context->runCapture( fullParams, callbacks, capture );
 	threadState.file = nullptr;
+	CHECK_EX( hr );
 
 	context->timingsPrint();
 	return S_OK;
@@ -448,6 +455,12 @@ LRESULT CaptureDlg::onThreadQuit( UINT nMessage, WPARAM wParam, LPARAM lParam, B
 	}
 
 	const HRESULT hr = (HRESULT)wParam;
+	if( hr == S_FALSE || hr == HRESULT_FROM_WIN32( ERROR_CANCELLED ) )
+	{
+		// A cancelled capture is not a successful output and must never auto-open
+		// the partial file in its default application.
+		return 0;
+	}
 	if( FAILED( hr ) )
 	{
 		// AUDCLNT_E_DEVICE_INVALIDATED: the capture endpoint went away (USB/Bluetooth
