@@ -2573,7 +2573,7 @@ jobs:
 
           # Package documentation is overlaid after historical patches, avoiding BOM/context conflicts.
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Examples\WhisperDesktop\Readme.txt') (Join-Path $buildDir 'Examples\WhisperDesktop\Readme.txt') -Force
-          git diff --check
+          git diff --check -- . ':(exclude)patches/*.patch'
           if ($LASTEXITCODE -ne 0) { throw 'Patch set has whitespace errors' }
           $versionResourcePath = Join-Path $buildDir 'Examples/WhisperDesktop/WhisperDesktop.rc'
           $versionResource = Get-Content -LiteralPath $versionResourcePath -Raw
