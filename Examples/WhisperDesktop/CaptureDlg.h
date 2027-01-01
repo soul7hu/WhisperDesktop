@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include "AppState.h"
 #include "Utils/WTL/atlddx.h"
 #include "Utils/miscUtils.h"
@@ -132,7 +133,7 @@ private:
 
 	struct sThreadState
 	{
-		volatile bool stopRequested;
+		std::atomic<bool> stopRequested{ false };
 		bool translate;
 		eTextFlags flags;
 		CAtlFile* file;
