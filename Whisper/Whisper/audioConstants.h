@@ -19,4 +19,8 @@ namespace Whisper
 	// Classic GGML stores the number of one-sided FFT bins (1 + FFT_SIZE / 2),
 	// not the FFT window length itself. For Whisper's 400-sample window this is 201.
 	constexpr uint32_t classicGgmlMelBinCount() noexcept { return 1u + FFT_SIZE / 2u; }
+	constexpr bool validClassicGgmlMelHeader( uint32_t nMel, uint32_t nFft ) noexcept
+	{
+		return nMel != 0 && nFft == classicGgmlMelBinCount();
+	}
 }

@@ -16,6 +16,7 @@
 #include "../../Examples/WhisperDesktop/TranscriptionOutcome.h"
 #include "AudioVerifyTests.h"
 #include <cstdio>
+#include <cstdint>
 #include <algorithm>
 #include <vector>
 #include <cmath>
@@ -1003,8 +1004,9 @@ int main()
 	struct ClassicMelHeaderFixture { std::uint32_t nMel; std::uint32_t nFft; };
 	constexpr ClassicMelHeaderFixture classicFixture{ 80u, Whisper::classicGgmlMelBinCount() };
 	CHECK_TRUE( classicFixture.nMel == 80u && classicFixture.nFft == 201u );
-	CHECK_TRUE( classicFixture.nFft == 1u + Whisper::FFT_SIZE / 2u );
-	CHECK_TRUE( classicFixture.nFft != Whisper::FFT_SIZE );
+	CHECK_TRUE( Whisper::validClassicGgmlMelHeader( classicFixture.nMel, classicFixture.nFft ) );
+	CHECK_TRUE( !Whisper::validClassicGgmlMelHeader( 80u, Whisper::FFT_SIZE ) );
+	CHECK_TRUE( !Whisper::validClassicGgmlMelHeader( 0u, 201u ) );
 
 	std::printf( failures ? "%d failures\n" : "All portable tests passed\n", failures );
 	return failures ? 1 : 0;
