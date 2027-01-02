@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+
 // WTL-free runtime facts and installed external-engine probing for one transcription job.
 
 #include <Windows.h>
@@ -93,7 +95,8 @@ namespace WhisperDesktop
 		}
 
 	static Services makeWindowsServices( std::wstring cudaRuntimeRoot = {},
-			std::wstring classicCudaEngineRoot = {}, std::wstring ggufCudaEngineRoot = {} )
+			std::wstring classicCudaEngineRoot = {}, std::wstring ggufCudaEngineRoot = {},
+			const std::atomic<bool>* cancellation = nullptr )
 		{
 			const std::wstring directory = currentApplicationDirectory();
 			Services services;
@@ -103,7 +106,7 @@ namespace WhisperDesktop
 			};
 		services.findEngine = [directory, cudaRuntimeRoot = std::move( cudaRuntimeRoot ),
 				classicCudaEngineRoot = std::move( classicCudaEngineRoot ),
-				ggufCudaEngineRoot = std::move( ggufCudaEngineRoot )](
+				ggufCudaEngineRoot = std::move( ggufCudaEngineRoot ), cancellation](
 				EngineBackend::EngineFamily family, EngineBackend::ComputeBackend backend,
 				std::wstring& reason )
 			{
@@ -119,10 +122,10 @@ namespace WhisperDesktop
 				{
 					CudaRuntimeResolver::Result runtime;
 				if( !CudaRuntimeResolver::scan( executablePath, cudaRuntimeRoot,
-						CudaRuntimeResolver::parentDirectory( executablePath ), true, runtime,
+						CudaRuntimeResolver::parentDirectory( executablePath ), runtime,
 						family == EngineBackend::EngineFamily::TranscribeCpp
 							? CudaRuntimeResolver::transcribeCppBuildSpec()
-							: CudaRuntimeResolver::classicWhisperBuildSpec() ) )
+							: CudaRuntimeResolver::classicWhisperBuildSpec(), cancellation ) )
 					{
 						reason = std::move( runtime.reason );
 						return false;
@@ -172,17 +175,12 @@ namespace WhisperDesktop
 						EngineBackend::EngineFamily::TranscribeCpp, EngineBackend::ComputeBackend::Vulkan, ggufReason );
 					break;
 				default:
-					// Automatic Vulkan planning retains the complete availability
-					// snapshot. Explicit backends validate only the selected engine,
-					// avoiding expensive hashes of unrelated external CUDA folders.
+					// Automatic selection checks only the Vulkan engines. CUDA is inspected
+					// only when explicitly selected and again immediately before execution.
 					result.facts.hasClassicVulkan = services.findEngine(
 						EngineBackend::EngineFamily::WhisperCpp, EngineBackend::ComputeBackend::Vulkan, classicReason );
-					result.facts.hasClassicCuda = services.findEngine(
-						EngineBackend::EngineFamily::WhisperCpp, EngineBackend::ComputeBackend::Cuda, cudaReason );
 					result.facts.hasGgufVulkan = services.findEngine(
 						EngineBackend::EngineFamily::TranscribeCpp, EngineBackend::ComputeBackend::Vulkan, ggufReason );
-					result.facts.hasGgufCuda = services.findEngine(
-						EngineBackend::EngineFamily::TranscribeCpp, EngineBackend::ComputeBackend::Cuda, ggufCudaReason );
 					break;
 				}
 			}

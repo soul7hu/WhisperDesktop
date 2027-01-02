@@ -475,6 +475,50 @@ foreach ($hostPath in @($classicHostPath, $ggufHostPath)) {
         throw "CUDA execution host does not resolve and authenticate its external engine/runtime roots: $hostPath"
     }
 }
+
+$probePath = Join-Path $PSScriptRoot '..\Examples\WhisperDesktop\CudaDeviceProbe.h'
+$probeText = Get-Content -LiteralPath $probePath -Raw
+$resolverPath = Join-Path $PSScriptRoot '..\Examples\WhisperDesktop\CudaRuntimeResolver.h'
+$resolverText = Get-Content -LiteralPath $resolverPath -Raw
+$processRunnerPath = Join-Path $PSScriptRoot '..\Examples\WhisperDesktop\ExternalProcessRunner.h'
+$processRunnerText = Get-Content -LiteralPath $processRunnerPath -Raw
+$entryPath = Join-Path $PSScriptRoot '..\Examples\WhisperDesktop\WhisperDesktop.cpp'
+$entryText = Get-Content -LiteralPath $entryPath -Raw
+$atlTestsPath = Join-Path $PSScriptRoot 'AtlModuleTests\AtlModuleTests.cpp'
+$atlTestsText = Get-Content -LiteralPath $atlTestsPath -Raw
+foreach ($requiredText in @(
+    'ExternalProcess::runHiddenProcessSeparated',
+    'CudaRuntimeResolver::probeDriver',
+    'runChildMode',
+    'parseOutput',
+    '30000'
+)) {
+    if ($probeText -notmatch [regex]::Escape($requiredText)) {
+        throw "The isolated CUDA driver probe is missing its bounded child-process protocol: $requiredText"
+    }
+}
+if (($runtimeProbeText + $executionHostText + (Get-Content -LiteralPath $classicHostPath -Raw) +
+        (Get-Content -LiteralPath $ggufHostPath -Raw) + $dialogText) -match 'CudaRuntimeResolver::probeDriver\s*\(') {
+    throw 'The desktop/job preparation path must not call the CUDA Driver API directly; only the isolated probe child may do so.'
+}
+foreach ($requiredText in @('sha256FileCached', 'resolvedFileIdentities', 'applyDriverIdentity', 'closePinnedFiles')) {
+    if ($resolverText -notmatch [regex]::Escape($requiredText)) {
+        throw "The CUDA runtime resolver is missing verified identity/cache protection: $requiredText"
+    }
+}
+if ($processRunnerText -notmatch 'JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE') {
+    throw 'The isolated CUDA probe must retain process-job kill-on-close containment.'
+}
+$childDispatch = $entryText.IndexOf('CudaDeviceProbe::isCommandLineMode', [StringComparison]::Ordinal)
+$consoleAttach = $entryText.IndexOf('HeadlessEngineExecutionEvents::attachParentConsole', [StringComparison]::Ordinal)
+if ($childDispatch -lt 0 -or $consoleAttach -lt 0 -or $childDispatch -gt $consoleAttach) {
+    throw 'The internal CUDA probe must dispatch before the normal headless/WTL startup path.'
+}
+foreach ($requiredText in @('testCudaDeviceProbeProtocol', 'testVerifiedFileHashCache')) {
+    if ($atlTestsText -notmatch [regex]::Escape($requiredText)) {
+        throw "The Windows regression suite is missing CUDA probe/cache coverage: $requiredText"
+    }
+}
 $classicBuilderPath = Join-Path $PSScriptRoot '..\scripts\build-whisper-cuda-cli.ps1'
 $classicBuilderText = Get-Content -LiteralPath $classicBuilderPath -Raw
 foreach ($requiredText in @(

@@ -5,6 +5,7 @@
 #include "TranscribeDlg.h"
 #include "CaptureDlg.h"
 #include "HeadlessCommandLineHost.h"
+#include "CudaDeviceProbe.h"
 #include <shellapi.h>
 #include <vector>
 
@@ -67,6 +68,12 @@ int __stdcall wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpC
 	int argumentCount = 0;
 	LPWSTR* arguments = CommandLineToArgvW( GetCommandLineW(), &argumentCount );
 	if( arguments == nullptr ) return static_cast<int>( HRESULT_FROM_WIN32( GetLastError() ) );
+	if( CudaDeviceProbe::isCommandLineMode( argumentCount, arguments ) )
+	{
+		const int probeExitCode = CudaDeviceProbe::runChildMode( argumentCount, arguments );
+		LocalFree( arguments );
+		return probeExitCode;
+	}
 
 	if( argumentCount > 1 )
 	{

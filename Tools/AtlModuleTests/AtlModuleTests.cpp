@@ -56,6 +56,7 @@
 #include "../../Examples/WhisperDesktop/WindowsModelImporter.h"
 #include "../../Examples/WhisperDesktop/WindowsFileHash.h"
 #include "../../Examples/WhisperDesktop/CudaRuntimeResolver.h"
+#include "../../Examples/WhisperDesktop/CudaDeviceProbe.h"
 #include <mfapi.h>
 #include <mfreadwrite.h>
 #include <winioctl.h>
@@ -475,7 +476,90 @@ namespace
 			HRESULT_FROM_WIN32( ERROR_FILE_TOO_LARGE ) );
 	}
 
-	void testOutputTransaction( const TempDirectory& temp )
+	
+	void testCudaDeviceProbeProtocol()
+	{
+		CudaDeviceProbe::Result source;
+		source.driverVersion = 12040;
+		CudaRuntimeResolver::Device device;
+		device.index = 0;
+		device.name = L"NVIDIA GeForce RTX 3050 Ti";
+		device.computeMajor = 8;
+		device.computeMinor = 6;
+		device.uuid = "00112233445566778899aabbccddeeff";
+		device.pciBusId = "00000000:01:00.0";
+		source.devices.push_back( device );
+		std::vector<std::string> lines;
+		CHECK( CudaDeviceProbe::makeSuccessLines( source, lines ) );
+		CudaDeviceProbe::Result parsed;
+		std::wstring reason;
+		CHECK( CudaDeviceProbe::parseOutput( lines, parsed, reason ) );
+		CHECK( parsed.driverVersion == 12040 && parsed.devices.size() == 1 );
+		CHECK( parsed.devices[0].index == 0 && parsed.devices[0].uuid == device.uuid );
+		CHECK( parsed.devices[0].pciBusId == device.pciBusId && parsed.devices[0].computeMajor == 8 &&
+			parsed.devices[0].computeMinor == 6 );
+
+		CudaRuntimeResolver::Result runtime;
+		runtime.ready = true;
+		runtime.fingerprint = "static-runtime-fingerprint";
+		runtime.supportedComputeArchitectures.emplace_back( 8, 6 );
+		CHECK( CudaRuntimeResolver::applyDriverIdentity( runtime, parsed.driverVersion, parsed.devices ) );
+		CHECK( runtime.ready && runtime.driverVersion == 12040 && runtime.devices.size() == 1 );
+		CHECK( runtime.devices[0].uuid == device.uuid && runtime.fingerprint != "static-runtime-fingerprint" );
+
+		CudaDeviceProbe::Result optionalPci = source;
+		CudaRuntimeResolver::Device secondDevice = device;
+		secondDevice.index = 1;
+		secondDevice.uuid = "11223344556677889900aabbccddeeff";
+		secondDevice.pciBusId.clear();
+		optionalPci.devices.push_back( secondDevice );
+		CHECK( CudaDeviceProbe::makeSuccessLines( optionalPci, lines ) );
+		CHECK( CudaDeviceProbe::parseOutput( lines, parsed, reason ) );
+		CHECK( parsed.devices.size() == 2 && parsed.devices[1].pciBusId.empty() );
+
+		CHECK( CudaDeviceProbe::makeSuccessLines( source, lines ) );
+		auto invalidUuid = lines;
+		const std::size_t uuidOffset = invalidUuid[1].find( device.uuid );
+		CHECK( uuidOffset != std::string::npos );
+		if( uuidOffset != std::string::npos ) invalidUuid[1].replace( uuidOffset, device.uuid.size(), "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" );
+		CHECK( !CudaDeviceProbe::parseOutput( invalidUuid, parsed, reason ) );
+
+		auto invalidOrdinal = lines;
+		const std::size_t ordinalTab = invalidOrdinal[1].find( '\t' );
+		const std::size_t ordinalEnd = invalidOrdinal[1].find( '\t', ordinalTab + 1 );
+		if( ordinalTab != std::string::npos && ordinalEnd != std::string::npos )
+			invalidOrdinal[1].replace( ordinalTab + 1, ordinalEnd - ordinalTab - 1, "99" );
+		CHECK( !CudaDeviceProbe::parseOutput( invalidOrdinal, parsed, reason ) );
+
+		CudaDeviceProbe::Result duplicate = source;
+		CudaRuntimeResolver::Device duplicateDevice = device;
+		duplicateDevice.uuid = "11223344556677889900aabbccddeeff";
+		duplicateDevice.pciBusId = "00000000:02:00.0";
+		duplicate.devices.push_back( duplicateDevice );
+		CHECK( CudaDeviceProbe::makeSuccessLines( duplicate, lines ) );
+		CHECK( !CudaDeviceProbe::parseOutput( lines, parsed, reason ) );
+
+		std::vector<std::string> oversized{ std::string( CudaDeviceProbe::maximumLineBytes + 1, 'x' ) };
+		CHECK( !CudaDeviceProbe::parseOutput( oversized, parsed, reason ) );
+	}
+
+	void testVerifiedFileHashCache( const TempDirectory& temp )
+	{
+		const std::wstring path = temp.file( L"cuda-runtime-hash-cache.bin" );
+		CHECK( writeFile( path, "one" ) );
+		std::string firstHash, cachedHash, changedHash;
+		WindowsFileHash::FileIdentity firstIdentity, cachedIdentity, changedIdentity;
+		CHECK( SUCCEEDED( WindowsFileHash::sha256FileCached( path, firstHash, &firstIdentity ) ) );
+		CHECK( firstIdentity.valid && firstHash.size() == 64 );
+		CHECK( SUCCEEDED( WindowsFileHash::sha256FileCached( path, cachedHash, &cachedIdentity ) ) );
+		CHECK( cachedHash == firstHash && cachedIdentity == firstIdentity );
+		Sleep( 20 );
+		CHECK( writeFile( path, "two" ) );
+		CHECK( SUCCEEDED( WindowsFileHash::sha256FileCached( path, changedHash, &changedIdentity ) ) );
+		CHECK( changedHash != firstHash && !( changedIdentity == firstIdentity ) );
+	}
+
+void testOutputTransaction( const TempDirectory& temp )
 	{
 		const std::wstring finalPath = temp.file( L"transaction.srt" );
 		const std::wstring auditPath = finalPath + L".audit.txt";
@@ -1737,7 +1821,25 @@ void testWavChunk( const TempDirectory& temp )
 		const std::wstring stageSource = stageSourceRoot + L"\\cudart64_12.dll";
 		CHECK( writeFile( stageSource, "runtime fixture" ) );
 		CudaRuntimeResolver::Result stageRuntime;
-		stageRuntime.runtimeFiles.push_back( stageSource );
+		std::wstring canonicalStageSource;
+		CHECK( CudaRuntimeResolver::canonicalPath( stageSource, canonicalStageSource ) );
+		std::string stageHash;
+		WindowsFileHash::FileIdentity stageIdentity;
+		CHECK( SUCCEEDED( WindowsFileHash::sha256FileCached( canonicalStageSource, stageHash, &stageIdentity ) ) );
+		stageRuntime.resolvedFiles.push_back( canonicalStageSource );
+		stageRuntime.resolvedFileHashes.push_back( stageHash );
+		stageRuntime.resolvedFileIdentities.push_back( stageIdentity );
+		stageRuntime.runtimeFiles.push_back( canonicalStageSource );
+		stageRuntime.ready = true;
+		stageRuntime.driverVersion = 12040;
+		CudaRuntimeResolver::Device stageDevice;
+		stageDevice.index = 0;
+		stageDevice.name = L"CUDA staging fixture";
+		stageDevice.computeMajor = 8;
+		stageDevice.computeMinor = 6;
+		stageDevice.uuid = "00112233445566778899aabbccddeeff";
+		stageDevice.pciBusId = "00000000:01:00.0";
+		stageRuntime.devices.push_back( stageDevice );
 
 		// Overlap staging and cleanup across workers: the shared parent must not
 		// disappear while another call is creating its private GUID child.
@@ -1758,8 +1860,9 @@ void testWavChunk( const TempDirectory& temp )
 				{
 					std::wstring concurrentPath;
 					std::vector<std::wstring> concurrentDirectories;
+					std::vector<HANDLE> concurrentPinnedFiles;
 					const HRESULT hr = CudaRuntimeResolver::stageSelectiveDependencies(
-						stageRuntime, concurrentPath, concurrentDirectories );
+						stageRuntime, concurrentPath, concurrentDirectories, concurrentPinnedFiles );
 					bool stagedFileExists = false;
 					if( concurrentDirectories.size() == 1 )
 						stagedFileExists = PathFileExistsW(
@@ -1767,6 +1870,7 @@ void testWavChunk( const TempDirectory& temp )
 					if( FAILED( hr ) || concurrentPath.empty() || concurrentDirectories.size() != 1 ||
 						!stagedFileExists )
 						concurrentFailures.fetch_add( 1, std::memory_order_relaxed );
+					CudaRuntimeResolver::closePinnedFiles( concurrentPinnedFiles );
 					CudaRuntimeResolver::cleanupSelectiveDependencies( concurrentDirectories );
 				}
 			} );
@@ -1779,14 +1883,25 @@ void testWavChunk( const TempDirectory& temp )
 
 		std::wstring stagedPath;
 		std::vector<std::wstring> stagedDirectories;
+		std::vector<HANDLE> stagedPinnedFiles;
 		CHECK( SUCCEEDED( CudaRuntimeResolver::stageSelectiveDependencies(
-			stageRuntime, stagedPath, stagedDirectories ) ) );
+			stageRuntime, stagedPath, stagedDirectories, stagedPinnedFiles ) ) );
 		CHECK( !stagedPath.empty() && stagedPath.find( L".whisperdesktop-runtime-stage" ) != std::wstring::npos );
 			CHECK( stagedPath != stageSourceRoot ); // expose only the dedicated staging subdirectory, not the source directory itself
 		CHECK( stagedDirectories.size() == 1 );
 		CHECK( PathFileExistsW( ( stagedDirectories[0] + L"\\cudart64_12.dll" ).c_str() ) );
+		CudaRuntimeResolver::closePinnedFiles( stagedPinnedFiles );
 		CudaRuntimeResolver::cleanupSelectiveDependencies( stagedDirectories );
 		CHECK( PathFileExistsW( stageSource.c_str() ) );
+		Sleep( 20 );
+		CHECK( writeFile( stageSource, "changed runtime" ) );
+		std::wstring staleStagePath;
+		std::vector<std::wstring> staleStageDirectories;
+		std::vector<HANDLE> stalePinnedFiles;
+		CHECK( FAILED( CudaRuntimeResolver::stageSelectiveDependencies(
+			stageRuntime, staleStagePath, staleStageDirectories, stalePinnedFiles ) ) );
+		CudaRuntimeResolver::closePinnedFiles( stalePinnedFiles );
+		CudaRuntimeResolver::cleanupSelectiveDependencies( staleStageDirectories );
 		DeleteFileW( stageSource.c_str() );
 		RemoveDirectoryW( stageSourceRoot.c_str() );
 
@@ -3669,15 +3784,11 @@ void testEngineJobRuntimeProbe( const TempDirectory& temp )
 	CHECK( !gguf.facts.hasClassicVulkan && !gguf.facts.hasGgufVulkan );
 	CHECK( gguf.vulkanSkipReason == L"GGUF engine manifest mismatch" );
 	CHECK( inspectCalls == 1 );
-	CHECK( probedFamilies.size() == 4 );
-	CHECK( probedFamilies[0] == EngineBackend::EngineFamily::WhisperCpp );
-	CHECK( probedFamilies[1] == EngineBackend::EngineFamily::WhisperCpp );
-	CHECK( probedFamilies[2] == EngineBackend::EngineFamily::TranscribeCpp );
-	CHECK( probedFamilies[3] == EngineBackend::EngineFamily::TranscribeCpp );
-	CHECK( probedBackends[0] == EngineBackend::ComputeBackend::Vulkan );
-	CHECK( probedBackends[1] == EngineBackend::ComputeBackend::Cuda );
-	CHECK( probedBackends[2] == EngineBackend::ComputeBackend::Vulkan );
-	CHECK( probedBackends[3] == EngineBackend::ComputeBackend::Cuda );
+	CHECK( probedFamilies.size() == 2 );
+		CHECK( probedFamilies[0] == EngineBackend::EngineFamily::WhisperCpp );
+		CHECK( probedFamilies[1] == EngineBackend::EngineFamily::TranscribeCpp );
+		CHECK( probedBackends[0] == EngineBackend::ComputeBackend::Vulkan );
+		CHECK( probedBackends[1] == EngineBackend::ComputeBackend::Vulkan );
 	CHECK( !gguf.facts.hasClassicCuda );
 	CHECK( !gguf.facts.hasGgufCuda );
 
@@ -3686,7 +3797,7 @@ void testEngineJobRuntimeProbe( const TempDirectory& temp )
 		configuration, true, durationTicks, services );
 	CHECK( classic.facts.modelFormat == ModelFormat::ClassicGgml );
 	CHECK( classic.vulkanSkipReason == L"classic engine manifest mismatch" );
-	CHECK( inspectCalls == 2 && probedFamilies.size() == 8 && probedBackends.size() == 8 );
+	CHECK( inspectCalls == 2 && probedFamilies.size() == 4 && probedBackends.size() == 4 );
 
 	// A failed duration query or a negative duration remains unknown, while the
 	// progress callback retains its separate raw-duration policy in the adapter.
@@ -6101,6 +6212,8 @@ int main( int argc, char** argv )
 	{
 		testBuiltinWhisperParams();
 		testBuiltinWhisperAudioBuffer();
+		testCudaDeviceProbeProtocol();
+		testVerifiedFileHashCache( temp );
 		testOutputTransaction( temp );
 		testTranscriptionJobHost( temp );
 		testTranscriptionJobHostEngineComposition( temp );

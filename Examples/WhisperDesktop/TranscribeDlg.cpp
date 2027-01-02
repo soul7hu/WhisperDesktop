@@ -30,6 +30,7 @@
 #include "VulkanJobExecutionHost.h"
 #include "EngineJobRuntimeProbe.h"
 #include "CudaRuntimeResolver.h"
+#include "CudaDeviceProbe.h"
 #include "EngineJobObserver.h"
 #include "TranscriptionJobObserver.h"
 #include <functional>
@@ -1085,10 +1086,17 @@ static bool findCudaEngine( CString& exePath, CString* verificationReason,
 	WhisperDesktop::CudaRuntimeResolver::Result runtime;
 	const std::wstring runtimeRoot( configuredRoot.GetString(), static_cast<std::size_t>( configuredRoot.GetLength() ) );
 	if( !WhisperDesktop::CudaRuntimeResolver::scan( resolvedPath, runtimeRoot,
-		WhisperDesktop::CudaRuntimeResolver::parentDirectory( resolvedPath ), false, runtime,
+		WhisperDesktop::CudaRuntimeResolver::parentDirectory( resolvedPath ), runtime,
 		WhisperDesktop::CudaRuntimeResolver::classicWhisperBuildSpec(), cancellation ) )
 	{
 		if( verificationReason != nullptr ) *verificationReason = runtime.reason.c_str();
+		return false;
+	}
+	std::wstring driverProbeReason;
+	const std::wstring applicationDirectory( directory.GetString(), static_cast<std::size_t>( directory.GetLength() ) );
+	if( !WhisperDesktop::CudaDeviceProbe::probe( runtime, applicationDirectory, cancellation, driverProbeReason ) )
+	{
+		if( verificationReason != nullptr ) *verificationReason = driverProbeReason.c_str();
 		return false;
 	}
 	exePath = resolvedPath.c_str();
@@ -1118,10 +1126,17 @@ static bool findTranscribeCudaEngine( CString& exePath, CString* verificationRea
 	std::wstring runtimeRoot( configuredRoot.GetString(), static_cast<std::size_t>( configuredRoot.GetLength() ) );
 	WhisperDesktop::CudaRuntimeResolver::Result runtime;
 	if( !WhisperDesktop::CudaRuntimeResolver::scan( resolvedPath, runtimeRoot,
-		WhisperDesktop::CudaRuntimeResolver::parentDirectory( resolvedPath ), false, runtime,
+		WhisperDesktop::CudaRuntimeResolver::parentDirectory( resolvedPath ), runtime,
 		WhisperDesktop::CudaRuntimeResolver::transcribeCppBuildSpec(), cancellation ) )
 	{
 		if( verificationReason != nullptr ) *verificationReason = runtime.reason.c_str();
+		return false;
+	}
+	std::wstring driverProbeReason;
+	const std::wstring applicationDirectory( directory.GetString(), static_cast<std::size_t>( directory.GetLength() ) );
+	if( !WhisperDesktop::CudaDeviceProbe::probe( runtime, applicationDirectory, cancellation, driverProbeReason ) )
+	{
+		if( verificationReason != nullptr ) *verificationReason = driverProbeReason.c_str();
 		return false;
 	}
 	exePath = resolvedPath.c_str();

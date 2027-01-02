@@ -10,6 +10,8 @@
 #include <vector>
 #include <cstdint>
 #include <limits>
+#include <map>
+#include <mutex>
 #pragma comment(lib, "bcrypt.lib")
 
 namespace WhisperDesktop::WindowsFileHash
@@ -26,12 +28,70 @@ namespace WhisperDesktop::WindowsFileHash
 			if( algorithm ) BCryptCloseAlgorithmProvider( algorithm, 0 );
 		}
 	};
+	// Stable file identity used to key verified runtime digests. ChangeTime
+	// catches in-place edits that preserve file ID and size when the filesystem
+	// exposes it. Filesystems without ChangeTime fall back to hashing each time.
+	struct FileIdentity
+	{
+		DWORD volumeSerialNumber = 0;
+		DWORD fileIndexHigh = 0;
+		DWORD fileIndexLow = 0;
+		DWORD fileSizeHigh = 0;
+		DWORD fileSizeLow = 0;
+		DWORD attributes = 0;
+		LARGE_INTEGER creationTime{};
+		LARGE_INTEGER lastWriteTime{};
+		LARGE_INTEGER changeTime{};
+		bool valid = false;
+
+		bool operator==( const FileIdentity& other ) const noexcept
+		{
+			return valid && other.valid && volumeSerialNumber == other.volumeSerialNumber &&
+				fileIndexHigh == other.fileIndexHigh && fileIndexLow == other.fileIndexLow &&
+				fileSizeHigh == other.fileSizeHigh && fileSizeLow == other.fileSizeLow &&
+				attributes == other.attributes && creationTime.QuadPart == other.creationTime.QuadPart &&
+				lastWriteTime.QuadPart == other.lastWriteTime.QuadPart &&
+				changeTime.QuadPart == other.changeTime.QuadPart;
+		}
+	};
+
+	inline bool getFileIdentity( HANDLE file, FileIdentity& identity ) noexcept
+	{
+		identity = {};
+		if( file == nullptr || file == INVALID_HANDLE_VALUE ) return false;
+		BY_HANDLE_FILE_INFORMATION info{};
+		if( !GetFileInformationByHandle( file, &info ) ) return false;
+		FILE_BASIC_INFO basic{};
+		identity.volumeSerialNumber = info.dwVolumeSerialNumber;
+		identity.fileIndexHigh = info.nFileIndexHigh;
+		identity.fileIndexLow = info.nFileIndexLow;
+		identity.fileSizeHigh = info.nFileSizeHigh;
+		identity.fileSizeLow = info.nFileSizeLow;
+		identity.attributes = info.dwFileAttributes;
+		if( GetFileInformationByHandleEx( file, FileBasicInfo, &basic, sizeof( basic ) ) )
+		{
+			identity.creationTime = basic.CreationTime;
+			identity.lastWriteTime = basic.LastWriteTime;
+			identity.changeTime = basic.ChangeTime;
+		}
+		else
+		{
+			identity.creationTime.HighPart = static_cast<LONG>( info.ftCreationTime.dwHighDateTime );
+			identity.creationTime.LowPart = info.ftCreationTime.dwLowDateTime;
+			identity.lastWriteTime.HighPart = static_cast<LONG>( info.ftLastWriteTime.dwHighDateTime );
+			identity.lastWriteTime.LowPart = info.ftLastWriteTime.dwLowDateTime;
+			identity.changeTime.QuadPart = 0;
+		}
+		identity.valid = true;
+		return true;
+	}
+
 
 	inline HRESULT openRegularFileForRead( const std::wstring& path, HANDLE& file ) noexcept
 	{
 		file = INVALID_HANDLE_VALUE;
 		if( path.empty() ) return E_INVALIDARG;
-		file = CreateFileW( path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+		file = CreateFileW( path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_EXECUTE, nullptr,
 			OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr );
 		if( file == INVALID_HANDLE_VALUE )
 			return HRESULT_FROM_WIN32( GetLastError() );
@@ -267,6 +327,75 @@ namespace WhisperDesktop::WindowsFileHash
 			if( hash ) BCryptDestroyHash( hash );
 			if( algorithm ) BCryptCloseAlgorithmProvider( algorithm, 0 );
 			result.clear();
+			return E_OUTOFMEMORY;
+		}
+	}
+
+
+	// Reuse SHA-256 only when the open handle proves the same file object,
+	// size, timestamps and NTFS ChangeTime. PE/import/version validation still
+	// runs on every resolver scan; this cache avoids rereading unchanged DLLs.
+	inline HRESULT sha256FileCached( const std::wstring& path, std::string& result,
+		FileIdentity* identityOut = nullptr, const std::atomic<bool>* cancellation = nullptr ) noexcept
+	{
+		result.clear();
+		if( identityOut != nullptr ) *identityOut = {};
+		if( cancellation != nullptr && cancellation->load( std::memory_order_acquire ) )
+			return HRESULT_FROM_WIN32( ERROR_CANCELLED );
+		HANDLE file = INVALID_HANDLE_VALUE;
+		HRESULT hr = openRegularFileForRead( path, file );
+		if( FAILED( hr ) ) return hr;
+		struct CloseFile { HANDLE value; ~CloseFile() { if( value != INVALID_HANDLE_VALUE ) CloseHandle( value ); } } close{ file };
+		FileIdentity identity;
+		if( !getFileIdentity( file, identity ) )
+			return HRESULT_FROM_WIN32( GetLastError() ? GetLastError() : ERROR_INVALID_DATA );
+		struct CachedDigest { FileIdentity identity; std::string digest; };
+		struct PathLess
+		{
+			bool operator()( const std::wstring& left, const std::wstring& right ) const noexcept
+			{
+				return CompareStringOrdinal( left.c_str(), -1, right.c_str(), -1, TRUE ) == CSTR_LESS_THAN;
+			}
+		};
+		static std::mutex cacheMutex;
+		static std::map<std::wstring, CachedDigest, PathLess> cache;
+		const bool cacheable = identity.changeTime.QuadPart != 0;
+		try
+		{
+			if( cacheable )
+			{
+				std::lock_guard<std::mutex> lock( cacheMutex );
+				auto found = cache.find( path );
+				if( found != cache.end() && found->second.identity == identity )
+				{
+					if( cancellation != nullptr && cancellation->load( std::memory_order_acquire ) )
+						return HRESULT_FROM_WIN32( ERROR_CANCELLED );
+					result = found->second.digest;
+					if( identityOut != nullptr ) *identityOut = identity;
+					return S_OK;
+				}
+			}
+			hr = sha256FileHandle( file, result, cancellation );
+			if( FAILED( hr ) ) return hr;
+			FileIdentity afterHash;
+			if( !getFileIdentity( file, afterHash ) || !( afterHash == identity ) )
+			{
+				result.clear();
+				return HRESULT_FROM_WIN32( ERROR_FILE_INVALID );
+			}
+			if( cacheable )
+			{
+				std::lock_guard<std::mutex> lock( cacheMutex );
+				cache[path] = CachedDigest{ identity, result };
+				while( cache.size() > 256 ) cache.erase( cache.begin() );
+			}
+			if( identityOut != nullptr ) *identityOut = identity;
+			return S_OK;
+		}
+		catch( ... )
+		{
+			result.clear();
+			if( identityOut != nullptr ) *identityOut = {};
 			return E_OUTOFMEMORY;
 		}
 	}

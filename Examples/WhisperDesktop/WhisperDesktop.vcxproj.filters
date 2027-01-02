@@ -138,6 +138,9 @@
     <ClInclude Include="CudaRuntimeResolver.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="CudaDeviceProbe.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="WavePcm.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="EngineAudioInputHost.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="EngineAudioPreparation.h"><Filter>Header Files</Filter></ClInclude>
