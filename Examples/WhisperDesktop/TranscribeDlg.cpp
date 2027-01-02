@@ -594,6 +594,13 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 	// then clamp the initial window to the monitor's work area.
 	captureResizeLayout();
 	fitDialogToWorkArea( m_hWnd );
+	RECT fittedClient{};
+	if( ::GetClientRect( m_hWnd, &fittedClient ) )
+	{
+		BOOL ignored = FALSE;
+		onSize( WM_SIZE, SIZE_RESTORED,
+			MAKELPARAM( fittedClient.right - fittedClient.left, fittedClient.bottom - fittedClient.top ), ignored );
+	}
 	engineSelector.AddString( L"Built-in Whisper" );
 	engineSelector.AddString( L"Auto (use Vulkan when eligible)" );
 	engineSelector.AddString( L"Vulkan (auto by model)" );
@@ -770,6 +777,13 @@ LRESULT TranscribeDlg::onSize( UINT message, WPARAM wParam, LPARAM lParam, BOOL&
 		resizeScrollBarVisible_ = false;
 		captureResizeLayout();
 		fitDialogToWorkArea( m_hWnd );
+		RECT fittedClient{};
+		if( ::GetClientRect( m_hWnd, &fittedClient ) )
+		{
+			BOOL ignored = FALSE;
+			onSize( WM_SIZE, SIZE_RESTORED,
+				MAKELPARAM( fittedClient.right - fittedClient.left, fittedClient.bottom - fittedClient.top ), ignored );
+		}
 		return 0;
 	}
 
