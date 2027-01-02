@@ -482,6 +482,7 @@ namespace
 	
 	void testCudaDeviceProbeProtocol()
 	{
+		using namespace WhisperDesktop;
 		CudaDeviceProbe::Result source;
 		source.driverVersion = 12040;
 		CudaRuntimeResolver::Device device;
@@ -588,6 +589,7 @@ namespace
 
 	void testVerifiedFileHashCache( const TempDirectory& temp )
 	{
+		using namespace WhisperDesktop;
 		const std::wstring path = temp.file( L"cuda-runtime-hash-cache.bin" );
 		CHECK( writeFile( path, "one" ) );
 		std::string firstHash, cachedHash, changedHash;
