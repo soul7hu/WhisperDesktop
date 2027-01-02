@@ -1692,10 +1692,6 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			return false;
 		}
 
-		// Hash every concrete file in the executable/plugin/runtime closure. Sort
-		// by canonical case-insensitive path so the identity is deterministic even
-		// when PE import traversal order changes between builds.
-		std::map<std::wstring, std::wstring, CaseInsensitiveLess> 
 		// CUDA Runtime may load nvcuda.dll dynamically rather than through a
 		// static PE import. Always include the System32 driver in the verified
 		// snapshot so it is hashed and pinned through engine execution.
@@ -1707,7 +1703,11 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			return false;
 		}
 		result.resolvedFiles.push_back( verifiedDriverPath );
-orderedFiles;
+
+		// Hash every concrete file in the executable/plugin/runtime closure. Sort
+		// by canonical case-insensitive path so the identity is deterministic even
+		// when PE import traversal order changes between builds.
+		std::map<std::wstring, std::wstring, CaseInsensitiveLess> orderedFiles;
 		for( const auto& file : result.resolvedFiles )
 		{
 			std::wstring canonical;
