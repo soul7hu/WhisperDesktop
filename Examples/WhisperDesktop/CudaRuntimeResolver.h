@@ -90,6 +90,7 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		std::vector<std::wstring> resolvedFiles;
 		std::vector<std::wstring> runtimeFiles;
 		std::vector<std::string> resolvedFileHashes;
+		std::vector<WindowsFileHash::FileIdentity> resolvedFileIdentities;
 		// The dynamically loaded ggml CUDA backend must come from the same app bundle as the executable.
 		std::wstring backendPluginPath;
 		std::vector<Device> devices;
@@ -1230,12 +1231,9 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		return error == ERROR_NO_MORE_FILES;
 	}
 
-	// probeDriver() loads the NVIDIA driver DLL in-process and calls its
-	// Driver API. Those are foreign-code entry points: a faulting driver
-	// install must degrade to "no usable device" instead of killing the
-	// desktop process with an unhandled access violation, so every call
-	// goes through these SEH-guarded wrappers (plain calls on non-MSVC
-	// toolchains, where the header is only parsed by portable tests).
+	// probeDriver() is called only by CudaDeviceProbe's short-lived child mode.
+	// These foreign-code entry points are SEH-guarded as a second containment
+	// boundary; a driver fault terminates the helper, not the desktop process.
 	using CuInitFn = int( __stdcall* )( unsigned int );
 	using CuCountFn = int( __stdcall* )( int* );
 	using CuVersionFn = int( __stdcall* )( int* );
@@ -1281,10 +1279,9 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 	inline bool probeDriver( Result& result, const FileVersion& minimumRuntime,
 		const std::vector<std::pair<int, int>>& cudaArchitectures )
 	{
-		// Keep nvcuda.dll loaded for the lifetime of the desktop process. The
-		// CUDA Driver API may create driver-owned worker threads and process-wide
-		// state during cuInit; unloading the module after a readiness probe can
-		// race those threads. Retry failed loads, but pin the first successful one.
+		// Keep nvcuda.dll loaded for the lifetime of this helper process. The
+		// Driver API may create worker threads and process-wide state during cuInit;
+		// process exit safely reclaims them after the probe result is returned.
 		static std::atomic<HMODULE> pinnedDriver{ nullptr };
 		HMODULE driver = pinnedDriver.load( std::memory_order_acquire );
 		if( driver == nullptr )
@@ -1406,7 +1403,7 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 	}
 
 	inline bool scan( const std::wstring& executablePath, std::wstring runtimeRoot,
-		const std::wstring& applicationDirectory, bool requireDevice, Result& result,
+		const std::wstring& applicationDirectory, Result& result,
 		const BuildSpec& buildSpec = classicWhisperBuildSpec(),
 		const std::atomic<bool>* cancellation = nullptr )
 	{
@@ -1585,17 +1582,14 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 				if( name == L"nvcuda.dll" )
 				{
 					// The driver DLL belongs to the installed display driver, never the Toolkit.
-					if( !fileExists( join( systemDirectory, name ) ) && requireDevice )
+					const std::wstring driverPath = join( systemDirectory, name );
+					if( !fileExists( driverPath ) )
 					{
 						result.reason = L"The NVIDIA driver-owned nvcuda.dll is missing from System32; it must not be copied from the Toolkit.";
 						return false;
 					}
-					const std::wstring driverPath = join( systemDirectory, name );
-						if( fileExists( driverPath ) )
-						{
-							if( !inspectDllImage( driverPath, result.reason ) ) return false;
-							result.resolvedFiles.push_back( driverPath );
-						}
+					if( !inspectDllImage( driverPath, result.reason ) ) return false;
+					result.resolvedFiles.push_back( driverPath );
 					continue;
 				}
 				const std::wstring appCandidate = join( appDir, imported );
@@ -1697,7 +1691,18 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			result.reason = L"CUDA runtime verification was cancelled.";
 			return false;
 		}
-		if( requireDevice && !probeDriver( result, minimumRuntime, cudaArchitectures ) ) return false;
+
+		// CUDA Runtime may load nvcuda.dll dynamically rather than through a
+		// static PE import. Always include the System32 driver in the verified
+		// snapshot so it is hashed and pinned through engine execution.
+		const std::wstring verifiedDriverPath = join( systemDirectory, L"nvcuda.dll" );
+		if( !fileExists( verifiedDriverPath ) || !inspectDllImage( verifiedDriverPath, result.reason ) )
+		{
+			if( result.reason.empty() )
+				result.reason = L"The NVIDIA driver-owned nvcuda.dll is missing from System32.";
+			return false;
+		}
+		result.resolvedFiles.push_back( verifiedDriverPath );
 
 		// Hash every concrete file in the executable/plugin/runtime closure. Sort
 		// by canonical case-insensitive path so the identity is deterministic even
@@ -1715,20 +1720,22 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		}
 		result.resolvedFiles.clear();
 		result.resolvedFileHashes.clear();
-		std::string identity = "cuda-runtime-v4\n" + result.pluginBuildIdentity + "\n";
+		result.resolvedFileIdentities.clear();
+		std::string identity = "cuda-runtime-v5\n" + result.pluginBuildIdentity + "\n";
 		for( const auto& entry : orderedFiles )
 		{
 			const std::wstring& file = entry.second;
 			std::string digest, utf8Path;
+			WindowsFileHash::FileIdentity fileIdentity;
 			if( isCancelled() )
 			{
 				result.reason = L"CUDA runtime verification was cancelled.";
 				return false;
 			}
-			if( FAILED( WindowsFileHash::sha256File( file, digest, cancellation ) ) ||
+			if( FAILED( WindowsFileHash::sha256FileCached( file, digest, &fileIdentity, cancellation ) ) ||
 				FAILED( WindowsFileHash::toUtf8( lower( file ), utf8Path ) ) )
 			{
-				result.reason = L"A resolved CUDA executable, plugin or runtime DLL could not be hashed.";
+				result.reason = L"A resolved CUDA executable, plugin or runtime DLL could not be identity-verified and hashed.";
 				return false;
 			}
 			FileVersion version{};
@@ -1739,20 +1746,7 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 					std::to_string( version.revision ) : "no-version-resource" ) + "\n";
 			result.resolvedFiles.push_back( file );
 			result.resolvedFileHashes.push_back( std::move( digest ) );
-		}
-		identity += "driver-api=" + std::to_string( result.driverVersion ) + "\n";
-		for( const Device& device : result.devices )
-		{
-			std::string nameUtf8;
-			if( FAILED( WindowsFileHash::toUtf8( device.name, nameUtf8 ) ) )
-			{
-				result.reason = L"The CUDA device identity could not be encoded safely.";
-				return false;
-			}
-			identity += "device=" + std::to_string( device.index ) + "," + nameUtf8 + "," +
-				std::to_string( device.computeMajor ) + "." +
-				std::to_string( device.computeMinor ) + ",uuid=" + device.uuid +
-				",pci=" + device.pciBusId + "\n";
+			result.resolvedFileIdentities.push_back( fileIdentity );
 		}
 		if( FAILED( WindowsFileHash::sha256Text( identity, result.fingerprint ) ) )
 		{
@@ -1769,29 +1763,138 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 		result.skippedUnreadableRuntimeDirectories = skippedUnreadableRuntimeDirectories;
 		if( skippedUnreadableRuntimeDirectories )
 			result.reason += L"; warning: one or more inaccessible CUDA runtime subfolders were skipped";
-		if( requireDevice )
+		return true;
+	}
+
+
+	// Apply device identity returned by the isolated probe child. The static
+	// scan above never loads nvcuda.dll or calls the CUDA Driver API.
+	inline bool applyDriverIdentity( Result& result, int driverVersion, std::vector<Device> devices )
+	{
+		auto fail = [&]( const wchar_t* message )
 		{
-			result.reason += L"; NVIDIA driver ready; devices: ";
-			result.reason += std::to_wstring( result.devices.size() );
+			result.ready = false;
+			result.driverVersion = 0;
+			result.devices.clear();
+			result.reason = message;
+			return false;
+		};
+		if( !result.ready || driverVersion <= 0 || devices.empty() )
+			return fail( L"The isolated CUDA probe returned no valid driver or devices." );
+		std::set<int> ordinals;
+		std::set<std::string> uuids;
+		bool compatible = false;
+		for( const Device& device : devices )
+		{
+			const std::string uuid = normalizeDeviceUuid( device.uuid );
+			const bool validPci = device.pciBusId.empty() ||
+				( device.pciBusId.size() <= 64 && std::all_of( device.pciBusId.begin(), device.pciBusId.end(),
+					[]( char c ) { return ( c >= '0' && c <= '9' ) || ( c >= 'a' && c <= 'f' ) ||
+						( c >= 'A' && c <= 'F' ) || c == ':' || c == '.'; } ) );
+			if( device.index < 0 || device.index >= 64 || device.name.empty() ||
+				device.computeMajor <= 0 || device.computeMajor > 99 ||
+				device.computeMinor < 0 || device.computeMinor > 99 ||
+				uuid.size() != 32 || uuid != device.uuid || !validPci ||
+				std::all_of( uuid.begin(), uuid.end(), []( char c ) { return c == '0'; } ) ||
+				!std::all_of( uuid.begin(), uuid.end(), []( char c )
+					{ return ( c >= '0' && c <= '9' ) || ( c >= 'a' && c <= 'f' ); } ) ||
+				!ordinals.insert( device.index ).second || !uuids.insert( uuid ).second )
+				return fail( L"The isolated CUDA probe returned an invalid or duplicate GPU identity." );
+			if( supportsDevice( device, result.supportedComputeArchitectures ) ) compatible = true;
 		}
+		if( !compatible )
+			return fail( L"No detected CUDA device supports the executable's declared compute architecture." );
+		result.driverVersion = driverVersion;
+		result.devices = std::move( devices );
+		std::string identity = result.fingerprint + "\ndriver-api=" + std::to_string( driverVersion ) + "\n";
+		for( const Device& device : result.devices )
+		{
+			std::string nameUtf8;
+			if( FAILED( WindowsFileHash::toUtf8( device.name, nameUtf8 ) ) )
+				return fail( L"The CUDA device identity could not be encoded safely." );
+			identity += "device=" + std::to_string( device.index ) + "," + nameUtf8 + "," +
+				std::to_string( device.computeMajor ) + "." + std::to_string( device.computeMinor ) +
+				",uuid=" + device.uuid + ",pci=" + device.pciBusId + "\n";
+		}
+		if( FAILED( WindowsFileHash::sha256Text( identity, result.fingerprint ) ) )
+			return fail( L"The CUDA runtime/plugin/device fingerprint could not be computed." );
+		result.reason = L"CUDA runtime, plugin dependencies, NVIDIA driver and device identity verified; devices: ";
+		result.reason += std::to_wstring( result.devices.size() );
 		return true;
 	}
 
 	inline void cleanupSelectiveDependencies( std::vector<std::wstring>& stagedDirectories ) noexcept;
 
+
+	inline void closePinnedFiles( std::vector<HANDLE>& pinnedFiles ) noexcept
+	{
+		for( HANDLE file : pinnedFiles )
+			if( file != nullptr && file != INVALID_HANDLE_VALUE ) CloseHandle( file );
+		pinnedFiles.clear();
+	}
+
 	inline HRESULT stageSelectiveDependencies( const Result& runtime,
-		std::wstring& searchPath, std::vector<std::wstring>& stagedDirectories ) noexcept
+		std::wstring& searchPath, std::vector<std::wstring>& stagedDirectories,
+		std::vector<HANDLE>& pinnedFiles ) noexcept
 	{
 		searchPath.clear();
 		stagedDirectories.clear();
+		pinnedFiles.clear();
 		struct Rollback
 		{
 			std::vector<std::wstring>& directories;
+			std::vector<HANDLE>& files;
 			bool committed = false;
-			~Rollback() { if( !committed ) cleanupSelectiveDependencies( directories ); }
-		} rollback{ stagedDirectories };
+			~Rollback()
+			{
+				if( !committed )
+				{
+					closePinnedFiles( files );
+					cleanupSelectiveDependencies( directories );
+				}
+			}
+		} rollback{ stagedDirectories, pinnedFiles };
+		struct ScopedHandle
+		{
+			HANDLE value = INVALID_HANDLE_VALUE;
+			~ScopedHandle() { if( value != INVALID_HANDLE_VALUE && value != nullptr ) CloseHandle( value ); }
+			void release() noexcept { value = INVALID_HANDLE_VALUE; }
+		};
 		try
 		{
+			if( !runtime.ready || runtime.driverVersion <= 0 || runtime.devices.empty() ||
+				runtime.runtimeFiles.empty() || runtime.resolvedFiles.empty() ||
+				runtime.resolvedFiles.size() != runtime.resolvedFileHashes.size() ||
+				runtime.resolvedFiles.size() != runtime.resolvedFileIdentities.size() )
+				return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
+
+			pinnedFiles.reserve( runtime.resolvedFiles.size() + runtime.runtimeFiles.size() );
+			for( std::size_t i = 0; i < runtime.resolvedFiles.size(); ++i )
+			{
+				ScopedHandle file;
+				HRESULT openHr = WindowsFileHash::openRegularFileForStaging( runtime.resolvedFiles[i], file.value );
+				if( FAILED( openHr ) ) return openHr;
+				WindowsFileHash::FileIdentity identity;
+				const auto& expectedIdentity = runtime.resolvedFileIdentities[i];
+				if( !WindowsFileHash::getFileIdentity( file.value, identity ) ||
+					!identity.sameStableIdentity( expectedIdentity ) )
+					return HRESULT_FROM_WIN32( ERROR_FILE_INVALID );
+				// ChangeTime is useful when stable, but some filesystems/drivers
+				// report it inconsistently across handles. If it differs, retain
+				// the stable file-ID/size/time checks and prove content identity
+				// with SHA-256 rather than rejecting or trusting the cache.
+				if( identity.changeTime.QuadPart == 0 || expectedIdentity.changeTime.QuadPart == 0 ||
+					identity.changeTime.QuadPart != expectedIdentity.changeTime.QuadPart )
+				{
+					std::string currentHash;
+					const HRESULT hashHr = WindowsFileHash::sha256FileHandle( file.value, currentHash );
+					if( FAILED( hashHr ) || currentHash != runtime.resolvedFileHashes[i] )
+						return FAILED( hashHr ) ? hashHr : HRESULT_FROM_WIN32( ERROR_FILE_INVALID );
+				}
+				pinnedFiles.push_back( file.value );
+				file.release();
+			}
+
 			std::map<std::wstring, std::wstring, CaseInsensitiveLess> stageBySourceDirectory;
 			std::set<std::wstring, CaseInsensitiveLess> stagedSources;
 			GUID guid{};
@@ -1805,13 +1908,15 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 				if( !canonicalPath( source, canonicalSource ) || isReparsePoint( canonicalSource ) )
 					return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
 				if( !stagedSources.insert( canonicalSource ).second ) continue;
+				auto expected = std::find_if( runtime.resolvedFiles.begin(), runtime.resolvedFiles.end(),
+					[&]( const std::wstring& path ) { return _wcsicmp( path.c_str(), canonicalSource.c_str() ) == 0; } );
+				if( expected == runtime.resolvedFiles.end() ) return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
+				const std::size_t expectedIndex = static_cast<std::size_t>( expected - runtime.resolvedFiles.begin() );
 				const std::wstring sourceDirectory = parentDirectory( canonicalSource );
 				auto found = stageBySourceDirectory.find( sourceDirectory );
 				if( found == stageBySourceDirectory.end() )
 				{
-					// Stage under %TEMP%, never inside the (possibly read-only)
-					// runtime install directory.
-					std::vector< wchar_t > tempBuffer( 32768 );
+					std::vector<wchar_t> tempBuffer( 32768 );
 					const DWORD tempLength = GetTempPathW( static_cast<DWORD>( tempBuffer.size() ), tempBuffer.data() );
 					if( tempLength == 0 || tempLength >= tempBuffer.size() )
 						return HRESULT_FROM_WIN32( GetLastError() );
@@ -1830,8 +1935,6 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 						else
 						{
 							error = GetLastError();
-							// Another process may have created the shared root after our
-							// initial lookup. Accept that race only after re-validating it.
 							if( error != ERROR_ALREADY_EXISTS && error != ERROR_FILE_EXISTS )
 								return HRESULT_FROM_WIN32( error );
 							attributes = GetFileAttributesW( stageRoot.c_str() );
@@ -1842,7 +1945,8 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 					if( ( attributes & FILE_ATTRIBUTE_DIRECTORY ) == 0 ||
 						( attributes & FILE_ATTRIBUTE_REPARSE_POINT ) != 0 )
 						return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
-					const std::wstring stageDirectory = join( stageRoot, nonce );
+					const std::wstring stageDirectory = join( stageRoot,
+						nonce + L"-" + std::to_wstring( stagedDirectories.size() ) );
 					if( !CreateDirectoryW( stageDirectory.c_str(), nullptr ) )
 						return HRESULT_FROM_WIN32( GetLastError() );
 					SetFileAttributesW( stageDirectory.c_str(), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_DIRECTORY );
@@ -1852,16 +1956,36 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 				}
 				const std::wstring stagedFile = join( found->second,
 					canonicalSource.substr( canonicalSource.find_last_of( L"\\/" ) + 1 ) );
-				// Hard link when %TEMP% shares the source volume (instant);
-				// otherwise copy the resolved DLLs into the staging root.
-				if( !CreateHardLinkW( stagedFile.c_str(), canonicalSource.c_str(), nullptr ) &&
-					!CopyFileW( canonicalSource.c_str(), stagedFile.c_str(), FALSE ) )
-					return HRESULT_FROM_WIN32( GetLastError() );
+				const bool sourceReadOnly =
+					( runtime.resolvedFileIdentities[expectedIndex].attributes & FILE_ATTRIBUTE_READONLY ) != 0;
+				const bool linked = !sourceReadOnly &&
+					CreateHardLinkW( stagedFile.c_str(), canonicalSource.c_str(), nullptr ) != FALSE;
+				if( !linked )
+				{
+					if( !CopyFileW( canonicalSource.c_str(), stagedFile.c_str(), FALSE ) )
+						return HRESULT_FROM_WIN32( GetLastError() );
+					if( !SetFileAttributesW( stagedFile.c_str(), FILE_ATTRIBUTE_NORMAL ) )
+						return HRESULT_FROM_WIN32( GetLastError() );
+				}
+				// Verify the actual staged path in both cases. This closes the race
+				// where the source path is replaced after the original handle was
+				// pinned but before CreateHardLinkW resolves that path.
+				ScopedHandle staged;
+				HRESULT stagedHr = WindowsFileHash::openRegularFileForRead( stagedFile, staged.value );
+				if( FAILED( stagedHr ) ) return stagedHr;
+				std::string stagedHash;
+				stagedHr = WindowsFileHash::sha256FileHandle( staged.value, stagedHash );
+				if( FAILED( stagedHr ) || stagedHash != runtime.resolvedFileHashes[expectedIndex] )
+					return FAILED( stagedHr ) ? stagedHr : HRESULT_FROM_WIN32( ERROR_CRC );
+				if( !linked )
+				{
+					pinnedFiles.push_back( staged.value );
+					staged.release();
+				}
 			}
 			for( const auto& entry : stageBySourceDirectory )
 			{
-				if( entry.second.find( L';' ) != std::wstring::npos )
-					return E_INVALIDARG;
+				if( entry.second.find( L';' ) != std::wstring::npos ) return E_INVALIDARG;
 				if( !searchPath.empty() ) searchPath.push_back( L';' );
 				searchPath += entry.second;
 			}

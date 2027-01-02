@@ -18,6 +18,7 @@
 #include "CudaEngineProcess.h"
 #include "CudaChunkRunner.h"
 #include "CudaRuntimeResolver.h"
+#include "CudaDeviceProbe.h"
 #include "VulkanOutputCoordinator.h"
 #include "EngineAudioInputHost.h"
 #include "EngineAudioPreparation.h"
@@ -142,11 +143,17 @@ namespace WhisperDesktop::CudaExecutionHost
 		result = Result{};
 		result.mediaDuration = request.durationTicks;
 		std::vector<std::wstring> stagedDirectories;
+		std::vector<HANDLE> pinnedFiles;
 		struct StageCleanup
 		{
 			std::vector<std::wstring>& directories;
-			~StageCleanup() { CudaRuntimeResolver::cleanupSelectiveDependencies( directories ); }
-		} stageCleanup{ stagedDirectories };
+			std::vector<HANDLE>& files;
+			~StageCleanup()
+			{
+				CudaRuntimeResolver::closePinnedFiles( files );
+				CudaRuntimeResolver::cleanupSelectiveDependencies( directories );
+			}
+		} stageCleanup{ stagedDirectories, pinnedFiles };
 		try
 		{
 			if( cancellation.requested() ) return cancelled( result, false );
@@ -173,8 +180,12 @@ namespace WhisperDesktop::CudaExecutionHost
 
 			CudaRuntimeResolver::Result runtime;
 			if( !CudaRuntimeResolver::scan( executablePath, request.cudaRuntimeRoot,
-				CudaRuntimeResolver::parentDirectory( executablePath ), true, runtime ) )
+				CudaRuntimeResolver::parentDirectory( executablePath ), runtime,
+				CudaRuntimeResolver::classicWhisperBuildSpec(), cancellation.nativeFlag() ) )
 				return unsupported( result, runtime.reason );
+			std::wstring driverProbeReason;
+			if( !CudaDeviceProbe::probe( runtime, appDirectory, cancellation.nativeFlag(), driverProbeReason ) )
+				return cancellation.requested() ? cancelled( result, false ) : unsupported( result, driverProbeReason );
 			if( request.device != 0xFFFFFFFFu && request.device > 127u )
 				return fail( result, E_INVALIDARG, L"The selected CUDA device ordinal must be between 0 and 127, or automatic." );
 				const auto selectedDevice = request.device == 0xFFFFFFFFu
@@ -234,7 +245,7 @@ namespace WhisperDesktop::CudaExecutionHost
 			if( cancellation.requested() ) return cancelled( result, false );
 
 			std::wstring dllSearchPath;
-		hr = CudaRuntimeResolver::stageSelectiveDependencies( runtime, dllSearchPath, stagedDirectories );
+		hr = CudaRuntimeResolver::stageSelectiveDependencies( runtime, dllSearchPath, stagedDirectories, pinnedFiles );
 			if( FAILED( hr ) )
 				return unsupported( result, L"The CUDA runtime dependencies could not be staged as an exact hard-link allowlist; no broad CUDA directory was added to PATH." );
 
