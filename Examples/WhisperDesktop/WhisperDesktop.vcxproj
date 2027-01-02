@@ -118,6 +118,7 @@
     <ClInclude Include="JobQueue.h" />
     <ClInclude Include="TranscriptionQueueController.h" />
     <ClInclude Include="DialogViewport.h" />
+    <ClInclude Include="ModelSelectionWorkflow.h" />
     <ClInclude Include="QueueDropPolicy.h" />
     <ClInclude Include="HeadlessJobRequest.h" />
     <ClInclude Include="HeadlessJobConfiguration.h" />
