@@ -495,17 +495,24 @@ namespace
 		std::wstring reason;
 		CHECK( CudaDeviceProbe::parseOutput( lines, parsed, reason ) );
 		CHECK( parsed.driverVersion == 12040 && parsed.devices.size() == 1 );
-		CHECK( parsed.devices[0].index == 0 && parsed.devices[0].uuid == device.uuid );
-		CHECK( parsed.devices[0].pciBusId == device.pciBusId && parsed.devices[0].computeMajor == 8 &&
-			parsed.devices[0].computeMinor == 6 );
+		if( parsed.devices.size() == 1 )
+		{
+			CHECK( parsed.devices[0].index == 0 && parsed.devices[0].uuid == device.uuid );
+			CHECK( parsed.devices[0].pciBusId == device.pciBusId && parsed.devices[0].computeMajor == 8 &&
+				parsed.devices[0].computeMinor == 6 );
+		}
 
 		CudaRuntimeResolver::Result runtime;
 		runtime.ready = true;
 		runtime.fingerprint = "static-runtime-fingerprint";
 		runtime.supportedComputeArchitectures.emplace_back( 8, 6 );
-		CHECK( CudaRuntimeResolver::applyDriverIdentity( runtime, parsed.driverVersion, parsed.devices ) );
-		CHECK( runtime.ready && runtime.driverVersion == 12040 && runtime.devices.size() == 1 );
-		CHECK( runtime.devices[0].uuid == device.uuid && runtime.fingerprint != "static-runtime-fingerprint" );
+		if( parsed.devices.size() == 1 )
+		{
+			CHECK( CudaRuntimeResolver::applyDriverIdentity( runtime, parsed.driverVersion, parsed.devices ) );
+			CHECK( runtime.ready && runtime.driverVersion == 12040 && runtime.devices.size() == 1 );
+			if( runtime.devices.size() == 1 )
+				CHECK( runtime.devices[0].uuid == device.uuid && runtime.fingerprint != "static-runtime-fingerprint" );
+		}
 
 		CudaDeviceProbe::Result optionalPci = source;
 		CudaRuntimeResolver::Device secondDevice = device;
@@ -515,20 +522,30 @@ namespace
 		optionalPci.devices.push_back( secondDevice );
 		CHECK( CudaDeviceProbe::makeSuccessLines( optionalPci, lines ) );
 		CHECK( CudaDeviceProbe::parseOutput( lines, parsed, reason ) );
-		CHECK( parsed.devices.size() == 2 && parsed.devices[1].pciBusId.empty() );
+		CHECK( parsed.devices.size() == 2 );
+		if( parsed.devices.size() == 2 ) CHECK( parsed.devices[1].pciBusId.empty() );
 
 		CHECK( CudaDeviceProbe::makeSuccessLines( source, lines ) );
 		auto invalidUuid = lines;
-		const std::size_t uuidOffset = invalidUuid[1].find( device.uuid );
-		CHECK( uuidOffset != std::string::npos );
-		if( uuidOffset != std::string::npos ) invalidUuid[1].replace( uuidOffset, device.uuid.size(), "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" );
+		if( invalidUuid.size() > 1 )
+		{
+			const std::size_t uuidOffset = invalidUuid[1].find( device.uuid );
+			CHECK( uuidOffset != std::string::npos );
+			if( uuidOffset != std::string::npos ) invalidUuid[1].replace( uuidOffset, device.uuid.size(), "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" );
+		}
 		CHECK( !CudaDeviceProbe::parseOutput( invalidUuid, parsed, reason ) );
 
 		auto invalidOrdinal = lines;
-		const std::size_t ordinalTab = invalidOrdinal[1].find( '\t' );
-		const std::size_t ordinalEnd = invalidOrdinal[1].find( '\t', ordinalTab + 1 );
-		if( ordinalTab != std::string::npos && ordinalEnd != std::string::npos )
-			invalidOrdinal[1].replace( ordinalTab + 1, ordinalEnd - ordinalTab - 1, "99" );
+		if( invalidOrdinal.size() > 1 )
+		{
+			const std::size_t ordinalTab = invalidOrdinal[1].find( '\t' );
+			if( ordinalTab != std::string::npos )
+			{
+				const std::size_t ordinalEnd = invalidOrdinal[1].find( '\t', ordinalTab + 1 );
+				if( ordinalEnd != std::string::npos )
+					invalidOrdinal[1].replace( ordinalTab + 1, ordinalEnd - ordinalTab - 1, "99" );
+			}
+		}
 		CHECK( !CudaDeviceProbe::parseOutput( invalidOrdinal, parsed, reason ) );
 
 		CudaDeviceProbe::Result duplicate = source;
