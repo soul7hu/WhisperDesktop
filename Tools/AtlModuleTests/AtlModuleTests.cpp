@@ -525,6 +525,8 @@ namespace
 			CHECK( destinationExisted );
 			ULONGLONG size = 0;
 			CHECK( SUCCEEDED( append.file().GetSize( size ) ) && size == 14 );
+			// The append guard prevents an in-place external edit while the transaction is active.
+			CHECK( !writeFile( appendPath, "external edit" ) );
 			CHECK( SUCCEEDED( append.file().Write( " + captured", 11 ) ) );
 			CHECK( SUCCEEDED( append.publishTranscript( destinationExisted ) ) );
 		}
@@ -584,6 +586,24 @@ namespace
 			CHECK( FAILED( append.publishTranscript( destinationExisted ) ) );
 		}
 		CHECK( readFile( appendRacePath, content ) && content == "external output" );
+
+		// A path replacement during capture must be detected rather than silently
+		// replacing the new file with the old append snapshot.
+		const std::wstring replacedAppendPath = temp.file( L"append-replaced-during-capture.srt" );
+		const std::wstring movedAppendPath = temp.file( L"append-original-moved.srt" );
+		CHECK( writeFile( replacedAppendPath, "original transcript" ) );
+		{
+			WhisperDesktop::OutputTransaction append;
+			bool destinationExisted = false;
+			CHECK( SUCCEEDED( append.beginAppend( replacedAppendPath, destinationExisted ) ) );
+			CHECK( destinationExisted );
+			CHECK( SUCCEEDED( append.file().Write( " + captured", 11 ) ) );
+			CHECK( MoveFileExW( replacedAppendPath.c_str(), movedAppendPath.c_str(), MOVEFILE_WRITE_THROUGH ) != FALSE );
+			CHECK( writeFile( replacedAppendPath, "external replacement" ) );
+			CHECK( FAILED( append.publishTranscript( destinationExisted ) ) );
+		}
+		CHECK( readFile( replacedAppendPath, content ) && content == "external replacement" );
+		CHECK( readFile( movedAppendPath, content ) && content == "original transcript" );
 
 	// A no-replace transaction must preserve a sidecar when no new report was staged.
 	const std::wstring noReportPath = temp.file( L"audit-no-report.srt" );
