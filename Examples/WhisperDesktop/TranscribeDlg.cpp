@@ -1,6 +1,6 @@
 #include "stdafx.h"
 #include "TranscribeDlg.h"
-#include "LoadModelDlg.h"
+#include "ModelSelectionWorkflow.h"
 #include "AudioReviewDlg.h"
 #include "Win11Chrome.h"
 #include "QueueDropPolicy.h"
@@ -518,7 +518,7 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 {
 	// Snapshot the template layout before the fit pass can shrink the window,
 	// so anchored resizing always measures deltas from the designed size.
-	captureResizeLayout();
+	viewport_.capture( m_hWnd );
 	WhisperDesktop::ApplyWindows11Chrome( m_hWnd );
 	// First DDX call, hooks up variables to controls.
 	DoDataExchange( false );
@@ -625,248 +625,63 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 
 	appState.lastScreenSave( SCREEN_TRANSCRIBE );
 	appState.setupIcon( this );
-	fitWindowToWorkArea();
-	updateVerticalScrollBar();
+	viewport_.fitWindowToWorkArea( m_hWnd );
+	viewport_.updateVerticalScrollBar( m_hWnd );
 	return 0;
-}
-
-void TranscribeDlg::captureResizeLayout()
-{
-	resizeAnchors_.clear();
-	resizeContentHeight_ = 0;
-	resizeScrollOffset_ = 0;
-	RECT client{};
-	if( !::GetClientRect( m_hWnd, &client ) )
-		return;
-	resizeBaseClientWidth_ = client.right - client.left;
-	resizeBaseClientHeight_ = client.bottom - client.top;
-	resizeContentHeight_ = resizeBaseClientHeight_;
-	RECT window{};
-	if( ::GetWindowRect( m_hWnd, &window ) )
-	{
-		resizeMinWindowWidth_ = window.right - window.left;
-		resizeMinWindowHeight_ = window.bottom - window.top;
-	}
-	EnumChildWindows( m_hWnd,
-		[]( HWND child, LPARAM lParam ) -> BOOL
-		{
-			auto* self = reinterpret_cast<TranscribeDlg*>( lParam );
-			RECT rect{};
-			if( !::GetWindowRect( child, &rect ) )
-				return TRUE;
-			::MapWindowPoints( HWND_DESKTOP, self->m_hWnd, reinterpret_cast<POINT*>( &rect ), 2 );
-			const int id = ::GetDlgCtrlID( child );
-			const int width = rect.right - rect.left;
-			const int height = rect.bottom - rect.top;
-			const int rightGap = self->resizeBaseClientWidth_ - rect.right;
-			wchar_t className[ 64 ]{};
-			const bool isStatic = ::GetClassNameW( child, className, 64 ) > 0 && ::lstrcmpW( className, L"Static" ) == 0;
-			ResizeAnchor anchor;
-			anchor.hwnd = child;
-			anchor.orig = rect;
-			anchor.growRight = width * 10 >= self->resizeBaseClientWidth_ * 9 ||
-				id == IDC_PATH_MEDIA || id == IDC_PATH_RESULT || id == IDC_VAD_MODEL ||
-				id == IDC_RESULT_SUMMARY || id == IDC_QUEUE_LIST || id == IDC_TRANSCRIBE_PROGRESS ||
-				id == IDC_ENGINE_READINESS || id == IDC_QUEUE_GROUP || id == IDC_ENGINE_SELECTION ||
-				id == IDC_MODEL_DESC || id == IDC_USE_INPUT_FOLDER || id == IDC_AUTO_OPEN_EDITOR ||
-				id == IDC_OUTPUT_FORMAT;
-			anchor.anchorRight = !anchor.growRight && ( rightGap <= 20 ||
-				id == IDC_REFINE_TERMS || id == IDC_REVIEW_AUDIO );
-			anchor.growBottom = id == IDC_QUEUE_LIST || id == IDC_QUEUE_GROUP || ( isStatic && height >= 100 );
-			anchor.anchorBottom = !anchor.growBottom &&
-				( rect.bottom >= self->resizeBaseClientHeight_ - 34 ||
-					id == IDC_QUEUE_ADD || id == IDC_QUEUE_START || id == IDC_QUEUE_CANCEL ||
-					( isStatic && self->resizeBaseClientHeight_ - rect.bottom < 60 ) );
-			self->resizeContentHeight_ = ( std::max )( self->resizeContentHeight_, rect.bottom + 8 );
-			self->resizeAnchors_.push_back( anchor );
-			return TRUE;
-		},
-		reinterpret_cast<LPARAM>( this ) );
-}
-
-void TranscribeDlg::fitWindowToWorkArea()
-{
-	MONITORINFO monitorInfo{};
-	monitorInfo.cbSize = sizeof( monitorInfo );
-	const HMONITOR monitor = MonitorFromWindow( m_hWnd, MONITOR_DEFAULTTONEAREST );
-	if( monitor == nullptr || !GetMonitorInfoW( monitor, &monitorInfo ) )
-		return;
-	RECT window{};
-	if( !GetWindowRect( m_hWnd, &window ) )
-		return;
-	const int workWidth = monitorInfo.rcWork.right - monitorInfo.rcWork.left;
-	const int workHeight = monitorInfo.rcWork.bottom - monitorInfo.rcWork.top;
-	const int maxWidth = ( std::max )( 320, workWidth - 8 );
-	const int maxHeight = ( std::max )( 320, workHeight - 8 );
-	const int width = ( std::min )( window.right - window.left, maxWidth );
-	const int height = ( std::min )( window.bottom - window.top, maxHeight );
-	const int x = ( std::max )( monitorInfo.rcWork.left,
-		( std::min )( window.left, monitorInfo.rcWork.right - width ) );
-	const int y = ( std::max )( monitorInfo.rcWork.top,
-		( std::min )( window.top, monitorInfo.rcWork.bottom - height ) );
-	if( width != window.right - window.left || height != window.bottom - window.top ||
-		x != window.left || y != window.top )
-		::SetWindowPos( m_hWnd, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE );
-}
-
-void TranscribeDlg::updateVerticalScrollBar()
-{
-	RECT client{};
-	if( !::GetClientRect( m_hWnd, &client ) )
-		return;
-	const int page = ( std::max )( 0, client.bottom - client.top );
-	const int maximumOffset = ( std::max )( 0, resizeContentHeight_ - page );
-	if( resizeScrollOffset_ > maximumOffset )
-	{
-		scrollTo( maximumOffset );
-		return;
-	}
-	SCROLLINFO info{};
-	info.cbSize = sizeof( info );
-	info.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
-	info.nMin = 0;
-	info.nMax = ( std::max )( 0, resizeContentHeight_ - 1 );
-	info.nPage = static_cast<UINT>( page );
-	info.nPos = resizeScrollOffset_;
-	::SetScrollInfo( m_hWnd, SB_VERT, &info, TRUE );
-}
-
-void TranscribeDlg::scrollTo( int position )
-{
-	RECT client{};
-	if( !::GetClientRect( m_hWnd, &client ) )
-		return;
-	const int maximumOffset = ( std::max )( 0, resizeContentHeight_ - ( client.bottom - client.top ) );
-	const int next = ( std::max )( 0, ( std::min )( position, maximumOffset ) );
-	if( next != resizeScrollOffset_ )
-	{
-		const int delta = resizeScrollOffset_ - next;
-		resizeScrollOffset_ = next;
-		::ScrollWindowEx( m_hWnd, 0, delta, nullptr, nullptr, nullptr, nullptr,
-			SW_SCROLLCHILDREN | SW_INVALIDATE );
-	}
-	updateVerticalScrollBar();
 }
 
 LRESULT TranscribeDlg::onSize( UINT, WPARAM wParam, LPARAM lParam, BOOL& )
 {
-	if( resizeAnchors_.empty() || resizeBaseClientWidth_ <= 0 || wParam == SIZE_MINIMIZED )
-		return 0;
-	const int dx = static_cast<int>( LOWORD( lParam ) ) - resizeBaseClientWidth_;
-	const int dy = static_cast<int>( HIWORD( lParam ) ) - resizeBaseClientHeight_;
-	for( const auto& anchor : resizeAnchors_ )
-	{
-		RECT rect = anchor.orig;
-		if( anchor.growRight )
-			rect.right += dx;
-		else if( anchor.anchorRight )
-		{
-			rect.left += dx;
-			rect.right += dx;
-		}
-		rect.top -= resizeScrollOffset_;
-		rect.bottom -= resizeScrollOffset_;
-		if( dy > 0 )
-		{
-			if( anchor.growBottom )
-				rect.bottom += dy;
-			else if( anchor.anchorBottom )
-			{
-				rect.top += dy;
-				rect.bottom += dy;
-			}
-		}
-		if( rect.right - rect.left < 8 )
-			rect.right = rect.left + 8;
-		if( rect.bottom - rect.top < 8 )
-			rect.bottom = rect.top + 8;
-		::SetWindowPos( anchor.hwnd, nullptr, rect.left, rect.top,
-			rect.right - rect.left, rect.bottom - rect.top, SWP_NOZORDER | SWP_NOACTIVATE );
-	}
-	if( dy > 0 )
-		resizeContentHeight_ = ( std::max )( resizeContentHeight_, resizeBaseClientHeight_ + dy );
-	updateVerticalScrollBar();
-	return 0;
+	return viewport_.onSize( m_hWnd, wParam, lParam );
 }
 
 LRESULT TranscribeDlg::onGetMinMaxInfo( UINT, WPARAM, LPARAM lParam, BOOL& )
 {
-	if( resizeMinWindowWidth_ > 0 && resizeMinWindowHeight_ > 0 )
-	{
-		auto* minMax = reinterpret_cast<MINMAXINFO*>( lParam );
-		minMax->ptMinTrackSize.x = ( std::max )( 420, resizeMinWindowWidth_ * 3 / 4 );
-		MONITORINFO monitorInfo{};
-		monitorInfo.cbSize = sizeof( monitorInfo );
-		const HMONITOR monitor = MonitorFromWindow( m_hWnd, MONITOR_DEFAULTTONEAREST );
-		const int workHeight = monitor != nullptr && GetMonitorInfoW( monitor, &monitorInfo )
-			? monitorInfo.rcWork.bottom - monitorInfo.rcWork.top : resizeMinWindowHeight_;
-		minMax->ptMinTrackSize.y = ( std::max )( 320,
-			( std::min )( resizeMinWindowHeight_ * 3 / 4, workHeight - 8 ) );
-	}
-	return 0;
+	return viewport_.onGetMinMaxInfo( m_hWnd, lParam );
 }
 
 LRESULT TranscribeDlg::onVScroll( UINT, WPARAM wParam, LPARAM, BOOL& )
 {
-	SCROLLINFO info{};
-	info.cbSize = sizeof( info );
-	info.fMask = SIF_ALL;
-	::GetScrollInfo( m_hWnd, SB_VERT, &info );
-	int position = info.nPos;
-	switch( LOWORD( wParam ) )
-	{
-	case SB_LINEUP: position -= 40; break;
-	case SB_LINEDOWN: position += 40; break;
-	case SB_PAGEUP: position -= static_cast<int>( info.nPage ); break;
-	case SB_PAGEDOWN: position += static_cast<int>( info.nPage ); break;
-	case SB_TOP: position = info.nMin; break;
-	case SB_BOTTOM: position = info.nMax; break;
-	case SB_THUMBTRACK:
-	case SB_THUMBPOSITION: position = info.nTrackPos; break;
-	default: return 0;
-	}
-	scrollTo( position );
-	return 0;
+	return viewport_.onVScroll( m_hWnd, wParam );
 }
 
 LRESULT TranscribeDlg::onMouseWheel( UINT, WPARAM wParam, LPARAM, BOOL& )
 {
-	const int delta = GET_WHEEL_DELTA_WPARAM( wParam );
-	if( delta != 0 )
-		scrollTo( resizeScrollOffset_ - ( delta / WHEEL_DELTA ) * 48 );
-	return 0;
+	return viewport_.onMouseWheel( m_hWnd, wParam );
 }
+
 
 void TranscribeDlg::onChooseModel()
 {
 	if( transcribeArgs.visualState.load( std::memory_order_acquire ) != eVisualState::Idle )
 		return;
-	LoadModelDlg modelDialog{ appState };
-	const HRESULT result = modelDialog.show( m_hWnd );
-	if( FAILED( result ) )
+	WhisperDesktop::ModelSelectionWorkflow::Result selection;
+	const HRESULT hr = WhisperDesktop::ModelSelectionWorkflow::run( appState, m_hWnd, selection );
+	if( FAILED( hr ) )
 	{
-		transcribeError( L"Could not open the model selection window.", result );
+		transcribeError( L"Could not open the model selection window.", hr );
 		return;
 	}
-	if( result == SCREEN_CAPTURE )
+	if( !selection.modelSelected )
+		return;
+	if( selection.screen == SCREEN_CAPTURE )
 	{
 		EndDialog( IDC_CAPTURE );
 		return;
 	}
-	if( result != SCREEN_TRANSCRIBE )
-		return; // The user cancelled model selection.
+	if( selection.screen != SCREEN_TRANSCRIBE )
+		return;
 
-	appState.automaticallyLoadModel = false;
 	clearAudioReview();
-	const std::uint32_t savedChoice = appState.dwordLoad( regValEngineChoice, 0xFFFFFFFFu );
-	if( WhisperDesktop::isWhisperEngineChoiceValue( savedChoice ) ||
-		savedChoice == static_cast<std::uint32_t>( WhisperDesktop::EngineChoice::CrispAsr ) )
+	if( WhisperDesktop::isWhisperEngineChoiceValue( selection.engineChoice ) ||
+		selection.engineChoice == static_cast<std::uint32_t>( WhisperDesktop::EngineChoice::CrispAsr ) )
 		engineSelector.SetCurSel( engineChoiceSelectionIndex(
-			static_cast<WhisperDesktop::EngineChoice>( savedChoice ) ) );
+			static_cast<WhisperDesktop::EngineChoice>( selection.engineChoice ) ) );
 	updateEngineSelectionControls();
 	updateEngineReadiness( true );
 	refreshQueueList();
 }
+
 
 void TranscribeDlg::printModelDescription()
 {

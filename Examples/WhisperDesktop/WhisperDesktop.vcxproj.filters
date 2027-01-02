@@ -66,6 +66,7 @@
     </ClInclude>
     <ClInclude Include="JobQueue.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="TranscriptionQueueController.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="DialogViewport.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="QueueDropPolicy.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="HeadlessWindowsPathValidation.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="HeadlessModelPathPolicy.h"><Filter>Header Files</Filter></ClInclude>

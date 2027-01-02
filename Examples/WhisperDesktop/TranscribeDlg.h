@@ -19,6 +19,7 @@
 #include "TranscriptionReviewHost.h"
 #include "EngineExecutionContext.h"
 #include "TranscriptionQueueController.h"
+#include "DialogViewport.h"
 
 namespace WhisperDesktop { class VulkanExecutionHost; class VulkanJobServices; }
 
@@ -256,32 +257,7 @@ private:
 	CWindow queueList;
 	std::vector<WhisperDesktop::QueueItem> queueItemsCache_;
 	bool crispAsrAvailable_ = false; // CrispASR item shown only when crispasr.exe sits next to the app
-	// Anchored-resize snapshot of the template layout (see captureResizeLayout).
-	struct ResizeAnchor
-	{
-		HWND hwnd = nullptr;
-		RECT orig{};
-		bool growRight = false;
-		bool anchorRight = false;
-		bool growBottom = false;
-		bool anchorBottom = false;
-		int minHeight = 0;	// floor height for growBottom elements (0 = half the captured height)
-	};
-	std::vector<ResizeAnchor> resizeAnchors_;
-	int resizeBaseClientWidth_ = 0;
-	int resizeBaseClientHeight_ = 0;
-	int resizeMinWindowWidth_ = 0;
-	int resizeMinWindowHeight_ = 0;
-	int resizeContentHeight_ = 0;
-	int resizeScrollOffset_ = 0;
-	void captureResizeLayout();
-	void fitWindowToWorkArea();
-	void updateVerticalScrollBar();
-	void scrollTo( int position );
-	LRESULT onSize( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
-	LRESULT onGetMinMaxInfo( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
-	LRESULT onVScroll( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
-	LRESULT onMouseWheel( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
+	DialogViewport viewport_;
 	void populateOutputFormats();
 
 	LRESULT onOutFormatChange( UINT, INT, HWND, BOOL& bHandled );
