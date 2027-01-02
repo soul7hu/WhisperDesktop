@@ -8,6 +8,7 @@ WhisperDesktop is a native C++/WTL Windows application. Keep UI presentation, jo
 - `TranscriptionJobRunner`, `EngineJobHost`, and `EngineJobExecutionHost` coordinate preparation, execution, progress, and cancellation.
 - Engine-specific execution hosts own backend invocation and GPU/runtime details.
 - `OutputTransaction` stages output and publishes it only after successful completion. Capture append preserves existing content and UTF-8 BOM behaviour.
+- NVIDIA Driver API probing runs only in a short-lived, kill-on-close child process. The desktop validates a bounded protocol and caches device identity against the verified runtime fingerprint.
 - `TranscriptionReviewHost` owns review publication. Optional audio verification flags suspicious repeated subtitle spans against the original audio; it is not automatic transcript repair.
 
 ## Engine boundary
