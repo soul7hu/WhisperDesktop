@@ -570,10 +570,22 @@ namespace
 		const std::string cacheKey = CudaDeviceProbe::identityCacheKey( cachedRuntime );
 		CudaDeviceProbe::DriverIdentityCache identityCache;
 		identityCache.store( cacheKey, source );
-		std::wstring cacheReason;
-		CHECK( CudaDeviceProbe::probe( cachedRuntime, L"C:\\WhisperDesktop", nullptr,
-			cacheReason, &identityCache ) );
+		CudaRuntimeResolver::Result changedRequirements = cachedRuntime;
+		changedRequirements.minimumRuntimeVersion = "12050";
+		CHECK( CudaDeviceProbe::identityCacheKey( changedRequirements ) != cacheKey );
+		CHECK( CudaDeviceProbe::applyCachedDriverIdentity( cachedRuntime, identityCache ) );
 		CHECK( cachedRuntime.driverVersion == source.driverVersion && cachedRuntime.devices.size() == 1 );
+		CHECK( cachedRuntime.fingerprint != "runtime-fingerprint-for-cache-test" );
+		CudaDeviceProbe::Result unsupportedIdentity = source;
+		unsupportedIdentity.devices[0].computeMajor = 7;
+		CudaDeviceProbe::DriverIdentityCache invalidCache;
+		invalidCache.store( cacheKey, unsupportedIdentity );
+		CudaRuntimeResolver::Result rejectedRuntime;
+		rejectedRuntime.ready = true;
+		rejectedRuntime.minimumRuntimeVersion = "12000";
+		rejectedRuntime.supportedComputeArchitectures = { { 8, 6 } };
+		rejectedRuntime.fingerprint = "runtime-fingerprint-for-cache-test";
+		CHECK( !CudaDeviceProbe::applyCachedDriverIdentity( rejectedRuntime, invalidCache ) );
 
 		using CacheClock = CudaDeviceProbe::DriverIdentityCache::Clock;
 		CudaDeviceProbe::DriverIdentityCache expiringCache( std::chrono::seconds( 1 ) );

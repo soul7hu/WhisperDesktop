@@ -124,6 +124,23 @@ namespace WhisperDesktop::CudaDeviceProbe
 		return cache;
 	}
 
+	inline bool applyCachedDriverIdentity( CudaRuntimeResolver::Result& runtime, DriverIdentityCache& cache )
+	{
+		const std::string key = identityCacheKey( runtime );
+		if( key.empty() ) return false;
+		Result cached;
+		if( !cache.tryGet( key, cached ) ) return false;
+		CudaRuntimeResolver::Result cachedRuntime = runtime;
+		if( !CudaRuntimeResolver::applyDriverIdentity(
+			cachedRuntime, cached.driverVersion, std::move( cached.devices ) ) )
+		{
+			cache.erase( key );
+			return false;
+		}
+		runtime = std::move( cachedRuntime );
+		return true;
+	}
+
 	inline std::string hexEncode( std::string_view value )
 	{
 		static constexpr char hex[] = "0123456789abcdef";
@@ -433,21 +450,10 @@ namespace WhisperDesktop::CudaDeviceProbe
 
 			DriverIdentityCache& cache = identityCache != nullptr ? *identityCache : sharedDriverIdentityCache();
 			const std::string cacheKey = identityCacheKey( runtime );
-			if( !cacheKey.empty() )
+			if( !cacheKey.empty() && applyCachedDriverIdentity( runtime, cache ) )
 			{
-				Result cached;
-				if( cache.tryGet( cacheKey, cached ) )
-				{
-					CudaRuntimeResolver::Result cachedRuntime = runtime;
-					if( CudaRuntimeResolver::applyDriverIdentity(
-						cachedRuntime, cached.driverVersion, std::move( cached.devices ) ) )
-					{
-						runtime = std::move( cachedRuntime );
-						reason = runtime.reason;
-						return true;
-					}
-					cache.erase( cacheKey );
-				}
+				reason = runtime.reason;
+				return true;
 			}
 
 			std::vector<wchar_t> modulePath( 32768 );
