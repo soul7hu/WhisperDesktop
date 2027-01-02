@@ -716,7 +716,10 @@ void TranscribeDlg::updateVerticalScrollBar()
 	const int page = ( std::max )( 0, client.bottom - client.top );
 	const int maximumOffset = ( std::max )( 0, resizeContentHeight_ - page );
 	if( resizeScrollOffset_ > maximumOffset )
-		resizeScrollOffset_ = maximumOffset;
+	{
+		scrollTo( maximumOffset );
+		return;
+	}
 	SCROLLINFO info{};
 	info.cbSize = sizeof( info );
 	info.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
