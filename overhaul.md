@@ -215,59 +215,59 @@ Commit `d820d10ed3fa19764cac69d2ed7e4c075167151e` recorded the hosted-evidence r
 ## Model Manager lifecycle implementation checkpoint — 2026-12-30
 
 **Primary roadmap:** this file remains the source of truth.  
-**Authoritative branch:** \`test/reliability-patches\`  
-**Code HEAD at this checkpoint:** \`983532d9a9038d14375aa85c586f26a91f149e7c\`  
+**Authoritative branch:** `test/reliability-patches`  
+**Code HEAD at this checkpoint:** `983532d9a9038d14375aa85c586f26a91f149e7c`  
 **Milestone state:** Model Manager lifecycle implementation is integrated. Exact-HEAD Windows ATL tests, portable tests, and sanitizer tests have passed. The latest Build Examples and Reliability workflows are still completing optional Vulkan CLI/package stages; see the exact run/job status below. The user's local RTX 3050 Ti CUDA inference test remains a separate pending acceptance gate and does not block the GitHub-side Model Manager milestone.
 
 ### Delivered implementation
 
-1. **Version-aware inventory.** Managed catalogue files use \`<model-id>-<full-sha256>.<bin|gguf>\`. Earlier 12-character filenames remain recognized for compatibility. A WTL-free \`WindowsModelStore::enumerateManagedRevisions\` routine now performs managed-directory validation and revision discovery; the Model Manager UI consumes that routine rather than owning the catalogue-revision scan. Inventory retains model ID, format, filename digest identity and path. Full-digest revisions expose all 64 SHA-256 characters; legacy entries are rehashed and checked against the complete digest before use.
+1. **Version-aware inventory.** Managed catalogue files use `<model-id>-<full-sha256>.<bin|gguf>`. Earlier 12-character filenames remain recognized for compatibility. A WTL-free `WindowsModelStore::enumerateManagedRevisions` routine now performs managed-directory validation and revision discovery; the Model Manager UI consumes that routine rather than owning the catalogue-revision scan. Inventory retains model ID, format, filename digest identity and path. Full-digest revisions expose all 64 SHA-256 characters; legacy entries are rehashed and checked against the complete digest before use.
 2. **Safe update lifecycle.** The UI's Update action selects a local candidate matching the pinned catalogue record. The store opens the source as a regular file, checks extension, model magic/format and catalogue size bounds, copies to a unique create-new temporary file, checks the full SHA-256, flushes it, then publishes with no-overwrite rename. Cancellation, verification failure or publication failure removes the staged file. Existing hash-named revisions are never overwritten or deleted by update; the prior working version remains available for rollback. An already-installed exact revision is recognized without duplication.
-3. **Verify-to-load integrity.** \`WindowsModelStore::openVerifiedModelForLoad\` opens and pins the managed directory and exact regular model file, rejects reparse points, verifies the expected full SHA-256 from the open file handle, and returns both handles. \`LoadModelDlg\` uses this shared helper and retains the handles until \`Whisper::loadModel\` returns, preventing write/delete/replacement of the verified path during the verification-to-use window. Failure and allocation-exception paths release both handles.
+3. **Verify-to-load integrity.** `WindowsModelStore::openVerifiedModelForLoad` opens and pins the managed directory and exact regular model file, rejects reparse points, verifies the expected full SHA-256 from the open file handle, and returns both handles. `LoadModelDlg` uses this shared helper and retains the handles until `Whisper::loadModel` returns, preventing write/delete/replacement of the verified path during the verification-to-use window. Failure and allocation-exception paths release both handles.
 4. **Removal and filesystem hardening.** Removal is constrained to the validated managed directory, opens the exact non-reparse regular file, verifies the expected digest (full digest or legacy prefix), rechecks the active path and deletes by handle. The active model cannot be removed; an open engine/model file handle also blocks deletion. Directory handles omit delete sharing so the validated directory cannot be renamed/replaced while operations are in flight.
-5. **Compatibility and integration.** Import still copies rather than moves the user's source, uses temporary-file cleanup and create-new publication, recognizes duplicate imports and preserves original files. Manual Browse remains available. Selection is returned to the model chooser only after successful verification; engine-specific \`.bin\`/\`.gguf\` validation remains in place. Model path and engine settings are persisted only after a successful model load. The three-engine product policy is unchanged: Built-in Whisper, classic whisper.cpp Vulkan and transcribe.cpp/GGUF Vulkan. No model weights or unrelated engines were added.
+5. **Compatibility and integration.** Import still copies rather than moves the user's source, uses temporary-file cleanup and create-new publication, recognizes duplicate imports and preserves original files. Manual Browse remains available. Selection is returned to the model chooser only after successful verification; engine-specific `.bin`/`.gguf` validation remains in place. Model path and engine settings are persisted only after a successful model load. The three-engine product policy is unchanged: Built-in Whisper, classic whisper.cpp Vulkan and transcribe.cpp/GGUF Vulkan. No model weights or unrelated engines were added.
 
 ### Key implementation commits
 
-- \`df5dce548d17a3876e766a414f54286e46d66537\` — publish verified model files by protected handle.
-- \`45d695cac31203ed9ec80cb6d4604e16b2c595ba\` — verify managed file identity before removal.
-- \`5d757381b5ba4d08d05b20978fedaa0f315b056f\` — preserve manual model-path loading behavior.
-- \`345b80c5f3ad208428d67ea26d5bf84f3d1dddfe\` — size variable rename buffer from the filename offset.
-- \`3824bbd3e5d07111e6bb3c1775b79ac66b22b91f\` — anchor absolute rename to the pinned directory handle.
-- \`4668a237e317a3dc1bcf56be67e00c9ed72b692c\` — terminate the absolute rename path buffer.
-- \`fe68d518ad8d1c942d86a1a3ad0b0b7e9cc1e496\` — exercise the shared verified-load protection helper in ATL.
-- \`0db3f7afc20f6bbd72640370471b30e19a7d966c\` — release protected handles on allocation failure.
-- \`28b352c29865b35809c137d99e3359df2518c7f9\` — extract and test version-aware managed revision inventory.
-- \`436690b4e7347d0c5577facf187c237032cc28e9\` — verify and load legacy managed revisions using the recovered full digest.
-- \`983532d9a9038d14375aa85c586f26a91f149e7c\` — clarify full-digest versus legacy-prefix identification in the UI.
+- `df5dce548d17a3876e766a414f54286e46d66537` — publish verified model files by protected handle.
+- `45d695cac31203ed9ec80cb6d4604e16b2c595ba` — verify managed file identity before removal.
+- `5d757381b5ba4d08d05b20978fedaa0f315b056f` — preserve manual model-path loading behavior.
+- `345b80c5f3ad208428d67ea26d5bf84f3d1dddfe` — size variable rename buffer from the filename offset.
+- `3824bbd3e5d07111e6bb3c1775b79ac66b22b91f` — anchor absolute rename to the pinned directory handle.
+- `4668a237e317a3dc1bcf56be67e00c9ed72b692c` — terminate the absolute rename path buffer.
+- `fe68d518ad8d1c942d86a1a3ad0b0b7e9cc1e496` — exercise the shared verified-load protection helper in ATL.
+- `0db3f7afc20f6bbd72640370471b30e19a7d966c` — release protected handles on allocation failure.
+- `28b352c29865b35809c137d99e3359df2518c7f9` — extract and test version-aware managed revision inventory.
+- `436690b4e7347d0c5577facf187c237032cc28e9` — verify and load legacy managed revisions using the recovered full digest.
+- `983532d9a9038d14375aa85c586f26a91f149e7c` — clarify full-digest versus legacy-prefix identification in the UI.
 
 ### Changed source and test files
 
-- \`Examples/WhisperDesktop/ModelCatalogue.h\`
-- \`Examples/WhisperDesktop/ModelManagerDlg.cpp\`, \`ModelManagerDlg.h\`
-- \`Examples/WhisperDesktop/WindowsModelStore.h\`, \`WindowsModelImporter.h\`
-- \`Examples/WhisperDesktop/LoadModelDlg.cpp\`, \`LoadModelDlg.h\`
-- \`Examples/WhisperDesktop/Resource.h\`, \`WhisperDesktop.rc\`
-- \`Tools/AtlModuleTests/AtlModuleTests.cpp\`
-- \`Tools/PortableTests/ManagementLayerTests.cpp\`
+- `Examples/WhisperDesktop/ModelCatalogue.h`
+- `Examples/WhisperDesktop/ModelManagerDlg.cpp`, `ModelManagerDlg.h`
+- `Examples/WhisperDesktop/WindowsModelStore.h`, `WindowsModelImporter.h`
+- `Examples/WhisperDesktop/LoadModelDlg.cpp`, `LoadModelDlg.h`
+- `Examples/WhisperDesktop/Resource.h`, `WhisperDesktop.rc`
+- `Tools/AtlModuleTests/AtlModuleTests.cpp`
+- `Tools/PortableTests/ManagementLayerTests.cpp`
 
 ### Validation evidence and current status
 
-- **Build Examples #695** — run \`52651716729\`, source \`436690b4e7347d0c5577facf187c237032cc28e9\`, Windows job \`162938328793\`: completed successfully. Main application, portable tests, CUDA runtime PE/manifest checks, patch-generator checks, ATL tests, classic whisper.cpp Vulkan build, transcribe.cpp GGUF Vulkan build, binary collection and release ZIP verification/upload all passed. Hosted artifacts (metadata only; none downloaded): \`WhisperDesktop-release-x64\` ID \`18199657701\` (39,870,915 bytes), \`WhisperDesktop-x64\` ID \`18200042019\` (39,724,632 bytes), \`main-x64\` ID \`18200506187\` (502,157 bytes).
-- **Reliability #1049** — run \`52651716696\`, source \`436690b4e7347d0c5577facf187c237032cc28e9\`: ASan/UBSan job \`162938328778\` completed successfully. Windows job \`162938329599\` passed exact-SHA checkout, patch reproduction, portable tests, ATL Model Manager tests, VAD/shader preparation, main application build and managed interop build; optional Vulkan CLI/package stages were still running at the last inspection.
-- **Build Examples #696** — run \`52652305782\`, source \`983532d9a9038d14375aa85c586f26a91f149e7c\`, Windows job \`162940278952\`: exact-SHA checkout, local-only Model Manager contract, main application build, portable tests, CUDA runtime PE/manifest tests, patch-generator tests and ATL Model Manager tests all passed. Classic whisper.cpp Vulkan build passed; transcribe.cpp GGUF Vulkan CLI build was still in progress at the last inspection.
-- **Reliability #1050** — run \`52652305772\`, source \`983532d9a9038d14375aa85c586f26a91f149e7c\`: ASan/UBSan job \`162940279248\` completed successfully. Windows job \`162940279678\` passed exact-SHA checkout, patch guard, portable tests, patch reproduction, serializer benchmark, DTW regressions, ATL Model Manager tests, VAD/shader preparation and main application build; optional Vulkan CLI stages were still in progress at the last inspection.
+- **Build Examples #695** — run `52651716729`, source `436690b4e7347d0c5577facf187c237032cc28e9`, Windows job `162938328793`: completed successfully. Main application, portable tests, CUDA runtime PE/manifest checks, patch-generator checks, ATL tests, classic whisper.cpp Vulkan build, transcribe.cpp GGUF Vulkan build, binary collection and release ZIP verification/upload all passed. Hosted artifacts (metadata only; none downloaded): `WhisperDesktop-release-x64` ID `18199657701` (39,870,915 bytes), `WhisperDesktop-x64` ID `18200042019` (39,724,632 bytes), `main-x64` ID `18200506187` (502,157 bytes).
+- **Reliability #1049** — run `52651716696`, source `436690b4e7347d0c5577facf187c237032cc28e9`: ASan/UBSan job `162938328778` completed successfully. Windows job `162938329599` passed exact-SHA checkout, patch reproduction, portable tests, ATL Model Manager tests, VAD/shader preparation, main application build and managed interop build; optional Vulkan CLI/package stages were still running at the last inspection.
+- **Build Examples #696** — run `52652305782`, source `983532d9a9038d14375aa85c586f26a91f149e7c`, Windows job `162940278952`: exact-SHA checkout, local-only Model Manager contract, main application build, portable tests, CUDA runtime PE/manifest tests, patch-generator tests and ATL Model Manager tests all passed. Classic whisper.cpp Vulkan build passed; transcribe.cpp GGUF Vulkan CLI build was still in progress at the last inspection.
+- **Reliability #1050** — run `52652305772`, source `983532d9a9038d14375aa85c586f26a91f149e7c`: ASan/UBSan job `162940279248` completed successfully. Windows job `162940279678` passed exact-SHA checkout, patch guard, portable tests, patch reproduction, serializer benchmark, DTW regressions, ATL Model Manager tests, VAD/shader preparation and main application build; optional Vulkan CLI stages were still in progress at the last inspection.
 - Earlier exact-revision ATL runs also passed on Build Examples #690/#691 and Reliability #1044/#1045/#1046/#1048. No Model Manager-specific ATL assertion remains failing.
 
 ### Failures and root causes retained for the record
 
-- The first publication ATL runs exposed \`0x80070057\` from an incorrectly sized variable-tail \`FILE_RENAME_INFO\` buffer and unsupported non-null \`RootDirectory\` use in the Win32 rename call. The final implementation uses \`offsetof(FILE_RENAME_INFO, FileName) + pathBytes + sizeof(wchar_t)\`, \`RootDirectory = NULL\`, and an absolute destination obtained from the pinned managed-directory handle.
-- A later \`ERROR_INVALID_NAME\` publication failure was caused by the absolute UTF-16 destination buffer lacking backing space for a terminating NUL; the buffer now includes it while \`FileNameLength\` still excludes the terminator.
-- Reliability #1040 / Build Examples #686 failed only the newly added update-cancellation assertion. The test fixture had double-escaped its C++ hexadecimal magic bytes, so it wrote literal backslash characters rather than GGML magic. Commit \`3025e7bbc3902bb61cfbf9b0c9e8ddeca18a2094\` corrected the fixture to the same valid little-endian GGML bytes used by the existing passing fixture. Subsequent ATL runs passed. These were test-fixture failures, not a regression in the update cancellation path.
+- The first publication ATL runs exposed `0x80070057` from an incorrectly sized variable-tail `FILE_RENAME_INFO` buffer and unsupported non-null `RootDirectory` use in the Win32 rename call. The final implementation uses `offsetof(FILE_RENAME_INFO, FileName) + pathBytes + sizeof(wchar_t)`, `RootDirectory = NULL`, and an absolute destination obtained from the pinned managed-directory handle.
+- A later `ERROR_INVALID_NAME` publication failure was caused by the absolute UTF-16 destination buffer lacking backing space for a terminating NUL; the buffer now includes it while `FileNameLength` still excludes the terminator.
+- Reliability #1040 / Build Examples #686 failed only the newly added update-cancellation assertion. The test fixture had double-escaped its C++ hexadecimal magic bytes, so it wrote literal backslash characters rather than GGML magic. Commit `3025e7bbc3902bb61cfbf9b0c9e8ddeca18a2094` corrected the fixture to the same valid little-endian GGML bytes used by the existing passing fixture. Subsequent ATL runs passed. These were test-fixture failures, not a regression in the update cancellation path.
 
 ### CUDA evidence preserved; local acceptance still pending
 
-External CUDA run #12 remains untouched: run \`52620524727\`, source \`932ffc81fbfcb6f9e60572a656b8cbac0b0ed383\`. transcribe.cpp CUDA job \`162850470355\` uploaded artifact ID \`18190250392\` (247,614,929 bytes, SHA-256 \`92ca3165257d62d2ff352c3ec57973b2e4d41cd4580fe55a292409a64f746f16\`). classic whisper.cpp CUDA job \`162850470778\` uploaded artifact ID \`18189033563\` (87,338,839 bytes, SHA-256 \`9c75ce6c2fcac51bb43606f107c91fba5324b8aa8fe1c9be1790baa78f9bd51f\`). No CUDA artifacts, model weights or other assets were downloaded to the user's machine. Hosted package validation does not prove physical RTX 3050 Ti inference; that local CUDA acceptance test remains pending until the user is ready.
+External CUDA run #12 remains untouched: run `52620524727`, source `932ffc81fbfcb6f9e60572a656b8cbac0b0ed383`. transcribe.cpp CUDA job `162850470355` uploaded artifact ID `18190250392` (247,614,929 bytes, SHA-256 `92ca3165257d62d2ff352c3ec57973b2e4d41cd4580fe55a292409a64f746f16`). classic whisper.cpp CUDA job `162850470778` uploaded artifact ID `18189033563` (87,338,839 bytes, SHA-256 `9c75ce6c2fcac51bb43606f107c91fba5324b8aa8fe1c9be1790baa78f9bd51f`). No CUDA artifacts, model weights or other assets were downloaded to the user's machine. Hosted package validation does not prove physical RTX 3050 Ti inference; that local CUDA acceptance test remains pending until the user is ready.
 
 ### Next checkpoint
 
@@ -817,47 +817,47 @@ Build Examples #51971514631 on the same SHA was still running at the classic whi
 
 ### Confirmed branch state and ancestry
 
-Live branch \`test/reliability-patches\` is at \`8189e234dbef31a7299d08777bf887a8be2f5915\`, parent \`381bf07...\`. Its ancestry includes \`5bd50e4...\`, \`e82c550...\`, \`6079937...\`, accepted package/engine work \`228dcff...\`, the management coordinator work at \`b3dbc971...\`, and cancellation-policy commit \`b17a3a70...\`. No branch reset, snapshot replacement, or cherry-pick-only rebuild was observed. The local Chat-on-Steroids current directory is not a Git checkout; repository truth is read from the live GitHub branch.
+Live branch `test/reliability-patches` is at `8189e234dbef31a7299d08777bf887a8be2f5915`, parent `381bf07...`. Its ancestry includes `5bd50e4...`, `e82c550...`, `6079937...`, accepted package/engine work `228dcff...`, the management coordinator work at `b3dbc971...`, and cancellation-policy commit `b17a3a70...`. No branch reset, snapshot replacement, or cherry-pick-only rebuild was observed. The local Chat-on-Steroids current directory is not a Git checkout; repository truth is read from the live GitHub branch.
 
 ### Vulkan execution-host failure history
 
-- Initial job-scoped Vulkan host extraction: \`dbd703da250bba79cab07f7bdcf63b09d75b8713\`.
-- Reliability #51967046161: portable ASan/UBSan job \`160673110080\` passed. Windows x64 job \`160673110468\` failed in the step named “Run ATL module and CComObject lifetime smoke test”; the log shows compile errors in \`VulkanExecutionHost.h\`, not a runtime ATL assertion. The callback lambda attempted to construct \`CancellationToken\` from the chunk runner's \`const std::atomic<bool>&\`, but the token constructor correctly requires a mutable atomic reference. The same lambda's generic \`auto&& onLine\` did not match the process service's \`VulkanEngineProcess::LineHandler\` callable contract, producing C2064.
-- Build Examples #51967046125: Release x64 job \`160673110826\` failed in “Build WhisperDesktop and main examples” with the same C2440 const-atomic conversion and C2064 process callback mismatch. Engine CLI builds and packaging were skipped after the application build failed.
-- Confirmed correction: \`abc56c3db9e3c4b77011d3bd076d56ee88b4dcb5\` changes the chunk callback to accept the exact \`VulkanEngineProcess::LineHandler const&\` and forwards the original job \`CancellationToken\` instead of reconstructing it from the const atomic. This preserves const-correct cancellation semantics; no \`const_cast\` and no weakened cancellation behavior.
-- Next Patch 96 issue: \`6079937...\` included the cross-platform ComLight \`iMediaFoundation.cl.h\` from the Windows host header, conflicting with the Windows interface declarations used by ATL. \`5bd50e4...\` removed Whisper interface declarations from the WTL-free host contract and keeps the adapter conversion in \`TranscribeDlg\`.
-- Next test correction: Reliability #51971514566 failed the WAV round-trip assertion because it expected exact -1.0 after PCM16 conversion; the established quantizer maps -1.0 to -32767/32768. Commit \`8189e234...\` corrects the test tolerance without changing conversion behavior.
+- Initial job-scoped Vulkan host extraction: `dbd703da250bba79cab07f7bdcf63b09d75b8713`.
+- Reliability #51967046161: portable ASan/UBSan job `160673110080` passed. Windows x64 job `160673110468` failed in the step named “Run ATL module and CComObject lifetime smoke test”; the log shows compile errors in `VulkanExecutionHost.h`, not a runtime ATL assertion. The callback lambda attempted to construct `CancellationToken` from the chunk runner's `const std::atomic<bool>&`, but the token constructor correctly requires a mutable atomic reference. The same lambda's generic `auto&& onLine` did not match the process service's `VulkanEngineProcess::LineHandler` callable contract, producing C2064.
+- Build Examples #51967046125: Release x64 job `160673110826` failed in “Build WhisperDesktop and main examples” with the same C2440 const-atomic conversion and C2064 process callback mismatch. Engine CLI builds and packaging were skipped after the application build failed.
+- Confirmed correction: `abc56c3db9e3c4b77011d3bd076d56ee88b4dcb5` changes the chunk callback to accept the exact `VulkanEngineProcess::LineHandler const&` and forwards the original job `CancellationToken` instead of reconstructing it from the const atomic. This preserves const-correct cancellation semantics; no `const_cast` and no weakened cancellation behavior.
+- Next Patch 96 issue: `6079937...` included the cross-platform ComLight `iMediaFoundation.cl.h` from the Windows host header, conflicting with the Windows interface declarations used by ATL. `5bd50e4...` removed Whisper interface declarations from the WTL-free host contract and keeps the adapter conversion in `TranscribeDlg`.
+- Next test correction: Reliability #51971514566 failed the WAV round-trip assertion because it expected exact -1.0 after PCM16 conversion; the established quantizer maps -1.0 to -32767/32768. Commit `8189e234...` corrects the test tolerance without changing conversion behavior.
 
 ### Current exact-SHA validation status at this checkpoint
 
-- Reliability #51972000381 is running on exact event SHA \`8189e234...\`. Its portable ASan/UBSan job \`160688812319\` passed; Windows job \`160688812731\` was still building the isolated transcribe.cpp Vulkan CLI at last inspection.
-- Build Examples #51972000441 is running on \`8189e234...\`; Release x64 job \`160688812071\` had built the app and classic whisper.cpp Vulkan engine and was building transcribe.cpp GGUF Vulkan. No failed steps at last inspection.
+- Reliability #51972000381 is running on exact event SHA `8189e234...`. Its portable ASan/UBSan job `160688812319` passed; Windows job `160688812731` was still building the isolated transcribe.cpp Vulkan CLI at last inspection.
+- Build Examples #51972000441 is running on `8189e234...`; Release x64 job `160688812071` had built the app and classic whisper.cpp Vulkan engine and was building transcribe.cpp GGUF Vulkan. No failed steps at last inspection.
 - Do not mark Patch 96 accepted until both workflows finish successfully on the same exact cumulative SHA and individual job logs are inspected. #51971514566 is a failure, not a pass; #51971514631 was still running at last inspection.
-- Older successful baseline: Reliability #51969143729 and Build Examples #51969143669 passed exact SHA \`228dcff...\`. This closes SubRipWords (including the real leading-tab regression \`db569e8...\`), Patch 94/95, and the strict package gate. Artifact \`17920342960\` was inspected and contains \`WhisperDesktop.exe\`, \`Whisper.dll\`, classic Vulkan CLI, GGUF Vulkan CLI, \`silero_vad.onnx\`, and \`engines.manifest\`; it excludes Whisper model weights and CrispASR. Manifest executable hashes and ZIP checksums matched. No real GPU/audio hardware smoke test was performed.
-- Coordinator work at \`b3dbc971...\` passed Reliability #51962417543 and Build Examples #51962417558; cancellation-policy commit \`b17a3a7...\` passed Reliability #51963472651 and Build Examples #51963472636. Both commits remain ancestors of live HEAD.
+- Older successful baseline: Reliability #51969143729 and Build Examples #51969143669 passed exact SHA `228dcff...`. This closes SubRipWords (including the real leading-tab regression `db569e8...`), Patch 94/95, and the strict package gate. Artifact `17920342960` was inspected and contains `WhisperDesktop.exe`, `Whisper.dll`, classic Vulkan CLI, GGUF Vulkan CLI, `silero_vad.onnx`, and `engines.manifest`; it excludes Whisper model weights and CrispASR. Manifest executable hashes and ZIP checksums matched. No real GPU/audio hardware smoke test was performed.
+- Coordinator work at `b3dbc971...` passed Reliability #51962417543 and Build Examples #51962417558; cancellation-policy commit `b17a3a7...` passed Reliability #51963472651 and Build Examples #51963472636. Both commits remain ancestors of live HEAD.
 
 ### Cumulative-build safeguards — correction required and now applied
 
-Both workflows use \`actions/checkout@v7\` with \`ref: \${{ github.sha }}\` and \`fetch-depth: 0\`; Build Examples builds the checked-out complete commit. Neither workflow has a concurrency cancellation group, so later pushes do not supersede useful active/pending runs. Build Examples also has an explicit checkout SHA assertion.
+Both workflows use `actions/checkout@v7` with `ref: \${{ github.sha }}` and `fetch-depth: 0`; Build Examples builds the checked-out complete commit. Neither workflow has a concurrency cancellation group, so later pushes do not supersede useful active/pending runs. Build Examples also has an explicit checkout SHA assertion.
 
-A separate Reliability integrity defect was found: when Patch 88's committed artifact differed from the generated patch, the old repair handler stashed and rebased the main \`GITHUB_WORKSPACE\` checkout onto the latest branch. That made \`github.sha\`/run metadata differ from the actual source tree later used for replay and parity. This workflow commit keeps the event checkout pinned, verifies it against \`GITHUB_SHA\`, repairs Patch 88 in a detached isolated worktree based on the latest branch tip, retries push races, then applies the patch generated from the original event SHA to the clean replay base. It verifies the primary checkout still equals the event SHA before replay continues. The sanitizer job also asserts its checkout SHA. The branch repair commit, if needed, remains an ordinary descendant commit; it does not rewrite or omit earlier history.
+A separate Reliability integrity defect was found: when Patch 88's committed artifact differed from the generated patch, the old repair handler stashed and rebased the main `GITHUB_WORKSPACE` checkout onto the latest branch. That made `github.sha`/run metadata differ from the actual source tree later used for replay and parity. This workflow commit keeps the event checkout pinned, verifies it against `GITHUB_SHA`, repairs Patch 88 in a detached isolated worktree based on the latest branch tip, retries push races, then applies the patch generated from the original event SHA to the clean replay base. It verifies the primary checkout still equals the event SHA before replay continues. The sanitizer job also asserts its checkout SHA. The branch repair commit, if needed, remains an ordinary descendant commit; it does not rewrite or omit earlier history.
 
-The corrected workflow is being introduced as a descendant of \`8189e234...\`; its exact-SHA paired validation is required. The in-progress #519720 Reliability run uses the previous workflow implementation and must be inspected for whether it entered the old rebase repair path before counting it as exact-source evidence.
+The corrected workflow is being introduced as a descendant of `8189e234...`; its exact-SHA paired validation is required. The in-progress #519720 Reliability run uses the previous workflow implementation and must be inspected for whether it entered the old rebase repair path before counting it as exact-source evidence.
 
 ### Remaining implementation work
 
 Patch 96 currently splits Vulkan responsibilities across:
-- \`VulkanAudioPreparation\`: WTL-free VAD planning and packed-audio ownership.
-- \`VulkanAudioInputHost\`: WTL-free (no WTL/Whisper interface) temporary directory, PCM/Media Foundation WAV writing and WAV sample loading.
-- \`VulkanExecutionHost\`: process/chunk execution, model release/restore callbacks and resumable chunk workspace lease.
-- \`VulkanEngineProcess\` / \`VulkanProcessOutput\`: child process execution/output parsing.
-- \`TranscribeDlg::transcribeVulkan\`: still owns the overall Vulkan orchestration, temporary audio workspace lifetime, GGUF list/model alias, CLI option selection, mapping/review of output cues, built-in audio verification, review publication and transcript serialization.
+- `VulkanAudioPreparation`: WTL-free VAD planning and packed-audio ownership.
+- `VulkanAudioInputHost`: WTL-free (no WTL/Whisper interface) temporary directory, PCM/Media Foundation WAV writing and WAV sample loading.
+- `VulkanExecutionHost`: process/chunk execution, model release/restore callbacks and resumable chunk workspace lease.
+- `VulkanEngineProcess` / `VulkanProcessOutput`: child process execution/output parsing.
+- `TranscribeDlg::transcribeVulkan`: still owns the overall Vulkan orchestration, temporary audio workspace lifetime, GGUF list/model alias, CLI option selection, mapping/review of output cues, built-in audio verification, review publication and transcript serialization.
 
-The next safe ownership slice is to move the temporary audio workspace into the job-scoped \`VulkanExecutionHost\` (whose lifetime already spans the full \`TranscriptionJobRunner\` job), with ATL tests proving cleanup on success, cancellation and failure. Then extract WTL-free Vulkan output review/remapping behind explicit verification/review service callbacks. Do not claim the execution host is complete until dialog-owned orchestration and review are removed. 92C headless startup remains blocked.
+The next safe ownership slice is to move the temporary audio workspace into the job-scoped `VulkanExecutionHost` (whose lifetime already spans the full `TranscriptionJobRunner` job), with ATL tests proving cleanup on success, cancellation and failure. Then extract WTL-free Vulkan output review/remapping behind explicit verification/review service callbacks. Do not claim the execution host is complete until dialog-owned orchestration and review are removed. 92C headless startup remains blocked.
 
 ### Product constraints and pending hardware validation
 
-Preserve exactly the built-in Whisper, classic whisper.cpp Vulkan and transcribe.cpp/GGUF Vulkan bundled engines; no Whisper \`.bin\`/\`.gguf\` weights, no CrispASR or other third-party transcription engine; bundle Silero VAD ONNX. Keep future modular on-demand engine management, selective CUDA dependency discovery/loading, product version 1.0.0 on master, English UI, Persian RTL fixes, no Rust migration. CUDA discovery and real RTX 3050 Ti GPU/audio smoke tests remain pending.
+Preserve exactly the built-in Whisper, classic whisper.cpp Vulkan and transcribe.cpp/GGUF Vulkan bundled engines; no Whisper `.bin`/`.gguf` weights, no CrispASR or other third-party transcription engine; bundle Silero VAD ONNX. Keep future modular on-demand engine management, selective CUDA dependency discovery/loading, product version 1.0.0 on master, English UI, Persian RTL fixes, no Rust migration. CUDA discovery and real RTX 3050 Ti GPU/audio smoke tests remain pending.
 
 
 ## Latest live checkpoint — December 26, 2026, 17:17 CET
@@ -2103,7 +2103,7 @@ Exact #547 remains mandatory: Build Examples run 52266915469, artifact 180387286
 ### Exact #547 human artifact: authenticated, inspected, but its executable is pre-path-fix
 The user downloaded the exact Build Examples #547 artifact to the handoff path. Its outer SHA-256 is `3d53ea54f5e1483234d259a31acd019883f9ffc27ca57a021c129271e5b60b9a`, matching the expected digest. The nested package contains 15 files; app FileVersion/ProductVersion are 1.0.0.0; Silero VAD hash is `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`; manifest hashes match both CLI binaries; no model weights, extra ONNX or CrispASR executable are present.
 
-Real Built-in and classic Vulkan attempts on this exact #547 package both failed before inference with HRESULT `0x80070035` (ERROR_BAD_NETPATH). The validated paths were extended `\\?\` paths rejected by Media Foundation. This is the defect corrected in source commit `5a7045215c3f1ad7a559399bc9c48a0e014dd22f` (normalize canonical paths to ordinary DOS/UNC spelling when compatible with Media Foundation). These #547 failures are recorded and are not counted as successful inference.
+Real Built-in and classic Vulkan attempts on this exact #547 package both failed before inference with HRESULT `0x80070035` (ERROR_BAD_NETPATH). The validated paths were extended `\\?` paths rejected by Media Foundation. This is the defect corrected in source commit `5a7045215c3f1ad7a559399bc9c48a0e014dd22f` (normalize canonical paths to ordinary DOS/UNC spelling when compatible with Media Foundation). These #547 failures are recorded and are not counted as successful inference.
 
 ### Current-source #608 package used for acceptance (newer, not an older substitute)
 Build Examples #608 was built from exact source SHA `3100d2ce07d6e5d47479f45cc80cc55f342c8c76`, after the Media Foundation path fix. Artifact ID 18077740119, size 39,822,779 bytes, SHA-256 `11396c43e06dd8d0f748f6bb04d621610aa05c2961d6e3d27183559070ad13fd`. This newer package was downloaded for current-source execution tests; it was not used to replace or misidentify #547. Its app version is 1.0.0.0, it contains 15 files, and bundled VAD hash matches the pinned value.
@@ -2533,40 +2533,40 @@ The workstation is currently unavailable. Continue preparation and validation en
 
 ## Full source audit follow-up — current branch checkpoint
 
-- **Branch:** \`arena/fd66756b-whisperdesktop\`
-- **Exact source HEAD:** \`b9c97b05b5f38850a445a312f3e51d09cc112f43\`
-- **Baseline for this audit delta:** \`17a9dadfaee345236baeebf0d22f77fddf5125d3\`
+- **Branch:** `arena/fd66756b-whisperdesktop`
+- **Exact source HEAD:** `b9c97b05b5f38850a445a312f3e51d09cc112f43`
+- **Baseline for this audit delta:** `17a9dadfaee345236baeebf0d22f77fddf5125d3`
 - **Scope:** the desktop WTL/C++ app, Whisper.dll, Media Foundation, DirectCompute, CUDA/Vulkan readiness and execution, transcript editor, capture path, and replay manifests. WhisperNet/WhisperPS and sample CLIs remain outside the deep audit scope.
 
 ### Confirmed source fixes applied
 
-- **Classic GGML loading (B1):** classic GGML header validation now expects \(1 + FFT\_SIZE/2 = 201\) mel bins, not the 400-sample FFT length. The loader and portable test share \`validClassicGgmlMelHeader\`; the synthetic header test accepts 80/201 and rejects 80/400 and zero mel bins. The diagnostic now reports the correct expected value.
+- **Classic GGML loading (B1):** classic GGML header validation now expects \(1 + FFT\_SIZE/2 = 201\) mel bins, not the 400-sample FFT length. The loader and portable test share `validClassicGgmlMelHeader`; the synthetic header test accepts 80/201 and rejects 80/400 and zero mel bins. The diagnostic now reports the correct expected value.
 - **GPU profiler (B2):** query waits are bounded to 10 seconds. Exceptions from device-removal/query failures are caught in the RAII block destructor and disable further profiling rather than escaping a destructor and terminating the process.
-- **Media Foundation (B3/B13):** the full-buffer reader now revalidates the negotiated PCM type after \`MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED\`, handles reader error flags and incomplete PCM frames, and always unlocks the sample buffer after allocation failure.
+- **Media Foundation (B3/B13):** the full-buffer reader now revalidates the negotiated PCM type after `MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED`, handles reader error flags and incomplete PCM frames, and always unlocks the sample buffer after allocation failure.
 - **Single-thread streamer EOF (B4):** zero/negative remaining PCM chunk counts now return an empty PCM buffer; the noexcept simple-streamer path catches allocation and length errors.
 - **Reshaper allocation (B5):** the tensor creation HRESULT is now checked.
-- **CPU ISA (B6/G6):** the backend gate now checks AVX, FMA3, F16C, BMI1 and OS-enabled YMM state. The desktop GUI project no longer compiles the entire UI with \`/arch:AVX\`; backend instruction requirements remain guarded. The audit's specific Ivy Bridge example was overbroad because Ivy Bridge lacks F16C, but the incomplete ISA/OS-state gate was a real issue.
+- **CPU ISA (B6/G6):** the backend gate now checks AVX, FMA3, F16C, BMI1 and OS-enabled YMM state. The desktop GUI project no longer compiles the entire UI with `/arch:AVX`; backend instruction requirements remain guarded. The audit's specific Ivy Bridge example was overbroad because Ivy Bridge lacks F16C, but the incomplete ISA/OS-state gate was a real issue.
 - **Dark mode (B7):** uxtheme ordinal 135 is used as the app-level preferred mode; ordinal 133 is called with the per-window HWND and BOOL; ordinal 136 flushes menu themes. The module stays loaded while these undocumented entry points are used.
-- **GGUF vocabulary bounds (B10):** \`whisper.vocab_size\` metadata cannot exceed the token-embedding row count; mel-bin metadata is range checked.
-- **Allocation and pointer safety (B11/B12):** \`runFull\`, \`runStreamed\` and \`createContext\` translate \`std::bad_alloc\` to \`E_OUTOFMEMORY\`; public language, GPU-list and tokenize/context entry points reject null pointers.
+- **GGUF vocabulary bounds (B10):** `whisper.vocab_size` metadata cannot exceed the token-embedding row count; mel-bin metadata is range checked.
+- **Allocation and pointer safety (B11/B12):** `runFull`, `runStreamed` and `createContext` translate `std::bad_alloc` to `E_OUTOFMEMORY`; public language, GPU-list and tokenize/context entry points reject null pointers.
 - **Audio buffer consistency (B14):** both channel vectors reserve before either size changes.
-- **Shader indexing (B15):** \`copyConvert.hlsl\` now uses row-major flattening for non-square 3D tensors.
-- **Debug checks (B16):** the debug-only conditional uses MSVC's \`_DEBUG\`, and the test download helper checks the staging-buffer map HRESULT.
-- **Model page (F1/F3/F4):** managed-model SHA-256 verification moved to the worker, the hash operation is cancellable, the Cancel button stays enabled, and model-load cancellation now uses \`sLoadModelCallbacks::cancel\`. The dialog remains alive until the callback has returned. The progress bar is determinate so real loader progress is visible.
+- **Shader indexing (B15):** `copyConvert.hlsl` now uses row-major flattening for non-square 3D tensors.
+- **Debug checks (B16):** the debug-only conditional uses MSVC's `_DEBUG`, and the test download helper checks the staging-buffer map HRESULT.
+- **Model page (F1/F3/F4):** managed-model SHA-256 verification moved to the worker, the hash operation is cancellable, the Cancel button stays enabled, and model-load cancellation now uses `sLoadModelCallbacks::cancel`. The dialog remains alive until the callback has returned. The progress bar is determinate so real loader progress is visible.
 - **Navigation (F2):** returning to Capture with an external-only engine now routes to Transcribe rather than looping back to the model page.
 - **Model Manager (F5):** catalogue/local verification passes the cancellation flag into chunked SHA-256 and exposes Cancel during verification.
-- **Transcribe page (F6/F7/F10):** Escape uses the guarded close path. CUDA readiness hashing is cancellable; the readiness probe no longer calls \`cuInit\` in the GUI process. Clicking Transcribe while verification is active reports that it is still checking instead of a false not-ready error.
-- **Transcript editor (E1-E10):** glossary reads distinguish missing files from read failures, accept UTF-8/UTF-16 BOMs, do not auto-save unless dirty and successfully loaded, use atomic replacement with a \`.bak\`, and receive save acknowledgements. The error node is outside the re-rendered container. The main UI pumps messages while the editor runs on its STA. Debug-console replay holds the log lock. VTT auto-split preserves cue IDs/settings/lead blocks. Cue audio uses only an instant temp hard link; if unsupported, preview is disabled instead of copying multi-GB media. Save status records the exact sent snapshot; TXT blank lines are preserved; duplicate editor error boxes were removed; WebView2 errors mention both runtime and user-data-folder causes.
-- **Capture (E11):** cancellation is checked before output creation, the file pointer is cleared after the capture call, and a cancelled \`S_FALSE\` result no longer auto-opens partial output. A narrow cancellation race after file creation remains; transactional capture-output staging is still pending.
-- **Other GUI items:** queue rows use \`LB_GETTEXTLEN\` plus a dynamic buffer (G1); unreachable completion wording was removed (G2); stale five-minute Vulkan wording was removed (G4); persisted output-format indices are clamped (G5).
+- **Transcribe page (F6/F7/F10):** Escape uses the guarded close path. CUDA readiness hashing is cancellable; the readiness probe no longer calls `cuInit` in the GUI process. Clicking Transcribe while verification is active reports that it is still checking instead of a false not-ready error.
+- **Transcript editor (E1-E10):** glossary reads distinguish missing files from read failures, accept UTF-8/UTF-16 BOMs, do not auto-save unless dirty and successfully loaded, use atomic replacement with a `.bak`, and receive save acknowledgements. The error node is outside the re-rendered container. The main UI pumps messages while the editor runs on its STA. Debug-console replay holds the log lock. VTT auto-split preserves cue IDs/settings/lead blocks. Cue audio uses only an instant temp hard link; if unsupported, preview is disabled instead of copying multi-GB media. Save status records the exact sent snapshot; TXT blank lines are preserved; duplicate editor error boxes were removed; WebView2 errors mention both runtime and user-data-folder causes.
+- **Capture (E11):** cancellation is checked before output creation, the file pointer is cleared after the capture call, and a cancelled `S_FALSE` result no longer auto-opens partial output. A narrow cancellation race after file creation remains; transactional capture-output staging is still pending.
+- **Other GUI items:** queue rows use `LB_GETTEXTLEN` plus a dynamic buffer (G1); unreachable completion wording was removed (G2); stale five-minute Vulkan wording was removed (G4); persisted output-format indices are clamped (G5).
 
 ### Findings still open or only partially addressed
 
-- **F8 [risk]:** the readiness probe no longer initializes the NVIDIA driver in-process, but job-time \`EngineJobRuntimeProbe\` and \`TranscribeCudaExecutionHost\` still use the in-process Driver API probe. The reported background-thread crash path is plausible, not reproduced. A safe child-process device/ordinal mapping is still needed before removing this probe without weakening device selection.
+- **F8 [risk]:** the readiness probe no longer initializes the NVIDIA driver in-process, but job-time `EngineJobRuntimeProbe` and `TranscribeCudaExecutionHost` still use the in-process Driver API probe. The reported background-thread crash path is plausible, not reproduced. A safe child-process device/ordinal mapping is still needed before removing this probe without weakening device selection.
 - **F9 [partial]:** Transcribe no longer forces a fresh hash on every click. Vulkan manifest hashing can still run synchronously on selection changes, and CUDA closure validation still occurs in separate job-preparation/execution phases. A verified identity cache or shared verified-handle design remains.
 - **E11 [partial]:** cancelled capture no longer auto-opens a partial file, but a cancellation racing after output creation can still leave a partial/truncated file. Stage-and-commit output is the complete fix.
 - **G3:** model-format header inspection is still repeated on UI readiness updates; each read is small, but a path/size/mtime cache is not implemented.
-- **B8:** \`getResults(NewObject)\` appears to consume/move segment text. It is not changed until the public API's repeat-call contract is confirmed.
+- **B8:** `getResults(NewObject)` appears to consume/move segment text. It is not changed until the public API's repeat-call contract is confirmed.
 - **CUDA options UX:** atomic settings save, inline per-requirement status, device-name selection instead of ordinal entry, and dialog layout cleanup remain.
 - **Behavioural UI tests:** no automated test currently exercises Alt+F4/Escape during real model load/capture, high-DPI/taskbar geometry, or actual device removal. These require interactive Windows validation.
 - **Hardware:** no RTX 3050 Ti CUDA/Vulkan inference or driver-reset test has been run.
@@ -2575,34 +2575,34 @@ The workstation is currently unavailable. Continue preparation and validation en
 ### Replay manifest correction
 
 - The source delta from the baseline contains **32 changed source files**.
-- A Reliability failure at SHA \`96346062c2d19b699dff3181348b640261ad48b2\` exposed that the dynamic Patch 164 manifest omitted files; the replayed \`ModelImpl.cpp\` still had the old CPU feature gate.
-- Both \`patches/expected-files.txt\` and \`patches/164-audit-fixes.patch\` were updated. A static comparison now reports **zero changed source files missing from either manifest**. This is a manifest comparison, not yet a successful clean replay.
+- A Reliability failure at SHA `96346062c2d19b699dff3181348b640261ad48b2` exposed that the dynamic Patch 164 manifest omitted files; the replayed `ModelImpl.cpp` still had the old CPU feature gate.
+- Both `patches/expected-files.txt` and `patches/164-audit-fixes.patch` were updated. A static comparison now reports **zero changed source files missing from either manifest**. This is a manifest comparison, not yet a successful clean replay.
 
 ### Exact-SHA CI status
 
-- **Reliability:** run \`53196460005\`, exact SHA \`b9c97b05b5f38850a445a312f3e51d09cc112f43\`. Windows job \`164733505404\` was running portable logic tests; sanitizer job \`164733505538\` was compiling sanitizer tests at the last check.
-- **Build Examples:** run \`53196459863\`, same exact SHA. Release x64 job \`164733504971\` was building WhisperDesktop/main examples at the last check.
+- **Reliability:** run `53196460005`, exact SHA `b9c97b05b5f38850a445a312f3e51d09cc112f43`. Windows job `164733505404` was running portable logic tests; sanitizer job `164733505538` was compiling sanitizer tests at the last check.
+- **Build Examples:** run `53196459863`, same exact SHA. Release x64 job `164733504971` was building WhisperDesktop/main examples at the last check.
 - No conclusion is recorded yet. Inspect all relevant job logs, engine builds and package verification before declaring this audit milestone green.
 
 ### Source commit range
 
-The source changes in this audit follow \`17a9dadfaee345236baeebf0d22f77fddf5125d3\` and end at \`b9c97b05b5f38850a445a312f3e51d09cc112f43\`. The exact individual commits and messages are in the branch history; no merge, rebase or force-push was used.
+The source changes in this audit follow `17a9dadfaee345236baeebf0d22f77fddf5125d3` and end at `b9c97b05b5f38850a445a312f3e51d09cc112f43`. The exact individual commits and messages are in the branch history; no merge, rebase or force-push was used.
 
 
 ## Follow-up checkpoint — latest source hardening
 
-- **Current source HEAD:** \`80787f132c4fb4b69b5b11367b77775bb1dc0e00\` on \`arena/fd66756b-whisperdesktop\`.
-- **Additional commits since the previous audit checkpoint:** \`205dc445746d1d35fc8067e57eb9dcb524062b41\` (retain SSE4.1 in the CPU feature gate); \`f6c96f324b361d753e45c38fe0d904f0b1eb4acf\` (remove trailing whitespace that failed replay \`git diff --check\`); \`2e1e335c08c2eafe0a6bbcd5fa28a5ebccd9c152\` (wire Model Manager verification Cancel button and cancellation result handling); \`fbc73503e2bcf83b4c772a0418b4eb424f21001e\` and \`80787f132c4fb4b69b5b11367b77775bb1dc0e00\` (make CUDA manifest executable/plugin/companion hashing cancellation-aware and correct its cancellation diagnostic).
+- **Current source HEAD:** `80787f132c4fb4b69b5b11367b77775bb1dc0e00` on `arena/fd66756b-whisperdesktop`.
+- **Additional commits since the previous audit checkpoint:** `205dc445746d1d35fc8067e57eb9dcb524062b41` (retain SSE4.1 in the CPU feature gate); `f6c96f324b361d753e45c38fe0d904f0b1eb4acf` (remove trailing whitespace that failed replay `git diff --check`); `2e1e335c08c2eafe0a6bbcd5fa28a5ebccd9c152` (wire Model Manager verification Cancel button and cancellation result handling); `fbc73503e2bcf83b4c772a0418b4eb424f21001e` and `80787f132c4fb4b69b5b11367b77775bb1dc0e00` (make CUDA manifest executable/plugin/companion hashing cancellation-aware and correct its cancellation diagnostic).
 - **Model Manager F5 completion:** the visible Cancel button now handles Verify Catalogue and Verify Local as well as Import/Update. Verification cancellation is reported as cancellation, not a verification failure; the manager stays open unless the user chose Close.
-- **CUDA F7 completion:** cancellation now reaches the CUDA backend manifest's executable, plugin and companion-DLL hashes as well as the dependency-closure hash. The readiness probe still avoids in-process \`cuInit\`.
-- **Replay manifest:** the static comparison still shows all 32 source-delta files present in both \`patches/expected-files.txt\` and the Patch 164 dynamic manifest.
+- **CUDA F7 completion:** cancellation now reaches the CUDA backend manifest's executable, plugin and companion-DLL hashes as well as the dependency-closure hash. The readiness probe still avoids in-process `cuInit`.
+- **Replay manifest:** the static comparison still shows all 32 source-delta files present in both `patches/expected-files.txt` and the Patch 164 dynamic manifest.
 
 ### Latest exact-SHA CI checkpoint
 
-- **Build Examples:** run \`53197963510\`, job \`164738267531\`, SHA \`80787f132c4fb4b69b5b11367b77775bb1dc0e00\`. Main WhisperDesktop/examples compilation, portable C++ regression tests, CUDA PE/manifest tests and patch-generator regression tests passed. ATL module tests were active at the last check.
-- **Reliability:** run \`53197963517\`, Windows job \`164738267915\`, same SHA. Cumulative patch preparation, exact branch reproduction, serializer benchmark smoke and source replay passed; DTW capture-layout tests were active at the last check. Sanitizer job \`164738267751\` was compiling cross-engine integration tests.
-- **Previous Reliability:** run \`53197519460\`, SHA \`2e1e335c08c2eafe0a6bbcd5fa28a5ebccd9c152\`. Sanitizer job \`164736849968\` completed successfully; Windows job \`164736850328\` passed exact source replay, UI JavaScript validation, main app and managed interop builds and was building the optional whisper.cpp Vulkan tool.
-- **Previous Build Examples:** run \`53197519402\`, same SHA. Main app, portable tests, CUDA manifest tests, patch-generator tests and ATL tests passed; the classic whisper.cpp Vulkan engine build was still running.
+- **Build Examples:** run `53197963510`, job `164738267531`, SHA `80787f132c4fb4b69b5b11367b77775bb1dc0e00`. Main WhisperDesktop/examples compilation, portable C++ regression tests, CUDA PE/manifest tests and patch-generator regression tests passed. ATL module tests were active at the last check.
+- **Reliability:** run `53197963517`, Windows job `164738267915`, same SHA. Cumulative patch preparation, exact branch reproduction, serializer benchmark smoke and source replay passed; DTW capture-layout tests were active at the last check. Sanitizer job `164738267751` was compiling cross-engine integration tests.
+- **Previous Reliability:** run `53197519460`, SHA `2e1e335c08c2eafe0a6bbcd5fa28a5ebccd9c152`. Sanitizer job `164736849968` completed successfully; Windows job `164736850328` passed exact source replay, UI JavaScript validation, main app and managed interop builds and was building the optional whisper.cpp Vulkan tool.
+- **Previous Build Examples:** run `53197519402`, same SHA. Main app, portable tests, CUDA manifest tests, patch-generator tests and ATL tests passed; the classic whisper.cpp Vulkan engine build was still running.
 - No final release package or interactive Windows/hardware validation is claimed.
 
 ### Remaining audit risks and product work
@@ -2614,10 +2614,10 @@ The source changes in this audit follow \`17a9dadfaee345236baeebf0d22f77fddf5125
 - The audit's remaining UX items (main workspace consolidation, high-DPI/taskbar fit, CUDA device-name picker, settings validation feedback, queue/capture/editor polish), startup residue cleanup, behavioural UI automation, and real RTX 3050 Ti inference/driver-reset testing remain pending.
 
 
-## CI progress update — code SHA \`80787f132c4fb4b69b5b11367b77775bb1dc0e00\`
+## CI progress update — code SHA `80787f132c4fb4b69b5b11367b77775bb1dc0e00`
 
-- **Build Examples run \`53197963510\`, job \`164738267531\`:** exact SHA checkout, YAML/contract checks, SDK setup, shader build, main WhisperDesktop/examples build, portable C++ regressions, CUDA PE/manifest tests, patch-generator tests and ATL tests all passed. The classic whisper.cpp Vulkan engine build was still running at this checkpoint; GGUF Vulkan and package verification had not yet been reached.
-- **Reliability run \`53197963517\`:** sanitizer job \`164738267751\` completed successfully (19 steps, including sanitized serializer, management-layer, Stage 3, cross-engine integration, GGML dequant and manifest tests). Windows job \`164738267915\` passed exact-SHA replay, clean source reproduction, DTW layout/reference tests, ATL/CComObject tests, DirectCompute shaders, transcript JavaScript validation, main app/examples compilation and managed interop; the optional whisper.cpp Vulkan tool build was still running.
+- **Build Examples run `53197963510`, job `164738267531`:** exact SHA checkout, YAML/contract checks, SDK setup, shader build, main WhisperDesktop/examples build, portable C++ regressions, CUDA PE/manifest tests, patch-generator tests and ATL tests all passed. The classic whisper.cpp Vulkan engine build was still running at this checkpoint; GGUF Vulkan and package verification had not yet been reached.
+- **Reliability run `53197963517`:** sanitizer job `164738267751` completed successfully (19 steps, including sanitized serializer, management-layer, Stage 3, cross-engine integration, GGML dequant and manifest tests). Windows job `164738267915` passed exact-SHA replay, clean source reproduction, DTW layout/reference tests, ATL/CComObject tests, DirectCompute shaders, transcript JavaScript validation, main app/examples compilation and managed interop; the optional whisper.cpp Vulkan tool build was still running.
 - No failures were reported in these latest runs. Optional engine builds and final package checks remain pending; this is not yet a release-ready milestone.
 
 
@@ -2681,45 +2681,45 @@ The source changes in this audit follow \`17a9dadfaee345236baeebf0d22f77fddf5125
 
 ## Current branch review — 2027-01-02
 
-- **Branch:** \`arena/fd66756b-whisperdesktop\`.
-- **Latest code-bearing commit:** \`c7ba6958b3d35e07bd5073cfb9cfeae3c1f26f10\`, merge of PR #5, “Contain CUDA driver probing and verify runtime identity”. It is 30 commits ahead and 0 behind the older \`d908de63\` checkpoint.
-- **Documentation-only commits after that code:** \`e7efa6d772a8abbcf2b0653b77e4ae9d1f8faf63\` and \`e533c63d6641a28b2bb939a70fe69d4bdeab0307\`. The latter is the reviewed branch tip; these commits do not change executable source.
+- **Branch:** `arena/fd66756b-whisperdesktop`.
+- **Latest code-bearing commit:** `d1724ee7182a7bf006c31aced127696124468aef`, which adds the transcription dialog's work-area clamp, pinned footer, scroll viewport, and DPI re-anchor handling. This is 10 commits ahead and 0 behind the previously verified code commit `c7ba6958`.
+- **Current reviewed branch tip:** `e0c68a94b4911274e5ba41619d9eff45a861b9ed`; the commits after `d1724ee` update project documentation/TODO only.
 
 ### Exact-code CI evidence
 
-All three workflows completed successfully on exact code commit \`c7ba6958\`:
+All three workflows completed successfully on exact code commit `c7ba6958`. They validate the CUDA containment, transactional capture, and engine build state described below, but **do not validate the later TranscribeDlg work-area fit changes in `d1724ee`**; that commit has no associated Actions runs/checks:
 
-- **Reliability #1271** — run \`53237407715\`.
-  - Windows x64 job \`164864538100\`: passed exact-SHA checkout, portable logic, serializer smoke, DTW layout/reference, ATL/CComObject tests, DirectCompute shaders, transcript-editor JavaScript (166 passed, 0 failed), WhisperDesktop/main builds, managed interop, classic Vulkan CLI, GGUF Vulkan CLI, and test artifact collection.
-  - ASan/UBSan job \`164864538331\`: passed management-layer, Stage 3, cross-engine integration, GGML dequant, engine-manifest, and portable suites.
-- **Build Examples #864** — run \`53237407549\`. Release x64 job \`164864537725\` passed main application/examples builds, portable C++ regressions, CUDA PE/manifest PowerShell tests, ATL module tests, both Vulkan engine builds, ZIP policy/content verification, and release-ready ZIP upload.
-  - Artifacts: \`WhisperDesktop-release-x64\` 39,946,537 bytes; \`WhisperDesktop-x64\` 39,796,514 bytes; \`main-x64\` 504,457 bytes.
-- **External Windows CUDA engines #14** — run \`53237407610\`.
-  - Classic whisper.cpp CUDA job \`164864537993\`: passed pinned source/toolchain checks, CUDA runtime/builder regressions, CUDA-only build, authenticated CLI smoke, and artifact upload (87,338,837 bytes; SHA-256 \`8af5757252518f261dc3d70b86d9cc6b7b8bb94f23b5af31d2f8f31b1fa2dac3\`).
-  - transcribe.cpp CUDA job \`164864538199\`: passed pinned v0.6.0 source and official bundle checks, selective extraction, runtime/NativeRoot regressions, CUDA CLI build/authentication, dependency-closure validation, and artifact upload (247,614,930 bytes; SHA-256 \`3b439a10c817a7c840d42be2ca17a47939ad1b55e1721d4ec6a43d27f0b0b790\`).
+- **Reliability #1271** — run `53237407715`.
+  - Windows x64 job `164864538100`: passed exact-SHA checkout, portable logic, serializer smoke, DTW layout/reference, ATL/CComObject tests, DirectCompute shaders, transcript-editor JavaScript (166 passed, 0 failed), WhisperDesktop/main builds, managed interop, classic Vulkan CLI, GGUF Vulkan CLI, and test artifact collection.
+  - ASan/UBSan job `164864538331`: passed management-layer, Stage 3, cross-engine integration, GGML dequant, engine-manifest, and portable suites.
+- **Build Examples #864** — run `53237407549`. Release x64 job `164864537725` passed main application/examples builds, portable C++ regressions, CUDA PE/manifest PowerShell tests, ATL module tests, both Vulkan engine builds, ZIP policy/content verification, and release-ready ZIP upload.
+  - Artifacts: `WhisperDesktop-release-x64` 39,946,537 bytes; `WhisperDesktop-x64` 39,796,514 bytes; `main-x64` 504,457 bytes.
+- **External Windows CUDA engines #14** — run `53237407610`.
+  - Classic whisper.cpp CUDA job `164864537993`: passed pinned source/toolchain checks, CUDA runtime/builder regressions, CUDA-only build, authenticated CLI smoke, and artifact upload (87,338,837 bytes; SHA-256 `8af5757252518f261dc3d70b86d9cc6b7b8bb94f23b5af31d2f8f31b1fa2dac3`).
+  - transcribe.cpp CUDA job `164864538199`: passed pinned v0.6.0 source and official bundle checks, selective extraction, runtime/NativeRoot regressions, CUDA CLI build/authentication, dependency-closure validation, and artifact upload (247,614,930 bytes; SHA-256 `3b439a10c817a7c840d42be2ca17a47939ad1b55e1721d4ec6a43d27f0b0b790`).
   - These CUDA engine artifacts are separate optional-engine outputs, not files bundled into the standard release ZIP.
 
 ### Confirmed implementation state
 
-- **E11 transactional capture:** \`CaptureDlg\` uses \`OutputTransaction\`; output is staged, append copies the existing destination, and only successful capture publishes. Cancellation/failure discards staging. The registered ATL \`testOutputTransaction\` covers append, UTF-8 BOM, empty-file BOM, cancellation cleanup, destination-created-during-capture race, replace/no-replace, and flush failure. The exact-code Build Examples ATL test step passed.
-- **CUDA crash containment (F8):** the desktop process does not call NVIDIA Driver API initialization. \`CudaDeviceProbe\` launches a short-lived internal child mode; \`probeDriver\` is only called there. The parent enforces a 30-second timeout, cancellation, kill-on-close job containment, and a bounded versioned stdout protocol before accepting device UUID/ordinal identity.
+- **E11 transactional capture:** `CaptureDlg` uses `OutputTransaction`; output is staged, append copies the existing destination, and only successful capture publishes. Cancellation/failure discards staging. The registered ATL `testOutputTransaction` covers append, UTF-8 BOM, empty-file BOM, cancellation cleanup, destination-created-during-capture race, replace/no-replace, and flush failure. The exact-code Build Examples ATL test step passed.
+- **CUDA crash containment (F8):** the desktop process does not call NVIDIA Driver API initialization. `CudaDeviceProbe` launches a short-lived internal child mode; `probeDriver` is only called there. The parent enforces a 30-second timeout, cancellation, kill-on-close job containment, and a bounded versioned stdout protocol before accepting device UUID/ordinal identity.
 - **CUDA identity and cache (F9):** driver/device identity is cached briefly against the verified runtime fingerprint and architecture requirements. Dependency hashes use stable file identity; execution reopens, revalidates and pins the exact files used for launch. ATL tests cover protocol validation, malformed/duplicate device identity, cache-key changes/expiry, and file-hash cache identity.
-- The previous assessment that E11 and job-time CUDA Driver API isolation were still missing was based on the older \`d908de63\` snapshot and is superseded by the newer code above.
+- The previous assessment that E11 and job-time CUDA Driver API isolation were still missing was based on the older `d908de63` snapshot and is superseded by the newer code above.
 
 ### Remaining work and release gate
 
 - Real Windows/RTX 3050 Ti acceptance is still pending: run both CUDA engines on the actual device, test missing/partial runtime and driver reset/TDR, and verify no silent CPU fallback.
 - The unified main workspace remains unfinished: bring model/engine selection and existing transcription settings together; keep Model Manager secondary; ensure the transcription page fits above the taskbar at 100%, 125%, and 150% DPI and on small work areas.
-- Continue reducing dialog-owned orchestration in \`TranscribeDlg\` without adding redundant host layers; preserve the existing job, output, review, cancellation and engine boundaries.
+- Continue reducing dialog-owned orchestration in `TranscribeDlg` without adding redundant host layers; preserve the existing job, output, review, cancellation and engine boundaries.
 - Remove remaining legacy CrispASR UI/routing where it conflicts with the approved three-engine product scope.
 - Build Examples #864 is a successful release ZIP, but it is **not** the final user deliverable: interactive UI and RTX hardware acceptance remain outstanding. Keep the one-final-download hold.
 
 
 ## Transcription work-area fit — implementation checkpoint (2027-01-02)
 
-- Added an initial fit pass against the nearest monitor's \`rcWork\` rectangle, which excludes the taskbar; the dialog is centered and clamped to that work area.
+- Added an initial fit pass against the nearest monitor's `rcWork` rectangle, which excludes the taskbar; the dialog is centered and clamped to that work area.
 - Added a vertical content viewport with a pinned footer, queue-list two-row minimum, scrollbar and mouse-wheel handling. Extra height reduction scrolls the content rather than pushing the bottom actions off-screen.
-- Added \`WM_DPICHANGED\` handling to discard old-DPI anchors, recapture child geometry, and refit to the new monitor work area. Minimum tracking dimensions are capped by the available work area.
-- **Scope:** this addresses the transcription dialog's taskbar fit only. The separate \`LoadModelDlg\` screen and its model-path/implementation controls have not yet been consolidated into the main workspace. Model Manager remains a separate secondary dialog.
+- Added `WM_DPICHANGED` handling to discard old-DPI anchors, recapture child geometry, and refit to the new monitor work area. Minimum tracking dimensions are capped by the available work area.
+- **Scope:** this addresses the transcription dialog's taskbar fit only. The separate `LoadModelDlg` screen and its model-path/implementation controls have not yet been consolidated into the main workspace. Model Manager remains a separate secondary dialog.
 - **Verification pending:** the GitHub connector commits have no attached Actions runs/checks, and the approved local workspace tunnel is unavailable. No Windows compile or interactive 100%/125%/150% DPI test is claimed. Treat this as source implementation in progress, not accepted UI completion.
 - **Next:** obtain CI-capable verification for the current source, test the actual resize/scroll behaviour on Windows at the requested DPI settings, then integrate model selection into the same main workspace while keeping Model Manager secondary.
