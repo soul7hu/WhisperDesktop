@@ -44,14 +44,17 @@ namespace WhisperDesktop::WindowsFileHash
 		LARGE_INTEGER changeTime{};
 		bool valid = false;
 
-		bool operator==( const FileIdentity& other ) const noexcept
+		bool sameStableIdentity( const FileIdentity& other ) const noexcept
 		{
 			return valid && other.valid && volumeSerialNumber == other.volumeSerialNumber &&
 				fileIndexHigh == other.fileIndexHigh && fileIndexLow == other.fileIndexLow &&
 				fileSizeHigh == other.fileSizeHigh && fileSizeLow == other.fileSizeLow &&
 				attributes == other.attributes && creationTime.QuadPart == other.creationTime.QuadPart &&
-				lastWriteTime.QuadPart == other.lastWriteTime.QuadPart &&
-				changeTime.QuadPart == other.changeTime.QuadPart;
+				lastWriteTime.QuadPart == other.lastWriteTime.QuadPart;
+		}
+		bool operator==( const FileIdentity& other ) const noexcept
+		{
+			return sameStableIdentity( other ) && changeTime.QuadPart == other.changeTime.QuadPart;
 		}
 	};
 

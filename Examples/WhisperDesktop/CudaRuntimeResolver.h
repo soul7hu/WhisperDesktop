@@ -1875,10 +1875,16 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 				HRESULT openHr = WindowsFileHash::openRegularFileForRead( runtime.resolvedFiles[i], file.value );
 				if( FAILED( openHr ) ) return openHr;
 				WindowsFileHash::FileIdentity identity;
+				const auto& expectedIdentity = runtime.resolvedFileIdentities[i];
 				if( !WindowsFileHash::getFileIdentity( file.value, identity ) ||
-					!( identity == runtime.resolvedFileIdentities[i] ) )
+					!identity.sameStableIdentity( expectedIdentity ) )
 					return HRESULT_FROM_WIN32( ERROR_FILE_INVALID );
-				if( identity.changeTime.QuadPart == 0 )
+				// ChangeTime is useful when stable, but some filesystems/drivers
+				// report it inconsistently across handles. If it differs, retain
+				// the stable file-ID/size/time checks and prove content identity
+				// with SHA-256 rather than rejecting or trusting the cache.
+				if( identity.changeTime.QuadPart == 0 || expectedIdentity.changeTime.QuadPart == 0 ||
+					identity.changeTime.QuadPart != expectedIdentity.changeTime.QuadPart )
 				{
 					std::string currentHash;
 					const HRESULT hashHr = WindowsFileHash::sha256FileHandle( file.value, currentHash );
@@ -1952,21 +1958,29 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 					canonicalSource.substr( canonicalSource.find_last_of( L"\\/" ) + 1 ) );
 				const bool sourceReadOnly =
 					( runtime.resolvedFileIdentities[expectedIndex].attributes & FILE_ATTRIBUTE_READONLY ) != 0;
-				if( sourceReadOnly || !CreateHardLinkW( stagedFile.c_str(), canonicalSource.c_str(), nullptr ) )
+				const bool linked = !sourceReadOnly &&
+					CreateHardLinkW( stagedFile.c_str(), canonicalSource.c_str(), nullptr ) != FALSE;
+				if( !linked )
 				{
 					if( !CopyFileW( canonicalSource.c_str(), stagedFile.c_str(), FALSE ) )
 						return HRESULT_FROM_WIN32( GetLastError() );
 					if( !SetFileAttributesW( stagedFile.c_str(), FILE_ATTRIBUTE_NORMAL ) )
 						return HRESULT_FROM_WIN32( GetLastError() );
-					ScopedHandle copied;
-					HRESULT copiedHr = WindowsFileHash::openRegularFileForRead( stagedFile, copied.value );
-					if( FAILED( copiedHr ) ) return copiedHr;
-					std::string copiedHash;
-					copiedHr = WindowsFileHash::sha256FileHandle( copied.value, copiedHash );
-					if( FAILED( copiedHr ) || copiedHash != runtime.resolvedFileHashes[expectedIndex] )
-						return FAILED( copiedHr ) ? copiedHr : HRESULT_FROM_WIN32( ERROR_CRC );
-					pinnedFiles.push_back( copied.value );
-					copied.release();
+				}
+				// Verify the actual staged path in both cases. This closes the race
+				// where the source path is replaced after the original handle was
+				// pinned but before CreateHardLinkW resolves that path.
+				ScopedHandle staged;
+				HRESULT stagedHr = WindowsFileHash::openRegularFileForRead( stagedFile, staged.value );
+				if( FAILED( stagedHr ) ) return stagedHr;
+				std::string stagedHash;
+				stagedHr = WindowsFileHash::sha256FileHandle( staged.value, stagedHash );
+				if( FAILED( stagedHr ) || stagedHash != runtime.resolvedFileHashes[expectedIndex] )
+					return FAILED( stagedHr ) ? stagedHr : HRESULT_FROM_WIN32( ERROR_CRC );
+				if( !linked )
+				{
+					pinnedFiles.push_back( staged.value );
+					staged.release();
 				}
 			}
 			for( const auto& entry : stageBySourceDirectory )

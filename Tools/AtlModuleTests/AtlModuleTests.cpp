@@ -1967,6 +1967,18 @@ void testWavChunk( const TempDirectory& temp )
 		CudaRuntimeResolver::closePinnedFiles( stagedPinnedFiles );
 		CudaRuntimeResolver::cleanupSelectiveDependencies( stagedDirectories );
 		CHECK( PathFileExistsW( stageSource.c_str() ) );
+
+		// A differing ChangeTime alone must trigger content verification, not
+		// an automatic rejection or a cache hit.
+		CudaRuntimeResolver::Result changedChangeTime = stageRuntime;
+		changedChangeTime.resolvedFileIdentities[0].changeTime.QuadPart += 1;
+		std::wstring changeTimeStagePath;
+		std::vector<std::wstring> changeTimeStageDirectories;
+		std::vector<HANDLE> changeTimePinnedFiles;
+		CHECK( SUCCEEDED( CudaRuntimeResolver::stageSelectiveDependencies(
+			changedChangeTime, changeTimeStagePath, changeTimeStageDirectories, changeTimePinnedFiles ) ) );
+		CudaRuntimeResolver::closePinnedFiles( changeTimePinnedFiles );
+		CudaRuntimeResolver::cleanupSelectiveDependencies( changeTimeStageDirectories );
 		Sleep( 20 );
 		CHECK( writeFile( stageSource, "changed runtime" ) );
 		std::wstring staleStagePath;
