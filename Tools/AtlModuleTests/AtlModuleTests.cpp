@@ -1924,15 +1924,15 @@ void testWavChunk( const TempDirectory& temp )
 					bool stagedFileExists = false;
 					if( concurrentDirectories.size() == 1 )
 						stagedFileExists = PathFileExistsW(
-							( concurrentDirectories[0] + L"\\\\cudart64_12.dll" ).c_str() ) != FALSE;
+							( concurrentDirectories[0] + L"\\cudart64_12.dll" ).c_str() ) != FALSE;
 					if( FAILED( hr ) || concurrentPath.empty() || concurrentDirectories.size() != 1 ||
 						!stagedFileExists )
 					{
 						if( FAILED( hr ) )
 						{
 							unsigned long expected = 0;
-						firstStageFailureHr.compare_exchange_strong( expected,
-							static_cast<unsigned long>( hr ), std::memory_order_relaxed );
+							firstStageFailureHr.compare_exchange_strong( expected,
+								static_cast<unsigned long>( hr ), std::memory_order_relaxed );
 						}
 						concurrentFailures.fetch_add( 1, std::memory_order_relaxed );
 					}
@@ -1961,7 +1961,7 @@ void testWavChunk( const TempDirectory& temp )
 				static_cast<unsigned long>( stageHr ), HRESULT_CODE( stageHr ) );
 		CHECK( SUCCEEDED( stageHr ) );
 		CHECK( !stagedPath.empty() && stagedPath.find( L".whisperdesktop-runtime-stage" ) != std::wstring::npos );
-			CHECK( stagedPath != stageSourceRoot ); // expose only the dedicated staging subdirectory, not the source directory itself
+		CHECK( stagedPath != stageSourceRoot ); // expose only the dedicated staging subdirectory, not the source directory itself
 		CHECK( stagedDirectories.size() == 1 );
 		CHECK( PathFileExistsW( ( stagedDirectories[0] + L"\\cudart64_12.dll" ).c_str() ) );
 		CudaRuntimeResolver::closePinnedFiles( stagedPinnedFiles );
