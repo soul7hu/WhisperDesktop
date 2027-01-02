@@ -242,21 +242,25 @@ namespace WhisperDesktop::CudaDeviceProbe
 			totalBytes += line.size();
 		}
 		const auto header = splitTabs( lines.front() );
-		if( header.size() == 3 && header[0] == protocolHeader && header[1] == "ERROR" )
+		// protocolHeader includes the version field, so splitting the line on
+		// tabs yields two protocol fields before the status field.
+		if( header.size() == 4 && header[0] == "WHISPERDESKTOP-CUDA-PROBE" &&
+			header[1] == "1" && header[2] == "ERROR" )
 		{
 			std::string message;
-			if( !hexDecode( header[2], message ) || !fromUtf8( message, reason ) || reason.empty() )
+			if( !hexDecode( header[3], message ) || !fromUtf8( message, reason ) || reason.empty() )
 				reason = L"The isolated CUDA driver probe reported an invalid error response.";
 			return false;
 		}
-		if( header.size() != 4 || header[0] != protocolHeader || header[1] != "OK" )
+		if( header.size() != 5 || header[0] != "WHISPERDESKTOP-CUDA-PROBE" ||
+			header[1] != "1" || header[2] != "OK" )
 		{
 			reason = L"The isolated CUDA driver probe returned an unknown protocol header.";
 			return false;
 		}
 		int driverVersion = 0, deviceCount = 0;
-		if( !parseInteger( header[2], driverVersion ) || driverVersion <= 0 ||
-			!parseInteger( header[3], deviceCount ) || deviceCount <= 0 ||
+		if( !parseInteger( header[3], driverVersion ) || driverVersion <= 0 ||
+			!parseInteger( header[4], deviceCount ) || deviceCount <= 0 ||
 			static_cast<std::size_t>( deviceCount ) > maximumDevices ||
 			lines.size() != static_cast<std::size_t>( deviceCount ) + 1 )
 		{
