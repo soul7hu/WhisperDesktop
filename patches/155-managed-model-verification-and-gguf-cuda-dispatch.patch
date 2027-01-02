@@ -1,6 +1,0 @@
-diff --git a/Examples/WhisperDesktop/WindowsFileHash.h b/Examples/WhisperDesktop/WindowsFileHash.h
-diff --git a/Examples/WhisperDesktop/WindowsModelDownloader.h b/Examples/WhisperDesktop/WindowsModelDownloader.h
-diff --git a/Examples/WhisperDesktop/WindowsModelImporter.h b/Examples/WhisperDesktop/WindowsModelImporter.h
-diff --git a/Examples/WhisperDesktop/ModelCatalogue.h b/Examples/WhisperDesktop/ModelCatalogue.h
-diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp
-diff --git a/Tools/AtlModuleTests/AtlModuleTests.cpp b/Tools/AtlModuleTests/AtlModuleTests.cpp
