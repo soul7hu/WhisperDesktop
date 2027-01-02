@@ -7,6 +7,7 @@
 #include <atlbase.h>
 #include <atlfile.h>
 #include <cstdint>
+#include <atomic>
 #include <functional>
 #include <string>
 
@@ -25,6 +26,7 @@ namespace WhisperDesktop
 			std::function<HRESULT( const std::wstring&, CComPtr<Whisper::iAudioReader>& )> openAudioFile;
 			std::function<HRESULT( const std::wstring&, CComPtr<Whisper::iAudioBuffer>& )> loadAudioFile;
 			std::function<bool()> cancellationRequested;
+			const std::atomic<bool>* cancellationFlag = nullptr;
 			std::function<void( CAtlFile& )> setTranscriptFile;
 			std::function<void( std::uint64_t )> setProgressTicks;
 			EngineJobRuntimeProbe::Services runtimeProbe;
@@ -99,7 +101,7 @@ namespace WhisperDesktop
 			if( EngineJobRuntimeProbe::requestsExternalEngine( configuration ) )
 			{
 			runtimeServices = EngineJobRuntimeProbe::makeWindowsServices( configuration.cudaRuntimeRoot,
-					configuration.classicCudaEngineRoot, configuration.ggufCudaEngineRoot );
+					configuration.classicCudaEngineRoot, configuration.ggufCudaEngineRoot, services.cancellationFlag );
 				if( services.runtimeProbe.inspectModelFormat )
 					runtimeServices.inspectModelFormat = services.runtimeProbe.inspectModelFormat;
 				if( services.runtimeProbe.findEngine )
@@ -109,6 +111,11 @@ namespace WhisperDesktop
 				configuration, durationKnown, prepared.durationTicks, runtimeServices );
 			prepared.runtimeFacts = runtimeProbe.facts;
 			prepared.vulkanSkipReason = runtimeProbe.vulkanSkipReason;
+			if( services.cancellationRequested() )
+			{
+				prepared.cancelled = true;
+				return S_OK;
+			}
 			return S_OK;
 		}
 

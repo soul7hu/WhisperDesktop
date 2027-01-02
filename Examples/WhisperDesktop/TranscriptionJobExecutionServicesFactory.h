@@ -31,6 +31,7 @@ namespace WhisperDesktop
 			{
 				return jobServices.cancellationRequested();
 			};
+			services.cancellationFlag = &jobServices.cancellationFlag();
 			services.setTranscriptFile = [&jobServices]( CAtlFile& file )
 			{
 				jobServices.setTranscriptFile( file );

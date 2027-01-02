@@ -16,6 +16,7 @@
 
 #include "../../Whisper/API/iContext.h"
 #include "CudaRuntimeResolver.h"
+#include "CudaDeviceProbe.h"
 #include "VulkanOutputCoordinator.h"
 #include "TranscribeCudaEngine.h"
 #include "TranscribeCudaChunkRunner.h"
@@ -194,7 +195,17 @@ namespace WhisperDesktop::TranscribeCudaExecutionHost
 		result = Result{};
 		result.mediaDuration = request.durationTicks;
 		std::vector<std::wstring> stagedDirectories;
-		struct StageCleanup { std::vector<std::wstring>& value; ~StageCleanup() { CudaRuntimeResolver::cleanupSelectiveDependencies( value ); } } cleanup{ stagedDirectories };
+		std::vector<HANDLE> pinnedFiles;
+		struct StageCleanup
+		{
+			std::vector<std::wstring>& directories;
+			std::vector<HANDLE>& files;
+			~StageCleanup()
+			{
+				CudaRuntimeResolver::closePinnedFiles( files );
+				CudaRuntimeResolver::cleanupSelectiveDependencies( directories );
+			}
+		} cleanup{ stagedDirectories, pinnedFiles };
 		try
 		{
 			if( cancellation.requested() ) return cancelled( result );
@@ -219,11 +230,14 @@ namespace WhisperDesktop::TranscribeCudaExecutionHost
 				HRESULT hr = S_OK;
 			CudaRuntimeResolver::Result runtime;
 			if( !CudaRuntimeResolver::scan( executablePath, request.cudaRuntimeRoot,
-				CudaRuntimeResolver::parentDirectory( executablePath ), true, runtime,
-				CudaRuntimeResolver::transcribeCppBuildSpec() ) )
+				CudaRuntimeResolver::parentDirectory( executablePath ), runtime,
+				CudaRuntimeResolver::transcribeCppBuildSpec(), cancellation.nativeFlag() ) )
 				return unsupported( result, runtime.reason );
+			std::wstring driverProbeReason;
+			if( !CudaDeviceProbe::probe( runtime, appDirectory, cancellation.nativeFlag(), driverProbeReason ) )
+				return cancellation.requested() ? cancelled( result ) : unsupported( result, driverProbeReason );
 			std::wstring dllSearchPath;
-			hr = CudaRuntimeResolver::stageSelectiveDependencies( runtime, dllSearchPath, stagedDirectories );
+			hr = CudaRuntimeResolver::stageSelectiveDependencies( runtime, dllSearchPath, stagedDirectories, pinnedFiles );
 			if( FAILED( hr ) ) return unsupported( result, L"The GGUF CUDA runtime dependencies could not be staged as an exact hard-link allowlist." );
 			std::wstring executableArgument;
 			if( !WindowsShortPath::toShortAnsiPath( executablePath, executableArgument ) )

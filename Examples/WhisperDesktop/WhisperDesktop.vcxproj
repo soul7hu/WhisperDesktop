@@ -142,6 +142,7 @@
     <ClInclude Include="VulkanChunkRunner.h" />
     <ClInclude Include="VulkanEngineProcess.h" />
     <ClInclude Include="CudaRuntimeResolver.h" />
+    <ClInclude Include="CudaDeviceProbe.h" />
     <ClInclude Include="WavePcm.h" />
     <ClInclude Include="EngineAudioInputHost.h" />
     <ClInclude Include="EngineAudioPreparation.h" />
