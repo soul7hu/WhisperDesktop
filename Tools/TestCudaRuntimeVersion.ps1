@@ -484,6 +484,8 @@ $processRunnerPath = Join-Path $PSScriptRoot '..\Examples\WhisperDesktop\Externa
 $processRunnerText = Get-Content -LiteralPath $processRunnerPath -Raw
 $entryPath = Join-Path $PSScriptRoot '..\Examples\WhisperDesktop\WhisperDesktop.cpp'
 $entryText = Get-Content -LiteralPath $entryPath -Raw
+$classicHostText = Get-Content -LiteralPath $classicHostPath -Raw
+$ggufHostText = Get-Content -LiteralPath $ggufHostPath -Raw
 $atlTestsPath = Join-Path $PSScriptRoot 'AtlModuleTests\AtlModuleTests.cpp'
 $atlTestsText = Get-Content -LiteralPath $atlTestsPath -Raw
 foreach ($requiredText in @(
@@ -497,9 +499,18 @@ foreach ($requiredText in @(
         throw "The isolated CUDA driver probe is missing its bounded child-process protocol: $requiredText"
     }
 }
-if (($runtimeProbeText + $executionHostText + (Get-Content -LiteralPath $classicHostPath -Raw) +
-        (Get-Content -LiteralPath $ggufHostPath -Raw) + $dialogText) -match 'CudaRuntimeResolver::probeDriver\s*\(') {
+if (($runtimeProbeText + $executionHostText + $classicHostText + $ggufHostText + $dialogText) -match 'CudaRuntimeResolver::probeDriver\s*\(') {
     throw 'The desktop/job preparation path must not call the CUDA Driver API directly; only the isolated probe child may do so.'
+}
+foreach ($hostText in @($classicHostText, $ggufHostText, $dialogText)) {
+    if ($hostText -notmatch 'CudaDeviceProbe::probe') {
+        throw 'Each CUDA execution/readiness path must use the isolated driver probe.'
+    }
+}
+foreach ($hostText in @($classicHostText, $ggufHostText)) {
+    if ($hostText -notmatch 'closePinnedFiles') {
+        throw 'CUDA execution must retain verified runtime file handles until the engine process exits.'
+    }
 }
 foreach ($requiredText in @('sha256FileCached', 'resolvedFileIdentities', 'applyDriverIdentity', 'closePinnedFiles')) {
     if ($resolverText -notmatch [regex]::Escape($requiredText)) {
