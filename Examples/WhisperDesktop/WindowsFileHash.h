@@ -94,10 +94,9 @@ namespace WhisperDesktop::WindowsFileHash
 	{
 		file = INVALID_HANDLE_VALUE;
 		if( path.empty() ) return E_INVALIDARG;
-		// Keep writes denied while allowing a verified source to be hard-linked
-		// into its private runtime staging directory. The open handle pins the
-		// file object; the staged link remains bound to the validated identity.
-		file = CreateFileW( path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+		// Deny both writes and deletion while the file identity is pinned.
+		// Runtime staging verifies its private copy if a hard link is unavailable.
+		file = CreateFileW( path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
 			OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr );
 		if( file == INVALID_HANDLE_VALUE )
 			return HRESULT_FROM_WIN32( GetLastError() );
