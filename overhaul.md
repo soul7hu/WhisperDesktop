@@ -2682,11 +2682,12 @@ The source changes in this audit follow `17a9dadfaee345236baeebf0d22f77fddf5125d
 ## Current branch review — 2027-01-02
 
 - **Branch:** `arena/fd66756b-whisperdesktop`.
-- **Latest code-bearing commit and current branch tip:** `a56e26ea17224053ce5066d0d71679267b01e220`. It adds the transcription dialog's work-area clamp, pinned footer, scroll viewport, mouse-wheel/scrollbar handling, and DPI re-anchor handling. It is 14 commits ahead and 0 behind the previously verified code commit `c7ba6958`.
+- **Latest code-bearing commit:** `a56e26ea17224053ce5066d0d71679267b01e220`. It adds the transcription dialog's work-area clamp, pinned footer, scroll viewport, mouse-wheel/scrollbar handling, and DPI re-anchor handling. It is 14 commits ahead and 0 behind the previously verified code commit `c7ba6958`.
+- **Current branch tip:** `f7c164b6037ba6cdec2c5b07edce02de2cbd6183` (documentation-only after `a56e26e`).
 
 ### Exact-code CI evidence
 
-All three workflows completed successfully on exact code commit `c7ba6958`. They validate the CUDA containment, transactional capture, and engine build state described below, but **do not validate the later TranscribeDlg work-area fit changes in `a56e26e`**; the current commit has no associated Actions runs/checks (combined status: undefined):
+All three workflows completed successfully on exact code commit `c7ba6958`. They validate the CUDA containment, transactional capture, and engine build state described below, but **do not validate the later TranscribeDlg work-area fit changes in `a56e26e`**; the current commit has no associated Actions runs/checks. The workflow defines `workflow_dispatch`, but the available GitHub connection exposes no dispatch action; the local workspace tunnel is also unavailable, so no Windows build could be run here:
 
 - **Reliability #1271** — run `53237407715`.
   - Windows x64 job `164864538100`: passed exact-SHA checkout, portable logic, serializer smoke, DTW layout/reference, ATL/CComObject tests, DirectCompute shaders, transcript-editor JavaScript (166 passed, 0 failed), WhisperDesktop/main builds, managed interop, classic Vulkan CLI, GGUF Vulkan CLI, and test artifact collection.
