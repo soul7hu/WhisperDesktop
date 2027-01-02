@@ -29,6 +29,7 @@
 #include "CudaDeviceProbe.h"
 #include "EngineJobObserver.h"
 #include "TranscriptionJobObserver.h"
+#include <algorithm>
 #include <functional>
 #include <set>
 #include <string>
