@@ -756,6 +756,11 @@ LRESULT TranscribeDlg::onSize( UINT message, WPARAM wParam, LPARAM lParam, BOOL&
 {
 	if( message == WM_DPICHANGED )
 	{
+		// The OS has already applied the new DPI to the dialog and its children.
+		// Discard the old-DPI anchor snapshot before applying the suggested rect.
+		resizeAnchors_.clear();
+		resizeScrollOffset_ = 0;
+		resizeScrollMax_ = 0;
 		const RECT* suggested = reinterpret_cast<const RECT*>( lParam );
 		if( suggested != nullptr )
 			::SetWindowPos( m_hWnd, nullptr, suggested->left, suggested->top,
@@ -779,8 +784,16 @@ LRESULT TranscribeDlg::onSize( UINT message, WPARAM wParam, LPARAM lParam, BOOL&
 		{
 		case SB_LINEUP: next -= line; break;
 		case SB_LINEDOWN: next += line; break;
-		case SB_PAGEUP: next -= std::max( 1, resizeBaseClientHeight_ / 2 ); break;
-		case SB_PAGEDOWN: next += std::max( 1, resizeBaseClientHeight_ / 2 ); break;
+		case SB_PAGEUP:
+		case SB_PAGEDOWN:
+		{
+			RECT client{};
+			const int page = ::GetClientRect( m_hWnd, &client )
+				? std::max( 1, ( client.bottom - client.top ) / 2 )
+				: std::max( 1, resizeBaseClientHeight_ / 2 );
+			next += LOWORD( wParam ) == SB_PAGEUP ? -page : page;
+			break;
+		}
 		case SB_THUMBPOSITION:
 		case SB_THUMBTRACK: next = info.nTrackPos; break;
 		case SB_TOP: next = 0; break;
