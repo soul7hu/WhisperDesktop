@@ -17,6 +17,7 @@
    - [ ] Verify the committed work-area fit, pinned footer, and scroll viewport on Windows at 100%, 125%, and 150% DPI, including small work areas; compile/interactive validation is still pending.
    - [ ] Integrate model path and implementation selection from LoadModelDlg into this same workspace, remove the separate initial model screen, and keep Model Manager as a secondary action.
    - [ ] Embed the existing model-loading dialog as a child panel, reuse its worker/cancellation path, use the main workspace's engine selector as the single source of truth, and wait for worker completion before destroying the panel.
+   - [ ] Keep parent resize anchoring to direct child windows so the embedded panel's internal controls retain their own layout.
 
 4. **Engine scope**
    - Keep exactly the three approved engine families: Built-in Whisper, whisper.cpp Vulkan, and transcribe.cpp Vulkan.
