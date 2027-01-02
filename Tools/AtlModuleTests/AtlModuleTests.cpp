@@ -213,7 +213,7 @@ namespace
 
 
 static int failures = 0;
-#define CHECK( expression ) do { if( !( expression ) ) { std::printf( "FAIL line %d: %s\n", __LINE__, #expression ); ++failures; } } while( 0 )
+#define CHECK( expression ) do { if( !( expression ) ) { std::fprintf( stderr, "FAIL line %d: %s\n", __LINE__, #expression ); std::fflush( stderr ); ++failures; } } while( 0 )
 
 namespace
 {
@@ -6335,6 +6335,6 @@ int main( int argc, char** argv )
 	if( failures == 0 )
 		std::puts( "ATL module and Stage 3 Windows file/journal tests passed." );
 	else
-		std::printf( "%d Windows test assertion(s) failed.\n", failures );
+		std::fprintf( stderr, "%d Windows test assertion(s) failed.\n", failures );
 	return failures == 0 ? 0 : 1;
 }
