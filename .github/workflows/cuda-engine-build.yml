@@ -3,7 +3,7 @@ name: External Windows CUDA engines
 on:
   workflow_dispatch:
   push:
-    branches: [ test/reliability-patches ]
+    branches: [ arena/** ]
     paths:
       - '.github/workflows/cuda-engine-build.yml'
       - 'scripts/build-whisper-cuda-cli.ps1'

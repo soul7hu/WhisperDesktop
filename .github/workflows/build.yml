@@ -2,7 +2,7 @@ name: Build Examples
 
 on:
   push:
-    branches: [ master, test/reliability-patches, arena/** ]
+    branches: [ master, arena/** ]
     paths-ignore:
       - '**.md'
   workflow_dispatch:
