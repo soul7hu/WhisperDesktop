@@ -79,6 +79,9 @@ public:
 		MESSAGE_HANDLER( WM_DROPFILES, onDropFiles )
 		MESSAGE_HANDLER( WM_DESTROY, onDeviceProbeDestroy )
 		MESSAGE_HANDLER( WM_SIZE, onSize )
+		MESSAGE_HANDLER( WM_VSCROLL, onSize )
+		MESSAGE_HANDLER( WM_MOUSEWHEEL, onSize )
+		MESSAGE_HANDLER( WM_DPICHANGED, onSize )
 		MESSAGE_HANDLER( WM_GETMINMAXINFO, onGetMinMaxInfo )
 		MSG_WM_CLOSE( onWmClose )
 	END_MSG_MAP()
@@ -278,6 +281,7 @@ private:
 		bool anchorRight = false;
 		bool growBottom = false;
 		bool anchorBottom = false;
+		bool fixedFooter = false;
 		int minHeight = 0;	// floor height for growBottom elements (0 = half the captured height)
 	};
 	std::vector<ResizeAnchor> resizeAnchors_;
@@ -286,6 +290,9 @@ private:
 	int resizeMinWindowWidth_ = 0;
 	int resizeMinWindowHeight_ = 0;
 	int resizeShrinkCapacity_ = 0;	// audit2 H5: max vertical shrink before anchored bottom controls collide
+	int resizeScrollOffset_ = 0;
+	int resizeScrollMax_ = 0;
+	bool resizeScrollBarVisible_ = false;
 	void captureResizeLayout();
 	LRESULT onSize( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	LRESULT onGetMinMaxInfo( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
