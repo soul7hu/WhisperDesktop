@@ -97,8 +97,8 @@ static void fitDialogToWorkArea( HWND hwnd ) noexcept
 	const int workHeight = info.rcWork.bottom - info.rcWork.top;
 	const int marginX = std::max( 8, ::GetSystemMetrics( SM_CXFRAME ) );
 	const int marginY = std::max( 8, ::GetSystemMetrics( SM_CYFRAME ) );
-	const int width = std::min( window.right - window.left, std::max( 1, workWidth - marginX * 2 ) );
-	const int height = std::min( window.bottom - window.top, std::max( 1, workHeight - marginY * 2 ) );
+	const int width = std::min( static_cast<int>( window.right - window.left ), std::max( 1, workWidth - marginX * 2 ) );
+	const int height = std::min( static_cast<int>( window.bottom - window.top ), std::max( 1, workHeight - marginY * 2 ) );
 	const int x = info.rcWork.left + ( workWidth - width ) / 2;
 	const int y = info.rcWork.top + ( workHeight - height ) / 2;
 	if( window.left != x || window.top != y ||
@@ -803,7 +803,7 @@ LRESULT TranscribeDlg::onSize( UINT message, WPARAM wParam, LPARAM lParam, BOOL&
 		{
 			RECT client{};
 			const int page = ::GetClientRect( m_hWnd, &client )
-				? std::max( 1, ( client.bottom - client.top ) / 2 )
+				? std::max( 1, static_cast<int>( ( client.bottom - client.top ) / 2 ) )
 				: std::max( 1, resizeBaseClientHeight_ / 2 );
 			next += LOWORD( wParam ) == SB_PAGEUP ? -page : page;
 			break;
@@ -834,7 +834,7 @@ LRESULT TranscribeDlg::onSize( UINT message, WPARAM wParam, LPARAM lParam, BOOL&
 		{
 			RECT client{};
 			if( ::GetClientRect( m_hWnd, &client ) )
-				step = std::max( 1, ( client.bottom - client.top ) * 9 / 10 );
+				step = std::max( 1, static_cast<int>( ( client.bottom - client.top ) * 9 / 10 ) );
 		}
 		else
 			step *= static_cast<int>( std::min<UINT>( lines, 20u ) );
@@ -897,10 +897,10 @@ LRESULT TranscribeDlg::onSize( UINT message, WPARAM wParam, LPARAM lParam, BOOL&
 		{
 			rect.top += dy;
 			rect.bottom += dy;
-			footerTop = std::min( footerTop, rect.top );
+			footerTop = std::min( footerTop, static_cast<int>( rect.top ) );
 		}
 		else
-			contentBottom = std::max( contentBottom, rect.bottom );
+			contentBottom = std::max( contentBottom, static_cast<int>( rect.bottom ) );
 		if( rect.right - rect.left < 8 )
 			rect.right = rect.left + 8;
 		if( rect.bottom - rect.top < 8 )
@@ -957,8 +957,8 @@ LRESULT TranscribeDlg::onGetMinMaxInfo( UINT, WPARAM, LPARAM lParam, BOOL& )
 		MONITORINFO info{ sizeof( info ) };
 		if( monitor != nullptr && ::GetMonitorInfoW( monitor, &info ) )
 		{
-			minWidth = std::min( minWidth, std::max( 1, info.rcWork.right - info.rcWork.left - 16 ) );
-			minHeight = std::min( minHeight, std::max( 1, info.rcWork.bottom - info.rcWork.top - 16 ) );
+			minWidth = std::min( minWidth, std::max( 1, static_cast<int>( info.rcWork.right - info.rcWork.left - 16 ) ) );
+			minHeight = std::min( minHeight, std::max( 1, static_cast<int>( info.rcWork.bottom - info.rcWork.top - 16 ) ) );
 		}
 		minMax->ptMinTrackSize.x = minWidth;
 		minMax->ptMinTrackSize.y = minHeight;
