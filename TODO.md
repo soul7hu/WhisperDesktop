@@ -14,7 +14,8 @@
 3. **Unified transcription workspace**
    - Bring model and engine selection together with the existing transcription settings in the main workspace.
    - Keep Model Manager as a secondary action.
-   - Make the page fit above the taskbar at 100%, 125%, and 150% DPI, including small work areas.
+   - [ ] Verify the committed work-area fit, pinned footer, and scroll viewport on Windows at 100%, 125%, and 150% DPI, including small work areas; compile/interactive validation is still pending.
+   - [ ] Integrate model path and implementation selection from LoadModelDlg into this same workspace, remove the separate initial model screen, and keep Model Manager as a secondary action.
 
 4. **Engine scope**
    - Keep exactly the three approved engine families: Built-in Whisper, whisper.cpp Vulkan, and transcribe.cpp Vulkan.
