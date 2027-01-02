@@ -49,7 +49,7 @@ public:
 		ON_BUTTON_CLICK( IDC_CONSOLE, cbConsole.click )
 		ON_BUTTON_CLICK( IDCANCEL, onClose )
 		COMMAND_ID_HANDLER( IDOK, onIgnoreDefaultButton )
-		ON_BUTTON_CLICK( IDC_BACK, onBack )
+		ON_BUTTON_CLICK( IDC_BACK, onChooseModel )
 		ON_BUTTON_CLICK( IDC_USE_INPUT_FOLDER, onInputFolderCheck )
 		ON_BUTTON_CLICK( IDC_BROWSE_MEDIA, onBrowseMedia )
 		ON_BUTTON_CLICK( IDC_BROWSE_RESULT, onBrowseOutput )
@@ -181,11 +181,7 @@ private:
 	{
 		return 0;
 	}
-	void onBack()
-	{
-		queueController_.cancelPending();
-		ATLVERIFY( EndDialog( IDC_BACK ) );
-	}
+	void onChooseModel();
 
 	void printModelDescription();
 	// Selector indices: 0 Built-in, 1 Auto Vulkan, 2 Vulkan (auto by model),

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "TranscribeDlg.h"
+#include "LoadModelDlg.h"
 #include "AudioReviewDlg.h"
 #include "Win11Chrome.h"
 #include "QueueDropPolicy.h"
@@ -739,6 +740,35 @@ LRESULT TranscribeDlg::onGetMinMaxInfo( UINT, WPARAM, LPARAM lParam, BOOL& )
 		minMax->ptMinTrackSize.y = resizeMinWindowHeight_ * 3 / 4;
 	}
 	return 0;
+}
+
+void TranscribeDlg::onChooseModel()
+{
+	if( transcribeArgs.visualState.load( std::memory_order_acquire ) != eVisualState::Idle )
+		return;
+	LoadModelDlg modelDialog{ appState };
+	const HRESULT result = modelDialog.show( m_hWnd );
+	if( FAILED( result ) )
+	{
+		transcribeError( L"Could not open the model selection window.", result );
+		return;
+	}
+	if( result == SCREEN_CAPTURE )
+	{
+		EndDialog( IDC_CAPTURE );
+		return;
+	}
+	if( result != SCREEN_TRANSCRIBE )
+		return; // The user cancelled model selection.
+
+	const std::uint32_t savedChoice = appState.dwordLoad( regValEngineChoice, 0xFFFFFFFFu );
+	if( WhisperDesktop::isWhisperEngineChoiceValue( savedChoice ) ||
+		savedChoice == static_cast<std::uint32_t>( WhisperDesktop::EngineChoice::CrispAsr ) )
+		engineSelector.SetCurSel( engineChoiceSelectionIndex(
+			static_cast<WhisperDesktop::EngineChoice>( savedChoice ) ) );
+	updateEngineSelectionControls();
+	updateEngineReadiness( true );
+	refreshQueueList();
 }
 
 void TranscribeDlg::printModelDescription()
@@ -1850,7 +1880,7 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 			status = L"Ready: CrispASR executable found. Model, backend and GPU/runtime support are checked by CrispASR when launched.";
 	}
 	else if( plan.fallback == WhisperDesktop::EngineFallback::MissingModel )
-		status = L"Not ready: no Whisper model is loaded. Press Back to load one.";
+		status = L"Not ready: no Whisper model is loaded. Choose Model to load one.";
 	else if( choice == WhisperDesktop::EngineChoice::BuiltinWhisper )
 	{
 		const bool directComputeConfirmed =

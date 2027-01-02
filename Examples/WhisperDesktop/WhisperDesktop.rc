@@ -131,7 +131,7 @@ BEGIN
     PUSHBUTTON      "&Start Queue",IDC_QUEUE_START,110,498,82,18
     PUSHBUTTON      "Cancel Selecte&d",IDC_QUEUE_CANCEL,198,498,100,18,WS_DISABLED
     LTEXT           "Jobs run one at a time. Drop supported audio files onto this list to add one job per file.",IDC_STATIC,14,521,442,10
-    PUSHBUTTON      "&Back",IDC_BACK,7,559,50,16
+    PUSHBUTTON      "Choose &Model...",IDC_BACK,7,559,86,16
     PUSHBUTTON      "&Audio Capture",IDC_CAPTURE,198,559,72,16
     PUSHBUTTON      "&Close",IDCANCEL,408,559,55,16
 END

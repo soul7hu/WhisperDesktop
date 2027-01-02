@@ -137,7 +137,8 @@ int __stdcall wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpC
 
 	appState.findModelSource();
 
-	hr = SCREEN_MODEL;
+	// Open the transcription workspace first; model selection is available from within it.
+	hr = SCREEN_TRANSCRIBE;
 	while( true )
 	{
 		pfnDialog pfn = s_dialogs[ hr ];
