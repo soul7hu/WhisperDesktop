@@ -80,6 +80,8 @@ public:
 		MESSAGE_HANDLER( WM_DESTROY, onDeviceProbeDestroy )
 		MESSAGE_HANDLER( WM_SIZE, onSize )
 		MESSAGE_HANDLER( WM_GETMINMAXINFO, onGetMinMaxInfo )
+		MESSAGE_HANDLER( WM_VSCROLL, onVScroll )
+		MESSAGE_HANDLER( WM_MOUSEWHEEL, onMouseWheel )
 		MSG_WM_CLOSE( onWmClose )
 	END_MSG_MAP()
 
@@ -270,10 +272,16 @@ private:
 	int resizeBaseClientHeight_ = 0;
 	int resizeMinWindowWidth_ = 0;
 	int resizeMinWindowHeight_ = 0;
-	int resizeShrinkCapacity_ = 0;	// audit2 H5: max vertical shrink before anchored bottom controls collide
+	int resizeContentHeight_ = 0;
+	int resizeScrollOffset_ = 0;
 	void captureResizeLayout();
+	void fitWindowToWorkArea();
+	void updateVerticalScrollBar();
+	void scrollTo( int position );
 	LRESULT onSize( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	LRESULT onGetMinMaxInfo( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
+	LRESULT onVScroll( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
+	LRESULT onMouseWheel( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	void populateOutputFormats();
 
 	LRESULT onOutFormatChange( UINT, INT, HWND, BOOL& bHandled );
