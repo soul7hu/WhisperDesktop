@@ -5,10 +5,13 @@
 // versioned stdout protocol before using the returned UUID/ordinal mapping.
 
 #include <Windows.h>
+#include <chrono>
 #include <algorithm>
 #include <atomic>
 #include <charconv>
 #include <cstdint>
+#include <map>
+#include <mutex>
 #include <cwchar>
 #include <set>
 #include <string>
@@ -32,6 +35,94 @@ namespace WhisperDesktop::CudaDeviceProbe
 		int driverVersion = 0;
 		std::vector<CudaRuntimeResolver::Device> devices;
 	};
+	class DriverIdentityCache final
+	{
+	public:
+		using Clock = std::chrono::steady_clock;
+		explicit DriverIdentityCache( std::chrono::seconds maximumAge = std::chrono::seconds( 30 ) )
+			: maximumAge_( maximumAge ) {}
+
+		bool tryGet( const std::string& key, Result& result, Clock::time_point now = Clock::now() )
+		{
+			if( key.empty() ) return false;
+			std::lock_guard<std::mutex> lock( mutex_ );
+			auto found = entries_.find( key );
+			if( found == entries_.end() ) return false;
+			if( now < found->second.validatedAt || now - found->second.validatedAt > maximumAge_ )
+			{
+				entries_.erase( found );
+				return false;
+			}
+			result = found->second.identity;
+			return true;
+		}
+
+		void store( const std::string& key, const Result& result, Clock::time_point now = Clock::now() )
+		{
+			if( key.empty() || result.driverVersion <= 0 || result.devices.empty() ) return;
+			std::lock_guard<std::mutex> lock( mutex_ );
+			pruneExpired( now );
+			entries_[ key ] = Entry{ result, now };
+			while( entries_.size() > maximumEntries )
+			{
+				auto oldest = std::min_element( entries_.begin(), entries_.end(),
+					[]( const auto& a, const auto& b ) { return a.second.validatedAt < b.second.validatedAt; } );
+				if( oldest == entries_.end() ) break;
+				entries_.erase( oldest );
+			}
+		}
+
+		void erase( const std::string& key )
+		{
+			std::lock_guard<std::mutex> lock( mutex_ );
+			entries_.erase( key );
+		}
+
+		void clear()
+		{
+			std::lock_guard<std::mutex> lock( mutex_ );
+			entries_.clear();
+		}
+
+	private:
+		struct Entry
+		{
+			Result identity;
+			Clock::time_point validatedAt;
+		};
+		static constexpr std::size_t maximumEntries = 16;
+		std::chrono::seconds maximumAge_;
+		std::mutex mutex_;
+		std::map<std::string, Entry> entries_;
+
+		void pruneExpired( Clock::time_point now )
+		{
+			for( auto it = entries_.begin(); it != entries_.end(); )
+			{
+				if( now < it->second.validatedAt || now - it->second.validatedAt > maximumAge_ )
+					it = entries_.erase( it );
+				else
+					++it;
+			}
+		}
+	};
+
+	inline std::string identityCacheKey( const CudaRuntimeResolver::Result& runtime )
+	{
+		if( runtime.fingerprint.empty() || runtime.minimumRuntimeVersion.empty() ||
+			runtime.supportedComputeArchitectures.empty() )
+			return {};
+		std::string key = runtime.fingerprint + "\nminimum-driver=" + runtime.minimumRuntimeVersion;
+		for( const auto& architecture : runtime.supportedComputeArchitectures )
+			key += "\nsm=" + std::to_string( architecture.first ) + "." + std::to_string( architecture.second );
+		return key;
+	}
+
+	inline DriverIdentityCache& sharedDriverIdentityCache()
+	{
+		static DriverIdentityCache cache;
+		return cache;
+	}
 
 	inline std::string hexEncode( std::string_view value )
 	{
@@ -315,7 +406,7 @@ namespace WhisperDesktop::CudaDeviceProbe
 
 	inline bool probe( CudaRuntimeResolver::Result& runtime,
 		const std::wstring& applicationDirectory, const std::atomic<bool>* cancellation,
-		std::wstring& reason )
+		std::wstring& reason, DriverIdentityCache* identityCache = nullptr )
 	{
 		reason.clear();
 		auto fail = [&]( const wchar_t* message ) noexcept
@@ -339,6 +430,25 @@ namespace WhisperDesktop::CudaDeviceProbe
 				return fail( L"The verified CUDA runtime snapshot is incomplete." );
 			if( cancellation != nullptr && cancellation->load( std::memory_order_acquire ) )
 				return fail( L"CUDA driver verification was cancelled." );
+
+			DriverIdentityCache& cache = identityCache != nullptr ? *identityCache : sharedDriverIdentityCache();
+			const std::string cacheKey = identityCacheKey( runtime );
+			if( !cacheKey.empty() )
+			{
+				Result cached;
+				if( cache.tryGet( cacheKey, cached ) )
+				{
+					CudaRuntimeResolver::Result cachedRuntime = runtime;
+					if( CudaRuntimeResolver::applyDriverIdentity(
+						cachedRuntime, cached.driverVersion, std::move( cached.devices ) ) )
+					{
+						runtime = std::move( cachedRuntime );
+						reason = runtime.reason;
+						return true;
+					}
+					cache.erase( cacheKey );
+				}
+			}
 
 			std::vector<wchar_t> modulePath( 32768 );
 			const DWORD moduleLength = GetModuleFileNameW( nullptr, modulePath.data(),
@@ -403,9 +513,11 @@ namespace WhisperDesktop::CudaDeviceProbe
 				return fail( reason.c_str() );
 			if( exitCode != 0 )
 				return fail( L"The isolated CUDA driver probe exited with a non-zero status." );
+			const Result verifiedIdentity = probed;
 			if( !CudaRuntimeResolver::applyDriverIdentity( runtime, probed.driverVersion,
 				std::move( probed.devices ) ) )
 				return fail( runtime.reason.c_str() );
+			if( !cacheKey.empty() ) cache.store( cacheKey, verifiedIdentity );
 			reason = runtime.reason;
 			return true;
 		}
