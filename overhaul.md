@@ -2683,7 +2683,7 @@ The source changes in this audit follow `17a9dadfaee345236baeebf0d22f77fddf5125d
 
 - **Branch:** `arena/fd66756b-whisperdesktop`.
 - **Latest code-bearing commit:** `a56e26ea17224053ce5066d0d71679267b01e220`. It adds the transcription dialog's work-area clamp, pinned footer, scroll viewport, mouse-wheel/scrollbar handling, and DPI re-anchor handling. It is 14 commits ahead and 0 behind the previously verified code commit `c7ba6958`.
-- **Current branch tip:** `f7c164b6037ba6cdec2c5b07edce02de2cbd6183` (documentation-only after `a56e26e`).
+- **Current branch tip:** `c9099181b983e0d6d8a67adc39d90f36fe9d08b3` (documentation-only after `a56e26e`).
 
 ### Exact-code CI evidence
 
