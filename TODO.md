@@ -23,7 +23,7 @@
    - Do not add adaptive accelerator selection before real-hardware acceptance.
 
 5. **Acceptance and release**
-   - [x] Stage live capture output through \`OutputTransaction\`; append copies the existing destination and cancellation/failure discards staging. ATL coverage includes append, BOM, cancellation cleanup, race protection, replace/no-replace, and flush failure.
+   - [x] Stage live capture output through `OutputTransaction`; append copies the existing destination and cancellation/failure discards staging. ATL coverage includes append, BOM, cancellation cleanup, race protection, replace/no-replace, and flush failure.
    - [ ] Run interactive capture tests for append, replace, cancellation, failure cleanup, and existing-file protection.
    - [ ] Run interactive Windows UI/DPI tests and real RTX 3050 Ti CUDA/Vulkan transcription tests.
    - [ ] Prepare exactly one combined final application download after the requested reliability, architecture, workspace, and validation work is complete.
