@@ -28,6 +28,10 @@
 #include "EngineJobObserver.h"
 #include "TranscriptionJobObserver.h"
 #include <functional>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include "EngineJobExecutionHost.h"
