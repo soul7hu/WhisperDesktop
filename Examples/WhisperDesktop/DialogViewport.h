@@ -51,7 +51,7 @@ public:
 				id == IDC_MODEL_DESC || id == IDC_USE_INPUT_FOLDER || id == IDC_AUTO_OPEN_EDITOR ||
 				id == IDC_OUTPUT_FORMAT;
 			anchor.anchorRight = !anchor.growRight && ( rightGap <= 20 ||
-				id == IDC_REFINE_TERMS || id == IDC_REVIEW_AUDIO );
+				id == IDC_REFINE_TERMS || id == IDC_REVIEW_AUDIO || id == IDC_BACK );
 			anchor.growBottom = id == IDC_QUEUE_LIST || id == IDC_QUEUE_GROUP ||
 				( isStatic && height >= 100 );
 			anchor.anchorBottom = !anchor.growBottom &&
