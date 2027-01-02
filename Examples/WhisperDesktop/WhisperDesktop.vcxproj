@@ -131,6 +131,7 @@
     <ClInclude Include="TranscriptionAudioInputHost.h" />
     <ClInclude Include="VulkanJobContext.h" />
     <ClInclude Include="TranscriptionJobRunner.h" />
+    <ClInclude Include="AudioReviewDlg.h" />
     <ClInclude Include="TranscribeDlg.h" />
     <ClInclude Include="EngineBackend.h" />
     <ClInclude Include="EngineBackendSelection.h" />

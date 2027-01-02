@@ -80,6 +80,7 @@
     <ClInclude Include="TranscriptionAudioInputHost.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="VulkanJobContext.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="TranscriptionJobRunner.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="AudioReviewDlg.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="TranscribeDlg.h">
       <Filter>Header Files</Filter>
     </ClInclude>
