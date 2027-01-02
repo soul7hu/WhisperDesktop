@@ -1931,8 +1931,8 @@ void testWavChunk( const TempDirectory& temp )
 						if( FAILED( hr ) )
 						{
 							unsigned long expected = 0;
-							firstStageFailureHr.compare_exchange_strong( expected,
-								static_cast<unsigned long>( hr ), std::memory_order_relaxed );
+						firstStageFailureHr.compare_exchange_strong( expected,
+							static_cast<unsigned long>( hr ), std::memory_order_relaxed );
 						}
 						concurrentFailures.fetch_add( 1, std::memory_order_relaxed );
 					}
@@ -1946,7 +1946,7 @@ void testWavChunk( const TempDirectory& temp )
 		beginConcurrentStaging.store( true, std::memory_order_release );
 		for( auto& worker : stagingWorkers ) worker.join();
 		if( concurrentFailures.load( std::memory_order_relaxed ) != 0 )
-			std::fprintf( stderr, "CUDA staging concurrency failures: %u; first HRESULT=0x%08lx (Win32=%lu)\\n",
+			std::fprintf( stderr, "CUDA staging concurrency failures: %u; first HRESULT=0x%08lx (Win32=%lu)\n",
 				concurrentFailures.load( std::memory_order_relaxed ), firstStageFailureHr.load( std::memory_order_relaxed ),
 				HRESULT_CODE( static_cast<HRESULT>( firstStageFailureHr.load( std::memory_order_relaxed ) ) ) );
 		CHECK( concurrentFailures.load( std::memory_order_relaxed ) == 0 );
@@ -1957,7 +1957,7 @@ void testWavChunk( const TempDirectory& temp )
 		const HRESULT stageHr = CudaRuntimeResolver::stageSelectiveDependencies(
 			stageRuntime, stagedPath, stagedDirectories, stagedPinnedFiles );
 		if( FAILED( stageHr ) )
-			std::fprintf( stderr, "CUDA staging HRESULT=0x%08lx (Win32=%lu)\\n",
+			std::fprintf( stderr, "CUDA staging HRESULT=0x%08lx (Win32=%lu)\n",
 				static_cast<unsigned long>( stageHr ), HRESULT_CODE( stageHr ) );
 		CHECK( SUCCEEDED( stageHr ) );
 		CHECK( !stagedPath.empty() && stagedPath.find( L".whisperdesktop-runtime-stage" ) != std::wstring::npos );
@@ -6072,7 +6072,7 @@ void testModelManagerFileSafety( const TempDirectory& temp )
 		smallRecord, modelPath, temp.path, CancellationToken() );
 	if( FAILED(imported.error) || FAILED(firstRevision.error) )
 	{
-		std::printf("Model Manager diagnostics: import status=%u hr=0x%08lX; first revision status=%u hr=0x%08lX\\n",
+		std::printf("Model Manager diagnostics: import status=%u hr=0x%08lX; first revision status=%u hr=0x%08lX\n",
 			static_cast<unsigned>(imported.status), static_cast<unsigned long>(imported.error),
 			static_cast<unsigned>(firstRevision.status), static_cast<unsigned long>(firstRevision.error));
 		HANDLE diagnosticDirectory = INVALID_HANDLE_VALUE;
@@ -6081,7 +6081,7 @@ void testModelManagerFileSafety( const TempDirectory& temp )
 			wchar_t finalDirectory[4096]{};
 			const DWORD finalLength = GetFinalPathNameByHandleW(diagnosticDirectory, finalDirectory,
 				static_cast<DWORD>(std::size(finalDirectory)), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
-			std::printf("Model Manager paths: temp=%ls final=%ls(%lu) import=%ls(%zu, attrs=0x%08lX) update=%ls(%zu, attrs=0x%08lX)\\n",
+			std::printf("Model Manager paths: temp=%ls final=%ls(%lu) import=%ls(%zu, attrs=0x%08lX) update=%ls(%zu, attrs=0x%08lX)\n",
 				temp.path.c_str(), finalDirectory, static_cast<unsigned long>(finalLength),
 				imported.path.c_str(), imported.path.size(), static_cast<unsigned long>(GetFileAttributesW(imported.path.c_str())),
 				firstRevision.path.c_str(), firstRevision.path.size(), static_cast<unsigned long>(GetFileAttributesW(firstRevision.path.c_str())));
