@@ -33,6 +33,7 @@
 #include "CudaDeviceProbe.h"
 #include "EngineJobObserver.h"
 #include "TranscriptionJobObserver.h"
+#include <algorithm>
 #include <functional>
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -80,6 +81,31 @@
 
 namespace
 {
+
+static void fitDialogToWorkArea( HWND hwnd ) noexcept
+{
+	if( !::IsWindow( hwnd ) )
+		return;
+	RECT window{};
+	if( !::GetWindowRect( hwnd, &window ) )
+		return;
+	const HMONITOR monitor = ::MonitorFromWindow( hwnd, MONITOR_DEFAULTTONEAREST );
+	MONITORINFO info{ sizeof( info ) };
+	if( monitor == nullptr || !::GetMonitorInfoW( monitor, &info ) )
+		return;
+	const int workWidth = info.rcWork.right - info.rcWork.left;
+	const int workHeight = info.rcWork.bottom - info.rcWork.top;
+	const int marginX = std::max( 8, ::GetSystemMetrics( SM_CXFRAME ) );
+	const int marginY = std::max( 8, ::GetSystemMetrics( SM_CYFRAME ) );
+	const int width = std::min( window.right - window.left, std::max( 1, workWidth - marginX * 2 ) );
+	const int height = std::min( window.bottom - window.top, std::max( 1, workHeight - marginY * 2 ) );
+	const int x = info.rcWork.left + ( workWidth - width ) / 2;
+	const int y = info.rcWork.top + ( workHeight - height ) / 2;
+	if( window.left != x || window.top != y ||
+		window.right - window.left != width || window.bottom - window.top != height )
+		::SetWindowPos( hwnd, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE );
+}
+
 	LRESULT CALLBACK queueListDropSubclassProc(
 		HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR subclassId, DWORD_PTR refData )
 	{
@@ -535,10 +561,21 @@ static HMODULE loadOnnxRuntimeFromApplicationFolder() noexcept
 
 LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
-	// Snapshot the template layout before the fit pass can shrink the window,
-	// so anchored resizing always measures deltas from the designed size.
-	captureResizeLayout();
+	// Reserve a vertical scrollbar for small work areas; it is shown only when
+	// the content viewport is shorter than the page. Capture the designed
+	// template geometry before the work-area fit pass changes the window size.
+	LONG_PTR style = ::GetWindowLongPtrW( m_hWnd, GWL_STYLE );
+	if( ( style & WS_VSCROLL ) == 0 )
+	{
+		::SetWindowLongPtrW( m_hWnd, GWL_STYLE, style | WS_VSCROLL );
+		::SetWindowPos( m_hWnd, nullptr, 0, 0, 0, 0,
+			SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED );
+	}
+	::ShowScrollBar( m_hWnd, SB_VERT, FALSE );
+	resizeScrollBarVisible_ = false;
 	WhisperDesktop::ApplyWindows11Chrome( m_hWnd );
+	captureResizeLayout();
+	fitDialogToWorkArea( m_hWnd );
 	// First DDX call, hooks up variables to controls.
 	DoDataExchange( false );
 	DragAcceptFiles( m_hWnd, TRUE );
@@ -651,6 +688,8 @@ void TranscribeDlg::captureResizeLayout()
 {
 	resizeAnchors_.clear();
 	resizeShrinkCapacity_ = 0;
+	resizeScrollOffset_ = 0;
+	resizeScrollMax_ = 0;
 	RECT client{};
 	if( !::GetClientRect( m_hWnd, &client ) )
 		return;
@@ -701,7 +740,8 @@ void TranscribeDlg::captureResizeLayout()
 				anchor.minHeight = itemHeight > 0 ? itemHeight * 2 + 4 : height / 2;
 				self->resizeShrinkCapacity_ = height - anchor.minHeight;
 			}
-			anchor.anchorBottom = !anchor.growBottom &&
+			anchor.fixedFooter = id == IDC_BACK || id == IDC_CAPTURE || id == IDCANCEL;
+			anchor.anchorBottom = !anchor.growBottom && !anchor.fixedFooter &&
 				( bottomGap <= 34 || id == IDC_QUEUE_ADD || id == IDC_QUEUE_START || id == IDC_QUEUE_CANCEL ||
 					( isStatic && bottomGap < 60 ) );
 			self->resizeAnchors_.push_back( anchor );
@@ -710,15 +750,97 @@ void TranscribeDlg::captureResizeLayout()
 		reinterpret_cast<LPARAM>( this ) );
 }
 
-LRESULT TranscribeDlg::onSize( UINT, WPARAM wParam, LPARAM lParam, BOOL& )
+LRESULT TranscribeDlg::onSize( UINT message, WPARAM wParam, LPARAM lParam, BOOL& handled )
 {
-	if( resizeAnchors_.empty() || resizeBaseClientWidth_ <= 0 || wParam == SIZE_MINIMIZED )
+	if( message == WM_DPICHANGED )
+	{
+		const RECT* suggested = reinterpret_cast<const RECT*>( lParam );
+		if( suggested != nullptr )
+			::SetWindowPos( m_hWnd, nullptr, suggested->left, suggested->top,
+				suggested->right - suggested->left, suggested->bottom - suggested->top,
+				SWP_NOZORDER | SWP_NOACTIVATE );
+		::ShowScrollBar( m_hWnd, SB_VERT, FALSE );
+		resizeScrollBarVisible_ = false;
+		captureResizeLayout();
+		fitDialogToWorkArea( m_hWnd );
 		return 0;
-	const int dx = static_cast<int>( LOWORD( lParam ) ) - resizeBaseClientWidth_;
-	const int dy = static_cast<int>( HIWORD( lParam ) ) - resizeBaseClientHeight_;
-	// Audit2 H5: never shrink the anchored bottom cluster past the queue
-	// list floor; below that its buttons would slide up under the list.
-	const int dyEff = resizeShrinkCapacity_ > 0 && dy < -resizeShrinkCapacity_ ? -resizeShrinkCapacity_ : dy;
+	}
+
+	if( message == WM_VSCROLL )
+	{
+		int next = resizeScrollOffset_;
+		SCROLLINFO info{ sizeof( info ) };
+		info.fMask = SIF_TRACKPOS;
+		::GetScrollInfo( m_hWnd, SB_VERT, &info );
+		const int line = std::max( 16, ::GetSystemMetrics( SM_CYVSCROLL ) / 2 );
+		switch( LOWORD( wParam ) )
+		{
+		case SB_LINEUP: next -= line; break;
+		case SB_LINEDOWN: next += line; break;
+		case SB_PAGEUP: next -= std::max( 1, resizeBaseClientHeight_ / 2 ); break;
+		case SB_PAGEDOWN: next += std::max( 1, resizeBaseClientHeight_ / 2 ); break;
+		case SB_THUMBPOSITION:
+		case SB_THUMBTRACK: next = info.nTrackPos; break;
+		case SB_TOP: next = 0; break;
+		case SB_BOTTOM: next = resizeScrollMax_; break;
+		default: return 0;
+		}
+		resizeScrollOffset_ = std::max( 0, std::min( next, resizeScrollMax_ ) );
+		RECT client{};
+		if( ::GetClientRect( m_hWnd, &client ) )
+			return onSize( WM_SIZE, SIZE_RESTORED,
+				MAKELPARAM( client.right - client.left, client.bottom - client.top ), handled );
+		return 0;
+	}
+
+	if( message == WM_MOUSEWHEEL )
+	{
+		const int delta = GET_WHEEL_DELTA_WPARAM( wParam );
+		if( delta == 0 )
+			return 0;
+		UINT lines = 3;
+		::SystemParametersInfoW( SPI_GETWHEELSCROLLLINES, 0, &lines, 0 );
+		int step = std::max( 16, ::GetSystemMetrics( SM_CYVSCROLL ) / 2 );
+		if( lines == WHEEL_PAGESCROLL )
+		{
+			RECT client{};
+			if( ::GetClientRect( m_hWnd, &client ) )
+				step = std::max( 1, ( client.bottom - client.top ) * 9 / 10 );
+		}
+		else
+			step *= static_cast<int>( std::min<UINT>( lines, 20u ) );
+		const int next = resizeScrollOffset_ - ( delta / WHEEL_DELTA ) * step;
+		resizeScrollOffset_ = std::max( 0, std::min( next, resizeScrollMax_ ) );
+		RECT client{};
+		if( ::GetClientRect( m_hWnd, &client ) )
+			return onSize( WM_SIZE, SIZE_RESTORED,
+				MAKELPARAM( client.right - client.left, client.bottom - client.top ), handled );
+		return 0;
+	}
+
+	if( resizeAnchors_.empty() || resizeBaseClientWidth_ <= 0 ||
+		resizeBaseClientHeight_ <= 0 || wParam == SIZE_MINIMIZED )
+		return 0;
+
+	const int clientWidth = static_cast<int>( LOWORD( lParam ) );
+	const int clientHeight = static_cast<int>( HIWORD( lParam ) );
+	const int dx = clientWidth - resizeBaseClientWidth_;
+	const int dy = clientHeight - resizeBaseClientHeight_;
+	// Keep the queue list at its two-row floor. Any additional vertical
+	// compression is handled by scrolling the content above the pinned footer.
+	const int dyEff = resizeShrinkCapacity_ > 0 && dy < -resizeShrinkCapacity_
+		? -resizeShrinkCapacity_ : dy;
+
+	struct ChildPosition
+	{
+		HWND hwnd = nullptr;
+		RECT rect{};
+		bool fixedFooter = false;
+	};
+	std::vector<ChildPosition> positions;
+	positions.reserve( resizeAnchors_.size() );
+	int contentBottom = 0;
+	int footerTop = clientHeight;
 	for( const auto& anchor : resizeAnchors_ )
 	{
 		RECT rect = anchor.orig;
@@ -732,7 +854,8 @@ LRESULT TranscribeDlg::onSize( UINT, WPARAM wParam, LPARAM lParam, BOOL& )
 		if( anchor.growBottom )
 		{
 			rect.bottom += dyEff;
-			const int minHeight = anchor.minHeight > 0 ? anchor.minHeight : ( anchor.orig.bottom - anchor.orig.top ) / 2;
+			const int minHeight = anchor.minHeight > 0
+				? anchor.minHeight : ( anchor.orig.bottom - anchor.orig.top ) / 2;
 			if( rect.bottom - rect.top < minHeight )
 				rect.bottom = rect.top + minHeight;
 		}
@@ -741,12 +864,55 @@ LRESULT TranscribeDlg::onSize( UINT, WPARAM wParam, LPARAM lParam, BOOL& )
 			rect.top += dyEff;
 			rect.bottom += dyEff;
 		}
+		if( anchor.fixedFooter )
+		{
+			rect.top += dy;
+			rect.bottom += dy;
+			footerTop = std::min( footerTop, rect.top );
+		}
+		else
+			contentBottom = std::max( contentBottom, rect.bottom );
 		if( rect.right - rect.left < 8 )
 			rect.right = rect.left + 8;
 		if( rect.bottom - rect.top < 8 )
 			rect.bottom = rect.top + 8;
-		::SetWindowPos( anchor.hwnd, nullptr, rect.left, rect.top,
-			rect.right - rect.left, rect.bottom - rect.top, SWP_NOZORDER | SWP_NOACTIVATE );
+		positions.push_back( { anchor.hwnd, rect, anchor.fixedFooter } );
+	}
+
+	resizeScrollMax_ = std::max( 0, contentBottom - footerTop );
+	resizeScrollOffset_ = std::max( 0, std::min( resizeScrollOffset_, resizeScrollMax_ ) );
+	const bool needScrollBar = resizeScrollMax_ > 0;
+	if( needScrollBar != resizeScrollBarVisible_ )
+	{
+		resizeScrollBarVisible_ = needScrollBar;
+		::ShowScrollBar( m_hWnd, SB_VERT, needScrollBar );
+		RECT client{};
+		if( ::GetClientRect( m_hWnd, &client ) )
+			return onSize( WM_SIZE, SIZE_RESTORED,
+				MAKELPARAM( client.right - client.left, client.bottom - client.top ), handled );
+		return 0;
+	}
+
+	SCROLLINFO scrollInfo{ sizeof( scrollInfo ) };
+	scrollInfo.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+	scrollInfo.nMin = 0;
+	scrollInfo.nMax = std::max( 1, std::max( contentBottom, footerTop ) ) - 1;
+	scrollInfo.nPage = static_cast<UINT>( std::max( 1, footerTop ) );
+	scrollInfo.nPos = resizeScrollOffset_;
+	::SetScrollInfo( m_hWnd, SB_VERT, &scrollInfo, TRUE );
+
+	for( auto& position : positions )
+	{
+		if( !position.fixedFooter )
+		{
+			position.rect.top -= resizeScrollOffset_;
+			position.rect.bottom -= resizeScrollOffset_;
+		}
+		::SetWindowPos( position.hwnd, nullptr,
+			position.rect.left, position.rect.top,
+			position.rect.right - position.rect.left,
+			position.rect.bottom - position.rect.top,
+			SWP_NOZORDER | SWP_NOACTIVATE );
 	}
 	return 0;
 }
@@ -756,8 +922,17 @@ LRESULT TranscribeDlg::onGetMinMaxInfo( UINT, WPARAM, LPARAM lParam, BOOL& )
 	if( resizeMinWindowWidth_ > 0 && resizeMinWindowHeight_ > 0 )
 	{
 		auto* minMax = reinterpret_cast<MINMAXINFO*>( lParam );
-		minMax->ptMinTrackSize.x = resizeMinWindowWidth_ * 3 / 4;
-		minMax->ptMinTrackSize.y = resizeMinWindowHeight_ * 3 / 4;
+		int minWidth = resizeMinWindowWidth_ * 3 / 4;
+		int minHeight = resizeMinWindowHeight_ * 3 / 4;
+		const HMONITOR monitor = ::MonitorFromWindow( m_hWnd, MONITOR_DEFAULTTONEAREST );
+		MONITORINFO info{ sizeof( info ) };
+		if( monitor != nullptr && ::GetMonitorInfoW( monitor, &info ) )
+		{
+			minWidth = std::min( minWidth, std::max( 1, info.rcWork.right - info.rcWork.left - 16 ) );
+			minHeight = std::min( minHeight, std::max( 1, info.rcWork.bottom - info.rcWork.top - 16 ) );
+		}
+		minMax->ptMinTrackSize.x = minWidth;
+		minMax->ptMinTrackSize.y = minHeight;
 	}
 	return 0;
 }
