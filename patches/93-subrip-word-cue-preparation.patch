@@ -1,7 +1,0 @@
-diff --git a/Examples/WhisperDesktop/TranscriptSerializer.h b/Examples/WhisperDesktop/TranscriptSerializer.h
-diff --git a/Tools/DtwAlignmentTests/DtwAlignmentTests.cpp b/Tools/DtwAlignmentTests/DtwAlignmentTests.cpp
-diff --git a/Examples/WhisperDesktop/TranscribeDlg.cpp b/Examples/WhisperDesktop/TranscribeDlg.cpp
-diff --git a/Examples/WhisperDesktop/EngineExecutionCoordinator.h b/Examples/WhisperDesktop/EngineExecutionCoordinator.h
-diff --git a/Examples/WhisperDesktop/ManagementLayer.h b/Examples/WhisperDesktop/ManagementLayer.h
-diff --git a/Examples/WhisperDesktop/EngineExecutionContext.h b/Examples/WhisperDesktop/EngineExecutionContext.h
-diff --git a/Tools/PortableTests/ManagementLayerTests.cpp b/Tools/PortableTests/ManagementLayerTests.cpp

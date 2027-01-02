@@ -7,11 +7,11 @@ on:
   push:
     branches:
       - test/reliability-patches
+      - arena/**
     paths:
       - '.github/upstream-sources.json'
       - '.github/workflows/upstream-watch.yml'
       - '.github/workflows/reliability-test.yml'
-      - 'docs/UPSTREAM_MAINTENANCE.md'
       - 'tools/check-upstreams.ps1'
       - 'tools/update-engine-pins.ps1'
 
@@ -23,7 +23,7 @@ jobs:
     name: Check upstream Whisper and ASR sources
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout test branch
+      - name: Checkout source branch
         uses: actions/checkout@v7
 
       - name: Compare pinned sources with upstream
