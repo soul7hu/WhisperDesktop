@@ -1,10 +1,10 @@
 # TODO
 
 1. **CUDA reliability and identity**
-   - Move job-time CUDA driver/device API calls into a bounded, cancellable child process.
-   - Preserve UUID/PCI identity when mapping CUDA ordinals to engine-specific device indices.
-   - Cache verified dependency hashes by stable file identity; revalidate and pin the exact files used for execution.
-   - Validate on Windows and the RTX 3050 Ti. Never silently fall back to CPU.
+   - [x] Isolate NVIDIA Driver API probing in a bounded, cancellable child process; validate a bounded versioned response and cache driver/device identity against the verified runtime fingerprint.
+   - [x] Preserve UUID/PCI identity when mapping CUDA ordinals to engine-specific device indices.
+   - [x] Cache dependency hashes by stable file identity; revalidate and pin the exact files used for execution.
+   - [ ] Validate on the actual Windows system and RTX 3050 Ti, including both CUDA engines, missing/partial runtime, device removal, driver reset/TDR, and no silent CPU fallback.
 
 2. **Reduce TranscribeDlg**
    - Move queue management, engine dispatch, output coordination, and review responsibilities into the existing job/output/review modules.
@@ -22,6 +22,7 @@
    - Do not add adaptive accelerator selection before real-hardware acceptance.
 
 5. **Acceptance and release**
-   - Test capture append, replace, cancellation, failure cleanup, and existing-file protection.
-   - Run interactive Windows UI/DPI tests and real RTX 3050 Ti CUDA/Vulkan transcription tests.
-   - Prepare exactly one combined final application download after the requested reliability, architecture, workspace, and validation work is complete.
+   - [x] Stage live capture output through \`OutputTransaction\`; append copies the existing destination and cancellation/failure discards staging. ATL coverage includes append, BOM, cancellation cleanup, race protection, replace/no-replace, and flush failure.
+   - [ ] Run interactive capture tests for append, replace, cancellation, failure cleanup, and existing-file protection.
+   - [ ] Run interactive Windows UI/DPI tests and real RTX 3050 Ti CUDA/Vulkan transcription tests.
+   - [ ] Prepare exactly one combined final application download after the requested reliability, architecture, workspace, and validation work is complete.
