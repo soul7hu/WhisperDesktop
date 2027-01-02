@@ -2682,12 +2682,11 @@ The source changes in this audit follow `17a9dadfaee345236baeebf0d22f77fddf5125d
 ## Current branch review — 2027-01-02
 
 - **Branch:** `arena/fd66756b-whisperdesktop`.
-- **Latest code-bearing commit:** `d1724ee7182a7bf006c31aced127696124468aef`, which adds the transcription dialog's work-area clamp, pinned footer, scroll viewport, and DPI re-anchor handling. This is 10 commits ahead and 0 behind the previously verified code commit `c7ba6958`.
-- **Current reviewed branch tip:** `e0c68a94b4911274e5ba41619d9eff45a861b9ed`; the commits after `d1724ee` update project documentation/TODO only.
+- **Latest code-bearing commit and current branch tip:** `a56e26ea17224053ce5066d0d71679267b01e220`. It adds the transcription dialog's work-area clamp, pinned footer, scroll viewport, mouse-wheel/scrollbar handling, and DPI re-anchor handling. It is 14 commits ahead and 0 behind the previously verified code commit `c7ba6958`.
 
 ### Exact-code CI evidence
 
-All three workflows completed successfully on exact code commit `c7ba6958`. They validate the CUDA containment, transactional capture, and engine build state described below, but **do not validate the later TranscribeDlg work-area fit changes in `d1724ee`**; that commit has no associated Actions runs/checks:
+All three workflows completed successfully on exact code commit `c7ba6958`. They validate the CUDA containment, transactional capture, and engine build state described below, but **do not validate the later TranscribeDlg work-area fit changes in `a56e26e`**; the current commit has no associated Actions runs/checks (combined status: undefined):
 
 - **Reliability #1271** — run `53237407715`.
   - Windows x64 job `164864538100`: passed exact-SHA checkout, portable logic, serializer smoke, DTW layout/reference, ATL/CComObject tests, DirectCompute shaders, transcript-editor JavaScript (166 passed, 0 failed), WhisperDesktop/main builds, managed interop, classic Vulkan CLI, GGUF Vulkan CLI, and test artifact collection.
