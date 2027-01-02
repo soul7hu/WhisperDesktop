@@ -1,5 +1,6 @@
 #include "../../Examples/WhisperDesktop/ManagementLayer.h"
 #include "../../Examples/WhisperDesktop/JobQueue.h"
+#include "../../Examples/WhisperDesktop/TranscriptionQueueController.h"
 #include "../../Examples/WhisperDesktop/QueueDropPolicy.h"
 #include "../../Examples/WhisperDesktop/HeadlessJobRequest.h"
 #include "../../Examples/WhisperDesktop/HeadlessJobConfiguration.h"
@@ -2254,6 +2255,37 @@ int main()
 	CHECK( retryQueue.cancelPending( retrySecondId ) );
 	CHECK( retryQueue.retry( retryFirstId ) );
 
+	// The dialog-facing controller owns active-item and setting-override state.
+	TranscriptionQueueController queueController;
+	QueueJobSpec controllerRequest = queuedA;
+	controllerRequest.replaceOutput = true;
+	std::uint64_t controllerId = 0;
+	CHECK( queueController.queue().enqueue( controllerRequest, controllerId ) );
+	CHECK( queueController.start() );
+	QueueItem controllerItem;
+	CHECK( queueController.beginNext( controllerItem ) && controllerItem.id == controllerId );
+	CHECK( queueController.activeItemId() == controllerId && queueController.queuedReplaceOutput() );
+	std::uint32_t audioVerifySetting = 7;
+	auto readSetting = [&]( const wchar_t* ) { return audioVerifySetting; };
+	auto writeSetting = [&]( const wchar_t*, std::uint32_t value ) { audioVerifySetting = value; };
+	queueController.overrideDword( L"audioVerify", 0, readSetting, writeSetting );
+	CHECK( audioVerifySetting == 0 && queueController.hasSavedSettings() );
+	queueController.overrideDword( L"audioVerify", 1, readSetting, writeSetting );
+	CHECK( audioVerifySetting == 1 ); // repeated overrides retain the original value
+	queueController.setDispatching( true );
+	CHECK( queueController.dispatching() );
+	CHECK( queueController.finishActive( QueueItemState::Completed, L"Completed" ) );
+	CHECK( queueController.activeItemId() == 0 && !queueController.dispatching() &&
+		!queueController.queuedReplaceOutput() );
+	queueController.restoreSettings( writeSetting );
+	CHECK( audioVerifySetting == 7 && !queueController.hasSavedSettings() );
+
+	QueueJobSpec controllerPending = queuedB;
+	std::uint64_t controllerPendingId = 0;
+	CHECK( queueController.queue().enqueue( controllerPending, controllerPendingId ) );
+	CHECK( queueController.start() );
+	CHECK( queueController.cancelPending( controllerPendingId ) );
+	CHECK( queueController.queue().pendingCount() == 0 );
 
 	EngineRequest request;
 	request.useVulkan = true;

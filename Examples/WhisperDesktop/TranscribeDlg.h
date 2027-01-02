@@ -18,7 +18,7 @@
 #include "EngineExecutionEvents.h"
 #include "TranscriptionReviewHost.h"
 #include "EngineExecutionContext.h"
-#include "JobQueue.h"
+#include "TranscriptionQueueController.h"
 
 namespace WhisperDesktop { class VulkanExecutionHost; class VulkanJobServices; }
 
@@ -115,16 +115,7 @@ private:
 	// The execution context borrows this WTL adapter; declaration order ensures it is destroyed first.
 	std::unique_ptr<EngineJobUiEventAdapter> engineJobUiEventAdapter;
 	std::unique_ptr<WhisperDesktop::EngineExecutionContext> activeExecutionContext;
-	WhisperDesktop::SequentialJobQueue jobQueue;
-	std::uint64_t activeQueueItemId = 0;
-	bool queueDispatching = false;
-	// Values of the global engine settings overwritten while dispatching queued jobs,
-	// restored when the queue drains so a job cannot leak its threads/device/audioVerify
-	// choices into later manual runs (audit F26).
-	struct SavedQueueSetting { CString key; uint32_t value = 0xFFFFFFFFu; };
-	SavedQueueSetting queueSavedSettings[5];
-	bool queueSettingsSaved = false;
-	bool queuedReplaceOutput = false;
+	WhisperDesktop::TranscriptionQueueController queueController_;
 	PendingState pendingState;
 	bool engineReadinessProbeValid = false;
 	WhisperDesktop::EngineChoice engineReadinessProbeChoice = WhisperDesktop::EngineChoice::Legacy;
@@ -170,8 +161,6 @@ private:
 	void queueRowButtonRects( const RECT& itemRect, WhisperDesktop::QueueItemState state, RECT* cancelRect, RECT* retryRect, RECT* removeRect ) const;
 	void refreshQueueList();
 	void startNextQueuedJob();
-	void saveQueueSetting( const wchar_t* key );
-	void restoreQueueSettings();
 	LRESULT onQueueAdvance( UINT, WPARAM, LPARAM, BOOL& );
 	LRESULT onDropFiles( UINT, WPARAM, LPARAM, BOOL& );
 	void transcribeError( LPCTSTR text, HRESULT hr = S_FALSE );
@@ -194,7 +183,7 @@ private:
 	}
 	void onBack()
 	{
-		jobQueue.cancelPending();
+		queueController_.cancelPending();
 		ATLVERIFY( EndDialog( IDC_BACK ) );
 	}
 
