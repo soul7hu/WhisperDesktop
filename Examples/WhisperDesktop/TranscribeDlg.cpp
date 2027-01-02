@@ -761,6 +761,8 @@ void TranscribeDlg::onChooseModel()
 	if( result != SCREEN_TRANSCRIBE )
 		return; // The user cancelled model selection.
 
+	appState.automaticallyLoadModel = false;
+	clearAudioReview();
 	const std::uint32_t savedChoice = appState.dwordLoad( regValEngineChoice, 0xFFFFFFFFu );
 	if( WhisperDesktop::isWhisperEngineChoiceValue( savedChoice ) ||
 		savedChoice == static_cast<std::uint32_t>( WhisperDesktop::EngineChoice::CrispAsr ) )
