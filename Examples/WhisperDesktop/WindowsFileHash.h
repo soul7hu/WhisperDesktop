@@ -90,13 +90,11 @@ namespace WhisperDesktop::WindowsFileHash
 	}
 
 
-	inline HRESULT openRegularFileForRead( const std::wstring& path, HANDLE& file ) noexcept
+	inline HRESULT openRegularFileWithSharing( const std::wstring& path, HANDLE& file, DWORD shareMode ) noexcept
 	{
 		file = INVALID_HANDLE_VALUE;
 		if( path.empty() ) return E_INVALIDARG;
-		// Deny both writes and deletion while the file identity is pinned.
-		// Runtime staging verifies its private copy if a hard link is unavailable.
-		file = CreateFileW( path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+		file = CreateFileW( path.c_str(), GENERIC_READ, shareMode, nullptr,
 			OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr );
 		if( file == INVALID_HANDLE_VALUE )
 			return HRESULT_FROM_WIN32( GetLastError() );
@@ -116,6 +114,21 @@ namespace WhisperDesktop::WindowsFileHash
 			return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
 		}
 		return S_OK;
+	}
+
+	// Normal model-store handles deny both writes and deletes so verified model
+	// files remain pinned for the duration of their use.
+	inline HRESULT openRegularFileForRead( const std::wstring& path, HANDLE& file ) noexcept
+	{
+		return openRegularFileWithSharing( path, file, FILE_SHARE_READ );
+	}
+
+	// Runtime staging may need to create a hard link. It still denies writes,
+	// but permits source-path deletion/replacement; the staged path is separately
+	// SHA-256 verified and then pinned with openRegularFileForRead.
+	inline HRESULT openRegularFileForStaging( const std::wstring& path, HANDLE& file ) noexcept
+	{
+		return openRegularFileWithSharing( path, file, FILE_SHARE_READ | FILE_SHARE_DELETE );
 	}
 
 	inline HRESULT sha256FileHandle( HANDLE file, std::string& result,

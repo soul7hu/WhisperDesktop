@@ -1872,7 +1872,7 @@ namespace WhisperDesktop { namespace CudaRuntimeResolver
 			for( std::size_t i = 0; i < runtime.resolvedFiles.size(); ++i )
 			{
 				ScopedHandle file;
-				HRESULT openHr = WindowsFileHash::openRegularFileForRead( runtime.resolvedFiles[i], file.value );
+				HRESULT openHr = WindowsFileHash::openRegularFileForStaging( runtime.resolvedFiles[i], file.value );
 				if( FAILED( openHr ) ) return openHr;
 				WindowsFileHash::FileIdentity identity;
 				const auto& expectedIdentity = runtime.resolvedFileIdentities[i];
