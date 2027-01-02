@@ -2713,3 +2713,13 @@ All three workflows completed successfully on exact code commit \`c7ba6958\`:
 - Continue reducing dialog-owned orchestration in \`TranscribeDlg\` without adding redundant host layers; preserve the existing job, output, review, cancellation and engine boundaries.
 - Remove remaining legacy CrispASR UI/routing where it conflicts with the approved three-engine product scope.
 - Build Examples #864 is a successful release ZIP, but it is **not** the final user deliverable: interactive UI and RTX hardware acceptance remain outstanding. Keep the one-final-download hold.
+
+
+## Transcription work-area fit — implementation checkpoint (2027-01-02)
+
+- Added an initial fit pass against the nearest monitor's \`rcWork\` rectangle, which excludes the taskbar; the dialog is centered and clamped to that work area.
+- Added a vertical content viewport with a pinned footer, queue-list two-row minimum, scrollbar and mouse-wheel handling. Extra height reduction scrolls the content rather than pushing the bottom actions off-screen.
+- Added \`WM_DPICHANGED\` handling to discard old-DPI anchors, recapture child geometry, and refit to the new monitor work area. Minimum tracking dimensions are capped by the available work area.
+- **Scope:** this addresses the transcription dialog's taskbar fit only. The separate \`LoadModelDlg\` screen and its model-path/implementation controls have not yet been consolidated into the main workspace. Model Manager remains a separate secondary dialog.
+- **Verification pending:** the GitHub connector commits have no attached Actions runs/checks, and the approved local workspace tunnel is unavailable. No Windows compile or interactive 100%/125%/150% DPI test is claimed. Treat this as source implementation in progress, not accepted UI completion.
+- **Next:** obtain CI-capable verification for the current source, test the actual resize/scroll behaviour on Windows at the requested DPI settings, then integrate model selection into the same main workspace while keeping Model Manager secondary.
