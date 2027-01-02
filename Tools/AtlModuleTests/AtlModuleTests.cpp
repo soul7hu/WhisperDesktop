@@ -559,6 +559,29 @@ namespace
 		CHECK( CudaDeviceProbe::makeSuccessLines( duplicate, lines ) );
 		CHECK( !CudaDeviceProbe::parseOutput( lines, parsed, reason ) );
 
+		// Reuse a recently verified driver/device identity only when the runtime
+		// dependency fingerprint, minimum driver requirement and SM set still match.
+		CudaRuntimeResolver::Result cachedRuntime;
+		cachedRuntime.ready = true;
+		cachedRuntime.minimumRuntimeVersion = "12000";
+		cachedRuntime.supportedComputeArchitectures = { { 8, 6 } };
+		cachedRuntime.fingerprint = "runtime-fingerprint-for-cache-test";
+		const std::string cacheKey = CudaDeviceProbe::identityCacheKey( cachedRuntime );
+		CudaDeviceProbe::DriverIdentityCache identityCache;
+		identityCache.store( cacheKey, source );
+		std::wstring cacheReason;
+		CHECK( CudaDeviceProbe::probe( cachedRuntime, L"C:\\WhisperDesktop", nullptr,
+			cacheReason, &identityCache ) );
+		CHECK( cachedRuntime.driverVersion == source.driverVersion && cachedRuntime.devices.size() == 1 );
+
+		using CacheClock = CudaDeviceProbe::DriverIdentityCache::Clock;
+		CudaDeviceProbe::DriverIdentityCache expiringCache( std::chrono::seconds( 1 ) );
+		const CacheClock::time_point cacheStart{};
+		expiringCache.store( cacheKey, source, cacheStart );
+		CudaDeviceProbe::Result stillFresh;
+		CHECK( expiringCache.tryGet( cacheKey, stillFresh, cacheStart + std::chrono::milliseconds( 500 ) ) );
+		CHECK( !expiringCache.tryGet( cacheKey, stillFresh, cacheStart + std::chrono::seconds( 2 ) ) );
+
 		std::vector<std::string> oversized{ std::string( CudaDeviceProbe::maximumLineBytes + 1, 'x' ) };
 		CHECK( !CudaDeviceProbe::parseOutput( oversized, parsed, reason ) );
 	}
