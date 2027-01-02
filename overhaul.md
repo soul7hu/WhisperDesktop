@@ -2681,12 +2681,35 @@ The source changes in this audit follow \`17a9dadfaee345236baeebf0d22f77fddf5125
 
 ## Current branch review — 2027-01-02
 
-- **Current reviewed branch tip:** `e7efa6d772a8abbcf2b0653b77e4ae9d1f8faf63` on `arena/fd66756b-whisperdesktop`. This tip is 31 commits ahead of the older `d908de63fcb825479ecb6bbe8d2fbb4a694dfcb0` checkpoint.
-- **Reliability #1242:** run `53203604766` passed on the older `d908de63` commit. Sanitizer job `164756134191` and Windows x64 job `164756134677` both passed, but this run does **not** validate the later 31-commit branch state.
-- **E11 transactional capture is present in the current source tree** (the earlier gap assessment against `d908de63` was stale and is superseded):
-  - `CaptureDlg.cpp` includes and owns `OutputTransaction` for the worker's capture operation. It writes the UTF-8 BOM, optional timestamp, and live segments to the staging file; it clears the borrowed file pointer after the engine returns; it propagates `S_FALSE`/cancellation without publishing; and it publishes only after successful capture using the explicit replace intent.
-  - Append mode uses `OutputTransaction::beginAppend`, copies the existing destination into a private staging file, records whether the destination existed, and avoids overwriting a file that appears during capture when the destination was initially absent.
-  - `Tools/AtlModuleTests/AtlModuleTests.cpp::testOutputTransaction` is registered in the test runner and covers append, BOM preservation, empty-file BOM handling, cancelled append cleanup, and a destination-created-during-capture race, alongside replace/no-replace and flush-failure cases.
-- **Verification gap:** no exact-current-tip Reliability or Build Examples run was found for this newer source state. The successful #1242 result is historical evidence for `d908de63`, not validation of `e7efa6d`. The current branch commit's combined status returned no checks. Do not mark the later source changes CI-verified until exact-HEAD workflows complete.
-- **Environment:** the approved local workspace tunnel is unavailable, so no local build or interactive Windows/RTX 3050 Ti validation was performed in this check.
-- **Next:** identify the latest code-bearing commit before this documentation checkpoint, run/inspect exact-HEAD Reliability and Build Examples (including individual jobs and package checks), then continue the remaining CUDA child-process containment, runtime identity caching, taskbar-safe unified workspace, and adaptive accelerator work. Keep the one-final-download hold.
+- **Branch:** \`arena/fd66756b-whisperdesktop\`.
+- **Latest code-bearing commit:** \`c7ba6958b3d35e07bd5073cfb9cfeae3c1f26f10\`, merge of PR #5, “Contain CUDA driver probing and verify runtime identity”. It is 30 commits ahead and 0 behind the older \`d908de63\` checkpoint.
+- **Documentation-only commits after that code:** \`e7efa6d772a8abbcf2b0653b77e4ae9d1f8faf63\` and \`e533c63d6641a28b2bb939a70fe69d4bdeab0307\`. The latter is the reviewed branch tip; these commits do not change executable source.
+
+### Exact-code CI evidence
+
+All three workflows completed successfully on exact code commit \`c7ba6958\`:
+
+- **Reliability #1271** — run \`53237407715\`.
+  - Windows x64 job \`164864538100\`: passed exact-SHA checkout, portable logic, serializer smoke, DTW layout/reference, ATL/CComObject tests, DirectCompute shaders, transcript-editor JavaScript (166 passed, 0 failed), WhisperDesktop/main builds, managed interop, classic Vulkan CLI, GGUF Vulkan CLI, and test artifact collection.
+  - ASan/UBSan job \`164864538331\`: passed management-layer, Stage 3, cross-engine integration, GGML dequant, engine-manifest, and portable suites.
+- **Build Examples #864** — run \`53237407549\`. Release x64 job \`164864537725\` passed main application/examples builds, portable C++ regressions, CUDA PE/manifest PowerShell tests, ATL module tests, both Vulkan engine builds, ZIP policy/content verification, and release-ready ZIP upload.
+  - Artifacts: \`WhisperDesktop-release-x64\` 39,946,537 bytes; \`WhisperDesktop-x64\` 39,796,514 bytes; \`main-x64\` 504,457 bytes.
+- **External Windows CUDA engines #14** — run \`53237407610\`.
+  - Classic whisper.cpp CUDA job \`164864537993\`: passed pinned source/toolchain checks, CUDA runtime/builder regressions, CUDA-only build, authenticated CLI smoke, and artifact upload (87,338,837 bytes; SHA-256 \`8af5757252518f261dc3d70b86d9cc6b7b8bb94f23b5af31d2f8f31b1fa2dac3\`).
+  - transcribe.cpp CUDA job \`164864538199\`: passed pinned v0.6.0 source and official bundle checks, selective extraction, runtime/NativeRoot regressions, CUDA CLI build/authentication, dependency-closure validation, and artifact upload (247,614,930 bytes; SHA-256 \`3b439a10c817a7c840d42be2ca17a47939ad1b55e1721d4ec6a43d27f0b0b790\`).
+  - These CUDA engine artifacts are separate optional-engine outputs, not files bundled into the standard release ZIP.
+
+### Confirmed implementation state
+
+- **E11 transactional capture:** \`CaptureDlg\` uses \`OutputTransaction\`; output is staged, append copies the existing destination, and only successful capture publishes. Cancellation/failure discards staging. The registered ATL \`testOutputTransaction\` covers append, UTF-8 BOM, empty-file BOM, cancellation cleanup, destination-created-during-capture race, replace/no-replace, and flush failure. The exact-code Build Examples ATL test step passed.
+- **CUDA crash containment (F8):** the desktop process does not call NVIDIA Driver API initialization. \`CudaDeviceProbe\` launches a short-lived internal child mode; \`probeDriver\` is only called there. The parent enforces a 30-second timeout, cancellation, kill-on-close job containment, and a bounded versioned stdout protocol before accepting device UUID/ordinal identity.
+- **CUDA identity and cache (F9):** driver/device identity is cached briefly against the verified runtime fingerprint and architecture requirements. Dependency hashes use stable file identity; execution reopens, revalidates and pins the exact files used for launch. ATL tests cover protocol validation, malformed/duplicate device identity, cache-key changes/expiry, and file-hash cache identity.
+- The previous assessment that E11 and job-time CUDA Driver API isolation were still missing was based on the older \`d908de63\` snapshot and is superseded by the newer code above.
+
+### Remaining work and release gate
+
+- Real Windows/RTX 3050 Ti acceptance is still pending: run both CUDA engines on the actual device, test missing/partial runtime and driver reset/TDR, and verify no silent CPU fallback.
+- The unified main workspace remains unfinished: bring model/engine selection and existing transcription settings together; keep Model Manager secondary; ensure the transcription page fits above the taskbar at 100%, 125%, and 150% DPI and on small work areas.
+- Continue reducing dialog-owned orchestration in \`TranscribeDlg\` without adding redundant host layers; preserve the existing job, output, review, cancellation and engine boundaries.
+- Remove remaining legacy CrispASR UI/routing where it conflicts with the approved three-engine product scope.
+- Build Examples #864 is a successful release ZIP, but it is **not** the final user deliverable: interactive UI and RTX hardware acceptance remain outstanding. Keep the one-final-download hold.
