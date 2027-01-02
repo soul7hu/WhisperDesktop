@@ -574,8 +574,6 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 	::ShowScrollBar( m_hWnd, SB_VERT, FALSE );
 	resizeScrollBarVisible_ = false;
 	WhisperDesktop::ApplyWindows11Chrome( m_hWnd );
-	captureResizeLayout();
-	fitDialogToWorkArea( m_hWnd );
 	// First DDX call, hooks up variables to controls.
 	DoDataExchange( false );
 	DragAcceptFiles( m_hWnd, TRUE );
@@ -592,6 +590,10 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 		else
 			DragAcceptFiles( queueList, FALSE );
 	}
+	// Capture the final template geometry after the list row height is known,
+	// then clamp the initial window to the monitor's work area.
+	captureResizeLayout();
+	fitDialogToWorkArea( m_hWnd );
 	engineSelector.AddString( L"Built-in Whisper" );
 	engineSelector.AddString( L"Auto (use Vulkan when eligible)" );
 	engineSelector.AddString( L"Vulkan (auto by model)" );
