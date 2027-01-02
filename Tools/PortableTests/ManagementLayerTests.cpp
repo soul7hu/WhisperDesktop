@@ -1,6 +1,7 @@
 #include "../../Examples/WhisperDesktop/ManagementLayer.h"
 #include "../../Examples/WhisperDesktop/JobQueue.h"
 #include "../../Examples/WhisperDesktop/QueueDropPolicy.h"
+#include "../../Examples/WhisperDesktop/TranscriptionQueueController.h"
 #include "../../Examples/WhisperDesktop/HeadlessJobRequest.h"
 #include "../../Examples/WhisperDesktop/HeadlessJobConfiguration.h"
 #include "../../Examples/WhisperDesktop/TranscriptionJobRunner.h"
@@ -31,6 +32,7 @@
 #include <cstdio>
 #include <initializer_list>
 #include <memory>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -2253,6 +2255,93 @@ int main()
 	CHECK( !retryQueue.retry( retryFirstId ) );
 	CHECK( retryQueue.cancelPending( retrySecondId ) );
 	CHECK( retryQueue.retry( retryFirstId ) );
+
+	// The dialog-facing controller owns active-item and setting-override state.
+	TranscriptionQueueController queueController;
+	QueueJobSpec controllerRequest = queuedA;
+	controllerRequest.replaceOutput = true;
+	std::uint64_t controllerId = 0;
+	CHECK( queueController.queue().enqueue( controllerRequest, controllerId ) );
+	CHECK( queueController.start() );
+	QueueItem controllerItem;
+	CHECK( queueController.beginNext( controllerItem ) && controllerItem.id == controllerId );
+	CHECK( queueController.activeItemId() == controllerId && queueController.queuedReplaceOutput() );
+	std::uint32_t audioVerifySetting = 7;
+	auto readSetting = [&]( const wchar_t* ) { return audioVerifySetting; };
+	auto writeSetting = [&]( const wchar_t*, std::uint32_t value ) { audioVerifySetting = value; };
+	queueController.overrideDword( L"audioVerify", 0, readSetting, writeSetting );
+	CHECK( audioVerifySetting == 0 && queueController.hasSavedSettings() );
+	queueController.overrideDword( L"audioVerify", 1, readSetting, writeSetting );
+	CHECK( audioVerifySetting == 1 );
+	queueController.setDispatching( true );
+	CHECK( queueController.dispatching() );
+	CHECK( queueController.finishActive( QueueItemState::Completed, L"Completed" ) );
+	CHECK( queueController.activeItemId() == 0 && !queueController.dispatching() &&
+		!queueController.queuedReplaceOutput() );
+	queueController.restoreSettings( writeSetting );
+	CHECK( audioVerifySetting == 7 && !queueController.hasSavedSettings() );
+
+	QueueJobSpec controllerPending = queuedB;
+	std::uint64_t controllerPendingId = 0;
+	CHECK( queueController.queue().enqueue( controllerPending, controllerPendingId ) );
+	CHECK( queueController.start() );
+	CHECK( queueController.cancelPending( controllerPendingId ) );
+	CHECK( queueController.queue().pendingCount() == 0 );
+
+	// Batch drops reserve case-insensitive output paths and number collisions.
+	std::vector<std::wstring> droppedPaths{
+		L"C:\\input\\same.wav", L"D:\\other\\same.wav", L"C:\\input\\notes.txt"
+	};
+	QueueJobSpec dropBase;
+	dropBase.language = 1;
+	dropBase.outputFormat = 1;
+	dropBase.engineChoice = EngineChoice::WhisperCppVulkan;
+	std::set<std::wstring> reservedDropKeys{ L"c:\\out\\same.srt" };
+	std::set<std::wstring> existingDropPaths{ L"c:\\out\\same (1).srt" };
+	std::vector<QueueJobSpec> droppedRequests;
+	auto normalizeDropKey = []( const std::wstring& path, std::wstring& key )
+	{
+		key = path;
+		for( auto& ch : key )
+			if( ch >= L'A' && ch <= L'Z' ) ch = static_cast<wchar_t>( ch - L'A' + L'a' );
+		return true;
+	};
+	auto dropExists = [&]( const std::wstring& path )
+	{
+		std::wstring key;
+		normalizeDropKey( path, key );
+		return existingDropPaths.find( key ) != existingDropPaths.end();
+	};
+	auto enqueueDrop = [&]( const QueueJobSpec& request )
+	{
+		droppedRequests.push_back( request );
+		return true;
+	};
+	const auto dropResult = enqueueQueueDropBatch( droppedPaths, dropBase, L"C:\\out\\selected.srt",
+		false, L".srt", reservedDropKeys, normalizeDropKey, dropExists, enqueueDrop );
+	CHECK( dropResult.added == 2 && dropResult.skipped == 1 && dropResult.firstError.empty() );
+	CHECK( droppedRequests.size() == 2 );
+	if( droppedRequests.size() == 2 )
+	{
+		CHECK( droppedRequests[0].outputPath == L"C:\\out\\same (2).srt" );
+		CHECK( droppedRequests[1].outputPath == L"C:\\out\\same (3).srt" );
+		CHECK( !droppedRequests[0].replaceOutput && !droppedRequests[1].replaceOutput );
+	}
+	QueueJobSpec noOutputDrop = dropBase;
+	noOutputDrop.outputFormat = 0;
+	std::vector<QueueJobSpec> noOutputRequests;
+	auto enqueueNoOutput = [&]( const QueueJobSpec& request )
+	{
+		noOutputRequests.push_back( request );
+		return true;
+	};
+	const auto noOutputResult = enqueueQueueDropBatch(
+		std::vector<std::wstring>{ L"C:\\input\\voice.wav" }, noOutputDrop, L"", false, L"",
+		std::set<std::wstring>{}, normalizeDropKey, dropExists, enqueueNoOutput );
+	CHECK( noOutputResult.added == 1 && noOutputResult.skipped == 0 && noOutputRequests.size() == 1 );
+	if( noOutputRequests.size() == 1 )
+		CHECK( noOutputRequests[0].outputPath.empty() && noOutputRequests[0].outputPathKey.empty() );
+
 
 
 	EngineRequest request;

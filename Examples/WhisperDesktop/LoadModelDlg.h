@@ -25,7 +25,7 @@ public:
 
 	LoadModelDlg( AppState& app ) : appState( app ) { }
 
-	HRESULT show();
+	HRESULT show( HWND parent = nullptr );
 
 	BEGIN_MSG_MAP( LoadModelDlg )
 		MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )

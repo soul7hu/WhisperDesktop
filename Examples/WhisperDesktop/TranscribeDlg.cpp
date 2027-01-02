@@ -1,5 +1,7 @@
 #include "stdafx.h"
 #include "TranscribeDlg.h"
+#include "ModelSelectionWorkflow.h"
+#include "AudioReviewDlg.h"
 #include "Win11Chrome.h"
 #include "QueueDropPolicy.h"
 #include "CrispAsrOptions.h"
@@ -13,7 +15,6 @@
 #include "GgufCli.h"
 #include "CrispAsrCommand.h"
 #include "CrispAsrProcessAdapter.h"
-#include "ExternalProcessRunner.h"
 #include "WindowsShortPath.h"
 #include "CrispAsrEngineLocator.h"
 #include "WindowsVulkanEngineLocator.h"
@@ -22,47 +23,27 @@
 #include "EngineReadiness.h"
 #include "BuiltinDirectComputeEvidence.h"
 #include "TranscribeDeviceProbeRunner.h"
-#include "VulkanProcessOutput.h"
-#include "VulkanChunkRunner.h"
-#include "VulkanExecutionHost.h"
 #include "VulkanJobServices.h"
-#include "VulkanJobExecutor.h"
-#include "VulkanJobExecutionHost.h"
 #include "EngineJobRuntimeProbe.h"
 #include "CudaRuntimeResolver.h"
 #include "CudaDeviceProbe.h"
 #include "EngineJobObserver.h"
 #include "TranscriptionJobObserver.h"
+#include <algorithm>
 #include <functional>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
 #include <shlobj.h>
 #include <shobjidl.h>
-#include "VulkanAudioPreparation.h"
-#include "VulkanAudioInputHost.h"
-#include "TranscriptionReviewHost.h"
-#include "VulkanOutputCoordinator.h"
-#include "WhisperCppVulkanEngine.h"
-#include "TranscribeCppVulkanEngine.h"
-#include "TranscribeCudaExecutionHost.h"
-#include "EngineDispatcher.h"
-#include "EngineExecutionCoordinator.h"
-#include "EngineJobHost.h"
 #include "EngineJobExecutionHost.h"
-#include "EngineJobExecutionServicesAdapter.h"
 #include "TranscriptionJobExecutionServices.h"
 #include "AppStateVulkanModelSession.h"
-#include "TranscriptionJobExecutionServicesFactory.h"
 #include "TranscriptionJobComposition.h"
-#include "VulkanJobContext.h"
 #include "TranscriptionJobHost.h"
-#include "JobWorkspace.h"
-#include "WavChunk.h"
 #include "AudioVerify.h"
-#include "AudioReviewStorage.h"
 #include "OutputPath.h"
-#include "OutputTransaction.h"
-#include "TranscriptionOutcome.h"
-#include "TranscriptionJobRunner.h"
-#include "TechnicalRefinement.h"
 #include "TranscriptEditor.h"
 #include <deque>
 #include <new>
@@ -537,7 +518,7 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 {
 	// Snapshot the template layout before the fit pass can shrink the window,
 	// so anchored resizing always measures deltas from the designed size.
-	captureResizeLayout();
+	viewport_.capture( m_hWnd );
 	WhisperDesktop::ApplyWindows11Chrome( m_hWnd );
 	// First DDX call, hooks up variables to controls.
 	DoDataExchange( false );
@@ -644,123 +625,63 @@ LRESULT TranscribeDlg::OnInitDialog( UINT nMessage, WPARAM wParam, LPARAM lParam
 
 	appState.lastScreenSave( SCREEN_TRANSCRIBE );
 	appState.setupIcon( this );
+	viewport_.fitWindowToWorkArea( m_hWnd );
+	viewport_.updateVerticalScrollBar( m_hWnd );
 	return 0;
-}
-
-void TranscribeDlg::captureResizeLayout()
-{
-	resizeAnchors_.clear();
-	resizeShrinkCapacity_ = 0;
-	RECT client{};
-	if( !::GetClientRect( m_hWnd, &client ) )
-		return;
-	resizeBaseClientWidth_ = client.right - client.left;
-	resizeBaseClientHeight_ = client.bottom - client.top;
-	RECT window{};
-	if( ::GetWindowRect( m_hWnd, &window ) )
-	{
-		resizeMinWindowWidth_ = window.right - window.left;
-		resizeMinWindowHeight_ = window.bottom - window.top;
-	}
-	EnumChildWindows( m_hWnd,
-		[]( HWND child, LPARAM lParam ) -> BOOL
-		{
-			auto* self = reinterpret_cast<TranscribeDlg*>( lParam );
-			RECT rect{};
-			if( !::GetWindowRect( child, &rect ) )
-				return TRUE;
-			::MapWindowPoints( HWND_DESKTOP, self->m_hWnd, reinterpret_cast<POINT*>( &rect ), 2 );
-			const int id = ::GetDlgCtrlID( child );
-			const int width = rect.right - rect.left;
-			const int height = rect.bottom - rect.top;
-			const int rightGap = self->resizeBaseClientWidth_ - rect.right;
-			const int bottomGap = self->resizeBaseClientHeight_ - rect.bottom;
-			wchar_t className[ 64 ]{};
-			const bool isStatic = ::GetClassNameW( child, className, 64 ) > 0 && ::lstrcmpW( className, L"Static" ) == 0;
-			ResizeAnchor anchor;
-			anchor.hwnd = child;
-			anchor.orig = rect;
-			// growRight/anchorRight must move as pairs: a control that slides
-			// left on shrink needs its left neighbour tracking it, or they
-			// collide (audit2 H5).
-			anchor.growRight = width * 10 >= self->resizeBaseClientWidth_ * 9 ||
-				id == IDC_PATH_MEDIA || id == IDC_PATH_RESULT || id == IDC_VAD_MODEL ||
-				id == IDC_RESULT_SUMMARY || id == IDC_QUEUE_LIST || id == IDC_TRANSCRIBE_PROGRESS ||
-				id == IDC_ENGINE_READINESS || id == IDC_QUEUE_GROUP || id == IDC_ENGINE_SELECTION ||
-				id == IDC_MODEL_DESC || id == IDC_USE_INPUT_FOLDER || id == IDC_AUTO_OPEN_EDITOR ||
-				id == IDC_OUTPUT_FORMAT;
-			anchor.anchorRight = !anchor.growRight && ( rightGap <= 20 ||
-				id == IDC_REFINE_TERMS || id == IDC_REVIEW_AUDIO );
-			// The queue group box must track its growing list and anchored
-			// buttons; group boxes are Button-class windows, so the tall
-			// Static rule cannot see it (audit2 H5).
-			anchor.growBottom = id == IDC_QUEUE_LIST || id == IDC_QUEUE_GROUP || ( isStatic && height >= 100 );
-			if( id == IDC_QUEUE_LIST )
-			{
-				const int itemHeight = static_cast<int>( ::SendMessageW( child, LB_GETITEMHEIGHT, 0, 0 ) );
-				anchor.minHeight = itemHeight > 0 ? itemHeight * 2 + 4 : height / 2;
-				self->resizeShrinkCapacity_ = height - anchor.minHeight;
-			}
-			anchor.anchorBottom = !anchor.growBottom &&
-				( bottomGap <= 34 || id == IDC_QUEUE_ADD || id == IDC_QUEUE_START || id == IDC_QUEUE_CANCEL ||
-					( isStatic && bottomGap < 60 ) );
-			self->resizeAnchors_.push_back( anchor );
-			return TRUE;
-		},
-		reinterpret_cast<LPARAM>( this ) );
 }
 
 LRESULT TranscribeDlg::onSize( UINT, WPARAM wParam, LPARAM lParam, BOOL& )
 {
-	if( resizeAnchors_.empty() || resizeBaseClientWidth_ <= 0 || wParam == SIZE_MINIMIZED )
-		return 0;
-	const int dx = static_cast<int>( LOWORD( lParam ) ) - resizeBaseClientWidth_;
-	const int dy = static_cast<int>( HIWORD( lParam ) ) - resizeBaseClientHeight_;
-	// Audit2 H5: never shrink the anchored bottom cluster past the queue
-	// list floor; below that its buttons would slide up under the list.
-	const int dyEff = resizeShrinkCapacity_ > 0 && dy < -resizeShrinkCapacity_ ? -resizeShrinkCapacity_ : dy;
-	for( const auto& anchor : resizeAnchors_ )
-	{
-		RECT rect = anchor.orig;
-		if( anchor.growRight )
-			rect.right += dx;
-		else if( anchor.anchorRight )
-		{
-			rect.left += dx;
-			rect.right += dx;
-		}
-		if( anchor.growBottom )
-		{
-			rect.bottom += dyEff;
-			const int minHeight = anchor.minHeight > 0 ? anchor.minHeight : ( anchor.orig.bottom - anchor.orig.top ) / 2;
-			if( rect.bottom - rect.top < minHeight )
-				rect.bottom = rect.top + minHeight;
-		}
-		else if( anchor.anchorBottom )
-		{
-			rect.top += dyEff;
-			rect.bottom += dyEff;
-		}
-		if( rect.right - rect.left < 8 )
-			rect.right = rect.left + 8;
-		if( rect.bottom - rect.top < 8 )
-			rect.bottom = rect.top + 8;
-		::SetWindowPos( anchor.hwnd, nullptr, rect.left, rect.top,
-			rect.right - rect.left, rect.bottom - rect.top, SWP_NOZORDER | SWP_NOACTIVATE );
-	}
-	return 0;
+	return viewport_.onSize( m_hWnd, wParam, lParam );
 }
 
 LRESULT TranscribeDlg::onGetMinMaxInfo( UINT, WPARAM, LPARAM lParam, BOOL& )
 {
-	if( resizeMinWindowWidth_ > 0 && resizeMinWindowHeight_ > 0 )
-	{
-		auto* minMax = reinterpret_cast<MINMAXINFO*>( lParam );
-		minMax->ptMinTrackSize.x = resizeMinWindowWidth_ * 3 / 4;
-		minMax->ptMinTrackSize.y = resizeMinWindowHeight_ * 3 / 4;
-	}
-	return 0;
+	return viewport_.onGetMinMaxInfo( m_hWnd, lParam );
 }
+
+LRESULT TranscribeDlg::onVScroll( UINT, WPARAM wParam, LPARAM, BOOL& )
+{
+	return viewport_.onVScroll( m_hWnd, wParam );
+}
+
+LRESULT TranscribeDlg::onMouseWheel( UINT, WPARAM wParam, LPARAM, BOOL& )
+{
+	return viewport_.onMouseWheel( m_hWnd, wParam );
+}
+
+
+void TranscribeDlg::onChooseModel()
+{
+	if( transcribeArgs.visualState.load( std::memory_order_acquire ) != eVisualState::Idle )
+		return;
+	WhisperDesktop::ModelSelectionWorkflow::Result selection;
+	const HRESULT hr = WhisperDesktop::ModelSelectionWorkflow::run( appState, m_hWnd, selection );
+	if( FAILED( hr ) )
+	{
+		transcribeError( L"Could not open the model selection window.", hr );
+		return;
+	}
+	if( !selection.modelSelected )
+		return;
+	if( selection.screen == SCREEN_CAPTURE )
+	{
+		EndDialog( IDC_CAPTURE );
+		return;
+	}
+	if( selection.screen != SCREEN_TRANSCRIBE )
+		return;
+
+	clearAudioReview();
+	if( WhisperDesktop::isWhisperEngineChoiceValue( selection.engineChoice ) ||
+		selection.engineChoice == static_cast<std::uint32_t>( WhisperDesktop::EngineChoice::CrispAsr ) )
+		engineSelector.SetCurSel( engineChoiceSelectionIndex(
+			static_cast<WhisperDesktop::EngineChoice>( selection.engineChoice ) ) );
+	updateEngineSelectionControls();
+	updateEngineReadiness( true );
+	refreshQueueList();
+}
+
 
 void TranscribeDlg::printModelDescription()
 {
@@ -1871,7 +1792,7 @@ void TranscribeDlg::updateEngineReadiness( bool refreshProbe )
 			status = L"Ready: CrispASR executable found. Model, backend and GPU/runtime support are checked by CrispASR when launched.";
 	}
 	else if( plan.fallback == WhisperDesktop::EngineFallback::MissingModel )
-		status = L"Not ready: no Whisper model is loaded. Press Back to load one.";
+		status = L"Not ready: no Whisper model is loaded. Choose Model to load one.";
 	else if( choice == WhisperDesktop::EngineChoice::BuiltinWhisper )
 	{
 		const bool directComputeConfirmed =
@@ -2310,7 +2231,7 @@ void TranscribeDlg::refreshQueueList()
 {
 	if( !queueList.IsWindow() ) return;
 	queueList.SendMessage( LB_RESETCONTENT );
-	queueItemsCache_ = jobQueue.snapshot();
+	queueItemsCache_ = queueController_.queue().snapshot();
 	const auto& items = queueItemsCache_;
 	for( const auto& item : items )
 	{
@@ -2341,8 +2262,8 @@ void TranscribeDlg::refreshQueueList()
 	}
 	const bool idle = transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Idle;
 	::EnableWindow( GetDlgItem( IDC_QUEUE_ADD ), idle ? TRUE : FALSE );
-	::EnableWindow( GetDlgItem( IDC_QUEUE_START ), idle && jobQueue.pendingCount() ? TRUE : FALSE );
-	::EnableWindow( GetDlgItem( IDC_QUEUE_CANCEL ), jobQueue.pendingCount() ? TRUE : FALSE );
+	::EnableWindow( GetDlgItem( IDC_QUEUE_START ), idle && queueController_.queue().pendingCount() ? TRUE : FALSE );
+	::EnableWindow( GetDlgItem( IDC_QUEUE_CANCEL ), queueController_.queue().pendingCount() ? TRUE : FALSE );
 }
 
 void TranscribeDlg::onAddToQueue()
@@ -2358,14 +2279,10 @@ void TranscribeDlg::onAddToQueue()
 	const auto choice = selectedEngineChoice();
 	if( choice == WhisperDesktop::EngineChoice::CrispAsr )
 	{
-		CString crispExe;
-		if( !findCrispAsrEngine( crispExe ) )
-		{
-			transcribeError( L"CrispASR is not installed. Its folder must be next to WhisperDesktop.exe." );
-			return;
-		}
+		transcribeError( L"CrispASR is a legacy external engine and cannot be added to the sequential queue." );
+		return;
 	}
-	else if( !engineChoiceHasModel( appState, choice, inspectWhisperModelFormat( appState.source.path ) ) )
+	if( !engineChoiceHasModel( appState, choice, inspectWhisperModelFormat( appState.source.path ) ) )
 	{
 		transcribeError( L"No Whisper model is loaded. Load a model before adding a queue job." );
 		return;
@@ -2457,7 +2374,7 @@ void TranscribeDlg::onAddToQueue()
 		}
 	}
 	std::uint64_t id = 0;
-	if( !jobQueue.enqueue( request, id ) )
+	if( !queueController_.queue().enqueue( request, id ) )
 	{
 		transcribeError( L"This job could not be queued. Check its settings and make sure no other queued job uses the same output file.", HRESULT_FROM_WIN32( ERROR_ALREADY_EXISTS ) );
 		return;
@@ -2470,18 +2387,12 @@ LRESULT TranscribeDlg::onDropFiles( UINT, WPARAM wParam, LPARAM, BOOL& handled )
 {
 	handled = TRUE;
 	const HDROP drop = reinterpret_cast<HDROP>( wParam );
-	struct DropFinish
-	{
-		HDROP handle;
-		~DropFinish() { if( handle ) DragFinish( handle ); }
-	} finish{ drop };
-
+	struct DropFinish { HDROP handle; ~DropFinish() { if( handle ) DragFinish( handle ); } } finish{ drop };
 	if( transcribeArgs.visualState.load( std::memory_order_acquire ) != eVisualState::Idle )
 	{
 		resultSummary.SetWindowText( L"Wait for the active transcription to finish before adding dropped files." );
 		return 0;
 	}
-
 	const UINT count = DragQueryFileW( drop, 0xFFFFFFFFu, nullptr, 0 );
 	if( count == 0 )
 	{
@@ -2500,22 +2411,17 @@ LRESULT TranscribeDlg::onDropFiles( UINT, WPARAM wParam, LPARAM, BOOL& handled )
 	const auto choice = selectedEngineChoice();
 	if( choice == WhisperDesktop::EngineChoice::CrispAsr )
 	{
-		CString crispExe;
-		if( !findCrispAsrEngine( crispExe ) )
-		{
-			transcribeError( L"CrispASR is not installed. Its folder must be next to WhisperDesktop.exe." );
-			return 0;
-		}
+		transcribeError( L"CrispASR is a legacy external engine and cannot be added to the sequential queue." );
+		return 0;
 	}
-	else if( !engineChoiceHasModel( appState, choice, inspectWhisperModelFormat( appState.source.path ) ) )
+	if( !engineChoiceHasModel( appState, choice, inspectWhisperModelFormat( appState.source.path ) ) )
 	{
 		transcribeError( L"No Whisper model is loaded. Load a model before dropping files into the queue." );
 		return 0;
 	}
 	const uint32_t language = languageSelector.selectedLanguage();
 	const bool translate = cbTranslate.checked();
-	if( isInvalidTranslate( m_hWnd, language, translate ) )
-		return 0;
+	if( isInvalidTranslate( m_hWnd, language, translate ) ) return 0;
 	const int formatIndex = transcribeOutFormat.GetCurSel();
 	if( formatIndex < 0 )
 	{
@@ -2539,7 +2445,7 @@ LRESULT TranscribeDlg::onDropFiles( UINT, WPARAM wParam, LPARAM, BOOL& handled )
 		transcribeError( L"The bundled Silero VAD model is missing from the application folder." );
 		return 0;
 	}
-	const auto profile = WhisperDesktop::resolveVulkanOptionsProfile( choice, inspectWhisperModelFormat( appState.source.path ) );
+
 	WhisperDesktop::QueueJobSpec baseRequest;
 	baseRequest.language = language;
 	baseRequest.translate = translate;
@@ -2548,134 +2454,96 @@ LRESULT TranscribeDlg::onDropFiles( UINT, WPARAM wParam, LPARAM, BOOL& handled )
 	baseRequest.engineChoice = choice;
 	baseRequest.useVad = useVad;
 	baseRequest.vadModelPath.assign( (LPCWSTR)vadPath, static_cast<size_t>( vadPath.GetLength() ) );
-	if( const wchar_t* key = WhisperDesktop::vulkanThreadsSettingKey( profile ) )
-		baseRequest.vulkanThreads = appState.dwordLoad( key, 0u );
-	if( const wchar_t* key = WhisperDesktop::vulkanDeviceSettingKey( profile ) )
+	if( choice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
+		choice == WhisperDesktop::EngineChoice::TranscribeCppCuda )
 	{
-		const uint32_t device = appState.dwordLoad( key, 0xFFFFFFFFu );
-		baseRequest.vulkanDevice = device == 0xFFFFFFFFu ? -1 : static_cast<int32_t>( device );
+		if( const wchar_t* key = WhisperDesktop::cudaThreadsSettingKey( choice ) )
+			baseRequest.cudaThreads = appState.dwordLoad( key, 0u );
+		if( const wchar_t* key = WhisperDesktop::cudaDeviceSettingKey( choice ) )
+		{
+			const uint32_t device = appState.dwordLoad( key, 0xFFFFFFFFu );
+			baseRequest.cudaDevice = device == 0xFFFFFFFFu ? -1 : static_cast<int32_t>( device );
+		}
+	}
+	else
+	{
+		const auto profile = WhisperDesktop::resolveVulkanOptionsProfile(
+			choice, inspectWhisperModelFormat( appState.source.path ) );
+		if( const wchar_t* key = WhisperDesktop::vulkanThreadsSettingKey( profile ) )
+			baseRequest.vulkanThreads = appState.dwordLoad( key, 0u );
+		if( const wchar_t* key = WhisperDesktop::vulkanDeviceSettingKey( profile ) )
+		{
+			const uint32_t device = appState.dwordLoad( key, 0xFFFFFFFFu );
+			baseRequest.vulkanDevice = device == 0xFFFFFFFFu ? -1 : static_cast<int32_t>( device );
+		}
 	}
 
-	auto makeOutputKey = []( const CString& path, std::wstring& key ) -> bool
-	{
-		wchar_t fullPath[32768]{};
-		const DWORD length = GetFullPathNameW( path, static_cast<DWORD>( std::size( fullPath ) ), fullPath, nullptr );
-		if( length == 0 || length >= std::size( fullPath ) )
-			return false;
-		key.assign( fullPath, length );
-		CharLowerBuffW( key.data(), static_cast<DWORD>( key.size() ) );
-		return true;
-	};
-	auto isReserved = [this]( const std::wstring& key )
-	{
-		for( const auto& item : jobQueue.snapshot() )
-			if( ( item.state == WhisperDesktop::QueueItemState::Pending ||
-				item.state == WhisperDesktop::QueueItemState::Running ) &&
-				item.request.outputFormat != static_cast<std::uint32_t>( eOutputFormat::None ) &&
-				item.request.outputPathKey == key )
-				return true;
-		return false;
-	};
-
-	unsigned added = 0, skipped = 0;
-	CString firstError;
+	std::vector<std::wstring> droppedPaths;
+	unsigned skippedBeforeBatch = 0;
 	for( UINT index = 0; index < count; ++index )
 	{
 		const UINT chars = DragQueryFileW( drop, index, nullptr, 0 );
-		if( chars == 0 )
-		{
-			++skipped;
-			continue;
-		}
+		if( chars == 0 ) { ++skippedBeforeBatch; continue; }
 		std::wstring nativePath( static_cast<size_t>( chars ) + 1, L'\0' );
 		const UINT copied = DragQueryFileW( drop, index, nativePath.data(), chars + 1 );
-		if( copied == 0 )
-		{
-			++skipped;
-			continue;
-		}
+		if( copied == 0 ) { ++skippedBeforeBatch; continue; }
 		nativePath.resize( copied );
 		if( !WhisperDesktop::isSupportedQueueDropMediaPath( nativePath ) )
 		{
-			++skipped;
+			++skippedBeforeBatch;
 			continue;
 		}
 		const DWORD attributes = GetFileAttributesW( nativePath.c_str() );
 		if( attributes == INVALID_FILE_ATTRIBUTES || ( attributes & FILE_ATTRIBUTE_DIRECTORY ) != 0 )
 		{
-			++skipped;
+			++skippedBeforeBatch;
 			continue;
 		}
-
-		WhisperDesktop::QueueJobSpec request = baseRequest;
-		request.inputPath = nativePath;
-		request.replaceOutput = false;
-		if( request.outputFormat != static_cast<std::uint32_t>( eOutputFormat::None ) )
-		{
-			const std::wstring outputExtension = outputExtensionForFormat( formatIndex, false );
-			const std::wstring baseOutput = WhisperDesktop::makeQueueDropOutputPath(
-				nativePath, std::wstring( (LPCWSTR)outputBase, static_cast<size_t>( outputBase.GetLength() ) ),
-				useInputFolderForOutput, outputExtension );
-			if( baseOutput.empty() )
-			{
-				++skipped;
-				if( firstError.IsEmpty() ) firstError = L"Could not derive an output filename for a dropped file.";
-				continue;
-			}
-			bool queued = false;
-			for( unsigned suffix = 0; suffix <= 10000; ++suffix )
-			{
-				const std::wstring candidate = suffix == 0
-					? baseOutput : WhisperDesktop::withNumberedSuffix( baseOutput, suffix );
-				CString output( candidate.c_str() );
-				std::wstring key;
-				if( !makeOutputKey( output, key ) )
-				{
-					if( firstError.IsEmpty() ) firstError = L"Unable to normalize a dropped file's output path.";
-					break;
-				}
-				if( PathFileExists( output ) || isReserved( key ) )
-					continue;
-				request.outputPath = candidate;
-				request.outputPathKey = key;
-				std::uint64_t id = 0;
-				if( jobQueue.enqueue( request, id ) )
-				{
-					queued = true;
-					break;
-				}
-			}
-			if( queued )
-				++added;
-			else
-			{
-				++skipped;
-				if( firstError.IsEmpty() ) firstError = L"Could not reserve a unique output filename for one of the dropped files.";
-			}
-		}
-		else
-		{
-			std::uint64_t id = 0;
-			if( jobQueue.enqueue( request, id ) ) ++added;
-			else
-			{
-				++skipped;
-				if( firstError.IsEmpty() ) firstError = L"A dropped file could not be added to the queue.";
-			}
-		}
+		droppedPaths.push_back( std::move( nativePath ) );
 	}
 
+	std::set<std::wstring> reservedOutputKeys;
+	for( const auto& item : queueController_.queue().snapshot() )
+		if( ( item.state == WhisperDesktop::QueueItemState::Pending ||
+			item.state == WhisperDesktop::QueueItemState::Running ) &&
+			item.request.outputFormat != static_cast<std::uint32_t>( eOutputFormat::None ) &&
+			!item.request.outputPathKey.empty() )
+			reservedOutputKeys.insert( item.request.outputPathKey );
+
+	auto normalizeOutputKey = []( const std::wstring& path, std::wstring& key ) -> bool
+	{
+		wchar_t fullPath[32768]{};
+		const DWORD length = GetFullPathNameW( path.c_str(), static_cast<DWORD>( std::size( fullPath ) ), fullPath, nullptr );
+		if( length == 0 || length >= std::size( fullPath ) ) return false;
+		key.assign( fullPath, length );
+		CharLowerBuffW( key.data(), static_cast<DWORD>( key.size() ) );
+		return true;
+	};
+	auto outputExists = []( const std::wstring& path ) { return PathFileExistsW( path.c_str() ) != FALSE; };
+	auto enqueue = [this]( const WhisperDesktop::QueueJobSpec& request )
+	{
+		std::uint64_t id = 0;
+		return queueController_.queue().enqueue( request, id );
+	};
+	const std::wstring outputBasePath( (LPCWSTR)outputBase, static_cast<size_t>( outputBase.GetLength() ) );
+	const std::wstring outputExtension = formatIndex == static_cast<int>( eOutputFormat::None )
+		? std::wstring() : outputExtensionForFormat( formatIndex, false );
+	const auto batch = WhisperDesktop::enqueueQueueDropBatch(
+		droppedPaths, baseRequest, outputBasePath, useInputFolderForOutput, outputExtension,
+		reservedOutputKeys, normalizeOutputKey, outputExists, enqueue );
+
 	refreshQueueList();
+	const unsigned added = static_cast<unsigned>( batch.added );
+	const unsigned skipped = skippedBeforeBatch + static_cast<unsigned>( batch.skipped );
 	CString summary;
 	summary.Format( L"Added %u of %u dropped files to the sequential queue; skipped %u. Jobs will run one at a time.",
 		added, count, skipped );
-	if( !firstError.IsEmpty() )
+	if( !batch.firstError.empty() )
 	{
 		summary += L"\n";
-		summary += firstError;
+		summary += batch.firstError.c_str();
 	}
-	if( added == 0 && skipped == 0 )
-		summary = L"No supported audio files were added.";
+	if( added == 0 && skipped == 0 ) summary = L"No supported audio files were added.";
 	resultSummary.SetWindowText( summary );
 	return 0;
 }
@@ -2790,11 +2658,11 @@ LRESULT TranscribeDlg::onQueueRowAction( UINT, WPARAM wParam, LPARAM lParam, BOO
 	queueRowButtonRects( itemRect, queueItemsCache_[ slot ].state, &cancelRect, &retryRect, &removeRect );
 	bool acted = false;
 	if( cancelRect.right > cancelRect.left && ::PtInRect( &cancelRect, point ) )
-		acted = jobQueue.cancelPending( id );
+		acted = queueController_.cancelPending( id );
 	else if( retryRect.right > retryRect.left && ::PtInRect( &retryRect, point ) )
-		acted = jobQueue.retry( id );
+		acted = queueController_.retry( id );
 	else if( removeRect.right > removeRect.left && ::PtInRect( &removeRect, point ) )
-		acted = jobQueue.remove( id );
+		acted = queueController_.remove( id );
 	if( !acted )
 		return 0;
 	refreshQueueList();
@@ -2810,9 +2678,9 @@ void TranscribeDlg::onCancelQueuedItem()
 {
 	const int selected = static_cast<int>( queueList.SendMessage( LB_GETCURSEL, 0, 0 ) );
 	if( selected < 0 ) return;
-	const auto items = jobQueue.snapshot();
+	const auto items = queueController_.queue().snapshot();
 	if( static_cast<size_t>( selected ) >= items.size() ) return;
-	if( !jobQueue.cancelPending( items[ static_cast<size_t>( selected ) ].id ) )
+	if( !queueController_.cancelPending( items[ static_cast<size_t>( selected ) ].id ) )
 	{
 		transcribeError( L"Only a job that has not started can be cancelled here." );
 		return;
@@ -2823,39 +2691,8 @@ void TranscribeDlg::onCancelQueuedItem()
 void TranscribeDlg::onStartQueue()
 {
 	if( transcribeArgs.visualState.load( std::memory_order_acquire ) != eVisualState::Idle ) return;
-	if( !jobQueue.start() ) return;
+	if( !queueController_.start() ) return;
 	startNextQueuedJob();
-}
-
-void TranscribeDlg::saveQueueSetting( const wchar_t* key )
-{
-	if( !key )
-		return;
-	for( auto& saved : queueSavedSettings )
-		if( saved.key == key )
-			return;
-	for( auto& saved : queueSavedSettings )
-		if( saved.key.IsEmpty() )
-		{
-			saved.key = key;
-			saved.value = appState.dwordLoad( key, 0xFFFFFFFFu );
-			queueSettingsSaved = true;
-			return;
-		}
-}
-
-void TranscribeDlg::restoreQueueSettings()
-{
-	if( !queueSettingsSaved )
-		return;
-	for( auto& saved : queueSavedSettings )
-	{
-		if( !saved.key.IsEmpty() )
-			appState.dwordStore( saved.key, saved.value );
-		saved.key.Empty();
-		saved.value = 0xFFFFFFFFu;
-	}
-	queueSettingsSaved = false;
 }
 
 void TranscribeDlg::startNextQueuedJob()
@@ -2863,16 +2700,20 @@ void TranscribeDlg::startNextQueuedJob()
 	while( transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Idle )
 	{
 		WhisperDesktop::QueueItem item;
-		if( !jobQueue.beginNext( item ) ) { restoreQueueSettings(); refreshQueueList(); return; }
-		activeQueueItemId = item.id;
+		if( !queueController_.beginNext( item ) )
+		{
+			queueController_.restoreSettings( [this]( const wchar_t* key, uint32_t value )
+				{ appState.dwordStore( key, value ); } );
+			refreshQueueList();
+			return;
+		}
 		if( item.request.engineChoice == WhisperDesktop::EngineChoice::CrispAsr )
 		{
 			CString crispExe;
 			if( !findCrispAsrEngine( crispExe ) )
 			{
-				jobQueue.finish( activeQueueItemId, WhisperDesktop::QueueItemState::Failed,
+				queueController_.finishActive( WhisperDesktop::QueueItemState::Failed,
 					L"CrispASR is not installed next to WhisperDesktop.exe." );
-				activeQueueItemId = 0;
 				refreshQueueList();
 				continue;
 			}
@@ -2885,48 +2726,40 @@ void TranscribeDlg::startNextQueuedJob()
 		cbTranslate.setChecked( item.request.translate );
 		vadEnabled.SetCheck( item.request.useVad ? BST_CHECKED : BST_UNCHECKED );
 		vadModelPath.SetWindowText( item.request.vadModelPath.c_str() );
-		queuedReplaceOutput = item.request.replaceOutput;
-		saveQueueSetting( L"audioVerify" );
-		appState.dwordStore( L"audioVerify", item.request.verifyAudio ? 1u : 0u );
+
+		auto overrideSetting = [this]( const wchar_t* key, uint32_t value )
+		{
+			queueController_.overrideDword( key, value,
+				[this]( const wchar_t* setting ) { return appState.dwordLoad( setting, 0xFFFFFFFFu ); },
+				[this]( const wchar_t* setting, uint32_t settingValue ) { appState.dwordStore( setting, settingValue ); } );
+		};
+		overrideSetting( L"audioVerify", item.request.verifyAudio ? 1u : 0u );
 		const auto choice = item.request.engineChoice;
 		if( choice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
 			choice == WhisperDesktop::EngineChoice::TranscribeCppCuda )
 		{
 			if( const wchar_t* key = WhisperDesktop::cudaThreadsSettingKey( choice ) )
-			{
-				saveQueueSetting( key );
-				appState.dwordStore( key, item.request.cudaThreads );
-			}
+				overrideSetting( key, item.request.cudaThreads );
 			if( const wchar_t* key = WhisperDesktop::cudaDeviceSettingKey( choice ) )
-			{
-				saveQueueSetting( key );
-				appState.dwordStore( key, item.request.cudaDevice < 0 ? 0xFFFFFFFFu : static_cast<uint32_t>( item.request.cudaDevice ) );
-			}
+				overrideSetting( key, item.request.cudaDevice < 0 ? 0xFFFFFFFFu : static_cast<uint32_t>( item.request.cudaDevice ) );
 		}
 		else
 		{
 			const auto profile = WhisperDesktop::resolveVulkanOptionsProfile(
 				choice, inspectWhisperModelFormat( appState.source.path ) );
 			if( const wchar_t* key = WhisperDesktop::vulkanThreadsSettingKey( profile ) )
-			{
-				saveQueueSetting( key );
-				appState.dwordStore( key, item.request.vulkanThreads );
-			}
+				overrideSetting( key, item.request.vulkanThreads );
 			if( const wchar_t* key = WhisperDesktop::vulkanDeviceSettingKey( profile ) )
-			{
-				saveQueueSetting( key );
-				appState.dwordStore( key, item.request.vulkanDevice < 0 ? 0xFFFFFFFFu : static_cast<uint32_t>( item.request.vulkanDevice ) );
-			}
+				overrideSetting( key, item.request.vulkanDevice < 0 ? 0xFFFFFFFFu : static_cast<uint32_t>( item.request.vulkanDevice ) );
 		}
 		updateEngineSelectionControls();
 		refreshQueueList();
-		queueDispatching = true;
+		queueController_.setDispatching( true );
 		onTranscribe();
-		queueDispatching = false;
+		queueController_.setDispatching( false );
 		if( transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Idle )
 		{
-			jobQueue.finish( activeQueueItemId, WhisperDesktop::QueueItemState::Failed, L"Could not start" );
-			activeQueueItemId = 0;
+			queueController_.finishActive( WhisperDesktop::QueueItemState::Failed, L"Could not start" );
 			refreshQueueList();
 			continue;
 		}
@@ -2945,8 +2778,8 @@ void TranscribeDlg::setPending( bool nowPending )
 {
 	pendingState.setPending( nowPending );
 	::EnableWindow( GetDlgItem( IDC_QUEUE_ADD ), nowPending ? FALSE : TRUE );
-	::EnableWindow( GetDlgItem( IDC_QUEUE_START ), nowPending ? FALSE : jobQueue.pendingCount() ? TRUE : FALSE );
-	::EnableWindow( GetDlgItem( IDC_QUEUE_CANCEL ), jobQueue.pendingCount() ? TRUE : FALSE );
+	::EnableWindow( GetDlgItem( IDC_QUEUE_START ), nowPending ? FALSE : queueController_.queue().pendingCount() ? TRUE : FALSE );
+	::EnableWindow( GetDlgItem( IDC_QUEUE_CANCEL ), queueController_.queue().pendingCount() ? TRUE : FALSE );
 }
 
 void TranscribeDlg::transcribeError( LPCTSTR text, HRESULT hr )
@@ -2974,181 +2807,6 @@ void TranscribeDlg::onOpenResult()
 }
 
 
-namespace
-{
-	static std::wstring audioReviewTime( std::uint64_t ticks )
-	{
-		const std::uint64_t ms = ticks / 10000;
-		wchar_t text[ 64 ]{};
-		swprintf_s( text, L"%02llu:%02llu:%02llu.%03llu",
-			static_cast<unsigned long long>( ms / 3600000 ),
-			static_cast<unsigned long long>( ms / 60000 % 60 ),
-			static_cast<unsigned long long>( ms / 1000 % 60 ),
-			static_cast<unsigned long long>( ms % 1000 ) );
-		return text;
-	}
-
-	class AudioReviewDlg :
-		public CDialogImpl<AudioReviewDlg>
-	{
-		const std::vector<WhisperDesktop::AudioReviewItem>& items;
-
-		void updateSelection()
-		{
-			const int selected = static_cast<int>( ::SendDlgItemMessageW(
-				m_hWnd, IDC_AUDIO_REVIEW_LIST, LB_GETCURSEL, 0, 0 ) );
-			if( selected < 0 || static_cast<std::size_t>( selected ) >= items.size() )
-			{
-				::SetDlgItemTextW( m_hWnd, IDC_AUDIO_REVIEW_DETAIL, L"Select a review item." );
-				::EnableWindow( GetDlgItem( IDC_AUDIO_REVIEW_PLAY_A ), FALSE );
-				::EnableWindow( GetDlgItem( IDC_AUDIO_REVIEW_PLAY_B ), FALSE );
-				return;
-			}
-
-			const auto& item = items[ static_cast<std::size_t>( selected ) ];
-			std::wstring detail;
-			detail += item.label;
-			if( item.endTicks > item.beginTicks )
-			{
-				detail += L"\r\nTime range: ";
-				detail += audioReviewTime( item.beginTicks );
-				detail += L" – ";
-				detail += audioReviewTime( item.endTicks );
-			}
-			detail += L"\r\nDecision: ";
-			detail += item.decision;
-			if( !item.reason.empty() )
-			{
-				detail += L"\r\n\r\nEvidence:\r\n";
-				detail += item.reason;
-			}
-			if( !item.before.empty() )
-			{
-				detail += L"\r\n\r\nOriginal text:\r\n";
-				detail += item.before;
-			}
-			if( !item.after.empty() )
-			{
-				detail += L"\r\n\r\nFresh audio decode:\r\n";
-				detail += item.after;
-			}
-			if( item.audioBEndTicks > item.audioBBeginTicks )
-			{
-				detail += L"\r\n\r\nCompared audio A: ";
-				detail += audioReviewTime( item.audioABeginTicks );
-				detail += L" – ";
-				detail += audioReviewTime( item.audioAEndTicks );
-				detail += L"\r\nCompared audio B: ";
-				detail += audioReviewTime( item.audioBBeginTicks );
-				detail += L" – ";
-				detail += audioReviewTime( item.audioBEndTicks );
-			}
-			else if( item.audioAPath.empty() )
-			{
-				detail += L"\r\n\r\nAudio preview is unavailable for this item.";
-			}
-
-			::SetDlgItemTextW( m_hWnd, IDC_AUDIO_REVIEW_DETAIL, detail.c_str() );
-			::EnableWindow( GetDlgItem( IDC_AUDIO_REVIEW_PLAY_A ), !item.audioAPath.empty() );
-			::EnableWindow( GetDlgItem( IDC_AUDIO_REVIEW_PLAY_B ), !item.audioBPath.empty() );
-			::SetDlgItemTextW( m_hWnd, IDC_AUDIO_REVIEW_PLAY_A,
-				item.kind == WhisperDesktop::AudioReviewKind::UncertainInterval
-					? L"Play interval" : L"Play A" );
-		}
-
-		void stopPlayback()
-		{
-			PlaySoundW( nullptr, nullptr, 0 );
-		}
-
-	public:
-		enum { IDD = IDD_AUDIO_REVIEW };
-		explicit AudioReviewDlg( const std::vector<WhisperDesktop::AudioReviewItem>& reviewItems )
-			: items( reviewItems ) { }
-
-		BEGIN_MSG_MAP( AudioReviewDlg )
-			MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
-			COMMAND_HANDLER( IDC_AUDIO_REVIEW_LIST, LBN_SELCHANGE, OnSelection )
-			COMMAND_ID_HANDLER( IDC_AUDIO_REVIEW_PLAY_A, OnPlayA )
-			COMMAND_ID_HANDLER( IDC_AUDIO_REVIEW_PLAY_B, OnPlayB )
-			COMMAND_ID_HANDLER( IDC_AUDIO_REVIEW_STOP, OnStop )
-			COMMAND_ID_HANDLER( IDOK, OnClose )
-			COMMAND_ID_HANDLER( IDCANCEL, OnClose )
-			MSG_WM_CLOSE( OnWmClose )
-		END_MSG_MAP()
-
-		LRESULT OnInitDialog( UINT, WPARAM, LPARAM, BOOL& handled )
-		{
-			WhisperDesktop::ApplyWindows11Chrome( m_hWnd );
-			handled = TRUE;
-			::SetWindowTextW( m_hWnd, L"Review audio verification" );
-			for( const auto& item : items )
-			{
-				std::wstring row = item.label;
-				if( !item.decision.empty() )
-				{
-					row += L" — ";
-					row += item.decision;
-				}
-				::SendDlgItemMessageW( m_hWnd, IDC_AUDIO_REVIEW_LIST, LB_ADDSTRING, 0,
-					reinterpret_cast<LPARAM>( row.c_str() ) );
-			}
-			if( !items.empty() )
-				::SendDlgItemMessageW( m_hWnd, IDC_AUDIO_REVIEW_LIST, LB_SETCURSEL, 0, 0 );
-			updateSelection();
-			return TRUE;
-		}
-
-		LRESULT OnSelection( WORD, WORD, HWND, BOOL& )
-		{
-			stopPlayback();
-			updateSelection();
-			return 0;
-		}
-		LRESULT OnPlayA( WORD, WORD, HWND, BOOL& )
-		{
-			const int selected = static_cast<int>( ::SendDlgItemMessageW(
-				m_hWnd, IDC_AUDIO_REVIEW_LIST, LB_GETCURSEL, 0, 0 ) );
-			if( selected >= 0 && static_cast<std::size_t>( selected ) < items.size() &&
-				!items[ static_cast<std::size_t>( selected ) ].audioAPath.empty() )
-			{
-				stopPlayback();
-				PlaySoundW( items[ static_cast<std::size_t>( selected ) ].audioAPath.c_str(),
-					nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT );
-			}
-			return 0;
-		}
-		LRESULT OnPlayB( WORD, WORD, HWND, BOOL& )
-		{
-			const int selected = static_cast<int>( ::SendDlgItemMessageW(
-				m_hWnd, IDC_AUDIO_REVIEW_LIST, LB_GETCURSEL, 0, 0 ) );
-			if( selected >= 0 && static_cast<std::size_t>( selected ) < items.size() &&
-				!items[ static_cast<std::size_t>( selected ) ].audioBPath.empty() )
-			{
-				stopPlayback();
-				PlaySoundW( items[ static_cast<std::size_t>( selected ) ].audioBPath.c_str(),
-					nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT );
-			}
-			return 0;
-		}
-		LRESULT OnStop( WORD, WORD, HWND, BOOL& )
-		{
-			stopPlayback();
-			return 0;
-		}
-		LRESULT OnClose( WORD, WORD, HWND, BOOL& )
-		{
-			stopPlayback();
-			EndDialog( IDOK );
-			return 0;
-		}
-		void OnWmClose()
-		{
-			stopPlayback();
-			EndDialog( IDCANCEL );
-		}
-	};
-}
 
 
 void TranscribeDlg::clearAudioReview() noexcept
@@ -3182,8 +2840,8 @@ void TranscribeDlg::onTranscribe()
 	{
 	case eVisualState::Running:
 	{
-		bool stopWholeQueue = activeQueueItemId == 0;
-		if( activeQueueItemId != 0 )
+		bool stopWholeQueue = queueController_.activeItemId() == 0;
+		if( queueController_.activeItemId() != 0 )
 		{
 			// Stopping one file must not silently discard the rest of the queue (audit F26).
 			const int answer = MessageBox(
@@ -3198,9 +2856,9 @@ void TranscribeDlg::onTranscribe()
 			: jobCoordinator.requestCancel( transcribeArgs.jobId );
 		if( cancellationAccepted )
 		{
-			if( stopWholeQueue && activeQueueItemId != 0 )
+			if( stopWholeQueue && queueController_.activeItemId() != 0 )
 			{
-				jobQueue.cancelPending();
+				queueController_.cancelPending();
 				refreshQueueList();
 			}
 			auto expected = eVisualState::Running;
@@ -3316,8 +2974,8 @@ void TranscribeDlg::onTranscribe()
 			transcribeError( L"Please select an output text file" );
 			return;
 		}
-		if( queueDispatching )
-			transcribeArgs.replaceOutput = queuedReplaceOutput;
+		if( queueController_.dispatching() )
+			transcribeArgs.replaceOutput = queueController_.queuedReplaceOutput();
 		else
 		{
 			transcribeArgs.replaceOutput = false;
@@ -3751,17 +3409,17 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL
 	setPending( false );
 	const HRESULT hr = (HRESULT)wParam;
 	const bool prematurely = ( transcribeArgs.visualState.load( std::memory_order_relaxed ) == eVisualState::Stopping );
-	const bool wasFromQueue = activeQueueItemId != 0;
-	if( activeQueueItemId != 0 )
+	const bool wasFromQueue = queueController_.activeItemId() != 0;
+	if( queueController_.activeItemId() != 0 )
 	{
 		const auto terminal = FAILED( hr ) ? WhisperDesktop::QueueItemState::Failed :
 			( prematurely ? WhisperDesktop::QueueItemState::Stopped : WhisperDesktop::QueueItemState::Completed );
-		jobQueue.finish( activeQueueItemId, terminal, terminal == WhisperDesktop::QueueItemState::Completed ? L"Completed" :
+		queueController_.finishActive( terminal, terminal == WhisperDesktop::QueueItemState::Completed ? L"Completed" :
 			( terminal == WhisperDesktop::QueueItemState::Stopped ? L"Stopped" : L"Failed" ) );
-		activeQueueItemId = 0;
+		
 		refreshQueueList();
-		if( !closeWhenDone && jobQueue.pendingCount() != 0 ) PostMessage( WM_QUEUE_ADVANCE, 0, 0 );
-		else if( jobQueue.pendingCount() == 0 ) restoreQueueSettings();
+		if( !closeWhenDone && queueController_.queue().pendingCount() != 0 ) PostMessage( WM_QUEUE_ADVANCE, 0, 0 );
+		else if( queueController_.queue().pendingCount() == 0 ) queueController_.restoreSettings( [this]( const wchar_t* key, uint32_t value ) { appState.dwordStore( key, value ); } );
 	}
 	const bool hasAudioReview = reviewSnapshot && !reviewSnapshot->items().empty();
 	reviewAudioButton.EnableWindow( hasAudioReview );
@@ -3776,8 +3434,8 @@ LRESULT TranscribeDlg::onCallbackStatus( UINT, WPARAM wParam, LPARAM jobId, BOOL
 	if( closeWhenDone )
 	{
 		closeWhenDone = false;
-		jobQueue.cancelPending();
-		restoreQueueSettings();
+		queueController_.cancelPending();
+		queueController_.restoreSettings( [this]( const wchar_t* key, uint32_t value ) { appState.dwordStore( key, value ); } );
 		EndDialog( IDCANCEL );
 		return 0;
 	}
@@ -4375,7 +4033,7 @@ void TranscribeDlg::onWmClose()
 {
 	if( transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Idle )
 	{
-		jobQueue.cancelPending();
+		queueController_.cancelPending();
 		EndDialog( IDCANCEL );
 		return;
 	}
@@ -4390,7 +4048,7 @@ void TranscribeDlg::onWmClose()
 
 	if( res == IDYES )
 	{
-		jobQueue.cancelPending();
+		queueController_.cancelPending();
 		refreshQueueList();
 		closeWhenDone = true;
 		if( transcribeArgs.visualState.load( std::memory_order_acquire ) == eVisualState::Running )

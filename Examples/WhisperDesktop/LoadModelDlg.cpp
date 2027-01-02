@@ -140,9 +140,9 @@ static bool crispAsrInstalled()
 constexpr int progressMaxInteger = 1024 * 8;
 
 
-HRESULT LoadModelDlg::show()
+HRESULT LoadModelDlg::show( HWND parent )
 {
-	auto res = DoModal( nullptr );
+	auto res = DoModal( parent );
 	if( res == -1 )
 		return HRESULT_FROM_WIN32( GetLastError() );
 	if( res == IDOK )

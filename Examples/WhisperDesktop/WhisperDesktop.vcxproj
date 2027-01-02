@@ -116,6 +116,9 @@
     <ClInclude Include="Utils\LanguageDropdown.h" />
     <ClInclude Include="LoadModelDlg.h" />
     <ClInclude Include="JobQueue.h" />
+    <ClInclude Include="TranscriptionQueueController.h" />
+    <ClInclude Include="DialogViewport.h" />
+    <ClInclude Include="ModelSelectionWorkflow.h" />
     <ClInclude Include="QueueDropPolicy.h" />
     <ClInclude Include="HeadlessJobRequest.h" />
     <ClInclude Include="HeadlessJobConfiguration.h" />
@@ -130,6 +133,7 @@
     <ClInclude Include="TranscriptionAudioInputHost.h" />
     <ClInclude Include="VulkanJobContext.h" />
     <ClInclude Include="TranscriptionJobRunner.h" />
+    <ClInclude Include="AudioReviewDlg.h" />
     <ClInclude Include="TranscribeDlg.h" />
     <ClInclude Include="EngineBackend.h" />
     <ClInclude Include="EngineBackendSelection.h" />

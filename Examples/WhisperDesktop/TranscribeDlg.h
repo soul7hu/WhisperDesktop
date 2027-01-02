@@ -18,7 +18,8 @@
 #include "EngineExecutionEvents.h"
 #include "TranscriptionReviewHost.h"
 #include "EngineExecutionContext.h"
-#include "JobQueue.h"
+#include "TranscriptionQueueController.h"
+#include "DialogViewport.h"
 
 namespace WhisperDesktop { class VulkanExecutionHost; class VulkanJobServices; }
 
@@ -49,7 +50,7 @@ public:
 		ON_BUTTON_CLICK( IDC_CONSOLE, cbConsole.click )
 		ON_BUTTON_CLICK( IDCANCEL, onClose )
 		COMMAND_ID_HANDLER( IDOK, onIgnoreDefaultButton )
-		ON_BUTTON_CLICK( IDC_BACK, onBack )
+		ON_BUTTON_CLICK( IDC_BACK, onChooseModel )
 		ON_BUTTON_CLICK( IDC_USE_INPUT_FOLDER, onInputFolderCheck )
 		ON_BUTTON_CLICK( IDC_BROWSE_MEDIA, onBrowseMedia )
 		ON_BUTTON_CLICK( IDC_BROWSE_RESULT, onBrowseOutput )
@@ -80,6 +81,8 @@ public:
 		MESSAGE_HANDLER( WM_DESTROY, onDeviceProbeDestroy )
 		MESSAGE_HANDLER( WM_SIZE, onSize )
 		MESSAGE_HANDLER( WM_GETMINMAXINFO, onGetMinMaxInfo )
+		MESSAGE_HANDLER( WM_VSCROLL, onVScroll )
+		MESSAGE_HANDLER( WM_MOUSEWHEEL, onMouseWheel )
 		MSG_WM_CLOSE( onWmClose )
 	END_MSG_MAP()
 
@@ -115,16 +118,7 @@ private:
 	// The execution context borrows this WTL adapter; declaration order ensures it is destroyed first.
 	std::unique_ptr<EngineJobUiEventAdapter> engineJobUiEventAdapter;
 	std::unique_ptr<WhisperDesktop::EngineExecutionContext> activeExecutionContext;
-	WhisperDesktop::SequentialJobQueue jobQueue;
-	std::uint64_t activeQueueItemId = 0;
-	bool queueDispatching = false;
-	// Values of the global engine settings overwritten while dispatching queued jobs,
-	// restored when the queue drains so a job cannot leak its threads/device/audioVerify
-	// choices into later manual runs (audit F26).
-	struct SavedQueueSetting { CString key; uint32_t value = 0xFFFFFFFFu; };
-	SavedQueueSetting queueSavedSettings[5];
-	bool queueSettingsSaved = false;
-	bool queuedReplaceOutput = false;
+	WhisperDesktop::TranscriptionQueueController queueController_;
 	PendingState pendingState;
 	bool engineReadinessProbeValid = false;
 	WhisperDesktop::EngineChoice engineReadinessProbeChoice = WhisperDesktop::EngineChoice::Legacy;
@@ -170,8 +164,6 @@ private:
 	void queueRowButtonRects( const RECT& itemRect, WhisperDesktop::QueueItemState state, RECT* cancelRect, RECT* retryRect, RECT* removeRect ) const;
 	void refreshQueueList();
 	void startNextQueuedJob();
-	void saveQueueSetting( const wchar_t* key );
-	void restoreQueueSettings();
 	LRESULT onQueueAdvance( UINT, WPARAM, LPARAM, BOOL& );
 	LRESULT onDropFiles( UINT, WPARAM, LPARAM, BOOL& );
 	void transcribeError( LPCTSTR text, HRESULT hr = S_FALSE );
@@ -192,11 +184,7 @@ private:
 	{
 		return 0;
 	}
-	void onBack()
-	{
-		jobQueue.cancelPending();
-		ATLVERIFY( EndDialog( IDC_BACK ) );
-	}
+	void onChooseModel();
 
 	void printModelDescription();
 	// Selector indices: 0 Built-in, 1 Auto Vulkan, 2 Vulkan (auto by model),
@@ -269,26 +257,7 @@ private:
 	CWindow queueList;
 	std::vector<WhisperDesktop::QueueItem> queueItemsCache_;
 	bool crispAsrAvailable_ = false; // CrispASR item shown only when crispasr.exe sits next to the app
-	// Anchored-resize snapshot of the template layout (see captureResizeLayout).
-	struct ResizeAnchor
-	{
-		HWND hwnd = nullptr;
-		RECT orig{};
-		bool growRight = false;
-		bool anchorRight = false;
-		bool growBottom = false;
-		bool anchorBottom = false;
-		int minHeight = 0;	// floor height for growBottom elements (0 = half the captured height)
-	};
-	std::vector<ResizeAnchor> resizeAnchors_;
-	int resizeBaseClientWidth_ = 0;
-	int resizeBaseClientHeight_ = 0;
-	int resizeMinWindowWidth_ = 0;
-	int resizeMinWindowHeight_ = 0;
-	int resizeShrinkCapacity_ = 0;	// audit2 H5: max vertical shrink before anchored bottom controls collide
-	void captureResizeLayout();
-	LRESULT onSize( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
-	LRESULT onGetMinMaxInfo( UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
+	DialogViewport viewport_;
 	void populateOutputFormats();
 
 	LRESULT onOutFormatChange( UINT, INT, HWND, BOOL& bHandled );
