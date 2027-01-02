@@ -2,6 +2,7 @@
 #include "../../Examples/WhisperDesktop/JobQueue.h"
 #include "../../Examples/WhisperDesktop/TranscriptionQueueController.h"
 #include "../../Examples/WhisperDesktop/QueueDropPolicy.h"
+#include "../../Examples/WhisperDesktop/QueueDropPolicy.h"
 #include "../../Examples/WhisperDesktop/HeadlessJobRequest.h"
 #include "../../Examples/WhisperDesktop/HeadlessJobConfiguration.h"
 #include "../../Examples/WhisperDesktop/TranscriptionJobRunner.h"
@@ -32,6 +33,7 @@
 #include <cstdio>
 #include <initializer_list>
 #include <memory>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -2286,6 +2288,60 @@ int main()
 	CHECK( queueController.start() );
 	CHECK( queueController.cancelPending( controllerPendingId ) );
 	CHECK( queueController.queue().pendingCount() == 0 );
+
+	// Batch drops reserve case-insensitive output paths and number collisions.
+	std::vector<std::wstring> droppedPaths{
+		L"C:\\input\\same.wav", L"D:\\other\\same.wav", L"C:\\input\\notes.txt"
+	};
+	QueueJobSpec dropBase;
+	dropBase.language = 1;
+	dropBase.outputFormat = 1;
+	dropBase.engineChoice = EngineChoice::WhisperCppVulkan;
+	std::set<std::wstring> reservedDropKeys{ L"c:\\out\\same.srt" };
+	std::set<std::wstring> existingDropPaths{ L"c:\\out\\same (1).srt" };
+	std::vector<QueueJobSpec> droppedRequests;
+	auto normalizeDropKey = []( const std::wstring& path, std::wstring& key )
+	{
+		key = path;
+		for( auto& ch : key )
+			if( ch >= L'A' && ch <= L'Z' ) ch = static_cast<wchar_t>( ch - L'A' + L'a' );
+		return true;
+	};
+	auto dropExists = [&]( const std::wstring& path )
+	{
+		std::wstring key;
+		normalizeDropKey( path, key );
+		return existingDropPaths.find( key ) != existingDropPaths.end();
+	};
+	auto enqueueDrop = [&]( const QueueJobSpec& request )
+	{
+		droppedRequests.push_back( request );
+		return true;
+	};
+	const auto dropResult = enqueueQueueDropBatch( droppedPaths, dropBase, L"C:\\out\\selected.srt",
+		false, L".srt", reservedDropKeys, normalizeDropKey, dropExists, enqueueDrop );
+	CHECK( dropResult.added == 2 && dropResult.skipped == 1 && dropResult.firstError.empty() );
+	CHECK( droppedRequests.size() == 2 );
+	if( droppedRequests.size() == 2 )
+	{
+		CHECK( droppedRequests[0].outputPath == L"C:\\out\\same (2).srt" );
+		CHECK( droppedRequests[1].outputPath == L"C:\\out\\same (3).srt" );
+		CHECK( !droppedRequests[0].replaceOutput && !droppedRequests[1].replaceOutput );
+	}
+	QueueJobSpec noOutputDrop = dropBase;
+	noOutputDrop.outputFormat = 0;
+	std::vector<QueueJobSpec> noOutputRequests;
+	auto enqueueNoOutput = [&]( const QueueJobSpec& request )
+	{
+		noOutputRequests.push_back( request );
+		return true;
+	};
+	const auto noOutputResult = enqueueQueueDropBatch(
+		std::vector<std::wstring>{ L"C:\\input\\voice.wav" }, noOutputDrop, L"", false, L"",
+		std::set<std::wstring>{}, normalizeDropKey, dropExists, enqueueNoOutput );
+	CHECK( noOutputResult.added == 1 && noOutputResult.skipped == 0 && noOutputRequests.size() == 1 );
+	if( noOutputRequests.size() == 1 )
+		CHECK( noOutputRequests[0].outputPath.empty() && noOutputRequests[0].outputPathKey.empty() );
 
 	EngineRequest request;
 	request.useVulkan = true;

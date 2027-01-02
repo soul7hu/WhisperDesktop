@@ -1,6 +1,11 @@
 #pragma once
+#include "JobQueue.h"
+
 #include <cstddef>
+#include <cstdint>
+#include <set>
 #include <string>
+#include <vector>
 
 namespace WhisperDesktop
 {
@@ -46,4 +51,94 @@ namespace WhisperDesktop
 			extension.insert( extension.begin(), L'.' );
 		return directory + stem + extension;
 	}
+	struct QueueDropBatchResult
+	{
+		std::size_t added = 0;
+		std::size_t skipped = 0;
+		std::wstring firstError;
+	};
+
+	// Apply the shared output-name reservation policy for a dropped batch. Path
+	// normalization and filesystem access stay injectable so the policy remains
+	// deterministic and portable-testable.
+	template<class NormalizeOutputKey, class OutputExists, class Enqueue>
+	QueueDropBatchResult enqueueQueueDropBatch(
+		const std::vector<std::wstring>& inputPaths, const QueueJobSpec& baseRequest,
+		const std::wstring& outputBasePath, bool useInputFolder,
+		const std::wstring& outputExtension, const std::set<std::wstring>& alreadyReserved,
+		NormalizeOutputKey&& normalizeOutputKey, OutputExists&& outputExists, Enqueue&& enqueue )
+	{
+		QueueDropBatchResult result;
+		if( baseRequest.engineChoice == EngineChoice::CrispAsr )
+		{
+			result.skipped = inputPaths.size();
+			result.firstError = L"CrispASR is not supported by the sequential queue.";
+			return result;
+		}
+		std::set<std::wstring> reserved = alreadyReserved;
+		for( const auto& inputPath : inputPaths )
+		{
+			if( !isSupportedQueueDropMediaPath( inputPath ) )
+			{
+				++result.skipped;
+				continue;
+			}
+			QueueJobSpec request = baseRequest;
+			request.inputPath = inputPath;
+			request.replaceOutput = false;
+			if( request.outputFormat == 0 )
+			{
+				if( enqueue( request ) ) ++result.added;
+				else
+				{
+					++result.skipped;
+					if( result.firstError.empty() ) result.firstError = L"A dropped file could not be added to the queue.";
+				}
+				continue;
+			}
+
+			const std::wstring baseOutput = makeQueueDropOutputPath(
+				inputPath, outputBasePath, useInputFolder, outputExtension );
+			if( baseOutput.empty() )
+			{
+				++result.skipped;
+				if( result.firstError.empty() ) result.firstError = L"Could not derive an output filename for a dropped file.";
+				continue;
+			}
+			bool queued = false;
+			bool normalizationFailed = false;
+			for( unsigned suffix = 0; suffix <= 10000; ++suffix )
+			{
+				const std::wstring candidate = suffix == 0
+					? baseOutput : withNumberedSuffix( baseOutput, suffix );
+				std::wstring key;
+				if( !normalizeOutputKey( candidate, key ) )
+				{
+					normalizationFailed = true;
+					break;
+				}
+				if( outputExists( candidate ) || reserved.find( key ) != reserved.end() )
+					continue;
+				request.outputPath = candidate;
+				request.outputPathKey = key;
+				if( enqueue( request ) )
+				{
+					reserved.insert( key );
+					queued = true;
+					break;
+				}
+			}
+			if( queued ) ++result.added;
+			else
+			{
+				++result.skipped;
+				if( result.firstError.empty() )
+					result.firstError = normalizationFailed
+						? L"Unable to normalize a dropped file's output path."
+						: L"Could not reserve a unique output filename for one of the dropped files.";
+			}
+		}
+		return result;
+	}
+
 }

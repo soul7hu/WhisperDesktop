@@ -2332,14 +2332,10 @@ void TranscribeDlg::onAddToQueue()
 	const auto choice = selectedEngineChoice();
 	if( choice == WhisperDesktop::EngineChoice::CrispAsr )
 	{
-		CString crispExe;
-		if( !findCrispAsrEngine( crispExe ) )
-		{
-			transcribeError( L"CrispASR is not installed. Its folder must be next to WhisperDesktop.exe." );
-			return;
-		}
+		transcribeError( L"CrispASR is a legacy external engine and cannot be added to the sequential queue." );
+		return;
 	}
-	else if( !engineChoiceHasModel( appState, choice, inspectWhisperModelFormat( appState.source.path ) ) )
+	if( !engineChoiceHasModel( appState, choice, inspectWhisperModelFormat( appState.source.path ) ) )
 	{
 		transcribeError( L"No Whisper model is loaded. Load a model before adding a queue job." );
 		return;
@@ -2444,18 +2440,12 @@ LRESULT TranscribeDlg::onDropFiles( UINT, WPARAM wParam, LPARAM, BOOL& handled )
 {
 	handled = TRUE;
 	const HDROP drop = reinterpret_cast<HDROP>( wParam );
-	struct DropFinish
-	{
-		HDROP handle;
-		~DropFinish() { if( handle ) DragFinish( handle ); }
-	} finish{ drop };
-
+	struct DropFinish { HDROP handle; ~DropFinish() { if( handle ) DragFinish( handle ); } } finish{ drop };
 	if( transcribeArgs.visualState.load( std::memory_order_acquire ) != eVisualState::Idle )
 	{
 		resultSummary.SetWindowText( L"Wait for the active transcription to finish before adding dropped files." );
 		return 0;
 	}
-
 	const UINT count = DragQueryFileW( drop, 0xFFFFFFFFu, nullptr, 0 );
 	if( count == 0 )
 	{
@@ -2474,22 +2464,17 @@ LRESULT TranscribeDlg::onDropFiles( UINT, WPARAM wParam, LPARAM, BOOL& handled )
 	const auto choice = selectedEngineChoice();
 	if( choice == WhisperDesktop::EngineChoice::CrispAsr )
 	{
-		CString crispExe;
-		if( !findCrispAsrEngine( crispExe ) )
-		{
-			transcribeError( L"CrispASR is not installed. Its folder must be next to WhisperDesktop.exe." );
-			return 0;
-		}
+		transcribeError( L"CrispASR is a legacy external engine and cannot be added to the sequential queue." );
+		return 0;
 	}
-	else if( !engineChoiceHasModel( appState, choice, inspectWhisperModelFormat( appState.source.path ) ) )
+	if( !engineChoiceHasModel( appState, choice, inspectWhisperModelFormat( appState.source.path ) ) )
 	{
 		transcribeError( L"No Whisper model is loaded. Load a model before dropping files into the queue." );
 		return 0;
 	}
 	const uint32_t language = languageSelector.selectedLanguage();
 	const bool translate = cbTranslate.checked();
-	if( isInvalidTranslate( m_hWnd, language, translate ) )
-		return 0;
+	if( isInvalidTranslate( m_hWnd, language, translate ) ) return 0;
 	const int formatIndex = transcribeOutFormat.GetCurSel();
 	if( formatIndex < 0 )
 	{
@@ -2513,7 +2498,7 @@ LRESULT TranscribeDlg::onDropFiles( UINT, WPARAM wParam, LPARAM, BOOL& handled )
 		transcribeError( L"The bundled Silero VAD model is missing from the application folder." );
 		return 0;
 	}
-	const auto profile = WhisperDesktop::resolveVulkanOptionsProfile( choice, inspectWhisperModelFormat( appState.source.path ) );
+
 	WhisperDesktop::QueueJobSpec baseRequest;
 	baseRequest.language = language;
 	baseRequest.translate = translate;
@@ -2522,134 +2507,96 @@ LRESULT TranscribeDlg::onDropFiles( UINT, WPARAM wParam, LPARAM, BOOL& handled )
 	baseRequest.engineChoice = choice;
 	baseRequest.useVad = useVad;
 	baseRequest.vadModelPath.assign( (LPCWSTR)vadPath, static_cast<size_t>( vadPath.GetLength() ) );
-	if( const wchar_t* key = WhisperDesktop::vulkanThreadsSettingKey( profile ) )
-		baseRequest.vulkanThreads = appState.dwordLoad( key, 0u );
-	if( const wchar_t* key = WhisperDesktop::vulkanDeviceSettingKey( profile ) )
+	if( choice == WhisperDesktop::EngineChoice::WhisperCppCuda ||
+		choice == WhisperDesktop::EngineChoice::TranscribeCppCuda )
 	{
-		const uint32_t device = appState.dwordLoad( key, 0xFFFFFFFFu );
-		baseRequest.vulkanDevice = device == 0xFFFFFFFFu ? -1 : static_cast<int32_t>( device );
+		if( const wchar_t* key = WhisperDesktop::cudaThreadsSettingKey( choice ) )
+			baseRequest.cudaThreads = appState.dwordLoad( key, 0u );
+		if( const wchar_t* key = WhisperDesktop::cudaDeviceSettingKey( choice ) )
+		{
+			const uint32_t device = appState.dwordLoad( key, 0xFFFFFFFFu );
+			baseRequest.cudaDevice = device == 0xFFFFFFFFu ? -1 : static_cast<int32_t>( device );
+		}
+	}
+	else
+	{
+		const auto profile = WhisperDesktop::resolveVulkanOptionsProfile(
+			choice, inspectWhisperModelFormat( appState.source.path ) );
+		if( const wchar_t* key = WhisperDesktop::vulkanThreadsSettingKey( profile ) )
+			baseRequest.vulkanThreads = appState.dwordLoad( key, 0u );
+		if( const wchar_t* key = WhisperDesktop::vulkanDeviceSettingKey( profile ) )
+		{
+			const uint32_t device = appState.dwordLoad( key, 0xFFFFFFFFu );
+			baseRequest.vulkanDevice = device == 0xFFFFFFFFu ? -1 : static_cast<int32_t>( device );
+		}
 	}
 
-	auto makeOutputKey = []( const CString& path, std::wstring& key ) -> bool
-	{
-		wchar_t fullPath[32768]{};
-		const DWORD length = GetFullPathNameW( path, static_cast<DWORD>( std::size( fullPath ) ), fullPath, nullptr );
-		if( length == 0 || length >= std::size( fullPath ) )
-			return false;
-		key.assign( fullPath, length );
-		CharLowerBuffW( key.data(), static_cast<DWORD>( key.size() ) );
-		return true;
-	};
-	auto isReserved = [this]( const std::wstring& key )
-	{
-		for( const auto& item : queueController_.queue().snapshot() )
-			if( ( item.state == WhisperDesktop::QueueItemState::Pending ||
-				item.state == WhisperDesktop::QueueItemState::Running ) &&
-				item.request.outputFormat != static_cast<std::uint32_t>( eOutputFormat::None ) &&
-				item.request.outputPathKey == key )
-				return true;
-		return false;
-	};
-
-	unsigned added = 0, skipped = 0;
-	CString firstError;
+	std::vector<std::wstring> droppedPaths;
+	unsigned skippedBeforeBatch = 0;
 	for( UINT index = 0; index < count; ++index )
 	{
 		const UINT chars = DragQueryFileW( drop, index, nullptr, 0 );
-		if( chars == 0 )
-		{
-			++skipped;
-			continue;
-		}
+		if( chars == 0 ) { ++skippedBeforeBatch; continue; }
 		std::wstring nativePath( static_cast<size_t>( chars ) + 1, L'\0' );
 		const UINT copied = DragQueryFileW( drop, index, nativePath.data(), chars + 1 );
-		if( copied == 0 )
-		{
-			++skipped;
-			continue;
-		}
+		if( copied == 0 ) { ++skippedBeforeBatch; continue; }
 		nativePath.resize( copied );
 		if( !WhisperDesktop::isSupportedQueueDropMediaPath( nativePath ) )
 		{
-			++skipped;
+			++skippedBeforeBatch;
 			continue;
 		}
 		const DWORD attributes = GetFileAttributesW( nativePath.c_str() );
 		if( attributes == INVALID_FILE_ATTRIBUTES || ( attributes & FILE_ATTRIBUTE_DIRECTORY ) != 0 )
 		{
-			++skipped;
+			++skippedBeforeBatch;
 			continue;
 		}
-
-		WhisperDesktop::QueueJobSpec request = baseRequest;
-		request.inputPath = nativePath;
-		request.replaceOutput = false;
-		if( request.outputFormat != static_cast<std::uint32_t>( eOutputFormat::None ) )
-		{
-			const std::wstring outputExtension = outputExtensionForFormat( formatIndex, false );
-			const std::wstring baseOutput = WhisperDesktop::makeQueueDropOutputPath(
-				nativePath, std::wstring( (LPCWSTR)outputBase, static_cast<size_t>( outputBase.GetLength() ) ),
-				useInputFolderForOutput, outputExtension );
-			if( baseOutput.empty() )
-			{
-				++skipped;
-				if( firstError.IsEmpty() ) firstError = L"Could not derive an output filename for a dropped file.";
-				continue;
-			}
-			bool queued = false;
-			for( unsigned suffix = 0; suffix <= 10000; ++suffix )
-			{
-				const std::wstring candidate = suffix == 0
-					? baseOutput : WhisperDesktop::withNumberedSuffix( baseOutput, suffix );
-				CString output( candidate.c_str() );
-				std::wstring key;
-				if( !makeOutputKey( output, key ) )
-				{
-					if( firstError.IsEmpty() ) firstError = L"Unable to normalize a dropped file's output path.";
-					break;
-				}
-				if( PathFileExists( output ) || isReserved( key ) )
-					continue;
-				request.outputPath = candidate;
-				request.outputPathKey = key;
-				std::uint64_t id = 0;
-				if( queueController_.queue().enqueue( request, id ) )
-				{
-					queued = true;
-					break;
-				}
-			}
-			if( queued )
-				++added;
-			else
-			{
-				++skipped;
-				if( firstError.IsEmpty() ) firstError = L"Could not reserve a unique output filename for one of the dropped files.";
-			}
-		}
-		else
-		{
-			std::uint64_t id = 0;
-			if( queueController_.queue().enqueue( request, id ) ) ++added;
-			else
-			{
-				++skipped;
-				if( firstError.IsEmpty() ) firstError = L"A dropped file could not be added to the queue.";
-			}
-		}
+		droppedPaths.push_back( std::move( nativePath ) );
 	}
 
+	std::set<std::wstring> reservedOutputKeys;
+	for( const auto& item : queueController_.queue().snapshot() )
+		if( ( item.state == WhisperDesktop::QueueItemState::Pending ||
+			item.state == WhisperDesktop::QueueItemState::Running ) &&
+			item.request.outputFormat != static_cast<std::uint32_t>( eOutputFormat::None ) &&
+			!item.request.outputPathKey.empty() )
+			reservedOutputKeys.insert( item.request.outputPathKey );
+
+	auto normalizeOutputKey = []( const std::wstring& path, std::wstring& key ) -> bool
+	{
+		wchar_t fullPath[32768]{};
+		const DWORD length = GetFullPathNameW( path.c_str(), static_cast<DWORD>( std::size( fullPath ) ), fullPath, nullptr );
+		if( length == 0 || length >= std::size( fullPath ) ) return false;
+		key.assign( fullPath, length );
+		CharLowerBuffW( key.data(), static_cast<DWORD>( key.size() ) );
+		return true;
+	};
+	auto outputExists = []( const std::wstring& path ) { return PathFileExistsW( path.c_str() ) != FALSE; };
+	auto enqueue = [this]( const WhisperDesktop::QueueJobSpec& request )
+	{
+		std::uint64_t id = 0;
+		return queueController_.queue().enqueue( request, id );
+	};
+	const std::wstring outputBasePath( (LPCWSTR)outputBase, static_cast<size_t>( outputBase.GetLength() ) );
+	const std::wstring outputExtension = formatIndex == static_cast<int>( eOutputFormat::None )
+		? std::wstring() : outputExtensionForFormat( formatIndex, false );
+	const auto batch = WhisperDesktop::enqueueQueueDropBatch(
+		droppedPaths, baseRequest, outputBasePath, useInputFolderForOutput, outputExtension,
+		reservedOutputKeys, normalizeOutputKey, outputExists, enqueue );
+
 	refreshQueueList();
+	const unsigned added = static_cast<unsigned>( batch.added );
+	const unsigned skipped = skippedBeforeBatch + static_cast<unsigned>( batch.skipped );
 	CString summary;
 	summary.Format( L"Added %u of %u dropped files to the sequential queue; skipped %u. Jobs will run one at a time.",
 		added, count, skipped );
-	if( !firstError.IsEmpty() )
+	if( !batch.firstError.empty() )
 	{
 		summary += L"\n";
-		summary += firstError;
+		summary += batch.firstError.c_str();
 	}
-	if( added == 0 && skipped == 0 )
-		summary = L"No supported audio files were added.";
+	if( added == 0 && skipped == 0 ) summary = L"No supported audio files were added.";
 	resultSummary.SetWindowText( summary );
 	return 0;
 }
