@@ -6,9 +6,9 @@
 #include "JobQueue.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace WhisperDesktop
