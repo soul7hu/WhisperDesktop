@@ -91,7 +91,7 @@ namespace WhisperDesktop::WindowsFileHash
 	{
 		file = INVALID_HANDLE_VALUE;
 		if( path.empty() ) return E_INVALIDARG;
-		file = CreateFileW( path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_EXECUTE, nullptr,
+		file = CreateFileW( path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
 			OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr );
 		if( file == INVALID_HANDLE_VALUE )
 			return HRESULT_FROM_WIN32( GetLastError() );
